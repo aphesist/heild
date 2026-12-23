@@ -93,7 +93,7 @@ export function agentesIniciais(): AgenteLocal[] {
   ]
 }
 
-/** Código de pareamento: vale 15 minutos e uma vez só. */
+/** Código de pareamento: vale 1 hora e uma vez só (docs/planos/apis/ARMAZENAMENTO.md, 3). */
 export function novoCodigoPareamento() {
   const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const bloco = () => Array.from({ length: 4 }, () => letras[Math.floor(Math.random() * letras.length)]).join('')

@@ -19,7 +19,7 @@ import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
-import { BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
+import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -46,6 +46,7 @@ import { rotuloSetor } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { servicos, ErroServico, type ResultadoTeste } from '@/servicos'
+import { plural } from '../financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha, reais, SeloEstado, tempoRelativo, useCarregandoInicial } from './comum-s09'
 
@@ -96,7 +97,7 @@ export function ConectoresTela() {
               <Numero valor={`${ativos}/${conectores.filter((c) => c.estado !== 'desconectado').length}`} rotulo="conexões funcionando" />
               <Numero valor={precisam} rotulo="precisam de alguém" detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
               <Numero valor={reais(total)} rotulo="custo do mês" detalhe={`teto ${reais(teto)}`} />
-              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${achados} achado(s) na auditoria` : undefined} />
+              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
             </Caixa>
             <nav aria-label="Seções" className="flex flex-wrap gap-1.5">
               {secoes.map((s) => (
@@ -433,8 +434,8 @@ function Cofre() {
       setCreds((xs) => xs.map((x) => (x.id === c.id ? { ...x, situacao: 'revogada', revogada_em: new Date().toLocaleDateString('pt-BR') } : x)))
       for (const a of afetados) definirEstadoConector(a.id, { estado: 'erro_credencial', mensagem: `Credencial ${c.titular} revogada por ${usuario.nome}: ${motivo}` })
       registrar(`${usuario.nome} revogou a credencial ${c.titular}: ${motivo}`, 'credencial.revogar')
-      loja.avisar({ para: [], tipo: 'sistema', setor: 'fiscal', titulo: `Credencial revogada: ${c.titular}`, detalhe: `${afetados.length} conector(es) pausado(s) até uma nova credencial`, destino: { modulo: 'config', aba: 'conectores' } })
-      loja.toast(`Revogada. ${afetados.length} conector(es) pausado(s) e o setor avisado.`)
+      loja.avisar({ para: [], tipo: 'sistema', setor: 'fiscal', titulo: `Credencial revogada: ${c.titular}`, detalhe: `${plural(afetados.length, 'conector pausado', 'conectores pausados')} até uma nova credencial`, destino: { modulo: 'config', aba: 'conectores' } })
+      loja.toast(`Revogada. ${plural(afetados.length, 'conector pausado', 'conectores pausados')} e o setor avisado.`)
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'O cofre não respondeu.')
     } finally {
@@ -465,18 +466,23 @@ function Cofre() {
         {lista.length === 0 ? (
           <EstadoVazio icone={LockKeyIcon} titulo="Cofre vazio" descricao="Comece pelo e-CNPJ do escritório: ele abre o Integra Contador, o eSocial e as notas." />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {lista.map((c) => {
+          <ListaComTeto
+            teto={8}
+            itens={lista}
+            chave={(c) => c.id}
+            titulo="Cofre de credenciais"
+            vazio={null}
+            render={(c) => {
               const sit = situacaoPelaValidade(c)
               const dias = diasAte(c.validade)
               return (
-                <li key={c.id} data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'text-muted-foreground grayscale')}>
+                <div data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'text-muted-foreground grayscale')}>
                   {c.tipo.includes('procuracao') ? <ShieldCheckIcon className="text-muted-foreground size-5 shrink-0" /> : c.tipo === 'ecnpj_escritorio' || c.tipo === 'a1_cliente' ? <CertificateIcon className="text-muted-foreground size-5 shrink-0" /> : <KeyIcon className="text-muted-foreground size-5 shrink-0" />}
                   <span className="min-w-0 flex-1 basis-60">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       {c.titular}
                       <SeloEstado tom={sit === 'ativa' ? 'ok' : sit === 'vencendo' ? 'atencao' : sit === 'revogada' ? 'neutro' : 'erro'}>
-                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${dias} dias` : sit === 'vencida' ? 'vencida' : `revogada em ${c.revogada_em}`}
+                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${plural(dias ?? 0, 'dia', 'dias')}` : sit === 'vencida' ? 'vencida' : c.revogada_em ? `revogada em ${c.revogada_em}` : 'revogada'}
                       </SeloEstado>
                     </span>
                     <span className="text-muted-foreground block text-xs">
@@ -484,13 +490,13 @@ function Cofre() {
                       {c.validade ? ` · vale até ${c.validade}` : ''} · usada em {c.servicos.map((s) => catalogoConectores.find((x) => x.id === s)?.nome ?? s).join(', ')}
                     </span>
                     <span className="text-muted-foreground block text-xs">
-                      {c.usos_mes.toLocaleString('pt-BR')} uso(s) no mês · último {c.ultimo_uso}
+                      {plural(c.usos_mes, 'uso', 'usos')} no mês · último {c.ultimo_uso}
                       {c.compartilhada_com.length ? ` · compartilhada com ${c.compartilhada_com.join(', ')}${c.termo ? '' : ' (sem termo)'}` : ''} · impressão <code>{c.impressao}</code>
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-1">
                     {ocupado === c.id && <SpinnerIcon className="size-4 animate-spin" aria-label="Aguardando o cofre" />}
-                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setVendoUso(c)}>
+                    <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => setVendoUso(c)}>
                       <ClockCounterClockwiseIcon /> Uso
                     </Button>
                     {pode && sit !== 'revogada' && (
@@ -504,12 +510,12 @@ function Cofre() {
                       />
                     )}
                   </span>
-                </li>
+                </div>
               )
-            })}
-          </ul>
+            }}
+          />
         )}
-        <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setMostrarRevogadas((v) => !v)}>
+        <Button size="sm" variant="ghost" className="w-fit rounded-full" data-leitura-livre onClick={() => setMostrarRevogadas((v) => !v)}>
           {mostrarRevogadas ? 'Esconder revogadas' : 'Mostrar revogadas'}
         </Button>
       </Caixa>
@@ -636,8 +642,8 @@ function Rotinas() {
       const res = await servicos.conectores.reprocessar(r.id)
       setRotinas((xs) => xs.map((x) => (x.id === r.id ? { ...x, situacao: 'ok', fila: 0, erros: 0, arquivos_com_erro: [], ultima_execucao: 'agora', proxima: x.frequencia } : x)))
       if (con) definirEstadoConector(con.id, { fila: 0, erros: 0, ultima_execucao: new Date().toISOString(), ...(con.estado === 'limite' ? {} : {}) })
-      registrar(`${usuario.nome} reprocessou ${r.nome}: ${res.dados.processados} item(ns)`, 'rotina.reprocessar')
-      loja.toast(`${r.nome}: ${res.dados.processados} item(ns) processado(s). A fila andou.`)
+      registrar(`${usuario.nome} reprocessou ${r.nome}: ${plural(res.dados.processados, 'item', 'itens')}`, 'rotina.reprocessar')
+      loja.toast(`${r.nome}: ${plural(res.dados.processados, 'item processado', 'itens processados')}. A fila andou.`)
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'A rotina não respondeu.')
     } finally {
@@ -651,9 +657,14 @@ function Rotinas() {
       {rotinas.length === 0 ? (
         <EstadoVazio titulo="Nenhuma rotina" descricao="As rotinas aparecem quando os conectores são ligados." />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {rotinas.map((r) => (
-            <li key={r.id} data-rotina={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+        <ListaComTeto
+          teto={8}
+          itens={rotinas}
+          chave={(r) => r.id}
+          titulo="Saúde das rotinas"
+          vazio={null}
+          render={(r) => (
+            <div data-rotina={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
               <span className="min-w-0 flex-1 basis-60">
                 <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                   {r.nome}
@@ -665,7 +676,7 @@ function Rotinas() {
               </span>
               <span className="flex gap-1">
                 {r.arquivos_com_erro.length > 0 && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setVendo(r)}>
+                  <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => setVendo(r)}>
                     {r.arquivos_com_erro.length} com erro
                   </Button>
                 )}
@@ -675,9 +686,9 @@ function Rotinas() {
                   </Button>
                 )}
               </span>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
       {vendo && (
         <GavetaFormulario aberta onFechar={() => setVendo(null)} titulo={`Com erro · ${vendo.nome}`} descricao="O que a rotina não conseguiu na última execução. Reprocessar tenta de novo." acao="Fechar" onAcao={() => setVendo(null)}>
@@ -701,42 +712,50 @@ function Custo() {
   const { usuario } = useSessao()
   const pode = usePode('conector.teto')
   const [teto, setTeto] = usePersistente<number>('s09:conectores:teto', tetoInicial)
-  const [editando, setEditando] = useState(false)
   const custos = custosIniciais()
   const total = custos.reduce((s, c) => s + c.valor, 0)
   const porCliente = custoPorCliente()
   const max = Math.max(1, ...custos.map((c) => c.valor))
+  const conectores = useConectores()
+  const confirmar = useConfirmar()
+  const [recusas, setRecusas] = useState(0)
 
-  const aplicarTeto = (novo: number) => {
-    setTeto(novo)
-    const pagos = catalogoConectores.filter((c) => c.pago)
-    if (total >= novo) {
-      for (const c of pagos) definirEstadoConector(c.id, { estado: 'pausado_teto' })
-      loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${pagos.length} conectores pagos pausados; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
-      loja.toast(`Teto de ${reais(novo)} já atingido: os conectores pagos pausaram e você foi avisado.`)
-    } else {
-      for (const c of pagos) definirEstadoConector(c.id, { estado: 'ativo' })
-      loja.toast(`Teto do mês: ${reais(novo)}.`)
+  const aplicarTeto = async (novo: number) => {
+    const pagos = conectores.filter((c) => catalogoConectores.some((x) => x.id === c.id && x.pago))
+    // Só pausa o que está ativo e só religa o que o próprio teto pausou: desconectado e com erro ficam como estão.
+    const atingido = total >= novo
+    const mudam = pagos.filter((c) => c.estado === (atingido ? 'ativo' : 'pausado_teto'))
+    if (atingido && mudam.length) {
+      const segue = await confirmar({
+        titulo: 'Pausar os conectores pagos?',
+        descricao: `O gasto do mês já é ${reais(total)}. Com o teto em ${reais(novo)}, ${plural(mudam.length, 'conector pago pausa', 'conectores pagos pausam')} agora; os gratuitos seguem.`,
+        acao: 'Salvar e pausar',
+        perigo: true,
+      })
+      // Recusado: o campo nasce de novo com o teto que está gravado.
+      if (!segue) return setRecusas((n) => n + 1)
     }
+    const antes = teto
+    setTeto(novo)
+    for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
+    if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
     registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
+    loja.toastDesfazer(atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`, () => {
+      setTeto(antes)
+      for (const c of mudam) definirEstadoConector(c.id, { estado: c.estado })
+      registrar(`${usuario.nome} desfez a troca do teto: voltou a ${reais(antes)}`, 'conector.teto')
+    })
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <Caixa>
-        <TituloBloco
-          descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua."
-          acao={
-            pode && (
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEditando(true)}>
-                Definir teto
-              </Button>
-            )
-          }
-        >
-          Custo do mês por conector
-        </TituloBloco>
+        <TituloBloco descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua.">Custo do mês por conector</TituloBloco>
         <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} unidade="" />
+        <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
+          Teto do mês
+          <ValorEditavel key={recusas} rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />
+        </p>
         {custos.length === 0 ? (
           <EstadoVazio titulo="Sem custo neste mês" compacto />
         ) : (
@@ -748,7 +767,7 @@ function Custo() {
                 <span className="bg-sunken col-span-2 h-1.5 overflow-hidden rounded-full">
                   <span className="bg-foreground/60 block h-full rounded-full" style={{ width: `${(c.valor / max) * 100}%` }} />
                 </span>
-                <span className="text-muted-foreground col-span-2 text-xs">{c.consultas.toLocaleString('pt-BR')} consulta(s)</span>
+                <span className="text-muted-foreground col-span-2 text-xs">{plural(c.consultas, 'consulta', 'consultas')}</span>
               </li>
             ))}
           </ul>
@@ -759,31 +778,23 @@ function Custo() {
         {porCliente.length === 0 ? (
           <EstadoVazio titulo="Ainda sem consumo por cliente" compacto />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y text-sm">
-            {porCliente.map((c) => (
-              <li key={c.cliente} className="flex justify-between gap-3 py-2">
-                <span className="truncate">{c.cliente}</span>
-                <span className="tabular-nums">{reais(c.valor)}</span>
-              </li>
-            ))}
-          </ul>
+          <ListaComTeto
+            teto={8}
+            itens={porCliente}
+            chave={(c) => c.cliente}
+            titulo="Custo por cliente"
+            vazio={null}
+            classeLista="divide-border/70 flex flex-col divide-y text-sm"
+            render={(c) => (
+              <div className="flex justify-between gap-3 py-2">
+                <span className="min-w-0 truncate" title={c.cliente}>{c.cliente}</span>
+                <span className="shrink-0 tabular-nums">{reais(c.valor)}</span>
+              </div>
+            )}
+          />
         )}
       </Caixa>
-      {editando && <EditarTeto teto={teto} total={total} onFechar={() => setEditando(false)} onSalvar={(v) => (aplicarTeto(v), setEditando(false))} />}
     </div>
-  )
-}
-
-function EditarTeto({ teto, total, onFechar, onSalvar }: { teto: number; total: number; onFechar: () => void; onSalvar: (v: number) => void }) {
-  const [v, setV] = useState(String(teto))
-  const n = Number(v.replace(/\./g, '').replace(',', '.'))
-  const valido = Number.isFinite(n) && n > 0
-  return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo="Teto de custo do mês" descricao={`Gasto até agora: ${reais(total)}. Abaixo disso, os conectores pagos pausam na hora.`} acao="Salvar teto" acaoDesabilitada={!valido} onAcao={() => onSalvar(n)}>
-      <Campo rotulo="Teto em reais" erro={!valido ? 'Informe um valor maior que zero.' : n <= total ? 'Abaixo do gasto do mês: os conectores pagos pausam ao salvar.' : undefined}>
-        {(id) => <CampoTexto id={id} valor={v} onMudar={setV} mono />}
-      </Campo>
-    </GavetaFormulario>
   )
 }
 
@@ -796,15 +807,25 @@ function CoberturaClientes() {
   const visiveis = linhas.filter((l) => !soFalta || l.cob.itens.some((i) => i.caminho === 'falta'))
   return (
     <Caixa>
-      <TituloBloco descricao="Para cada cliente, pelo perfil e pela UF: de onde vem cada documento e o que ainda falta para capturar sozinho." acao={<Interruptor ligado={soFalta} onMudar={setSoFalta} rotulo="Só com falta" />}>
+      <TituloBloco descricao="Para cada cliente, pelo perfil e pela UF: de onde vem cada documento e o que ainda falta para capturar sozinho." acao={
+          // Filtro é consulta: continua ligando no celular.
+          <span data-leitura-livre>
+            <Interruptor ligado={soFalta} onMudar={setSoFalta} rotulo="Só com falta" />
+          </span>
+        }>
         Cobertura por cliente
       </TituloBloco>
       {visiveis.length === 0 ? (
         <EstadoVazio icone={CheckCircleIcon} titulo="Cobertura completa" descricao="Nenhum cliente com captura faltando." compacto />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {visiveis.map(({ c, cob }) => (
-            <li key={c.id} className="flex flex-col gap-1.5 py-3">
+        <ListaComTeto
+          teto={8}
+          itens={visiveis}
+          chave={(l) => l.c.id}
+          titulo="Cobertura por cliente"
+          vazio={null}
+          render={({ c, cob }) => (
+            <div className="flex flex-col gap-1.5 py-3">
               <span className="text-sm font-medium">
                 {c.codigo} · {c.nome} <span className="text-muted-foreground text-xs font-normal">· {cob.municipio}/{cob.uf}</span>
               </span>
@@ -816,9 +837,9 @@ function CoberturaClientes() {
                   </span>
                 ))}
               </span>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </Caixa>
   )
@@ -836,17 +857,22 @@ function Auditoria({ onIr }: { onIr: (s: Secao) => void }) {
       {achados.length === 0 ? (
         <EstadoVazio icone={ShieldCheckIcon} titulo="Nada a corrigir" descricao="Credenciais em uso, válidas, com termo e rotação em dia." compacto />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {achados.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+        <ListaComTeto
+          teto={8}
+          itens={achados}
+          chave={(a) => a.id}
+          titulo="Auditoria mensal"
+          vazio={null}
+          render={(a) => (
+            <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <Badge variant={a.tipo === 'vencendo' ? 'erro' : 'destaque'}>{rotulo[a.tipo]}</Badge>
               <span className="min-w-0 grow basis-40">{a.texto}</span>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIr('cofre')}>
+              <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => onIr('cofre')}>
                 Abrir no cofre
               </Button>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </Caixa>
   )

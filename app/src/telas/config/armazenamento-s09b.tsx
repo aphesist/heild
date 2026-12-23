@@ -4,16 +4,17 @@ import { useEffect, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa } from '@/components/compostos/blocos'
-import { EstadoErro, useConfirmar } from '@/components/kit'
+import { EstadoErro, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, Segmentado } from '@/components/ui/formulario'
 import { agentesIniciais, CHAVE_AGENTES, ID_CLIENTE_OAUTH_HEILD, novoCodigoPareamento, passosWorkspace, pastasDoServidor, provedorDe, VERSAO_AGENTE, type AgenteLocal, type SistemaAgente, type TipoArmazenamento } from '@/dados/armazenamento'
 import { definirEstadoConector } from '@/dados/conectores'
 import type { ConectorArmazenamento } from '@/dados/configuracoes'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
+import { plural } from '@/telas/financeiro/comum'
 import { tempoRelativo } from './comum-s09'
 
 /**
@@ -235,7 +236,7 @@ export function ParearAgente({ onPareado }: { onPareado: (a: { dispositivo: stri
         </li>
         <li className="flex flex-wrap items-center gap-2">
           <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">2</span>
-          Na instalação, digite o código de pareamento (vale 15 minutos, uma vez só):
+          Na instalação, digite o código de pareamento (vale 1 hora, uma vez só):
           <code className="bg-raised shadow-contorno rounded-md px-3 py-1 font-mono text-base tracking-widest" aria-label="Código de pareamento">
             {codigo}
           </code>
@@ -283,7 +284,6 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
   const { usuario } = useSessao()
   const confirmar = useConfirmar()
   const [agentes, setAgentes] = useAgentes()
-  const [editando, setEditando] = useState(false)
   const [revogando, setRevogando] = useState(false)
   const a = agentes.find((x) => x.id === agenteId)
   const [, setTique] = useState(0)
@@ -336,62 +336,39 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
         )}
       </span>
       <span className="text-muted-foreground">
-        {revogado ? `revogado por ${a.revogado_por} em ${new Date(a.revogado_em!).toLocaleString('pt-BR')}` : `última sincronização ${tempoRelativo(a.ultima_sincronizacao)} · ${a.arquivos.toLocaleString('pt-BR')} arquivos · pareado por ${a.pareado_por} em ${new Date(a.pareado_em).toLocaleDateString('pt-BR')}`}
+        {revogado ? `revogado por ${a.revogado_por} em ${new Date(a.revogado_em!).toLocaleString('pt-BR')}` : `última sincronização ${tempoRelativo(a.ultima_sincronizacao)} · ${plural(a.arquivos, 'arquivo', 'arquivos')} · pareado por ${a.pareado_por} em ${new Date(a.pareado_em).toLocaleDateString('pt-BR')}`}
       </span>
       {!revogado && !a.online && (
         <span className="text-destructive-text flex items-start gap-1">
           <WarningIcon className="mt-0.5 size-3.5 shrink-0" /> O servidor está desligado ou sem internet. Os documentos continuam no índice; abrir e gravar volta quando o agente reconectar.
         </span>
       )}
-      <span className="flex flex-wrap gap-1">
-        {a.pastas.map((p) => (
-          <code key={p} className="bg-sunken rounded-full px-2 py-0.5">
-            {p}
-          </code>
-        ))}
+      {/* As pastas lidas e gravadas pelo agente se escolhem no próprio valor; tirar uma tira os arquivos dela da busca. */}
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+        <span className="text-muted-foreground">Pastas compartilhadas:</span>
+        <ValorEditavel
+          rotulo={`Pastas compartilhadas de ${a.dispositivo}`}
+          valor={a.pastas}
+          desabilitado={revogado}
+          vazio="nenhuma"
+          config={{ tipo: 'multipla', opcoes: [...new Set([...pastasDoServidor[a.so], ...a.pastas])].map((p) => ({ valor: p, rotulo: p })), outra: true }}
+          onMudar={(v) => {
+            const pastas = v as string[]
+            // Erro lançado: o valor volta e o motivo aparece ao lado.
+            if (!pastas.length) throw new Error('O agente precisa de pelo menos uma pasta; para parar de ler, revogue o dispositivo.')
+            setAgentes((xs) => xs.map((x) => (x.id === a.id ? { ...x, pastas } : x)))
+          }}
+          className="min-w-0 font-mono break-all"
+        />
       </span>
       {!revogado && (
         <span className="flex flex-wrap gap-1">
-          <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => setEditando(true)}>
-            Pastas compartilhadas
-          </Button>
           <Button size="sm" variant="ghost" className="text-destructive-text h-7 rounded-full" disabled={revogando} onClick={() => void revogar()}>
             <ProhibitIcon /> Revogar dispositivo
           </Button>
         </span>
       )}
-      {editando && <EditarPastas a={a} onFechar={() => setEditando(false)} onSalvar={(pastas) => (setAgentes((xs) => xs.map((x) => (x.id === a.id ? { ...x, pastas } : x))), setEditando(false), loja.toast('Pastas compartilhadas atualizadas. O agente aplica na próxima sincronização.'))} />}
     </div>
-  )
-}
-
-function EditarPastas({ a, onFechar, onSalvar }: { a: AgenteLocal; onFechar: () => void; onSalvar: (p: string[]) => void }) {
-  const [pastas, setPastas] = useState(a.pastas)
-  const [outra, setOutra] = useState('')
-  const opcoes = [...new Set([...pastasDoServidor[a.so], ...a.pastas])]
-  return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Pastas de ${a.dispositivo}`} descricao="Só estas pastas são lidas e gravadas pelo agente. Tirar uma pasta tira os arquivos dela da busca (o índice fica no histórico)." acao="Salvar" acaoDesabilitada={!pastas.length} onAcao={() => onSalvar(pastas)}>
-      <ul className="flex flex-col gap-1.5 text-sm">
-        {opcoes.map((p) => (
-          <li key={p}>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" className="accent-foreground size-4" checked={pastas.includes(p)} onChange={(e) => setPastas((xs) => (e.target.checked ? [...xs, p] : xs.filter((x) => x !== p)))} />
-              <code className="text-xs">{p}</code>
-            </label>
-          </li>
-        ))}
-      </ul>
-      <Campo rotulo="Outra pasta do servidor" ajuda="Caminho completo, como o servidor mostra.">
-        {(id) => (
-          <span className="flex gap-2">
-            <CampoTexto id={id} valor={outra} onMudar={setOutra} mono />
-            <Button type="button" variant="outline" className="rounded-full" disabled={!outra.trim()} onClick={() => (setPastas((xs) => [...new Set([...xs, outra.trim()])]), setOutra(''))}>
-              Incluir
-            </Button>
-          </span>
-        )}
-      </Campo>
-    </GavetaFormulario>
   )
 }
 

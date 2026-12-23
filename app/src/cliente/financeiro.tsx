@@ -5,6 +5,7 @@ import { EstadoErro, EstadoVazio, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { contratosDoCenario, faturasDoCenario, rotuloFatura, type Fatura } from '@/dados/financeiro'
 import { servicos } from '@/servicos'
+import { plural } from '@/telas/financeiro/comum'
 import { ator, type Ctx } from './contexto'
 import { agoraTexto, brl, informeAnual } from './dados'
 import { useFinanceiroApp } from './estado'
@@ -250,7 +251,7 @@ function FolhaPagar({ f, ctx, onFechar, onSegundaVia }: { f: Fatura; ctx: Ctx; o
     <Folha titulo={`Pagar ${f.competencia}`} onFechar={onFechar}>
       {via && (
         <div className="bg-sunken rounded-md px-3 py-2 text-xs">
-          <p className="font-medium">2ª via atualizada ({via.dias} dias de atraso)</p>
+          <p className="font-medium">2ª via atualizada ({plural(via.dias, 'dia', 'dias')} de atraso)</p>
           <p>
             Original {brl(f.valor)} + multa {brl(via.multa)} + juros {brl(via.juros)} = <strong className="font-medium">{brl(via.total)}</strong>, vence {via.vencimento}.
           </p>

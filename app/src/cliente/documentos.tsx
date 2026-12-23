@@ -4,9 +4,10 @@ import { useLoja } from '@/ambiente/loja'
 import { EstadoErro, EstadoVazio, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { PaginaDocumento } from '@/components/compostos/visualizador-documento'
-import { visivelAoCliente, type Documento } from '@/dados/arquivos'
+import { rotuloTipoDoc, visivelAoCliente, type Documento } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { cn } from '@/lib/utils'
+import { plural } from '@/telas/financeiro/comum'
 import { ator, type Area, type Ctx } from './contexto'
 import { agoraHora, agoraTexto, HOJE, protocolo } from './dados'
 import { useGuiasInformadas, useLinks, type LinkCompartilhado } from './estado'
@@ -155,7 +156,7 @@ function LinhaDoc({ d, ctx, onAbrir }: { d: Documento; ctx: Ctx; onAbrir: () => 
       <span className="min-w-0 flex-1">
         <span className="block truncate">{d.nome}</span>
         <span className="text-muted-foreground block text-xs">
-          {grupoDoc(d) === 'permanentes' ? 'permanente' : d.tipo} · {d.quando}
+          {grupoDoc(d) === 'permanentes' ? 'permanente' : rotuloTipoDoc[d.tipo]} · {d.quando}
           {enviado ? ' · enviado por você' : ''}
         </span>
       </span>
@@ -166,14 +167,14 @@ function LinhaDoc({ d, ctx, onAbrir }: { d: Documento; ctx: Ctx; onAbrir: () => 
 
 function LinksAtivos({ links, ativos, onRevogar }: { links: LinkCompartilhado[]; ativos: number; onRevogar: (id: string) => void }) {
   return (
-    <Bloco titulo={`Links compartilhados (${ativos} ativos)`}>
+    <Bloco titulo={`Links compartilhados (${plural(ativos, 'ativo', 'ativos')})`}>
       {links.map((l) => {
         const vencido = mesDia(l.expiraEm) < mesDia(HOJE)
         return (
           <div key={l.id} className="flex items-start gap-2 text-sm">
             <LinkIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate">
+              <span className="block break-words">
                 {l.nomes.join(', ')} → {l.para}
               </span>
               <span className="text-muted-foreground block text-xs">
@@ -348,7 +349,7 @@ function FolhaCompartilhar({ d, ctx, onFechar }: { d: Documento; ctx: Ctx; onFec
         const id = `lk-${Date.now().toString(36)}`
         const s = senha ? String(Math.floor(1000 + Math.random() * 9000)) : undefined
         setLinks((l) => [{ id, docIds: [d.id], nomes: [d.nome], para: para.trim(), validadeDias: dias, expiraEm: expira, senha, criadoEm: agoraTexto(), acessos: [] }, ...l])
-        ctx.registrar(`Compartilhou ${d.nome} com ${para.trim()} por link de ${dias} dias${senha ? ' com senha' : ''}`)
+        ctx.registrar(`Compartilhou ${d.nome} com ${para.trim()} por link de ${plural(Number(dias), 'dia', 'dias')}${senha ? ' com senha' : ''}`)
         setGerado({ url: `https://${'arquivos'}.heild.app/l/${id}`, senha: s, fonte: r.fonte })
         // O terceiro abre o link um pouco depois (acesso registrado com data, hora e IP).
         setTimeout(() => setLinks((l) => l.map((x) => (x.id === id ? { ...x, acessos: [{ quando: `hoje ${agoraHora()}`, ip: '177.92.4.18' }] } : x))), 6000)
@@ -382,7 +383,7 @@ function FolhaCompartilhar({ d, ctx, onFechar }: { d: Documento; ctx: Ctx; onFec
       ) : (
         <>
           <p className="flex items-center gap-2 text-sm">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> Link pronto, vale {validade} dias.
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> Link pronto, vale {plural(Number(validade), 'dia', 'dias')}.
           </p>
           <code className="bg-sunken rounded-md px-3 py-2 text-xs break-all">{gerado.url}</code>
           {gerado.senha && <p className="text-sm">Senha: <strong className="font-mono font-medium">{gerado.senha}</strong> (mande por outro canal)</p>}
@@ -426,7 +427,7 @@ function FolhaPacote({ ctx, docs, onFechar }: { ctx: Ctx; docs: Documento[]; onF
       rodape={
         !res && (
           <Button className="rounded-full" disabled={doMes.length === 0 || carregando} onClick={gerar}>
-            <ArchiveIcon /> {carregando ? 'Montando o pacote…' : `Gerar zip (${doMes.length} arquivos)`}
+            <ArchiveIcon /> {carregando ? 'Montando o pacote…' : `Gerar zip (${plural(doMes.length, 'arquivo', 'arquivos')})`}
           </Button>
         )
       }

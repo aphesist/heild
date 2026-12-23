@@ -41,7 +41,12 @@ export const dataDeDiaMes = (ddmm: string): string | null => {
   return m ? `${ANO}-${m[2]}-${m[1]}` : null
 }
 export const diaMesDeData = (iso?: string | null): string => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '')
-export const horaCurta = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+// Um formatador só: a loja formata a hora de cada atividade a cada mudança, e criar um por chamada travava a tela com o banco cheio.
+const formatoHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })
+export const horaCurta = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : formatoHora.format(d)
+}
 
 /** O que o mapeador precisa olhar no banco para traduzir nomes em ids (e de volta). */
 export interface Consulta {

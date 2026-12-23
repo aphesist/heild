@@ -5,6 +5,7 @@ import { BuscaGlobal } from '@/ambiente/busca-global'
 import { useContadorChat } from '@/ambiente/contadores-s01'
 import { abrirChat } from '@/ambiente/interna'
 import { useNavegacao } from '@/ambiente/loja'
+import { useSessao } from '@/ambiente/sessao'
 import { LARGURA_ABERTA, LARGURA_FECHADA } from '@/components/compostos/barra-lateral'
 import { SoLeituraNoCelular } from '@/components/compostos/edite-no-computador'
 import { Contador } from '@/components/ui/badge'
@@ -136,8 +137,11 @@ export function Moldura({ lateral, cabecalho, children, className, semMenuInferi
 /** Configurações no celular: só leitura, com o aviso "edite no computador" (S01-A07). */
 function ConteudoMoldura({ celular, children }: { celular: boolean; children: ReactNode }) {
   const modulo = hashParaDestino(useHash())?.modulo
+  const { permissoes } = useSessao()
+  // Quem não entra em Configurações fica na tela em que estava, mesmo com o endereço apontando para lá: essa não se trava.
+  const emConfig = modulo === 'config' && permissoes.modulos.includes('config')
   return (
-    <SoLeituraNoCelular ativo={celular && modulo === 'config'} texto="Configurações mudam o escritório inteiro: no celular, só para conferir.">
+    <SoLeituraNoCelular ativo={celular && emConfig} texto="Configurações mudam o escritório inteiro: no celular, só para conferir.">
       {children}
     </SoLeituraNoCelular>
   )

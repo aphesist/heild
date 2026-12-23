@@ -15,7 +15,7 @@ import { CHAVE_NUMEROS, numeroDaConversa, numeroNoAr, numeroProprioDe, numerosIn
 import { argumentosDoEnvio, anexoDoEnvio, categoriasEnvio, CHAVE_ENVIO, envioInicial, modoDe, textoDoEnvio, type ArgumentosEnvio, type ConfigEnvio } from './envio'
 import { fluxoGuardadoInicial, iniciarFluxo, passarTempo, publicada, responderFluxo, type CtxFluxo, type ExecucaoFluxo, type FluxoGuardado, type PassoFluxo } from './fluxo'
 import { estaAberto, feriadosIniciais, horarioInicial, horariosIniciais, janelaDoSetor, quandoAbre, saidaDoAviso, textoForaDoHorario, type HorarioEscritorio } from './horario'
-import { identificar, nomeDeQuemFala, pareceDeOutroSetor, proximoPasso, reconhecer, type CtxTriagem, type QuemFala } from './triagem'
+import { identificar, NOME_TRIAGEM, nomeDeQuemFala, pareceDeOutroSetor, proximoPasso, reconhecer, type CtxTriagem, type QuemFala } from './triagem'
 import { acharPergunta, lerPerguntas } from './perguntas'
 import { agoraCrm, hojeCrm, horaDoCrm, lerMomento } from './relogio'
 
@@ -29,7 +29,7 @@ import { agoraCrm, hojeCrm, horaDoCrm, lerMomento } from './relogio'
 type Loja = ReturnType<typeof useLoja>
 type Mensagem = Extract<ItemConversa, { tipo: 'mensagem' }>
 
-export const NOME_TRIAGEM = 'Integrante de Atendimento'
+export { NOME_TRIAGEM }
 export const CHAVE_FLUXOS = 'crm.fluxos'
 /** Tempo de "digitando" do integrante e do chatbot (demonstração). */
 const PENSA = 1300

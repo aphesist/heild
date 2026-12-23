@@ -171,6 +171,9 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
   const aberto = l.situacao === 'aguardando' || l.situacao === 'parcial'
   const podeTirar = aberto && posso && !jaAprovei && l.aprovacoes.length === 0
   const corrigido = podeTirar && fora.length > 0
+  // O valor editável compara por referência: a lista das contas mantidas só muda quando muda o conteúdo (senão renderiza sem parar).
+  const chaveMantidas = JSON.stringify(l.itens.filter((i) => !fora.includes(i.conta)).map((i) => i.conta))
+  const mantidas = useMemo(() => JSON.parse(chaveMantidas) as string[], [chaveMantidas])
   const teto = tConfig[0]?.teto_whatsapp ?? 3_000
   const aprovar = (canal: 'app' | 'whatsapp') => {
     const depois = noApp(() => repos.bpo.lotes.aprovar(l.id, eu, podeTirar ? fora : [], canal))
@@ -213,7 +216,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
               ·{' '}
               <ValorEditavel
                 rotulo="Contas a pagar neste lote"
-                valor={l.itens.filter((i) => !fora.includes(i.conta)).map((i) => i.conta)}
+                valor={mantidas}
                 config={{ tipo: 'multipla', outra: false, opcoes: l.itens.map((i) => ({ valor: i.conta, rotulo: `${i.fornecedor} · ${brl(i.valor)}` })) }}
                 formatar={(v) => `${v.length} de ${l.itens.length} contas`}
                 desfazer={false}

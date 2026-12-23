@@ -9,12 +9,13 @@ import { dpDe, fiscalDe } from '@/dados/painel'
 import { catalogoServicos, certidoesDe, emissorDe, painelSocioDe, rotuloEstadoServico, type EstadoServico, type ServicoExtra } from '@/dados/servicos-extras'
 import { cn } from '@/lib/utils'
 import { idDoUsuario, primeiroNome, type Ctx } from './contexto'
-import { Bloco, Faixa, Folha, Progresso, TituloTela } from './pecas'
+import { Bloco, Faixa, Folha, Progresso, TituloTela, emDias } from './pecas'
 import { useConsultorApp, type MsgConsultor } from './estado'
 import { EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/telas/financeiro/comum'
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
@@ -502,7 +503,7 @@ function Certidoes({ ctx }: { ctx: Ctx }) {
                 {dias < 0 ? <WarningIcon className="text-destructive size-4 shrink-0" weight="fill" /> : dias < 15 ? <WarningIcon className="text-warning size-4 shrink-0" /> : <CheckCircleIcon className="text-success size-4 shrink-0" weight="fill" />}
                 <span className="min-w-0 flex-1">
                   <span className="block">{c.nome}</span>
-                  <span className="text-muted-foreground block text-xs">{nova ? `${nova.situacao.replace(/_/g, ' ')} · nº ${nova.numero} · vale até ${nova.valida}` : dias < 0 ? `vencida há ${-dias} dias` : `vale por mais ${dias} dias`}</span>
+                  <span className="text-muted-foreground block text-xs">{nova ? `${nova.situacao.replace(/_/g, ' ')} · nº ${nova.numero} · vale até ${nova.valida}` : dias < 0 ? `vencida há ${emDias(-dias)}` : `vale por mais ${emDias(dias)}`}</span>
                 </span>
                 <Button size="sm" variant={dias < 15 ? 'default' : 'ghost'} className="rounded-full" disabled={emitindo === c.id || ctx.leitura !== null} onClick={() => emitir(c)}>
                   {emitindo === c.id ? 'Emitindo…' : nova ? 'Emitir de novo' : 'Emitir'}
@@ -588,7 +589,7 @@ function SimuladorFolha({ ctx }: { ctx: Ctx }) {
             Rescisão sem justa causa, estimada: <strong className="font-medium">{brl(rescisao)}</strong> (aviso, férias, 13º proporcionais e multa de 40% do FGTS).
           </p>
         )}
-        <p className="text-muted-foreground text-xs">Estimativa com a folha de {quadro} empregados. O valor exato sai do DP.</p>
+        <p className="text-muted-foreground text-xs">Estimativa com a folha de {plural(quadro, 'empregado', 'empregados')}. O valor exato sai do DP.</p>
         <Button
           size="sm"
           variant="outline"
@@ -631,7 +632,7 @@ function Irpf({ ctx }: { ctx: Ctx }) {
           className="w-fit rounded-full"
           disabled={feitos.length < 3}
           onClick={() => {
-            registrar(`Enviou ${feitos.length} documentos do IRPF`)
+            registrar(`Enviou ${plural(feitos.length, 'documento', 'documentos')} do IRPF`)
             ctx.avisarApp('Documentos do IRPF enviados. A declaração fica pronta em março.')
           }}
         >

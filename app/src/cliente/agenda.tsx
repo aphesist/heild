@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { fiscalDe } from '@/dados/painel'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cn } from '@/lib/utils'
+import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { ator, idDoUsuario, nomeSetor, oQueMandar, type Ctx } from './contexto'
 import { agoraTexto, janelasReuniao } from './dados'
 import { useReunioes, type Reuniao } from './estado'
@@ -25,10 +26,9 @@ import { horariosLivres } from './simulados'
 const horasAte = (quando: string) => {
   const m = quando.match(/(\d{2})\/(\d{2}) · (\d{2}):(\d{2})/)
   if (!m) return 99
-  const agora = new Date()
-  const alvo = new Date(2026, Number(m[2]) - 1, Number(m[1]), Number(m[3]), Number(m[4]))
-  const base = new Date(2026, 10, 18, agora.getHours(), agora.getMinutes())
-  return (alvo.getTime() - base.getTime()) / 36e5
+  const agora = lerMomento()
+  const alvo = new Date(agora.getFullYear(), Number(m[2]) - 1, Number(m[1]), Number(m[3]), Number(m[4]))
+  return (alvo.getTime() - agora.getTime()) / 36e5
 }
 
 export function Agenda({ ctx }: { ctx: Ctx }) {

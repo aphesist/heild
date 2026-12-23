@@ -1587,6 +1587,89 @@ Formato de cada registro:
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** lista aprovada pela coordenação, fechada com a BE-E6.
 
+### WF-QA-C · QA de Arquivos, Configurações, implantação e app do cliente (onda 2)
+
+#### 2026-12-23 · WF-QA-C · Pasta aberta mostra os últimos arquivos (A-1)
+
+- **Decisão:** a pasta que só tem subpastas mostra, abaixo delas, "Últimos nas pastas de dentro" (os mais recentes em qualquer nível, até 6, com "Ver todos (N)"). A árvore tem a altura do que lista, limitada à da pasta aberta (mínimo 20rem) e à da tela, rola por dentro e acompanha a rolagem da pasta longa. Abaixo de `lg`, a árvore vira o seletor "Pasta de".
+- **Por quê:** entre encurtar a árvore e mostrar os arquivos, o segundo serve melhor a quem usa: o que se procura quase sempre é o documento que acabou de chegar, e ele fica a um clique; encurtar a árvore só tirava clientes da vista. No celular, a lista de clientes empurrava a pasta para fora da tela.
+- **Telas e ações:** S09 Arquivos › Pastas.
+- **Impacto no plano:** a coordenação leva a regra a `docs/planos` (branch `main`), como proposta.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Listas com teto também em Arquivos e Configurações
+
+- **Decisão:** toda lista que cresce com o uso nestas telas mostra um teto e "Ver todos (N)": arquivos (40), fila de atenção (5), pastas sem cliente (6), manutenção (5), perguntas, modelos e memória dos integrantes (3, 5 e 6), feriados (6), subinquilinos (5), versões do tema (4), faturas (6), cofre, rotinas, custo por cliente, cobertura e auditoria (8).
+- **Por quê:** com 200 itens, o Armazenamento chegava a 44 mil elementos e os Integrantes levavam 15 s para abrir; com teto, todas as telas do grupo ficam abaixo de 1.800 elementos.
+- **Telas e ações:** S09 e S09b.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (usa `ListaComTeto` do kit).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Cenários de volume pelo mecanismo comum, com estado de tela
+
+- **Decisão:** Arquivos, Configurações e app do cliente entram em `MODULOS` e abrem como os demais, no escritório `esc-cenario:<nome>` (`cen:<nome>` no QA). O `?cenario=` saiu. Como o banco não cobre o estado que vive em `usePersistente`, o módulo diz também o ponto de partida dessas chaves (`comCenarioTela`, pelo id do escritório). Eixos próprios entram no nome: `arm-…` (armazenamento) e `con-…` (conectores).
+- **Por quê:** um mecanismo só para as três trilhas; sem o gancho, as listas dessas telas ficariam com o tamanho da demonstração em qualquer cenário.
+- **Telas e ações:** S09 e S10.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/semente/cenario.ts` (três linhas em `MODULOS`, o gancho e os eixos `extra`), `ambiente/loja.tsx` (uma linha em `usePersistente`).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · O que sobrava de edição em gaveta nestas telas
+
+- **Decisão:** destino de cada tipo de arquivo, pastas do agente local, teto de custo (Integrantes e Conectores), clientes-piloto, horários do escritório e cor do integrante padrão passam a ser editados no próprio valor. Ficam em gaveta, de propósito: "o que faz sozinho" (lista com busca e explicação por atividade, muda a autonomia em lote e por isso tem "Salvar" e "Cancelar" de verdade) e "Mover ou renomear" um arquivo (ação com conferência, não edição de um valor). "Travar estas regras" não voltou.
+- **Por quê:** regra da edição no lugar; nas duas exceções, a confirmação protege quem usa.
+- **Telas e ações:** S09 (Armazenamento, Conectores, Integrantes, Escritório, Tema, Arquivos).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Pergunta ao dono: "Travar estas regras" do time padrão
+
+- **Decisão:** pendente. O interruptor nunca era gravado e saiu na fase 6. **Recomendação:** não recriar agora; quando existir a tela de instruções pessoais sobre o integrante, o campo entra junto (é ela que a trava bloquearia).
+- **Por quê:** um interruptor que não trava nada promete o que o sistema não faz.
+- **Telas e ações:** S09 Integrantes.
+- **Impacto no plano:** 02, 3.3, se a trava for para existir.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Três correções em componentes compartilhados
+
+- **Decisão:** (1) `AbasSegmentadas` rola a faixa até a aba ativa; (2) `SoLeituraNoCelular` mantém a mesma árvore do React com e sem a trava; (3) `theme/variaveis.ts` publica `atencaoPadrao`, a cor de atenção de quem não define a própria.
+- **Por quê:** em 1024, "Conectores" e "Permissões" ficavam ativas fora de vista; no celular, ir de Arquivos para Configurações pelo endereço voltava para Arquivos (a tela remontava e regravava a própria rota); o Tema mostrava a atenção de fábrica como `#999999` quando o sistema usa âmbar.
+- **Telas e ações:** toda tela com abas; Configurações no celular; Tema.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/{abas-segmentadas,edite-no-computador}.tsx`, `theme/variaveis.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Clientes-piloto em Integrantes: a lista da WF-CRM, editada no próprio valor
+
+- **Decisão:** o card de Configurações › Integrantes lê e grava a mesma lista de CRM › Números (`usePilotos`), com a regra da WF-CRM intacta (lista vazia devolve as categorias ao cartão). A gaveta "Escolher", com um "Salvar" que não salvava nada, deu lugar ao próprio valor.
+- **Por quê:** o item 3 desta entrega pede edição no lugar, e o seletor do kit aplica a lista inteira de uma vez.
+- **Telas e ações:** Configurações › Integrantes.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`, que devolve as categorias que voltaram ao cartão, e `restaurar(ids, categorias)`, para o "Desfazer" devolver as duas coisas; `alternar` usa `definir`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Telas do grupo seguem o relógio da demonstração
+
+- **Decisão:** validades do cofre, auditoria mensal, ano da fila de atenção e, no app do cliente, "fora do horário", modo de silêncio e a antecedência da reunião comparam com o dia da demonstração, nunca com o relógio da máquina. "Fora do horário" na conversa do app passa a valer o mesmo expediente e o mesmo "Testar" do CRM (antes, 8h às 18h da máquina). Carimbo de registro novo continua com a hora real.
+- **Por quê:** a demonstração tem de mostrar a mesma coisa em qualquer dia e hora. `scripts/lib/prova-de-data-arquivos-config-app.cjs` compara 27 telas com o relógio adiantado.
+- **Telas e ações:** Arquivos, Configurações › Conectores, app do cliente (Conversa, Avisos, Agenda).
+- **Impacto no plano:** o "fora do horário" do app seguir o expediente do CRM (desligado por padrão, então o aviso deixa de aparecer) vai pela coordenação a `docs/planos` (branch `main`), como proposta.
+- **Arquivos compartilhados:** nenhum (o app só lê o relógio e o horário do CRM).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · CNPJ pela regra do núcleo, e código do agente com 1 hora
+
+- **Decisão:** os campos de CNPJ (Escritório, Assinatura, subinquilino, implantação) aceitam letras e conferem os dígitos de quem digita; o que já está gravado passa como está, porque a demonstração usa CNPJ fictício. O envio ao cliente compara com `mesmoCnpj`. O código de pareamento do agente local vale 1 hora, uma vez só. Os textos que mandavam ir a "Usuários" falam em "Equipe".
+- **Por quê:** CNPJ alfanumérico em vigor desde julho de 2026; o prazo é o de `docs/planos/apis/ARMAZENAMENTO.md`; a aba muda de nome na WF-EQUIPE.
+- **Telas e ações:** Configurações, implantação, enviar documento ao cliente.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
 #### 2026-12-22 · WF-EQUIPE · Conta criada só com o e-mail, com código de acesso
 
 - **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. A validade é uma data ("Vale até 20/11/2026 às 15h"), sem contagem regressiva; fechar a janela do código por Esc ou pelo X pede confirmação. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Revogar código" mantém a conta aguardando, sem código; "Cancelar" desativa a conta pendente. Os dois têm desfazer. Reativar uma conta cancelada devolve à espera do primeiro acesso, nunca direto a "ativa". O link de convite só vale para conta com convite por e-mail vigente. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas, com os códigos da API: `CODIGO_INVALIDO` (errado, trocado por um mais novo ou revogado: a resposta não distingue, exista a conta ou não), `CODIGO_VENCIDO` e `CODIGO_JA_USADO` (só quando o código confere) e, no excesso de tentativas, `LIMITE_TAXA`.
@@ -1666,3 +1749,30 @@ Formato de cada registro:
 - **Quem corrige:** WF-QA-A, dona do componente (`ambiente/interface.tsx`), com a pilha recolhida. Esta trilha não mexeu nele.
 - **Enquanto isso:** a base de perguntas troca o aviso em vez de empilhar, e o roteiro aciona esses botões pelo teclado, sem depender de os avisos saírem.
 - **Situação:** encaminhado pela coordenação.
+
+#### 2026-12-23 · WF-QA-C · Teto dos conectores pergunta antes de pausar
+
+- **Decisão:** teto igual ou menor que o gasto do mês abre a confirmação "Salvar e pausar"; recusar mantém o teto gravado. Só os conectores pagos ativos pausam, e ao subir o teto só voltam os que o próprio teto pausou. A troca tem "Desfazer".
+- **Por quê:** um valor digitado errado pausava tudo na hora, e subir o teto religava até o que estava desconectado ou com erro de credencial.
+- **Telas e ações:** Configurações › Conectores › Custo e teto.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Trava do celular para teclado, e "Pastas sem cliente" em uma coluna na gaveta
+
+- **Decisão:** na trava "Edite no computador", o que não é `data-leitura-livre` fica `disabled` e `aria-disabled`. O "Ver todos" de "Pastas sem cliente" é de uma coluna.
+- **Por quê:** a trava era só visual e de toque (teclado e leitor de tela acionavam); a janela virtual supõe uma coluna, e em grade sobrava meia gaveta em branco ao rolar. A correção na lista virtual do kit é da WF-QA-A; depois da junção, a grade pode voltar.
+- **Telas e ações:** Configurações no celular; toda lista longa em grade.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/edite-no-computador.tsx` (`travarLeitura`) e `components/kit/lista-com-teto.tsx` (as gavetas aplicam a trava).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Escolha múltipla longa ganha busca e "Pronto" à vista
+
+- **Decisão:** no seletor de vários itens do valor editável, a ficha quebra a linha em vez de cortar. Acima de 7 opções aparece a busca (a mesma regra da escolha única), o "Pronto" vem ao lado dela, antes das fichas, e as fichas rolam por dentro; no toque, o foco começa no "Pronto", para o teclado não abrir sozinho.
+- **Por quê:** nos clientes-piloto com 200 clientes eram 200 fichas sem busca e o "Pronto" depois de 7.600px de rolagem.
+- **Telas e ações:** todo valor editável de escolha múltipla com mais de 7 opções.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx` (só `SeletorMultipla`; a WF-QA-A mexe em outra parte do arquivo).
+- **Situação:** proposta.

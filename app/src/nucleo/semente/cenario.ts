@@ -1,6 +1,10 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
+import { cenarioAppCliente } from './cenarios/app-cliente'
+import { cenarioArquivos } from './cenarios/arquivos'
 import { cenarioBpo } from './cenarios/bpo'
+import type { Ajuda, ModuloDeCenario } from './cenarios/comum'
+import { cenarioConfig } from './cenarios/config'
 import { cenarioCrm } from './cenarios/crm'
 import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
@@ -30,6 +34,8 @@ export interface Cenario {
   valores?: 'normais' | 'extremos'
   datas?: 'vencidas' | 'hoje' | 'futuras'
   opcionais?: 'completos' | 'ausentes'
+  /** Eixos de um módulo (`arm-dropbox`, `con-captcha`): cada arquivo de cenarios/ lê os seus. */
+  extra?: Record<string, string>
 }
 
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
@@ -49,6 +55,7 @@ export function nomeCenario(c: Cenario): string {
     const v = c[k]
     if (v) partes.push((abrev[k] as Record<string, string>)[v])
   }
+  for (const k of Object.keys(c.extra ?? {}).sort()) partes.push(`${k}-${c.extra![k]}`)
   return partes.join('.') || 'base'
 }
 
@@ -57,6 +64,8 @@ export function lerCenario(nome: string): Cenario | null {
   const c: Cenario = {}
   for (const p of nome.split('.')) {
     if (/^i\d+$/.test(p)) c.itens = Number(p.slice(1))
+    const eixo = p.match(/^([a-z]+)-([a-z0-9_]+)$/)
+    if (eixo) c.extra = { ...c.extra, [eixo[1]]: eixo[2] }
     for (const k of ['texto', 'valores', 'datas', 'opcionais'] as const) {
       const achado = Object.entries(abrev[k]).find(([, a]) => a === p)
       if (achado) (c as Record<string, string>)[k] = achado[0]
@@ -121,6 +130,39 @@ export function comCenarioLista<T>(chave: string, gerar: () => T[]): T[] {
   const valor = [...grupos.values()].flatMap((g) => transformar(g, ativo!, ''))
   porChave.set(chave, { geracao, valor })
   return valor
+}
+
+/* ---------- Módulos de tela: o banco e o estado de partida ---------- */
+
+/** O que `semente/cenarios/comum.ts` entrega a um módulo. */
+const ajuda = (c: Cenario): Ajuda => ({
+  redimensionar,
+  transformar: (v) => transformar(v, c, ''),
+  semQuantidade: (v) => transformar(v, { ...c, itens: undefined }, ''),
+  texto: (s) => (c.texto ? novoTexto(s, c, 0) : s),
+})
+
+/** Módulos que, além do banco, escolhem o ponto de partida do estado de tela (`usePersistente`). */
+const COM_ESTADO_DE_TELA: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
+
+const noBanco =
+  (m: ModuloDeCenario): CenarioDeModulo =>
+  (foto, _base, c, escritorioId) =>
+    m.foto?.(foto, c, escritorioId, ajuda(c))
+
+/**
+ * O ponto de partida de uma chave de `usePersistente` num escritório de cenário
+ * (`esc-cenario:…`): o módulo dono da chave decide; sem dono, fica como está. O
+ * que já está gravado no banco passa pela transformação da fotografia.
+ */
+export function comCenarioTela<T>(escritorioId: string | null, chave: string, inicial: T): T {
+  const c = escritorioId?.startsWith(PREFIXO_CENARIO) ? lerCenario(escritorioId.slice(PREFIXO_CENARIO.length)) : null
+  if (!c) return inicial
+  for (const m of COM_ESTADO_DE_TELA) {
+    const v = m.tela?.(chave, inicial, c, ajuda(c))
+    if (v !== undefined) return v as T
+  }
+  return inicial
 }
 
 /* ---------- Domínio das entidades, lido do próprio entidades.ts ---------- */
@@ -252,6 +294,9 @@ const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
   cenarioCrm,
+  noBanco(cenarioArquivos),
+  noBanco(cenarioConfig),
+  noBanco(cenarioAppCliente),
   cenarioEquipe, // por último: ajusta a equipe depois de quem usa quem já está nela
 ]
 

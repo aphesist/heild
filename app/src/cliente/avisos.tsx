@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
+import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ItemConversa } from '@/dados/crm'
 import { cn } from '@/lib/utils'
-import { nomeSetor, useNomeEscritorio, type Ctx, type Tela } from './contexto'
+import { nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './contexto'
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
@@ -45,8 +46,10 @@ export function useCentral(ctx: Ctx) {
             id: `cv:${i.id}`,
             categoria: 'conversa' as const,
             prioridade: 'alta' as const,
-            titulo: `Resposta de ${i.de === 'integrante' ? `${i.autor} (assistente)` : i.autor} · ${nomeSetor[c.setor] ?? c.setor}`,
-            corpo: (i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo')).slice(0, 90),
+            // A mensagem automática não tem autor: o título diz o que ela é.
+            titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${quemFala(i, c.setor)}${i.de === 'integrante' ? ' (assistente)' : ''}`} · ${nomeSetor[c.setor] ?? c.setor}`,
+            // O texto vai inteiro: a lista mostra tudo (data, prazo e valor) e só o aviso que desce do topo corta.
+            corpo: i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo'),
             quando: `hoje ${i.hora}`,
             destino: { tela: 'conversa', item: c.setor },
           })),
@@ -60,7 +63,7 @@ export function useNaoLidos(ctx: Ctx) {
   return useCentral(ctx).filter((a) => !a.lido && !a.silenciado).length
 }
 
-const emSilencio = (de: string, ate: string, agora = new Date()) => {
+const emSilencio = (de: string, ate: string, agora = lerMomento()) => {
   const m = agora.getHours() * 60 + agora.getMinutes()
   const [a, b] = [de, ate].map((h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)))
   return a > b ? m >= a || m < b : m >= a && m < b
@@ -115,7 +118,7 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
         <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
-        {mostrando.canal === 'push' && mostrando.corpo && <span className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
+        {mostrando.canal === 'push' && mostrando.corpo && <span data-corte-livre className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
         {mostrando.canal === 'whatsapp' && <span className="text-muted-foreground block text-xs">O conteúdo fica no app (nunca no texto do WhatsApp).</span>}
       </span>
     </button>
@@ -185,7 +188,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
                 <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}
                   {a.prioridade === 'urgente' && <Selo tom="erro">urgente</Selo>}
-                  {a.quantidade && a.quantidade > 1 && <Selo>{a.quantidade} itens</Selo>}
+                  {(a.quantidade ?? 0) > 1 && <Selo>{a.quantidade} itens</Selo>}
                   {a.silenciado && <Selo>silenciado</Selo>}
                 </span>
               </span>

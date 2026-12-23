@@ -90,6 +90,9 @@ export function textoSobre(cor: string): string {
   return (lum + 0.05) / (0.0035 + 0.05) >= 1.05 / (lum + 0.05) ? '#0b0b0f' : '#ffffff'
 }
 
+/** O âmbar de quem não define "atencao" (o tema de fábrica): é o que a tela de Tema mostra. */
+export const atencaoPadrao = (escuro: boolean) => (escuro ? '#e2a845' : '#b7791f')
+
 export function variaveisCss(tema: Tema, modo: ModoCor): Record<string, string> {
   const t = tokensDoModo(tema, modo)
   const escuro = modo === 'escuro'
@@ -107,7 +110,7 @@ export function variaveisCss(tema: Tema, modo: ModoCor): Record<string, string> 
   // Texto suave de tema de escritório: levado a 4,5:1 em todas as camadas, mesmo quando o tema define o próprio
   // valor (proposta 6b). O da Heild (fábrica) vem do design system como está: já passa onde aparece (proposta 6).
   const textoSuave = tema.id === 'fabrica' && t.texto_suave ? t.texto_suave : comContraste(t.texto_suave ?? camada(undefined, t.texto, t.fundo, 60), camadasTexto, t.texto)
-  const atencao = t.atencao ?? (escuro ? '#e2a845' : '#b7791f')
+  const atencao = t.atencao ?? atencaoPadrao(escuro)
 
   return {
     '--background': t.fundo,

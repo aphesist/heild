@@ -8,9 +8,11 @@ import type { UsuarioCfg } from '@/dados/configuracoes'
 import { fichas, type FichaCliente } from './clientes'
 import { type ContaBpo, lotesBpo } from '@/dados/bpo'
 import { duracaoEscrita } from '@/lib/escrita'
+import { NOME_TRIAGEM } from '@/telas/crm/numero-unico/triagem'
 import { fluxos as catalogoFluxos, nomeDoSetor, type FluxoSimulado, type PedidoAssistente } from '@/dados/simulacao'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { banco } from '@/nucleo/banco'
+import { comCenarioTela } from '@/nucleo/semente/cenario'
 import type { Escritorio, Id, Notificacao } from '@/nucleo/modelo/entidades'
 import {
   avisoParaModelo,
@@ -714,7 +716,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     (t: Trabalho, crm: NonNullable<Trabalho['fim']['crm']>) => {
       const id = novoId('m')
       const comoCliente = (autor: string, f: () => void) => comoAtor({ ator: { tipo: 'pessoa_cliente', nome: autor }, origem: 'api_externa' }, f)
-      despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
+      despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', autor: t.setor === 'gestao_atendimento' ? NOME_TRIAGEM : nomeDoSetor(t.setor), setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
       depois(1400, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'entregue' } }))
       depois(4200, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'lida' } }))
       const r = crm.resposta
@@ -1038,7 +1040,7 @@ export function usePersistente<T>(chave: string, inicial: T | (() => T)): [T, (v
   const l = useContext(Ctx)
   const [local, setLocal] = useState(inicial)
   const base = useRef<T | null>(null)
-  if (base.current === null) base.current = typeof inicial === 'function' ? (inicial as () => T)() : inicial
+  if (base.current === null) base.current = comCenarioTela(banco.escritorioId, chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial)
   if (!l) return [local, setLocal]
   const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : base.current) as T
   return [valor, (v) => l.lembrar(chave, base.current, v)]

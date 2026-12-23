@@ -1,13 +1,11 @@
-import { FlaskIcon, UsersThreeIcon, WarningIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { FlaskIcon, WarningIcon } from '@phosphor-icons/react'
+import { useMemo } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { usePode } from '@/components/kit'
-import { Badge } from '@/components/ui/badge'
+import { usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
-import { cn } from '@/lib/utils'
+import { Interruptor } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
 import { EnvioPorCategoria } from '../crm/numero-unico/EnvioPorCategoria'
 import { usePilotos } from '../crm/numero-unico/pilotos'
@@ -26,8 +24,17 @@ export function LiberacaoAtendimento() {
   const pode = usePode('integrante.configurar')
   // A lista é a mesma de CRM › Números.
   const pilotos = usePilotos()
+  // O valor editável compara por referência: a lista só muda de referência quando muda de conteúdo (senão renderiza sem parar).
+  const chavePilotos = pilotos.ids.join('|')
+  const idsPilotos = useMemo(() => (chavePilotos ? chavePilotos.split('|') : []), [chavePilotos])
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
-  const [editandoPilotos, setEditandoPilotos] = useState(false)
+  // Desfazer devolve a lista e as categorias que voltaram ao cartão por ela ter ficado vazia.
+  const mudarPilotos = (novos: string[]) => {
+    const antes = idsPilotos
+    const voltaram = pilotos.definir(novos)
+    const nomes = loja.clientes.filter((c) => novos.includes(c.id)).map((c) => c.nome)
+    loja.toastDesfazer(`Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.restaurar(antes, voltaram))
+  }
 
   return (
     <>
@@ -39,20 +46,20 @@ export function LiberacaoAtendimento() {
       {/* A-5: os dois interruptores do escritório lado a lado, da mesma altura; o envio por categoria embaixo, em largura inteira. */}
       <div className="grid gap-4 md:grid-cols-2">
         <Caixa>
-          <TituloBloco
-            descricao="A mensagem que sai sozinha vai só a eles (D-31). Para os outros, uma pessoa aprova no cartão. A triagem do número compartilhado atende todos."
-            acao={
-              pode && (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEditandoPilotos(true)}>
-                  <UsersThreeIcon /> Escolher
-                </Button>
-              )
-            }
-          >
-            Clientes-piloto
-          </TituloBloco>
-          <p className="text-sm break-words" data-pilotos>
-            {pilotos.definida ? pilotos.nomes.join(', ') : 'Nenhum escolhido: o envio automático não pode ser ligado.'}
+          <TituloBloco descricao="A mensagem que sai sozinha vai só a eles (D-31). Para os outros, uma pessoa aprova no cartão. A triagem do número compartilhado atende todos.">Clientes-piloto</TituloBloco>
+          <p className="min-w-0 text-sm break-words" data-pilotos>
+            <ValorEditavel
+              rotulo="Clientes-piloto"
+              valor={idsPilotos}
+              desabilitado={!pode}
+              vazio="Nenhum escolhido: o envio automático não pode ser ligado."
+              // O texto sai do valor recebido: o aviso mostra a lista nova, não a de antes da gravação.
+              formatar={(v) => resumoNomes(loja.clientes.filter((c) => (v as string[]).includes(c.id)).map((c) => c.nome))}
+              config={{ tipo: 'multipla', opcoes: loja.clientes.map((c) => ({ valor: c.id, rotulo: c.nome })), outra: false }}
+              desfazer={false}
+              onMudar={(v) => mudarPilotos(v as string[])}
+              className="min-w-0"
+            />
           </p>
         </Caixa>
         <Caixa>
@@ -74,23 +81,12 @@ export function LiberacaoAtendimento() {
         <TituloBloco descricao="Escolha, para cada tipo de mensagem, se uma pessoa aprova no cartão ou se ela sai sozinha. Todas começam no cartão.">Envio ao cliente</TituloBloco>
         <EnvioPorCategoria />
       </Caixa>
-      {editandoPilotos && (
-        <GavetaFormulario aberta onFechar={() => setEditandoPilotos(false)} titulo="Clientes-piloto" descricao="Os clientes que podem receber mensagem automática. Para os outros, uma pessoa aprova no cartão." acao="Salvar" onAcao={() => setEditandoPilotos(false)}>
-          <div className="flex flex-wrap gap-1.5">
-            {loja.clientes.map((c) => {
-              const on = pilotos.ids.includes(c.id)
-              return (
-                <button key={c.id} type="button" aria-pressed={on} onClick={() => pilotos.alternar(c.id)} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs', on ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground')}>
-                  {c.nome}
-                </button>
-              )
-            })}
-          </div>
-        </GavetaFormulario>
-      )}
     </>
   )
 }
+
+/** Com muitos pilotos, os três primeiros e a conta do resto (a lista toda está no seletor). */
+const resumoNomes = (n: string[]) => (n.length > 3 ? `${n.slice(0, 3).join(', ')} e mais ${n.length - 3}` : n.join(', '))
 
 /** Teto de gasto do escritório (02, 11.2; D-32): ao chegar, o integrante para e a conversa do cliente cai para uma pessoa. */
 export function TetoEscritorio() {
@@ -98,8 +94,6 @@ export function TetoEscritorio() {
   const { usuario } = useSessao()
   const pode = usePode('integrante.configurar')
   const [teto, setTeto] = usePersistente('s09:int:teto', { valor: 2400, gasto: 1612.4, caiParaPessoa: true, atingido: false })
-  const [editando, setEditando] = useState(false)
-  const [v, setV] = useState(String(teto.valor))
   const simular = () => {
     setTeto({ ...teto, gasto: teto.valor, atingido: true })
     loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de IA do escritório atingido', detalhe: teto.caiParaPessoa ? 'as conversas de clientes caíram para o responsável humano de cada setor' : 'os integrantes pararam até o próximo mês', destino: { modulo: 'config', aba: 'integrantes' } })
@@ -107,21 +101,12 @@ export function TetoEscritorio() {
   }
   return (
     <Caixa>
-      <TituloBloco
-        descricao="O limite de gasto com IA do escritório no mês, por cima dos limites de cada pessoa."
-        acao={
-          pode && (
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEditando(true)}>
-              Editar
-            </Button>
-          )
-        }
-      >
-        Teto do escritório
-      </TituloBloco>
+      <TituloBloco descricao="O limite de gasto com IA do escritório no mês, por cima dos limites de cada pessoa.">Teto do escritório</TituloBloco>
       <BarraUso rotulo="Gasto de IA no mês" usado={Math.round(teto.gasto)} total={teto.valor} />
-      <p className="text-muted-foreground text-xs">
-        {reais(teto.gasto)} de {reais(teto.valor)}
+      <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
+        {reais(teto.gasto)} de
+        <ValorEditavel rotulo="Teto de IA do mês" valor={teto.valor} desabilitado={!pode} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => setTeto({ ...teto, valor: v as number })} className="text-foreground tabular-nums" />
+        · zera no dia 1º
       </p>
       <Interruptor ligado={teto.caiParaPessoa} desabilitado={!pode} onMudar={(x) => setTeto({ ...teto, caiParaPessoa: x })} rotulo="Ao atingir, a conversa cai para uma pessoa" detalhe="O cliente nunca fica sem resposta: vai para o responsável do setor (D-32)." />
       {teto.atingido ? (
@@ -137,23 +122,6 @@ export function TetoEscritorio() {
             Simular teto atingido
           </Button>
         )
-      )}
-      {editando && (
-        <GavetaFormulario
-          aberta
-          onFechar={() => setEditando(false)}
-          titulo="Teto de IA do escritório"
-          descricao="Vale para o mês corrente; zera no dia 1º."
-          acao="Salvar"
-          acaoDesabilitada={!(Number(v) > 0)}
-          onAcao={() => {
-            setTeto({ ...teto, valor: Number(v) })
-            setEditando(false)
-          }}
-        >
-          <Campo rotulo="Teto em reais">{(id) => <CampoTexto id={id} valor={v} onMudar={setV} mono />}</Campo>
-          <Badge variant="outline">gasto atual {reais(teto.gasto)}</Badge>
-        </GavetaFormulario>
       )}
     </Caixa>
   )

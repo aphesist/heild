@@ -238,9 +238,9 @@ subplanos. Atualizado a cada etapa.
 ## QA e demonstração viva (8/11/2026)
 
 - **QA de layout:**
-  - Todas as telas de conteúdo têm agora o mesmo contêiner e o mesmo topo; Configurações, Configuração do BPO, Tema e Visão geral estavam fora. A medição está em `scripts/geometria-abas.cjs`.
+  - Todas as telas de conteúdo têm agora o mesmo contêiner e o mesmo topo; Configurações, Configuração do BPO, Tema e Visão geral estavam fora. Hoje o `scripts/ui-lab-qa.cjs` mede as telas.
   - Abas e pílulas reservam a largura do negrito: trocar de aba não empurra as vizinhas.
-  - Não há estouro horizontal em 390 px nem em 1280 px (`scripts/estouro-horizontal.cjs`).
+  - Não há estouro horizontal em 390 px nem em 1280 px (`scripts/ui-lab-qa.cjs`, achado `rolagem-lateral`).
 - **Orb sem piscar ao trocar de aba:** guarda fase, olhar, expressão e sono ao sair; o próximo retoma e desenha já no primeiro quadro. Nenhum orb roda fora da tela.
 - **Sessão dinâmica:** o que se faz fica feito até sair do sistema, e as telas que leem a mesma informação reagem.
 - **Trabalho simulado:** os integrantes fazem o que se pede, com tempos realistas (pensar, etapas, passagem animada, mensagem ao cliente entregue e lida, cliente digitando). O detalhe está no README, seção "Demonstração viva".

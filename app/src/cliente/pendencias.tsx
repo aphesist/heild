@@ -12,7 +12,7 @@ import { publicarAviso } from './avisos'
 import { ator, ehAprovacaoBpo, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, type Ctx } from './contexto'
 import { agoraTexto, hashDe, HOJE, itensPorCodigo, protocolo, type DefItem } from './dados'
 import { useEstadoPendencias, useRecibos, type EstadoPendencia, type Recibo } from './estado'
-import { AreaTexto, Bloco, CamposForm, Faixa, Folha, Selo, TituloTela, useFormularioApp } from './pecas'
+import { AreaTexto, Bloco, CamposForm, Faixa, Folha, Selo, TituloTela, emDias, useFormularioApp } from './pecas'
 import { consultarProcuracao } from './simulados'
 
 /**
@@ -203,7 +203,7 @@ function ItemPendencia({ t, estado, ctx, onAbrir, onRecibo }: { t: Tarefa; estad
     <Bloco titulo={oQueMandar(t)} acao={rotuloEstado(estado)}>
       <p className="text-muted-foreground text-xs">
         {nomeSetor[t.setor]} · prazo {t.prazo}
-        {t.diasAguardando ? ` · pedido há ${t.diasAguardando} dias` : ''} · {rotuloTipo[def.tipo]}
+        {t.diasAguardando ? ` · pedido há ${emDias(t.diasAguardando)}` : ''} · {rotuloTipo[def.tipo]}
       </p>
       {estado?.situacao === 'devolvida' && (
         <Faixa tom="erro" icone={<WarningCircleIcon weight="fill" />}>

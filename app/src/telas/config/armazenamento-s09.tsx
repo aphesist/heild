@@ -2,7 +2,7 @@ import { ArchiveIcon, BookOpenIcon, CheckIcon, MagnifyingGlassIcon, WarningIcon 
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { EstadoVazio, usePode } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useEstadoConector } from '@/dados/conectores'
@@ -10,6 +10,7 @@ import { CHAVE_RAIOX, estadoRaioXInicial, resumoDoEscritorio, type EstadoRaioX }
 import { registrar } from '@/nucleo/repositorios'
 import { banco } from '@/nucleo/banco'
 import { ID_HORIZONTE } from '@/nucleo/semente'
+import { plural } from '@/telas/financeiro/comum'
 import { SeloEstado } from './comum-s09'
 import { useTelasCheias } from './telas-cheias'
 
@@ -43,10 +44,10 @@ export function BlocoRaioX() {
   const antigo = useEstadoConector(rx.provedor === 'servidor_local' || banco.escritorioId === ID_HORIZONTE ? 'servidor_local' : 'drive_antigo')
   const pode = usePode('raiox.rodar')
   const r = resumoDoEscritorio()
-  // Faixa compacta (A-2): o Raio-X é um estado e duas ações, não uma lista; não divide a linha com a Manutenção.
+  // Compacto (A-2): o Raio-X é um estado e duas ações, não uma lista; empilha com a Manutenção.
   return (
-    <Caixa className="lg:flex-row lg:items-center lg:gap-6">
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
+    <Caixa>
+      <div className="flex min-w-0 flex-col gap-2">
         <TituloBloco descricao="Diagnóstico das pastas de todos os clientes antes de o mapeamento valer, em qualquer armazenamento (Drive, OneDrive, Dropbox, Box, servidor local). Lê só a lista de pastas e arquivos, nunca o conteúdo (D-10).">
           Raio-X das pastas
         </TituloBloco>
@@ -56,14 +57,14 @@ export function BlocoRaioX() {
           </SeloEstado>
           {rx.rodado_em ? (
             <span className="min-w-0 text-pretty">
-              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {r.pastasCliente} pastas casaram; {rx.aplicado_em ? 'decisões aplicadas' : `${Object.keys(rx.decisoes).length} decisões tomadas, falta aplicar`}.
+              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta casou', 'pastas casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${Object.keys(rx.decisoes).length} decisões tomadas, falta aplicar`}.
             </span>
           ) : (
             <span className="text-muted-foreground">Ainda não rodou.</span>
           )}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" className="rounded-full" onClick={() => abrir('raiox')}>
           <BookOpenIcon /> Dicionário de departamentos e órgãos
         </Button>
@@ -91,12 +92,14 @@ export function BlocoManutencao() {
   return (
     <Caixa>
       <TituloBloco descricao="O integrante vigia a árvore e lista o que foge do padrão. A plataforma nunca renomeia sozinha: você decide (D-06).">Manutenção das pastas</TituloBloco>
-      {abertos.length === 0 ? (
-        <EstadoVazio icone={CheckIcon} titulo="Árvore em ordem" descricao="Nada fora do padrão, sem cliente ou de ex-cliente na pasta principal." compacto />
-      ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {abertos.map((i) => (
-            <li key={i.id} data-manutencao={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
+      <ListaComTeto
+        teto={5}
+        itens={abertos}
+        chave={(i) => i.id}
+        titulo="Manutenção das pastas"
+        vazio={<EstadoVazio icone={CheckIcon} titulo="Árvore em ordem" descricao="Nada fora do padrão, sem cliente ou de ex-cliente na pasta principal." compacto />}
+        render={(i) => (
+            <div data-manutencao={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
               <WarningIcon className="text-warning size-5 shrink-0" />
               <span className="min-w-0 flex-1 basis-60 text-sm">
                 <span className="flex flex-wrap items-center gap-1.5">
@@ -127,10 +130,9 @@ export function BlocoManutencao() {
                   </Button>
                 </span>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
+            </div>
+        )}
+      />
     </Caixa>
   )
 }

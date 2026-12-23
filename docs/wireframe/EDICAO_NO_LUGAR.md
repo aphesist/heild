@@ -32,6 +32,7 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
   - BPO: SLA, janela e escalonamento, ficha da empresa, limiares, alçada e teto do WhatsApp, capacidade, convidados e procedimentos, contrato entre escritórios e "Paralelo até" (com "Fora do paralelo").
   - Financeiro: régua, política de inadimplência, tabela de avulsos, alçadas de aprovação e NFS-e do escritório.
   - Memória do integrante.
+  - Arquivos e Configurações (WF-QA-C): destino de cada tipo de arquivo, pastas compartilhadas do agente local, teto de custo (Integrantes e Conectores), clientes-piloto, horário do resumo e do silêncio, cores do tema e do orb de cada integrante (seletor livre do kit).
 - **Feedforward**, com a regra primeiro e o serviço simulado de IA depois. Está no chat do Assistente, no chat com cada integrante e em "Pedir ao integrante":
   - a regra acha cliente (por CNPJ, nome ou palavra marcante), competência, setor (pelas palavras do mapa), valor e prazo, sem esperar rede;
   - o serviço simulado completa só o que faltou: nome parecido na carteira, cliente da tela, setor do integrante;
@@ -55,7 +56,7 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 - se Esc fecha e devolve o foco;
 - se há erro no console.
 
-Rodada final: 198 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
+Rodada final (onda 2, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
 
 Também foram corrigidos no kit, durante a conversão:
 
@@ -66,4 +67,5 @@ Também foram corrigidos no kit, durante a conversão:
 
 - **Esperando o dono.** A manipulação direta no "Editar painel" (pergunta (b)). O "Editar painel" segue como estava. As lacunas do "integrante sugere" no CRM (pergunta (a)) foram decididas e entraram.
 - **Ainda em gaveta de edição.** A decisão com argumentos na ficha da tarefa. No Financeiro e no BPO não sobra nenhuma: o que ainda abre gaveta cria algo novo (contrato, conta, passo da régua, empresa), gera uma versão (contrato de honorários, que nunca muda retroativo) ou mostra uma lista.
-- **Dado perdido.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados.
+- **Em gaveta de propósito (WF-QA-C).** "O que faz sozinho" dos integrantes (lista com busca e explicação por atividade; muda a autonomia em lote, por isso "Salvar" e "Cancelar") e "Mover ou renomear" um arquivo (ação com conferência). Nenhuma tela de Arquivos, Configurações, implantação ou app do cliente tem botão "Editar", fora Usuários (trilha WF-EQUIPE).
+- **Pergunta ao dono.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados; a recomendação está em [DECISOES.md](DECISOES.md) (WF-QA-C): criar junto com as instruções pessoais sobre o integrante.

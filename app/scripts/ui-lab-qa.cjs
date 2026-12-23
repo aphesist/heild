@@ -339,10 +339,10 @@ async function frenteTelas(navegador) {
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
-  // Até cinco navegadores em paralelo.
+  // Até cinco navegadores em paralelo (QA_NAVEGADORES muda; com mais de um processo, dividir).
   let i = 0
   await Promise.all(
-    Array.from({ length: Math.min(5, tarefas.length) }, async () => {
+    Array.from({ length: Math.min(Number(process.env.QA_NAVEGADORES) || 5, tarefas.length) }, async () => {
       while (i < tarefas.length) {
         const { variante, largura } = tarefas[i++]
         const [tipo, cenario, modo] = variante.split(':')
