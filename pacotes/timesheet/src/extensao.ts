@@ -138,13 +138,15 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
     nome: 'vincular_dispositivo',
     preparar: async (p: Preparo) => {
       const a = p.argumentos[0] as Vinculo
-      // O código vale uma vez: a trava da linha decide quem o trocou.
-      const [c] = await p.tx`
-        update extensao_codigo set usado_em = now()
-        where codigo_hash = ${a.codigo_hash} and usuario_id = ${p.usuarioId} and usado_em is null and expira_em > now()
-        returning navegador, termo_versao`
+      // O código vale uma vez: a trava da linha decide quem o trocou. A conferência só olha.
+      const vale = p.tx`codigo_hash = ${a.codigo_hash} and usuario_id = ${p.usuarioId} and usado_em is null and expira_em > now()`
+      const [c] = p.validarApenas
+        ? await p.tx`select navegador, termo_versao from extensao_codigo where ${vale}`
+        : await p.tx`update extensao_codigo set usado_em = now() where ${vale} returning navegador, termo_versao`
       p.bs.carregarTabela('vinculo_extensao', p.usuarioId ? ((await p.tx`select * from vinculo_extensao where usuario_id = ${p.usuarioId} for update`) as unknown as Registro[]) : [])
       if (!c) return
+      preparado.set(a, { navegador: c.navegador as 'chrome' | 'edge', termo_versao: String(c.termo_versao) })
+      if (p.validarApenas) return
       // Cabe mais um: o excedente é o usado há mais tempo.
       await p.tx`
         update extensao_dispositivo set revogado_em = now(), revogado_por = 'teto_de_dispositivos'
@@ -153,7 +155,6 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
       await p.tx`
         insert into extensao_dispositivo (escritorio_id, id, usuario_id, nome, navegador, versao_extensao, refresh_hash, refresh_expira)
         select public.escritorio_atual(), ${a.dispositivo_id}, ${p.usuarioId}, ${a.nome ?? null}, ${c.navegador as string}, ${a.versao_extensao}, ${a.refresh_hash}, ${new Date(Date.now() + VALIDADE_RENOVACAO_MS).toISOString()}`
-      preparado.set(a, { navegador: c.navegador as 'chrome' | 'edge', termo_versao: String(c.termo_versao) })
     },
     executar: (a: Vinculo) => {
       const c = preparado.get(a)

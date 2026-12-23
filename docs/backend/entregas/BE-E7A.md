@@ -297,6 +297,15 @@ O "não era esta" que vem da ficha da tarefa (S04) é recusado do mesmo jeito, e
 
 Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo"), com o recorte das outras leituras do tempo: a pessoa, o Gestor da equipe que gere e o Administrador. Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), que pede só os de quem está na tela; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa). O `s06` retira `pulso_portal` da resposta da sincronização (como fora da demonstração) e confere que "Meu tempo" mostra os portais; sem a leitura, a checagem falha.
 
+### Ordem das travas na escrita genérica e conferência do vínculo
+
+| Achado | O que foi feito |
+| --- | --- |
+| `sessoes.decidirContestacao` pela operação genérica grava sem a trava da pessoa (409 de vez em quando) | Confirmado. Valia para todo `sessoes.*` e `itensConfirmacao.*` e para a gravação por linhas nas duas tabelas (só a demonstração aceita essas portas; as ferramentas `timesheet.*` já travavam). Agora a própria pessoa e os donos do que o comando cita são travados, em ordem, antes de carregar qualquer linha; `sessoes.reconstruir` trava todos, porque reescreve o período de todo mundo |
+| `vincular_dispositivo` ignora `validarApenas` e grava | A conferência só lê o código: não o gasta, não revoga navegador e não cria dispositivo |
+
+Testes em `servidor/test/timesheet-travas.test.ts`: cada um faz o que a derivação faz (pessoa, marca do dia, linhas) com o pedido disparado no meio e exige que ele espere **pela pessoa**. Sem o conserto, os cinco casos falham (409 nas ordens de trava; a conferência grava).
+
 ### Vínculo de setor arquivado
 
 As consultas do módulo que listam a equipe de um setor passaram a ignorar o vínculo arquivado (`arquivado_em`), além do encerrado (`vigente_ate`), com teste. Dependiam disso:
@@ -385,7 +394,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `pacotes/dominio/src/index.ts` | exporta `atividadeTs` (o setor de cada atividade) |
 | `pacotes/dominio/src/portais.ts` (novo), `index.ts`, `package.json` e `package-lock.json` | a regra de domínio de portal e a dependência `tldts` (lista de sufixos públicos) |
 | `pacotes/dominio/src/index.ts` e `ferramentas.ts` | exporta `configTimesheet`; `registrarFerramentaTipada` aceita leitura |
-| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `HE001` → `COMPETENCIA_FECHADA`; a violação de `e7a_horas_sem_sobreposicao` → `REGRA_DE_NEGOCIO`; evento do custo-hora sem o valor |
+| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `prepararLinhasDoTimesheet` antes da gravação por linhas; `HE001` → `COMPETENCIA_FECHADA`; a violação de `e7a_horas_sem_sobreposicao` → `REGRA_DE_NEGOCIO`; evento do custo-hora sem o valor |
 | `servidor/src/app.ts` e `contratos.ts` | rotas, relógio e ferramentas diretas; operações internas fora da lista e dos contratos |
 | `servidor/tsconfig.json`, `package.json`, `package-lock.json` | o pacote novo |
 | `servidor/contratos/*.json` | regenerados |
