@@ -35,7 +35,7 @@ import {
   trabalhoParaTela,
   type Consulta,
 } from '@/nucleo/mapeadores'
-import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
+import { autorizar, contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
@@ -721,6 +721,12 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     (em: number): Cartao[] => [{ tipo: 'encaminhamento', id: novoId('enc'), de, para: f.setor, pedido: f.titulo, em }]
   const enviarAoCliente = useCallback(
     (t: Trabalho, crm: NonNullable<Trabalho['fim']['crm']>) => {
+      // É a simulação que se cala, não uma escrita de verdade: este trabalho termina na tela de quem estiver nela, e o
+      // servidor recusa mensagem em conversa de setor que a pessoa não tem. Sem a mensagem, também não há recibo,
+      // resposta do cliente nem aviso, que vêm atrás dela.
+      const quem = contextoAtual()
+      const conversaDoSetor = banco.obter('conversa', crm.conversa)
+      if (quem.ator.tipo !== 'pessoa' || !conversaDoSetor || !autorizar(quem, 'conversa.responder', { setor_id: conversaDoSetor.setor_id, cliente_id: conversaDoSetor.cliente_id }).permitido) return
       const id = novoId('m')
       const comoCliente = (autor: string, f: () => void) => comoAtor({ ator: { tipo: 'pessoa_cliente', nome: autor }, origem: 'api_externa' }, f)
       despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
