@@ -1,4 +1,4 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarLinha, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -56,9 +56,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
           : tx``
+    // A mensagem segue a conversa dela: a conversa transferida leva as antigas junto (ou as tira de quem saiu).
+    const daConversa = REGRAS_DE_LEITURA[t].equipe === 'conversa' && o.desde != null ? tx`or conversa_id in (select id from conversa where versao_linha > ${o.desde})` : tx``
     const linhas =
       o.desde != null
-        ? await tx`select * from ${tx(t)} where versao_linha > ${o.desde} ${janela} order by ordem nulls last, criado_em, id`
+        ? await tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} order by ordem nulls last, criado_em, id`
         : await tx`select * from ${tx(t)} where true ${janela} order by ordem nulls last, criado_em, id`
     const visiveis: Record<string, unknown>[] = []
     for (const bruta of linhas) {

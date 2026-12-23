@@ -17,7 +17,12 @@ const sinc = async (t: string, q = ''): Promise<Foto> => {
   expect(r.statusCode).toBe(200)
   return r.json()
 }
-const conta = (usuario_id: string) => entrar(app, { escritorio_id: ESC, usuario_id })
+/** Um login por conta no arquivo: a entrada de demonstração tem limite por minuto. */
+const tokens = new Map<string, Promise<string>>()
+const conta = (usuario_id: string) => {
+  if (!tokens.has(usuario_id)) tokens.set(usuario_id, entrar(app, { escritorio_id: ESC, usuario_id }))
+  return tokens.get(usuario_id)!
+}
 
 const CONTRATOS = ['contrato_honorarios', 'item_contrato', 'aditivo', 'item_tabela_avulsos', 'servico_avulso', 'despesa_adiantada']
 const COBRANCAS = ['lote_faturamento', 'cobranca', 'parcela', 'recebimento', 'nota_servico_escritorio']
@@ -208,6 +213,34 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
     await banco()`update mensagem set atualizado_em = now() where escritorio_id = ${ESC} and id = ${alheia.id}`
     const d = await sinc(rafael, `?desde=${f.versao}`)
     expect(d.tabelas.mensagem.map((m) => m.id)).not.toContain(alheia.id)
+  })
+
+  it('a conversa chega a quem tem o setor dela; sem setor, a toda a equipe; à pessoa do cliente, só a dela', async () => {
+    const tudo = (await sinc(adm)).tabelas.conversa
+    const setores = (await banco()`select setor_id from vinculo_setor where escritorio_id = ${ESC} and usuario_id = 'u7' and vigente_ate is null`).map((v) => v.setor_id)
+    const f = (await sinc(await conta('u7'))).tabelas.conversa
+    expect(f.map((c) => c.id).sort()).toEqual(tudo.filter((c) => !c.setor_id || setores.includes(c.setor_id)).map((c) => c.id).sort())
+    const cliente = await sinc(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))
+    expect(cliente.tabelas.conversa.every((c) => c.cliente_id === 'c1')).toBe(true)
+  })
+
+  it('na transferência, as mensagens antigas chegam ao setor novo e saem do antigo no delta', async () => {
+    const [cv] = await banco()`select c.id, c.setor_id from conversa c where c.escritorio_id = ${ESC} and c.setor_id = 'gestao_atendimento' and exists (select 1 from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id) limit 1`
+    const ids = (await banco()`select id from mensagem where escritorio_id = ${ESC} and conversa_id = ${cv.id} order by id`).map((m) => m.id)
+    const [atendimento, fiscal] = [await conta('u4'), await conta('u7')]
+    const antes = (await sinc(fiscal)).versao
+    expect((await sinc(atendimento)).tabelas.mensagem.filter((m) => m.conversa_id === cv.id).length).toBe(ids.length)
+    await durante(
+      () => banco()`update conversa set setor_id = 'fiscal' where escritorio_id = ${ESC} and id = ${cv.id}`,
+      () => banco()`update conversa set setor_id = ${cv.setor_id} where escritorio_id = ${ESC} and id = ${cv.id}`,
+      async () => {
+        const novo = await sinc(fiscal, `?desde=${antes}`)
+        expect(novo.tabelas.mensagem.filter((m) => m.conversa_id === cv.id).map((m) => m.id).sort()).toEqual(ids)
+        const velho = await sinc(atendimento, `?desde=${antes}`)
+        expect(velho.tabelas.mensagem.filter((m) => m.conversa_id === cv.id)).toEqual([])
+        expect(velho.removidas.filter((x) => x.tabela === 'mensagem').map((x) => x.id)).toEqual(expect.arrayContaining(ids))
+      },
+    )
   })
 
   it('o lead é só de Gestão e Atendimento', async () => {

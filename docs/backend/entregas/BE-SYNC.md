@@ -95,7 +95,7 @@ Agora cada tabela **declara** quem lê, em `app/src/nucleo/permissoes/regras-lei
 | `cartao_aprovacao` das ferramentas do Financeiro | `aprovacao.listar` (toda a equipe) | a aba da ferramenta, ou ser quem decide o cartão | levava o valor no texto |
 | `evento` das ferramentas do Financeiro | setor da linha, carteira, ou nada | a aba da ferramenta | idem |
 | `mensagem_integrante` do time com o Financeiro | nada | qualquer uma das leituras do Financeiro | 09, 10.6 |
-| `mensagem` | nada (não tem setor) | ler a conversa dela | 04, 10.1 |
+| `mensagem` | nada (não tem setor) | ler a conversa dela; na transferência, as antigas chegam ao setor novo e saem do antigo | 04, 10.1 |
 | `lead` | nada (não tem setor) | `lead.listar`, de Gestão e Atendimento | 04, 10.1 |
 | `pulso_portal` | carteira ou nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
 | `vinculo_extensao`, `ausencia` | nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
@@ -133,7 +133,7 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 
 ### Testes
 
-- `servidor/test/sigilo-leitura.test.ts`, 13 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta e na resposta da escrita. Falhava antes da correção.
+- `servidor/test/sigilo-leitura.test.ts`, 15 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta, na transferência de conversa e na resposta da escrita. Falhava antes da correção.
 - `servidor/test/regras-leitura.test.ts`, 7 casos.
 - `app/scripts/api-tela-ligada.cjs`: o navegador do Colaborador do Fiscal não recebe nada do Financeiro, o de quem tem a exceção dos honorários recebe só os contratos, e as telas abrem.
 - A regra nova foi comparada com a anterior ao refatoramento em 78 mil decisões (conta × linha): nenhuma abriu.
