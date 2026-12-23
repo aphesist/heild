@@ -147,7 +147,12 @@ describe('banco', () => {
     } finally {
       opcoes.debug = undefined
     }
-    expect(vistas.size).toBeGreaterThan(15)
+    // O que mais tem o valor de um crédito (`achar`, na conciliação), com valor comum e com valor que ninguém tem.
+    for (const valor of ['100', '77.77']) {
+      vistas.set(`with a as materialized (select id from recebimento where situacao = any($2) and pago_em >= $3 and pago_em < $4 and valor = $1 and lancamento_id is null and parte_de is null and arquivado_em is null) select id from a order by id limit 20 -- ${valor}`, [valor, ['confirmado', 'nao_localizado'], '2026-05-01', '2026-05-14'])
+      vistas.set(`with a as materialized (select id from cobranca where situacao = any($2) and valor = $1 and sucessora_id is null and arquivado_em is null) select id from a order by id limit 20 -- ${valor}`, [valor, ['emitida', 'paga_parcial', 'em_acordo']])
+    }
+    expect(vistas.size).toBeGreaterThan(19)
     const varridas: string[] = []
     for (const [q, params] of vistas) {
       const [r] = await comEscritorio(sql, 'v1', (tx) => tx.unsafe(`explain (${/^\s*select/i.test(q) && !/for update/i.test(q) ? 'analyze, ' : ''}format json) ${q}`, params as never[]))

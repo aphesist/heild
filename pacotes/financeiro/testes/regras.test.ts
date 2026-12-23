@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, atrasadoAntesDe, comPrazo, definirRelogio, diaLocal, diaUtil, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, talvezLiquido, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua } from '../src/regras.ts'
+import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, talvezLiquido, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua, planejarDevolvido } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -375,5 +375,28 @@ describe('K: descontos de doze meses', () => {
     expect(passaDoLimite({ desconto: 1000, base: 10_000, antes: 0, maximo: 10 })).toBe(false)
     expect(passaDoLimite({ desconto: 1000, base: 10_000, antes: 1, maximo: 10 })).toBe(true)
     expect(passaDoLimite({ desconto: 0, base: 10_000, antes: 50, maximo: 10 })).toBe(false)
+  })
+})
+
+describe('o aviso de um pagamento já devolvido pelo escritório', () => {
+  const p = (o: Partial<Parameters<typeof planejarDevolvido>[0]>) => planejarDevolvido({ valor: 99_801, saiu: 99_801, aviso: { valor: 100_000, tarifa: 199 }, mes_fechado: false, ...o })
+  it('a diferença até a tarifa ficou com o provedor; acima dela, é do cliente', () => {
+    expect(p({})).toMatchObject({ valor: 100_000, tarifa: 199, credito: 0, sobra: 199, falta: 0 })
+    expect(p({ valor: 90_000, saiu: 90_000 })).toMatchObject({ valor: 100_000, credito: 10_000 })
+  })
+  it('devolvido mais do que o provedor avisou: conta o que saiu, e diz quanto falta', () => {
+    expect(p({ valor: 110_000, saiu: 110_000 })).toMatchObject({ valor: 110_000, credito: 0, falta: 10_000 })
+  })
+  it('baixa dita do provedor e crédito sem nome no líquido exato: pergunta pelo que o banco mostrou', () => {
+    const m = { cobranca_id: 'c', parcelas: [null], valor: 99_801 }
+    const q = (valor: number) => deQuemEOAviso({ manuais: [{ ...m, id: 'dita', entrou_por: 'provedor', conciliada: false, pago_em: '2026-11-03' }, { ...m, id: 'banco', valor, entrou_por: null, conciliada: true, pago_em: '2026-11-20' }], cobranca_id: 'c', parcela_id: 'p', valor: 100_000, liquido: 99_801, pago_em: '2026-11-20' })
+    expect(q(99_801)).toEqual({ e: 'perguntar', id: 'banco' })
+    expect(q(50_000)).toEqual({ e: 'mesmo', id: 'dita' })
+  })
+  it('a baixa devolvida só vira pergunta, nunca certeza, e a que está de pé vem antes', () => {
+    const m = (id: string, devolvida: boolean) => ({ id, cobranca_id: 'c', parcelas: [null], entrou_por: 'provedor' as const, conciliada: false, valor: 100_000, pago_em: '2026-11-18', devolvida })
+    const q = (manuais: ReturnType<typeof m>[]) => deQuemEOAviso({ manuais, cobranca_id: 'c', parcela_id: 'p', valor: 100_000, liquido: 99_801, pago_em: '2026-11-20' })
+    expect(q([m('velha', true)])).toEqual({ e: 'perguntar', id: 'velha' })
+    expect(q([m('velha', true), m('viva', false)])).toEqual({ e: 'mesmo', id: 'viva' })
   })
 })

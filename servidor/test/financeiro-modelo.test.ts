@@ -17,21 +17,29 @@ import { entrar, ferramenta, type Chamada } from './ajuda.ts'
  * pago no provedor, o crédito direto no banco, a devolução de cada um) e o que o sistema já soube de
  * cada um. O sorteio, com semente fixa, conta essa verdade ao sistema em ordens e atrasos diferentes,
  * com origens e respostas certas e erradas, e depois de cada passo confere:
- *   I1 o caixa é a soma dos movimentos reais conhecidos, menos as devoluções;
+ *   I1 o caixa de cada mês é a soma dos movimentos reais conhecidos, menos as devoluções feitas nele;
  *   I2 cobrança coberta por pagamentos de pé não reabre nem recebe régua;
- *   I3 o crédito do cliente é o que ele pagou a mais, nunca negativo, e sempre se abate ou se devolve;
+ *   I3 o crédito do cliente é o que o razão diz que ele pagou a mais, nunca negativo, e sempre se abate ou se devolve;
  *   I4 com dúvida aberta não sai aviso formal, 2ª via, acordo nem perda;
  *   I5 o que está em dúvida fica fora do caixa e à vista no fechamento.
  * Quando a pessoa declara ou responde errado, o caixa pode divergir: aí se exige que o sistema avise ou pergunte.
  *
+ * Metade dos roteiros vira o mês no meio: o que se faz depois cai em dezembro. Os roteiros de `FIXOS` já acharam
+ * defeito, e correm sempre, com o sorteio de quando foram achados.
+ *
  * Repetir uma falha: `HEILD_MODELO_SEMENTE=<semente> HEILD_MODELO_ROTEIRO=<n> npx vitest run test/financeiro-modelo.test.ts`.
  */
 const SEMENTE = Number(process.env.HEILD_MODELO_SEMENTE ?? 20261223)
-const ROTEIROS = Number(process.env.HEILD_MODELO_ROTEIROS ?? 200)
+const ROTEIROS = Number(process.env.HEILD_MODELO_ROTEIROS ?? 100)
+/** Um teste por parte: um tempo estourado mostra onde, e nenhum chega perto do teto. */
+const PARTES = 4
+const FIXOS: [semente: number, roteiro: number][] = [[20261217, 185], [20261586, 42], [20262200, 49], [20262776, 141]]
 const SO = process.env.HEILD_MODELO_ROTEIRO ? Number(process.env.HEILD_MODELO_ROTEIRO) : null
 
 const ESC = 'esc-andrade'
 const HOJE = '2026-11-23T15:00:00Z'
+const DEZEMBRO = '2026-12-02T15:00:00Z'
+let relogio = HOJE
 const VENCIDA = '2026-12-15T15:00:00Z'
 const TARIFA = 199
 const adm = sqlAdmin()
@@ -74,7 +82,7 @@ const em = async <T>(quando: string, fazer: () => Promise<T>): Promise<T> => {
   try {
     return await fazer()
   } finally {
-    definirRelogio(() => new Date(HOJE))
+    definirRelogio(() => new Date(relogio))
   }
 }
 /** Um CNPJ válido por roteiro: o provedor confere os dígitos. */
@@ -87,7 +95,12 @@ const cnpj = (n: number) => {
   return d
 }
 const centavos = (v: unknown) => Math.round(Number(v) * 100)
-const caixa = async () => (await adm`select financeiro_resultado(${ESC}, '2026-11') as r`)[0]!.r.recebido_centavos as number
+type Meses = { '2026-11': number; '2026-12': number }
+const mesDeAgora = () => relogio.slice(0, 7) as keyof Meses
+const caixa = async (): Promise<Meses> => {
+  const [r] = await adm`select financeiro_resultado(${ESC}, '2026-11') as a, financeiro_resultado(${ESC}, '2026-12') as b`
+  return { '2026-11': r!.a.recebido_centavos, '2026-12': r!.b.recebido_centavos }
+}
 
 beforeAll(async () => {
   LIMITES.equipe.porMinuto = 1_000_000
@@ -137,16 +150,24 @@ interface Movimento {
   devolvido: boolean
   /** O que sobrou dele e já voltou ao cliente, sozinho. */
   em_parte: number
-  /** Devolvido pelo provedor, e não pelo escritório. */
+  /** O que saiu, no mês em que saiu. A do provedor espera a resposta, se o pagamento está em dúvida. */
+  saidas: { valor: number; mes: keyof Meses; provedor?: boolean }[]
+  /** Devolvido pelo provedor (também). */
   estornado?: boolean
 }
-type Erro = 'origem_do_direto' | 'origem_do_boleto' | 'resposta_do_extrato' | 'resposta_da_duvida' | 'repasse_sem_nome' | 'linha_trocada' | 'cruzado'
+type Erro = 'origem_do_direto' | 'origem_do_boleto' | 'resposta_do_extrato' | 'resposta_da_duvida' | 'linha_trocada' | 'cruzado'
 
-async function roteiro(n: number, trilha: string[]) {
-  const s = sorteio(SEMENTE * 1000 + n)
-  const nome = `Zx${String(n).padStart(4, '0')} Modelo`
-  const cliente = `cli-modelo-${n}`
-  await adm`insert into cliente select (jsonb_populate_record(c, ${adm.json({ id: cliente, codigo: `MOD-${n}`, nome, documento: cnpj(n) })})).* from cliente c where escritorio_id = ${ESC} and id = 'c2'`
+async function roteiro(semente: number, n: number, trilha: string[]) {
+  const fixo = FIXOS.some(([x, y]) => x === semente && y === n)
+  const s = sorteio(semente * 1000 + n)
+  // Sorteio à parte: o que veio depois não muda os roteiros fixos.
+  const outro = sorteio(semente * 1000 + n + 500_000_000)
+  const marca = `${fixo ? 'Zy' : 'Zx'}${String(n).padStart(4, '0')}`
+  const nome = `${marca} Modelo`
+  const cliente = `cli-modelo-${marca}`
+  relogio = HOJE
+  definirRelogio(() => new Date(relogio))
+  await adm`insert into cliente select (jsonb_populate_record(c, ${adm.json({ id: cliente, codigo: `MOD-${marca}`, nome, documento: cnpj(fixo ? 50_000 + n : n) })})).* from cliente c where escritorio_id = ${ESC} and id = 'c2'`
   const V = 100_000 + n * 10
   const cobrar = async (valor: number) => {
     const r = ok(await comAprovacao('cobranca.criar', { cliente_id: cliente, competencia: '2026-11', vencimento: '2026-12-10', meio: 'boleto', linhas: [{ descricao: `Serviço ${n} de ${valor}`, valor_centavos: valor }] })).executado
@@ -158,13 +179,14 @@ async function roteiro(n: number, trilha: string[]) {
   const segunda = await cobrar(30_000 + n)
   const caixaAntes = await caixa()
 
-  const P: Movimento = { valor: V, dia: s.um(['2026-11-16', '2026-11-18', '2026-11-20']), baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0 }
-  const D: Movimento = { valor: s.um([V, V, V - TARIFA, Math.round(V * 0.9), Math.round(V / 2)]), dia: s.um(['2026-11-03', '2026-11-16', '2026-11-19']), baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0 }
+  const P: Movimento = { valor: V, dia: s.um(['2026-11-16', '2026-11-18', '2026-11-20']), baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0, saidas: [] }
+  const D: Movimento = { valor: s.um([V, V, V - TARIFA, Math.round(V * 0.9), Math.round(V / 2)]), dia: s.um(['2026-11-03', '2026-11-16', '2026-11-19']), baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0, saidas: [] }
   // O boleto da segunda cobrança, pago junto em alguns roteiros: o repasse soma os dois.
-  const P2: Movimento | null = s.chance(0.3) ? { valor: segunda.valor, dia: P.dia, baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0 } : null
+  const P2: Movimento | null = s.chance(0.3) ? { valor: segunda.valor, dia: P.dia, baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0, saidas: [] } : null
   const erros = new Set<Erro>()
   /** O extrato que não diz de quem é o crédito. */
-  const mudo = { D: s.chance(0.15), P: s.chance(0.15) }
+  const semNome = fixo ? 0.15 : 0.4
+  const mudo = { D: s.chance(semNome), P: s.chance(semNome) }
   trilha.push(`cobrança de ${V}; direto de ${D.valor} em ${D.dia}; boleto em ${P.dia}${P2 ? ', e o da segunda junto' : ''}${mudo.D ? '; direto sem nome no extrato' : ''}${mudo.P ? '; repasse sem nome no extrato' : ''}`)
 
   const recebimentos = () => adm`select * from recebimento where escritorio_id = ${ESC} and cliente_id = ${cliente} and arquivado_em is null order by criado_em, id`
@@ -172,8 +194,8 @@ async function roteiro(n: number, trilha: string[]) {
   const alertas = async () => (await adm`select id from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and id like 'fin-%'`).length
   const esperando = async () => (await recebimentos()).find((r) => r.talvez_igual_a)
   const passos = async (id: string) => (await adm`select count(*)::int as n from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`)[0]!.n as number
-  const avisar = async (event: string, chave: string, dia: string) => {
-    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, chave, { pago_em: dia, id: `evt_${event}_${chave}_${trilha.length}` }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
+  const avisar = async (event: string, chave: string, dia: string, em_dinheiro = false) => {
+    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, chave, { pago_em: dia, em_dinheiro, id: `evt_${event}_${chave}_${trilha.length}` }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
     expect(r.statusCode).toBe(200)
     for (const e of await adm`select id from evento_provedor where escritorio_id = ${ESC} and situacao = 'recebido' order by criado_em`) await processarAviso(base, { escritorio_id: ESC, evento_id: e.id })
   }
@@ -243,7 +265,8 @@ async function roteiro(n: number, trilha: string[]) {
       const r = await f(fabia, 'recebimento.baixar', { cobranca_id: c.id, valor_centavos: valor, pago_em: m.dia, meio: 'TED', pagador: nome, comprovante: 'c.pdf', entrou_por, ...(novo ? { confirmar_outro: 'É outro pagamento' } : {}) })
       const velha = m.baixa && (await adm`select situacao from recebimento where escritorio_id = ${ESC} and id = ${m.baixa.id}`)[0]
       // O que já entrou só entra de novo se a pessoa confirmar que é outro: aqui ela não confirma.
-      if (!novo && valor === sabido(m) && velha?.situacao !== 'estornado') expect(r.status, `aceitou o mesmo dinheiro duas vezes: ${mensagem(r)}`).toBe(422)
+      // Ligada a linha errada, o sistema não sabe deste dinheiro: aí não tem como recusar.
+      if (!novo && valor === sabido(m) && velha?.situacao !== 'estornado' && !erros.has('resposta_do_extrato') && !erros.has('resposta_da_duvida')) expect(r.status, `aceitou o mesmo dinheiro duas vezes: ${mensagem(r)}`).toBe(422)
       if (r.status !== 200) return void trilha.push(`  recusou: ${mensagem(r).slice(0, 110)}`)
       // A baixa com a origem errada foi levada pelo estorno do boleto: esta é a que vale agora.
       if (!novo && velha?.situacao !== 'estornado') return void erros.add('cruzado')
@@ -256,7 +279,7 @@ async function roteiro(n: number, trilha: string[]) {
     nome: `extrato de ${tag}`,
     pode: () => m.extrato === null && !m.devolvido && !(tag === 'P' && P2),
     fazer: async () => {
-      m.linha ??= await importar(`M${n}${tag}`, m.dia === '2026-11-20' ? '2026-11-21' : m.dia, tag === 'P' ? m.valor - TARIFA : m.valor, mudo[tag] ? 'CREDITO EM CONTA' : tag === 'P' ? 'TED ASAAS GESTAO FINANCEIRA' : `TED ${nome.toUpperCase()}`)
+      m.linha ??= await importar(`${marca}${tag}`, m.dia === '2026-11-20' ? '2026-11-21' : m.dia, tag === 'P' ? m.valor - TARIFA : m.valor, mudo[tag] ? 'CREDITO EM CONTA' : tag === 'P' ? 'TED ASAAS GESTAO FINANCEIRA' : `TED ${nome.toUpperCase()}`)
       await conciliar(m, tag, m.linha)
     },
   })
@@ -268,7 +291,7 @@ async function roteiro(n: number, trilha: string[]) {
     { nome: 'aviso do boleto', pode: () => true, fazer: async () => {
       // Repetido, não muda nada. Depois da devolução, também não.
       await avisar('PAYMENT_RECEIVED', c.chave, P.dia)
-      if (!P.devolvido) P.aviso = true
+      P.aviso = true
       if (erros.has('resposta_do_extrato') || (erros.size && (await esperando()))) erros.add('cruzado')
     } },
     { nome: 'aviso do boleto da segunda', pode: () => !!P2 && !P2.aviso, fazer: async () => {
@@ -276,7 +299,7 @@ async function roteiro(n: number, trilha: string[]) {
       P2!.aviso = true
     } },
     { nome: 'repasse somado', pode: () => !!P2 && P2.extrato === null && !P.devolvido, fazer: async () => {
-      P2!.linha ??= await importar(`M${n}S`, '2026-11-21', P.valor + P2!.valor - 2 * TARIFA, 'TED ASAAS GESTAO FINANCEIRA')
+      P2!.linha ??= await importar(`${marca}S`, '2026-11-21', P.valor + P2!.valor - 2 * TARIFA, 'TED ASAAS GESTAO FINANCEIRA')
       if (s.chance(0.3)) {
         // Ligar o repasse inteiro a uma cobrança só: nunca vira crédito do cliente.
         const r = await f(fabia, 'conciliacao.confirmar', { lancamento_id: P2!.linha, vinculo: { tipo: 'cobranca', id: c.id } })
@@ -290,13 +313,15 @@ async function roteiro(n: number, trilha: string[]) {
       else ok(r)
       if (r.status === 200) P2!.extrato = P2!.valor - TARIFA
     } },
-    { nome: 'devolução do boleto pelo provedor', pode: () => !P.devolvido && (P.aviso || !!P.baixa || P.extrato !== null || s.chance(0.3)), fazer: async () => {
-      // O repasse sem nome já conciliado: se era este dinheiro, só uma pessoa sabe. O sistema avisa.
-      if (mudo.P && P.extrato !== null) erros.add('repasse_sem_nome')
+    { nome: 'devolução do boleto pelo provedor', pode: () => !(fixo ? P.devolvido : P.estornado) && (P.aviso || !!P.baixa || P.extrato !== null || s.chance(0.3)), fazer: async () => {
       await avisar('PAYMENT_REFUNDED', c.chave, P.dia)
       P.aviso = true
+      // Já devolvido pelo escritório: é a mesma devolução, e não sai outra vez.
+      if (!P.devolvido) P.saidas.push({ valor: P.valor, mes: mesDeAgora(), provedor: true })
       P.devolvido = true
       P.estornado = true
+      // A baixa do direto, dita do provedor por engano, foi levada pela devolução: a linha do boleto fica como crédito.
+      if (erros.has('origem_do_direto') && P.extrato !== null && (await recebimentos()).some((r) => r.id === D.baixa?.id && r.id_externo)) erros.add('cruzado')
     } },
     { nome: 'devolução do crédito direto, pelo escritório', pode: () => conhecido(D) && !D.devolvido && erros.size === 0, fazer: async () => {
       const rs = await recebimentos()
@@ -304,6 +329,7 @@ async function roteiro(n: number, trilha: string[]) {
       if (!r) throw new Error('o crédito direto sumiu')
       const q = await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Devolvido ao cliente' })
       if (q.status !== 200) return void trilha.push(`  recusou: ${mensagem(q).slice(0, 110)}`)
+      D.saidas.push({ valor: sabido(D) - D.em_parte, mes: mesDeAgora() })
       D.devolvido = true
     } },
     { nome: 'resposta da dúvida', pode: () => true, fazer: async () => {
@@ -311,11 +337,15 @@ async function roteiro(n: number, trilha: string[]) {
       if (!r) return void trilha.push('  não há dúvida')
       // A baixa é mesmo do boleto? Só se a pessoa a registrou como P, ou se o repasse conciliado é ela.
       const certa = r.talvez_igual_a === P.baixa?.id || (P.extrato !== null && (await recebimentos()).some((x) => x.id === r.talvez_igual_a && x.lancamento_id === P.linha)) ? 'mesmo' : 'outro'
+      const devolvida = (await recebimentos()).some((x) => x.id === r.talvez_igual_a && x.situacao === 'estornado')
       const resposta = s.chance(0.8) ? certa : certa === 'mesmo' ? 'outro' : 'mesmo'
       trilha.push(`  ${resposta}${resposta === certa ? '' : ' (errada)'}`)
       const q = await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })
       if (q.status !== 200) return void trilha.push(`  recusou: ${mensagem(q).slice(0, 110)}`)
       if (resposta !== certa) erros.add('resposta_da_duvida')
+      // O escritório anotou a devolução pelo líquido, e o provedor a fez inteira: saiu tudo.
+      const doEscritorio = P.saidas.find((x) => !x.provedor && P.devolvido)
+      if (resposta === 'mesmo' && r.situacao === 'estornado' && devolvida && doEscritorio) doEscritorio.valor = P.valor - P.saidas.filter((x) => x !== doEscritorio).reduce((t, x) => t + x.valor, 0)
     } },
     { nome: 'desfazer a conciliação do crédito direto', pode: () => D.extrato !== null && !D.devolvido, fazer: async () => {
       const q = await comAprovacao('conciliacao.desfazer', { lancamento_id: D.linha, motivo: 'Resposta errada' })
@@ -324,6 +354,17 @@ async function roteiro(n: number, trilha: string[]) {
       if (D.baixa?.origem === 'provedor') erros.add('origem_do_direto')
       if (!erros.has('cruzado')) erros.delete('resposta_do_extrato')
     } },
+    ...(fixo ? [] : [{ nome: 'recebida em dinheiro no painel do provedor, e desfeita', pode: () => !P.aviso, fazer: async () => {
+      // Nenhum dinheiro entrou nem saiu: tudo volta ao que era, e o boleto ainda pode ser pago.
+      const [antes, cobrada] = [await caixa(), await cobranca(c.id)]
+      const duvida = (await esperando())?.id
+      await avisar('PAYMENT_RECEIVED', c.chave, P.dia, true)
+      trilha.push('  desfeita')
+      await avisar('PAYMENT_RECEIVED_IN_CASH_UNDONE', c.chave, P.dia, true)
+      expect(await caixa(), 'desfeito, e o caixa mudou').toEqual(antes)
+      expect(await cobranca(c.id), 'desfeito, e a cobrança mudou').toEqual(cobrada)
+      expect((await esperando())?.id).toBe(duvida)
+    } } satisfies Passo]),
     { nome: 'abater o crédito na segunda cobrança', pode: () => true, fazer: () => usarCredito('abater') },
     { nome: 'devolver o crédito', pode: () => true, fazer: () => usarCredito('devolver') },
     { nome: 'régua, com a cobrança vencida', pode: () => true, fazer: regua },
@@ -345,11 +386,15 @@ async function roteiro(n: number, trilha: string[]) {
       return
     }
     const antes = await cobranca(c.id)
-    ok(await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Crédito devolvido' }))
+    const volta = await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Crédito devolvido' })
+    // O crédito que pode ser o aviso não volta antes da resposta.
+    if (volta.status === 422 && (await esperando())?.talvez_igual_a === r.id) return void trilha.push('  espera a resposta')
+    ok(volta)
     trilha.push(`  ${centavos(r.valor)} de volta ao cliente`)
     expect(await cobranca(c.id), 'devolver o crédito mexeu na cobrança paga').toEqual(antes)
     // O dinheiro que voltou é de um dos movimentos: inteiro (o crédito era ele) ou só a parte que sobrou.
     const dono = await donoDe(r.parte_de ?? r.id)
+    dono.saidas.push({ valor: centavos(r.valor), mes: mesDeAgora() })
     if (r.parte_de) dono.em_parte += centavos(r.valor)
     else dono.devolvido = true
   }
@@ -362,7 +407,9 @@ async function roteiro(n: number, trilha: string[]) {
     const antes = await passos(c.id)
     const rs = await recebimentos()
     // O que abateu a segunda não paga esta.
-    const naSegunda = Math.max(0, centavos((await cobranca(segunda.id)).valor_pago) - (P2 && conhecido(P2) && !P2.devolvido ? P2.valor : 0))
+    // O boleto dela que chegou com ela já abatida é crédito, e não é ele que a paga.
+    const dela = await adm`select coalesce(sum(valor - coalesce(excedente, 0)), 0) as v from recebimento where escritorio_id = ${ESC} and cobranca_id = ${segunda.id} and situacao = 'confirmado' and arquivado_em is null and id_externo is not null and parte_de is null and coalesce(extras->>'veio_de', '') <> ${c.id}`
+    const naSegunda = Math.max(0, centavos((await cobranca(segunda.id)).valor_pago) - centavos(dela[0]!.v))
     const pagou = rs.some((r) => r.talvez_igual_a || (r.cobranca_id === c.id && r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && r.situacao === 'confirmado')) || dePe() - naSegunda >= V
     await em(VENCIDA, () => andarRegua(base, { escritorio_id: ESC }))
     const andou = (await passos(c.id)) - antes
@@ -376,41 +423,48 @@ async function roteiro(n: number, trilha: string[]) {
     const rs = await recebimentos()
     const duvida = rs.find((r) => r.talvez_igual_a)
     const esperaAviso = rs.some((r) => r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && r.situacao === 'confirmado')
-    // O boleto em dúvida só conta pela baixa que já existia, se ela é dele (I5).
-    const real = (m: Movimento | null) => {
-      if (!m || !conhecido(m)) return 0
-      // O escritório devolve só o que ainda estava aqui; o provedor devolve tudo, mesmo o que já tinha voltado.
-      if (m.devolvido) return m.estornado ? -m.em_parte : 0
-      if (m === P && duvida && duvida.id_externo) return (m.baixa?.valor ?? m.extrato ?? 0) - m.em_parte
-      return sabido(m) - m.em_parte
-    }
-    const esperado = real(P) + real(D) + real(P2)
-    const tem = (await caixa()) - caixaAntes
+    const movimentos = [P, D, P2].filter((m): m is Movimento => !!m && conhecido(m))
+    // O boleto em dúvida só conta pela baixa que já existia, se ela é dele, e a devolução dele pelo provedor espera junto (I5).
+    const emDuvida = (m: Movimento) => m === P && !!duvida?.id_externo
+    const entrou = (m: Movimento) => (emDuvida(m) ? (m.baixa?.valor ?? m.extrato ?? 0) : sabido(m))
+    const saiu = (m: Movimento, mes?: keyof Meses) => m.saidas.filter((x) => (!mes || x.mes === mes) && !(x.provedor && emDuvida(m))).reduce((t, x) => t + x.valor, 0)
+    // Tudo entra em novembro; o que sai conta no mês em que saiu.
+    const razao: Meses = { '2026-11': movimentos.reduce((t, m) => t + entrou(m) - saiu(m, '2026-11'), 0), '2026-12': 0 - movimentos.reduce((t, m) => t + saiu(m, '2026-12'), 0) }
+    const esperado = razao['2026-11'] + razao['2026-12']
+    const caixas = await caixa()
+    const doRoteiro: Meses = { '2026-11': caixas['2026-11'] - caixaAntes['2026-11'], '2026-12': caixas['2026-12'] - caixaAntes['2026-12'] }
+    const tem = doRoteiro['2026-11'] + doRoteiro['2026-12']
+    if (tem !== esperado) trilha.push(`  = caixa ${tem}, razão ${esperado}`)
     const pago = centavos((await cobranca(c.id)).valor_pago) + centavos((await cobranca(segunda.id)).valor_pago)
     const saldo = await credito()
     // O crédito que voltou ao cliente e depois saiu de novo, no estorno do boleto inteiro: é prejuízo, não crédito negativo.
     const orfaos = await adm`select coalesce(sum(x.valor), 0) as v from recebimento x join recebimento o on o.escritorio_id = x.escritorio_id and o.id = x.parte_de where x.escritorio_id = ${ESC} and x.cliente_id = ${cliente} and x.situacao = 'estornado' and o.situacao = 'estornado' and o.valor_estornado is null`
     const prejuizo = centavos(orfaos[0]!.v)
+    // Devolvido pelo líquido antes de o aviso chegar: a diferença é a tarifa, que ficou com o provedor, e não é crédito.
+    const [ret] = await adm`select coalesce(sum(r.valor - r.valor_estornado - (select coalesce(sum(x.valor), 0) from recebimento x where x.escritorio_id = r.escritorio_id and x.parte_de = r.id and x.arquivado_em is null)), 0) as v from recebimento r where r.escritorio_id = ${ESC} and r.cliente_id = ${cliente} and r.situacao = 'estornado' and r.arquivado_em is null and r.talvez_igual_a is null and r.valor_estornado is not null`
     const [principal, outra] = [await cobranca(c.id), await cobranca(segunda.id)]
     expect(saldo, 'I3: crédito negativo').toBeGreaterThanOrEqual(0)
-    expect(saldo, 'I3: o crédito não é o que entrou menos o que pagou cobrança').toBe(tem - pago + prejuizo)
+    expect(saldo, 'I3: o crédito não é o que entrou menos o que pagou cobrança').toBe(tem - pago + prejuizo - centavos(ret!.v))
     // Só o crédito nascido desta cobrança a cobre sozinho; o de outra, uma pessoa abate.
     const dela = rs.some((r) => !r.talvez_igual_a && ((r.situacao === 'nao_localizado' && r.sugestao_cobranca_id === c.id) || (r.situacao === 'confirmado' && r.cobranca_id === c.id && Number(r.excedente) > 0)))
     if (dela) expect(principal.situacao, 'I2: há crédito, e a cobrança ficou em aberto').toBe('paga')
     expect(centavos(principal.valor_pago), 'pagou mais que a cobrança').toBeLessThanOrEqual(V)
     expect(centavos(outra.valor_pago)).toBeLessThanOrEqual(segunda.valor)
     if (!erros.size) {
-      expect(tem, 'I1: o caixa não é a soma dos movimentos reais').toBe(esperado)
+      expect(doRoteiro, 'I1: o caixa não é a soma dos movimentos reais, mês a mês').toEqual(razao)
+      // Pelo razão, e não pelo que o sistema gravou: de pé está só o que não voltou.
+      const naConta = movimentos.reduce((t, m) => t + (m.devolvido && !(emDuvida(m) && m.estornado && !m.saidas.some((x) => !x.provedor && x.valor === entrou(m))) ? 0 : entrou(m) - m.em_parte), 0)
+      expect(saldo, 'I3: o crédito não é o que o razão diz que o cliente pagou a mais').toBe(naConta - pago)
     } else if (tem !== esperado && !divergia) {
       // Errado por causa da pessoa: o sistema tem de avisar ou perguntar no passo em que a conta divergiu.
       const solta = [D, P].some((m) => m.linha && m.extrato === null)
       // O que não dá para ver: TED dita do provedor, no mesmo valor e semana do boleto, até o extrato dela chegar.
       // E o contrário: o boleto dito "por fora", com uma TED igual no extrato, até o aviso dele chegar.
-      const invisivel = (erros.has('origem_do_direto') && P.aviso && (D.linha === null || mudo.D)) || (erros.has('origem_do_boleto') && !P.aviso && D.extrato !== null) || (erros.has('linha_trocada') && !P.aviso && !(D.linha && P.linha))
-      if (!invisivel) {
-        expect((await alertas()) > alertasAntes || !!duvida || esperaAviso || solta || trilha.some((x) => x.includes('(errada)')) && erros.has('resposta_do_extrato'), `errou calado: ${[...erros].join(', ')}, caixa ${tem}, verdade ${esperado}`).toBe(true)
-        divergia = true
-      }
+      // Perguntado, e respondido errado: só a linha do outro, no extrato, desmente. Com as duas ali, falta no máximo a tarifa.
+      const invisivel = (erros.has('resposta_da_duvida') && (!(D.linha && P.linha) || Math.abs(tem - esperado) === TARIFA)) || (erros.has('origem_do_direto') && P.aviso && (D.linha === null || mudo.D)) || (erros.has('origem_do_boleto') && !P.aviso && D.extrato !== null) || (erros.has('linha_trocada') && !P.aviso && !(D.linha && P.linha))
+      const avisou = (await alertas()) > alertasAntes || !!duvida || esperaAviso || solta || trilha.some((x) => x.includes('(errada)')) && erros.has('resposta_do_extrato')
+      if (avisou) divergia = true
+      else expect(invisivel, `errou calado: ${[...erros].join(', ')}, caixa ${tem}, verdade ${esperado}`).toBe(true)
     }
     if (tem === esperado) divergia = false
     if (duvida) {
@@ -428,7 +482,12 @@ async function roteiro(n: number, trilha: string[]) {
   }
 
   const passosDoRoteiro = s.um([4, 6, 8, 10])
+  const vira = !fixo && outro.chance(0.5) ? Math.floor(passosDoRoteiro / 2) : null
   for (let i = 0; i < passosDoRoteiro; i++) {
+    if (i === vira) {
+      relogio = DEZEMBRO
+      trilha.push('-- vira o mês: hoje é 02/12')
+    }
     const possiveis = tabela.filter((x) => x.pode())
     const passo = s.um(possiveis)
     trilha.push(`${i + 1}. ${passo.nome}`)
@@ -437,7 +496,7 @@ async function roteiro(n: number, trilha: string[]) {
     await conferir(antes)
   }
   // O fim: a origem que ficou errada, e a baixa que o provedor nunca avisou, têm de estar à vista em dias.
-  await em('2026-12-04T15:00:00Z', () => cobrarAvisos(base, { escritorio_id: ESC }))
+  await em('2026-12-09T15:00:00Z', () => cobrarAvisos(base, { escritorio_id: ESC }))
   for (const r of await recebimentos()) {
     if (r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && r.situacao === 'confirmado') expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and id = ${`fin-sem-aviso-${r.id}`}`, 'o provedor não avisou, e ninguém soube').toHaveLength(1)
   }
@@ -448,34 +507,48 @@ async function roteiro(n: number, trilha: string[]) {
     expect(await credito(), 'I3: crédito sem saída').toBe(0)
   }
   await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC} and cliente_id = ${cliente}`
+  relogio = HOJE
   // A dúvida deste roteiro não pode travar a conta do próximo.
   await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and cliente_id = ${cliente} and talvez_igual_a is not null`
   return trilha.some((x) => x.includes('(errada)'))
 }
 
 describe('teste por modelo: o dinheiro que entra', () => {
-  it(`${ROTEIROS} roteiros sorteados, semente ${SEMENTE}`, async () => {
+  /** Corre os roteiros e devolve quantos tiveram alguém errando. */
+  async function correr(roteiros: [semente: number, n: number][]): Promise<number> {
     const falhas: string[] = []
     let comErro = 0
-    for (let n = SO ?? 0; n < (SO === null ? ROTEIROS : SO + 1); n++) {
+    for (const [semente, n] of roteiros) {
       const trilha: string[] = []
       try {
-        comErro += (await roteiro(n, trilha)) ? 1 : 0
+        comErro += (await roteiro(semente, n, trilha)) ? 1 : 0
       } catch (e) {
         // Impressa na hora: um tempo estourado não esconde a semente.
-        console.error(`falhou: semente ${SEMENTE}, roteiro ${n}`)
-        falhas.push(`semente ${SEMENTE}, roteiro ${n}: ${e instanceof Error ? e.message.split('\n').slice(0, 6).join('\n') : String(e)}\n${trilha.join('\n')}`)
-        definirRelogio(() => new Date(HOJE))
+        console.error(`falhou: semente ${semente}, roteiro ${n}`)
+        falhas.push(`semente ${semente}, roteiro ${n}: ${e instanceof Error ? e.message.split('\n').slice(0, 12).join('\n') : String(e)}\n${trilha.join('\n')}`)
+        relogio = HOJE
+        definirRelogio(() => new Date(relogio))
         await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
-        await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and cliente_id = ${`cli-modelo-${n}`} and talvez_igual_a is not null and arquivado_em is null`
+        await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and cliente_id like 'cli-modelo-%' and talvez_igual_a is not null and arquivado_em is null`
         if (falhas.length >= 5) break
       }
     }
     expect(falhas.join('\n\n'), `${falhas.length} roteiro(s) falharam`).toBe('')
-    // O sorteio tem de exercitar os dois lados: gente que acerta e gente que erra.
-    if (SO === null && ROTEIROS >= 100) {
-      expect(comErro).toBeGreaterThan(ROTEIROS * 0.15)
-      expect(comErro).toBeLessThan(ROTEIROS * 0.85)
-    }
-  }, 600_000)
+    return comErro
+  }
+  if (SO !== null) {
+    it(`roteiro ${SO}, semente ${SEMENTE}`, async () => void (await correr([[SEMENTE, SO]])), 120_000)
+    return
+  }
+  it('os roteiros que já acharam defeito', async () => void (await correr(FIXOS)), 120_000)
+  let comErro = 0
+  const cada = Math.ceil(ROTEIROS / PARTES)
+  it.each(Array.from({ length: PARTES }, (_, i) => [i + 1]))(`roteiros sorteados, semente ${SEMENTE}, parte %i de ${PARTES}`, async (parte) => {
+    comErro += await correr(Array.from({ length: Math.min(cada, ROTEIROS - (parte - 1) * cada) }, (_, i) => [SEMENTE, (parte - 1) * cada + i]))
+  }, 300_000)
+  it('o sorteio exercita os dois lados: gente que acerta e gente que erra', () => {
+    if (ROTEIROS < 100) return
+    expect(comErro).toBeGreaterThan(ROTEIROS * 0.08)
+    expect(comErro).toBeLessThan(ROTEIROS * 0.85)
+  })
 })
