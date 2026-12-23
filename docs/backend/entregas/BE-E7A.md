@@ -61,7 +61,9 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 
 Medido em 23/12 depois da segunda revisão, numa máquina mais lenta que a da primeira entrega: o commit anterior (`99afaaf`), na mesma máquina e a 10×, deu o mesmo (7,6 s na sincronização do Administrador e 576 ms na listagem), então a diferença não é do código. A tabela compara ordens de grandeza, não garante tempo.
 
-As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as tabelas virarem classe 3 (fora da sincronização).
+As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as sessões antigas virarem classe 3 (sob demanda, fora da sincronização).
+
+**Limite conhecido** (aceito pela coordenação): 6,2 s na sincronização completa do Administrador a 10× o piloto. A saída é a classe 3, depois que a BE-SYNC entrar.
 
 ## Revisão do PR #66: achado → o que foi feito
 
@@ -141,7 +143,7 @@ Para a pessoa escolher o destino de um arquivo quando a tarefa aberta não basta
 
 **Fora da demonstração, `/v1/operacoes` recusa `sessoes.*`, `itensConfirmacao.*`, `ausencias.*`, `vinculosExtensao.*` e `pulsos.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
-Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
+Ligar a tela à API é da BE-SYNC; o encaixe do Timesheet entra nesse momento. Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
 
 Da segunda revisão, **a tela de hoje não manda** e precisa passar a mandar: a escolha `sobreposicao` em `timesheet.confirmar` e em `timesheet.cronometro.parar` (a ferramenta recusa e diz qual escolha cabe); `motivo` em `timesheet.revisar_anomalia` quando descarta a sessão de outra pessoa; `ausencia.cancelar` para arquivar. Na rentabilidade de quem não vê custo, `honorario` e `variaveis` não vêm. A pessoa contesta o descarte do Gestor por `timesheet.contestar`.
 
@@ -198,7 +200,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 8 | Ausência: a pessoa, o Administrador e o Gestor do setor dela | **Proposta** para "quem o plano autoriza": confirmar se a equipe deve ver férias de colega (sem tipo nem observação seria uma projeção própria) |
 | 9 | A renovação sucessiva estende o prazo de 30 dias | É o que dá sentido ao giro: aparelho em uso não pede vínculo novo |
 | 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 200 dias na fila | Não cabem no tempo de um pedido |
-| 11 | **Proposta:** os domínios das SEFAZ são SP, MG, PR, SC e RS (`*.fazenda.sp.gov.br` e afins), a mesma lista que a extensão embute | O pedido de revisão falou em lista estruturada; a fonte dos domínios é minha e precisa de conferência no piloto |
+| 11 | **Proposta, aceita pela coordenação, a conferir no piloto:** `portais[].dominios` das SEFAZ leva `portal.fazenda.sp.gov.br`, `*.fazenda.sp.gov.br`, `*.fazenda.mg.gov.br`, `*.fazenda.pr.gov.br`, `*.sef.sc.gov.br` e `*.sefaz.rs.gov.br`; a NFS-e, `www.nfse.gov.br` e `*.nfse.gov.br` | Os demais portais da semente: `cav.receita.fazenda.gov.br`, `www8.receita.fazenda.gov.br`, `login.esocial.gov.br` e `fgtsdigital.sistema.gov.br`. SEFAZ e NFS-e são a mesma lista que a extensão embute |
 | 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
 | 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
 | 14 | Contestar um descarte usa `timesheet.contestar` e a decisão usa `timesheet.decidir_contestacao` | Sem ferramenta nova |
