@@ -34,6 +34,8 @@ Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer 
 - [ ] **CPF e telefone das pessoas dos clientes (sócios e contatos).** Hoje toda a equipe do escritório vê, mesmo com a carteira de clientes ligada. Proposta: com a carteira ligada, o CPF aparece inteiro só para quem tem o cliente na carteira, o Gestor e o Administrador, e mascarado para os demais; o telefone continua visível.
 - [ ] **Horário dos avisos automáticos ao cliente (WhatsApp e e-mail).** Hoje nada impede um aviso automático às 3 da manhã. Proposta já aplicada: aviso que o sistema inicia sozinho só sai entre 8h e 20h, no fuso do escritório; resposta a quem acabou de escrever não tem essa trava.
 - [ ] **Com o contador do piloto: desconto dado num acordo reduz a nota fiscal de serviço da cobrança de origem?** Hoje não reduz (o desconto é posterior e condicionado ao pagamento).
+- [ ] **Acordo de dívida que o cliente não paga.** O plano não diz o que acontece. Proposta já aplicada: a gestão é avisada a cada parcela vencida; nada quebra sozinho; uma pessoa pode quebrar o acordo, com outra aprovando, e aí o desconto deixa de valer (dívida de R$ 1.000,00 com 10% de desconto em 3x de R$ 300,00, uma paga: o saldo volta a R$ 700,00).
+- [ ] **Com o contador do piloto: 13º honorário de quem entrou no meio do ano.** O plano só trata o proporcional na saída. Proposta já aplicada, como opção do contrato: os mesmos avos (contrato desde novembro paga 2/12 em dezembro, e não o 13º cheio).
 - [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
 
 ## 1. Lista do dia 1 do piloto (caminho crítico)
