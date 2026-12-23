@@ -15,7 +15,7 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? '54329'}/${process.env.HEILD_TESTE_BANCO}` },
+    env: { DATABASE_URL: `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? '54329'}/${process.env.HEILD_TESTE_BANCO}`, HEILD_WORKER_LOCAL: '1' },
     globalSetup: ['./testes/preparar.ts'],
     // Um arquivo por vez: dividem o mesmo banco e o mesmo esquema do pg-boss.
     fileParallelism: false,

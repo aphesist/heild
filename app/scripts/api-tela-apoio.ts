@@ -24,7 +24,7 @@ if (process.argv[2] === 'preparar') {
     .responder('fis.caixa_postal.classificar', (e: { prazos: string[] }) => ({ categoria: e.prazos.length ? 'intimacao' : 'informativo', prazo: e.prazos.at(-1) ?? null, confianca: 0.96, motivo: 'Assunto da mensagem.' }))
     .responder('revisor.ato_irreversivel', () => ({ decisao: 'aprova', motivo: 'Decisão coerente com as evidências.' }))
     .responder('assistente.rotear', () => ({ procedimento: 'nenhum', confianca: 0.95, ambiguo: false, motivo: 'Nenhuma opção atende o pedido.' }))
-  const p = await criarProcessos({ url, modo: 'worker', fornecedor: operario, procedimentos: procedimentosDosIntegrantes, extensoes: [extensaoIntegrantes()], filas: { esperaInicialSegundos: 1 } })
+  const p = await criarProcessos({ url, modo: 'worker', selo: { publicas: 'dispensado' }, fornecedor: operario, procedimentos: procedimentosDosIntegrantes, extensoes: [extensaoIntegrantes()], filas: { esperaInicialSegundos: 1 } })
   await p.iniciarWorkers({ intervalo: 0.5 })
   console.log(`Worker de teste no ar (operário simulado), banco ${new URL(url).pathname.slice(1)}.`)
   for (const sinal of ['SIGTERM', 'SIGINT'] as const) process.once(sinal, () => void p.parar({ graceful: true }).finally(() => process.exit(0)))

@@ -30,6 +30,8 @@ import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import type { Processos } from '@heild/processos'
+import type { Conectores } from '@heild/conectores'
+import { rotasDeWebhook } from './webhooks.ts'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
 import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
@@ -57,9 +59,13 @@ declare module 'fastify' {
   }
 }
 
+/** A chave do webhook vai no endereço e vale como segredo: o log guarda só de que conector é. */
+const semChave = (url: string) => url.replace(/^(\/v1\/webhooks\/[^/?]+\/).*/, '$1[chave]')
+const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
+
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: string) => void }; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
   exigirSegredos()
   const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
@@ -73,7 +79,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   }
   const pararTimesheet = opcoes.relogios !== false ? iniciarRelogioDoTimesheet(sql) : null
   const app = Fastify({
-    logger: opcoes.logs === false ? false : { level: config.logs, redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'] },
+    logger: opcoes.logs === false ? false : { ...(typeof opcoes.logs === 'object' ? { level: 'trace', stream: opcoes.logs } : { level: config.logs }), redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'], serializers: { req: linhaDoPedido } },
     bodyLimit: 2 * 1024 * 1024,
     // Sem proxy declarado, o endereço é o da conexão e o `X-Forwarded-For` não vale nada.
     trustProxy: proxies.length ? proxies : false,
@@ -86,7 +92,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   app.decorate('heild', { fluxo, leituras })
   // Toda resposta de erro deixa uma linha no log (método, rota, status; nunca o corpo nem o token).
   app.addHook('onResponse', async (req, rep) => {
-    if (rep.statusCode >= 400) req.log.warn({ status: rep.statusCode, metodo: req.method, rota: req.routeOptions.url ?? req.url.split('?')[0] }, 'resposta de erro')
+    if (rep.statusCode >= 400) req.log.warn({ status: rep.statusCode, metodo: req.method, rota: req.routeOptions.url ?? semChave(req.url.split('?')[0]!) }, 'resposta de erro')
   })
   app.addHook('onClose', async () => {
     await fluxo.parar()
@@ -126,6 +132,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     if (req.method === 'OPTIONS') return rep.code(204).send()
   })
 
+  // O corpo é o padrão do Fastify; o padrão também escreveria no log o endereço inteiro, com a chave do webhook.
+  app.setNotFoundHandler((req, rep) => rep.code(404).send({ message: `Route ${req.method}:${semChave(req.url)} not found`, error: 'Not Found', statusCode: 404 }))
   app.setErrorHandler((e: Error & { validation?: unknown; statusCode?: number }, req, rep) => {
     if (e instanceof ErroApi) {
       // A recusa de entrada (antes do executor) também vai para o log: código e campo, sem o corpo.
@@ -339,6 +347,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     // O código de instalação é derivado aqui, nunca guardado (BE-E4B).
     return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
+
+  /* ---------- Webhooks dos conectores (E4A) ---------- */
+
+  app.register(rotasDeWebhook(b2?.conectores ?? null))
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
 

@@ -2,8 +2,16 @@ import postgres from 'postgres'
 import { createHash } from 'node:crypto'
 
 export type Sql = postgres.Sql
-/** Transação já presa a um escritório (RLS) e ao papel `api_executor`. */
+/** Transação já presa a um escritório (RLS) e ao papel de escrita da conexão. */
 export type Tx = postgres.TransactionSql
+
+/** Fora da máquina, a conexão é sempre com TLS: a URL sem `sslmode` ganha `require`. Vale para a fila também. */
+export function comTls(url: string): string {
+  const u = new URL(url)
+  if (['127.0.0.1', 'localhost', '::1', '[::1]'].includes(u.hostname) || u.searchParams.has('sslmode')) return url
+  u.searchParams.set('sslmode', 'require')
+  return u.toString()
+}
 
 export function conectar(url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild_b2', max = 10): Sql {
   return postgres(url, {
@@ -21,6 +29,21 @@ export function conectar(url = process.env.DATABASE_URL ?? 'postgres://postgres@
  * `authenticated` só leem. O motor grava com ele, como o executor da API.
  */
 export const PAPEL_ESCRITA = 'api_executor'
+/** O do worker: herda o da API e grava o que só a rotina grava (migração 20261223120000_e4a). */
+export const PAPEL_WORKER = 'worker_executor'
+/** O do cofre: não herda de ninguém. */
+export const PAPEL_COFRE = 'cofre_executor'
+/** O da metade do cofre que recebe arquivo de fora: só inclui credencial nova. */
+export const PAPEL_DEPOSITO = 'deposito_executor'
+
+const papeis = new WeakMap<object, string>()
+/** A mesma conexão, com outro papel de escrita: cada processo assume o seu, mesmo dividindo o pool nos testes. */
+export function comPapel<S extends object>(sql: S, papel: string): S {
+  const vista = new Proxy(sql, {})
+  papeis.set(vista, papel)
+  return vista
+}
+export const papelDe = (sql: object) => papeis.get(sql) ?? PAPEL_ESCRITA
 
 /** Tempo máximo de uma consulta, de espera por trava e de transação parada (configurável por ambiente). */
 export const LIMITES_TX = {
@@ -31,8 +54,8 @@ export const LIMITES_TX = {
 }
 
 /**
- * Roda `fn` numa transação presa ao escritório: fixa `request.jwt.claims` e o papel
- * `api_executor` com SET LOCAL, como o executor da B1 (STACK 3.1). As políticas
+ * Roda `fn` numa transação presa ao escritório: fixa `request.jwt.claims` e o papel de escrita
+ * da conexão com SET LOCAL, como o executor da B1 (STACK 3.1). As políticas
  * (`escritorio_atual()`) valem sem mudança: uma execução nunca enxerga outro escritório.
  */
 export async function comEscritorio<T>(sql: Sql, escritorio_id: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -40,7 +63,7 @@ export async function comEscritorio<T>(sql: Sql, escritorio_id: string, fn: (tx:
   const claims = JSON.stringify({ role: 'authenticated', app_metadata: { escritorio_id } })
   return (await sql.begin(async (tx) => {
     // Limites por transação: nenhuma consulta presa segura o worker nem a trava do efeito.
-    await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('role', ${PAPEL_ESCRITA}, true),
+    await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('role', ${papelDe(sql)}, true),
              set_config('statement_timeout', ${LIMITES_TX.consulta}, true), set_config('lock_timeout', ${LIMITES_TX.trava}, true),
              set_config('idle_in_transaction_session_timeout', ${LIMITES_TX.ocioso}, true)`
     return fn(tx)

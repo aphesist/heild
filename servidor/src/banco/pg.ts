@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { comTls, papelDe } from '@heild/processos'
 import { config } from '../config.ts'
 
 /**
@@ -30,6 +31,9 @@ const tipos = {
 
 /** Fora da máquina (Supabase), a conexão é sempre com TLS. */
 const local = (url: string) => ['127.0.0.1', 'localhost', '::1'].includes(new URL(url).hostname)
+
+/** A mesma regra para quem recebe só a URL (a fila, os conectores, o worker e a publicação). */
+export { comTls }
 
 export function conectar(url: string, nome: string, max = 10): Sql {
   return postgres(url, {
@@ -69,7 +73,7 @@ export interface ClaimsBanco {
 export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> {
   const jwt = JSON.stringify({ sub: claims.sub, role: 'authenticated', app_metadata: { escritorio_id: claims.escritorio_id } })
   return (await sql.begin(async (tx) => {
-    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', 'api_executor', true)`
+    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', ${papelDe(sql)}, true)`
     return fazer(tx)
   })) as T
 }
