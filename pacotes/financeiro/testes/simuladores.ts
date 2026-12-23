@@ -97,8 +97,8 @@ export class AsaasSimulado {
   vivas = (chave?: string) => [...this.cobrancas.values()].filter((c) => !c.deleted && (!chave || c.externalReference === chave))
 
   /** O corpo do webhook, como o Asaas manda. */
-  evento(event: string, chave: string, o: { id?: string; valor?: number; pago_em?: string; referencia?: boolean } = {}) {
-    const c = [...this.cobrancas.values()].find((x) => x.externalReference === chave)
+  evento(event: string, chave: string, o: { id?: string; valor?: number; pago_em?: string; referencia?: boolean; /** Qual cobrança, quando a chave tem mais de uma. */ externo?: string } = {}) {
+    const c = [...this.cobrancas.values()].find((x) => x.externalReference === chave && (!o.externo || x.id === o.externo))
     if (!c) throw new Error(`Sem cobrança para ${chave}`)
     const value = o.valor ?? c.value
     return JSON.stringify({

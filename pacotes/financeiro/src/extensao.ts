@@ -1,7 +1,7 @@
 import type { BaseExtensao, ExtensaoProcessos } from '@heild/processos'
 import { FILAS_FIN } from './banco-pedido.ts'
 import { leiturasDoFinanceiro } from './leituras.ts'
-import { andarRegua, avisarAcordosVencidos, cobrarRespostas, distribuir, emitir, faturarLote, processarAviso, tratarNota, varrerEscritorio, vencerCartoes, type Base, type Portas } from './trabalho.ts'
+import { andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, distribuir, emitir, faturarLote, processarAviso, tratarNota, varrerEscritorio, vencerCartoes, type Base, type Portas } from './trabalho.ts'
 
 /**
  * O Financeiro como extensão do `criarProcessos`: leituras no registro das ferramentas e filas
@@ -30,10 +30,11 @@ export function extensaoFinanceiro(portas: Portas = { conectores: null, notas: n
           for (const j of jobs) await fazer(f, j.data)
         })
       await ligar(FILAS_FIN.emitir, emitir, 4)
+      await ligar(FILAS_FIN.sobra, cancelarSobras, 2)
       await ligar(FILAS_FIN.aviso, processarAviso, 4)
       await ligar(FILAS_FIN.nota, tratarNota, 2)
       await ligar(FILAS_FIN.lote, faturarLote)
-      await ligar<{ escritorio_id: string }>(FILAS_FIN.regua, async (x, j) => (await vencerCartoes(x, j), await cobrarRespostas(x, j), await avisarAcordosVencidos(x, j), andarRegua(x, j)), 2)
+      await ligar<{ escritorio_id: string }>(FILAS_FIN.regua, async (x, j) => (await vencerCartoes(x, j), await cobrarRespostas(x, j), await cobrarAvisos(x, j), await avisarAcordosVencidos(x, j), andarRegua(x, j)), 2)
       await ligar(FILAS_FIN.rotina, varrerEscritorio, 2)
       await ligar(FILAS_FIN.varrer, () => distribuir(f, FILAS_FIN.rotina))
       await ligar(FILAS_FIN.reguaDiaria, () => distribuir(f, FILAS_FIN.regua))

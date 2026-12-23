@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { cnpjValido, normalizarCnpj, type Alcada } from '@heild/dominio'
-import { arredondar, dataCurta, deReais, dia, diasEntre, emReais, paraReais, percentual, proximoDiaUtil, ratear, somar, type Centavos } from './dinheiro.ts'
+import { arredondar, dataCurta, deReais, dia, diasEntre, emReais, paraReais, percentual, proximoDiaUtil, ratear, somar, somarMeses, type Centavos } from './dinheiro.ts'
 
 /**
  * Regras puras do Financeiro (subplano 09): sem banco, sem relógio, em centavos. As operações do
@@ -258,7 +258,7 @@ export function estornarComOutros(o: { parcelas: ParcelaBaixa[]; alocacao: { par
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const outrosPagamentos = (rs: readonly any[], cobranca_id: string, exceto: string): OutroPagamento[] =>
   rs
-    .filter((r) => r.id !== exceto && !r.arquivado_em && !r.talvez_igual_a && (r.situacao === 'confirmado' ? r.cobranca_id === cobranca_id : r.situacao === 'nao_localizado' && !!r.cliente_id && r.sugestao_cobranca_id === cobranca_id))
+    .filter((r) => r.id !== exceto && r.parte_de !== exceto && !r.arquivado_em && !r.talvez_igual_a && (r.situacao === 'confirmado' ? r.cobranca_id === cobranca_id : r.situacao === 'nao_localizado' && !!r.cliente_id && r.sugestao_cobranca_id === cobranca_id))
     .map((r) => ({ id: r.id as string, livre: deReais(r.situacao === 'confirmado' ? r.excedente : r.valor), pago_em: dia(r.pago_em) }))
     .filter((r) => r.livre > 0)
 /** Situações em que a baixa de uma cobrança ainda se refaz: fora delas (perda, cancelada, com outra no lugar) o que foi pago fica como está. */
@@ -286,18 +286,39 @@ export interface BaixaManual {
 }
 /** Dois registros do mesmo valor até estes dias um do outro pedem confirmação. Nunca decidem sozinhos. */
 export const DIAS_PARECIDOS = 10
+/** O que sobrou do pagamento já tinha virado crédito, e o que sobra mudou: as partes ainda livres se ajustam; as usadas ficam, e a diferença é avisada. */
+export function ajustarPartes(sobra: Centavos, partes: { id: string; valor: Centavos; livre: boolean }[]): { excedente: Centavos; mudar: { id: string; valor: Centavos }[]; falta: Centavos } {
+  let passa = somar(partes.map((p) => p.valor)) - sobra
+  if (passa <= 0) return { excedente: -passa, mudar: [], falta: 0 }
+  const mudar: { id: string; valor: Centavos }[] = []
+  for (const p of partes) {
+    if (!p.livre || passa <= 0) continue
+    const tira = Math.min(passa, p.valor)
+    passa -= tira
+    mudar.push({ id: p.id, valor: p.valor - tira })
+  }
+  return { excedente: 0, mudar, falta: passa }
+}
+/** O crédito que o cliente tem: o que sobrou de um pagamento e o que entrou sem ter o que pagar. O que espera resposta não conta. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const creditoLivre = (rs: readonly any[]): Centavos => somar(rs.filter((r) => !r.arquivado_em && !r.talvez_igual_a).map((r) => (r.situacao === 'confirmado' ? deReais(r.excedente ?? 0) : r.situacao === 'nao_localizado' && r.cliente_id ? deReais(r.valor) : 0)))
+/** Baixa dita pelo provedor que ele ainda não avisou: o que falta na cobrança pode ser só a tarifa. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const esperaAviso = (r: any): boolean => r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && !r.arquivado_em && r.situacao === 'confirmado'
 /**
  * O aviso do provedor é o dinheiro de uma baixa manual que ainda não tem o id dele?
- *  - pelo provedor, na parcela da mesma via: é o mesmo;
- *  - por fora, ou sem a informação e já conciliada com o extrato: é outro, sempre;
+ *  - pelo provedor, na parcela da mesma via: é o mesmo (conciliada, o banco já disse o valor: só se ele bate);
+ *  - por fora: é outro, sempre; sem a informação e conciliada por valor diferente, também;
  *  - sem a informação, ou pelo provedor em outra parcela ou na cobrança que ficou no lugar: só uma pessoa sabe.
  */
 export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; parcela_id: string; valor: Centavos; liquido: Centavos; pago_em: string }): { e: 'novo' } | { e: 'mesmo' | 'perguntar'; id: string } {
   const valores = [o.valor, o.liquido]
-  const peso = (m: BaixaManual) => (valores.includes(m.valor) ? valores.indexOf(m.valor) : 2) * 1e6 + Math.abs(diasEntre(o.pago_em, m.pago_em))
-  const ms = o.manuais.filter((m) => m.entrou_por === 'provedor' || (m.entrou_por === null && !m.conciliada)).sort((a, b) => peso(a) - peso(b))
+  // O repasse que o banco já mostrou, no líquido certo, prova mais que o valor cheio dito por uma pessoa.
+  const provada = (m: BaixaManual) => m.conciliada && m.entrou_por === 'provedor' && m.valor === o.liquido
+  const peso = (m: BaixaManual) => (provada(m) ? -1 : valores.includes(m.valor) ? valores.indexOf(m.valor) : 2) * 1e6 + Math.abs(diasEntre(o.pago_em, m.pago_em))
+  const ms = o.manuais.filter((m) => m.entrou_por === 'provedor' || (m.entrou_por === null && (!m.conciliada || valores.includes(m.valor)))).sort((a, b) => peso(a) - peso(b))
   const daVia = (m: BaixaManual) => m.cobranca_id === o.cobranca_id && (m.parcelas.includes(o.parcela_id) || m.parcelas.includes(null))
-  const certa = ms.find((m) => m.entrou_por === 'provedor' && daVia(m))
+  const certa = ms.find((m) => m.entrou_por === 'provedor' && daVia(m) && (!m.conciliada || valores.includes(m.valor)))
   if (certa) return { e: 'mesmo', id: certa.id }
   const duvida = ms.find((m) => daVia(m) || m.cobranca_id !== o.cobranca_id || (valores.includes(m.valor) && Math.abs(diasEntre(o.pago_em, m.pago_em)) <= DIAS_PARECIDOS))
   return duvida ? { e: 'perguntar', id: duvida.id } : { e: 'novo' }
@@ -309,7 +330,8 @@ export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; 
  * bruto servem; outro valor pede reabrir o mês.
  */
 export function planejarMesmo(o: {
-  manual: { valor: Centavos; excedente: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
+  /** `excedente`: tudo o que tinha sobrado dela; `usado`: o que disso já pagou outra cobrança ou voltou ao cliente, e não paga esta. */
+  manual: { valor: Centavos; excedente: Centavos; usado?: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
   aviso: { valor: Centavos; tarifa: Centavos; pago_em: string; parcela_id: string | null }
   parcelas: ParcelaBaixa[]
   acordo: boolean
@@ -327,8 +349,9 @@ export function planejarMesmo(o: {
   const sobra = Math.max(0, m.excedente + a.valor - m.valor)
   if (!o.aberta || !m.alocacao.length) return { ...valores, plano: null, excedente: sobra }
   const parcelas = juntarParcelas(o.parcelas, planejarEstorno({ parcelas: o.parcelas, alocacao: m.alocacao, acordo: o.acordo }).parcelas)
-  const plano = [a.parcela_id, m.alocacao[0]!.parcela_id].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
-  return { ...valores, plano, excedente: plano?.excedente ?? sobra }
+  const usado = Math.min(m.usado ?? 0, a.valor)
+  const plano = usado === a.valor ? null : [a.parcela_id, m.alocacao[0]!.parcela_id].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor - usado, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
+  return { ...valores, plano, excedente: plano ? plano.excedente + usado : sobra }
 }
 
 /* ---------- Chaves ---------- */
@@ -405,6 +428,19 @@ export function descontoDoAditivo(itens: { id: string; servico: string; valor: n
   return { base, reducao, desconto: Math.max(reducao, somar([...antes].map(([s, v]) => (depois.has(s) || tipo === 'desconto' ? Math.max(0, v - (depois.get(s) ?? 0)) : 0)))) }
 }
 
+/** O desconto de um aditivo que saiu antes de ele ser anotado: vem do `diff` (de e para de cada item) e dos itens que valiam no mês anterior. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function concessaoAntiga(a: any, itens: any[]): { em: string; base_centavos: Centavos; desconto_centavos: Centavos } | null {
+  const ds = ((a.diff ?? []) as { campo?: string; de?: unknown; para?: unknown }[]).filter((d) => d.campo !== 'dia de vencimento' && (typeof d.de === 'number' || typeof d.para === 'number'))
+  if (a.tipo === 'reajuste' || !ds.length) return null
+  const num = (v: unknown) => (typeof v === 'number' ? deReais(v) : 0)
+  const reducao = somar(ds.map((d) => num(d.de) - num(d.para)))
+  const desconto_centavos = Math.max(0, reducao, a.tipo === 'desconto' ? somar(ds.map((d) => Math.max(0, num(d.de) - num(d.para)))) : 0)
+  const antes = somar(itens.filter((i) => valeNa(i, somarMeses(a.vigente_de, -1))).map((i) => deReais(i.valor)))
+  const base_centavos = Math.max(antes, somar(ds.map((d) => num(d.de))))
+  return desconto_centavos ? { em: String(a.comunicado_em ?? a.criado_em).slice(0, 10), base_centavos, desconto_centavos } : null
+}
+
 /** Por quantos meses um desconto dado ao cliente conta para a alçada do próximo. */
 export const MESES_DO_ACUMULADO = 12
 export const emPct = (parte: Centavos, todo: Centavos) => (todo > 0 ? (parte / todo) * 100 : 0)
@@ -421,11 +457,12 @@ const doAcordo = (a: { linhas: Linha[]; extras?: { acordo?: { dispensado_centavo
  * devolve o desconto; os encargos dispensados nele, não.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function descontosDoCliente(o: { aditivos: any[]; cobrancas: any[]; desde: string }): number {
+export function descontosDoCliente(o: { aditivos: any[]; contratos?: any[]; cobrancas: any[]; desde: string }): number {
   const acordos = o.cobrancas.filter((c) => c.origem === 'acordo' && c.situacao !== 'cancelada')
   const quebrados = new Set(acordos.filter((c) => c.extras?.acordo?.quebrado).map((c) => c.extras.acordo.de as string))
   return [
     ...o.aditivos.filter((a) => ['aguardando_assinatura', 'vigente'].includes(a.situacao) && a.extras?.concessao?.em >= o.desde).map((a) => emPct(a.extras.concessao.desconto_centavos, a.extras.concessao.base_centavos)),
+    ...(o.contratos ?? []).filter((k) => k.situacao !== 'cancelado' && k.extras?.concessao?.em >= o.desde).map((k) => emPct(k.extras.concessao.desconto_centavos, k.extras.concessao.base_centavos)),
     ...acordos.filter((c) => !c.extras?.acordo?.quebrado && (c.extras?.acordo?.em ?? '') >= o.desde).map((c) => doAcordo(c, quebrados.has(c.id))),
   ].reduce((s, p) => s + p, 0)
 }
@@ -573,21 +610,36 @@ const nomesBatem = (descricao: string, nome: string) => {
   return partes.length > 0 && partes.filter((p) => d.includes(p)).length >= Math.min(2, partes.length)
 }
 
+/** O dia do pagamento segundo o provedor, quando o aviso dele se juntou a uma baixa manual de outra data: é dele que o repasse conta. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const diaNoProvedor = (r: any): string => (r.extras?.pago_no_provedor as string | undefined) ?? dia(r.pago_em)
 /** O mesmo dinheiro visto de dois lados: valor cheio ou líquido da tarifa, e o banco credita até dez dias depois. */
 export const mesmoDinheiro = (r: { bruto: Centavos; liquido: Centavos; pago_em: string }, l: { valor: Centavos; data: string }) => {
   const d = diasEntre(r.pago_em, l.data)
   return (l.valor === r.bruto || l.valor === r.liquido) && d >= -2 && d <= 10
 }
+/**
+ * A baixa dita pelo provedor, ainda sem o aviso, não tem a tarifa: um crédito um pouco menor, que o extrato
+ * não diz de quem é, pode ser o repasse dela. A folga é a de uma tarifa: até 5% do valor, ou R$ 10,00.
+ */
+export const talvezLiquido = (r: { bruto: Centavos; pago_em: string }, l: { valor: Centavos; data: string }) => {
+  const d = diasEntre(r.pago_em, l.data)
+  return l.valor < r.bruto && r.bruto - l.valor <= Math.max(1_000, Math.round(r.bruto * 0.05)) && d >= -2 && d <= 10
+}
 /** O provedor que recebeu, e a conta bancária quando ele mesmo é o banco (Efí e Inter): lá o Pix do cliente cai em nome dele. */
 export interface DoProvedor {
+  /** O provedor avisou este pagamento. Sem isso, quem diz que foi por ele é só a pessoa que deu a baixa. */
+  avisado: boolean
   nome: string | null
   conta_id?: string | null
 }
+/** Só Efí e Inter são também o banco. A conta ligada ao Asaas é a que recebe o repasse, e nela o cliente também deposita. */
+export const contaDoProvedor = (cx?: { provedor?: string | null; conta_bancaria_id?: string | null } | null) => (cx?.provedor === 'efi' || cx?.provedor === 'inter' ? (cx.conta_bancaria_id ?? null) : null)
 const NOMES_NO_EXTRATO: Record<string, RegExp> = { asaas: /\bASAAS\b/, efi: /\b(EFI|GERENCIANET)\b/, inter: /\bBANCO INTER\b/ }
 /** O crédito está em nome do cliente (documento ou nome)? */
 export const creditoDoCliente = (l: { descricao: string }, c: { documento: string | null; cliente_nome: string }) => (!!c.documento && citaDocumento(l.descricao, c.documento)) || nomesBatem(l.descricao, c.cliente_nome)
 /** O crédito é um repasse do provedor? Nome do cliente no extrato quer dizer que ele pagou direto na conta. */
-export const creditoDoProvedor = (l: { descricao: string; conta_id: string }, p: DoProvedor, c: { documento: string | null; cliente_nome: string }) =>
+export const creditoDoProvedor = (l: { descricao: string; conta_id: string }, p: Omit<DoProvedor, 'avisado'>, c: { documento: string | null; cliente_nome: string }) =>
   (!!p.conta_id && p.conta_id === l.conta_id) || (!creditoDoCliente(l, c) && Object.entries(NOMES_NO_EXTRATO).some(([n, r]) => (!p.nome || p.nome === n) && r.test(normalizar(l.descricao))))
 /** O id da fonte aparece no movimento. Id curto (número pequeno) aparece em qualquer texto: não serve. */
 const citaId = (l: LancamentoExtrato, id: string) => id.length >= 8 && (l.id_externo === id || (id.length >= 12 && l.descricao.includes(id)))
@@ -612,11 +664,11 @@ export function sugerir(l: LancamentoExtrato, b: BaseConciliacao): Sugestao {
     if (jaEntrou) return { situacao: 'sugerido', vinculo: { tipo: 'cobranca', id: jaEntrou.cobranca_id }, sugestao: 'Honorários mensais', confianca: certeza, recebimento_id: jaEntrou.id }
     // O cliente já pagou este valor pelo provedor, e aqui há um crédito em nome dele: é outro dinheiro.
     const pago = b.recebimentos.find((x) => x.provedor && x.cobranca_id && mesmoDinheiro(x, l) && doCliente(x))
-    const outro = pago ? `já entrou ${emReais(pago.bruto)} deste cliente pelo provedor em ${dataCurta(pago.pago_em)}: este crédito é outro pagamento` : null
+    const outro = pago && !pago.provedor!.avisado ? `há uma baixa de ${emReais(pago.bruto)} deste cliente em ${dataCurta(pago.pago_em)}, dita pelo provedor, e este crédito está em nome dele: confira se é o mesmo dinheiro` : pago ? `já entrou ${emReais(pago.bruto)} deste cliente pelo provedor em ${dataCurta(pago.pago_em)}: este crédito é outro pagamento` : null
     const doPagador = b.cobrancas.filter(doCliente)
     const exatas = doPagador.filter((c) => c.valor === l.valor).sort((x, y) => Math.abs(diasEntre(x.vencimento, l.data)) - Math.abs(diasEntre(y.vencimento, l.data)))
     if (exatas.length) return { situacao: 'sugerido', vinculo: { tipo: 'cobranca', id: exatas[0]!.id }, sugestao: 'Honorários mensais', confianca: exatas.length === 1 && !outro ? 'alta' : 'baixa', ...(outro ? { divergencia: outro } : {}) }
-    if (pago) return { situacao: 'sugerido', vinculo: { tipo: 'cobranca', id: pago.cobranca_id }, sugestao: 'Honorários mensais', confianca: 'baixa', divergencia: `${outro}, para devolver ou abater` }
+    if (pago) return { situacao: 'sugerido', vinculo: { tipo: 'cobranca', id: pago.cobranca_id }, sugestao: 'Honorários mensais', confianca: 'baixa', divergencia: pago.provedor!.avisado ? `${outro}, para devolver ou abater` : outro }
     if (doPagador.length) return { situacao: 'nao_conciliado', vinculo: null, sugestao: `Cobrança em aberto de ${doPagador[0]!.cliente_nome}`, confianca: 'baixa', divergencia: 'valor diferente do cobrado' }
   } else {
     const v = -l.valor
@@ -632,5 +684,5 @@ export function sugerir(l: LancamentoExtrato, b: BaseConciliacao): Sugestao {
   const regra = b.regras.find((x) => normalizar(l.descricao).includes(normalizar(x.padrao)))
   if (regra && l.valor > 0) return { situacao: 'sugerido', vinculo: null, sugestao: regra.categoria, confianca: 'baixa', centro_custo_id: regra.centro_custo_id, regra_id: regra.id }
   if (regra) return { situacao: 'conciliado', vinculo: null, categoria: regra.categoria, centro_custo_id: regra.centro_custo_id, regra_id: regra.id }
-  return { situacao: 'nao_conciliado', vinculo: null, divergencia: l.valor > 0 ? 'pagador desconhecido' : null }
+  return { situacao: 'nao_conciliado', vinculo: null, divergencia: l.valor <= 0 ? null : creditoDoProvedor(l, { nome: null }, { documento: null, cliente_nome: '' }) ? 'repasse do provedor: diga de quais pagamentos ele é' : 'pagador desconhecido' }
 }

@@ -40,7 +40,8 @@ export const Cancelado = z.object({ cancelado: z.boolean() })
 
 /** O que um aviso do provedor diz, já normalizado. O corpo é dado de fora: nada aqui é instrução. */
 export interface AvisoPagamento {
-  tipo: 'pago' | 'estornado' | 'conferir' | 'ignorado'
+  /** `criada`: o provedor criou uma cobrança; só interessa se não é a que conhecemos. */
+  tipo: 'pago' | 'estornado' | 'criada' | 'conferir' | 'ignorado'
   /** Id do dinheiro no provedor: é o que impede baixar duas vezes. */
   id_pagamento: string
   /** O id do pagamento como a fonte escreve, e o do Pix (endToEndId): é o que aparece no extrato. */

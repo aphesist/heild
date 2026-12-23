@@ -128,6 +128,6 @@ export const avisoDaGestao = (a: { id: string; titulo: string; corpo: string; cl
   'notificacao',
   { ...a, destinatario_tipo: 'usuario', destinatario_ids: aprovadores().map((x) => x.id), setor_id: SETOR, categoria: 'financeiro', prioridade: 'alta', publicada_por_tipo: 'sistema', quando: 'agora' },
 ]
-export const FILAS_FIN = { emitir: 'financeiro.emitir', aviso: 'financeiro.aviso', lote: 'financeiro.lote', nota: 'financeiro.nota', regua: 'financeiro.regua', rotina: 'financeiro.rotina', varrer: 'financeiro.varrer', reguaDiaria: 'financeiro.regua_diaria' } as const
+export const FILAS_FIN = { emitir: 'financeiro.emitir', aviso: 'financeiro.aviso', sobra: 'financeiro.cancelar_sobra', lote: 'financeiro.lote', nota: 'financeiro.nota', regua: 'financeiro.regua', rotina: 'financeiro.rotina', varrer: 'financeiro.varrer', reguaDiaria: 'financeiro.regua_diaria' } as const
 export const pedir = (fila: string, dados: Record<string, unknown>) => pedirJob({ fila, dados: { escritorio_id: banco().escritorioId, ...dados }, prioridade: 20 })
 export const historico = (c: Reg, texto: string) => [...((c.historico as unknown[]) ?? []), { quando: agora().toISOString(), texto }]

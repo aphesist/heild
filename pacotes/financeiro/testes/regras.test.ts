@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, atrasadoAntesDe, comPrazo, definirRelogio, diaLocal, diaUtil, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua } from '../src/regras.ts'
+import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, talvezLiquido, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -243,16 +243,18 @@ describe('conciliação', () => {
     expect(sugerir({ ...l, data: '2026-11-10', valor: 50_000 }, { ...vazio, recebimentos: [{ ...novembro, cobranca_id: null }], cobrancas: [dezembro] })).toMatchObject({ situacao: 'nao_conciliado', recebimento_id: 'r11' })
   })
   it('F. recebido pelo provedor só casa com o repasse dele; em nome do cliente é outro dinheiro', () => {
-    const r = { id: 'r1', ids: ['pay_000000000009'], provedor: { nome: 'asaas', conta_id: null }, cobranca_id: 'cb11', cliente_nome: 'Padaria Pão Quente ME', documento: null, bruto: 100_000, liquido: 99_801, pago_em: '2026-11-13' }
+    const r = { id: 'r1', ids: ['pay_000000000009'], provedor: { avisado: true, nome: 'asaas', conta_id: null }, cobranca_id: 'cb11', cliente_nome: 'Padaria Pão Quente ME', documento: null, bruto: 100_000, liquido: 99_801, pago_em: '2026-11-13' }
     const b = { ...vazio, recebimentos: [r] }
     expect(sugerir({ ...l, descricao: 'TED ASAAS GESTAO FINANCEIRA', valor: 99_801, data: '2026-11-16' }, b)).toMatchObject({ situacao: 'sugerido', recebimento_id: 'r1', confianca: 'alta' })
     const outro = sugerir(l, b)
     expect(outro).toMatchObject({ situacao: 'sugerido', confianca: 'baixa', divergencia: expect.stringContaining('outro pagamento') })
     expect(outro.recebimento_id).toBeUndefined()
+    // Sem o aviso, a origem é só a palavra de quem baixou: não se afirma nada, pede-se para conferir.
+    expect(sugerir(l, { ...vazio, recebimentos: [{ ...r, provedor: { avisado: false, nome: null } }] })).toMatchObject({ situacao: 'sugerido', confianca: 'baixa', divergencia: expect.stringContaining('confira se é o mesmo dinheiro') })
     // Dois do mesmo valor no repasse: quem escolhe é a pessoa.
     expect(sugerir({ ...l, descricao: 'TED ASAAS', data: '2026-11-16' }, { ...vazio, recebimentos: [r, { ...r, id: 'r2', cobranca_id: 'cb12' }] })).toMatchObject({ situacao: 'sugerido', confianca: 'baixa' })
     // Quando o provedor é o próprio banco, o Pix cai na conta dele em nome do cliente.
-    expect(sugerir({ ...l, data: '2026-11-13' }, { ...vazio, recebimentos: [{ ...r, provedor: { nome: 'inter', conta_id: 'a' } }] })).toMatchObject({ recebimento_id: 'r1' })
+    expect(sugerir({ ...l, data: '2026-11-13' }, { ...vazio, recebimentos: [{ ...r, provedor: { avisado: true, nome: 'inter', conta_id: 'a' } }] })).toMatchObject({ recebimento_id: 'r1' })
   })
   it('regra de categorização não concilia sozinha crédito: pode ser de cliente', () => {
     const regra = { id: 'g', padrao: 'PIX REC', categoria: 'Outras', centro_custo_id: null }
@@ -310,9 +312,17 @@ describe('A, B e E: o aviso do provedor e a baixa manual', () => {
     for (const x of [{}, { valor: 99_801 }, { valor: 50_000 }, { pago_em: '2026-09-01' }]) expect(de([m(x)])).toEqual({ e: 'mesmo', id: 'm' })
     for (const x of [{}, { valor: 99_801 }, { conciliada: true }]) expect(de([m({ entrou_por: 'fora', ...x })])).toEqual({ e: 'novo' })
   })
-  it('sem a informação: pergunta; já conciliada com o extrato, é outro', () => {
+  it('sem a informação: pergunta; já conciliada, só pelo mesmo valor', () => {
     expect(de([m({ entrou_por: null })])).toEqual({ e: 'perguntar', id: 'm' })
-    expect(de([m({ entrou_por: null, conciliada: true })])).toEqual({ e: 'novo' })
+    expect(de([m({ entrou_por: null, conciliada: true })])).toEqual({ e: 'perguntar', id: 'm' })
+    expect(de([m({ entrou_por: null, conciliada: true, valor: 50_000 })])).toEqual({ e: 'novo' })
+    // Dita pelo provedor, e o banco já mostrou outro valor: não se junta sozinho.
+    expect(de([m({ conciliada: true, valor: 50_000 })])).toEqual({ e: 'perguntar', id: 'm' })
+  })
+  it('o repasse que o banco mostrou, no líquido certo, vem antes da baixa de valor cheio dita por uma pessoa', () => {
+    expect(de([m({ id: 'dita' }), m({ id: 'banco', conciliada: true, valor: 99_801, pago_em: '2026-11-17' })])).toEqual({ e: 'mesmo', id: 'banco' })
+    // Só o líquido prova: repasse de outro valor não passa na frente.
+    expect(de([m({ id: 'dita' }), m({ id: 'banco', conciliada: true, valor: 90_000 })])).toEqual({ e: 'mesmo', id: 'dita' })
   })
   it('em outra parcela, pergunta só com o mesmo valor (bruto ou líquido) em até dez dias', () => {
     const outra = (x: Partial<BaixaManual>) => de([m({ parcelas: ['p2'], ...x })]).e
@@ -329,6 +339,22 @@ describe('A, B e E: o aviso do provedor e a baixa manual', () => {
     expect(mesmo()).toMatchObject({ valor: 100_000, tarifa: 199, excedente: 0, plano: { situacao: 'paga', pago_total: 100_000 } })
     expect(mesmo({ mes_fechado: true })).toMatchObject({ valor: 99_801, tarifa: 0, plano: { situacao: 'paga' } })
     expect(mesmo({ mes_fechado: true, manual: { valor: 50_000, excedente: 0, alocacao: [{ parcela_id: 'p1', centavos: 50_000 }] } })).toMatchObject({ impede: expect.stringContaining('mês já fechado') })
+  })
+  it('o que sobrou da baixa e já foi usado não paga a cobrança de novo quando o aviso chega menor', () => {
+    const manual = { valor: 150_000, excedente: 50_000, alocacao: [{ parcela_id: 'p1', centavos: 100_000 }] }
+    const cheia = [p({ pago: 100_000, situacao: 'paga' })]
+    // Nada usado: a sobra acaba, e a cobrança segue paga. Usados R$ 300,00: são eles que faltam nela.
+    expect(mesmo({ manual, parcelas: cheia })).toMatchObject({ excedente: 0, plano: { situacao: 'paga', pago_total: 100_000 } })
+    expect(mesmo({ manual: { ...manual, usado: 30_000 }, parcelas: cheia })).toMatchObject({ excedente: 30_000, plano: { situacao: 'paga_parcial', pago_total: 70_000 } })
+  })
+  it('o crédito um pouco menor que a baixa sem aviso pode ser o repasse dela; o muito menor, não', () => {
+    const r = { bruto: 100_000, pago_em: '2026-11-16' }
+    expect(talvezLiquido(r, { valor: 99_801, data: '2026-11-17' })).toBe(true)
+    expect(talvezLiquido(r, { valor: 95_000, data: '2026-11-17' })).toBe(true)
+    expect(talvezLiquido(r, { valor: 94_999, data: '2026-11-17' })).toBe(false)
+    expect(talvezLiquido(r, { valor: 100_000, data: '2026-11-17' })).toBe(false)
+    expect(talvezLiquido(r, { valor: 99_801, data: '2026-11-27' })).toBe(false)
+    expect(talvezLiquido({ ...r, bruto: 5_000 }, { valor: 4_000, data: '2026-11-16' })).toBe(true)
   })
   it('estornar um pagamento não reabre o que outro cobre, e reabre só o que falta', () => {
     const e = (livre: number) => estornarComOutros({ parcelas: [p({ pago: 100_000, situacao: 'paga' })], alocacao: [{ parcela_id: 'p1', centavos: 100_000 }], acordo: false, outros: livre ? [{ id: 'o', livre, pago_em: '2026-11-23' }] : [], politica })

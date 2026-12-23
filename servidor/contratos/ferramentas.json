@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "d897ebb203a0ba03",
+  "catalogo_hash": "5674db757b1d0da0",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3349,7 +3349,7 @@
     {
       "name": "conciliacao_confirmar",
       "nome": "conciliacao.confirmar",
-      "description": "Confirma o par de um lançamento do extrato: baixa a cobrança, paga a conta ou classifica.",
+      "description": "Confirma o par de um lançamento do extrato: baixa a cobrança, paga a conta, liga o repasse do provedor aos pagamentos dele ou classifica.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3368,13 +3368,25 @@
                   "cobranca",
                   "conta_pagar",
                   "transferencia",
+                  "repasse",
                   "nenhum"
-                ]
+                ],
+                "description": "`repasse`: um crédito do provedor que soma vários pagamentos; diga quais em `recebimento_ids`."
               },
               "id": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80
+              },
+              "recebimento_ids": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
               }
             },
             "required": [
@@ -3412,6 +3424,54 @@
       "x-heild-nivel": "executar",
       "x-heild-setor": "financeiro_escritorio",
       "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conciliacao_desfazer",
+      "nome": "conciliacao.desfazer",
+      "description": "Desfaz uma conciliação errada, com motivo: o lançamento volta a ficar solto, e o que ela criou sai. Sempre com cartão de outra pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lancamento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "lancamento_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,
@@ -5181,6 +5241,50 @@
         "EXCLUSAO_PROIBIDA"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "credito_cliente_listar",
+      "nome": "credito_cliente.listar",
+      "description": "Quanto cada cliente tem de crédito para abater ou devolver, e quanto espera resposta. Com `cliente_id`, também de que recebimentos ele vem.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
     },
     {
       "name": "custo_hora_apurar",
@@ -9107,6 +9211,48 @@
         "required": [
           "recebimento_id",
           "resposta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_separar_excedente",
+      "nome": "recebimento.separar_excedente",
+      "description": "Transforma o que sobrou de um pagamento em crédito do cliente, para abater em outra cobrança ou devolver sem mexer no resto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "recebimento_id"
         ],
         "additionalProperties": false
       },

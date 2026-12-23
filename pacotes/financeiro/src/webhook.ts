@@ -23,7 +23,8 @@ export async function receberWebhook(b: Pick<Base, 'sql' | 'boss'>, p: { enderec
     return tx`select * from heild_interno.conexao_do_webhook(${p.endereco})`
   })
   // Conexão pausada continua ouvindo: o cliente ainda pode pagar o boleto que já saiu.
-  if (!c || c.situacao === 'desligada') return nao(401)
+  // A desligada também: não emite mais nada, mas o pagamento que ela recebeu ainda pode ser devolvido.
+  if (!c) return nao(401)
   // Conexão de teste só existe na demonstração: o aviso dela não baixa cobrança de verdade.
   if (c.ambiente !== 'producao' && !emDemonstracao()) return nao(401)
   const prov = provedores[c.provedor]!

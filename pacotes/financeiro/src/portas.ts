@@ -26,8 +26,8 @@ export const portaDaEstrutura = (chamar: (p: PedidoChamada & { conexao_id?: stri
 export interface PortaCartoes {
   /** Pede `operacao` em nome do sistema, na transação da fila. `recusa`: a regra não deixa, ou não há quem decida. */
   pedir(tx: Tx, escritorio_id: string, operacao: NomeEscrita, entrada: Record<string, unknown>): Promise<{ cartao_id: string } | { recusa: string; codigo: string }>
-  /** Marca como expirados os que passaram do prazo sem decisão, e diz quais destes expiraram (agora ou ao tentar decidir). */
-  vencer(tx: Tx, escritorio_id: string, cartao_ids: string[]): Promise<string[]>
+  /** Marca como expirados os que passaram do prazo (em `agora`) sem decisão, e diz quais destes expiraram (agora ou ao tentar decidir). */
+  vencer(tx: Tx, escritorio_id: string, cartao_ids: string[], agora: Date): Promise<string[]>
   /** Só os que o sistema pediu e ninguém decidiu. */
   cancelar(tx: Tx, escritorio_id: string, cartao_ids: string[], motivo: string): Promise<void>
 }

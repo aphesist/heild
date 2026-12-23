@@ -1,8 +1,8 @@
-import { agora, somarMeses, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
+import { agora, somar, somarMeses, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
 import { autorizado, banco, politica, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { descontosJaDados } from './cobranca.ts'
-import { descontoDoAditivo, passaDoLimite, pctTexto, setorDe, valeNa } from '../regras.ts'
+import { descontoDoAditivo, passaDoLimite, pctTexto, MESES_DO_ACUMULADO, setorDe, valeNa } from '../regras.ts'
 
 /** Contrato, aditivo, reajuste, avulso e despesa. Mudança de contrato é aditivo, daqui para a frente (09, 4). */
 const mesDeHoje = () => hoje().slice(0, 7)
@@ -22,6 +22,14 @@ const exigirSemSobreposicao = (cliente_id: string, de: string, exceto?: string) 
 }
 /** Integrante em ação que pede pessoa: sem cartão próprio aqui, é proposta que uma pessoa registra. */
 const soPessoa = (oque: string) => pessoaAtual() ?? recusar(`${oque} é de uma pessoa: o integrante propõe, quem registra é a equipe.`, 'SO_PESSOA_DECIDE')
+
+/** Quanto o cliente deixa de pagar por mês com o contrato novo, contra o último dele que valeu nos doze meses antes. */
+function reducaoDoContratoNovo(cliente_id: string, de: string, novo: number) {
+  const anterior = banco().lerPor('contrato_honorarios', 'cliente_id', cliente_id).filter((c) => c.situacao === 'encerrado' && c.vigente_ate && c.vigente_ate > c.vigente_de && c.vigente_ate >= somarMeses(de, -MESES_DO_ACUMULADO)).sort((a, b) => (a.vigente_ate < b.vigente_ate ? 1 : -1))[0]
+  if (!anterior) return null
+  const base = somar(itensDe(anterior.id).filter((i) => valeNa(i as never, somarMeses(anterior.vigente_ate, -1))).map((i) => deReais(i.valor)))
+  return base > novo ? { anterior, base, desconto: base - novo } : null
+}
 
 /** O que muda no contrato quando o aditivo passa a valer. Guardado no próprio aditivo. */
 interface Mudanca {
@@ -54,13 +62,19 @@ export const contratos = {
     const cliente = exigirLinha('cliente', e.cliente_id, 'o cliente')
     if (banco().lerPor('contrato_honorarios', 'cliente_id', e.cliente_id).some((c) => ['ativo', 'aguardando_assinatura', 'suspenso'].includes(c.situacao))) recusar(`${cliente.nome} já tem contrato: mude por aditivo.`)
     exigirSemSobreposicao(e.cliente_id, e.vigente_de)
+    // Encerrar e refazer por menos é um desconto como o do aditivo: a mesma conta, e a mesma alçada.
+    const mensal = somar(e.itens.map((i) => i.valor_centavos))
+    const r = reducaoDoContratoNovo(e.cliente_id, e.vigente_de, mensal)
+    const jaDado = r ? descontosJaDados(e.cliente_id) : 0
+    const x = r ? exigirCartao({ ferramenta: 'contrato.criar', papel: passaDoLimite({ desconto: r.desconto, base: r.base, antes: jaDado, maximo: Number(politica().acordo_desconto_max) }) ? 'administrador' : 'financeiro', outraPessoa: true, cliente_id: e.cliente_id, registro: { tabela: 'contrato_honorarios', id: r.anterior.id }, resumo: `Contrato novo de ${cliente.nome} por ${emReais(mensal)} por mês, ${emReais(r.desconto)} a menos que o anterior (${r.anterior.numero}, ${emReais(r.base)})${jaDado ? `, e o cliente já teve ${pctTexto(jaDado)} em doze meses` : ''}` }) : {}
     const n = banco().obter('numerador', 'contrato')
     const ultimo = (n?.ultimo ?? 0) + 1
     const c: Reg = {
       id: novoId('ch'), cliente_id: e.cliente_id, numero: `CH-${hoje().slice(0, 4)}-${String(ultimo).padStart(4, '0')}`, versao: 1, vigente_de: e.vigente_de, vigente_ate: null, situacao: 'aguardando_assinatura', dia_vencimento: e.dia_vencimento,
       meio_pagamento: e.meio_pagamento, indice: e.indice, data_base: e.data_base, politica_13o: e.politica_13o, decimo_na_entrada: e.decimo_na_entrada, retencoes: e.retencoes,
+      ...(r ? { extras: { concessao: { em: hoje(), base_centavos: r.base, desconto_centavos: r.desconto, de: r.anterior.id } } } : {}),
     }
-    gravar([['numerador', { ...(n ?? {}), id: 'contrato', ultimo }], ['contrato_honorarios', c], ...e.itens.map((i) => ['item_contrato', novoItem(c.id, i, e.vigente_de)] as [string, Reg])], { nome: 'contrato.criar', ferramenta: 'contrato.criar', cliente_id: e.cliente_id, ref: c.id, texto: `${quem()} montou o contrato ${c.numero} de ${cliente.nome}: ${emReais(e.itens.reduce((s, i) => s + i.valor_centavos, 0))} por mês, esperando a assinatura` })
+    gravar([['numerador', { ...(n ?? {}), id: 'contrato', ultimo }], ['contrato_honorarios', c], ...e.itens.map((i) => ['item_contrato', novoItem(c.id, i, e.vigente_de)] as [string, Reg])], { nome: 'contrato.criar', ferramenta: 'contrato.criar', cliente_id: e.cliente_id, ref: c.id, texto: `${quem()} montou o contrato ${c.numero} de ${cliente.nome}: ${emReais(e.itens.reduce((s, i) => s + i.valor_centavos, 0))} por mês, esperando a assinatura`, dados: { ...(r ? { desconto_centavos: r.desconto } : {}), ...x } })
     return { id: c.id, numero: c.numero }
   },
 
@@ -123,8 +137,8 @@ export const contratos = {
     const c = exigirLinha('contrato_honorarios', e.contrato_id, 'o contrato')
     if (c.situacao !== 'ativo' && c.situacao !== 'suspenso') recusar('Este contrato não está ativo.')
     if (e.vigente_ate < mesDeHoje()) recusar('O encerramento não é retroativo.')
-    exigirCartao({ ferramenta: 'contrato.encerrar', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Encerrar o contrato ${c.numero} em ${e.vigente_ate}. Motivo: ${e.motivo}` })
-    gravar([['contrato_honorarios', { ...c, situacao: 'encerrado', vigente_ate: e.vigente_ate, encerrado_motivo: e.motivo }]], { nome: 'contrato.encerrar', ferramenta: 'contrato.encerrar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} encerrou o contrato ${c.numero} em ${e.vigente_ate}: ${e.motivo}` })
+    const x = exigirCartao({ ferramenta: 'contrato.encerrar', papel: 'financeiro', outraPessoa: true, cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Encerrar o contrato ${c.numero} em ${e.vigente_ate}. Motivo: ${e.motivo}` })
+    gravar([['contrato_honorarios', { ...c, situacao: 'encerrado', vigente_ate: e.vigente_ate, encerrado_motivo: e.motivo }]], { nome: 'contrato.encerrar', ferramenta: 'contrato.encerrar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} encerrou o contrato ${c.numero} em ${e.vigente_ate}: ${e.motivo}`, dados: x })
     return { id: c.id }
   },
 

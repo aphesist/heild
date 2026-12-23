@@ -31,6 +31,7 @@ import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { cancelarCartoesDoSistema } from './cancelar-cartao.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
+import { agora } from './relogio.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
@@ -352,7 +353,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const { pode_aprovar, alcada } = await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   // Pedido do sistema (a régua) atravessa o fim de semana; o de quem está trabalhando vale 48 horas.
-  const expira = new Date(Date.now() + (ator.tipo === 'sistema' ? 120 : 48) * 3600_000).toISOString()
+  const expira = new Date(agora().getTime() + (ator.tipo === 'sistema' ? 120 : 48) * 3600_000).toISOString()
   const resumo = e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {

@@ -3,6 +3,7 @@ import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } fro
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
+import { agora } from './relogio.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
@@ -86,7 +87,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     throw new ErroApi('JA_DECIDIDO', { mensagem: `Este cartão já está ${String(c.status).replaceAll('_', ' ')}.` })
   }
   if (!(c.pode_aprovar as string[]).includes(eu)) throw new ErroApi('NEGADO', { mensagem: 'Este cartão não é para você decidir: só quem está em "pode aprovar".' })
-  if (c.expira_em && new Date(String(c.expira_em)) < new Date()) {
+  if (c.expira_em && new Date(String(c.expira_em)) < agora()) {
     await tx`update cartao_aprovacao set status = 'expirado' where id = ${c.id}`
     return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este cartão expirou: o integrante precisa pedir de novo.' }))
   }

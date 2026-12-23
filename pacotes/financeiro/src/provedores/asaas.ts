@@ -80,7 +80,7 @@ export const asaas: Provedor = {
     const v = Evento.parse(corpo)
     const p = v.payment
     // PAYMENT_CONFIRMED não baixa: no Pix pode ficar bloqueado por até 72 h. Vale o PAYMENT_RECEIVED.
-    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : CONFERIR.has(v.event) ? 'conferir' : 'ignorado'
+    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : CONFERIR.has(v.event) ? 'conferir' : v.event === 'PAYMENT_CREATED' ? 'criada' : 'ignorado'
     const valor = deReais(p?.value)
     return [{
       tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, id_fonte: p?.id ?? null, e2e_id: null, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,

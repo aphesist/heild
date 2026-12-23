@@ -41,7 +41,7 @@ export function cartoesDoSistema(nome: string): PortaCartoes {
       // `rodar` não grava nada: sem parar na alçada, não há o que fazer valer.
       throw new ErroApi('ERRO_INTERNO', { mensagem: `${operacao} não pediu aprovação: a fila só pede o que uma pessoa decide.` })
     },
-    vencer: (tx, escritorio_id, ids) => vencerCartoesDoSistema(tx as unknown as Tx, escritorio_id, ids),
+    vencer: (tx, escritorio_id, ids, agora) => vencerCartoesDoSistema(tx as unknown as Tx, escritorio_id, ids, agora),
     cancelar: async (tx, escritorio_id, ids, motivo) => {
       await cancelarCartoesDoSistema(tx as unknown as Tx, escritorio_id, ids, motivo)
     },

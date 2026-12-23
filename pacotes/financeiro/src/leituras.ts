@@ -48,6 +48,7 @@ const ABA: Record<string, string> = {
   'cobranca.obter': 'financeiro.ler_cobrancas',
   'emissao_cobranca.listar_paradas': 'financeiro.ler_cobrancas',
   'recebimento.listar': 'financeiro.ler_cobrancas',
+  'credito_cliente.listar': 'financeiro.ler_cobrancas',
   'cobranca.simular_acordo': 'financeiro.ler_cobrancas',
   'inadimplencia.apurar': 'financeiro.ler_cobrancas',
   'lote_faturamento.obter': 'financeiro.ler_cobrancas',
@@ -120,7 +121,20 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     ler('recebimento.listar', 'Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança; com `talvez_igual_a`, o que pode ser uma baixa manual e espera resposta.', z.object({ situacao: z.enum(['informado', 'confirmado', 'estornado', 'nao_localizado']).optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
       const ls = await tx`select *, criado_em::text as _quando from recebimento where arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
-      return fatiar(ls, e.limite, (r) => ({ id: r.id, cobranca_id: r.cobranca_id, sugestao_cobranca_id: r.sugestao_cobranca_id, valor_centavos: deReais(r.valor), excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), ...BRL, pago_em: dia(r.pago_em), meio: r.meio, pagador: r.pagador, origem: r.origem, situacao: r.situacao, motivo: r.motivo, entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a }))
+      return fatiar(ls, e.limite, (r) => ({ id: r.id, cobranca_id: r.cobranca_id, sugestao_cobranca_id: r.sugestao_cobranca_id, valor_centavos: deReais(r.valor), excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), ...BRL, pago_em: dia(r.pago_em), meio: r.meio, pagador: r.pagador, origem: r.origem, situacao: r.situacao, motivo: r.motivo, entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a, cliente_id: r.cliente_id, parte_de: r.parte_de }))
+    }),
+    ler('credito_cliente.listar', 'Quanto cada cliente tem de crédito para abater ou devolver, e quanto espera resposta. Com `cliente_id`, também de que recebimentos ele vem.', z.object({ cliente_id: Id.optional(), ...pagina, cursor: Id.optional() }).strict(), async (tx, e) => {
+      const ls = await tx`
+        select r.cliente_id, k.nome,
+          coalesce(sum(case when r.talvez_igual_a is not null then 0 when r.situacao = 'confirmado' then r.excedente else r.valor end), 0) as credito,
+          coalesce(sum(r.valor) filter (where r.talvez_igual_a is not null), 0) as espera
+        from recebimento r join cliente k on k.escritorio_id = r.escritorio_id and k.id = r.cliente_id
+        where r.arquivado_em is null and ((r.situacao = 'confirmado' and r.excedente > 0) or r.situacao = 'nao_localizado')
+          ${e.cliente_id ? tx`and r.cliente_id = ${e.cliente_id}` : tx``} ${e.cursor ? tx`and r.cliente_id > ${e.cursor}` : tx``}
+        group by r.cliente_id, k.nome order by r.cliente_id limit ${e.limite + 1}`
+      const de = e.cliente_id ? await tx`select id, cobranca_id, sugestao_cobranca_id, situacao, valor, excedente, pago_em, talvez_igual_a from recebimento where cliente_id = ${e.cliente_id} and arquivado_em is null and ((situacao = 'confirmado' and excedente > 0) or situacao = 'nao_localizado') order by pago_em, id limit 200` : null
+      const itens = ls.slice(0, e.limite).map((r) => ({ cliente_id: r.cliente_id, cliente: r.nome, credito_centavos: deReais(r.credito), esperando_resposta_centavos: deReais(r.espera), ...BRL, ...(de ? { recebimentos: de.map((x) => ({ id: x.id, cobranca_id: x.cobranca_id ?? x.sugestao_cobranca_id, valor_centavos: deReais(x.situacao === 'confirmado' ? x.excedente : x.valor), pago_em: dia(x.pago_em), espera_resposta: !!x.talvez_igual_a, separar_antes: x.situacao === 'confirmado' })) } : {}) }))
+      return { itens, proximo: ls.length > e.limite ? itens.at(-1)!.cliente_id : null }
     }),
     ler('conta_pagar.listar', 'Contas a pagar do escritório, mais novas primeiro.', z.object({ situacao: z.enum(['capturada', 'classificada', 'aguardando_aprovacao', 'aprovada', 'agendada', 'paga', 'contestada', 'cancelada']).optional(), competencia: Comp.optional(), vence_ate: Data.optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)

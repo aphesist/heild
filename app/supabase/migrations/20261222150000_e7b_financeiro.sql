@@ -49,6 +49,10 @@ alter table public.recebimento
   add column entrou_por text check (entrou_por in ('provedor','fora')),
   -- O provedor avisou um pagamento que pode ser o desta baixa manual: enquanto uma pessoa não responde, ele não conta no caixa.
   add column talvez_igual_a text,
+  -- O que sobrou de outro recebimento e virou crédito do cliente: abate-se ou devolve-se sozinho. O dinheiro é o do recebimento de origem, e só ele soma no caixa.
+  add column parte_de text,
+  -- Quanto saiu no estorno, quando não foi tudo: o que tinha sobrado já havia sido devolvido antes. Nulo: o valor inteiro.
+  add column valor_estornado numeric(14,2),
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
   add column competencia_caixa text,
   add column estornado_em date,
@@ -56,6 +60,8 @@ alter table public.recebimento
 -- O mês do caixa que espera a resposta (`talvez_igual_a`): é por aqui que o fechamento acha as pendências.
 alter table public.recebimento add column a_confirmar_em text
   generated always as (case when talvez_igual_a is not null and arquivado_em is null then competencia_caixa end) stored;
+
+alter table public.recebimento add constraint parte_sem_dinheiro_proprio check (parte_de is null or (id_externo is null and lancamento_id is null and talvez_igual_a is null and tarifa = 0));
 
 alter table public.nota_servico_escritorio
   add column moeda text not null default 'BRL' check (moeda = 'BRL'),
@@ -352,10 +358,11 @@ language sql stable set search_path = public as $$
            coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado' and talvez_igual_a is null), 0) as nao_identificado,
            coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is not null), 0) as a_confirmar,
            coalesce(sum(round(tarifa * 100)) filter (where situacao <> 'estornado' and talvez_igual_a is null), 0) as tarifas
-    from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null
+    from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null and parte_de is null
   ), estornos as (
-    select coalesce(sum(round(valor * 100)), 0) as c from recebimento
-    where escritorio_id = esc and situacao = 'estornado'
+    -- O provedor devolve sempre o pagamento inteiro, mesmo que o escritório já tenha devolvido uma parte: as duas saídas contam.
+    select coalesce(sum(round(coalesce(valor_estornado, valor) * 100)), 0) as c from recebimento
+    where escritorio_id = esc and situacao = 'estornado' and arquivado_em is null
       and estornado_em >= (comp || '-01')::date and estornado_em < (comp || '-01')::date + interval '1 month'
   )
   select jsonb_build_object(
@@ -458,7 +465,9 @@ begin
   end if;
   if tg_op = 'UPDATE' then
     -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto.
-    if (new.valor <> old.valor and not (old.id_externo is null and new.id_externo is not null and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
+    -- A parte separada não é dinheiro novo: ela diminui quando uma nova parte sai dela, ou quando o aviso muda o que sobrou.
+    if (new.valor <> old.valor and new.parte_de is null and not (old.id_externo is null and new.id_externo is not null and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
+       or new.parte_de is distinct from old.parte_de
        or (new.id_externo is distinct from old.id_externo and old.id_externo is not null) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
     end if;
@@ -511,6 +520,9 @@ language sql stable security definer set search_path = public as $$
   select e.id from public.escritorio e where
     exists (select 1 from public.cobranca c where c.escritorio_id = e.id and c.situacao in ('emitida','paga_parcial','em_acordo'))
     or exists (select 1 from public.emissao_cobranca m where m.escritorio_id = e.id and m.situacao in ('pendente','emitindo','em_duvida','cancelar'))
+    or exists (select 1 from public.emissao_cobranca m where m.escritorio_id = e.id and m.extras ? 'sobrando')
+    or exists (select 1 from public.recebimento r where r.escritorio_id = e.id and r.a_confirmar_em is not null)
+    or exists (select 1 from public.recebimento r where r.escritorio_id = e.id and r.entrou_por = 'provedor' and r.id_externo is null and r.situacao = 'confirmado' and r.parte_de is null and r.arquivado_em is null)
     or exists (select 1 from public.evento_provedor v where v.escritorio_id = e.id and v.situacao in ('recebido','falhou'))
     or exists (select 1 from public.nota_servico_escritorio n where n.escritorio_id = e.id and n.emissao in ('pendente','emitindo','cancelando'))
 $$;
@@ -530,6 +542,7 @@ create unique index emissao_cobranca_externa on public.emissao_cobranca (escrito
 create index emissao_cobranca_por_cobranca on public.emissao_cobranca (escritorio_id, cobranca_id);
 create index emissao_cobranca_a_fazer on public.emissao_cobranca (escritorio_id, situacao, criado_em) where situacao in ('pendente','emitindo','em_duvida','cancelar');
 create index emissao_cobranca_paradas on public.emissao_cobranca (escritorio_id, criado_em desc, id desc) where situacao in ('pendente','emitindo','em_duvida','cancelar','falhou');
+create index emissao_cobranca_sobrando on public.emissao_cobranca (escritorio_id, criado_em) where extras ? 'sobrando';
 create index emissao_cobranca_por_parcela on public.emissao_cobranca (escritorio_id, parcela_id, via);
 create unique index evento_provedor_unico on public.evento_provedor (escritorio_id, conexao_id, id_externo);
 create index evento_provedor_a_fazer on public.evento_provedor (escritorio_id, criado_em) where situacao in ('recebido','falhou');
@@ -546,9 +559,14 @@ create index cobranca_por_competencia on public.cobranca (escritorio_id, compete
 create index cobranca_recentes on public.cobranca (escritorio_id, criado_em desc, id desc);
 create unique index recebimento_externo_unico on public.recebimento (escritorio_id, id_externo) where id_externo is not null and arquivado_em is null;
 create index recebimento_a_confirmar on public.recebimento (escritorio_id, a_confirmar_em) where a_confirmar_em is not null;
+create index recebimento_credito on public.recebimento (escritorio_id, cliente_id) where arquivado_em is null and ((situacao = 'confirmado' and excedente > 0) or situacao = 'nao_localizado');
+create index recebimento_partes on public.recebimento (escritorio_id, parte_de) where parte_de is not null;
+create index recebimento_por_lancamento on public.recebimento (escritorio_id, lancamento_id) where lancamento_id is not null;
+create index recebimento_sem_aviso on public.recebimento (escritorio_id, criado_em) where entrou_por = 'provedor' and id_externo is null and situacao = 'confirmado' and parte_de is null and arquivado_em is null;
 create index recebimento_por_cobranca on public.recebimento (escritorio_id, cobranca_id);
 create index recebimento_por_cliente on public.recebimento (escritorio_id, cliente_id) where cliente_id is not null;
 create index recebimento_sem_extrato on public.recebimento (escritorio_id, pago_em) where lancamento_id is null;
+create index recebimento_dia_no_provedor on public.recebimento (escritorio_id, (extras->>'pago_no_provedor')) where lancamento_id is null and extras->>'pago_no_provedor' is not null;
 create index recebimento_por_caixa on public.recebimento (escritorio_id, competencia_caixa);
 create index recebimento_estornado on public.recebimento (escritorio_id, estornado_em) where estornado_em is not null;
 create index recebimento_recentes on public.recebimento (escritorio_id, criado_em desc, id desc);
