@@ -83,6 +83,12 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
       const linhas = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]
       await gravarEventos(tx as never, p.escritorio_id, linhas, { sessao_auth_id: p.sessao, idempotencia_chave: null })
     },
+    async avisarConexao(tx, a) {
+      const quando = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+      await tx`insert into notificacao (escritorio_id, destinatario_tipo, destinatario_ids, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
+        select ${a.escritorio_id}, 'usuario', array_agg(id order by id), 'sistema', 'alta', ${a.titulo}, ${a.corpo}, jsonb_build_object('modulo', 'config', 'aba', 'conectores', 'conexao_mcp', ${a.conexao_id}::text), 'sistema', ${quando}
+        from usuario where situacao = 'ativo' and (id = ${a.usuario_id} or papel = 'administrador')`
+    },
     consumir: (chave, porMinuto) => consumir(chave, { porMinuto }),
     erro: (codigo, x) => new ErroApi(codigo, x),
     tokenDeDemonstracao: config.demonstracao

@@ -221,7 +221,7 @@ async function gravarDecisao(tx: Tx, s: Sessao, c: Registro & Record<string, unk
       ...(diferenca ? { texto: `${nomeDoAtor(s.ctx.ator)} aprovou com alterações (${Object.keys(diferenca).join(', ')}): ${String(c.resumo_humano)}`, argumentos_resumo: { diferenca } } : {}),
     })
   }
-  return aplicar(tx, bsDecisao, pDecisao)
+  return aplicar(tx, bsDecisao, pDecisao, true)
 }
 
 /**

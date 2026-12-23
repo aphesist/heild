@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { api, ateConsentimento, banco, chamar, chamarApi, conectar, ligar, renovarToken, postar, CLAUDE_WEB, rpc, sessao } from './ajuda.ts'
+import { api, ateCodigo, ateConsentimento, banco, chamar, chamarApi, conectar, ligar, renovarToken, postar, CLAUDE_WEB, rpc, sessao, trocar } from './ajuda.ts'
 
 const app = api()
 beforeAll(async () => {
@@ -162,6 +162,46 @@ describe('conexões', () => {
   it('a gestão e o consentimento dizem que trocar a senha não desliga o assistente', async () => {
     expect((await como('u3', 'GET', '/conexoes')).corpo.avisos[0]).toContain('Trocar a senha não desliga')
     expect((await ateConsentimento(app, { usuario: 'u3' })).tela.body).toContain('Trocar a senha não desliga')
+  })
+
+  it('conexão nova avisa a pessoa e os Administradores ativos, com o atalho; renovar não avisa de novo', async () => {
+    const avisos = (id: string) => banco()`select * from notificacao where escritorio_id = 'esc-andrade' and acao ->> 'conexao_mcp' = ${id}`
+    const [ana] = await banco()`select nome from usuario where escritorio_id = 'esc-andrade' and id = 'u3'`
+    const c = await conectar(app, { usuario: 'u3' })
+    const [a, ...resto] = await avisos(c.id)
+    expect(resto).toHaveLength(0)
+    expect(a).toMatchObject({ destinatario_tipo: 'usuario', destinatario_ids: ['u1', 'u3'], titulo: `Um assistente foi conectado à conta de ${ana.nome}`, prioridade: 'alta', publicada_por_tipo: 'sistema', lida_por: [], acao: { modulo: 'config', aba: 'conectores', conexao_mcp: c.id } })
+    expect(a.corpo).toContain('Conector: Claude.')
+    expect((await renovarToken(app, c.renovacao)).statusCode).toBe(200)
+    expect(await avisos(c.id)).toHaveLength(1)
+    // Chega ao sino de quem deve, e só a eles.
+    const chega = async (u: string) => {
+      const r = await chamarApi(app, await sessao(app, u), 'GET', '/v1/sincronizar')
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      return JSON.stringify(r.corpo).includes(a.id)
+    }
+    for (const [u, deve] of [['u3', true], ['u1', true], ['u2', false]] as const) expect(await chega(u), u).toBe(deve)
+    // O Administrador que liga o próprio assistente recebe um aviso só.
+    const doAdm = await conectar(app, { usuario: 'u1' })
+    expect((await avisos(doAdm.id)).map((x) => x.destinatario_ids)).toEqual([['u1']])
+  })
+
+  it('se o aviso não grava, a conexão não nasce', async () => {
+    const { codigo, verificador } = await ateCodigo(app, { usuario: 'u3' })
+    const vivas = async () => (await banco()`select count(*)::int n from mcp_conexao where usuario_id = 'u3'`)[0].n
+    const antes = await vivas()
+    await banco()`revoke insert on notificacao from api_executor`
+    try {
+      expect((await trocar(app, { code: codigo, code_verifier: verificador })).statusCode).toBe(500)
+    } finally {
+      await banco()`grant insert on notificacao to api_executor`
+    }
+    expect(await vivas()).toBe(antes)
+  })
+
+  it('as duas telas dizem, em destaque, para só continuar quem começou a ligação', async () => {
+    const { inicio, tela } = await ateConsentimento(app, { usuario: 'u3' })
+    for (const t of [inicio, tela]) expect(t.body).toContain('<strong>Só continue se foi você que iniciou esta conexão agora, no seu assistente.</strong>')
   })
 
   it('proposta e revogação ao mesmo tempo: não sobra pendente de conexão revogada, nem trava', async () => {

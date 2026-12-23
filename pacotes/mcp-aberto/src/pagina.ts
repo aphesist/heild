@@ -62,11 +62,15 @@ ${corpo}
 
 export const paginaDeErro = (titulo: string, mensagem: string) => casca(titulo, `<h1>${escapar(titulo)}</h1><p>${escapar(mensagem)}</p><p class="suave">Volte ao assistente e tente de novo. Se continuar, fale com o Administrador do escritório.</p>`)
 
+/** O retorno do Claude é igual para todos os clientes dele: só a pessoa sabe se a ligação é dela. */
+const SO_SE_FOI_VOCE = '<p class="atencao"><strong>Só continue se foi você que iniciou esta conexão agora, no seu assistente.</strong> Se alguém mandou este link, feche a página.</p>'
+
 export function paginaDeEntrada(o: { pedido: string; fornecedor: string; demonstracao: boolean; erro?: string; email?: string }): string {
   return casca(
     'Entrar',
     `<h1>Entre para ligar um assistente</h1>
-<p class="suave">O pedido chegou pelo ${escapar(o.fornecedor)}. Continue só se foi você que começou. Use a sua conta da Heild. No próximo passo você vê o que o assistente poderá consultar e propor, e decide.</p>
+${SO_SE_FOI_VOCE}
+<p class="suave">O pedido chegou pelo ${escapar(o.fornecedor)}. Use a sua conta da Heild. No próximo passo você vê o que o assistente poderá consultar e propor, e decide.</p>
 ${o.erro ? `<p class="erro" role="alert">${escapar(o.erro)}</p>` : ''}
 <form method="post" action="/oauth/autorizar/entrar" autocomplete="on">
 <input type="hidden" name="pedido" value="${escapar(o.pedido)}">
@@ -107,12 +111,13 @@ export function paginaDeConsentimento(o: DadosDoConsentimento): string {
   return casca(
     'Autorizar assistente',
     `<h1>Ligar o ${escapar(o.aplicativo)} à Heild?</h1>
+${SO_SE_FOI_VOCE}
 <p class="suave">Ele passa a consultar os dados abaixo em seu nome, nunca além do que a sua conta já vê.</p>
 <dl><dt>Conta</dt><dd>${escapar(o.pessoa)}, ${escapar(o.escritorio)}</dd>
 <dt>Conector</dt><dd>${escapar(o.aplicativo)}, liberado pelo Administrador (${escapar(o.fornecedor)}, ${escapar(o.empresa)})</dd>
 <dt>Identificação</dt><dd>${escapar(o.origem)}</dd>
 <dt>Volta para</dt><dd><strong>${escapar(o.destino)}</strong></dd></dl>
-${o.local ? '<p class="atencao">Este aplicativo roda no seu computador. Continue só se foi você que o abriu agora.</p>' : ''}
+${o.local ? '<p class="atencao">Este aplicativo roda no seu computador.</p>' : ''}
 ${o.erro ? `<p class="erro" role="alert">${escapar(o.erro)}</p>` : ''}
 <form method="post" action="/oauth/autorizar/decidir">
 <input type="hidden" name="pedido" value="${escapar(o.pedido)}">

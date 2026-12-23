@@ -120,6 +120,9 @@ describe('leitura', () => {
   })
 })
 
+/** Barrado pela regra, e não por pedido mal escrito: pedido que não chega à regra não prova nada. */
+const barrado = (r: { status: number; corpo: Record<string, unknown> }, qual: string) => expect(['IMUTAVEL', 'USE_FERRAMENTA_TIPADA', 'NEGADO', 'SO_PESSOA_DECIDE', 'REGRA_DE_NEGOCIO', 'EXCLUSAO_PROIBIDA'], `${qual}: ${JSON.stringify(r.corpo)}`).toContain(r.corpo.codigo)
+
 describe('proposta', () => {
   it('cria o cartão marcado com a origem, e nada é executado', async () => {
     const t = await tarefa('dp')
@@ -216,17 +219,18 @@ describe('proposta', () => {
     const quem = await sessao(app, 'u3')
     for (const [url, d] of [
       ['/v1/ferramentas/cartao.criar', falso],
-      ['/v1/operacoes', { operacao: 'cartoes.criar', argumentos: [falso] }],
-      ['/v1/operacoes', { operacao: 'cartoes.decidir', argumentos: ['cartao-que-nao-existe', 'aprovado', { criarSeFaltar: falso }] }],
+      ['/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.criar', argumentos: [falso], ids: [] } }],
+      ['/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: ['cartao-que-nao-existe', 'aprovado', { criarSeFaltar: falso }], ids: [] } }],
+      ['/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { ...falso, id: 'cartao-pela-linha' } }], remover: [] } }],
     ] as [string, Record<string, unknown>][]) {
       const r = await chamarApi(app, quem, 'POST', url, d)
       expect(r.status, `${url}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
-      expect(r.status).toBeLessThan(500)
+      barrado(r, JSON.stringify(d).slice(0, 120))
     }
     expect(await banco()`select 1 from cartao_aprovacao where resumo_humano = 'Forjado'`).toHaveLength(0)
   })
 
-  it('ninguém edita o que a pessoa lê antes de aprovar: nem outra conta, nem a dona, nem o Administrador', async () => {
+  it('ninguém edita nem decide à mão o cartão: nem outra conta, nem a dona, nem o Administrador', async () => {
     const t = await tarefa('dp')
     const { corpo } = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Título verdadeiro' } })
     const antes = (await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)!
@@ -244,9 +248,15 @@ describe('proposta', () => {
         const r = await chamarApi(app, quem, 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras } })
         expect(r.status, `${u}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
         expect(r.status).toBeLessThan(500)
-        const o = await chamarApi(app, quem, 'POST', '/v1/operacoes', { operacao: 'cartoes.atualizar', argumentos: [corpo.cartao_id, { extras }] })
-        expect(o.status, `${u} por operação: ${JSON.stringify(o.corpo)}`).toBeGreaterThanOrEqual(400)
+        barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.atualizar', argumentos: [corpo.cartao_id, { extras }], ids: [] } }), `${u} por operação`)
+        barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, extras } }], remover: [] } }), `${u} por linha`)
       }
+      for (const linha of [{ resumo_humano: 'Inofensivo' }, { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { expira_em: '2099-01-01T00:00:00Z' }, { ferramenta: 'tarefa.cancelar' }, { argumentos: {} }, { status: 'aprovado' }, { status: 'recusado', decidido_por: 'u3', decidido_em: new Date().toISOString() }, { decidido_por: 'u3' }, { comentario: 'x' }])
+        barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, ...linha } }], remover: [] } }), `${u} ${JSON.stringify(linha)}`)
+      barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [], remover: [{ tabela: 'cartao_aprovacao', id: corpo.cartao_id }] } }), `${u} remover`)
+      // A decisão só pela ferramenta dela, que confere quem decide e executa o comando: nem a dona marca à mão.
+      for (const status of ['aprovado', 'recusado', 'editado_e_aprovado'])
+        barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [corpo.cartao_id, status, {}], ids: [] } }), `${u} decidir ${status}`)
     }
     expect((await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)).toEqual(antes)
     // O rascunho da edição, que a tela grava em `extras`, continua funcionando, e a decisão também.

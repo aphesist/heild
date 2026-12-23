@@ -211,7 +211,7 @@ export interface Aplicado {
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, nasceDeFora = false): Promise<Aplicado> {
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const colunas = await colunasDe(tx)
   // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
@@ -245,7 +245,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, nasceDeFora 
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
-    if (tabela === 'cartao_aprovacao' && !nasceDeFora) protegerCartaoDeFora(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>)
+    if (tabela === 'cartao_aprovacao' && !cartaoInterno) protegerCartaoDeFora(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>)
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`

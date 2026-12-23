@@ -102,6 +102,8 @@ export async function trocarCodigo(p: Portas, c: Configuracao, cliente: Cliente,
         values (${esc}, ${k.usuario_id}, ${cliente.client_id}, ${conector.id}, ${nome}, ${cliente.fornecedor}, ${retornoLocal(String(k.redirecionamento)) ? 'este computador' : destino}, ${k.escopos}, ${k.recurso}, ${k.aal}, ${k.auth_id}, ${em(c.conexaoDias * 86_400)})
         returning id, expira_em`
       await tx`update mcp_codigo set conexao_id = ${conexao.id} where codigo_hash = ${h}`
+      // Quem foi enganado a autorizar descobre aqui, e o Administrador também. Na mesma transação: sem aviso, sem conexão.
+      await p.avisarConexao(tx, { escritorio_id: esc, usuario_id: String(k.usuario_id), conexao_id: String(conexao.id), titulo: `Um assistente foi conectado à conta de ${sessao.perfil.nome}`, corpo: `Conector: ${nome}. Se não foi você, ou se ninguém reconhece esta conexão, revogue agora.` })
       await p.evento(tx, { escritorio_id: esc, perfil: sessao.perfil, sessao: `mcp:${conexao.id}`, origem: 'tela' }, { nome: 'mcp.conexao.autorizar', texto: `${sessao.perfil.nome} ligou o assistente ${nome} (${(k.escopos as string[]).join(', ')})`, ref: String(conexao.id) })
       await tx`delete from mcp_token where escritorio_id = ${esc} and expira_em < now() - interval '1 day'`
       return emitir(tx, c, { escritorio_id: esc, conexao_id: String(conexao.id), client_id: cliente.client_id, pai: null, escopos: k.escopos as string[], ate: String(conexao.expira_em) })
