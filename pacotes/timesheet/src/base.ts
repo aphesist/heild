@@ -37,6 +37,16 @@ export const primeiroDiaDerivavel = (agora: number, fuso: string) => somarDias(d
 export const comAVespera = (dias: string[]) => [...new Set(dias.flatMap((d) => [somarDias(d, -1), d]))].sort()
 /** A trava de uma pessoa, uma só: a escrita e a derivação no tempo dela se esperam. */
 export const travarPessoa = (tx: Tx, usuarioId: string) => tx`select pg_advisory_xact_lock(hashtextextended('timesheet:' || public.escritorio_atual() || ':' || ${usuarioId}, 0))`
+
+/** Várias pessoas, na ordem do banco: quem trava mais de uma não as pega em ordem trocada. */
+export async function travarPessoas(tx: Tx, ids: (string | null | undefined)[]) {
+  const lista = ids.filter((x): x is string => !!x)
+  if (!lista.length) return
+  for (const d of await tx`select id from unnest(${lista}::text[]) as x(id) group by id order by id`) await travarPessoa(tx, String(d.id))
+}
+/** Um fechamento ou uma reconstrução por vez no escritório. Vem antes das pessoas: os dois travam várias. */
+export const travarFechamento = (tx: Tx) => tx`select pg_advisory_xact_lock(hashtextextended('timesheet:fechar:' || public.escritorio_atual(), 0))`
+
 /** A idade máxima do pulso que o servidor aceita (a fila da extensão sem conexão). */
 export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 
@@ -81,7 +91,7 @@ export const SETOR_PADRAO = 'gestao_atendimento'
 
 /** O setor da pessoa (o em que executa, antes do que só gere): é o do Gestor que precisa ver o tempo dela. */
 export async function setorDaPessoa(tx: Tx, usuarioId: string): Promise<string> {
-  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
+  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null and arquivado_em is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
   return v ? String(v.setor_id) : SETOR_PADRAO
 }
 

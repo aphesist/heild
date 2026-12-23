@@ -96,7 +96,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
   const dados = { cliente_id: cliente || null, atividade_id: atividade, rotulo, tarefa_id: tarefa || null, setor_id: tarefa ? (ts.tarefa(tarefa)?.setor_id ?? setorDaAtividade(atividade)) : setorDaAtividade(atividade), inicio: inicioIso, fim: fimIso, descricao, faturavel }
   const salvar = () => {
     if (editar) return executar(() => repos.sessoes.editarManual(editar.id, dados), { sucesso: 'Lançamento editado: a versão anterior ficou guardada' }) && onFechar()
-    executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
+    executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, vistas: cruzam.map((c) => c.id), cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
   }
   const opcoesAtividade = [
     ...tempos.map((t) => ({ valor: `tp:${t.id}`, rotulo: `${t.nome} · ${t.minutos} min (padrão do escritório)` })),
@@ -228,14 +228,18 @@ export function Cronometro({ clienteId }: { clienteId?: string | null }) {
   const [cliente, setCliente] = useState<string>(clienteDoContexto(ts, { cliente_id: clienteId ?? undefined }) ?? '')
   const [escolha, setEscolha] = useState(ts.cfg.tempos_padrao[0] ? `tp:${ts.cfg.tempos_padrao[0].id}` : 'GES-025')
   const [agora, setAgora] = useState(Date.now())
+  // Pelo id: a sessão é um objeto novo a cada leitura, e o intervalo recomeçaria antes de disparar.
+  const correndo = rodando?.id
   useEffect(() => {
-    if (!rodando) return
+    if (!correndo) return
     const t = window.setInterval(() => setAgora(Date.now()), 1000)
     return () => window.clearInterval(t)
-  }, [rodando])
+  }, [correndo])
   const tp = ts.cfg.tempos_padrao.find((t) => `tp:${t.id}` === escolha)
   const atividade = tp ? (tp.atividade_id ?? null) : escolha
-  const decorrido = rodando ? Math.max(0, Math.floor((Date.parse(agoraDemo(agora)) - Date.parse(rodando.inicio)) / 1000)) : 0
+  // O início do cronômetro é do dia da demonstração quando quem grava é a tela, e da data real quando é o servidor.
+  const agoraDoInicio = rodando && diaDe(rodando.inicio) === HOJE_TS ? Date.parse(agoraDemo(agora)) : agora
+  const decorrido = rodando ? Math.max(0, Math.floor((agoraDoInicio - Date.parse(rodando.inicio)) / 1000)) : 0
   const relogio = `${String(Math.floor(decorrido / 3600)).padStart(2, '0')}:${String(Math.floor((decorrido % 3600) / 60)).padStart(2, '0')}:${String(decorrido % 60).padStart(2, '0')}`
   return (
     <Caixa>

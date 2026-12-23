@@ -4,7 +4,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { atividadeTs, duracaoCatalogoMin, ehInterna, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { competenciaDe, diaDe, diasUteis, duracaoMin, HOJE_TS, inicioSemana, minDoDia, minHora, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import { banco } from '@/nucleo/banco'
-import type { Ausencia, FechamentoTimesheet, ItemConfirmacao, NomeTabela, PacoteTimesheet, SessaoTrabalho, Tabelas } from '@/nucleo/modelo/entidades'
+import type { Ausencia, ContestacaoSessao, FechamentoTimesheet, ItemConfirmacao, NomeTabela, PacoteTimesheet, SessaoTrabalho, Tabelas } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela, useVersaoBanco } from '@/nucleo/react'
 import { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
 import { configTimesheet, type ConfigTimesheet } from '@/nucleo/repositorios'
@@ -341,3 +341,6 @@ export function useContadorConfirmacoes() {
   const { usuario } = useSessao()
   return useMemo(() => pendentesDe(itens, usuario.id).length, [itens, usuario.id])
 }
+
+/** O que o Gestor fez depois de recusar a contestação (vai ao fim de "recusada por …"). */
+export const depoisDaRecusa = (c: ContestacaoSessao) => `${c.ajuste ? ` · ajustada depois por ${c.ajuste.por_nome}` : ''}${c.volta ? ` · descarte desfeito por ${c.volta.por_nome}` : ''}`
