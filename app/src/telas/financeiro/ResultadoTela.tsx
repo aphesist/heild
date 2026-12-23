@@ -42,11 +42,15 @@ export function ResultadoTela() {
   const atual = fechamentos.find((f) => f.competencia === COMPETENCIA_ATUAL)
   const custoProposto = Math.round(custoHora.gastos.reduce((s, g) => s + g.valor, 0) / custoHora.horasProdutivas)
 
-  const base = dre.map((l) => ({ ...l, resultado: l.receita - l.pessoal - l.operacao - l.rateio }))
+  // Escritório com o mês fechado e nenhum contrato: o que vem dos dados é zero; contas, sócios e custo-hora são estrutura e ficam.
+  const semContratos = !fin.contratos.length
+  const custosDoMes = semContratos ? [] : custosVariaveis
+  const comissoesDoMes = semContratos ? [] : comissoes
+  const base = (semContratos ? dre.map((l) => ({ ...l, receita: 0, pessoal: 0, operacao: 0, rateio: 0, horas: 0 })) : dre).map((l) => ({ ...l, resultado: l.receita - l.pessoal - l.operacao - l.rateio }))
   const apoio = base.find((l) => l.centro === 'Atendimento')!
   const produtivos = base.filter((l) => l.centro !== 'Atendimento')
   const receitaProd = produtivos.reduce((s, l) => s + l.receita, 0)
-  const linhas = ratear ? produtivos.map((l) => ({ ...l, resultado: l.resultado + apoio.resultado * (l.receita / receitaProd), rateio: l.rateio - apoio.resultado * (l.receita / receitaProd) })) : base
+  const linhas = ratear && !semContratos ? produtivos.map((l) => ({ ...l, resultado: l.resultado + apoio.resultado * (l.receita / receitaProd), rateio: l.rateio - apoio.resultado * (l.receita / receitaProd) })) : base
   const tot = linhas.reduce((s, l) => ({ receita: s.receita + l.receita, pessoal: s.pessoal + l.pessoal, operacao: s.operacao + l.operacao, rateio: s.rateio + l.rateio, resultado: s.resultado + l.resultado, horas: s.horas + l.horas }), { receita: 0, pessoal: 0, operacao: 0, rateio: 0, resultado: 0, horas: 0 })
   const resultadoMes = base.reduce((s, l) => s + l.resultado, 0)
   const pendencias = fin.lancamentos.filter((l) => l.situacao === 'sugerido' || l.situacao === 'nao_conciliado').length + fin.contasPagar.filter((c) => c.situacao === 'aguardando_aprovacao').length
@@ -88,16 +92,16 @@ export function ResultadoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(indicadores.mrr)} rotulo="receita recorrente" detalhe={`+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
-          <Numero valor={indicadores.clientes} rotulo="clientes" detalhe={`${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
-          <Numero valor={brl(indicadores.ticket)} rotulo="ticket médio" />
+          <Numero valor={brl(semContratos ? 0 : indicadores.mrr)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
+          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo="clientes" detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
+          <Numero valor={semContratos ? '—' : brl(indicadores.ticket)} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
-          <Numero valor={`${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%`} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
+          <Numero valor={tot.receita ? `${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%` : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
         </div>
       </Caixa>
 
       <Caixa>
-        <Pergunta acao={<Interruptor ligado={ratear} onMudar={setRatear} rotulo="Ratear o Atendimento nos setores" />} descricao="O custo de pessoal vem das horas do Timesheet × custo-hora; operação, das contas a pagar classificadas.">
+        <Pergunta acao={!semContratos && <Interruptor ligado={ratear} onMudar={setRatear} rotulo="Ratear o Atendimento nos setores" />} descricao={semContratos ? 'Tudo em zero: a receita de cada setor nasce dos itens dos contratos, e ainda não há contrato.' : 'O custo de pessoal vem das horas do Timesheet × custo-hora; operação, das contas a pagar classificadas.'}>
           Que setor dá resultado?
         </Pergunta>
         <AreaRolagem eixo="x" className="-mx-1 px-1">
@@ -123,7 +127,7 @@ export function ResultadoTela() {
                   <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(l.operacao)}</td>
                   <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
                   <td className={cn('py-2 pl-3 text-right whitespace-nowrap tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{Math.round((l.resultado / l.receita) * 100)}%</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.receita ? `${Math.round((l.resultado / l.receita) * 100)}%` : '—'}</td>
                   <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{l.horas.toLocaleString('pt-BR')} h</td>
                 </tr>
               ))}
@@ -134,7 +138,7 @@ export function ResultadoTela() {
                 <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(tot.operacao)}</td>
                 <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(tot.rateio))}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{sinal(Math.round(tot.resultado))}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{Math.round((tot.resultado / tot.receita) * 100)}%</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.receita ? `${Math.round((tot.resultado / tot.receita) * 100)}%` : '—'}</td>
                 <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{tot.horas.toLocaleString('pt-BR')} h</td>
               </tr>
             </tbody>
@@ -149,8 +153,9 @@ export function ResultadoTela() {
             <Fechamentos fin={fin} admin={admin} podeFechar={podeFechar} onFechar={fecharMes} atualAberto={atual?.situacao !== 'fechado'} />
             <Caixa>
               <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
+              {!custosDoMes.length && <p className="text-muted-foreground text-sm">Nenhum custo variável no mês. Aparece aqui quando houver consulta, mensagem ou certidão paga para um cliente.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {custosVariaveis.map((c) => {
+                {custosDoMes.map((c) => {
                   const cli = fin.clientes.find((x) => x.nome === c.cliente)
                   return (
                     <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
@@ -184,8 +189,12 @@ export function ResultadoTela() {
               <Pergunta acao={<Badge variant="outline">fase 4 · desligado</Badge>} descricao="Montado e desligado na v1: ainda não há dados suficientes para ativar (09, 7.4).">
                 Orçado × realizado
               </Pergunta>
-              <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
-              {verOrcamento && (
+              {semContratos ? (
+                <p className="text-muted-foreground text-sm">A prévia aparece depois do primeiro mês com receita.</p>
+              ) : (
+                <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
+              )}
+              {verOrcamento && !semContratos && (
                 <ul className="flex flex-col gap-2 text-sm">
                   {orcamento.map((o) => {
                     const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
@@ -256,8 +265,9 @@ export function ResultadoTela() {
                   </li>
                 ))}
               </ul>
+              {!comissoesDoMes.length && <p className="text-muted-foreground text-sm">Nenhuma comissão nem PLR no mês: são calculadas sobre o que foi recebido.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {comissoes.map((c) => (
+                {comissoesDoMes.map((c) => (
                   <li key={c.pessoa} className="flex items-start gap-3 py-1.5">
                     <span className="min-w-0 flex-1">
                       <span className="block">{c.pessoa}</span>
@@ -271,7 +281,7 @@ export function ResultadoTela() {
               </ul>
               {admin && (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModal('distribuir')}>
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={resultadoMes <= 0} title={resultadoMes <= 0 ? 'Sem resultado no mês para antecipar' : undefined} onClick={() => setModal('distribuir')}>
                     <UsersThreeIcon /> Antecipar lucros
                   </Button>
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('regras')}>

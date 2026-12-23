@@ -103,7 +103,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança de exemplo', 'cobranças de exemplo')} />
+          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
           <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
           <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
           <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
@@ -739,7 +739,7 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
   const lista = fin.notas.filter((n) => filtro === 'todas' || n.situacao === filtro)
   return (
     <Caixa>
-      <Pergunta descricao={`Emissor Nacional, série ${fin.politica?.nfse.serie} · ${fin.politica?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} (${fin.politica?.nfse.regra})`}>Notas do escritório</Pergunta>
+      <Pergunta descricao={`Emissor Nacional, série ${fin.politica?.nfse.serie} · ${fin.politica?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} · ${fin.politica?.nfse.regra}`}>Notas do escritório</Pergunta>
       <Segmentado
         rotulo="Estado da nota"
         valor={filtro}

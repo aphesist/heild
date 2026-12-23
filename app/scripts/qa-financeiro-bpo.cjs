@@ -84,7 +84,12 @@ async function vazio(p) {
   await ir(p, '#/financeiro/cobranca')
   const pix = await p.locator('main').innerText()
   ok(!/\b41\b/.test(pix) && /nenhum cliente autorizou ainda/i.test(pix), 'vazio: sem contratos, nenhuma autorização de Pix Automático')
+  await ir(p, '#/financeiro/resultado')
+  const dre = await p.locator('main').innerText()
+  ok(!/198\.400|\b142\s+clientes|78\.400|Rota Sul|1\.950|2\.400/.test(dre), 'vazio: Resultado sem os números da demonstração', (dre.match(/198\.400|\b142\s+clientes|78\.400|Rota Sul|1\.950|2\.400/) || [])[0])
+  ok(/nenhum contrato ainda/.test(dre) && /Nenhum custo variável/.test(dre) && /Nenhuma comissão/.test(dre), 'vazio: Resultado explica cada zero')
   await ir(p, '#/financeiro/conciliacao')
+  ok(!/de exemplo/.test(pix) && !/\([^)]*\(/.test(pix), 'vazio: Cobranças sem "de exemplo" e sem parênteses dentro de parênteses')
   ok(await p.getByText(/Nenhuma regra ainda/).count(), 'vazio: Regras de categorização explicam de onde vem a primeira')
 }
 
