@@ -53,8 +53,6 @@ O worker cria as filas. Suba o worker antes da API na primeira vez.
 
 O teste de vazamento chama 31 combinações de ferramenta e id alheio, com três sessões: administrador de outro escritório, cliente de outro escritório e outro cliente do mesmo escritório. Confere que nada muda no banco e que a recusa é por dono, não por entrada malfeita.
 
-**Falha anterior à E2:** `pacotes/integrantes/testes/triagem.test.ts`, "horário ligado: fora dele, resposta automática fixa…", falha também sem esta entrega. O teste usa datas fixas de novembro.
-
 **Desempenho**, com 60 mil documentos num escritório: lista 0,6 ms, lista do app do cliente 1,3 ms, busca no texto 1,9 ms. A busca levava 389 ms porque, sob a RLS, o Postgres não leva o operador de busca ao índice; ela passou para `heild_interno.documentos_com_texto`, que fixa o escritório por dentro e devolve só ids.
 
 ## 5. Desvios do desenho, com o motivo
