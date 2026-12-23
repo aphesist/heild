@@ -1,15 +1,17 @@
 import { z } from 'zod'
-import { comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, integranteDoSetor, type BaseExtensao, type DefinicaoFerramenta, type ExtensaoProcessos } from '@heild/processos'
+import { comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, ErroPermissao, integranteDoSetor, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type ExtensaoProcessos, type Tx } from '@heild/processos'
 import { Assistente, FILA_ROTEAR } from './assistente.ts'
 import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
 import { observadorDeDecisoes } from './decisoes.ts'
+import { aprovarPergunta, lerBasePerguntas, paraTela, salvarPergunta, tirarPergunta, VOLTOU_AO_CARTAO } from './base-perguntas.ts'
 import { FORMATOS_RESPOSTA } from './resposta.ts'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, configurarEnvio, definirPilotos, ModoEnvio, modosDeEnvio, pilotosDoEscritorio } from './envio.ts'
 import { integrantesContabil } from './integrantes.ts'
 import { metasB3 } from './metas.ts'
 import { ROTEADOR_BARATO_NO_HAIKU } from './modelos.ts'
 import { configRoteamentoPadrao, type ConfigRoteamento } from './roteador.ts'
+import { BASE_PADRAO } from './setores/atendimento.ts'
 import { SETORES_DE_DESTINO } from './setores/triagem.ts'
 import { FILA_RETOMAR_TRIAGEM } from './setores/triagem-conversa.ts'
 
@@ -43,6 +45,11 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
       const assistente = new Assistente({ sql: b.sql, boss: b.boss, motor: b.motor, eventos: b.eventos, fornecedor: b.fornecedor, roteamento: { ...padrao, ...o.roteamento }, integrantes, aguardar_ms: o.aguardar_ms })
       ext.assistente = assistente
       const meta = (nome: string) => metasB3.find((m) => m.nome === nome)!
+      const soPessoa = (ctx: ContextoExec, nome: string) => {
+        if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao(nome, 'Só uma pessoa muda a base de perguntas.')
+        return ctx.ator.perfil
+      }
+      const daBase = (tx: Tx, ctx: ContextoExec, nome: string, texto: string, id: string) => b.eventos.gravar(tx, ctx, { nome, ferramenta: nome, nivel: meta(nome).nivel, resultado: 'ok', texto, setor: 'gestao_atendimento', resultado_ref: id })
       return [
         definirFerramenta({
           nome: 'assistente.pedir',
@@ -175,6 +182,70 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
               return m
             })
             return { resultado: 'ok', dados: { categoria: e.categoria, modo: modos[e.categoria] } }
+          },
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.listar',
+          versao: 1,
+          descricao_modelo: 'As perguntas frequentes do escritório, com a situação de cada uma (rascunho ou aprovada, por quem e quando), e os exemplos que ele pode adotar.',
+          entrada: z.object({}).strict(),
+          meta: meta('base_perguntas.listar'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (_e, ctx) => ({ resultado: 'ok', dados: { perguntas: (await comEscritorio(b.sql, ctx.escritorio_id, lerBasePerguntas)).map(paraTela), exemplos: BASE_PADRAO.map(({ pergunta, resposta }) => ({ pergunta, resposta })) } }),
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.salvar',
+          versao: 1,
+          descricao_modelo: 'Escreve ou corrige uma pergunta frequente. Fica em rascunho até quem gere o setor aprovar.',
+          entrada: z.object({ id: z.string().min(1).max(80).optional(), pergunta: z.string().trim().min(5).max(200), resposta: z.string().trim().min(3).max(1500) }).strict(),
+          meta: meta('base_perguntas.salvar'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            soPessoa(ctx, 'base_perguntas.salvar')
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              const r = await salvarPergunta(tx, e)
+              await daBase(tx, ctx, 'base_perguntas.salvar', `${e.id ? 'Mudou' : 'Escreveu'} a pergunta frequente "${r.pergunta.pergunta}"${r.voltou ? `. ${VOLTOU_AO_CARTAO}` : ''}`, r.pergunta.id)
+              return { ...paraTela(r.pergunta), envio_voltou_ao_cartao: r.voltou }
+            })
+            return { resultado: 'ok', dados }
+          },
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.aprovar',
+          versao: 1,
+          descricao_modelo: 'Aprova o texto de uma pergunta frequente: o integrante passa a responder com ele. Só pessoa que gere o setor, ou o Administrador.',
+          entrada: z.object({ id: z.string().min(1).max(80), versao: z.number().int().min(1) }).strict(),
+          meta: meta('base_perguntas.aprovar'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            const quem = soPessoa(ctx, 'base_perguntas.aprovar')
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              const p = await aprovarPergunta(tx, { id: quem.usuario_id, nome: quem.nome }, e)
+              await daBase(tx, ctx, 'base_perguntas.aprovar', `Aprovou a pergunta frequente "${p.pergunta}"`, p.id)
+              return paraTela(p)
+            })
+            return { resultado: 'ok', dados }
+          },
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.tirar',
+          versao: 1,
+          descricao_modelo: 'Tira uma pergunta frequente da base.',
+          entrada: z.object({ id: z.string().min(1).max(80) }).strict(),
+          meta: meta('base_perguntas.tirar'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            soPessoa(ctx, 'base_perguntas.tirar')
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              const r = await tirarPergunta(tx, e.id)
+              await daBase(tx, ctx, 'base_perguntas.tirar', `Tirou da base a pergunta frequente "${r.pergunta.pergunta}"${r.voltou ? `. ${VOLTOU_AO_CARTAO}` : ''}`, r.pergunta.id)
+              return { id: r.pergunta.id, envio_voltou_ao_cartao: r.voltou }
+            })
+            return { resultado: 'ok', dados }
           },
         }),
       ]

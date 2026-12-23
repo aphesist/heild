@@ -27,6 +27,11 @@ export const metasB3: Ferramenta[] = [
   { nome: 'envio_cliente.pilotos', modulo: 'agentes', nivel: 'ler', setor: 'geral', papel_minimo: 'administrador' },
   { nome: 'envio_cliente.definir_pilotos', modulo: 'agentes', nivel: 'executar', setor: 'geral', papel_minimo: 'administrador' },
   { nome: 'envio_cliente.configurar', modulo: 'agentes', nivel: 'executar', setor: 'geral', papel_minimo: 'administrador' },
+  // Base de perguntas frequentes (04, A.15): quem é do setor escreve; quem gere aprova.
+  { nome: 'base_perguntas.listar', modulo: 'crm', nivel: 'ler', setor: 'gestao_atendimento' },
+  { nome: 'base_perguntas.salvar', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
+  { nome: 'base_perguntas.tirar', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
+  { nome: 'base_perguntas.aprovar', modulo: 'crm', nivel: 'executar', setor: 'gestao_atendimento', gestao: true, papel_minimo: 'gestor' },
 ]
 
 /** As ferramentas transversais do motor (B2), com os mesmos metadados do registro dela. */

@@ -280,7 +280,7 @@ describe('M1. erro 5xx no passo final é dúvida', () => {
     expect((await entregasDe(sql, o.esc))[0].estado).toBe('em_duvida')
     m.sim.falhar(/POST .*\/media/, { status: 500, corpo: erro })
     await ok(m, o.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Segue', documento_ids: [await arquivo(m, sql, o)] })
-    // A dúvida da primeira segura a vez até ser resolvida.
+    // A dúvida da primeira não segura a vez: ela pode ter saído. Aqui sai de cena, para a conta ficar só na segunda.
     await sql`update entrega_mensagem set estado = 'enviada' where escritorio_id = ${o.esc} and estado = 'em_duvida'`
     await drenar(m, o.esc, o.id)
     expect((await entregasDe(sql, o.esc)).at(-1)).toMatchObject({ estado: 'na_fila', erro_codigo: 'INDISPONIVEL' })

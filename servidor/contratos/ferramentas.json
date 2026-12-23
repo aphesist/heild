@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4c9c5f6ad97dff2b",
+  "catalogo_hash": "5166f6bd814b6a1c",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -649,6 +649,158 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "base_perguntas_aprovar",
+      "nome": "base_perguntas.aprovar",
+      "description": "Aprova o texto de uma pergunta frequente: o integrante passa a responder com ele. Só pessoa que gere o setor, ou o Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "versao": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_listar",
+      "nome": "base_perguntas.listar",
+      "description": "As perguntas frequentes do escritório, com a situação de cada uma (rascunho ou aprovada, por quem e quando), e os exemplos que ele pode adotar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_salvar",
+      "nome": "base_perguntas.salvar",
+      "description": "Escreve ou corrige uma pergunta frequente. Fica em rascunho até quem gere o setor aprovar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pergunta": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 200
+          },
+          "resposta": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1500
+          }
+        },
+        "required": [
+          "pergunta",
+          "resposta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_tirar",
+      "nome": "base_perguntas.tirar",
+      "description": "Tira uma pergunta frequente da base.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "canal_conectar",
@@ -2308,6 +2460,56 @@
         "RESTRICAO_DO_BANCO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conversa_adicionar_contato",
+      "nome": "conversa.adicionar_contato",
+      "description": "Cadastra quem mandou uma mensagem desta conversa como contato do cliente dela. As próximas mensagens da pessoa deixam de chegar como de alguém de fora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "mensagem_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "conversa_agendar_lembrete",

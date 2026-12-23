@@ -389,6 +389,9 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
+    if (pg.code === '23001' && pg.constraint_name) return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
+    // Sem restrição nomeada, quem recusou foi um gatilho, de propósito, com o motivo escrito para a pessoa.
+    if (pg.code === '23001') return new ErroApi('REGRA_DE_NEGOCIO', { campo: onde, mensagem: pg.message ?? 'O banco recusou a mudança.' })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
     if (pg.code === '42501') {
       const m = pg.message ?? ''

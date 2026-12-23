@@ -104,15 +104,30 @@ export const semProva = (extras: unknown) => {
   return x.remetente_nao_confirmado === true && !x.remetente_confirmado
 }
 
+/** A conversa e as que foram transferidas até chegar nela (o histórico segue; o de antes de resolvida, não), como `cadeia`. */
+export const comCadeia = (tx: Tx, conversa: ReturnType<Tx>) => tx`with recursive cadeia as (
+    select v.id, v.conversa_anterior_id, 0 as n from conversa v where v.id = ${conversa}
+    union all select a.id, a.conversa_anterior_id, k.n + 1 from cadeia k join conversa a on a.id = k.conversa_anterior_id and a.escritorio_id = escritorio_atual() and a.motivo_resolucao = 'transferida' where k.n < 20
+  )`
+
 /**
  * A última mensagem recebida (também a da conversa de onde esta veio por transferência) está sem
  * prova do remetente? `conversa` é a coluna com o id. Só e-mail tem essa marca.
  */
 export const remetenteAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`coalesce((
-  with recursive cadeia as (
-    select v.id, v.conversa_anterior_id, 0 as n from conversa v where v.id = ${conversa}
-    union all select a.id, a.conversa_anterior_id, k.n + 1 from cadeia k join conversa a on a.id = k.conversa_anterior_id and a.escritorio_id = escritorio_atual() and a.motivo_resolucao = 'transferida' where k.n < 20
-  ) select u.extras ? 'remetente_nao_confirmado' and not u.extras ? 'remetente_confirmado' from mensagem u join cadeia k on k.id = u.conversa_id where u.direcao = 'entrada' order by u.criado_em desc, u.id desc limit 1), false)`
+  ${comCadeia(tx, conversa)} select u.extras ? 'remetente_nao_confirmado' and not u.extras ? 'remetente_confirmado' from mensagem u join cadeia k on k.id = u.conversa_id where u.direcao = 'entrada' order by u.criado_em desc, u.id desc limit 1), false)`
+
+/**
+ * Os documentos ainda sem cliente que não podem sair por esta conversa: os que chegaram noutra conversa
+ * (podem ser de outro cliente) e os de e-mail com o remetente por confirmar.
+ */
+export const ANEXO_SEM_CLIENTE = 'O anexo chegou por outra conversa, ou de um remetente não confirmado, e ainda não se sabe de qual cliente é.'
+export async function anexosDeFora(tx: Tx, conversa_id: string, ids: string[]): Promise<string[]> {
+  const l = await tx`
+    ${comCadeia(tx, tx`${conversa_id}`)} select d.id from documento d join mensagem m on m.id = d.mensagem_id
+    where d.id = any(${ids}) and d.cliente_id is null and (m.conversa_id not in (select id from cadeia) or (coalesce(m.extras ? 'remetente_nao_confirmado', false) and not coalesce(m.extras ? 'remetente_confirmado', false)))`
+  return l.map((x) => String(x.id))
+}
 
 /** Com o remetente por confirmar, nenhum integrante escreve ao cliente, nem com cartão: quem responde é uma pessoa. */
 export async function exigirRemetente(tx: Tx, conversa_id: string) {
@@ -284,7 +299,8 @@ async function juntarIdInterno(d: DepsCrm, tx: Tx, escritorio_id: string, chat_i
 /**
  * Quem escreveu (5.1): identidade conhecida ou Pessoa nova. Desconhecido no WhatsApp vira lead (com o
  * registro no quadro); no e-mail vira terceiro, porque caixa de entrada recebe de todo mundo. `em` nulo:
- * a mensagem é nossa (escrita no aparelho), e o contato não conta como quem já nos escreveu.
+ * a mensagem é nossa (escrita no aparelho) ou não se sabe se foi ele, e o contato não conta como quem
+ * nos escreveu: descadastro e avisos seguem como estavam.
  */
 export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { chat_id: string; telefone: string | null; nome: string | null }, em: Date | null): Promise<Contato> {
   const email = ehEmail(canal)

@@ -158,6 +158,21 @@ describe('porta genérica', () => {
   })
 })
 
+describe('recusa do banco', () => {
+  it('anexo de remetente não confirmado: a tela recebe o motivo, não um erro interno', async () => {
+    const [m] = await adm`
+      with marca as materialized (select set_config('heild.mensagem_do_crm', gen_random_uuid()::text, true) as id)
+      insert into mensagem (id, escritorio_id, conversa_id, direcao, canal, autor_tipo, corpo, extras) select marca.id, ${ESC}, 'zz-cv-porta', 'entrada', 'email', 'pessoa', 'segue', '{"remetente_nao_confirmado": true}' from marca returning id`
+    const [d] = await adm`select id from documento where escritorio_id = ${ESC} and mensagem_id is null order by id limit 1`
+    await adm`update documento set cliente_id = null where escritorio_id = ${ESC} and id = ${d!.id}`
+    await adm`update documento set mensagem_id = ${m!.id} where escritorio_id = ${ESC} and id = ${d!.id}`
+    const [c] = await adm`select id from cliente where escritorio_id = ${ESC} order by id limit 1`
+    const r = await operacao(app, admin, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [d!.id, { cliente_id: c!.id }] })
+    expect(r.corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('o remetente do e-mail não foi confirmado') })
+    expect(r.status).toBeLessThan(500)
+  })
+})
+
 describe('cartão do CRM', () => {
   it('integrante pede, a pessoa certa decide pela mesma rota e a mensagem entra na saída uma vez', async () => {
     // Um contato que já escreveu: a janela existe e responder não é iniciar conversa.

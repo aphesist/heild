@@ -290,14 +290,23 @@ create index mensagem_da_conversa on public.mensagem (escritorio_id, conversa_id
 create unique index mensagem_externa on public.mensagem (escritorio_id, canal_id, id_externo) where id_externo is not null;
 create index lead_lista on public.lead (escritorio_id, etapa, criado_em desc, id desc) where arquivado_em is null;
 
-create trigger nunca_apagar before delete on public.mensagem for each row when (current_setting('heild.restaurando', true) is distinct from 'sim')
+-- A restauração da demonstração apaga o escritório inteiro, em cascata, com a marca `heild.restaurando`.
+-- Qualquer SQL liga a marca; por isso ela só vale para quem não é papel de sessão (a função de restaurar
+-- roda como o dono dela). Trocar por `heild.em_restauracao()` quando a BE-SYNC a criar para todos.
+create or replace function heild_interno.crm_restaurando() returns boolean
+language sql stable set search_path = '' as $$
+  select current_setting('heild.restaurando', true) is not distinct from 'sim' and current_user not in ('api_executor', 'authenticated', 'anon')
+$$;
+grant execute on function heild_interno.crm_restaurando() to public;
+create trigger nunca_apagar before delete on public.mensagem for each row when (not heild_interno.crm_restaurando())
   execute function public.recusar_operacao('mensagem do CRM nunca se apaga (decisão do dono)');
-create trigger nunca_apagar before delete on public.conversa for each row when (current_setting('heild.restaurando', true) is distinct from 'sim')
+create trigger nunca_apagar before delete on public.conversa for each row when (not heild_interno.crm_restaurando())
   execute function public.recusar_operacao('conversa do CRM nunca se apaga (04, 4.4)');
 
--- O que foi dito não se reescreve: corpo, direção, autor e data ficam como nasceram, por qualquer
--- caminho. A edição feita no aparelho entra só pelo CRM (a marca leva o id da mensagem), e o texto
--- anterior vai para uma tabela em que só se insere. Mudar de conversa também é só do CRM.
+-- O que foi dito não se reescreve: corpo, direção, autor e data ficam como nasceram. A edição feita no
+-- aparelho entra só pelo CRM (a marca leva o id da mensagem), e o texto anterior vai para uma tabela em
+-- que só se insere. Mudar de conversa também é só do CRM. A marca `heild.mensagem_do_crm` protege contra
+-- engano de código, não contra quem tem a credencial do banco: qualquer SQL consegue ligá-la.
 create table public.mensagem_versao (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
   id bigint generated always as identity,
@@ -314,7 +323,6 @@ declare
   do_crm boolean := current_setting('heild.mensagem_do_crm', true) is not distinct from new.id;
   chave text;
 begin
-  if current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
   if row(new.id, new.escritorio_id, new.direcao, new.autor_tipo, new.autor_id, new.criado_em) is distinct from row(old.id, old.escritorio_id, old.direcao, old.autor_tipo, old.autor_id, old.criado_em) then
     raise exception 'mensagem do CRM não muda de autor, direção nem data' using errcode = 'restrict_violation';
   end if;
@@ -340,7 +348,7 @@ begin
 end $$;
 create trigger nao_se_reescreve before update on public.mensagem for each row execute function public.mensagem_nao_se_reescreve();
 
--- O anexo de um e-mail sem prova de quem mandou não vira documento do cliente, por caminho nenhum, até uma
+-- O anexo de um e-mail sem prova de quem mandou não vira documento do cliente, por ferramenta nenhuma, até uma
 -- pessoa confirmar o remetente (conversa.confirmar_remetente). Também não se solta da mensagem, nem ainda sem
 -- cliente: senão bastaria soltar e, depois, pôr o cliente. `security definer`: a regra não depende de quem
 -- chama enxergar a mensagem.
@@ -349,7 +357,6 @@ language plpgsql security definer set search_path = '' as $$
 declare
   soltou boolean := tg_op = 'UPDATE' and new.mensagem_id is distinct from old.mensagem_id;
 begin
-  if current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
   if tg_op = 'UPDATE' and not soltou and new.cliente_id is not distinct from old.cliente_id then return new; end if;
   if exists (
     select 1 from public.mensagem m where m.escritorio_id = new.escritorio_id
@@ -405,6 +412,8 @@ create table public.entrega_mensagem (
   estado text not null default 'na_fila' check (estado in ('na_fila', 'enviando', 'enviada', 'falhou', 'em_duvida')),
   sair_em timestamptz not null default now(),
   tentativas integer not null default 0,
+  -- Vezes em que o fornecedor pediu para esperar: não gastam tentativa, mas têm limite.
+  esperas_do_limite integer not null default 0,
   enviando_desde timestamptz,
   erro_codigo text,
   erro_mensagem text,
@@ -422,7 +431,7 @@ declare c record;
 begin
   if new.direcao = 'nota_interna' then return new; end if;
   select canal_id into c from public.conversa where escritorio_id = new.escritorio_id and id = new.conversa_id;
-  if c.canal_id is null or current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
+  if c.canal_id is null then return new; end if;
   if current_setting('heild.mensagem_do_crm', true) is distinct from new.id then
     -- Nem a que diz já ter saído, nem a que diz ter chegado: o histórico com o cliente é só o que o canal provou.
     raise exception 'mensagem ao cliente só sai pelas ferramentas do CRM' using errcode = 'restrict_violation';
@@ -450,7 +459,7 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', t);
     if t in ('aceite_risco_whatsapp', 'mensagem_versao') then
       execute format('grant select, insert on public.%I to api_executor', t);
-      execute format('create trigger so_insercao before update or delete on public.%I for each row when (current_setting(''heild.restaurando'', true) is distinct from ''sim'') execute function public.recusar_operacao(%L)', t, 'registro que só se insere: aceite de risco e versão de mensagem não se desfazem');
+      execute format('create trigger so_insercao before update or delete on public.%I for each row when (not heild_interno.crm_restaurando()) execute function public.recusar_operacao(%L)', t, 'registro que só se insere: aceite de risco e versão de mensagem não se desfazem');
     else
       execute format('create policy %I on public.%I for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
       execute format('grant select, insert, update on public.%I to api_executor', t);
@@ -486,7 +495,7 @@ language sql stable security definer set search_path = public as $$
   -- número ainda sem prova sai da fila até a prova chegar, para não tomar a vez de quem pode entrar.
   select w.escritorio_id, w.canal_id, w.chave_ordem from public.webhook_recebido w
   join public.canal c on c.escritorio_id = w.escritorio_id and c.id = w.canal_id
-  where w.situacao = 'pendente' and w.processar_em <= now()
+  where w.situacao = 'pendente' and w.processar_em <= now() and c.arquivado_em is null
     and not (c.conector = 'whatsapp_web' and w.tipo = 'message' and w.tentativas > 0 and c.situacao not in ('nao_conectado', 'desligado') and (c.conectado_em is null or c.situacao in ('conectando', 'aguardando_qr')))
     and not exists (
       select 1 from public.webhook_recebido a where a.escritorio_id = w.escritorio_id and a.canal_id = w.canal_id and a.chave_ordem = w.chave_ordem and a.situacao = 'pendente' and (a.ocorrido_em, a.id) < (w.ocorrido_em, w.id))

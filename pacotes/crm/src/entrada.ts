@@ -69,9 +69,14 @@ export async function processarEntradas(d: DepsCrm, limite = 40): Promise<number
   await Promise.all(
     Array.from({ length: Math.min(4, fila.length) }, async () => {
       for (let k = fila.shift(); k; k = fila.shift()) {
-        for (let n = 0; n < 20; n++) {
-          if (!(await processarProxima(d, String(k.escritorio_id), String(k.canal_id), String(k.chave_ordem)))) break
-          feitas++
+        // Uma conversa com defeito não para as outras: fica para a volta seguinte.
+        try {
+          for (let n = 0; n < 20; n++) {
+            if (!(await processarProxima(d, String(k.escritorio_id), String(k.canal_id), String(k.chave_ordem)))) break
+            feitas++
+          }
+        } catch (e) {
+          console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', canal_id: k.canal_id, erro: (e as Error).message.slice(0, 200) }))
         }
       }
     }),
@@ -98,6 +103,8 @@ async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: str
   const previa = await comEscritorio(d.sql, escritorio_id, async (tx) => {
     const [l] = await primeira(tx, canal_id, chave)
     if (!l?.pronta) return null
+    const [vivo] = await tx`select 1 from canal where id = ${canal_id} and arquivado_em is null`
+    if (!vivo) return null
     const [k] = await tx`select telefone from contato_canal where canal_id = ${canal_id} and chat_id = ${chave.replace(/^chat:/, '')}`
     return { l, canal: await lerCanal(tx, canal_id), visto: Boolean(k?.telefone) }
   })
@@ -203,10 +210,11 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
 }
 
 /** Quem escreveu precisa saber que não chegou; sem pessoa por trás, avisa o responsável da conversa. */
-export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro: { codigo: string; mensagem: string }) {
+export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro: { codigo: string; mensagem: string }, calado = false) {
   const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   if (!m) return
   await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.falhar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'erro', texto: `Mensagem não entregue: ${erro.mensagem}`, cliente_id: m.cliente_id, setor: m.setor_id, resultado_ref: mensagem_id, argumentos_resumo: { conversa_id: m.conversa_id, codigo: erro.codigo } })
+  if (calado) return
   let quem: (string | null)[] = [m.autor_tipo === 'usuario' ? (m.autor_id as string | null) : (m.responsavel_id as string | null)]
   if (!quem[0]) quem = await gestores(tx, [String(m.setor_id)])
   await avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id } })
@@ -268,12 +276,18 @@ async function reabrir(d: DepsCrm, tx: Tx, c: Conversa): Promise<Conversa> {
 /**
  * A conversa a que a mensagem pertence: a citada na resposta; o mesmo fio de e-mail; a aberta do
  * contato neste número (várias: a do assunto; empate, a última, com aviso e `mensagem.mover`); ou a
- * resolvida há pouco. Resolvida por transferência leva à que nasceu dela.
+ * resolvida há pouco. Resolvida por transferência leva à que nasceu dela. E-mail sem prova do remetente
+ * não reabre a resolvida: abre outra, que não fica com o fio dela.
  */
-async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null }> {
+async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem, semProva = false): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null; fio_alheio?: boolean }> {
   const nada = { conversa: null, duvida: false, anterior: null }
   if (m.email) {
     const [c] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    if (semProva && (!c || c.status === 'resolvida')) {
+      const [s] = await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and extras->>'fio_sem_prova' = ${m.email.fio} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+      if (s) return { conversa: s as unknown as Conversa, duvida: false, anterior: null }
+      if (c) return { ...nada, anterior: String(c.id), fio_alheio: true }
+    }
     if (!c) return nada
     const viva = c.status !== 'resolvida' || new Date(c.resolvida_em ?? c.ultima_mensagem_em) > new Date(Date.now() - REABRIR_DIAS * 86_400_000)
     return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null } : { ...nada, anterior: String(c.id) }
@@ -302,22 +316,23 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const [ja] = await tx`select 1 from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
   if (ja) return 'mensagem repetida'
   const email = ehEmail(canal)
-  const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: m.nome }, m.em)
+  const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: m.nome }, m.email?.autenticado === false ? null : m.em)
   // Bloqueado: fica guardado no bruto; sem conversa, sem aviso e sem custo de IA (5.5).
   if (contato.bloqueada) return 'contato bloqueado'
   // E-mail sem prova do remetente é de um terceiro: não herda o cliente do endereço que ele diz ter.
   const semProva = m.email?.autenticado === false
   const suposto = semProva ? contato.cliente_id : null
   if (semProva) Object.assign(contato, { cliente_id: null, cliente_inferido: false, lead_id: null })
-  const escolha = await conversaDaMensagem(tx, canal, contato, m)
+  const escolha = await conversaDaMensagem(tx, canal, contato, m, semProva)
   let c = escolha.conversa
   const nova = !c
   if (c?.status === 'resolvida') c = await reabrir(d, tx, c)
   if (!c) {
     // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
-    c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
-  } else if (c.status === 'aguardando_cliente') {
+    c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: escolha.fio_alheio ? null : m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
+    if (escolha.fio_alheio) await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ fio_sem_prova: m.email!.fio } as never)} where id = ${c.id}`
+  } else if (c.status === 'aguardando_cliente' && !semProva) {
     // A volta do cliente encerra a espera. A triagem usa este status entre as perguntas dela.
     const [r] = await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : 'nova'}, aguardando_ate = null where id = ${c.id} returning *`
     c = r as unknown as Conversa
@@ -339,7 +354,10 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   }
   if (suposto && !c.cliente_id) await tx`update conversa set extras = ${tx.json({ cliente_sugerido: { cliente_id: suposto, cnpj: null, mensagem_id: id, motivo: 'remetente_nao_confirmado' } } as never)}::jsonb || coalesce(extras, '{}'::jsonb) where id = ${c.id}`
   // No e-mail vale a primeira linha (embaixo vêm a assinatura e a citação), e só de quem provou ser o dono do endereço.
-  if (email ? !semProva && ehOptOut(m.texto.trim().split('\n')[0]!) : ehOptOut(m.texto)) {
+  const pediuParaSair = ehOptOut(email ? m.texto.trim().split('\n')[0]! : m.texto)
+  if (pediuParaSair && semProva)
+    await avisar(tx, canal.escritorio_id, c.responsavel_id ? [c.responsavel_id] : await gestores(tx, [c.setor_id]), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
+  else if (pediuParaSair) {
     await tx`update identidade set opt_out_em = greatest(opt_out_em, ${m.em}::timestamptz), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
     if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
     if (!email) {

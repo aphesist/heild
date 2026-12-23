@@ -144,14 +144,12 @@ export async function triarConversa(d: DepsCrm, j: { escritorio_id: string; conv
 /** Baixa a mídia, guarda no armazenamento e cria o Documento (o evento `documento.criar` acorda os gatilhos). */
 export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensagem_id: string; indice: number; ref: string }, ultima_tentativa: boolean) {
   const p = await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
-    const [m] = await tx`select m.id, m.id_externo, m.direcao, m.autor_id, m.extras, m.canal_id, c.cliente_id, c.setor_id, c.cliente_inferido from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${j.mensagem_id}`
+    const [m] = await tx`select m.id, m.id_externo, m.direcao, m.autor_id, m.extras, m.canal_id, c.setor_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${j.mensagem_id}`
     const midia = (m?.extras as { midias?: (Omit<MidiaExterna, 'ref'> & { estado: string })[] } | null)?.midias?.[j.indice]
     return m && midia?.estado === 'baixando' ? { m, midia, canal: await lerCanal(tx, String(m.canal_id)) } : null
   })
   if (!p) return
   const { m, midia, canal } = p
-  // Só vira documento do cliente quando se sabe de qual é e que foi ele quem mandou.
-  const cliente_id = m.cliente_inferido || semProva(m.extras) ? null : (m.cliente_id as string | null)
   const marcar = (tx: Parameters<Parameters<typeof comEscritorio>[2]>[0], v: Record<string, unknown>) =>
     tx`update mensagem set extras = jsonb_set(extras, ${['midias', String(j.indice)]}, (extras #> ${['midias', String(j.indice)]}) || ${tx.json(v as never)}) where id = ${j.mensagem_id}`
   try {
@@ -166,6 +164,11 @@ export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensag
     const g = await d.armazem.guardar({ escritorio_id: j.escritorio_id, documento_id, bytes })
     const nome = (midia.nome ?? `${tipo.split('/')[0]}-${documento_id.slice(2, 10)}.${EXTENSAO[tipo] ?? 'bin'}`).replace(/[/\\\p{Cc}]/gu, '_').slice(0, 200)
     await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
+      // Só vira documento do cliente quando se sabe de qual é e que foi ele quem mandou. Lido agora, com a
+      // conversa travada: enquanto o arquivo descia, alguém pode ter ligado o cliente ou confirmado o remetente.
+      const [a] = await tx`select c.cliente_id, c.cliente_inferido from conversa c where c.id = (select conversa_id from mensagem where id = ${j.mensagem_id}) for update`
+      const [dela] = await tx`select extras from mensagem where id = ${j.mensagem_id}`
+      const cliente_id = a!.cliente_inferido || semProva(dela!.extras) ? null : (a!.cliente_id as string | null)
       const [n] = await tx`
         insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, enviado_por_id, backend_id, caminho, mensagem_id, metadados)
         values (${j.escritorio_id}, ${documento_id}, ${cliente_id}, 'outro', ${nome}, ${tipo}, ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${canal.conector.startsWith('whatsapp') ? 'whatsapp' : 'email'}, ${m.direcao === 'entrada' ? 'pessoa' : 'usuario'}, ${m.autor_id}, ${g.backend_id}, ${g.caminho}, ${j.mensagem_id}, '{}'::jsonb)

@@ -160,14 +160,14 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
         executar: async (s, { tx }) => {
           const l = lido(s)
           const d = decisao(s)
-          const [c] = await tx`select id, setor_id, responsavel_id, tarefa_id from conversa where id = ${l.conversa_id} for update`
+          const [c] = await tx`select id, setor_id, cliente_id, responsavel_id, tarefa_id from conversa where id = ${l.conversa_id} for update`
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'A conversa do e-mail sumiu.')
           const [ainda] = await tx`select extras ? 'triagem_email' as feita from mensagem where id = ${s.entrada.mensagem_id} for update`
           if (ainda?.feita) throw new ErroRegra('JA_TRIADO', 'Este e-mail foi tratado por outra via enquanto era triado.')
           // Sem prova de quem escreveu, a conversa que já existia fica como está: nem setor, nem responsável, nem
-          // tarefa, nem encerramento. A que nasceu deste e-mail não é de ninguém ainda e pode ser encaminhada.
-          const [outra] = l.sem_prova ? await tx`select 1 from mensagem where conversa_id = ${l.conversa_id} and direcao <> 'nota_interna' and not coalesce(extras ? 'remetente_nao_confirmado', false) limit 1` : []
-          const mexe = !outra
+          // tarefa, nem encerramento. Só a que nasceu deste e-mail, ainda sem cliente nem responsável, é encaminhada.
+          const [outra] = l.sem_prova ? await tx`select 1 from mensagem where conversa_id = ${l.conversa_id} and direcao <> 'nota_interna' and not (coalesce(extras ? 'remetente_nao_confirmado', false) and not coalesce(extras ? 'remetente_confirmado', false)) limit 1` : []
+          const mexe = !l.sem_prova || (!outra && !c.cliente_id && !c.responsavel_id)
           let tarefa_id = l.tarefa_aberta
           if (d.acao === 'tarefa') {
             const setor = d.setor!

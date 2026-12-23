@@ -8,7 +8,7 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 
 | Item | Como ficou |
 | --- | --- |
-| Núcleo do CRM | 55 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
+| Núcleo do CRM | 56 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
 | Mensagem | Nunca é apagada nem reescrita (gatilhos no banco). O que o contato apaga no WhatsApp fica marcado; o que ele edita guarda as versões em `mensagem_versao`, só de inserção. Toda saída diz quem falou: pessoa, integrante "(IA)" ou, na resposta automática, o nome do número. |
 | Número único | Modo por número (de um setor ou compartilhado). Transferir fecha na origem, abre no destino com a conversa anterior ligada e mantém o número. |
 | Triagem | Padrão: o integrante de Atendimento conversa, com o procedimento da B3. Sem integrante ativo: fluxo de menu, sem IA. Ou manual. |
@@ -78,10 +78,10 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 183 de 183, em três rodadas completas seguidas |
-| API (`npm test`) | 169 de 169, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 208 de 208, em três rodadas completas seguidas |
+| API (`npm test`) | 170 de 170, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
-| Integrantes (`test:b3`) | 85 de 85 |
+| Integrantes (`test:b3`) | 92 de 92 |
 | Typecheck, lint e contratos | sem aviso |
 
 **Junto com o `be-sync`** (`4e44976`), numa cópia local que não foi enviada: na suíte inteira da API, 217 testes passaram, 2 foram pulados e 1 falhou, com as 12 tabelas declaradas em `TABELAS_DO_SERVIDOR`. O que falhou era um teste novo, por erro na consulta dele; corrigido, passou com o resto do arquivo dele. Ele confere que, pelo `/v1/sincronizar`, o colaborador do Fiscal não recebe a mensagem de uma conversa do DP, e a conta de cliente não recebe resumo, rascunho nem mensagem. Esse teste, a declaração das tabelas e o acerto dos conflitos (`package.json`, `servidor/src/app.ts` e contratos) entram neste branch quando o `be-sync` estiver no `backend`; sozinho, este branch falharia no teste.
@@ -105,6 +105,8 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Aguardando, resolver, etiquetas, lembrete | `conversa.marcar_aguardando`, `conversa.resolver`, `conversa.etiquetar`, `conversa.agendar_lembrete` |
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
 | Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo. Mensagem marcada nunca serve de prova em `conversa.registrar_autorizacao`, nem depois de confirmada |
+| Cadastrar quem escreveu como contato do cliente | `conversa.adicionar_contato` (`conversa_id`, `mensagem_id`), num passo separado, depois de confirmar o remetente e com o cliente da conversa certo. Só pessoa. As próximas mensagens dela deixam de chegar como `nao_e_contato` (nome proposto) |
+| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -115,6 +117,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Construtor do fluxo | `fluxo.obter` (campo `tela`) → `fluxo.editar` com `tela` → `fluxo.simular` → `fluxo.publicar` com a `versao` devolvida. Números: `fluxo.metricas` |
 | Horário | `atendimento.configurar_horario` |
 | Envio por categoria e clientes-piloto | `envio_cliente.listar`, `envio_cliente.configurar`, `envio_cliente.pilotos`, `envio_cliente.definir_pilotos` (B3) |
+| Base de perguntas frequentes | `base_perguntas.listar` (perguntas, com situação, versão e quem aprovou; e os três exemplos para "Começar com 3 exemplos"), `base_perguntas.salvar` (cria ou corrige; sempre em rascunho), `base_perguntas.aprovar` (`id` e a `versao` que a pessoa leu), `base_perguntas.tirar` (B3) |
 | Leads | `lead.listar`, `lead.criar`, `lead.atualizar`, `lead.avancar`, `lead.perder`, `lead.fechar_contrato`, `lead.fundir_com_cliente` |
 
 ### Diferenças entre a tela e o backend
@@ -125,12 +128,14 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Dias do horário | `seg` a `dom` | 0 (domingo) a 6 | Adaptador |
 | Mensagem de fora do horário | Editável, com `{nome}` | `mensagem` em `atendimento.configurar_horario`; nulo volta ao padrão | Nada |
 | Horário por setor e feriados | Tem | Ainda não: um horário por escritório. Decidido deixar para depois; os feriados virão do calendário do escritório, que já existe | A tela não deve prometer os dois até lá |
-| Categorias de envio | Dez | As mesmas dez. `resposta_factual` só fica automática com a base do escritório (`SEM_BASE_PROPRIA`) | A tela mostra esse motivo ao recusar |
+| Categorias de envio | Dez | As mesmas dez. `resposta_factual` só fica automática com ao menos uma pergunta aprovada (`SEM_BASE_PROPRIA`) | A tela mostra esse motivo ao recusar |
 | Bloco Horário no fluxo | Um caminho | Dois (`dentro`, `fora`). O da tela vira os dois iguais | Nada |
 | Limite de 3 mensagens seguidas | Não conta o aviso de fora do horário | Conta | Nada: a API devolve o problema em `problemas` |
 | Clientes-piloto | O automático vale só para eles | Igual: `envio_cliente.pilotos` e `envio_cliente.definir_pilotos` (`cliente_ids`). Sem lista, ligar o automático é recusado (`SEM_CLIENTES_PILOTO`). A triagem vale para todos | A tela troca `cfg.pilotos` pelas duas ferramentas |
 | Operação de triagem | `atendimento.triar_numero_compartilhado` (A.7) | `atendimento.conversa.triar_e_repassar` (B3), nome decidido pela coordenação | A tela troca no catálogo |
 | E-mail sem remetente confirmado | Mostra o aviso e a confirmação | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado`, `remetente_motivo` (`sem_prova`: o provedor não confirmou; `nao_e_contato`: outra pessoa entrou na conversa do cliente) e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | Adaptador. Falta na tela o caso `nao_e_contato`, cujo texto é outro |
+| Base de perguntas: permissões | `memoria.propor` (escrever) e `memoria.aprovar` (aprovar) | `base_perguntas.salvar` e `base_perguntas.tirar` (quem é do setor), `base_perguntas.aprovar` (só pessoa que gere Gestão e Atendimento, ou o Administrador). **`memoria.propor` já existe no motor com outro sentido:** propõe a memória inteira de um setor e vira cartão. Se a linha da tela entrar no catálogo, muda a autorização dela | A tela troca os dois nomes |
+| Base de perguntas: quem aprovou | `aprovada: { por: nome, em }` | `aprovada: { por: id, nome, em }` | Adaptador |
 | Saída editada no aparelho | Mostra os dois textos | `editada_no_aparelho` na mensagem; o texto original fica | Nada |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
@@ -152,9 +157,20 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 | `resposta_andamento` | Andamento de um serviço | "Como está a minha alteração?" |
 | `resposta_factual` | Pergunta frequente | Texto fixo do escritório, igual para todo cliente |
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. **O automático só liga com a base do próprio escritório** (memória do setor `gestao_atendimento`, chave `faq`): sem ela, `envio_cliente.configurar` responde `SEM_BASE_PROPRIA`, e se ela sumir depois a resposta volta a pedir cartão. Os exemplos da Heild só saem com cartão. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta de como se faz** ("como", "onde", "o que preciso para": lista do que pode, `perguntaDeProcesso`) **e só se o texto da base não tem data, dia, mês, valor em reais nem número de documento** (`respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
 
-A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. O horário de atendimento também saiu da base de exemplo, porque é configuração do escritório: quem quiser essa resposta a escreve na própria base. Limite: o texto da base própria vale como está, sem ser comparado com o horário configurado. A tela poderia avisar quando a resposta fala em horário e o configurado é outro. No gabarito, onze casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
+**A base é do escritório, pergunta a pergunta** (decisão da coordenação, igual à tela):
+
+- Toda pergunta nasce em rascunho. Só quem gere o setor ou o Administrador aprova, e fica registrado quem e quando. Mudar o texto volta a rascunho.
+- **Sem pergunta aprovada que trate do assunto, nada é proposto, nem no cartão:** uma pessoa responde, e o modelo nem é chamado. Os exemplos da Heild são só ponto de partida e nunca vão ao cliente como estão.
+- Pergunta que pede dado do cliente não se aprova (`PEDE_DADO_DO_CLIENTE`). Se o texto mudou enquanto a pessoa lia, a aprovação é recusada (`TEXTO_MUDOU`).
+- Cartão à espera cuja resposta voltou a rascunho, mudou ou saiu da base não se aprova (`CARTAO_DESATUALIZADO`). Dá para recusar.
+- O automático só liga com ao menos uma aprovada (`SEM_BASE_PROPRIA`) e volta ao cartão quando a última sai.
+- Guardada na memória do setor (`gestao_atendimento`, chave `faq`), que a proposta genérica `memoria.propor` não escreve mais: ela gravaria a aprovação junto. Base gravada antes disto conta como rascunho.
+
+As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
+
+A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. O horário de atendimento também saiu dos exemplos, porque é configuração do escritório: quem quiser essa resposta a escreve na própria base. Limite: o texto da base própria vale como está, sem ser comparado com o horário configurado. A tela poderia avisar quando a resposta fala em horário e o configurado é outro. No gabarito, onze casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
 
 ## Revisão independente: achado → o que foi feito
 
@@ -171,7 +187,7 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | 7. Cartão troca o alvo | Só `texto` e `variaveis` mudam. Na aprovação, categoria desligada recusa. |
 | 8. Clientes-piloto | Lista na B3 (`pacotes/integrantes/testes/envio.test.ts`). |
 | 9. Remetente de e-mail forjado | Lê o `Authentication-Results` do próprio provedor. Sem `dmarc=pass` do domínio do remetente: sem cliente, sem documento do cliente, tarefa com aviso, não serve de prova de autorização, e só uma pessoa liga ao cliente (`email.test.ts`). |
-| 9. E-mail forjado em fio já ligado ao cliente | A conversa continua ligada, sem mudar de setor, responsável, tarefa ou situação, com `remetente_a_confirmar`. Enquanto a última recebida estiver sem prova, nenhum integrante escreve ao cliente: nem automático, nem com cartão, nem por procedimento; quem atende é avisado. O anexo fica sem cliente até uma pessoa confirmar aquela mensagem; ligar a conversa não basta, e o banco recusa o documento no cliente por qualquer caminho (`email.test.ts`). |
+| 9. E-mail forjado em fio já ligado ao cliente | A conversa continua ligada, sem mudar de setor, responsável, tarefa ou situação, com `remetente_a_confirmar`. Enquanto a última recebida estiver sem prova, nenhum integrante escreve ao cliente: nem automático, nem com cartão, nem por procedimento; quem atende é avisado. O anexo fica sem cliente até uma pessoa confirmar aquela mensagem; ligar a conversa não basta, e o banco recusa o documento no cliente, venha da ferramenta que vier (`email.test.ts`). |
 | 10. Oficial com número diferente | Recusa ligar e diz de qual número é (`entrada.test.ts`). |
 | 10. Fora do horário a cada 12 h | Uma por período fechado e por contato, até a próxima abertura (`entrada.test.ts`). |
 | 10. `conversa.criar` em canal de outro setor | Recusado, salvo o número principal. |
@@ -215,6 +231,34 @@ Testes em `pacotes/crm/testes/segunda-revisao.test.ts`, salvo onde a linha diz o
 | Número oficial antes da prova | Nada entra por ele até a Meta confirmar de quem é. |
 | Limite do webhook | 4 MB. A Meta manda até 3 MB por aviso e repete por até 7 dias o que não for aceito ([documentação](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview), lida em 23/12/2026) (`servidor/test/crm.test.ts`). |
 
+## Terceira leitura independente: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/terceira-revisao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada correção e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. Forjado muda setor e tarefa depois de uma confirmação | Mensagem confirmada conta como provada. O e-mail sem prova também não mexe em conversa que já tem cliente ou responsável (`email.test.ts`). |
+| 2. Automática adiada sai por cima de quem atendeu | As automáticas do CRM nunca são adiadas. Se uma pessoa assumiu, escreveu ou encerrou depois, são descartadas em silêncio (`PESSOA_ASSUMIU`). Se passou uma hora, ou se teriam de esperar, são descartadas e a equipe é avisada de que o cliente ficou sem resposta (`PERDEU_A_HORA`). |
+| 3. E-mail sem prova reabre o canal descadastrado | Não conta mais como entrada do contato. Confirmado o remetente, passa a contar, e dá para responder. |
+| 4. Trava da pergunta frequente deixa passar | Lista ampliada, com abreviações e erros de digitação. No automático, a trava olha também a resposta, e a pergunta tem de ser de como se faz (ver a fronteira, acima) (`pacotes/integrantes/testes/envio.test.ts`). |
+| 5. Anexo sem cliente sai para qualquer um | Recusado se chegou por outra conversa ou de remetente por confirmar, ao pedir e ao sair (`ANEXO_SEM_CLIENTE`). |
+| 6. Microsoft 365 para Gmail fica sem prova | O resumo do ARC, em comentário, não conta como segundo resultado. Falta ver em caixa real (roteiro, 6). |
+| 7. Hash ainda não calculado | `ANEXO_EM_CONFERENCIA` até o hash existir. Pronto para a BE-E2. |
+| 8. "SAIR" sem prova ignorado em silêncio | A equipe é avisada para conferir e registrar o consentimento. |
+| 9 e 10. Limite do fornecedor | A resposta que espera segura a vez da conversa; um aviso iniciado, só se volta em até 5 minutos e meio. A espera dobra até uma hora e, depois de 24 vezes, falha com aviso. |
+| 11. Agendada na pausa do bloco | A que espera o ritmo das iniciadas não segura a resposta escrita depois. |
+| 12. Forjado reabre a conversa | A resolvida continua resolvida: nasce outra, sem cliente, ligada a ela. A que aguarda o cliente continua aguardando. |
+| 13. Anexo se soltava da mensagem | O gatilho recusa trocar ou apagar a `mensagem_id` (`email.test.ts`). |
+| 14. Recusa do gatilho virava erro interno | Vira `REGRA_DE_NEGOCIO`, com o motivo escrito (`servidor/test/crm.test.ts`). |
+| 15. Cliente ligado enquanto o arquivo desce | O cliente é lido na hora de gravar o documento, com a conversa travada. |
+| 16. Aspas coladas ao endereço | O remetente fica sem prova. |
+| 17. Número arquivado na fila de entrada | Fica de fora, e uma conversa com defeito não para as outras. |
+| Marca de restauração | Só vale para apagar em cascata, e só para quem não é papel de sessão (`api_executor`, `authenticated`, `anon`). Reescrever mensagem, mudar anexo e criar mensagem de canal são recusados mesmo com ela. Quando a BE-SYNC criar `heild.em_restauracao()`, a minha função dá lugar à dela. |
+
+**Achado meu, ao mexer na base:** no cartão da pergunta frequente, trocar a pergunta escolhida mandava ao cliente a resposta da escolha antiga. Agora vai a da escolhida (`pacotes/integrantes/testes/envio.test.ts`).
+
+**O que os gatilhos protegem.** Eles seguram engano de código e a porta genérica, não quem tem a credencial do banco: a marca `heild.mensagem_do_crm` é uma variável de transação, e qualquer SQL consegue ligá-la.
+
 **Muda para quem usa:** se o cliente manda "SAIR" com uma resposta ainda na fila, ela também não sai, e quem escreveu é avisado.
 
 ## Decisões da coordenação já aplicadas
@@ -238,7 +282,9 @@ Segui com estas decisões para não parar:
 6. **E-mail de desconhecido** cria uma pessoa do tipo `terceiro`, sem lead. A tarefa sai com origem `conversa`, porque `email` não existe na lista de origens.
 7. **Dado pedido no fluxo:** depois de duas tentativas erradas, o fluxo segue sem ele.
 8. **"Acabou de escrever"** é quem escreveu na última hora (`conversando_min`): esse recebe resposta automática fora das 8h às 20h.
-9. **Nomes que o plano não tem:** `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
+9. **Resposta automática atrasada** vale por uma hora (`conversando_min`); depois disso é descartada, e a equipe é avisada.
+10. **Limite do fornecedor:** até 24 esperas por mensagem (`esperas_do_limite`), perto de um dia.
+11. **Nomes que o plano não tem:** `conversa.adicionar_contato`, `base_perguntas.*`, `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
 
 ## O que falta
 
@@ -272,8 +318,11 @@ Segui com estas decisões para não parar:
   - `src/horario.ts`, `src/identificacao.ts` e `src/setores/triagem-conversa.ts`: texto próprio de fora do horário e assinatura com o nome do número.
   - `src/setores/atendimento.ts`, `src/envio.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente, a exigência da base do escritório e o gabarito.
   - `src/setores/triagem-conversa.ts`: a triagem se cala quando alguém assume.
-  - `testes/envio.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
-- `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
+  - `src/escolha.ts`: `aprovacao.cartao_se`, o que ainda pede cartão com a categoria em automático; `aprovacao.ainda_vale`, por que o cartão não vale mais; a mensagem segue a escolha feita no cartão.
+  - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
+  - `testes/envio.test.ts`, `testes/setores.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
+- `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
+- `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
 - `servidor/contratos/*`: gerados pelo script.
 - Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento`, descrito abaixo.
 
@@ -282,7 +331,7 @@ Segui com estas decisões para não parar:
 Vale para o documento cuja `mensagem_id` aponta para um e-mail com `extras.remetente_nao_confirmado` e sem `extras.remetente_confirmado`.
 
 - **Recusa** (`restrict_violation`, 23001): inserir já com `cliente_id`; pôr ou trocar o `cliente_id`; trocar ou apagar a `mensagem_id`, mesmo ainda sem cliente.
-- **Deixa passar:** inserir sem cliente; mudar qualquer outra coluna; tirar o cliente; tudo, depois de `conversa.confirmar_remetente`; a restauração de cópia (`heild.restaurando = 'sim'`). Documento sem `mensagem_id`, ou de mensagem sem a marca, nunca é barrado.
+- **Deixa passar:** inserir sem cliente; mudar qualquer outra coluna; tirar o cliente; tudo, depois de `conversa.confirmar_remetente`. A marca `heild.restaurando` não abre exceção: restaurar só apaga, e a semente insere com ela desligada. Documento sem `mensagem_id`, ou de mensagem sem a marca, nunca é barrado.
 - **Papel:** `security definer`. Vale igual para `api_executor`, para o worker e para o dono do banco, e não depende de quem chama enxergar a mensagem.
 - **Limite:** segue a `mensagem_id`. Quem baixa o arquivo e o envia de novo, ou cria uma versão sem copiar a `mensagem_id`, faz um documento novo, que o gatilho não reconhece. Uma versão nova de anexo precisa levar a `mensagem_id` junto.
 
@@ -329,3 +378,10 @@ Só depois da exceção do HTTP interno no contrato dos conectores (ver "O que f
 ### 5. IA de verdade
 
 Só com a confirmação do dono, pelas variáveis já descritas na B3. Repetir a triagem com as conversas do ensaio e comparar o setor escolhido com o que uma pessoa escolheria.
+
+### 6. Caixa de e-mail de verdade
+
+1. Ligar uma caixa Gmail e uma Microsoft 365 de teste, sem cliente nenhum.
+2. Mandar para cada uma um e-mail de Gmail, de Microsoft 365, de domínio próprio e de provedor brasileiro. Um deles por lista ou encaminhado.
+3. No Gmail, abrir "Mostrar original" e guardar o `Authentication-Results`. Conferir que o resultado do DMARC aparece uma vez fora dos parênteses. O do ARC, dentro deles, não conta. No Microsoft 365, ver os cabeçalhos da mensagem.
+4. **Passa** se todo e-mail legítimo entrar sem `remetente_a_confirmar`. O encaminhado pode ficar por confirmar.

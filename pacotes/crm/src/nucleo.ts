@@ -43,6 +43,8 @@ export interface ConfigCrm {
   juntar_mensagens_s: number
   midia_max_bytes: number
   tentativas_envio: number
+  /** Vezes que se espera o limite do fornecedor (429) por mensagem, com intervalo crescente até 1 h. */
+  esperas_do_limite: number
   /** Expediente dos envios em lote quando o escritório não ligou o horário de atendimento. */
   comercial: { inicio: string; fim: string; dias: number[] }
   /** Quando sai o que o sistema manda sozinho, no fuso do escritório (proposta da coordenação ao dono). */
@@ -63,6 +65,7 @@ export const CONFIG_PADRAO: ConfigCrm = {
   juntar_mensagens_s: 3,
   midia_max_bytes: 50 * 1024 * 1024,
   tentativas_envio: 5,
+  esperas_do_limite: 24,
   comercial: { inicio: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5] },
   avisos: { inicio: '08:00', fim: '20:00', dias: [0, 1, 2, 3, 4, 5, 6] },
   conversando_min: 60,

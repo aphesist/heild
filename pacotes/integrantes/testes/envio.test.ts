@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, type Sql } from '@heild/processos'
 import { documento, esperar, lerExecucao, montar, pessoa, semear, sqlAdmin, type Semente } from './ambiente.ts'
-import { BASE_PADRAO, candidatasFaq, pedeDadoDoCliente } from '../src/setores/atendimento.ts'
+import { exemplosAprovados } from '../src/base-perguntas.ts'
+import { BASE_PADRAO, candidatasFaq, pedeDadoDoCliente, perguntaDeProcesso, respostaPedePessoa } from '../src/setores/atendimento.ts'
 
 /**
  * Envio ao cliente configurável por categoria (subplano 02, adendo de 15/11/2026): cartão (padrão),
@@ -40,10 +41,114 @@ async function perguntaNaConversa(s: Semente, texto: string) {
 
 const configurar = async (s: Semente, usuario: string, categoria: string, modo: string) => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.configurar', { categoria, modo })
 
-/** A base do próprio escritório: sem ela, a pergunta frequente não sai sozinha. */
-const baseDoEscritorio = (s: Semente, faq: unknown = BASE_PADRAO) => comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(faq as never)}, 1)`)
+/** Uma pergunta que pode sair sozinha: diz como se faz, sem pedir dado de ninguém. */
+const COMO = 'Como pego a segunda via do boleto?'
+
+/** A base aprovada pelo escritório: sem ela, a pergunta frequente não sai nem no cartão. */
+const baseDoEscritorio = (s: Semente, faq = BASE_PADRAO) => comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados(faq) as never)}, 1) on conflict (escritorio_id, setor, chave) do update set valor = excluded.valor`)
 
 const pilotos = async (s: Semente, ids: string[], usuario = 'u-admin') => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.definir_pilotos', { cliente_ids: ids })
+
+/** Roda a pergunta e confere que não há resposta pronta à espera de aprovação: o cartão diz que uma pessoa responde. */
+async function semProposta(s: Semente, doc: string) {
+  const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+  const [c] = await admin`select tipo, resumo_humano, argumentos, extras from cartao_aprovacao where id = ${ex.cartao_id}`
+  expect(c!.tipo).toBe('nao_consegui')
+  expect(JSON.stringify(c)).toContain('uma pessoa responde')
+  expect(JSON.stringify(c)).not.toContain('Financeiro › Boletos')
+  // Sem o que escolher, nem o modelo é chamado.
+  expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id}`).toHaveLength(0)
+}
+
+describe('base de perguntas do escritório', () => {
+  const usar = async (s: Semente, usuario: string, nome: string, entrada: unknown = {}) => h.registro.chamar(await pessoa(admin, s.esc, usuario), `base_perguntas.${nome}`, entrada) as Promise<Record<string, any>>
+  const BOLETO = { pergunta: 'Como pego a segunda via do boleto?', resposta: 'Fica no app, em Financeiro › Boletos.' }
+
+  it('nasce em rascunho e só vale aprovada por quem gere; mudar o texto volta a rascunho', async () => {
+    const s = await semear(admin)
+    await pilotos(s, ['c-1'])
+    const lista = await usar(s, 'u-ana', 'listar')
+    expect(lista.dados.perguntas).toEqual([])
+    expect(lista.dados.exemplos).toHaveLength(3)
+    const { doc } = await perguntaNaConversa(s, COMO)
+    await semProposta(s, doc)
+
+    const p = (await usar(s, 'u-ana', 'salvar', BOLETO)).dados
+    expect(p).toMatchObject({ situacao: 'rascunho', aprovada: null, versao: 1 })
+    expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ codigo: 'SEM_BASE_PROPRIA' })
+    await semProposta(s, (await perguntaNaConversa(s, COMO)).doc)
+
+    // Quem é do setor escreve e não aprova; quem não é, nem vê.
+    expect((await usar(s, 'u-ana', 'aprovar', { id: p.id, versao: 1 })).resultado).toBe('negado')
+    for (const [nome, e] of [['listar', {}], ['salvar', BOLETO], ['tirar', { id: p.id }]] as const) expect((await usar(s, 'u-dp', nome, e)).resultado, nome).toBe('negado')
+    expect(await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 2 })).toMatchObject({ codigo: 'TEXTO_MUDOU' })
+    expect((await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 1 })).dados).toMatchObject({ situacao: 'aprovada', aprovada: { por: 'u-admin', em: expect.any(String) } })
+    const certa = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', (await perguntaNaConversa(s, COMO)).doc)
+    expect((await admin`select argumentos from cartao_aprovacao where id = ${certa.cartao_id}`)[0]!.argumentos).toMatchObject({ faq_id: p.id, extras: { resposta: BOLETO.resposta } })
+    expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok' })
+
+    // Texto igual não muda nada; texto novo volta a rascunho e desliga o automático.
+    expect((await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO })).dados.situacao).toBe('aprovada')
+    expect((await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO, resposta: 'Peça por aqui.' })).dados).toMatchObject({ situacao: 'rascunho', versao: 2, envio_voltou_ao_cartao: true })
+    expect((await admin`select configuracao->'envio_ao_cliente'->>'resposta_factual' as modo from escritorio where id = ${s.esc}`)[0]!.modo).toBe('cartao')
+    await semProposta(s, (await perguntaNaConversa(s, COMO)).doc)
+    expect(await admin`select 1 from evento where escritorio_id = ${s.esc} and ferramenta like 'base_perguntas.%' and resultado = 'ok'`).toHaveLength(4)
+  })
+
+  it('pergunta que pede dado do cliente não se aprova; repetida não entra; tirada não vale', async () => {
+    const s = await semear(admin)
+    const vence = (await usar(s, 'u-ana', 'salvar', { pergunta: 'Quando vence a guia do mês?', resposta: 'Sempre no mesmo dia.' })).dados
+    expect(vence.pede_dado_do_cliente).toBe(true)
+    expect(await usar(s, 'u-admin', 'aprovar', { id: vence.id, versao: 1 })).toMatchObject({ codigo: 'PEDE_DADO_DO_CLIENTE' })
+    const p = (await usar(s, 'u-ana', 'salvar', BOLETO)).dados
+    expect(await usar(s, 'u-ana', 'salvar', { ...BOLETO, pergunta: 'como pego a SEGUNDA via do boleto' })).toMatchObject({ codigo: 'PERGUNTA_REPETIDA' })
+    await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 1 })
+    expect((await usar(s, 'u-ana', 'tirar', { id: p.id })).resultado).toBe('ok')
+    await semProposta(s, (await perguntaNaConversa(s, COMO)).doc)
+  })
+
+  it('cartão à espera cuja resposta voltou a rascunho, mudou ou saiu não se aprova', async () => {
+    const s = await semear(admin)
+    const p = (await usar(s, 'u-ana', 'salvar', BOLETO)).dados
+    await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 1 })
+    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
+    const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+    const decidir = async (o: object = { decisao: 'aprovar' }) => h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, ...o } as never)
+    await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO, resposta: 'Peça por aqui.' })
+    await expect(decidir()).rejects.toThrow('voltou a rascunho')
+    await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 2 })
+    await expect(decidir()).rejects.toThrow('mudou na base')
+    // Trocar a escolha por uma que não está na base também não passa.
+    await expect(decidir({ decisao: 'editar', argumentos_editados: { documento_id: doc, faq_id: 'inventada' } })).rejects.toThrow('saiu da base')
+    await usar(s, 'u-ana', 'tirar', { id: p.id })
+    await expect(decidir()).rejects.toThrow('saiu da base')
+    expect((await admin`select status from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.status).toBe('pendente')
+    await decidir({ decisao: 'recusar' })
+    expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
+  })
+
+  it('trocar a pergunta no cartão manda a resposta da escolhida', async () => {
+    const s = await semear(admin)
+    await baseDoEscritorio(s)
+    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
+    const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+    await h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'editar', argumentos_editados: { documento_id: doc, faq_id: 'enviar_documentos' } })
+    await esperar(() => lerExecucao(admin, s.esc, ex.id), (e) => e.estado === 'concluida')
+    const [m] = await admin`select corpo from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`
+    expect(m!.corpo).toContain('Arquivos › Enviar')
+    expect((await admin`select metadados from documento where id = ${doc}`)[0]!.metadados.resposta_faq).toMatchObject({ faq_id: 'enviar_documentos', extras: { resposta: expect.stringContaining('Arquivos › Enviar') } })
+  })
+
+  it('a memória genérica não escreve na base: gravaria a aprovação junto', async () => {
+    const s = await semear(admin)
+    const valor = exemplosAprovados()
+    expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-admin'), 'memoria.propor', { setor: 'gestao_atendimento', chave: 'faq', valor, motivo: 'atalho de teste' })).toMatchObject({ codigo: 'USE_FERRAMENTA_TIPADA' })
+    // Nem por um cartão feito antes da regra.
+    const [c] = await admin`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pode_aprovar, status, argumentos_hash, tipo) values (${s.esc}, 'memoria.decidir', ${admin.json({ setor: 'gestao_atendimento', chave: 'faq', valor } as never)}, 'antigo', 'sistema', ${['u-admin']}, 'pendente', 'x', 'memoria') returning id`
+    expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-admin'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'aprovar' })).toMatchObject({ codigo: 'USE_FERRAMENTA_TIPADA' })
+    expect(await admin`select 1 from memoria_setor where escritorio_id = ${s.esc} and chave = 'faq'`).toHaveLength(0)
+  })
+})
 
 describe('configuração do envio por categoria', () => {
   it('toda categoria começa em cartão; só o Administrador muda, e a mudança vai à cadeia', async () => {
@@ -77,6 +182,7 @@ describe('configuração do envio por categoria', () => {
 describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria', () => {
   it('padrão (cartão): aprovar executa o envio na conversa do cliente, com o prefixo de quem fala', async () => {
     const s = await semear(admin)
+    await baseDoEscritorio(s)
     const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     expect(ex.estado).toBe('aguardando_cartao')
@@ -96,7 +202,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     await pilotos(s, ['c-1'])
     await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
-    const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
+    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     expect(ex.estado).toBe('concluida')
     expect(await admin`select 1 from cartao_aprovacao where execucao_id = ${ex.id} and tipo = 'aprovacao'`).toHaveLength(0)
@@ -108,14 +214,29 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id} and classe = 'revisor'`).toHaveLength(1)
   })
 
-  it('automático ligado e a base própria sumiu: volta a pedir o cartão, sem mandar o exemplo', async () => {
+  it('automático ligado e a base sumiu: nada é proposto, uma pessoa responde', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
     await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     await admin`delete from memoria_setor where escritorio_id = ${s.esc} and chave = 'faq'`
-    const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
-    expect((await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)).estado).toBe('aguardando_cartao')
+    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
+    await semProposta(s, doc)
+    expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
+  })
+
+  it.each([
+    ['a pergunta não é de como se faz', 'Pode me mandar a segunda via do boleto?', BASE_PADRAO],
+    ['a resposta traz um dia do mês', 'Como pego o boleto dos honorários?', [{ id: 'honorarios', pergunta: 'Como recebo o boleto dos honorários?', palavras: ['boleto', 'honorarios'], resposta: 'Ele chega por e-mail até o dia 10.' }]],
+  ])('automático, mas %s: segue por cartão', async (_, texto, base) => {
+    const s = await semear(admin)
+    await pilotos(s, ['c-1'])
+    await baseDoEscritorio(s, base)
+    await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
+    const { conversa_id, doc } = await perguntaNaConversa(s, texto)
+    const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+    expect(ex.estado).toBe('aguardando_cartao')
+    expect((await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.argumentos.faq_id).toBe(base[0]!.id)
     expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
   })
 
@@ -125,7 +246,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     await pilotos(s, [])
-    const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
+    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     expect(ex.estado).toBe('aguardando_cartao')
     // Desligada enquanto o cartão esperava: aprovar não envia.
@@ -137,6 +258,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
 
   it('desligado: a decisão fica registrada, nada vai ao cliente e o aviso fica com a pessoa', async () => {
     const s = await semear(admin)
+    await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'desligado')
     const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
@@ -159,11 +281,12 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     expect(ex.estado).toBe('aguardando_cartao')
     expect(JSON.stringify((await admin`select resumo_humano, argumentos, extras from cartao_aprovacao where id = ${ex.cartao_id}`)[0])).toContain('não sai de texto pronto')
     expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id}`).toHaveLength(0)
-    // Sem cliente identificado: o procedimento nem lê a mensagem.
+    // Sem cliente identificado: o procedimento recusa o documento, que não é do cliente pedido.
     const outra = await perguntaNaConversa(s, texto)
     await admin`update documento set cliente_id = null where id = ${outra.doc}`
     await admin`update conversa set cliente_id = null where id = ${outra.conversa_id}`
-    expect((await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', outra.doc)).estado).toBe('falhou')
+    const falha = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', outra.doc)
+    expect(falha).toMatchObject({ estado: 'falhou', erro: { codigo: 'DOCUMENTO_DE_OUTRO_CLIENTE' } })
     expect(await admin`select 1 from mensagem where conversa_id = any(${[conversa_id, outra.conversa_id]}) and direcao = 'saida'`).toHaveLength(0)
   })
 
@@ -171,6 +294,16 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     for (const t of ['quando vence o DAS', 'qual o valor da guia', 'minha guia saiu', 'Vence quando o meu INSS?', 'Tenho alguma pendência?', 'Quanto devo este mês?', 'Como está o meu parcelamento?', 'Já enviaram a declaração?', 'Qual a situação da empresa?']) expect(pedeDadoDoCliente(t), t).toBe(true)
     for (const t of ['Qual o horário de atendimento?', 'Como envio os documentos das notas do mês?', 'Pode me mandar a segunda via do boleto?', 'Como consigo a certidão negativa de débitos?', 'Onde fica o escritório?', 'Quanto tempo leva para abrir uma empresa?']) expect(pedeDadoDoCliente(t), t).toBe(false)
     expect(BASE_PADRAO.filter((f) => pedeDadoDoCliente(f.pergunta))).toEqual([])
+    // Escrito com pressa, abreviado ou sem dizer de quê: também pede dado do cliente.
+    for (const t of ['até que dia posso pagar', 'qual o dia do pagamento', 'qual meu saldo', 'quando pago o simples?', 'vcto do simples', 'valro da giua', 'das de novembro', 'saiu?', 'tem alguma coisa em aberto?', 'minha certidão saiu?', 'chegou o extrato que mandei?', 'vocês receberam o pagamento do boleto?', 'qual o prazo do boleto?', 'quais documentos ainda faltam enviar?', 'Meu boleto está pronto?', 'qual a data do vencto', 'preciso pagar?', 'já paguei', 'cadê o pagto de vocês']) expect(pedeDadoDoCliente(t), t).toBe(true)
+    for (const t of ['Onde posso pegar o boleto?', 'Não recebi o boleto deste mês dos honorários.', 'Como mando as notas de outubro?', 'Vocês atendem das 8 às 18?', 'Tenho um filho chamado Aldo, como incluo no plano?']) expect(pedeDadoDoCliente(t), t).toBe(false)
+    // Sozinha, só a pergunta de como se faz.
+    for (const t of [COMO, 'Onde mando o extrato?', 'O que preciso para tirar a CND?', 'Qual o jeito de enviar as notas?']) expect(perguntaDeProcesso(t), t).toBe(true)
+    for (const t of ['Pode me mandar a segunda via do boleto?', 'Perdi o boleto da mensalidade', 'Como está a minha certidão?', 'Como pago a guia?', 'Vocês tiram CND?']) expect(perguntaDeProcesso(t), t).toBe(false)
+    // Resposta com data, dia, valor ou número de documento só sai com uma pessoa lendo.
+    for (const t of ['Dia 10.', 'Até o dia dez de cada mês.', 'Todo 5º dia útil.', 'Em 20/01.', 'Em março.', 'Custa R$ 50.', 'São cinquenta reais.', 'O valor é 150,00.', 'Nosso CNPJ é 12.345.678/0001-95.', 'O protocolo é 20264512.']) expect(respostaPedePessoa(t), t).toBe(true)
+    for (const t of ['Fica no app, em Arquivos › Enviar.', 'Sim, a chave Pix está no boleto.', 'São 3 passos: abra o app, toque em Enviar e escolha o arquivo.']) expect(respostaPedePessoa(t), t).toBe(false)
+    expect(BASE_PADRAO.filter((f) => respostaPedePessoa(f.resposta))).toEqual([])
     // Nem afirma o que o escritório configura: horário, dia ou prazo.
     expect(BASE_PADRAO.filter((f) => /hor[áa]rio|\d|segunda a|s[áa]bado|dia [úu]til/i.test(`${f.pergunta} ${f.resposta}`))).toEqual([])
     for (const t of ['Qual o horário de atendimento de vocês?', 'Até que horas o escritório fica aberto?']) expect(candidatasFaq(t, BASE_PADRAO), t).toEqual([])

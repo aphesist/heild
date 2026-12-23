@@ -2,7 +2,7 @@ import { ctbCompetenciaDoc, ctbCompetenciaDocV2, ctbEcd, ctbEcdV2, type Procedim
 import { definirIntegrante, type Anexos, type ExecucaoParaDecisao, type Integrante, type PacoteProcedimento } from './contrato.ts'
 import { decisaoDeEscolha, type Escolha } from './escolha.ts'
 import { resolverCom } from './metas.ts'
-import { BASE_PADRAO, gesFaq, gesFaqV2, gesFaqV3 } from './setores/atendimento.ts'
+import { gesFaq, gesFaqV2, gesFaqV3 } from './setores/atendimento.ts'
 import { dpEventoFolha, dpEventoFolhaV2 } from './setores/dp.ts'
 import { fisCaixaPostal, fisGuiaConferir, fisGuiaConferirV2, fisGuiaConferirV3 } from './setores/fiscal.ts'
 import { EXIGE_JUNTA, rotuloAlteracao, socAlteracao } from './setores/societario.ts'
@@ -215,7 +215,7 @@ export const integranteAtendimento: Integrante = definirIntegrante(
         descricao_roteamento: 'Responder uma pergunta frequente do cliente com a resposta aprovada da base.',
         apresentar: (s) => {
           const id = String((s.decisao as Escolha).faq_id)
-          return { titulo: 'Cliente respondido', texto: `Respondi ao cliente com a resposta aprovada de "${BASE_PADRAO.find((f) => f.id === id)?.pergunta ?? id}".`, dados: { faq_id: id } }
+          return { titulo: 'Cliente respondido', texto: `Respondi ao cliente com a resposta aprovada da base de perguntas.`, dados: { faq_id: id } }
         },
         decisao: decisaoDeEscolha(['faq_id']),
       },

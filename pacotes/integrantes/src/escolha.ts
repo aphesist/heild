@@ -2,7 +2,7 @@ import { falarAoCliente } from './saida-cliente.ts'
 import { CategoriaEnvio, modoDeEnvioPara } from './envio.ts'
 import './validadores.ts'
 import { z } from 'zod'
-import { contratoRevisar, definirProcedimento, ErroRegra, linhaDaRevisao, type CartaoVisual, type Contrato, type Estado, type Passo, type Procedimento, type ResolverFerramenta } from '@heild/processos'
+import { contratoRevisar, definirProcedimento, ErroRegra, linhaDaRevisao, type CartaoVisual, type Contrato, type Estado, type Passo, type Procedimento, type ResolverFerramenta, type Tx } from '@heild/processos'
 import { comQuemFala } from './identificacao.ts'
 
 /**
@@ -58,6 +58,10 @@ export interface OpcoesEscolha {
     /** `por_categoria`: mensagem padronizada ao cliente, no modo que o escritório escolheu (`envio.ts`). */
     exigida: 'sempre' | 'por_regra' | 'por_categoria'
     categoria?: string
+    /** Por que a mensagem desta escolha não vale mais (o texto mudou depois do cartão), ou nulo. Conferido ao aprovar e ao enviar. */
+    ainda_vale?: (tx: Tx, escolha: Escolha, lido: Lido) => Promise<string | null>
+    /** Com a categoria em automático, a escolha que ainda pede o cartão (pelo que o cliente perguntou ou pelo que a resposta diz). */
+    cartao_se?: (escolha: Escolha, lido: Lido) => boolean
     /**
      * A mensagem padronizada ao cliente, escrita pelo SISTEMA (modelo do tema). Com conversa ligada ao
      * documento, o efeito a grava na conversa (o CRM envia), com o prefixo de quem fala, salvo com a
@@ -100,6 +104,8 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
   const campos = o.campos
   const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), extras: z.record(z.string(), z.string().max(2000)).optional() }).strict()
   const lido = (s: Estado) => s.saidas.ler_documento as Lido
+  /** A escolha que vale: a do cartão, que a pessoa pode ter trocado. */
+  const escolhaDe = (args: Record<string, unknown>): Escolha => Object.fromEntries(campos.map((c) => [c, (args[c] ?? null) as ValorEscolha]))
   const def = definirProcedimento(
     {
       id: o.id,
@@ -182,6 +188,8 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           ferramenta: o.aprovacao.ferramenta,
           exigida: o.aprovacao.exigida,
           ...(o.aprovacao.categoria ? { categoria: o.aprovacao.categoria } : {}),
+          cartao_se: (s) => o.aprovacao.cartao_se?.(escolhida(s.saidas, campos).escolha, lido(s)) ?? false,
+          ainda_vale: async (tx, s, args) => (await o.aprovacao.ainda_vale?.(tx, escolhaDe(args), lido(s))) ?? null,
           esquema: Args,
           argumentos: (s) => {
             const e = escolhida(s.saidas, campos).escolha
@@ -198,7 +206,9 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           aprovacao: 'aprovar',
           executar: async (s, { tx }) => {
             const args = (s.saidas.aprovar as { argumentos: Record<string, unknown> }).argumentos
-            const decisao = Object.fromEntries(campos.map((c) => [c, (args[c] ?? null) as ValorEscolha]))
+            const decisao = escolhaDe(args)
+            const mudou = await o.aprovacao.ainda_vale?.(tx, decisao, lido(s))
+            if (mudou) throw new ErroRegra('CARTAO_DESATUALIZADO', mudou)
             const origem = escolhida(s.saidas, campos).origem
             // Envio por categoria: o modo que a aprovação aplicou (cartão quando a pessoa aprovou).
             // Relido agora: a categoria desligada enquanto o cartão esperava não envia.
@@ -211,7 +221,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
               if (cv) {
                 const [integ] = await tx`select id, nome_exibido from integrante where setor = ${o.setor} and tipo = 'padrao_setor' and situacao = 'ativo' order by criado_em limit 1`
                 const quem = { tipo: 'integrante' as const, nome: String(integ?.nome_exibido ?? o.setor) }
-                const corpo = comQuemFala(quem, o.aprovacao.mensagem_ao_cliente(escolhida(s.saidas, campos).escolha, lido(s)))
+                const corpo = comQuemFala(quem, o.aprovacao.mensagem_ao_cliente(decisao, lido(s)))
                 const r = await falarAoCliente(tx, {
                   escritorio_id: s.execucao.escritorio_id, conversa_id: String(cv.conversa_id), quem, autor: { tipo: 'integrante', id: (integ?.id as string | undefined) ?? null }, corpo, cliente_id: s.entrada.cliente_id, aviso: true,
                   extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id },
@@ -221,7 +231,8 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
               }
             }
             const envio = o.aprovacao.exigida === 'por_categoria' ? { envio: { categoria: o.aprovacao.categoria, modo, enviada, ...(motivo ? { motivo } : {}) } } : {}
-            const registro = { ...decisao, ...(args.extras ? { extras: args.extras } : {}), origem, execucao_id: s.execucao.id, ...envio }
+            const extras = o.aprovacao.mensagem_ao_cliente ? o.aprovacao.extras?.(decisao, lido(s)) : args.extras
+            const registro = { ...decisao, ...(extras ? { extras } : {}), origem, execucao_id: s.execucao.id, ...envio }
             const linhas = await tx`
               update documento set metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json({ [o.chave_metadados]: registro } as never)}
               where id = ${s.entrada.documento_id} and not (coalesce(metadados, '{}'::jsonb) ? ${o.chave_metadados}) returning id`

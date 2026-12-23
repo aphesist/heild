@@ -277,6 +277,22 @@ describe('caixa local e e-mail que vira tarefa', () => {
     expect((await obter()).remetente_a_confirmar).toBe(false)
     expect((await listada()).remetente_a_confirmar).toBe(false)
   })
+  it('remetente confirmado uma vez, ou conversa com dono: o próximo e-mail forjado não muda setor nem tarefa', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    const triados = (n: number) => esperar(() => sql`select 1 from mensagem where escritorio_id = ${c.esc} and extras ? 'triagem_email'`, (l) => l.length === n, 60_000)
+    for (const fio of ['confirmada', 'com-dono']) await chega(c, { id: `${fio}-1`, assunto: 'Guia', texto: 'Preciso da guia', fio, autenticado: false })
+    await triados(2)
+    const antes = await conversasDe(sql, c.esc)
+    const [confirmada, comDono] = ['confirmada', 'com-dono'].map((fio) => antes.find((x) => x.fio_externo === fio)!)
+    const [msg] = await sql`select id from mensagem where conversa_id = ${confirmada.id}`
+    await ok(w, c.esc, 'u-admin', 'conversa.confirmar_remetente', { conversa_id: confirmada.id, mensagem_ids: [msg!.id] })
+    await sql`update conversa set responsavel_id = 'u-dp' where id = ${comDono.id}`
+    await sql`update conversa set setor_id = 'dp' where escritorio_id = ${c.esc}`
+    for (const fio of ['confirmada', 'com-dono']) await chega(c, { id: `${fio}-2`, assunto: 'Re: Guia', texto: 'Preciso da guia', fio, em: new Date(Date.now() + 1000).toISOString(), autenticado: false })
+    await triados(4)
+    for (const x of await conversasDe(sql, c.esc)) expect(x).toMatchObject({ setor_id: 'dp', tarefa_id: antes.find((y) => y.id === x.id)!.tarefa_id })
+  })
   it('propaganda forjada num fio do cliente não encerra a conversa dele', async () => {
     const c = await caixa(w, 'email_local')
     await clienteCom(c.esc, 'marina@padaria.test')

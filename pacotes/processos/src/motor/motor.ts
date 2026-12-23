@@ -609,7 +609,8 @@ export class Motor {
     if (!dec.permitido) throw new ErroPermissao(passo.ferramenta, dec.motivo)
     if (passo.exigida === 'por_categoria') {
       // O escritório escolheu o modo desta categoria de mensagem; sem escolha, vale o cartão (D-33).
-      const modo = await modoDeEnvioPara(tx, passo.categoria!, ex.cliente_id)
+      const escolhido = await modoDeEnvioPara(tx, passo.categoria!, ex.cliente_id)
+      const modo = escolhido === 'automatico' && passo.cartao_se?.(s) ? 'cartao' : escolhido
       if (modo !== 'cartao') {
         await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, {
           dispensada: true, por_categoria: passo.categoria, modo, argumentos: parsed.data,
@@ -861,6 +862,8 @@ export class Motor {
         argumentos = v.data as Record<string, unknown>
         status = 'editado_e_aprovado'
       }
+      const mudou = (await passo.ainda_vale?.(tx, s, argumentos)) ?? null
+      if (mudou) throw new ErroRegra('CARTAO_DESATUALIZADO', mudou)
       const evento_id = await decidir(status, status === 'editado_e_aprovado' ? argumentos : undefined)
       await tx`update execucao set cartao_id = null where id = ${ex.id}`
       await this.concluirPasso(tx, ex, ex.passo_atual, ex.tentativa_passo, passo, {

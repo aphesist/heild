@@ -4,7 +4,8 @@ import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, dentroDoHorario, modoDeEnvioPara, 
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
 import { adaptadorDe, contextoDoCanal, ehEmail, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
-import { descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
+import { ANEXO_SEM_CLIENTE, anexosDeFora, descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
+import { TIPOS_AUTOMATICOS } from './atendimento.ts'
 import { avisarFalha, confirmarEntrega } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
 import { semEscritorio, type DepsCrm } from './nucleo.ts'
@@ -109,6 +110,7 @@ interface Pronta {
   conversa_id: string
   natureza: 'resposta' | 'iniciada'
   tentativas: number
+  esperas: number
   telefone: string | null
   identidade_id: string | null
   chat_id: string | null
@@ -146,7 +148,7 @@ async function enviarProxima(d: DepsCrm, escritorio_id: string, canal_id: string
 }
 
 const ANEXO_MUDOU = 'O arquivo mudou depois que a mensagem foi escrita. Anexe de novo e mande outra.'
-/** A mensagem que falhou por pouco e volta em instantes ainda segura a vez da conversa. */
+/** A mensagem que falhou por pouco e volta em instantes ainda segura a vez da conversa; a resposta que o fornecedor mandou esperar, pelo tempo que for. */
 const REPETE_EM_S = 330
 
 /** Escolhe a próxima e a marca como `enviando`, na mesma transação em que confere as regras. */
@@ -156,25 +158,37 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   const canal = await lerCanal(tx, canal_id)
   if (canal.situacao !== 'conectado') return null
   // Respostas primeiro. Dentro da conversa, a ordem em que foram escritas; a que foi adiada (agendada,
-  // restrição, horário) não segura as que vêm depois dela.
+  // restrição, horário) ou espera o ritmo das iniciadas não segura as que vêm depois dela.
   const [e] = await tx`
-    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
+    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
     from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id
     where e.canal_id = ${canal_id} and e.estado = 'na_fila' and e.sair_em <= now() and (e.natureza = 'resposta' or ${Boolean(t.livre)})
-      and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and (a.estado = 'enviando' or (a.estado = 'na_fila' and (a.sair_em <= now() or (a.tentativas > 0 and a.sair_em < now() + make_interval(secs => ${REPETE_EM_S}))))) and (a.criado_em, a.mensagem_id) < (e.criado_em, e.mensagem_id))
+      and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and (a.estado = 'enviando' or (a.estado = 'na_fila' and ((a.sair_em <= now() and (a.natureza = 'resposta' or ${Boolean(t.livre)})) or (a.erro_codigo = 'LIMITE_EXTERNO' and a.natureza = 'resposta') or ((a.tentativas > 0 or a.erro_codigo is not null) and a.sair_em < now() + make_interval(secs => ${REPETE_EM_S}))))) and (a.criado_em, a.mensagem_id) < (e.criado_em, e.mensagem_id))
     order by (e.natureza = 'resposta') desc, e.sair_em, e.criado_em limit 1 for update of e skip locked`
   if (!e) return null
-  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string }[]; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: unknown }
+  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string }[]; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: unknown; tipo?: string }
+  const automatica = e.autor_tipo !== 'usuario' && TIPOS_AUTOMATICOS.includes(extras.tipo ?? '')
   const adiar = async (ate: Date) => {
+    if (automatica) return perdeuAHora()
     // Nunca para agora: adiada e pronta ao mesmo tempo, a mensagem seria pega em laço.
-    await tx`update entrega_mensagem set sair_em = greatest(${ate}::timestamptz, now() + interval '30 seconds') where mensagem_id = ${e.mensagem_id}`
+    await tx`update entrega_mensagem set sair_em = greatest(${ate}::timestamptz, now() + interval '30 seconds'), erro_codigo = null, erro_mensagem = null where mensagem_id = ${e.mensagem_id}`
     return 'pulada' as const
   }
-  const recusar = async (codigo: string, mensagem: string) => {
+  const recusar = async (codigo: string, mensagem: string, calado = false) => {
     await tx`update entrega_mensagem set estado = 'falhou', erro_codigo = ${codigo}, erro_mensagem = ${mensagem} where mensagem_id = ${e.mensagem_id}`
     await tx`update mensagem set status_entrega = 'falhou' where id = ${e.mensagem_id}`
-    await avisarFalha(d, tx, String(e.mensagem_id), { codigo, mensagem })
+    await avisarFalha(d, tx, String(e.mensagem_id), { codigo, mensagem }, calado)
     return 'pulada' as const
+  }
+  // Pergunta da triagem, menu e "estamos fechados" são da hora em que nasceram: atrasados, não saem.
+  const perdeuAHora = () => recusar('PERDEU_A_HORA', 'A resposta automática não saiu a tempo e foi descartada. O cliente está sem resposta.')
+  if (automatica) {
+    const nasceu = new Date(e.criado_em)
+    const depois = (x: Date | null) => x !== null && new Date(x) > nasceu
+    const [falou] = await tx`select 1 from mensagem where conversa_id = ${e.conversa_id} and direcao = 'saida' and autor_tipo = 'usuario' and criado_em > ${nasceu} limit 1`
+    const encerrou = e.status === 'resolvida' && !['transferida', 'fluxo'].includes(e.motivo_resolucao ?? '') && depois(e.resolvida_em)
+    if (falou || encerrou || depois(e.assumida_em)) return recusar('PESSOA_ASSUMIU', 'Uma pessoa assumiu a conversa antes de a resposta automática sair.', true)
+    if (d.agora().getTime() - nasceu.getTime() > d.config.conversando_min * 60_000) return perdeuAHora()
   }
   // Tudo é decidido de novo na hora de sair: entre escrever e enviar podem passar meses.
   const natureza = e.natureza === 'resposta' ? await naturezaDoEnvio(d, tx, canal, e.identidade_id) : 'iniciada'
@@ -217,7 +231,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   if (docs.length !== ids.length) return recusar('ARQUIVO', 'O anexo não existe mais.')
   // Conferido de novo aqui: o cliente da conversa ou do documento pode ter mudado com a mensagem na fila.
   if (docs.some((x) => x.cliente_id !== null && (e.cliente_inferido || x.cliente_id !== e.cliente_id))) return recusar('DOCUMENTO_DE_OUTRO_CLIENTE', 'O anexo não é do cliente desta conversa.')
-
+  if (ids.length && (await anexosDeFora(tx, String(e.conversa_id), ids)).length) return recusar('ANEXO_SEM_CLIENTE', ANEXO_SEM_CLIENTE)
   if (docs.some((x) => x.hash_sha256 !== extras.anexos!.find((a) => a.documento_id === x.id)!.hash)) return recusar('ANEXO_MUDOU', ANEXO_MUDOU)
 
   const adaptador = adaptadorDe(d, canal)
@@ -229,7 +243,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   if (usa_id) await tx`update mensagem set id_externo = ${id_proprio}, canal_id = ${canal_id} where id = ${e.mensagem_id}`
   else await tx`update mensagem set canal_id = ${canal_id} where id = ${e.mensagem_id} and canal_id is distinct from ${canal_id}`
   return {
-    canal, adaptador, mensagem_id: String(e.mensagem_id), conversa_id: String(e.conversa_id), natureza, tentativas: Number(e.tentativas) + 1,
+    canal, adaptador, mensagem_id: String(e.mensagem_id), conversa_id: String(e.conversa_id), natureza, tentativas: Number(e.tentativas) + 1, esperas: Number(e.esperas_do_limite),
     identidade_id: e.identidade_id, telefone: i && i.tipo !== 'email' && !String(i.valor).includes('@lid') ? String(i.valor).split('@')[0]!.replace(/\D/g, '') : null,
     chat_id: (k?.chat_id as string | undefined) ?? (email && i ? String(i.valor).toLowerCase() : null), visto: k?.responder ? ((ult?.id_externo as string | undefined) ?? null) : null,
     saida: {
@@ -254,8 +268,8 @@ async function saiu(d: DepsCrm, tx: Tx, p: Pronta, r: { id_externo: string; fio?
 async function falhou(d: DepsCrm, escritorio_id: string, p: Pronta, x: ContextoCanal, e: Error) {
   // Resposta fora do formato depois de um POST aceito também é dúvida: o efeito pode ter acontecido.
   const duvida = e instanceof ErroEmDuvida || (e instanceof ErroConector && e.codigo === 'ESQUEMA_EXTERNO') || !(e instanceof ErroConector)
-  const mudar = (tx: Tx, estado: string, o: { sair_em?: Date; codigo?: string; mensagem?: string; devolver?: boolean } = {}) =>
-    tx`update entrega_mensagem set estado = ${estado}, sair_em = coalesce(${o.sair_em ?? null}, sair_em), erro_codigo = ${o.codigo ?? null}, erro_mensagem = ${o.mensagem ?? null}, tentativas = tentativas - ${o.devolver ? 1 : 0}, enviando_desde = now() where mensagem_id = ${p.mensagem_id} and estado = 'enviando'`
+  const mudar = (tx: Tx, estado: string, o: { sair_em?: Date; codigo?: string; mensagem?: string; devolver?: boolean; espera?: boolean } = {}) =>
+    tx`update entrega_mensagem set estado = ${estado}, sair_em = coalesce(${o.sair_em ?? null}, sair_em), erro_codigo = ${o.codigo ?? null}, erro_mensagem = ${o.mensagem ?? null}, tentativas = tentativas - ${o.devolver ? 1 : 0}, esperas_do_limite = esperas_do_limite + ${o.espera ? 1 : 0}, enviando_desde = now() where mensagem_id = ${p.mensagem_id} and estado = 'enviando'`
   if (duvida) {
     await comEscritorio(d.sql, escritorio_id, (tx) => mudar(tx, 'em_duvida', { codigo: 'EM_DUVIDA', mensagem: e.message.slice(0, 300) }))
     await tirarDuvida(d, escritorio_id, p.mensagem_id, x)
@@ -276,7 +290,13 @@ async function falhou(d: DepsCrm, escritorio_id: string, p: Pronta, x: ContextoC
       if (p.natureza === 'resposta' || p.tentativas >= d.config.tentativas_envio) return definitivo('NUMERO_RESTRITO', 'O WhatsApp restringiu o número e recusou esta mensagem.')
       return void (await mudar(tx, 'na_fila', { sair_em: new Date((await lerCanal(tx, p.canal.id)).restrito_ate!), codigo: 'NUMERO_RESTRITO', mensagem: erro.message }))
     }
-    if (erro.codigo === 'LIMITE_EXTERNO') return void (await mudar(tx, 'na_fila', { sair_em: erro.tentar_de_novo_em ?? daqui(60), codigo: erro.codigo, mensagem: erro.message, devolver: true }))
+    if (erro.codigo === 'LIMITE_EXTERNO') {
+      if (p.esperas >= d.config.esperas_do_limite) return definitivo('LIMITE_EXTERNO', 'O fornecedor recusou esta mensagem por limite de envio repetidas vezes. Ela não saiu.')
+      // O prazo que o fornecedor deu; se ele insiste (ou não dá prazo), uma espera que dobra até 1 h.
+      const dobra = daqui(Math.min(60 * 2 ** p.esperas, 3600))
+      const prazo = erro.tentar_de_novo_em
+      return void (await mudar(tx, 'na_fila', { sair_em: prazo && (!p.esperas || prazo > dobra) ? prazo : dobra, codigo: erro.codigo, mensagem: erro.message, devolver: true, espera: true }))
+    }
     if (erro.codigo === 'CONEXAO_INATIVA' || erro.codigo === 'CREDENCIAL') {
       // A mensagem espera o número voltar; ninguém perde o que escreveu.
       await mudar(tx, 'na_fila', { sair_em: daqui(10), codigo: erro.codigo, mensagem: erro.message, devolver: true })

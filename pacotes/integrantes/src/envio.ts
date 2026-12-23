@@ -68,8 +68,7 @@ export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: M
   if (modo === 'automatico' && !pilotosDe(e?.configuracao).length)
     throw new ErroRegra('SEM_CLIENTES_PILOTO', 'Defina os clientes-piloto antes de ligar o envio automático.', 'modo', 'Escolha os clientes com envio_cliente.definir_pilotos.')
   if (modo === 'automatico' && categoria === 'resposta_factual' && !(await temBasePropria(tx)))
-    // Os exemplos da Heild dizem horário e caminhos que podem não ser os do escritório: sozinho, só sai o texto dele.
-    throw new ErroRegra('SEM_BASE_PROPRIA', 'Escreva as perguntas frequentes do escritório antes de ligar o envio automático.', 'modo', 'Proponha a base com memoria.propor (setor gestao_atendimento, chave faq).')
+    throw new ErroRegra('SEM_BASE_PROPRIA', 'Aprove ao menos uma pergunta frequente do escritório antes de ligar o envio automático.', 'modo', 'Escreva com base_perguntas.salvar e aprove com base_perguntas.aprovar.')
   await tx`
     update escritorio set configuracao = jsonb_set(coalesce(configuracao, '{}'::jsonb), '{envio_ao_cliente}',
       coalesce(configuracao->'envio_ao_cliente', '{}'::jsonb) || jsonb_build_object(${categoria}::text, ${modo}::text))

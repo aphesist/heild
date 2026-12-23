@@ -18,14 +18,14 @@ export function modoDaCategoria(configuracao: unknown, categoria: string, client
   return modo === 'automatico' && cliente_id !== null && pilotosDe(configuracao).includes(cliente_id) ? 'automatico' : 'cartao'
 }
 
-/** O escritório escreveu as próprias perguntas frequentes (memória do setor)? Sem elas só há os exemplos da Heild. */
+/** Há ao menos uma pergunta frequente aprovada pelo escritório (memória do setor)? Rascunho não conta. */
 export async function temBasePropria(tx: Tx): Promise<boolean> {
-  return (await tx`select 1 from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq' and jsonb_typeof(valor) = 'array' and valor <> '[]'::jsonb`).length > 0
+  return (await tx`select 1 from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq' and jsonb_path_exists(valor, '$[*].aprovada.em')`).length > 0
 }
 
 /**
  * O modo relido do banco, para o cartão do motor e para o envio: além dos clientes-piloto, a pergunta
- * frequente só sai sozinha com a base do escritório.
+ * frequente só sai sozinha com a base aprovada pelo escritório.
  */
 export async function modoDeEnvioPara(tx: Tx, categoria: string, cliente_id: string | null): Promise<ModoDaCategoria> {
   const [e] = await tx`select configuracao from escritorio where id = escritorio_atual()`
