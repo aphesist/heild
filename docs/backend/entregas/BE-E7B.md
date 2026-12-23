@@ -8,7 +8,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 |---|---|
 | Regras puras (dinheiro, baixa, encargos, alçada, régua, conciliação) | `pacotes/financeiro/src/{dinheiro,regras}.ts` |
 | Escritas, como ferramentas tipadas no executor (49) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
-| Leituras (22), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
+| Leituras (23), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
 | Trabalhos da fila: emitir, avisos, notas, lote, régua, varredura | `src/trabalho.ts`, `src/extensao.ts` |
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
@@ -17,13 +17,27 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
-**Nunca duas cobranças.** Cada parcela e via tem uma chave fixa (hash do escritório, da parcela e da via), com índice único. Se a resposta do provedor se perde, a emissão fica `em_duvida` e o passo seguinte procura pela chave antes de emitir. Onde o provedor não permite procurar (boleto da Efí e Inter), quem confere é uma pessoa, com `cobranca.resolver_emissao`.
+**Nunca duas cobranças.** Cada parcela e via tem uma chave fixa (hash do escritório, da parcela e da via), com índice único. Se a resposta do provedor se perde, a emissão fica `em_duvida` e o passo seguinte procura pela chave antes de emitir. Onde o provedor não permite procurar (boleto da Efí e Inter), quem confere é uma pessoa, com `cobranca.resolver_emissao`. **Consulta que falha não prova nada:** com limite de chamadas, credencial recusada ou queda na consulta, a emissão segue pendente de conferência (`CONSULTA_FALHOU`), a fila consulta de novo e nem a pessoa consegue reemitir. Vale também para o cancelamento e para a NFS-e. Antes desta correção, esses erros podiam gerar cobrança repetida.
 
 **Nunca duas baixas.** Aviso repetido cai no índice único da caixa de entrada; dois avisos do mesmo dinheiro disputam uma trava; o recebimento tem índice único pelo id do pagamento. Estorno que chega antes do pagamento fica guardado, e o pagamento que vier depois não baixa.
 
 **Mês fechado não muda.** A regra vale na ferramenta e em gatilho do banco. Reabrir pede motivo, só o último mês, e o retrato anterior fica guardado.
 
-**Quem aprova.** Administradores e Gestores com vínculo de gestão no setor Financeiro. Contas a pagar: Gestor até a alçada (R$ 5.000 na semente), Administrador acima, duas pessoas acima do segundo limite (R$ 10.000). Quem lançou não aprova. O segundo aprovador diferente também é um `check` do banco.
+**Quem aprova.** Administradores e Gestores com vínculo de gestão no setor Financeiro. Contas a pagar: Gestor até a alçada (R$ 5.000 na semente), Administrador acima, duas pessoas acima do segundo limite (R$ 10.000). Quem lançou não aprova. O segundo aprovador diferente também é um `check` do banco. Os limites são da política do escritório (`financeiro.configurar`). `financeiro.conferir_alcada` diz se a equipe de agora consegue cumpri-los e o que falta: a tela mostra esse aviso ao configurar e quando a equipe muda.
+
+**Quem lê.** Cada leitura pede a permissão da aba dela, com os mesmos cinco nomes da BE-SYNC (09, 10.6):
+
+| Permissão | Leituras |
+|---|---|
+| `financeiro.ler_contratos` | `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `despesa.listar_pendentes`, `repasse_custo.listar` |
+| `financeiro.ler_cobrancas` | `cobranca.listar`, `.obter`, `.simular_acordo`, `emissao_cobranca.listar_paradas`, `recebimento.listar`, `inadimplencia.apurar`, `lote_faturamento.obter` |
+| `financeiro.ler_contas_pagar` | `conta_pagar.listar` |
+| `financeiro.ler_conciliacao` | `lancamento.listar` |
+| `financeiro.ler_resultado` | `resultado.apurar`, `rentabilidade.listar`, `orcamento.comparar`: Administrador e Gestor do Financeiro, nunca por exceção |
+| `financeiro.ler` (gestão do setor) | `contrato.conferir_cobranca`, `caixa.projetar`, `financeiro.conferir_alcada`: juntam abas |
+| só Administrador | `custo_hora.apurar`, `conexao_cobranca.listar` |
+
+As cinco permissões entram no catálogo com a BE-SYNC. Até lá, `leituras.ts` traz a mesma definição (`ATE_ENTRAR_NO_CATALOGO`), que o catálogo substitui sozinho; depois, é só apagar. O nome antigo `aba.financeiro.honorarios` só passa a valer com o branch dela.
 
 ## 2. O que o adaptador `api` da tela precisa chamar
 
@@ -47,7 +61,7 @@ Escrita: `POST /v1/ferramentas/{nome}` com `Idempotency-Key`. Resposta 200 é fe
 
 Sem par na tela de hoje: `cobranca.resolver_emissao` e `emissao_cobranca.listar_paradas` (cobranças que não saíram), `conexao_cobranca.configurar` e `.listar` (conexão e endereço do webhook), `repasse_custo.*`, `orcamento.salvar`, `.aprovar` e `.comparar`.
 
-Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`. As listas andam por cursor (`limite`, `cursor`, `proximo`). Resultado, custo-hora, rentabilidade e orçado são só do Administrador.
+Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`. As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
 
 Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não têm ferramenta de escrita: seguem pelas operações genéricas na demonstração e ficam sem escrita no modo estrito.
 
@@ -111,22 +125,32 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `pacotes/integrantes`: extensão no worker e a categoria `cobranca_honorarios` no envio ao cliente.
 - `package.json` da raiz, `package-lock.json`, configurações de TypeScript e Vitest, CI (`npm run test:e7b`) e contratos regenerados.
 
-## 6. Decisões propostas (a coordenação confirma)
+## 6. Decisões (aceitas pela coordenação, com ressalva na 2 e na 9)
 
 1. No Financeiro, quem pede pode decidir o próprio cartão se tiver alçada (`fora` vazio), salvo em contas a pagar, onde o plano pede segregação. Para exigir outra pessoa em tudo, basta pôr quem pediu em `fora`.
-2. Escritório com um aprovador só: ele aprova o que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam duas pessoas.
+2. Escritório com um aprovador só: ele aprova o que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam duas pessoas. *Ressalva atendida:* `financeiro.conferir_alcada` avisa o que a equipe não cumpre, e nunca nasce cartão sem alguém apto.
 3. `custo_hora.propor` virou leitura (`custo_hora.apurar`); definir o valor é do Timesheet. `remuneracao.apurar` ficou de fora.
 4. Recebimento de um mês já fechado conta no caixa do primeiro mês aberto.
 5. Numeração `FAT-AAAAMM-A0001`, por escritório e mês.
 6. No lote, vencimento a menos de 5 dias vai para hoje mais 5.
 7. A régua roda às 9h07 em dia útil, só depois de aprovada uma vez, e não envia lembrete sem boleto ou Pix.
 8. Aviso formal e pausa parcial são sempre cartão do Administrador; a pausa nunca atinge obrigação, prazo, guia ou documento devido.
-9. Emissão conferida como "não saiu" vai de novo com outra chave, como via seguinte.
+9. Emissão conferida como "não saiu" vai de novo com outra chave, como via seguinte. *Ressalva atendida:* só vale com resposta do provedor (recusou, ou a consulta disse que não existe). A exceção é o provedor sem consulta (boleto da Efí e Inter): ali quem confere é a pessoa, no painel dele.
 10. Dinheiro para cobrança já paga ou cancelada vira recebimento sem cobrança, para uma pessoa ligar ou devolver.
 
 ## 7. Limites conhecidos
 
-- **Achado fora desta trilha:** `podeLerLinha` (em `app/`) autoriza contrato de honorários e cobrança por `cliente.listar`. Um Colaborador com carteira pode receber valores de honorários na sincronização, contra o subplano 09. Não foi corrigido aqui.
+- **Achado fora desta trilha, já corrigido na BE-SYNC:** a sincronização entregava valores do Financeiro a toda a equipe.
+- **Nomes repetidos no catálogo.** Vale o último, tanto em `autorizar` quanto na lista da B2. A coordenação decide se renomeia:
+
+| Nome | Primeira definição | Última definição (a que vale) | Efeito hoje |
+|---|---|---|---|
+| `conta_pagar.capturar` | BPO: qualquer pessoa do setor BPO | Financeiro: gestão do setor Financeiro | quem opera o BPO é recusado |
+| `conta_pagar.cancelar` | BPO: qualquer pessoa do setor; integrante pede aprovação | Financeiro: gestão; integrante **não** pede aprovação | o mesmo, e o cartão do integrante se perde |
+| `conciliacao.confirmar` | BPO: qualquer pessoa do setor BPO | Financeiro: gestão do setor Financeiro | quem opera o BPO é recusado |
+| `integrante.configurar` | só Administrador | setor `configuracoes`, tela `config.integrantes` | deixa de exigir o papel de Administrador |
+
+  Recomendo renomear as três do BPO (`bpo.conta.capturar`, `bpo.conta.cancelar`, `bpo.conciliacao.confirmar`) e manter uma só `integrante.configurar`.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
 - CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. Os dígitos verificadores não são exigidos: a semente tem CNPJ fictício, e quem recusa é o provedor.
@@ -140,8 +164,8 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 35 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 38 testes do Financeiro de ponta a ponta e 9 da alçada comum | 201 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 37 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 45 testes do Financeiro de ponta a ponta e 9 da alçada comum | 208 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam |
 | `npm run test:b3` | 78 passam |
 
@@ -150,3 +174,14 @@ Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a m
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
+
+## 9. O que mudou com os pedidos da coordenação
+
+| Pedido | O que mudou |
+|---|---|
+| CNPJ pela regra do domínio | Pagador, tomador da NFS-e e conciliação usam `@heild/dominio`. A conciliação só casa o documento inteiro, com ou sem pontuação |
+| Alçada no caminho comum | `quemDecide` em `pedirAprovacao` (seção 5). O Financeiro deixou de ter mecanismo próprio. BE-MCP avisada |
+| Nada de data fixa contra o relógio de verdade | Nenhum teste precisou mudar: o relógio já era injetado. Conferido com o relógio adiantado |
+| Ressalva da decisão 9 | Consulta que falha não destrava a reemissão. A revisão achou e corrigiu o caso de cobrança repetida |
+| Ressalva da decisão 2 | Leitura `financeiro.conferir_alcada` |
+| Sigilo por aba | Uma permissão por leitura, com testes por papel e por exceção |
