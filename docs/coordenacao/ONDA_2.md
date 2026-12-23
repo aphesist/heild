@@ -125,6 +125,7 @@ O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz
 | 23/12 | WF-QA-B (#71) | Quatro propostas aceitas (fora do paralelo volta a "em implantação"; listas com teto e "Mostrar mais", com a borda esmaecida; formulário recém-aberto não acusa erro; situação da conversa muda como `sistema`). Falta a suíte inteira depois de trazer o `wireframe` com o #63 | `app/src/telas/financeiro`, `telas/bpo` | com a WF-QA-B |
 | 23/12 | WF-CRM e BE-E6 | Três mudanças do servidor que pedem tela, num PR seguinte ao #63: categoria `resposta_factual` (lista única com o servidor, nasce em aprovação no cartão), aviso de e-mail sem remetente confirmado, mensagem editada no aparelho com o original guardado | `app/src/telas/crm` | com a WF-CRM |
 | 23/12 | Coordenação | Ordem de entrada no `wireframe`: #63, #71, #70, WF-QA-C e WF-QA-A por último (resolve o `ui-lab-qa.cjs` com todos e fecha os componentes compartilhados) | `wireframe` | em andamento |
+| 23/12 | Coordenação | **#63 (CRM com número único) integrado no `wireframe` em d3f5ff4**, por merge. Conferido na junção: build, 18 de 18 roteiros (17 + `s05b`) e as telas do CRM em 1440, 390 e escuro. A publicação na Vercel saiu (o limite diário voltou), mas a demonstração no ar segue fora enquanto o Supabase estiver pausado | `wireframe` | feito |
 
 ## 6. Anotações para a passada de beleza
 
