@@ -5,7 +5,10 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 /** Onde o cifrado mora. Fora do banco da aplicação (08, 3.2, regra 1). */
 export interface GuardaCifrado {
   readonly nome: string
-  gravar(ref: string, pacote: Buffer): Promise<void>
+  /** Guarda o que chegou. Nunca por cima: se a referência já existe, recusa. É só isto que o depósito faz. */
+  criar(ref: string, pacote: Buffer): Promise<void>
+  /** Põe outro no lugar (o fornecedor girou o token). Só o cofre que usa. */
+  trocar(ref: string, pacote: Buffer): Promise<void>
   ler(ref: string): Promise<Buffer>
   apagar(ref: string): Promise<void>
 }
@@ -19,7 +22,11 @@ const conferir = (ref: string) => {
 export class GuardaMemoria implements GuardaCifrado {
   readonly nome = 'memoria'
   readonly objetos = new Map<string, Buffer>()
-  async gravar(ref: string, pacote: Buffer) {
+  async criar(ref: string, pacote: Buffer) {
+    if (this.objetos.has(conferir(ref))) throw new Error('Esta referência já existe.')
+    this.objetos.set(ref, Buffer.from(pacote))
+  }
+  async trocar(ref: string, pacote: Buffer) {
     this.objetos.set(conferir(ref), Buffer.from(pacote))
   }
   async ler(ref: string) {
@@ -42,9 +49,13 @@ export class GuardaPasta implements GuardaCifrado {
   private caminho(ref: string) {
     return path.join(this.raiz, `${conferir(ref)}.cofre`)
   }
-  async gravar(ref: string, pacote: Buffer) {
+  async criar(ref: string, pacote: Buffer) {
     const destino = this.caminho(ref)
     await mkdir(path.dirname(destino), { recursive: true, mode: 0o700 })
+    await writeFile(destino, pacote, { mode: 0o600, flag: 'wx' })
+  }
+  async trocar(ref: string, pacote: Buffer) {
+    const destino = this.caminho(ref)
     await writeFile(`${destino}.novo`, pacote, { mode: 0o600 })
     await rename(`${destino}.novo`, destino)
   }
@@ -56,7 +67,11 @@ export class GuardaPasta implements GuardaCifrado {
   }
 }
 
-/** S3 em São Paulo, bucket próprio do cofre (`heild-cofre-<ambiente>`), sem acesso público e só com este papel. */
+/**
+ * S3 em São Paulo, bucket próprio do cofre (`heild-cofre-<ambiente>`), sem acesso público. O papel do
+ * depósito só tem `s3:PutObject` com a condição `s3:if-none-match`: não lê, não apaga e não escreve por
+ * cima. Ler, trocar e apagar são do papel de uso.
+ */
 export class GuardaS3 implements GuardaCifrado {
   readonly nome = 's3'
   private readonly cliente: S3Client
@@ -65,7 +80,10 @@ export class GuardaS3 implements GuardaCifrado {
     this.bucket = o.bucket
     this.cliente = o.cliente ?? new S3Client({ region: o.regiao ?? 'sa-east-1' })
   }
-  async gravar(ref: string, pacote: Buffer) {
+  async criar(ref: string, pacote: Buffer) {
+    await this.cliente.send(new PutObjectCommand({ Bucket: this.bucket, Key: conferir(ref), Body: pacote, ContentType: 'application/octet-stream', IfNoneMatch: '*' }))
+  }
+  async trocar(ref: string, pacote: Buffer) {
     await this.cliente.send(new PutObjectCommand({ Bucket: this.bucket, Key: conferir(ref), Body: pacote, ContentType: 'application/octet-stream' }))
   }
   async ler(ref: string) {

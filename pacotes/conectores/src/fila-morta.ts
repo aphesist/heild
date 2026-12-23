@@ -24,12 +24,12 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
       from conexao_item i join conexao x on x.escritorio_id = i.escritorio_id and x.id = i.conexao_id
       where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) and ${daCarteira('i.cliente_id')} order by i.ordem desc limit ${LIMITE}`
     const pedidos = await tx`
-      select id, conector_id, capacidade, cliente_id, situacao, erro_codigo as codigo, erro_texto as texto, criado_em from conexao_execucao
+      select id, conector_id, capacidade, cliente_id, situacao, pode_ter_saido, erro_codigo as codigo, erro_texto as texto, criado_em from conexao_execucao
       where situacao in ('morta', 'em_duvida') and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) and ${daCarteira('cliente_id')} order by criado_em desc limit ${LIMITE}`
     return [
       ...capturas.map((l) => ({ tipo: 'captura' as const, id: `captura:${l.conexao_id}:${l.capacidade}:${l.alvo}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: null as Date | null, proxima_sondagem: l.proxima_em as Date })),
       ...itens.map((l) => ({ tipo: 'documento' as const, id: `documento:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: l.recebido_em as Date | null })),
-      ...pedidos.map((l) => ({ tipo: 'envio' as const, id: `envio:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.situacao === 'em_duvida' ? 'EM_DUVIDA' : (l.codigo as string), texto: l.texto as string, desde: l.criado_em as Date | null })),
+      ...pedidos.map((l) => ({ tipo: 'envio' as const, id: `envio:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.situacao === 'em_duvida' || l.pode_ter_saido ? 'EM_DUVIDA' : (l.codigo as string), texto: l.texto as string, desde: l.criado_em as Date | null })),
     ]
   })
 }
@@ -37,8 +37,9 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
 /**
  * "Tentar de novo": põe o item parado na fila, com as tentativas zeradas. O envio em dúvida só volta
  * com `confirmo_que_nao_saiu`, porque repetir pode duplicar o efeito lá fora. Quando há como perguntar
- * ao fornecedor, a pergunta vem antes de repetir, a não ser que a pessoa já tenha confirmado. Quem
- * conferiu no portal que o envio entrou informa o protocolo em `saiu`: ele é concluído sem sair de novo.
+ * ao fornecedor, a pergunta vem antes de repetir mesmo que a pessoa já tenha confirmado: ela pode ter
+ * olhado a nota errada. Quem conferiu no portal que o envio entrou informa o protocolo em `saiu`: ele é
+ * concluído sem sair de novo.
  */
 export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: string; confirmo_que_nao_saiu?: boolean; saiu?: { protocolo: string }; motivo?: string }) {
   exigirPessoa(ctx, 'rotina.reprocessar')
@@ -72,10 +73,13 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       const [l] = await tx`select * from conexao_execucao where id = ${resto[0]!} and situacao in ('morta', 'em_duvida') for update`
       if (!l) throw naoAchou()
       const { cap } = acharCapacidade(d, l.conector_id, l.capacidade)
-      if (e.saiu && !(l.situacao === 'em_duvida' && cap.tipo === 'envio' && cap.conferidoPorPessoa)) throw new ErroRegra('NAO_SE_APLICA', 'Só o envio em dúvida, de um serviço que tem protocolo, pode ser dado como feito.', 'saiu')
+      if (e.saiu && !((l.situacao === 'em_duvida' || l.pode_ter_saido) && cap.tipo === 'envio' && cap.conferidoPorPessoa)) throw new ErroRegra('NAO_SE_APLICA', 'Só o envio em dúvida, de um serviço que tem protocolo, pode ser dado como feito.', 'saiu')
       const semComoConferir = !e.saiu && l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
       if (semComoConferir && !e.confirmo_que_nao_saiu) throw new ErroRegra('EM_DUVIDA', 'Este envio pode já ter saído. Confira no fornecedor e confirme que não saiu antes de repetir.', 'confirmo_que_nao_saiu')
-      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !e.confirmo_que_nao_saiu}, motivo = ${e.motivo ?? null}, resolucao = ${e.saiu ? tx.json({ saiu: true, protocolo: e.saiu.protocolo, por: nomeDoAtor(ctx.ator), em: agora.toISOString() }) : null} where id = ${l.id}`
+      const quem = { por: nomeDoAtor(ctx.ator), em: agora.toISOString() }
+      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, ...quem } : null
+      // `pode_ter_saido` fica como está: quem tira a dúvida é o worker, depois de perguntar.
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, motivo = ${e.motivo ?? null}, resolucao = ${resolucao ? tx.json(resolucao) : null} where id = ${l.id}`
       await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
       conexao_id = l.conexao_id
       cliente_id = l.cliente_id

@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { papelDe } from '@heild/processos'
+import { comTls, papelDe } from '@heild/processos'
 import { config } from '../config.ts'
 
 /**
@@ -32,13 +32,8 @@ const tipos = {
 /** Fora da máquina (Supabase), a conexão é sempre com TLS. */
 const local = (url: string) => ['127.0.0.1', 'localhost', '::1'].includes(new URL(url).hostname)
 
-/** A mesma regra para quem recebe só a URL (a fila e os conectores). */
-export function comTls(url: string): string {
-  if (local(url)) return url
-  const u = new URL(url)
-  if (!u.searchParams.has('sslmode')) u.searchParams.set('sslmode', 'require')
-  return u.toString()
-}
+/** A mesma regra para quem recebe só a URL (a fila, os conectores, o worker e a publicação). */
+export { comTls }
 
 export function conectar(url: string, nome: string, max = 10): Sql {
   return postgres(url, {

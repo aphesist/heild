@@ -40,7 +40,7 @@ export async function montar(m: Simulador, o: { workers?: boolean | 'retomando';
     if (o.workers === true && !process.env.HEILD_TESTE_FILHO) await sql`delete from pgboss.job`
     await p.iniciarWorkers({ intervalo: 0.5 })
   }
-  return { ...p, c: ext.conectores, cofre, relogio, registros, parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
+  return { ...p, c: ext.conectores, cofre, relogio, registros, workers: Boolean(o.workers), parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
 }
 export type Ambiente = Awaited<ReturnType<typeof montar>>
 
@@ -63,7 +63,12 @@ export async function comA1(a: Ambiente, s: Semente & { admin: ContextoExec }, o
   const d = await a.cofre.depositar(s.admin, { tipo, ...(tipo === 'a1_cliente' ? { cliente_id: o.cliente_id ?? s.cliente } : {}), pfx: a1.pfx, senha: a1.senha } as never)
   const c = await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: o.servicos ?? TODOS, termo_versao: 'v1', outro_sistema: o.outro_sistema ?? 'nao' })
   // Com os workers no ar, é o evento `credencial.vincular` que liga (testado em `ferramentas.test.ts`).
-  if (o.ligar !== false) await a.c.ligarPelaCredencial(s.esc, c.id)
+  if (o.ligar !== false) {
+    // O worker também reage ao evento, e remarca a captura para agora. Se fizer isso depois de o teste ler a
+    // hora, a captura fica para a agenda do minuto seguinte, que aqui não roda: espera ele terminar.
+    if (a.workers) await esperar(async () => !(await a.sql`select 1 from pgboss.job where name = 'evento.despachar' and state < 'completed' and data ->> 'escritorio_id' = ${s.esc} limit 1`).length)
+    await a.c.ligarPelaCredencial(s.esc, c.id)
+  }
   return { credencial: c, segredos: a1.segredos }
 }
 

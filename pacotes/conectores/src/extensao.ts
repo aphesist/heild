@@ -79,6 +79,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     observadores: () => [
       reagir('credencial.vincular', (c, esc, id) => c.ligarPelaCredencial(esc, id)),
       reagir('credencial.rotacionar', (c, esc, id) => c.ligarPelaCredencial(esc, id)),
+      reagir('credencial.desfazer_revogacao', (c, esc, id) => c.ligarPelaCredencial(esc, id)),
       reagir('credencial.revogar', (c, esc, id) => c.pausarPelaCredencial(esc, id)),
       reagir('credencial.vencer', (c, esc, id) => c.pausarPelaCredencial(esc, id)),
     ],

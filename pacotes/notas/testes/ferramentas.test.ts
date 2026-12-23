@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { ContextoExec, Envelope } from '@heild/processos'
+import { hashDe, type ContextoExec, type Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
+import { conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
 import { cartao } from '../../cofre/testes/ambiente.ts'
 import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, nfse, procCTe, procEventoNFe, procNFe, resNFe } from './documentos.ts'
@@ -109,12 +110,21 @@ describe('leitura', () => {
     await rodar(a, s.esc)
     await esperar(async () => (await notas(a, s.esc)).length === 7, 10_000)
     // Recém-ligado, o mês de antes da janela do órgão não pode sair como completo; em quem já estava ligado, sim.
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(5) }))).toMatchObject({ completa: false, buracos: [], alertas: [expect.stringContaining('só guarda 90 dias'), expect.stringContaining('só guarda 90 dias')] })
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(5) }))).toMatchObject({ completa: false, buracos: [], alertas: [expect.stringContaining('captura do escritório (autXML) não está ligada'), expect.stringContaining('só guarda 90 dias'), expect.stringContaining('só guarda 90 dias')] })
+    // Sem a captura do escritório, nota emitida falta sem deixar buraco: nenhum mês é dado como completo.
+    await a.sql`update conexao_cursor set primeira_consulta_em = now() - interval '400 days' where escritorio_id = ${s.esc}`
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: false, alertas: [expect.stringContaining('autXML')] })
+    const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '55')
+    await a.sql`update escritorio set cnpj = ${escritorio} where id = ${s.esc}`
+    await comA1(a, s, { tipo: 'ecnpj_escritorio', cnpj: escritorio, servicos: ['captura'] })
+    await rodar(a, s.esc)
     await a.sql`update conexao_cursor set primeira_consulta_em = now() - interval '400 days' where escritorio_id = ${s.esc}`
     const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(2), receita_declarada_centavos: 6_000 }))
     expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [], receita: { diferenca_centavos: 1_000 } })
     expect(r.buracos).toEqual([{ modelo: 'nfe', serie: '1', de: '9', ate: '9', faltam: 1 }, { modelo: 'nfe', serie: '1', de: '12', ate: '14', faltam: 3 }])
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: true, buracos: [] })
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: true, buracos: [], alertas: [] })
+    await a.sql`update conexao_cursor set situacao = 'morta', ultima_falha_texto = 'O órgão recusou.' where escritorio_id = ${s.esc} and capacidade = 'nfe.distribuir_autxml'`
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: false, alertas: [expect.stringContaining('NF-e de saída (autXML do escritório)')] })
   })
 
   it('perfil: sem A1 diz o que falta; com A1 e autXML, a cobertura das saídas', async () => {
@@ -242,6 +252,73 @@ describe('manifestação conclusiva', () => {
     await esperar(async () => (await notas(a, s.esc))[0]!.manifestacao === 'confirmada')
   })
 
+  it('o cartão trocado no banco ou na edição não passa: confirmar não vira desconhecer', async () => {
+    const n = await comNota()
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+    await x.em('aguardando_cartao')
+    const cartao_id = (await x.ver()).cartao_id as string
+    const [c] = await a.sql`select argumentos from cartao_aprovacao where id = ${cartao_id}`
+    const trocado = { ...(c!.argumentos as object), evento: 'desconhecida' }
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: trocado } as never)).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: { ...(c!.argumentos as object), justificativa: 'Uma justificativa que ninguém pediu' } } as never)).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
+    await a.sql`update cartao_aprovacao set argumentos = ${a.sql.json(trocado as never)}, argumentos_hash = ${hashDe(trocado)} where id = ${cartao_id}`
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
+    expect((await a.sql`select status from cartao_aprovacao where id = ${cartao_id}`)[0]).toEqual({ status: 'pendente' })
+    expect(m.eventos.size).toBe(0)
+  })
+
+  it('dois pedidos opostos ao mesmo tempo: só um vira cartão; e o que mudou enquanto ele esperava é visto na decisão', async () => {
+    const n = await comNota()
+    const xs = await Promise.all((['confirmada', 'desconhecida'] as const).map(async (evento) => execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento }))))
+    await esperar(async () => (await Promise.all(xs.map((x) => x.ver()))).every((v) => ['falhou', 'aguardando_cartao'].includes(v.estado as string)))
+    const vistos = await Promise.all(xs.map((x) => x.ver()))
+    expect(vistos.map((v) => v.estado).sort()).toEqual(['aguardando_cartao', 'falhou'])
+    expect(vistos.find((v) => v.estado === 'falhou')!.erro).toMatchObject({ codigo: 'CARTAO_ABERTO' })
+    const cartao_id = vistos.find((v) => v.estado === 'aguardando_cartao')!.cartao_id as string
+    const aprovar = () => a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'aprovar' })
+    // Enquanto o cartão esperava, a manifestação chegou por fora, a nota foi cancelada, o prazo passou.
+    await a.sql`update nota set manifestacao = 'nao_realizada' where id = ${n.id}`
+    await expect(aprovar()).rejects.toMatchObject({ codigo: 'JA_MANIFESTADA' })
+    await a.sql`update nota set manifestacao = 'nenhuma', situacao = 'cancelada' where id = ${n.id}`
+    await expect(aprovar()).rejects.toMatchObject({ codigo: 'NAO_MANIFESTAVEL' })
+    await a.sql`update nota set situacao = 'autorizada', conclusiva_ate = now() - interval '1 minute' where id = ${n.id}`
+    await expect(aprovar()).rejects.toMatchObject({ codigo: 'PRAZO_VENCIDO' })
+    expect(m.eventos.size).toBe(0)
+    // Recusado, a nota aceita outro pedido.
+    await a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'recusar', comentario: 'vou conferir' })
+    await a.sql`update nota set conclusiva_ate = now() + interval '30 days' where id = ${n.id}`
+    await aprovada(n.id, 'desconhecida').then((x) => x.em('concluida'))
+    expect(m.eventos.size).toBe(1)
+  })
+
+  it('com um envio em dúvida, parado em qualquer situação, o contrário não sai por caminho nenhum', async () => {
+    const n = await comNota()
+    m.estado.derrubar_evento = true
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null)
+    const enviar = async (evento: string) => {
+      const entrada = { nota_id: n.id as string, chave: n.chave as string, evento, justificativa: null }
+      const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada } })
+      return a.c.chamar({ escritorio_id: s.esc, conector: 'nfe_distribuicao', capacidade: 'nfe.manifestar', cliente_id: s.cliente, entrada, cartao_id }, s.admin)
+    }
+    await expect(enviar('confirmada')).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.derrubar_evento = false
+    m.estado.antes = () => null
+    const antes = envios().length
+    for (const situacao of ['em_duvida', 'morta', 'falhou']) {
+      await a.sql`update conexao_execucao set situacao = ${situacao} where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
+      await expect(enviar('desconhecida')).rejects.toMatchObject({ codigo: 'RECUSADO' })
+      const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'desconhecida' }))
+      await x.em('falhou')
+      expect((await x.ver()).erro, situacao).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA' })
+      expect((await dados(chamar('captura.saude', { cliente_id: s.cliente }))).manifestacoes_em_duvida, situacao).toHaveLength(1)
+    }
+    expect(envios()).toHaveLength(antes)
+    // O mesmo, de novo: pergunta, acha, e a porta do contrário continua fechada depois do sim.
+    expect(await enviar('confirmada')).toMatchObject({ repetido: true })
+    await expect(enviar('desconhecida')).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    expect([envios().length, m.eventos.size]).toEqual([antes, 1])
+  })
+
   it('recusa antes do cartão: nota de outro cliente, sem justificativa, CT-e e termo que não autoriza', async () => {
     const n = await comNota()
     m.publicar('cte', s.cnpj, 'procCTe_v4.00.xsd', procCTe({ remetente: FORNECEDOR, destinatario: s.cnpj, toma: '3', numero: 9, em: ha(1) }))
@@ -269,7 +346,9 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await esperar(async () => (await notas(a, s.esc)).length === n, 10_000)
     return (await notas(a, s.esc)).map((x) => x.id as string)
   }
-  const faltando = (id: string, dias: number) => a.sql`update nota set conclusiva_ate = ${new Date(Date.now() + dias * DIA + 3_600_000)} where id = ${id}`
+  /** O prazo acaba no fim do dia, em Brasília, daqui a tantos dias. */
+  const fimDoDia = (dias: number, de = Date.now()) => new Date(`${new Date(de + dias * DIA - 3 * 3_600_000).toISOString().slice(0, 10)}T23:59:59.999-03:00`)
+  const faltando = (id: string, dias: number) => a.sql`update nota set conclusiva_ate = ${fimDoDia(dias)} where id = ${id}`
   const semConclusao = async (e: object = {}) => (await dados(chamar('nota.listar_sem_conclusao', { cliente_id: s.cliente, ...e }))).notas as { nota_id: string; conclusiva: { nivel: string; dias_restantes: number; frase: string; aguardando_confirmacao: boolean } }[]
   const saude = () => dados(chamar('captura.saude', { cliente_id: s.cliente }))
   const avisos = async (prefixo: string) => (await a.sql`select titulo, corpo, prioridade from notificacao where escritorio_id = ${s.esc} and id like ${`${prefixo}%`} order by id`)
@@ -282,7 +361,7 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await rodar(a, s.esc)
     await esperar(async () => (await notas(a, s.esc)).length === 2, 10_000)
     const [n] = (await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente }))).notas
-    expect(n.conclusiva).toMatchObject({ dias_restantes: 88, nivel: 'no_prazo', data_limite: new Date(Math.floor(autorizada.getTime() / 1000) * 1000 + 90 * DIA).toISOString() })
+    expect(n.conclusiva).toMatchObject({ dias_restantes: 89, nivel: 'no_prazo', data_limite: fimDoDia(90, autorizada.getTime()).toISOString() })
     // Na nota que o próprio cliente emitiu não há o que manifestar.
     expect((await dados(chamar('nota.listar_saidas', { cliente_id: s.cliente }))).notas[0].conclusiva).toBeNull()
   })
@@ -312,6 +391,37 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     const o = await semearNotas(a)
     expect(await chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: true }, o.admin)).toMatchObject({ codigo: 'NAO_ENCONTRADO' })
     expect((await dados(chamar('nota.listar_sem_conclusao', {}, o.admin))).notas).toEqual([])
+  })
+
+  it('o último dia vale até o fim, em Brasília; o dia seguinte já não', () => {
+    // 22h30 do dia 10 em Brasília já é dia 11 no UTC: o que conta é o dia 10.
+    expect(conclusivaAte(new Date('2026-03-11T01:30:00Z')).toISOString()).toBe('2026-06-09T02:59:59.999Z')
+    expect(conclusivaAte(new Date('2026-03-10T03:00:00Z')).toISOString()).toBe('2026-06-09T02:59:59.999Z')
+    const n = { conclusiva_ate: conclusivaAte(new Date('2026-03-10T15:00:00Z')), situacao: 'autorizada', manifestacao: 'nenhuma', nao_reconhecida_em: null, aguardando: false } as never
+    expect(prazoDaConclusiva(n, new Date('2026-06-09T02:00:00Z'))).toMatchObject({ dias_restantes: 0, nivel: 'urgente' })
+    expect(prazoDaConclusiva(n, new Date('2026-06-08T02:00:00Z'))).toMatchObject({ dias_restantes: 1 })
+    expect(prazoDaConclusiva(n, new Date('2026-06-09T03:00:00Z'))).toMatchObject({ nivel: 'encerrado' })
+  })
+
+  it('a que o cliente não reconhece fica à vista até o desconhecimento ser registrado, mesmo com o prazo perdido', async () => {
+    const [n1, n2] = (await comNotas(2)) as [string, string]
+    await Promise.all([faltando(n1, 5), faltando(n2, 60)])
+    for (const nota_id of [n1, n2]) await dados(chamar('nota.marcar_nao_reconhecida', { nota_id, nao_reconhece: true }))
+    // Uma perdeu o prazo; a outra foi confirmada por engano, fora daqui.
+    await faltando(n1, -3)
+    await a.sql`update nota set manifestacao = 'confirmada' where id = ${n2}`
+    expect(await semConclusao()).toMatchObject([
+      { nota_id: n1, conclusiva: { nivel: 'perdido', frase: expect.stringMatching(/^prazo perdido: procure a SEFAZ/) } },
+      { nota_id: n2, conclusiva: { nivel: 'perdido', frase: expect.stringContaining('confirmação da operação') } },
+    ])
+    expect((await saude()).conclusivas).toMatchObject([{ pendentes: 0, urgentes: 0, nao_reconhecidas: 2, perdidas: 2, proxima_data_limite: null }])
+    await a.c.ronda()
+    await a.c.ronda()
+    expect(await avisos('conclusiva-perdida')).toMatchObject([{ titulo: expect.stringContaining('2 notas que o cliente não reconhece'), corpo: expect.stringContaining('SEFAZ do estado') }])
+    // Anotar engano tem volta sempre; marcar depois do prazo, não.
+    expect(await dados(chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: false }))).toMatchObject({ mudou: true, conclusiva: { nivel: 'encerrado' } })
+    await a.sql`update nota set manifestacao = 'desconhecida' where id = ${n2}`
+    expect(await semConclusao()).toEqual([])
   })
 
   it('pagina a lista sem repetir nem pular, mesmo com o mesmo prazo', async () => {

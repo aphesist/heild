@@ -53,7 +53,7 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
       dizer(`aplicada ${arquivo}`)
     }
     // Um login para cada processo; cada um só assume o papel dele (e só o papel grava).
-    for (const [processo, url] of [['api', config.pgApi], ['worker', config.pgWorker], ['cofre', config.pgCofre]] as const) {
+    for (const [processo, url] of [['api', config.pgApi], ['worker', config.pgWorker], ['cofre', config.pgCofre], ['deposito', config.pgDeposito]] as const) {
       const u = new URL(url)
       await sql.unsafe(sqlDoLogin(processo, decodeURIComponent(u.password), { usuario: decodeURIComponent(u.username), trocar_senha: false }))
     }

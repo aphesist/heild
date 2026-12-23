@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual, type KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { mesmaRaizDeCnpj } from '@heild/dominio'
-import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, papelDe, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, PAPEL_DEPOSITO, papelDe, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { cadeiaConfiavel } from './cadeia.ts'
 import { cartaoAutoriza } from './cartao.ts'
 import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
@@ -27,6 +27,8 @@ export type Deposito =
 
 export interface OpcoesCofre {
   sql: Sql
+  /** A conexão de quem recebe (`app_deposito`). Padrão: a mesma, com o papel do depósito (testes). */
+  sql_deposito?: Sql
   eventos: PortaEventos
   kms: Kms
   guarda: GuardaCifrado
@@ -55,6 +57,8 @@ const CABECALHO = /^[A-Za-z0-9-]{1,60}$/
 const CAMPO = /^[a-z][a-z0-9_]{0,39}$/
 /** Quanto tempo depois do uso ainda se aceita a confirmação dele. */
 const CONFIRMAR_ATE_MS = 10 * 60_000
+/** O que a trilha escreve no lugar de um id que não existe aqui. */
+const DESCONHECIDO = 'desconhecido'
 const CONEXAO_PARADA = new Set(['nao_habilitada', 'desligada', 'pausada'])
 
 /**
@@ -64,7 +68,7 @@ const CONEXAO_PARADA = new Set(['nao_habilitada', 'desligada', 'pausada'])
  * nem quem está no mesmo processo alcança.
  */
 export class Cofre {
-  readonly #o: OpcoesCofre
+  readonly #o: OpcoesCofre & { sql_deposito: Sql }
   private readonly agora: () => Date
   /** Token de OAuth em memória, pelo prazo que o fornecedor deu. */
   readonly #tokens = new Map<string, { token: string; ate: number }>()
@@ -73,7 +77,7 @@ export class Cofre {
     const erros = [...o.politicas].flatMap(([id, p]) => errosDaPolitica(id, p))
     if (erros.length) throw new Error(`Política do cofre inválida:\n- ${erros.join('\n- ')}`)
     // O papel do cofre, mesmo que a conexão seja dividida com outro (só nos testes).
-    this.#o = { ...o, sql: comPapel(o.sql, PAPEL_COFRE) }
+    this.#o = { ...o, sql: comPapel(o.sql, PAPEL_COFRE), sql_deposito: comPapel(o.sql_deposito ?? o.sql, PAPEL_DEPOSITO) }
     this.agora = o.agora ?? (() => new Date())
   }
 
@@ -115,7 +119,7 @@ export class Cofre {
     }
 
     // Confere o titular antes de cifrar: certificado de outra empresa não entra.
-    const titular = await comEscritorio(this.#o.sql, ctx.escritorio_id, async (tx) => {
+    const titular = await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, async (tx) => {
       if (cliente_id) {
         const [c] = await tx`select nome, documento from cliente where id = ${cliente_id}`
         if (!c) throw new ErroHeild('NAO_ENCONTRADO', 'Cliente não encontrado.', 'cliente_id')
@@ -133,15 +137,16 @@ export class Cofre {
     const id = randomUUID()
     const ref = `${ctx.escritorio_id.replaceAll(/[^A-Za-z0-9_-]/g, '_')}/${id}`
     // A linha vem antes do objeto: o que cair no meio deixa uma referência que a faxina acha e apaga,
-    // e nunca um cifrado que ninguém conhece. Quem recebe não precisa de permissão para apagar.
-    const linha = await comEscritorio(this.#o.sql, ctx.escritorio_id, async (tx) => (await tx`
-          insert into credencial (escritorio_id, id, criado_em, tipo, titular_tipo, cliente_id, destino, titular_nome, titular_documento, emissor, impressao, valido_de, valido_ate, cofre_ref)
-          values (${ctx.escritorio_id}, ${id}, ${this.agora()}, ${d.tipo}, ${cliente_id ? 'cliente' : 'escritorio'}, ${cliente_id}, ${'destino' in d ? d.destino : null}, ${dados?.titular_nome ?? titular.nome},
-            ${dados?.titular_documento ?? null}, ${dados?.emissor ?? null}, ${dados?.impressao ?? null}, ${dados?.valido_de ?? null}, ${dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null)}, ${ref})
-          returning *`)[0]!)
+    // e nunca um cifrado que ninguém conhece. Quem recebe não apaga, não muda e não lê credencial:
+    // só inclui, e por isso a resposta sai do que foi incluído, e não de uma leitura.
+    const linha = {
+      escritorio_id: ctx.escritorio_id, id, criado_em: this.agora(), tipo: d.tipo, titular_tipo: cliente_id ? 'cliente' : 'escritorio', cliente_id, destino: 'destino' in d ? d.destino : null, titular_nome: dados?.titular_nome ?? titular.nome,
+      titular_documento: dados?.titular_documento ?? null, emissor: dados?.emissor ?? null, impressao: dados?.impressao ?? null, valido_de: dados?.valido_de ?? null, valido_ate: dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null), cofre_ref: ref,
+    }
+    await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, (tx) => tx`insert into credencial ${tx(linha as never)}`)
     const claro = Buffer.from(JSON.stringify(segredo))
     try {
-      await this.#o.guarda.gravar(ref, await cifrar(this.#o.kms, { escritorio_id: ctx.escritorio_id, credencial_id: id }, claro))
+      await this.#o.guarda.criar(ref, await cifrar(this.#o.kms, { escritorio_id: ctx.escritorio_id, credencial_id: id }, claro))
     } catch {
       await this.#desistir(ctx.escritorio_id, id)
       throw new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não respondeu. Tente de novo em instantes; nada foi guardado.')
@@ -149,12 +154,12 @@ export class Cofre {
       claro.fill(0)
     }
     try {
-      return await comEscritorio(this.#o.sql, ctx.escritorio_id, async (tx) => {
+      return await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, async (tx) => {
         await this.#o.eventos.gravar(tx, ctx, {
           nome: 'credencial.receber', ferramenta: 'credencial.vincular', nivel: 'executar', resultado: 'ok', visivel: false, despachar: false, cliente_id, resultado_ref: id,
           texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: dados?.valido_ate.toISOString() ?? null },
         })
-        return publica(linha)
+        return publica({ ...linha, situacao: 'a_vincular', servicos_autorizados: [], termo_versao: null, compartilhada_com: [], versao: 1, outro_sistema: null, confirmada_em: null, ultimo_uso_em: null, usos: 0, apagar_em: null })
       })
     } catch (e) {
       await this.#desistir(ctx.escritorio_id, id)
@@ -164,7 +169,7 @@ export class Cofre {
 
   /** O envio não terminou: a credencial morre aqui, e a faxina apaga o que tiver sido guardado. Se nem isto gravar, ela vence em um dia. */
   async #desistir(escritorio_id: string, id: string) {
-    await comEscritorio(this.#o.sql, escritorio_id, (tx) => tx`update credencial set situacao = 'revogada' where id = ${id} and situacao = 'a_vincular'`).catch(() => {})
+    await comEscritorio(this.#o.sql_deposito, escritorio_id, (tx) => tx`select heild_interno.desistir_do_deposito(${id})`).catch(() => {})
   }
 
   /* ---------- Uso ---------- */
@@ -332,7 +337,7 @@ export class Cofre {
     if (v.refresh_token && s.forma === 'campos' && v.refresh_token !== s.campos.refresh_token) {
       s.campos.refresh_token = v.refresh_token
       const claro = Buffer.from(JSON.stringify(s))
-      await this.#o.guarda.gravar(c.ref, await cifrar(this.#o.kms, { escritorio_id: p.escritorio_id, credencial_id: p.credencial_id }, claro)).finally(() => claro.fill(0))
+      await this.#o.guarda.trocar(c.ref, await cifrar(this.#o.kms, { escritorio_id: p.escritorio_id, credencial_id: p.credencial_id }, claro)).finally(() => claro.fill(0))
     }
     if (this.#tokens.size > 5_000) this.#tokens.clear()
     this.#tokens.set(chave, { token: v.access_token, ate: this.agora().getTime() + Math.max(v.expires_in - 60, 10) * 1000 })
@@ -355,14 +360,21 @@ export class Cofre {
     return { escritorio_id: p.escritorio_id, credencial_id: p.credencial_id, conector: p.conector, capacidade: p.capacidade, servico, cliente_id: p.cliente_id, uso: p.uso.tipo, chamador: quem.nome, host: alvo?.host ?? null, metodo: alvo?.metodo ?? null, cartao_id: p.cartao_id ?? null }
   }
 
-  /** O uso que não chegou a começar: fica a recusa. */
+  /**
+   * O uso que não chegou a começar: fica a recusa, só com o que existe neste escritório. Id de
+   * credencial, cliente, cartão ou capacidade inventado por quem pediu não entra na trilha como fato.
+   */
   private async recusar(p: PedidoUso, quem: Chamador, erro: ErroCofre) {
     const resultado = NEGADOS.has(erro.codigo) ? 'negado' : 'erro'
     const alvo = p.uso.tipo === 'https' && URL.canParse(p.uso.pedido.url) ? { host: new URL(p.uso.pedido.url).hostname.slice(0, 253), metodo: p.uso.pedido.metodo } : null
-    const servico = this.#o.politicas.get(p.conector)?.capacidades[p.capacidade]?.servico ?? null
-    const u = this.dadosDoUso(p, quem, servico, alvo)
+    const politica = this.#o.politicas.get(p.conector)
+    const cap = politica && Object.hasOwn(politica.capacidades, p.capacidade) ? politica.capacidades[p.capacidade]! : null
+    const servico = cap?.servico ?? null
     await this.insistir(p, () =>
       comEscritorio(this.#o.sql, p.escritorio_id, async (tx) => {
+        const [ha] = await tx`
+          select exists (select 1 from credencial where id = ${p.credencial_id}) as credencial, exists (select 1 from cliente where id = ${p.cliente_id ?? ''}) as cliente, exists (select 1 from cartao_aprovacao where id = ${p.cartao_id ?? ''}) as cartao`
+        const u = { ...this.dadosDoUso(p, quem, servico, alvo), conector: politica ? p.conector : DESCONHECIDO, capacidade: cap ? p.capacidade : DESCONHECIDO, credencial_id: ha!.credencial ? p.credencial_id : DESCONHECIDO, cliente_id: ha!.cliente ? p.cliente_id : null, cartao_id: ha!.cartao ? (p.cartao_id ?? null) : null }
         await tx`
           insert into credencial_uso (escritorio_id, criado_em, credencial_id, conector_id, capacidade, servico, cliente_id, uso, chamador, host, metodo, cartao_id, situacao, codigo, terminado_em)
           values (${p.escritorio_id}, ${this.agora()}, ${u.credencial_id}, ${u.conector}, ${u.capacidade}, ${servico}, ${u.cliente_id}, ${u.uso}, ${u.chamador}, ${u.host}, ${u.metodo}, ${u.cartao_id}, ${resultado}, ${erro.codigo}, ${this.agora()})`

@@ -11,11 +11,11 @@
  */
 import { extensaoConectores } from '@heild/conectores'
 import { extensaoIntegrantes, modelosDosIntegrantes } from '@heild/integrantes'
-import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { comTls, criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
 import { conectoresDeNotas, extensaoNotas } from '../src/index.ts'
 import { procedimentosDoWorker } from './procedimentos.ts'
 
-const url = process.env.HEILD_PG_URL_WORKER ?? 'postgres://app_worker:app_worker_local@127.0.0.1:54329/heild'
+const url = comTls(process.env.HEILD_PG_URL_WORKER ?? 'postgres://app_worker:app_worker_local@127.0.0.1:54329/heild')
 const real = fornecedorDoAmbiente()
 const conectores = extensaoConectores({ conectores: conectoresDeNotas(), registrar: (d) => console.log(JSON.stringify(d)) })
 const p = await criarProcessos({

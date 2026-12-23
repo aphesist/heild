@@ -178,6 +178,27 @@ describe('4. nada do que passou pela fila do órgão se perde', () => {
     expect((await lacunas())[0]!.proximo).toBe(32)
   })
 
+  it('o 656 que a captura leva no meio da lacuna para a lacuna na hora, sem gastar outra consulta', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(60)
+    await a.c.capturar(k)
+    await a.sql`insert into conexao_lacuna (escritorio_id, conexao_id, capacidade, alvo, cliente_id, de, ate, proximo, motivo, situacao, proxima_em, em_dia_ate) values (${s.esc}, ${k.conexao_id}, ${k.capacidade}, ${k.alvo}, ${s.cliente}, 20, 40, 40, 'outro_sistema', 'aberta', ${a.relogio.agora()}, ${a.relogio.agora()})`
+    const [l] = await lacunas()
+    const bloqueado = new Date(a.relogio.agora().getTime() + 3_600_000)
+    m.limpar()
+    // Na terceira consulta da lacuna, a captura do dia recebe o bloqueio em outro processo.
+    let n = 0
+    let bloqueando: Promise<unknown> = Promise.resolve()
+    f.interferir = () => {
+      if (++n === 3) bloqueando = a.sql`update conexao_cursor set bloqueado_ate = ${bloqueado}, nao_antes_de = ${bloqueado} where escritorio_id = ${s.esc} and capacidade = 'leitura'`.execute()
+      return n === 3 ? { status: 404, atraso_ms: 300 } : null
+    }
+    expect(await a.c.lacuna({ escritorio_id: s.esc, lacuna_id: l!.id as string })).toMatchObject({ situacao: 'aberta', consultados: 3, codigo: 'LIMITE_EXTERNO', proxima_em: bloqueado })
+    await bloqueando
+    expect(m.pedidos()).toHaveLength(3)
+  })
+
   it('o que já saiu do prazo do órgão encerra a busca, e o que já temos não é pedido', async () => {
     await comA1(a, s, admin, { outro_sistema: 'nao' })
     const k = await alvoDe(a.sql, s, s.cliente, 'leitura')

@@ -33,6 +33,8 @@ function perdidos(k: Record<string, any>, agora: Date): { de: Date | null; ate: 
 
 export const DOCUMENTOS = { nfe: { conector: 'nfe_distribuicao', capacidade: 'nfe.distribuir', nome: 'NF-e' }, cte: { conector: 'cte_distribuicao', capacidade: 'cte.distribuir', nome: 'CT-e' }, nfse: { conector: 'adn_nfse', capacidade: 'nfse.distribuir', nome: 'NFS-e' } } as const
 export type Documento = keyof typeof DOCUMENTOS
+/** A captura do escritório, que traz as saídas de todos os clientes: um cursor só, sem cliente. */
+const AUTXML = 'nfe.distribuir_autxml'
 
 export interface FiltroNotas {
   cliente_id: string
@@ -91,14 +93,17 @@ export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: 
     select count(*)::int as notas, count(*) filter (where completude = 'resumo' and situacao = 'autorizada')::int as so_resumo,
       coalesce(sum(valor_centavos) filter (where sentido = 'saida' and situacao = 'autorizada'), 0) as saidas, coalesce(sum(valor_centavos) filter (where sentido = 'entrada' and situacao = 'autorizada'), 0) as entradas
     from nota where cliente_id = ${e.cliente_id} and competencia = ${e.competencia}`
+  // A saída não vem pela captura do cliente (a SEFAZ não devolve a nota a quem a emitiu): vem pela do
+  // escritório, que é uma só. Sem ela em dia, o mês não está completo, mesmo sem buraco na numeração.
   const cursores = await tx`
-    select k.capacidade, k.situacao, k.motivo, k.primeira_consulta_em, k.ultima_consulta_em, k.buracos, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam,
+    select k.cliente_id, k.capacidade, k.situacao, k.motivo, k.primeira_consulta_em, k.ultima_consulta_em, k.buracos, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam,
       (select jsonb_agg(jsonb_build_object('de', l.em_dia_ate, 'ate', l.terminada_em) order by l.terminada_em) from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao = 'expirada') as expiradas
-    from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${e.cliente_id} order by k.capacidade`
+    from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${e.cliente_id} or (k.cliente_id is null and k.capacidade = ${AUTXML}) order by k.cliente_id is null, k.capacidade`
   const alertas: string[] = []
-  if (!cursores.length) alertas.push('Nenhuma captura automática ligada para este cliente.')
+  if (!cursores.some((c) => c.cliente_id)) alertas.push('Nenhuma captura automática ligada para este cliente.')
+  if (!cursores.some((c) => c.capacidade === AUTXML)) alertas.push('NF-e de saída: a captura do escritório (autXML) não está ligada, então nota emitida pode faltar sem aviso. Falta o e-CNPJ do escritório.')
   for (const c of cursores) {
-    const doc = Object.values(DOCUMENTOS).find((d) => d.capacidade === c.capacidade)?.nome ?? c.capacidade
+    const doc = c.capacidade === AUTXML ? 'NF-e de saída (autXML do escritório)' : (Object.values(DOCUMENTOS).find((d) => d.capacidade === c.capacidade)?.nome ?? c.capacidade)
     if (c.situacao !== 'ativo') alertas.push(`Captura de ${doc} parada: ${causaDaParada(c)}.`)
     else if (!c.ultimo_sucesso_em || new Date(c.ultimo_sucesso_em) < fim) alertas.push(`A captura de ${doc} ainda não consultou o órgão depois do fim do mês.`)
     if (c.faltam) alertas.push(`${doc}: até ${numero(c.faltam).toLocaleString('pt-BR')} documentos passaram pela fila do órgão sem chegar aqui e estão sendo buscados um a um.`)

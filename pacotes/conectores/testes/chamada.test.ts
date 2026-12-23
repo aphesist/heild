@@ -176,6 +176,44 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect((await enviar('m1')).repetido).toBe(false)
   })
 
+  it('a dúvida não some no reenvio que falhou nem vira "parou": só a resposta do órgão resolve', async () => {
+    const f = caixa()
+    f.cair('depois')
+    expect(await codigo(enviar('m1'))).toBe('INDISPONIVEL')
+    const bom = m.estado.responder
+    // A consulta está fora do ar e o prazo das tentativas acaba: continua em dúvida, à vista.
+    m.estado.responder = () => ({ status: 503 })
+    const id = (await linha('m1')).id as string
+    await a.c.reprocessar(admin, { id: `envio:${id}`, confirmo_que_nao_saiu: true })
+    for (let i = 0; i < 8 && (await linha('m1')).situacao === 'na_fila'; i++) {
+      await a.c.pedido({ escritorio_id: s.esc, execucao_id: id })
+      expect(await linha('m1')).toMatchObject({ pode_ter_saido: true })
+      a.relogio.passar(13 * 3600)
+    }
+    expect(await linha('m1')).toMatchObject({ situacao: 'em_duvida', pode_ter_saido: true })
+    expect((await a.c.parados(admin))[0]).toMatchObject({ codigo: 'EM_DUVIDA' })
+    // A pessoa diz que não saiu, mas saiu: a pergunta vem antes de repetir, e nada sai duas vezes.
+    m.estado.responder = bom
+    f.cair(null)
+    await a.c.reprocessar(admin, { id: `envio:${id}`, confirmo_que_nao_saiu: true })
+    expect(await a.c.pedido({ escritorio_id: s.esc, execucao_id: id })).toBe('ok')
+    expect(f.recebidos.get('m1')).toBe(1)
+  })
+
+  it('pedido na fila que não é o que diz ser para antes do certificado: tipo trocado, entrada ou chave de outro', async () => {
+    const f = caixa()
+    const por = async (tipo: string, chave: string | null, entrada: object) => (await a.sql`
+      insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, entrada, versao_adaptador, proxima_em)
+      values (${s.esc}, ${conexao}, 'pago', 'enviar', ${tipo}, 'na_fila', ${chave}, ${a.sql.json(entrada as never)}, '1', now() - interval '1 minute') returning id`)[0]!.id as string
+    for (const [tipo, chave, entrada] of [['consulta', null, { id: 'm1' }], ['envio', 'm2', { id: 'm1' }], ['envio', 'm3', { id: 'm3', outro: 1 }]] as const) {
+      const id = await por(tipo, chave, entrada)
+      expect(await a.c.pedido({ escritorio_id: s.esc, execucao_id: id }), `${tipo} ${chave}`).toBe('falhou')
+      expect((await a.sql`select erro_codigo from conexao_execucao where id = ${id}`)[0]).toEqual({ erro_codigo: 'ENTRADA_INVALIDA' })
+    }
+    expect(m.pedidos()).toHaveLength(0)
+    expect(f.recebidos.size).toBe(0)
+  })
+
   it('o processo morreu no meio: vencido o prazo, a varredura confere e fecha', async () => {
     const f = caixa()
     f.recebidos.set('m1', 1)

@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { definirProcedimento, definirValidador, ErroRegra, type Procedimento } from '@heild/processos'
+import { definirProcedimento, definirValidador, ErroRegra, type Procedimento, type Tx } from '@heild/processos'
 import { Chave, Justificativa, RegistroManifestacao } from './conectores/nfe.ts'
-import { conclusivaAte, EM_DUVIDA, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
+import { conclusivaAte, diaEmBrasilia, EM_DUVIDA, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
 
 const Evento = z.enum(['confirmada', 'desconhecida', 'nao_realizada'])
 const NOME = { confirmada: 'Confirmar a operação', desconhecida: 'Declarar desconhecimento da operação', nao_realizada: 'Declarar operação não realizada' } as const
@@ -11,14 +11,57 @@ const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currenc
 const conferidor = definirValidador({
   nome: 'manifestacao_confere',
   versao: 1,
-  descricao: 'O cartão manifesta exatamente a nota conferida; operação não realizada tem justificativa.',
-  dados: z.object({ argumentos: Argumentos, carregar: z.object({ nota_id: z.string(), chave: z.string(), cliente_id: z.string() }) }),
+  descricao: 'O cartão manifesta exatamente o que esta execução preparou: a nota, o evento e a justificativa.',
+  dados: z.object({ argumentos: Argumentos, carregar: z.object({ nota_id: z.string(), chave: z.string(), cliente_id: z.string(), evento: Evento, justificativa: z.string().nullable() }) }),
   conferir: ({ argumentos: a, carregar: c }) => {
     if (a.nota_id !== c.nota_id || a.chave !== c.chave || a.cliente_id !== c.cliente_id) return { ok: false, codigo: 'NOTA_DIFERENTE_DA_CONFERIDA', mensagem: 'A nota do cartão não é a que foi conferida; comece de novo.' }
+    // Confirmar e desconhecer são o contrário um do outro, e não têm volta: quem quer outro recusa este
+    // cartão e pede de novo. Trocar o evento de um cartão, pela tela ou pelo banco, não passa daqui.
+    if (a.evento !== c.evento || a.justificativa !== c.justificativa) return { ok: false, codigo: 'ATO_DIFERENTE_DO_PEDIDO', mensagem: 'O cartão não é mais o ato que foi pedido. Para manifestar outra coisa, recuse este cartão e peça de novo.', campo: a.evento !== c.evento ? 'evento' : 'justificativa' }
     if (a.evento === 'nao_realizada' && !a.justificativa) return { ok: false, codigo: 'JUSTIFICATIVA_OBRIGATORIA', mensagem: 'Operação não realizada pede uma justificativa de 15 letras ou mais.', campo: 'justificativa' }
     return { ok: true }
   },
 })
+
+/**
+ * O cartão pode esperar dias. Na decisão e de novo na hora de sair, o banco diz se o ato ainda cabe: a
+ * nota segue autorizada e sem conclusiva, o prazo não passou e nenhum ato contrário saiu, nem pode ter
+ * saído. O que já saiu DESTE ato não impede: a retomada pergunta ao órgão e conclui.
+ */
+const aindaCabe = definirValidador({
+  nome: 'manifestacao_ainda_cabe',
+  versao: 1,
+  descricao: 'A nota ainda aceita esta manifestação: autorizada, no prazo e sem outra registrada ou em dúvida.',
+  dados: z.object({ argumentos: Argumentos }),
+  conferir: async ({ argumentos: a }, { tx }) => {
+    if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
+    const [n] = await tx`select situacao, manifestacao, conclusiva_ate, emitida_em from nota where id = ${a.nota_id} and cliente_id = ${a.cliente_id} and chave = ${a.chave}`
+    if (!n) return { ok: false, codigo: 'NAO_ENCONTRADO', mensagem: 'Nota não encontrada.', campo: 'nota_id' }
+    const envios = await tx`
+      select e.chave = ${`${a.chave}:${a.evento}`} as deste from conexao x join conexao_execucao e on e.escritorio_id = x.escritorio_id and e.conexao_id = x.id
+      where x.conector_id = 'nfe_distribuicao' and e.capacidade = 'nfe.manifestar' and e.chave = any(${Evento.options.map((o) => `${a.chave}:${o}`)}) and e.cliente_id = ${a.cliente_id} and (e.situacao = 'ok' or e.pode_ter_saido or e.situacao = 'na_fila')`
+    if (envios.some((e) => !e.deste)) return { ok: false, codigo: 'MANIFESTACAO_EM_DUVIDA', mensagem: 'Já saiu, ou pode ter saído, outra manifestação desta nota. Resolva aquela antes.', campo: 'nota_id' }
+    if (envios.length || n.manifestacao === a.evento) return { ok: true }
+    if (n.situacao !== 'autorizada') return { ok: false, codigo: 'NAO_MANIFESTAVEL', mensagem: `A nota está ${n.situacao as string}.`, campo: 'nota_id' }
+    if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') return { ok: false, codigo: 'JA_MANIFESTADA', mensagem: 'Esta nota já tem uma manifestação conclusiva.', campo: 'nota_id' }
+    if (Date.now() > limiteDe(n).getTime()) return { ok: false, codigo: 'PRAZO_VENCIDO', mensagem: PRAZO_PASSOU, campo: 'nota_id' }
+    return { ok: true }
+  },
+})
+
+const PRAZO_PASSOU = `O prazo de ${PRAZO_CONCLUSIVA_DIAS} dias da autorização passou, e o silêncio vale como confirmação da operação. Procure a SEFAZ do estado.`
+const limiteDe = (n: Record<string, unknown>) => (n.conclusiva_ate ? new Date(n.conclusiva_ate as string) : conclusivaAte(new Date(n.emitida_em as string)))
+
+/**
+ * Um cartão de manifestação aberto por nota: com dois, uma pessoa confirma e a outra desconhece. A linha
+ * da nota é a trava (`for update` em `carregar`), então de dois pedidos ao mesmo tempo só um passa.
+ */
+async function exigirUnicoPedido(tx: Tx, nota_id: string, cliente_id: string, execucao_id: string) {
+  const [outro] = await tx`
+    select 1 from execucao e join passo_execucao p on p.escritorio_id = e.escritorio_id and p.execucao_id = e.id and p.nome = 'carregar' and p.estado = 'concluido'
+    where e.cliente_id = ${cliente_id} and e.procedimento_id = 'NOT-MANIFESTAR' and e.id <> ${execucao_id} and e.estado not in ('concluida', 'falhou', 'cancelada', 'parcial') and not e.sombra and e.entrada ->> 'nota_id' = ${nota_id} limit 1`
+  if (outro) throw new ErroRegra('CARTAO_ABERTO', 'Já há um pedido de manifestação desta nota esperando decisão. Decida ou recuse aquele cartão antes de pedir outro.', 'nota_id')
+}
 
 /**
  * NOT-MANIFESTAR · Manifestação conclusiva do destinatário (NFE-015, NFE-016). O ato vale perante o
@@ -41,7 +84,7 @@ export const manifestar = definirProcedimento({
       tipo: 'deterministico',
       nome: 'carregar',
       executar: async (s, { tx }) => {
-        const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.conclusiva_ate, ${EM_DUVIDA(tx)} as aguardando, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id}`
+        const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.conclusiva_ate, ${EM_DUVIDA(tx)} as aguardando, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id} for update of n`
         if (!n) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         // Quem pode mexer num cliente não alcança a nota de outro trocando o id.
         if (n.cliente_id !== s.entrada.cliente_id) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
@@ -49,12 +92,13 @@ export const manifestar = definirProcedimento({
         if (n.situacao !== 'autorizada') throw new ErroRegra('NAO_MANIFESTAVEL', `A nota está ${n.situacao}.`, 'nota_id')
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
         if (n.aguardando) throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. Ela se resolve quando o evento voltar pela distribuição; se demorar, confira no portal e responda em Configurações, Conectores.', 'nota_id')
-        const limite = n.conclusiva_ate ? new Date(n.conclusiva_ate as string) : conclusivaAte(new Date(n.emitida_em as string))
-        if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', `O prazo de ${PRAZO_CONCLUSIVA_DIAS} dias da autorização passou, e o silêncio vale como confirmação da operação. Procure a SEFAZ do estado.`, 'nota_id')
+        await exigirUnicoPedido(tx, n.id as string, n.cliente_id as string, s.execucao.id)
+        const limite = limiteDe(n)
+        if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', PRAZO_PASSOU, 'nota_id')
         if (s.entrada.evento === 'nao_realizada' && !s.entrada.justificativa) throw new ErroRegra('JUSTIFICATIVA_OBRIGATORIA', 'Operação não realizada pede uma justificativa.', 'justificativa')
         const [c] = await tx`select 1 from credencial where cliente_id = ${n.cliente_id} and tipo = 'a1_cliente' and situacao = 'ativa' and 'manifestacao_conclusiva' = any(servicos_autorizados)`
         if (!c) throw new ErroRegra('CREDENCIAL', 'O termo do certificado deste cliente não autoriza a manifestação conclusiva.')
-        return { nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: new Date(n.emitida_em as string).toISOString().slice(0, 10), prazo_ate: limite.toISOString().slice(0, 10) }
+        return { evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null, nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: diaEmBrasilia(new Date(n.emitida_em as string)), prazo_ate: diaEmBrasilia(limite) }
       },
     },
     {
@@ -63,7 +107,7 @@ export const manifestar = definirProcedimento({
       ferramenta: 'notas.manifestar',
       exigida: 'sempre',
       esquema: Argumentos,
-      revalidar: [conferidor.nome],
+      revalidar: [conferidor.nome, aindaCabe.nome],
       argumentos: (s) => ({ cliente_id: s.saidas.carregar.cliente_id, nota_id: s.saidas.carregar.nota_id, chave: s.saidas.carregar.chave, evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null }),
       resumo: (s) => {
         const n = s.saidas.carregar
@@ -81,7 +125,6 @@ export const manifestar = definirProcedimento({
       conector: 'nfe_distribuicao',
       metodo: 'nfe.manifestar',
       aprovacao: 'aprovar',
-      // O evento do cartão: quem aprova pode ter trocado o do pedido.
       chave: (s) => `${s.saidas.aprovar.argumentos.chave}:${s.saidas.aprovar.argumentos.evento}`,
       resultado: RegistroManifestacao,
       sombra: () => ({ protocolo: null, registrado_em: null, repetido: false }),

@@ -213,7 +213,21 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; negada: boolean; ja_vista: string | null }
+
+/**
+ * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
+ * que saiu, ou que pode ter saído, fecha a porta do outro. A trava é uma só para o grupo inteiro.
+ */
+async function exigirSemContrario(tx: Tx, cap: Envio, entrada: Record<string, unknown>, conexao: Linha, chave: string) {
+  const grupo = cap.excludentes?.(entrada as never)
+  if (!grupo) return
+  await tx`select pg_advisory_xact_lock(hashtextextended(${[conexao.escritorio_id, conexao.id, cap.nome, ...[...grupo].sort()].join('|')}, 0))`
+  const [outro] = await tx`
+    select situacao from conexao_execucao
+    where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = any(${grupo.filter((c) => c !== chave)}) and (situacao in ('ok', 'na_fila', 'em_andamento') or pode_ter_saido) limit 1`
+  if (outro) throw new ErroConector('RECUSADO', outro.situacao === 'ok' ? 'Este documento já tem um registro contrário a este. Nada foi enviado.' : 'Um envio contrário a este já saiu e o órgão ainda não confirmou. Resolva aquele primeiro; nada foi enviado.')
+}
 
 /**
  * Envio: a linha da chave natural é a trava. Quem chega com a mesma chave recebe a resposta já dada,
@@ -240,10 +254,13 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       await concluirEnvio(d, tx, { def, cap, conexao, entrada: linha.entrada, cliente_id: linha.cliente_id, execucao_id: linha.id, dados, duracao_ms: null })
       return { pronto: { dados, execucao_id: linha.id, em: agora } }
     }
+    await exigirSemContrario(tx, cap, entrada, conexao, chave)
     if (linha.situacao === 'em_andamento' && new Date(linha.em_execucao_ate).getTime() > agora.getTime()) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: new Date(linha.em_execucao_ate), codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
-    if (duvida && !cap.consultar) {
+    // Sem quem perguntar, vale a palavra de quem conferiu. Com, a pergunta é feita do mesmo jeito.
+    const negada = linha.resolucao?.saiu === false
+    if (duvida && !cap.consultar && !negada) {
       if (linha.situacao !== 'em_duvida') {
         await tx`update conexao_execucao set situacao = 'em_duvida', em_execucao_ate = null, proxima_em = null where id = ${linha.id}`
         await avisarFilaMorta(d, tx, def, conexao, { chave: linha.id, oque: cap.descricao.toLowerCase(), erro: 'O envio pode ter saído antes de uma queda e não há como conferir daqui.', cliente_id: linha.cliente_id })
@@ -257,8 +274,9 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     }
     await tx`
       update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
-        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null where id = ${linha.id}`
-    return { x, conferir: duvida }
+        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = null where id = ${linha.id}`
+    // A recusa que estava na tela quando a pessoa mandou repetir assim mesmo.
+    return { x, conferir: duvida && Boolean(cap.consultar), negada, ja_vista: negada && linha.erro_codigo === 'RECUSADO' ? (linha.codigo_externo as string | null) : null }
   })
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
@@ -270,13 +288,21 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   // falham antes, nada foi lá para fora.
   let executando = false
   let enviou = false
+  // A pessoa disse que o anterior não saiu e o órgão, perguntado agora, também: a dúvida acabou.
+  let afastada = posse.negada && !posse.conferir
   const cc = contextoDe(d, x, (metodo) => void (enviou ||= executando && metodo !== 'GET'))
   try {
     let bruto: unknown = null
     let jaTinha = false
     if (posse.conferir) {
-      bruto = await cap.consultar!(chave, entrada as never, cc)
+      bruto = await cap.consultar!(chave, entrada as never, cc).catch((e: unknown) => {
+        // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou,
+        // e a decisão é dela. Recusa nova para de novo, para ela ver.
+        if (e instanceof ErroConector && e.codigo === 'RECUSADO' && e.codigo_externo && e.codigo_externo === posse.ja_vista) return null
+        throw e
+      })
       jaTinha = bruto !== null
+      afastada = !jaTinha && posse.negada
     }
     if (!jaTinha) {
       executando = true
@@ -292,10 +318,14 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   } catch (e) {
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
-    // Só a pergunta falhou: o envio anterior continua em dúvida. O envio falhou sem certeza: idem.
-    const incerto = enviou ? !NAO_SAIU.has(erro.codigo) : posse.conferir
+    // A dúvida que já havia não some porque o reenvio falhou: o primeiro pode ter entrado. Só a resposta
+    // do órgão (sim, ou não com a pessoa dizendo o mesmo) a resolve. Se repetir não faz mal, não há dúvida.
+    const incerto = !cap.repetivel && ((posse.conferir && !afastada) || (enviou && !NAO_SAIU.has(erro.codigo)))
     await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-      const r = naFila ? proximaTentativa(d, erro, x.tentativa, incerto && !cap.consultar) : { situacao: incerto ? ('em_duvida' as const) : ('falhou' as const), em: null }
+      // O evento pode ter voltado pela captura enquanto isto falhava: já está resolvido.
+      const [atual] = await tx`select situacao from conexao_execucao where id = ${x.execucao_id} for update`
+      if (atual?.situacao === 'ok') return
+      const r = naFila ? proximaTentativa(d, erro, x.tentativa, incerto, Boolean(cap.consultar)) : { situacao: incerto ? ('em_duvida' as const) : ('falhou' as const), em: null }
       await fecharComErro(d, tx, x, erro, r.situacao, Date.now() - inicio, r.em)
       await tx`update conexao_execucao set pode_ter_saido = ${incerto} where id = ${x.execucao_id}`
       // Limite do outro lado não gasta tentativa.
@@ -317,14 +347,15 @@ async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConecto
 }
 
 /** O que fazer com um pedido da fila que falhou: esperar, tentar de novo com espera crescente, ou parar. */
-function proximaTentativa(d: Dependencias, erro: ErroConector, tentativa: number, duvidaSemConferir: boolean): { situacao: 'na_fila' | 'morta' | 'em_duvida' | 'falhou'; em: Date | null } {
-  if (duvidaSemConferir) return { situacao: 'em_duvida', em: null }
+function proximaTentativa(d: Dependencias, erro: ErroConector, tentativa: number, duvida: boolean, temQuemPerguntar = true): { situacao: 'na_fila' | 'morta' | 'em_duvida' | 'falhou'; em: Date | null } {
+  if (duvida && !temQuemPerguntar) return { situacao: 'em_duvida', em: null }
   // O outro lado respondeu que não há o que fazer: acabou, sem repetir e sem fila morta.
-  if (RESPOSTAS_DE_NEGOCIO.has(erro.codigo)) return { situacao: 'falhou', em: null }
+  if (RESPOSTAS_DE_NEGOCIO.has(erro.codigo)) return { situacao: duvida ? 'em_duvida' : 'falhou', em: null }
   if (erro.codigo === 'LIMITE_EXTERNO') return { situacao: 'na_fila', em: erro.tentar_de_novo_em ?? mais(d.agora(), 3600) }
   const espera = ESPERAS_SEGUNDOS[tentativa - 1]
   if (erro.codigo === 'INDISPONIVEL' && espera) return { situacao: 'na_fila', em: mais(d.agora(), espera) }
-  return { situacao: 'morta', em: null }
+  // O que pode ter saído nunca vira "morto": continua em dúvida, à vista, até alguém ou o órgão responder.
+  return { situacao: duvida ? 'em_duvida' : 'morta', em: null }
 }
 
 /** Põe um pedido na fila, na transação de quem pede. Envio repetido (mesma chave) não entra de novo. */
@@ -346,10 +377,19 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
   const l = await comEscritorio(d.sql, j.escritorio_id, async (tx) => (await tx`select * from conexao_execucao where id = ${j.execucao_id} and ((situacao = 'na_fila' and proxima_em <= ${d.agora()}) or (situacao = 'em_andamento' and tipo = 'envio' and em_execucao_ate <= ${d.agora()}))`)[0])
   if (!l) return 'fora_da_vez'
   const { def, cap } = acharCapacidade(d, l.conector_id, l.capacidade)
-  const p: PedidoChamada = { escritorio_id: j.escritorio_id, conector: l.conector_id, conexao_id: l.conexao_id, capacidade: l.capacidade, entrada: l.entrada, cliente_id: l.cliente_id, cartao_id: l.cartao_id }
+  // A linha não é prova do que ela diz ser: o tipo, a entrada e a chave têm de ser os da capacidade. Uma
+  // "consulta" que aponta para um envio, ou um envio com outra entrada, para aqui, antes do certificado.
+  const lida = cap.tipo === 'captura' || cap.tipo !== l.tipo ? null : cap.entrada.safeParse(l.entrada ?? {})
+  if (!lida?.success || (cap.tipo === 'envio' && cap.chave(lida.data as never) !== l.chave)) {
+    await comEscritorio(d.sql, j.escritorio_id, (tx) => tx`update conexao_execucao set situacao = ${l.pode_ter_saido ? 'em_duvida' : 'falhou'}, erro_codigo = 'ENTRADA_INVALIDA', erro_texto = 'O pedido não é o que a capacidade dele aceita. Nada saiu.', terminado_em = ${d.agora()}, em_execucao_ate = null, proxima_em = null where id = ${l.id}`)
+    d.registrar({ conector: def.id, capacidade: cap.nome, etapa: 'pedido', codigo: 'ENTRADA_INVALIDA' })
+    return l.pode_ter_saido ? 'em_duvida' : 'falhou'
+  }
+  const entrada = lida.data as Record<string, unknown>
+  const p: PedidoChamada = { escritorio_id: j.escritorio_id, conector: l.conector_id, conexao_id: l.conexao_id, capacidade: l.capacidade, entrada, cliente_id: l.cliente_id, cartao_id: l.cartao_id }
   try {
     exigirEnsaiado(d, def)
-    if (cap.tipo === 'envio') await enviar(d, def, cap, l.entrada, p, ctxSistema(j.escritorio_id, 'Conectores'), true)
+    if (cap.tipo === 'envio') await enviar(d, def, cap, entrada, p, ctxSistema(j.escritorio_id, 'Conectores'), true)
     else {
       await chamar(d, p)
       await comEscritorio(d.sql, j.escritorio_id, (tx) => tx`update conexao_execucao set situacao = 'ok', terminado_em = ${d.agora()} where id = ${l.id}`)
@@ -361,10 +401,10 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
       const [atual] = await tx`select situacao, proxima_em, em_execucao_ate, tentativas from conexao_execucao where id = ${l.id} for update`
       if (!atual || (atual.situacao !== 'na_fila' && atual.situacao !== 'em_andamento') || new Date(atual.proxima_em ?? atual.em_execucao_ate).getTime() > d.agora().getTime()) return
       const tentativa = Number(atual.tentativas) + 1
-      const r = proximaTentativa(d, erro, tentativa, false)
+      const r = proximaTentativa(d, erro, tentativa, cap.tipo === 'envio' && !cap.repetivel && (l.pode_ter_saido as boolean))
       const situacao = r.situacao === 'falhou' && cap.tipo === 'consulta' ? 'ok' : r.situacao
       await tx`update conexao_execucao set situacao = ${situacao}, terminado_em = ${situacao === 'na_fila' ? null : d.agora()}, proxima_em = ${r.em}, em_execucao_ate = null, tentativas = ${erro.codigo === 'LIMITE_EXTERNO' ? tentativa - 1 : tentativa}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, codigo_externo = ${erro.codigo_externo} where id = ${l.id}`
-      if (r.situacao === 'morta') await avisarFilaMorta(d, tx, def, { id: l.conexao_id, escritorio_id: j.escritorio_id }, { chave: l.id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: l.cliente_id })
+      if (r.situacao === 'morta' || r.situacao === 'em_duvida') await avisarFilaMorta(d, tx, def, { id: l.conexao_id, escritorio_id: j.escritorio_id }, { chave: l.id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: l.cliente_id })
     })
   }
   return comEscritorio(d.sql, j.escritorio_id, async (tx) => (await tx`select situacao from conexao_execucao where id = ${l.id}`)[0]!.situacao as string)

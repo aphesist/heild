@@ -9,11 +9,11 @@
  */
 import { extensaoConectores } from '@heild/conectores'
 import { extensaoIntegrantes } from '@heild/integrantes'
-import { criarProcessos, FornecedorDemonstracao } from '@heild/processos'
+import { comTls, criarProcessos, FornecedorDemonstracao } from '@heild/processos'
 import { conectoresDeNotas, extensaoNotas } from '../src/index.ts'
 import { procedimentosDoWorker } from './procedimentos.ts'
 
-const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
+const url = comTls(process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild')
 const conectores = extensaoConectores({ conectores: conectoresDeNotas() })
 const p = await criarProcessos({ url, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDoWorker, extensoes: [extensaoIntegrantes(), conectores, extensaoNotas({ conectores: () => conectores.conectores })], conectores: conectores.paraOMotor })
 await p.parar({ graceful: true })

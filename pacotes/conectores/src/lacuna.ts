@@ -89,6 +89,11 @@ export async function preencherLacuna(d: Dependencias, j: { escritorio_id: strin
         const [atual] = await tx`select de, proximo, vazios_seguidos from conexao_lacuna where ${minha(tx)} for update`
         if (!atual) return { fim: 'fora_da_vez' as const }
         if (atual.vazios_seguidos >= VAZIOS_PARA_ENCERRAR) return { fim: 'expirada' as const }
+        // A captura do dia pode ter levado o bloqueio do órgão (656) no meio desta rodada: ele é do CNPJ
+        // inteiro, e mais uma consulta recomeçaria a contagem. Pausada por alguém, também para.
+        const [k] = await tx`select situacao, bloqueado_ate from conexao_cursor where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`
+        if (!k || k.situacao === 'pausado') return { fim: 'pausa' as const }
+        if (emDia(k.bloqueado_ate, d.agora())) return { fim: 'bloqueada' as const, ate: new Date(k.bloqueado_ate as string) }
         // O que já chegou por outro caminho não gasta consulta.
         const [n] = await tx`
           select g.n from generate_series(${atual.proximo}::bigint, greatest(${atual.proximo}::bigint - 1000, ${atual.de}::bigint), -1) g(n)
@@ -108,6 +113,7 @@ export async function preencherLacuna(d: Dependencias, j: { escritorio_id: strin
       if ('pular' in passo) continue
       if (passo.fim) {
         if (passo.fim === 'fora_da_vez') return { ...r, situacao: 'fora_da_vez', proxima_em: null }
+        if (passo.fim === 'bloqueada') return { ...(await soltar({ situacao: 'aberta', em: passo.ate, tentativas: 0 })), codigo: 'LIMITE_EXTERNO' }
         return await soltar(passo.fim === 'pausa' ? { situacao: 'aberta', em: mais(d.agora(), 60), tentativas: 0 } : { situacao: passo.fim, em: null, tentativas: 0 })
       }
       let item: ItemBruto | null

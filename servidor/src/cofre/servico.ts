@@ -2,11 +2,11 @@ import type { FastifyInstance } from 'fastify'
 import { chaveDoSelo, Cofre, redeDoAmbiente } from '@heild/cofre'
 import { confirmadosDoAmbiente, politicasDoCofre } from '@heild/conectores'
 import { conectoresDeNotas } from '@heild/notas'
-import { comPapel, conectar, PAPEL_COFRE, PortaEventos } from '@heild/processos'
+import { comPapel, conectar, PAPEL_DEPOSITO, PortaEventos } from '@heild/processos'
 import { config } from '../config.ts'
 import { comTls, conectar as conectarDaApi } from '../banco/pg.ts'
 import { criarCofreInterno, criarCofrePublico } from './app.ts'
-import { autoridadesDoCofre, guardaDoAmbiente, papelDoAmbiente } from './ambiente.ts'
+import { autoridadesDoCofre, conferirBancoFechado, conferirDemonstracao, guardaDoAmbiente, papelDoAmbiente } from './ambiente.ts'
 
 /**
  * Sobe o cofre: npm run cofre -w @heild/servidor (os dois papéis, só no desenvolvimento), ou
@@ -16,23 +16,31 @@ import { autoridadesDoCofre, guardaDoAmbiente, papelDoAmbiente } from './ambient
  */
 const env = process.env
 const papel = papelDoAmbiente(env, config.pgCofre)
-const sql = conectar(comTls(config.pgCofre), 6)
+// Os dois juntos só com os dois bancos nesta máquina.
+papelDoAmbiente(env, config.pgDeposito)
+conferirDemonstracao(env, papel, config.demonstracao)
+// Cada metade entra com o login dela: a que recebe arquivo de fora não abre nem lê o que está guardado.
+const url = papel === 'deposito' ? config.pgDeposito : config.pgCofre
+const sql = conectar(comTls(url), 6)
+const sqlDeposito = papel === 'os_dois' ? conectar(comTls(config.pgDeposito), 3) : sql
+await conferirBancoFechado(sql)
 // Os eventos do cofre não acordam ninguém (quem acorda é o aceite do termo, na API): sem fila aqui.
 const semFila = { send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never
 const cofre = new Cofre({
   sql,
+  sql_deposito: sqlDeposito,
   eventos: new PortaEventos(semFila),
-  ...guardaDoAmbiente(env, config.pgCofre),
+  ...guardaDoAmbiente(env, url),
   politicas: politicasDoCofre(conectoresDeNotas()),
-  autoridades: autoridadesDoCofre(env, config.pgCofre, papel),
+  autoridades: autoridadesDoCofre(env, url, papel),
   rede: redeDoAmbiente(env),
   // Conector sem ensaio não usa credencial nem que o worker peça: a mesma lista vale nos dois processos.
   confirmados: new Set(confirmadosDoAmbiente(env)),
   chave_do_selo: chaveDoSelo(env),
   aoPerderTrilha: (d) => console.error('[cofre] desfecho de uso sem gravar', d),
 })
-// A sessão de quem envia é a da API (datas em texto), com o login e o papel do cofre.
-const sqlSessao = papel === 'uso' ? null : comPapel(conectarDaApi(config.pgCofre, 'heild-cofre', 2), PAPEL_COFRE)
+// A sessão de quem envia é a da API (datas em texto), com o login e o papel do depósito.
+const sqlSessao = papel === 'uso' ? null : comPapel(conectarDaApi(config.pgDeposito, 'heild-deposito', 2), PAPEL_DEPOSITO)
 const portas: FastifyInstance[] = []
 let faxina: NodeJS.Timeout | undefined
 if (papel !== 'deposito') {
@@ -52,7 +60,7 @@ for (const sinal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(sinal, () => {
     clearInterval(faxina)
     void Promise.all(portas.map((p) => p.close()))
-      .then(() => Promise.all([sql.end({ timeout: 5 }), sqlSessao?.end({ timeout: 5 })]))
+      .then(() => Promise.all([...new Set([sql, sqlDeposito])].map((x) => x.end({ timeout: 5 })).concat(sqlSessao ? [sqlSessao.end({ timeout: 5 })] : [])))
       .finally(() => process.exit(0))
   })
 }

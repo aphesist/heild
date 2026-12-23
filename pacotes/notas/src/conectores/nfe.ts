@@ -109,6 +109,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         entrada: z.object({ chave: Chave }).strict(), saida: Registro, chave: (e) => `${e.chave}:ciencia`,
         executar: (e, x) => registrarEvento(x, e.chave, 'ciencia', null),
         // Repetir é seguro: a SEFAZ recusa o mesmo evento com 573, que conta como registrado.
+        repetivel: true,
         consultar: () => Promise.resolve(null),
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: 'ciencia', dados: r.dados, cliente_id: r.cliente_id }, f),
       }),
@@ -119,6 +120,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           if (e.evento === 'nao_realizada' && !e.justificativa) throw new ErroConector('ENTRADA_INVALIDA', 'Operação não realizada pede uma justificativa.')
           return registrarEvento(x, e.chave, e.evento, e.justificativa)
         },
+        excludentes: (e) => ['confirmada', 'desconhecida', 'nao_realizada'].map((x) => `${e.chave}:${x}`),
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
         conferidoPorPessoa: ({ protocolo }) => ({ protocolo, registrado_em: null, repetido: true }),
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id }, f),

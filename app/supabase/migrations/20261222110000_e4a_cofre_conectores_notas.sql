@@ -44,6 +44,9 @@ create table public.credencial (
   revogada_motivo text,
   -- Se foi o próprio cliente, só um aceite novo dele religa.
   revogada_por text check (revogada_por is null or revogada_por in ('pessoa','pessoa_cliente','sistema')),
+  -- Quando o cifrado do que saiu de uso pode ser apagado. Quem preenche é o gatilho: sair de uso vale na
+  -- hora, apagar só depois da carência, para um engano (ou uma API tomada) não destruir os certificados.
+  apagar_em timestamptz,
   -- Referência opaca do cifrado. Sem a chave do KMS e o depósito, não abre nada.
   cofre_ref text,
   avisos_enviados text[] not null default '{}',
@@ -278,6 +281,8 @@ create unique index conexao_execucao_chave on public.conexao_execucao (escritori
 create index conexao_execucao_recentes on public.conexao_execucao (escritorio_id, conexao_id, criado_em desc, id desc);
 create index conexao_execucao_na_fila on public.conexao_execucao (proxima_em) where situacao = 'na_fila';
 create index conexao_execucao_caida on public.conexao_execucao (em_execucao_ate) where situacao = 'em_andamento' and tipo = 'envio';
+-- Envio que pode ter saído e ainda não se sabe: trava outro do mesmo documento e cobra uma resposta.
+create index conexao_execucao_duvida on public.conexao_execucao (escritorio_id, capacidade, cliente_id) where tipo = 'envio' and (pode_ter_saido or situacao = 'na_fila');
 create index conexao_execucao_parada on public.conexao_execucao (escritorio_id, criado_em desc, id desc) where situacao in ('morta','em_duvida');
 
 -- A fila "itens a processar": o que chegou, como chegou, gravado antes de virar dado.
@@ -425,6 +430,8 @@ create index nota_competencia on public.nota (escritorio_id, cliente_id, compete
 create index nota_sequencia on public.nota (escritorio_id, cliente_id, modelo, serie, numero) where sentido = 'saida';
 create index nota_resumo on public.nota (escritorio_id, cliente_id, emitida_em) where completude = 'resumo';
 
+-- O "não reconheço" não sai da frente enquanto o desconhecimento não for registrado, nem depois do prazo.
+create index nota_nao_reconhecida on public.nota (escritorio_id, conclusiva_ate, id) where nao_reconhecida_em is not null and situacao = 'autorizada' and manifestacao <> 'desconhecida';
 create index nota_sem_conclusao on public.nota (escritorio_id, conclusiva_ate, id) where conclusiva_ate is not null and situacao = 'autorizada' and manifestacao in ('nenhuma','ciencia');
 
 create table public.nota_evento (
@@ -456,7 +463,7 @@ begin
     execute format('create policy %I on public.%I for insert with check (escritorio_id = public.escritorio_atual())', t || '_inserir', t);
     execute format('create policy %I on public.%I for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
     -- `api_executor` nasce com tudo em toda tabela nova (privilégio padrão da B1): aqui começa do zero.
-    execute format('revoke all on public.%I from anon, authenticated, api_executor', t);
+    execute format('revoke all on public.%I from anon, authenticated, service_role, api_executor', t);
   end loop;
   foreach t in array array['credencial','conexao','conexao_cursor','conexao_lacuna','conexao_execucao','nota'] loop
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
@@ -468,7 +475,7 @@ alter table public.conector enable row level security;
 alter table public.conector force row level security;
 create policy conector_ler on public.conector for select using (true);
 create policy conector_publicar on public.conector for all to current_user using (true) with check (true);
-revoke all on public.conector from anon, authenticated, api_executor;
+revoke all on public.conector from anon, authenticated, service_role, api_executor;
 
 do $$
 declare t text;
@@ -478,26 +485,29 @@ begin
     execute format('alter table public.%I force row level security', t);
     -- Sem escritório não há recorte a fazer: a porta é só da API e do worker.
     execute format('create policy %I on public.%I for all to api_executor using (true) with check (true)', t || '_servico', t);
-    execute format('revoke all on public.%I from anon, authenticated, api_executor', t);
+    execute format('revoke all on public.%I from anon, authenticated, service_role, api_executor', t);
   end loop;
 end $$;
 
 -- 4. Quem pode o quê ----------------------------------------------------------------------
 
--- Três processos, três papéis, cada um com o seu login (`app_api`, `app_worker`, `app_cofre`). Quem
--- toma a conexão de um não escreve o que é do outro:
+-- Quatro processos, quatro papéis, cada um com o seu login (`app_api`, `app_worker`, `app_cofre`,
+-- `app_deposito`). Quem toma a conexão de um não escreve o que é do outro:
 --   * api_executor: aceita termo, revoga, liga captura, pergunta. Não anota uso de credencial, não cria
---     credencial, não muda nota e não põe envio na rua: só devolve à fila um envio que já existe.
+--     credencial, não muda nota e não põe envio na rua: só devolve à fila um pedido que já parou.
 --   * worker_executor: o mesmo que a API, mais o que só a rotina grava (notas, envios, itens).
---   * cofre_executor: não herda de ninguém. Lê o que precisa para decidir e grava a trilha do uso.
+--   * cofre_executor (o que usa): não herda de ninguém. Lê o que precisa para decidir e grava a trilha do uso.
+--   * deposito_executor (o que recebe arquivo de fora): também não herda. Só inclui credencial nova; não
+--     lê as que existem, não muda nenhuma e não vê a trilha.
 -- Ninguém apaga linha destas tabelas; o que se apaga sai pela faxina, em função própria.
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'worker_executor') then create role worker_executor nologin nobypassrls inherit; end if;
   if not exists (select 1 from pg_roles where rolname = 'cofre_executor') then create role cofre_executor nologin nobypassrls noinherit; end if;
+  if not exists (select 1 from pg_roles where rolname = 'deposito_executor') then create role deposito_executor nologin nobypassrls noinherit; end if;
 end $$;
 grant api_executor to worker_executor;
-grant usage on schema public, heild_interno to api_executor, worker_executor, cofre_executor;
+grant usage on schema public, heild_interno to api_executor, worker_executor, cofre_executor, deposito_executor;
 
 -- A mesma regra de antes (o escritório das claims), sem passar pelo esquema `auth`: usá-lo obrigaria o
 -- cofre a herdar de `authenticated`, que lê todas as tabelas.
@@ -519,29 +529,52 @@ grant insert, update on public.nota to worker_executor;
 -- O evento de uma nota não muda depois de gravado.
 grant insert on public.nota_evento to worker_executor;
 
-grant select, insert on public.credencial to cofre_executor;
+grant select on public.credencial to cofre_executor;
 grant update (situacao, cofre_ref, ultimo_uso_em, usos, confirmada_em) on public.credencial to cofre_executor;
 grant select, insert, update on public.credencial_uso to cofre_executor;
 grant select (escritorio_id, id, conector_id, ambiente, situacao) on public.conexao to cofre_executor;
 grant select (escritorio_id, id, nome, documento) on public.cliente to cofre_executor;
 grant select on public.cartao_aprovacao to cofre_executor;
 grant select (escritorio_id, id, estado) on public.execucao to cofre_executor;
--- O perfil de quem envia o certificado (a mesma conta da API) e o fecho da trilha na cadeia do escritório.
-grant select on public.escritorio, public.usuario, public.vinculo_setor, public.excecao_tela, public.carteira_cliente, public.assinatura to cofre_executor;
-grant insert on public.evento to cofre_executor;
-grant usage on sequence public.versao_linha to cofre_executor;
-grant select, insert on public.mudanca to cofre_executor;
-grant select, insert, update on public.cadeia_evento to cofre_executor;
+-- Quem decidiu o cartão tem de existir no escritório.
+grant select (escritorio_id, id) on public.usuario to cofre_executor;
 
--- O que cada papel faz com uma credencial: revogada não volta; o cofre só recebe e desiste.
+grant insert on public.credencial to deposito_executor;
+grant select (escritorio_id, id, nome, documento) on public.cliente to deposito_executor;
+-- O perfil de quem envia o certificado: a mesma conta da API.
+grant select on public.escritorio, public.usuario, public.vinculo_setor, public.excecao_tela, public.carteira_cliente, public.assinatura to deposito_executor;
+
+-- As duas metades gravam na cadeia do escritório, e só os eventos que são delas.
+grant insert on public.evento to cofre_executor, deposito_executor;
+grant usage on sequence public.versao_linha to cofre_executor, deposito_executor;
+grant select, insert on public.mudanca to cofre_executor, deposito_executor;
+grant select, insert, update on public.cadeia_evento to cofre_executor, deposito_executor;
+create policy evento_do_cofre on public.evento as restrictive for insert to cofre_executor with check (nome = 'credencial.usar');
+create policy evento_do_deposito on public.evento as restrictive for insert to deposito_executor with check (nome = 'credencial.receber');
+
+-- O caminho de uma credencial. Sair de uso vale na hora, mas o que a API ou o worker tiram de uso só é
+-- apagado depois de sete dias: é o gatilho que marca a data, e nenhum dos dois pode mudá-la. Dentro dela
+-- a revogada volta, com o termo que tinha; depois, nunca.
 create or replace function public.credencial_ciclo() returns trigger language plpgsql as $$
 begin
   if tg_op = 'INSERT' then
-    if new.situacao <> 'a_vincular' or new.confirmada_em is not null then raise exception 'Credencial nasce sem termo e sem confirmação.' using errcode = '42501'; end if;
+    if new.situacao <> 'a_vincular' or new.confirmada_em is not null or new.termo_aceito_em is not null or new.servicos_autorizados <> '{}' or new.apagar_em is not null then raise exception 'Credencial nasce sem termo e sem confirmação.' using errcode = '42501'; end if;
     return new;
   end if;
-  if old.situacao = 'revogada' and new.situacao <> 'revogada' then raise exception 'Credencial revogada não volta (%).', old.id using errcode = '42501'; end if;
-  if current_user = 'cofre_executor' and new.situacao <> old.situacao and not (old.situacao = 'a_vincular' and new.situacao = 'revogada') then raise exception 'O cofre não aceita termo nem troca credencial.' using errcode = '42501'; end if;
+  if new.situacao = old.situacao then
+    if old.situacao = 'revogada' and new.servicos_autorizados <> old.servicos_autorizados then raise exception 'Credencial revogada não muda (%).', old.id using errcode = '42501'; end if;
+    return new;
+  end if;
+  if new.situacao = 'a_vincular' then raise exception 'Credencial aceita não volta a esperar o termo (%).', old.id using errcode = '42501'; end if;
+  if old.situacao = 'revogada' then
+    if new.situacao <> 'ativa' or old.cofre_ref is null or old.termo_aceito_em is null or old.apagar_em is null or old.apagar_em <= now() or new.servicos_autorizados <> old.servicos_autorizados or new.termo_versao is distinct from old.termo_versao then
+      raise exception 'Credencial revogada só volta dentro da carência, com o mesmo termo (%).', old.id using errcode = '42501';
+    end if;
+  end if;
+  if current_user = 'cofre_executor' and not (old.situacao = 'a_vincular' and new.situacao = 'revogada') then raise exception 'O cofre não aceita termo nem troca credencial.' using errcode = '42501'; end if;
+  if new.situacao = 'ativa' then new.apagar_em := null;
+  elsif current_user in ('api_executor', 'worker_executor') then new.apagar_em := greatest(coalesce(old.apagar_em, '-infinity'), now() + interval '7 days');
+  end if;
   return new;
 end $$;
 create trigger ciclo before insert or update on public.credencial for each row execute function public.credencial_ciclo();
@@ -555,19 +588,22 @@ begin
 end $$;
 create trigger so_fecha before update on public.credencial_uso for each row execute function public.credencial_uso_so_fecha();
 
--- A API pergunta (consulta) e, no envio que já existe, só o devolve à fila com o que a pessoa decidiu:
--- não cria envio, não troca o que vai sair, a chave, o cartão nem a resposta.
+-- A fila é do worker: o que está nela sai com o certificado. A API faz e fecha a própria consulta, na
+-- hora, e no que já parou só devolve à fila, com o que a pessoa decidiu. Não põe nada novo na fila, não
+-- troca o que vai sair, a chave, o cartão nem a resposta, e não apaga a dúvida de um envio.
 create or replace function public.conexao_execucao_da_api() returns trigger language plpgsql as $$
-declare livres text[] := array['situacao','tentativas','proxima_em','em_execucao_ate','terminado_em','motivo','pode_ter_saido','resolucao','erro_codigo','erro_texto','codigo_externo','atualizado_em'];
+declare
+  livres text[] := array['situacao','tentativas','proxima_em','em_execucao_ate','terminado_em','motivo','resolucao','erro_codigo','erro_texto','codigo_externo','atualizado_em'];
+  do_fecho text[] := livres || array['do_cache','custo_centavos','duracao_ms'];
 begin
   if current_user <> 'api_executor' then return new; end if;
   if tg_op = 'INSERT' then
-    if new.tipo <> 'consulta' then raise exception 'A API não cria envio nem captura: isso é do worker.' using errcode = '42501'; end if;
+    if new.tipo <> 'consulta' or new.situacao not in ('em_andamento', 'ok') then raise exception 'A API não põe nada na fila: isso é do worker.' using errcode = '42501'; end if;
     return new;
   end if;
-  if old.tipo = 'consulta' and new.tipo = 'consulta' then return new; end if;
-  if new.situacao <> 'na_fila' or (to_jsonb(new) - livres) <> (to_jsonb(old) - livres) then raise exception 'A API só devolve um envio à fila (%).', old.id using errcode = '42501'; end if;
-  return new;
+  if old.tipo = 'consulta' and old.situacao = 'em_andamento' and new.situacao in ('ok', 'falhou') and (to_jsonb(new) - do_fecho) = (to_jsonb(old) - do_fecho) then return new; end if;
+  if old.situacao in ('morta', 'em_duvida') and new.situacao = 'na_fila' and (to_jsonb(new) - livres) = (to_jsonb(old) - livres) then return new; end if;
+  raise exception 'A API só devolve à fila o que já parou (%).', old.id using errcode = '42501';
 end $$;
 create trigger da_api before insert or update on public.conexao_execucao for each row execute function public.conexao_execucao_da_api();
 
@@ -665,17 +701,25 @@ language sql stable security definer set search_path = public as $$
   select distinct k.escritorio_id from public.conexao_cursor k
 $$;
 
--- O cifrado que já não serve a ninguém: revogada, vencida, enviada e nunca aceita, ou substituída por
--- uma que já funcionou, esta ou uma posterior (antes disso a troca pode ser desfeita, e revogar a nova
--- que nunca funcionou não libera a antiga). O cofre apaga o objeto e limpa a referência.
+-- O envio que não terminou: a credencial morre na hora, sem carência (ninguém chegou a aceitar). O
+-- depósito não muda credencial nenhuma por si; isto só alcança a que acabou de entrar, no escritório dele.
+create or replace function heild_interno.desistir_do_deposito(p_id text) returns void
+language sql security definer set search_path = public as $$
+  update public.credencial set situacao = 'revogada', apagar_em = now()
+  where escritorio_id = public.escritorio_atual() and id = p_id and situacao = 'a_vincular' and criado_em > now() - interval '1 hour'
+$$;
+
+-- O cifrado que já não serve a ninguém: revogada ou vencida com a carência cumprida, enviada e nunca
+-- aceita, ou substituída por uma que já funcionou, esta ou uma posterior (antes disso a troca pode ser
+-- desfeita, e revogar a nova que nunca funcionou não libera a antiga). O cofre apaga e limpa a referência.
 create or replace function heild_interno.cifrados_a_apagar(p_agora timestamptz, p_limite integer)
 returns table (escritorio_id text, credencial_id text)
 language sql stable security definer set search_path = public as $$
   select c.escritorio_id, c.id from public.credencial c
   where c.cofre_ref is not null and (
-    c.situacao in ('revogada','vencida')
+    (c.situacao in ('revogada','vencida') and c.apagar_em <= p_agora)
     or (c.situacao = 'a_vincular' and c.criado_em < p_agora - interval '1 day')
-    or (c.situacao = 'substituida' and (c.valido_ate <= p_agora or exists (
+    or (c.situacao = 'substituida' and c.apagar_em <= p_agora and (c.valido_ate <= p_agora or exists (
       select 1 from public.credencial n where n.escritorio_id = c.escritorio_id and n.confirmada_em is not null and (n.id = c.substituida_por or (
         n.criado_em > c.criado_em and n.tipo = c.tipo and n.cliente_id is not distinct from c.cliente_id and n.usuario_id is not distinct from c.usuario_id and n.destino is not distinct from c.destino))))))
   limit least(p_limite, 1000)
@@ -697,8 +741,8 @@ $$;
 do $$
 declare f text; papel text;
 begin
-  foreach f in array array['limpar_conectores(timestamptz)','lacunas_vencidas(timestamptz, integer)','religar_ensaiadas(timestamptz, text[])','usos_sem_desfecho(timestamptz, integer)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)','escritorios_com_captura()'] loop
-    papel := case when f like 'usos_sem%' or f like 'cifrados_a%' then 'cofre_executor' when f like 'conexao_do_webhook%' then 'api_executor' else 'worker_executor' end;
+  foreach f in array array['limpar_conectores(timestamptz)','lacunas_vencidas(timestamptz, integer)','religar_ensaiadas(timestamptz, text[])','usos_sem_desfecho(timestamptz, integer)','desistir_do_deposito(text)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)','escritorios_com_captura()'] loop
+    papel := case when f like 'usos_sem%' or f like 'cifrados_a%' then 'cofre_executor' when f like 'desistir_do%' then 'deposito_executor' when f like 'conexao_do_webhook%' then 'api_executor' else 'worker_executor' end;
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to ' || papel;
   end loop;

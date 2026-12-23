@@ -2,7 +2,7 @@
  * Os logins do banco, um para cada processo. Nenhum tem BYPASSRLS nem privilégio próprio em tabela
  * (noinherit): cada um só assume o papel dele, por transação, e é o papel que grava.
  */
-export const LOGINS = { api: ['app_api', 'api_executor'], worker: ['app_worker', 'worker_executor'], cofre: ['app_cofre', 'cofre_executor'] } as const
+export const LOGINS = { api: ['app_api', 'api_executor'], worker: ['app_worker', 'worker_executor'], cofre: ['app_cofre', 'cofre_executor'], deposito: ['app_deposito', 'deposito_executor'] } as const
 export type Processo = keyof typeof LOGINS
 
 /** `trocar_senha: false` (local) só define a senha de quem nasce agora. */
@@ -18,7 +18,7 @@ export function sqlDoLogin(processo: Processo, senha: string, o: { usuario?: str
 /** As senhas dos logins na nuvem: a da API é obrigatória; as outras, quando o worker e o cofre forem para o ar. */
 export function senhasDosLogins(env: NodeJS.ProcessEnv): Partial<Record<Processo, string>> {
   const senhas: Partial<Record<Processo, string>> = {}
-  for (const [p, nome] of [['worker', 'HEILD_PG_SENHA_WORKER'], ['cofre', 'HEILD_PG_SENHA_COFRE']] as const) {
+  for (const [p, nome] of [['worker', 'HEILD_PG_SENHA_WORKER'], ['cofre', 'HEILD_PG_SENHA_COFRE'], ['deposito', 'HEILD_PG_SENHA_DEPOSITO']] as const) {
     const senha = env[nome]
     if (!senha) continue
     if (senha.length < 24) throw new Error(`${nome}: a senha do login ${LOGINS[p][0]}, com 24 caracteres ou mais.`)

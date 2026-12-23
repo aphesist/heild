@@ -79,8 +79,8 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
         const [n] = await tx`select id, cliente_id, numero, emitente_nome, emitente_documento, conclusiva_ate, situacao, manifestacao, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando from nota n where id = ${e.nota_id} for update of n`
         if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         const antes = prazoDaConclusiva(n as never, agora())
-        if (!antes) throw new ErroRegra('NAO_MANIFESTAVEL', 'Só vale para NF-e autorizada, recebida pelo cliente e ainda sem manifestação conclusiva.', 'nota_id')
-        if (antes.nao_reconhecida === e.nao_reconhece) return ok({ nota_id: e.nota_id, conclusiva: antes, mudou: false })
+        if (!antes && (e.nao_reconhece || !n.nao_reconhecida_em)) throw new ErroRegra('NAO_MANIFESTAVEL', 'Só vale para NF-e autorizada, recebida pelo cliente e ainda sem manifestação conclusiva.', 'nota_id')
+        if (antes?.nao_reconhecida === e.nao_reconhece) return ok({ nota_id: e.nota_id, conclusiva: antes, mudou: false })
         const em = e.nao_reconhece ? agora() : null
         await tx`update nota set nao_reconhecida_em = ${em}, nao_reconhecida_por = ${em ? nomeDoAtor(ctx.ator) : null} where id = ${e.nota_id}`
         await d().eventos.gravar(tx, ctx, { nome: 'nota.marcar_nao_reconhecida', ferramenta: 'nota.marcar_nao_reconhecida', nivel: 'executar', resultado: 'ok', texto: `${e.nao_reconhece ? 'Anotou que o cliente não reconhece' : 'Desfez a anotação de que o cliente não reconhece'} a NF-e ${n.numero as string} de ${(n.emitente_nome ?? n.emitente_documento) as string}`, cliente_id: n.cliente_id as string, setor: 'notas', resultado_ref: e.nota_id, argumentos_resumo: { nota_id: e.nota_id, nao_reconhece: e.nao_reconhece } })

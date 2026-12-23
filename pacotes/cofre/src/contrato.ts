@@ -173,6 +173,8 @@ export interface CredencialPublica {
   confirmada_em: string | null
   ultimo_uso_em: string | null
   usos: number
+  /** Saiu de uso: o arquivo é apagado nesta data. A revogada volta até lá (`credencial.desfazer_revogacao`). */
+  apagar_em: string | null
 }
 
 /** A resposta que veio pelo cofre foi conferida e é boa: a credencial funciona, e o cartão está gasto. */

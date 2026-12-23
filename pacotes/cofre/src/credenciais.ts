@@ -40,6 +40,7 @@ export const publica = (l: Linha): CredencialPublica => ({
   confirmada_em: iso(l.confirmada_em),
   ultimo_uso_em: iso(l.ultimo_uso_em),
   usos: Number(l.usos),
+  apagar_em: iso(l.apagar_em ?? null),
 })
 
 /** Escritório ou cliente: quem é o titular de cada tipo que passa por arquivo ou token. */
@@ -53,6 +54,8 @@ export const NOME_DO_TIPO: Record<TipoCredencial, string> = {
   chave_nuvem: 'chave de armazenamento',
 }
 
+/** Tantas revogações em um dia não são rotina: é engano em série, ou alguém com a conta de outro. */
+export const REVOGACOES_EM_SERIE = 3
 /** Régua do vencimento (08, 3.1): dias antes em que se avisa, uma vez cada. */
 export const REGUA_VENCIMENTO = [30, 15, 5] as const
 
@@ -176,9 +179,9 @@ export class Credenciais {
   }
 
   /**
-   * Revoga de vez. O histórico de uso fica; o cifrado é apagado pela faxina do cofre. O cliente que
-   * revoga tira tudo o que é dele, inclusive o certificado anterior ainda guardado para desfazer a
-   * troca. A equipe revoga um por vez: revogar o novo que nunca funcionou não apaga o antigo.
+   * Revoga: para de valer na hora, e o arquivo é apagado sete dias depois (o banco marca a data, e nem a
+   * API nem o worker a mudam). Até lá dá para desfazer. O histórico de uso fica. O cliente que revoga 
+   * tira tudo o que é dele, inclusive o certificado anterior ainda guardado para desfazer a troca. A equipe revoga um por vez: revogar o novo que nunca funcionou não apaga o antigo.
    */
   async revogar(ctx: ContextoExec, e: { credencial_id: string; motivo: string; ferramenta?: string }): Promise<CredencialPublica> {
     const ferramenta = e.ferramenta ?? 'credencial.revogar'
@@ -196,8 +199,40 @@ export class Credenciais {
         argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, motivo: e.motivo },
       })
       await avisar(tx, {
-        chave: `credencial-revogada:${l.id}`, prioridade: 'alta', categoria: 'sistema', cliente_id: l.cliente_id, setor_id: null,
-        titulo: `Credencial revogada: ${l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: 'As capturas que usavam esta credencial pararam. O histórico de uso foi mantido.',
+        chave: `credencial-revogada:${l.id}:${this.agora().toISOString().slice(0, 16)}`, prioridade: 'alta', categoria: 'sistema', cliente_id: l.cliente_id, setor_id: null,
+        titulo: `Credencial revogada: ${l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: `As capturas que usavam esta credencial pararam. O histórico de uso foi mantido.${n!.cofre_ref && n!.apagar_em ? ` O arquivo é apagado em ${dataBr(n!.apagar_em)}; até lá dá para desfazer em Configurações, Conectores.` : ''}`,
+      })
+      await avisarRevogacoesEmSerie(tx, this.agora())
+      return publica(n!)
+    })
+  }
+
+  /**
+   * Desfaz a revogação dentro da carência, com o termo que valia. O que o cliente revogou só ele traz de
+   * volta, e isso conta como um aceite novo dele; o que a equipe revogou, o cliente ou um Administrador.
+   */
+  async desfazerRevogacao(ctx: ContextoExec, e: { credencial_id: string; ferramenta?: string }): Promise<CredencialPublica> {
+    const ferramenta = e.ferramenta ?? 'credencial.desfazer_revogacao'
+    exigirPessoa(ctx, ferramenta)
+    const doCliente = ctx.ator.tipo === 'pessoa_cliente'
+    if (ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel !== 'administrador') throw new ErroPermissao(ferramenta, 'Só um Administrador desfaz a revogação de uma credencial.')
+    return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
+      const l = await this.obter(tx, ctx, e.credencial_id, true)
+      if (l.situacao === 'ativa') return publica(l)
+      const agora = this.agora()
+      if (l.situacao !== 'revogada') throw new ErroRegra('CREDENCIAL_INATIVA', `Esta credencial está ${l.situacao}, e não revogada.`, 'credencial_id')
+      if (!l.cofre_ref || !emDia(l.apagar_em, agora)) throw new ErroRegra('CREDENCIAL_INATIVA', 'O prazo para desfazer acabou e o arquivo foi apagado. Envie o certificado de novo.', 'credencial_id')
+      if (!l.termo_aceito_em) throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial foi revogada antes do aceite do termo. Envie o arquivo de novo.', 'credencial_id')
+      if (l.revogada_por === 'pessoa_cliente' && !doCliente) throw new ErroRegra('TERMO_DO_CLIENTE', 'Foi o cliente que revogou. Só ele desfaz, no app dele.', 'credencial_id')
+      if (l.valido_ate !== null && !emDia(l.valido_ate, agora)) throw new ErroRegra('CREDENCIAL_VENCIDA', 'O certificado já venceu. Envie o novo.', 'credencial_id')
+      const [outra] = await tx`select 1 from credencial where situacao = 'ativa' and tipo = ${l.tipo} and coalesce(cliente_id, '') = ${l.cliente_id ?? ''} and coalesce(usuario_id, '') = ${l.usuario_id ?? ''} and coalesce(destino, '') = ${l.destino ?? ''}`
+      if (outra) throw new ErroRegra('CREDENCIAL_INATIVA', 'Já há outra credencial ativa no lugar desta.', 'credencial_id')
+      const aceite = l.revogada_por === 'pessoa_cliente' ? { por: 'pessoa_cliente', em: agora } : { por: l.termo_aceito_por, em: l.termo_aceito_em }
+      const [n] = await tx`update credencial set situacao = 'ativa', revogada_em = null, revogada_motivo = null, revogada_por = null, termo_aceito_por = ${aceite.por}, termo_aceito_em = ${aceite.em} where id = ${l.id} returning *`
+      await this.eventos.gravar(tx, ctx, {
+        nome: 'credencial.desfazer_revogacao', ferramenta, nivel: 'executar', resultado: 'ok', cliente_id: l.cliente_id, resultado_ref: l.id,
+        texto: `${nomeDoAtor(ctx.ator)} desfez a revogação de ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
+        argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, revogada_em: iso(l.revogada_em), revogada_por: l.revogada_por, motivo: l.revogada_motivo },
       })
       return publica(n!)
     })
@@ -248,6 +283,21 @@ export class Credenciais {
       order by array_position(${e.tipos}::text[], tipo), criado_em desc limit 1`
     return linhas[0] ?? null
   }
+}
+
+const dataBr = (d: unknown) => new Date(d as string).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+
+/**
+ * Várias credenciais revogadas em um dia chamam os Administradores enquanto ainda dá para desfazer. Quem
+ * revoga avisa; a ronda do worker confere de novo pelas datas do banco, para o aviso não depender da API.
+ */
+export async function avisarRevogacoesEmSerie(tx: Tx, agora: Date) {
+  const [r] = await tx`select count(distinct (tipo, coalesce(cliente_id, ''), coalesce(destino, '')))::int as n, min(apagar_em) as primeira from credencial where situacao = 'revogada' and cofre_ref is not null and apagar_em > ${new Date(agora.getTime() + 6 * 86_400_000)}`
+  if (r!.n < REVOGACOES_EM_SERIE) return
+  await avisar(tx, {
+    chave: `credenciais-revogadas-em-serie:${agora.toISOString().slice(0, 10)}`, prioridade: 'urgente', categoria: 'sistema', cliente_id: null, setor_id: null,
+    titulo: `${r!.n} credenciais revogadas em um dia`, corpo: `Se não foi de propósito, desfaça em Configurações, Conectores até ${dataBr(r!.primeira)}, quando os arquivos começam a ser apagados, e troque as senhas de quem administra o escritório.`,
+  })
 }
 
 /** Notificação ao Administrador, uma vez por chave. */

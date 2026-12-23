@@ -878,12 +878,13 @@ export class Motor {
       if (d.decisao === 'editar') {
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        const r = await rodarValidadores(passo.revalidar ?? [], dadosDaRevalidacao(s, v.data), tx)
-        const falhas = r.filter((x) => !x.ok)
-        if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>
         status = 'editado_e_aprovado'
       }
+      // Aprovar também confere: entre o pedido e a decisão podem passar dias, e quem decide precisa saber
+      // agora que o ato não cabe mais, e não depois de aprovar. O cartão continua pendente.
+      const falhas = (await rodarValidadores(passo.revalidar ?? [], dadosDaRevalidacao(s, argumentos), tx)).filter((x) => !x.ok)
+      if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
       const evento_id = await decidir(status, status === 'editado_e_aprovado' ? argumentos : undefined)
       await tx`update execucao set cartao_id = null where id = ${ex.id}`
       await this.concluirPasso(tx, ex, ex.passo_atual, ex.tentativa_passo, passo, {

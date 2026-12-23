@@ -49,6 +49,8 @@ export async function criarBoss(url: string, opcoes: { supervisaoSegundos?: numb
   await boss.start().catch((e: Error) => {
     // Quem não é dono não cria nem migra a fila: diz o passo que faltou, em vez do erro da biblioteca.
     if (opcoes.publicado && /not installed|requires migrations/.test(e.message)) throw new Error(`${PUBLIQUE}: a fila não existe ou é de outra versão neste banco.`)
+    // O direito sobre a fila é dado na publicação, aos logins que existiam nela.
+    if ((e as Error & { code?: string }).code === '42501') throw new Error(`Publique de novo (npm run publicar -w @heild/notas): o login deste processo não tem direito sobre a fila. É o que acontece quando ele é criado depois da publicação.`)
     throw e
   })
   return boss

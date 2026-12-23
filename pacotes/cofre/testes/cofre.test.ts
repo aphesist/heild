@@ -51,6 +51,8 @@ async function a1Ativo(m: ReturnType<typeof montar>, a1 = gerarA1({ cnpj: s.cnpj
 }
 const codigo = (p: Promise<unknown>) => p.then(() => 'passou', (e) => (e as ErroCofre).codigo)
 
+const daquiA = (dias: number) => new Date(Date.now() + dias * 86_400_000)
+
 describe('envelope', () => {
   it('abre só com o mesmo escritório e a mesma credencial, e percebe adulteração', async () => {
     const kms = new KmsLocal()
@@ -276,7 +278,8 @@ describe('token, chave e OAuth', () => {
 
 describe('ciclo de vida', () => {
   it('trocar substitui a antiga; a faxina apaga o cifrado do que não vale mais', async () => {
-    const m = montar()
+    let dias = 0
+    const m = montar({ agora: () => daquiA(dias) })
     const velho = await a1Ativo(m)
     const novo = await a1Ativo(m)
     const { itens } = await m.credenciais.listar(admin, { cliente_id: s.cliente })
@@ -290,6 +293,10 @@ describe('ciclo de vida', () => {
     await m.cofre.faxina()
     expect(m.guarda.objetos.size).toBe(2)
     await m.cofre.confirmar({ escritorio_id: s.esc, credencial_id: novo.id, conector: 'dfe', capacidade: 'nfe.distribuir' }, CHAMADORES.worker)
+    await m.cofre.faxina()
+    expect(m.guarda.objetos.size).toBe(2)
+    // E nem então na hora: sete dias depois de sair de uso.
+    dias = 8
     await m.cofre.faxina()
     expect([...m.guarda.objetos.keys()]).toEqual([`${s.esc}/${novo.id}`])
     // Repetir o vínculo não gera segunda rotação.

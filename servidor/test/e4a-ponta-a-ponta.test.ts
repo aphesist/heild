@@ -9,12 +9,13 @@ import { normalizarCnpj } from '@heild/dominio'
 import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
-import { comPapel, conectar, criarProcessos, FornecedorDemonstracao, PAPEL_COFRE, PortaEventos, type Processos } from '@heild/processos'
+import { comPapel, conectar, criarProcessos, FornecedorDemonstracao, PAPEL_DEPOSITO, PortaEventos, type Processos } from '@heild/processos'
 import { AC_TESTE_PEM, gerarA1 } from '../../pacotes/cofre/testes/a1.ts'
 import { FORNECEDOR, procNFe } from '../../pacotes/notas/testes/documentos.ts'
 import { simulador, type Simulador } from '../../pacotes/notas/testes/simulador.ts'
 import { criarApp } from '../src/app.ts'
-import { autoridadesDoCofre, guardaDoAmbiente, papelDoAmbiente } from '../src/cofre/ambiente.ts'
+import { conferirDataApi } from '../src/banco/data-api.ts'
+import { autoridadesDoCofre, conferirBancoFechado, conferirDemonstracao, guardaDoAmbiente, papelDoAmbiente, TABELAS_FECHADAS } from '../src/cofre/ambiente.ts'
 import { criarCofreInterno, criarCofrePublico } from '../src/cofre/app.ts'
 import { config } from '../src/config.ts'
 import { conectar as conectarDaApi, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
@@ -23,7 +24,7 @@ import { entrar, ferramenta } from './ajuda.ts'
 
 /**
  * E4A pela API, com cada processo no seu lugar e no login dele do banco (`app_api`, `app_worker`,
- * `app_cofre`; só a publicação usa o dono): o app manda o certificado ao cofre (HTTP), aceita o
+ * `app_cofre`, `app_deposito`; só a publicação usa o dono): o app manda o certificado ao cofre (HTTP), aceita o
  * termo na API, o worker captura pelo cofre (HTTP interno, com token de serviço) no governo
  * simulado, e as notas aparecem na API.
  */
@@ -42,6 +43,7 @@ let app: FastifyInstance
 let publico: FastifyInstance
 let interno: FastifyInstance
 let sqlCofre: ReturnType<typeof conectar>
+let sqlDeposito: ReturnType<typeof conectar>
 let sessoes: ReturnType<typeof conectarDaApi>
 let token: string
 let cnpj: string
@@ -56,9 +58,10 @@ beforeAll(async () => {
   m = await simulador()
   const conectores = conectoresDeNotas()
   sqlCofre = conectar(config.pgCofre, 4)
-  sessoes = conectarDaApi(config.pgCofre, 'heild-cofre-teste', 2)
-  const cofre = new Cofre({ sql: sqlCofre, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede })
-  publico = criarCofrePublico({ cofre, sql: comPapel(sessoes, PAPEL_COFRE), logs })
+  sqlDeposito = conectar(config.pgDeposito, 2)
+  sessoes = conectarDaApi(config.pgDeposito, 'heild-deposito-teste', 2)
+  const cofre = new Cofre({ sql: sqlCofre, sql_deposito: sqlDeposito, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede })
+  publico = criarCofrePublico({ cofre, sql: comPapel(sessoes, PAPEL_DEPOSITO), logs })
   interno = criarCofreInterno({ cofre, tokens: TOKENS, logs })
   await interno.listen({ port: 0, host: '127.0.0.1' })
   const remoto = new CofreRemoto({ url: `http://127.0.0.1:${(interno.server.address() as AddressInfo).port}`, token: TOKENS.worker })
@@ -82,6 +85,7 @@ afterAll(async () => {
   await worker?.parar()
   await Promise.all([publico?.close(), interno?.close()])
   await sqlCofre?.end()
+  await sqlDeposito?.end()
   await sessoes?.end()
   await m?.fechar()
 })
@@ -117,7 +121,7 @@ describe('E4A pela API', () => {
     expect((await ler('credencial.usar', { credencial_id })).usos.length).toBeGreaterThan(0)
 
     // A vencida não volta, mesmo pela API.
-    await adm`update credencial set valido_ate = now() - interval '1 day', situacao = 'a_vincular' where escritorio_id = ${ESC} and id = ${credencial_id}`
+    await adm`update credencial set valido_ate = now() - interval '1 day', situacao = 'substituida' where escritorio_id = ${ESC} and id = ${credencial_id}`
     expect(await ferramenta(app, token, 'credencial.vincular', { credencial_id, servicos_autorizados: ['captura'], termo_versao: 'v1' })).toMatchObject({ status: 422, corpo: { codigo: 'CREDENCIAL_VENCIDA' } })
     const cadeia = await ferramenta(app, token, 'auditoria.verificar_cadeia', {}, { chave: null })
     expect(cadeia.corpo.dados).toMatchObject({ ok: true })
@@ -125,10 +129,10 @@ describe('E4A pela API', () => {
 
   it('cada processo entra com o login dele e só assume o próprio papel', async () => {
     const quem = async (sql: { unsafe: (t: string) => PromiseLike<unknown> }) => ((await sql.unsafe(`select session_user as login, (select rolsuper or rolbypassrls from pg_roles where rolname = session_user) as forte`)) as { login: string; forte: boolean }[])[0]
-    expect([await quem(sqlApi()), await quem(worker.sql), await quem(sqlCofre)]).toEqual([{ login: 'app_api', forte: false }, { login: 'app_worker', forte: false }, { login: 'app_cofre', forte: false }])
+    expect([await quem(sqlApi()), await quem(worker.sql), await quem(sqlCofre), await quem(sqlDeposito)]).toEqual(['app_api', 'app_worker', 'app_cofre', 'app_deposito'].map((login) => ({ login, forte: false })))
     // Fora do papel, o login não lê nada; e trocar de papel só vale para o dele.
-    for (const sql of [sqlApi(), worker.sql, sqlCofre]) await expect(sql.unsafe('select 1 from credencial')).rejects.toThrow(/permission denied/)
-    for (const [sql, papel] of [[sqlApi(), 'worker_executor'], [sqlApi(), 'cofre_executor'], [worker.sql, 'cofre_executor'], [sqlCofre, 'api_executor'], [sqlCofre, 'worker_executor'], [sqlCofre, 'postgres']] as const) await expect(sql.unsafe(`set role ${papel}`), papel).rejects.toThrow(/permission denied/)
+    for (const sql of [sqlApi(), worker.sql, sqlCofre, sqlDeposito]) await expect(sql.unsafe('select 1 from credencial')).rejects.toThrow(/permission denied/)
+    for (const [sql, papel] of [[sqlApi(), 'worker_executor'], [sqlApi(), 'cofre_executor'], [worker.sql, 'cofre_executor'], [sqlCofre, 'api_executor'], [sqlCofre, 'worker_executor'], [sqlCofre, 'postgres'], [sqlCofre, 'deposito_executor'], [sqlDeposito, 'cofre_executor'], [sqlDeposito, 'api_executor'], [sqlApi(), 'deposito_executor']] as const) await expect(sql.unsafe(`set role ${papel}`), papel).rejects.toThrow(/permission denied/)
   })
 
   it('o token da API não usa certificado: recusado pela porta interna, com o registro de quem tentou', async () => {
@@ -196,6 +200,34 @@ describe('E4A pela API', () => {
     writeFileSync(pem, AC_TESTE_PEM)
     expect(autoridadesDoCofre({ HEILD_ICP_CADEIA: pem }, 'postgres://x@db/heild', 'deposito')).toHaveLength(1)
     rmSync(pasta, { recursive: true })
+  })
+
+  it('o cofre não sobe com a Data API alcançando as tabelas dele, nem o depósito de verdade com a demonstração ligada', async () => {
+    // As tabelas da lista são as da migração: nenhuma fica de fora sem alguém notar.
+    const minhas = await adm`select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('worker_executor', c.oid, 'select') and (c.relname like 'cone%' or c.relname like 'credencial%' or c.relname in ('nota', 'nota_evento')) and c.relname <> 'conector_core' order by 1`
+    expect([...TABELAS_FECHADAS].sort()).toEqual(minhas.map((l) => l.t))
+    for (const sql of [sqlCofre, sqlDeposito]) await expect(conferirBancoFechado(sql)).resolves.toBeUndefined()
+    await adm`grant select on public.nota to service_role`
+    try {
+      await expect(conferirBancoFechado(sqlCofre)).rejects.toThrow(/Data API tem direito em nota\./)
+    } finally {
+      await adm`revoke all on public.nota from service_role`
+    }
+    expect(() => conferirDemonstracao({ HEILD_COFRE_BUCKET: 'b' }, 'deposito', true)).toThrow(/HEILD_DEMONSTRACAO=0/)
+    expect(() => conferirDemonstracao({ HEILD_COFRE_BUCKET: 'b' }, 'deposito', false)).not.toThrow()
+    expect(() => conferirDemonstracao({}, 'os_dois', true)).not.toThrow()
+  })
+
+  it('a API confere que a Data API está desligada, e só avisa quando o projeto não responde', async () => {
+    const pedidos: string[] = []
+    const responder = (status: number) => ((url: string) => (pedidos.push(url), Promise.resolve(new Response(status === 503 ? 'x' : '[]', { status })))) as unknown as typeof fetch
+    const o = { url: 'https://projeto.exemplo', chave: 'chave-de-servico', demonstracao: false }
+    expect(await conferirDataApi({ ...o, buscar: responder(503) })).toBe('desligada')
+    await expect(conferirDataApi({ ...o, buscar: responder(200) })).rejects.toThrow(/ligada \(respondeu 200\)/)
+    await expect(conferirDataApi({ ...o, buscar: responder(401) })).rejects.toThrow(/ligada/)
+    expect(await conferirDataApi({ ...o, buscar: (() => Promise.reject(new Error('fora'))) as never })).toBe('sem_resposta')
+    expect(pedidos[0]).toBe('https://projeto.exemplo/rest/v1/credencial?select=id&limit=0')
+    for (const fora of [{ demonstracao: true }, { url: null }, { chave: null }]) expect(await conferirDataApi({ ...o, ...fora, buscar: responder(200) })).toBe('nao_se_aplica')
   })
 
   it('configuração torta do cofre não derruba a API: só o que depende dele responde o que falta', async () => {

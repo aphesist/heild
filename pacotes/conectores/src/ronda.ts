@@ -1,4 +1,4 @@
-import { avisar } from '@heild/cofre'
+import { avisar, avisarRevogacoesEmSerie } from '@heild/cofre'
 import { comEscritorio, facilidades, mais, type Dependencias, type Linha } from './base.ts'
 import { pedirNaFila } from './chamada.ts'
 
@@ -15,6 +15,7 @@ const AVISOS_SEM_CONSULTA = [30, 10] as const
 export async function rondaDoEscritorio(d: Dependencias, escritorio_id: string): Promise<void> {
   const agora = d.agora()
   await comEscritorio(d.sql, escritorio_id, async (tx) => {
+    await avisarRevogacoesEmSerie(tx, agora)
     // Captura que ninguém consulta: antes de o órgão começar a apagar o que ela ainda não leu.
     const cursores = await tx`
       select k.conexao_id, k.capacidade, k.alvo, k.cliente_id, k.ultima_consulta_em, k.motivo, x.conector_id, c.nome from conexao_cursor k
@@ -38,7 +39,7 @@ export async function rondaDoEscritorio(d: Dependencias, escritorio_id: string):
     // Envio em dúvida: se o próprio órgão não respondeu até aqui, alguém confere no portal dele.
     const duvidas = await tx`
       select e.id, e.conector_id, e.capacidade, e.cliente_id, c.nome from conexao_execucao e left join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id
-      where e.situacao = 'em_duvida' and coalesce(e.terminado_em, e.criado_em) < ${mais(agora, -DUVIDA_AVISA_APOS_HORAS * 3600)} order by e.criado_em limit 200`
+      where e.tipo = 'envio' and e.pode_ter_saido and coalesce(e.terminado_em, e.criado_em) < ${mais(agora, -DUVIDA_AVISA_APOS_HORAS * 3600)} order by e.criado_em limit 200`
     for (const l of duvidas) {
       const def = d.conectores.get(l.conector_id as string)
       await avisar(tx, {

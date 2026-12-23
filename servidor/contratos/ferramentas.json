@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "cf66f5eea075a22c",
+  "catalogo_hash": "068a4bcc2cc4d845",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2492,6 +2492,78 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "credencial_desfazer_revogacao",
+      "nome": "credencial.desfazer_revogacao",
+      "description": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e não a que o próprio cliente revogou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_desfazer_revogacao_minha",
+      "nome": "credencial.desfazer_revogacao_minha",
+      "description": "O cliente traz de volta o certificado dele revogado há menos de 7 dias, com o mesmo termo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "credencial_listar",
       "nome": "credencial.listar",
       "description": "Credenciais do escritório e dos clientes: titular, validade, situação e serviços autorizados. Nunca o segredo.",
@@ -2586,7 +2658,7 @@
     {
       "name": "credencial_revogar",
       "nome": "credencial.revogar",
-      "description": "Revoga de vez. O que dependia dela para; o histórico de uso fica.",
+      "description": "Revoga: o que dependia dela para na hora, e o arquivo é apagado em 7 dias. Até lá, `credencial.desfazer_revogacao` traz de volta. O histórico de uso fica.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2628,7 +2700,7 @@
     {
       "name": "credencial_revogar_minha",
       "nome": "credencial.revogar_minha",
-      "description": "O cliente revoga o próprio certificado.",
+      "description": "O cliente revoga o próprio certificado. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -49,7 +49,8 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
     definir('credencial.usar', 'A trilha de uso de uma credencial: quem usou, para quê, quando e com que resultado. Não usa nem mostra o segredo.', z.object({ credencial_id: Id, limite: z.number().int().min(1).max(100).optional(), antes_de: z.number().int().positive().optional() }).strict(), async (e, ctx) => ok(await c().credenciais.usos(ctx, e.credencial_id, e)), { mcp: true, alvo: daCredencial }),
     definir('credencial.vincular', 'Aceita o termo de uma credencial que já está no cofre e liga o que ela permite. `outro_sistema` diz se outro programa já busca as notas deste CNPJ: só com "nao" a captura de NF-e e CT-e liga sozinha.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, e)), { alvo: daCredencial }),
     definir('credencial.rotacionar', 'Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora e fica guardada até a nova funcionar uma vez.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.rotacionar' })), { alvo: daCredencial }),
-    definir('credencial.revogar', 'Revoga de vez. O que dependia dela para; o histórico de uso fica.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300) }).strict(), async (e, ctx) => ok(await c().credenciais.revogar(ctx, e)), { alvo: daCredencial }),
+    definir('credencial.revogar', 'Revoga: o que dependia dela para na hora, e o arquivo é apagado em 7 dias. Até lá, `credencial.desfazer_revogacao` traz de volta. O histórico de uso fica.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300) }).strict(), async (e, ctx) => ok(await c().credenciais.revogar(ctx, e)), { alvo: daCredencial }),
+    definir('credencial.desfazer_revogacao', 'Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e não a que o próprio cliente revogou.', z.object({ credencial_id: Id }).strict(), async (e, ctx) => ok(await c().credenciais.desfazerRevogacao(ctx, e)), { alvo: daCredencial }),
 
     definir('credencial.listar_minhas', 'O certificado da empresa do cliente: validade, serviços autorizados e situação.', z.object({}).strict(), async (_e, ctx) => {
       doApp(ctx, 'credencial.listar_minhas')
@@ -59,9 +60,13 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
       doApp(ctx, 'credencial.vincular_minha')
       return ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.vincular_minha' }))
     }),
-    definir('credencial.revogar_minha', 'O cliente revoga o próprio certificado.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => {
+    definir('credencial.revogar_minha', 'O cliente revoga o próprio certificado. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => {
       doApp(ctx, 'credencial.revogar_minha')
       return ok(await c().credenciais.revogar(ctx, { credencial_id: e.credencial_id, motivo: e.motivo ?? 'Revogado pelo cliente no app.', ferramenta: 'credencial.revogar_minha' }))
+    }),
+    definir('credencial.desfazer_revogacao_minha', 'O cliente traz de volta o certificado dele revogado há menos de 7 dias, com o mesmo termo.', z.object({ credencial_id: Id }).strict(), async (e, ctx) => {
+      doApp(ctx, 'credencial.desfazer_revogacao_minha')
+      return ok(await c().credenciais.desfazerRevogacao(ctx, { ...e, ferramenta: 'credencial.desfazer_revogacao_minha' }))
     }),
 
     definir('consumo.por_cliente', 'Quanto os conectores pagos custaram no mês, por cliente e por conector.', z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), conector: NomeConector.optional() }).strict(), async (e, ctx) => {

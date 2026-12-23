@@ -205,6 +205,10 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
    * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas.
    */
   consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S> | null>
+  /** Repetir não faz mal nem deixa dúvida: o fornecedor responde que já tinha (a ciência da NF-e). */
+  repetivel?: boolean
+  /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
+  excludentes?: (entrada: z.output<E>) => string[]
   /**
    * O envio ficou em dúvida e uma pessoa conferiu no portal do órgão que ele entrou: o que se registra a
    * partir do protocolo que ela informou. Sem isto, só dá para dizer que não saiu.
