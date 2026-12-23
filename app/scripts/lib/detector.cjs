@@ -152,6 +152,27 @@ function detectar(opcoes) {
     if (topos.size >= 3 && largura < em * 7 && (el.textContent || '').trim().split(/\s+/).length >= 3) add('texto-espremido', `${topos.size} linhas em ${Math.round(largura)}px: ${desc(el)}`, el)
   }
 
+  // Partido no meio: um número ("119980" e "0 min") ou uma palavra ("co", "ncl", "uir") cai em duas linhas.
+  for (const el of comTexto) {
+    if (!visivel(el)) continue
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue
+      const r = document.createRange()
+      const linhasDe = (de, ate) => {
+        r.setStart(n, de)
+        r.setEnd(n, ate)
+        return new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size
+      }
+      if (linhasDe(0, n.length) < 2) continue
+      for (const m of n.textContent.matchAll(/\d[\d.,]*\d|\p{L}{2,}/gu)) {
+        // Código ou palavra sem espaço muito comprida (chave de nota, linha digitável) quebra de propósito.
+        if (m[0].length > 18) continue
+        const linhas = linhasDe(m.index, m.index + m[0].length)
+        if (linhas > 1) add('texto-espremido', `"${m[0]}" partido em ${linhas} linhas: ${desc(el)}`, el)
+      }
+    }
+  }
+
   // Botões, selos e campos que passam da borda do card.
   for (const el of document.body.querySelectorAll('button, a[href], input, select, textarea, [data-slot="badge"], img')) {
     if (decorativo(el) || !visivel(el)) continue

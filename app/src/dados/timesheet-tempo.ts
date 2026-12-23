@@ -51,8 +51,10 @@ export const fmtH = (m: number) => {
   const r = Math.round(m % 60)
   return h ? `${h}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
 }
-/** Horas com uma casa ("31,5 h"). */
-export const fmtHoras = (m: number) => `${(Math.round((m / 60) * 10) / 10).toString().replace('.', ',')} h`
+/** Horas com uma casa ("31,5 h"); de mil em diante, inteiras ("19.997 h"). */
+export const fmtHoras = (m: number) => `${(m / 60).toLocaleString('pt-BR', { maximumFractionDigits: m >= 60_000 ? 0 : 1 })} h`
+/** Tempo de máquina: minutos até duas horas ("95 min"), depois horas. */
+export const fmtMaquina = (m: number) => (m < 120 ? `${Math.round(m)} min` : fmtHoras(m))
 
 /** Agora, no dia da demonstração, com a hora do relógio (a captura ao vivo usa isto). */
 export function agoraDemo(t = Date.now()) {

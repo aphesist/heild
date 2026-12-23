@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { useNumeroInteiro } from '@/hooks/useNumeroInteiro'
 import { cn } from '@/lib/utils'
 
 /** Caixa padrão de bloco de tela (mesma camada dos widgets: superfície sobre o fundo). */
@@ -12,9 +13,10 @@ export function Caixa({ children, className, ...props }: { children: ReactNode; 
 
 /** Número com rótulo, para faixas de resumo. */
 export function Numero({ valor, rotulo, detalhe }: { valor: ReactNode; rotulo: string; detalhe?: ReactNode }) {
+  const numero = useNumeroInteiro<HTMLSpanElement>(valor)
   return (
     <div className="flex min-w-0 flex-col">
-      <span className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{valor}</span>
+      <span ref={numero} className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{valor}</span>
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       {detalhe && <span className="text-muted-foreground text-xs">{detalhe}</span>}
     </div>
