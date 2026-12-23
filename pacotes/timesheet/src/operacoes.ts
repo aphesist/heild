@@ -5,6 +5,7 @@ import {
   ErroPermissao,
   ErroRegra,
   nomeDoAtor,
+  novoId,
   registrarEvento,
   repos,
   bancoAtual,
@@ -16,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarPessoa, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -112,6 +113,18 @@ async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
 const arg = <T>(p: Preparo) => p.argumentos[0] as T
 
 /* ---------- confirmação, contestação e revisão ---------- */
+
+const PRAZO_DO_ITEM_MS = 7 * 86_400_000
+const duracaoEmTexto = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`)
+
+interface NaoEraEsta {
+  sessao_id?: string
+  inicio?: string
+  fim?: string
+  sugestao?: { cliente_id?: string | null; atividade_id?: string | null; tarefa_id?: string | null }
+  /** O pedido que veio de outra tela: repetido, não cria outro item. */
+  origem_tela?: string
+}
 
 interface Alvo_ {
   item_id?: string
@@ -525,24 +538,107 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       preparado.set(a, await conferencia(p, []))
     },
     // Um por vez, cada um vendo o que os anteriores gravaram; o que já foi resolvido fica de fora.
-    executar: (a: { item_ids: string[] }) => {
+    executar: (a: { item_ids: string[]; sobreposicao?: Escolha }) => {
       const x = preparado.get(a) as Conferencia
       const confirmados: string[] = []
-      const recusados: { item_id: string; motivo: string }[] = []
+      const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
         if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
+        // Um item de mês fechado não derruba os outros.
+        if (x.e.fechadas.has(item.dia.slice(0, 7))) {
+          recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
+          continue
+        }
+        // Só se encerra o item cujo tempo foi decidido por inteiro (descartado, confirmado ou corrigido). A sessão
+        // cortada por cima, recalculada ou substituída por um lançamento deixa tempo sem decisão: o item segue aberto.
+        const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
+        if (ref?.substituida_por && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
+          if (ref.substituida_por !== 'descartada') {
+            const semDecisao =
+              ref.cortada_por_sessao_id || ref.substituida_por === 'recalculada'
+                ? 'A sessão deste item mudou e parte do tempo segue sem decisão: confira no dia e descarte o item se não couber mais.'
+                : repos.sessoes.obter(ref.substituida_por)?.origem !== 'confirmacao'
+                  ? 'O tempo deste item foi substituído por um lançamento: confira no dia e descarte o item se não couber mais.'
+                  : null
+            if (semDecisao) {
+              recusados.push({ item_id: id, motivo: semDecisao })
+              continue
+            }
+          }
+          repos.itensConfirmacao.atualizar(id, { situacao: ref.substituida_por === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
+          recusados.push({ item_id: id, motivo: 'O tempo deste item já foi resolvido na sessão: o item foi encerrado.', encerrado: true })
+          continue
+        }
         let conferido: ReturnType<typeof conferirItem>
         try {
-          conferido = conferirItem(id, 'sugestao', undefined, x)
+          conferido = conferirItem(id, 'sugestao', undefined, x, a.sobreposicao)
         } catch (erro) {
           if (!(erro instanceof ErroRegra)) throw erro
           recusados.push({ item_id: id, motivo: erro.message })
           continue
         }
-        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, undefined, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
+        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
       }
       return { confirmados, recusados }
+    },
+  },
+  {
+    // "Não era esta" (05, H2 e H7): o intervalo vira item da própria pessoa, para corrigir.
+    nome: 'nao_era_esta',
+    preparar: async (p) => {
+      const a = arg<NaoEraEsta>(p)
+      // As duas pessoas (quem pede e o dono da sessão) na ordem de todo o resto.
+      const [dona] = a.sessao_id ? await p.tx`select usuario_dono_id from sessao_trabalho where id = ${a.sessao_id}` : []
+      await travarPessoas(p.tx, [p.usuarioId, dona?.usuario_dono_id as string | null])
+      if (a.sessao_id) await prepararSessao(p, a.sessao_id)
+      else p.bs.carregarTabela('sessao_trabalho', [])
+      p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where usuario_id = ${p.usuarioId} and tipo = 'nao_era_esta'`) as unknown as Registro[])
+      preparado.set(a, await conferencia(p, [a.sugestao ?? {}]))
+    },
+    executar: (a: NaoEraEsta) => {
+      const x = preparado.get(a) as Conferencia
+      const ctx = exigir('timesheet.confirmar')
+      const u = exigirPessoa(ctx, 'dizer que não era esta a tarefa')
+      const s = a.sessao_id ? repos.sessoes.obter(a.sessao_id) : undefined
+      if (a.sessao_id && !s) throw new ErroRegra(`Não encontrei a sessão ${a.sessao_id}.`)
+      if (s && s.usuario_dono_id !== u) throw new ErroPermissao('timesheet.confirmar', 'Só a própria pessoa diz que não era esta.')
+      const inicio = s?.inicio ?? a.inicio
+      const fim = s?.fim ?? a.fim
+      if (!inicio || !fim) throw new ErroRegra('Informe a sessão ou o início e o fim.')
+      if (!s) {
+        if (Date.parse(fim) <= Date.parse(inicio)) throw new ErroRegra('O fim precisa ser depois do início.')
+        if (Date.parse(fim) - Date.parse(inicio) > MAXIMO_MS) throw new ErroRegra('Um intervalo tem no máximo 24 horas.')
+        naoNoFuturo(fim)
+      }
+      const sug = a.sugestao
+      if (sug?.cliente_id && !x.clientes.has(sug.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${sug.cliente_id}.`)
+      if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
+      const repetido = repos.itensConfirmacao.listar((i) => (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
+      if (repetido) return repetido
+      // Sobre sessão já decidida (descartada, substituída, contestação recusada) o item nunca se resolveria.
+      if (s) exigirDecidivel(s.id)
+      const minutos = Math.max(1, Math.round((Date.parse(fim) - Date.parse(inicio)) / 60_000))
+      const meus = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.vinculos.map((v) => String(v.setor)) : []
+      const setor_id = (s?.setor_id ?? (sug?.tarefa_id ? x.tarefas.get(sug.tarefa_id) : undefined) ?? (meus.includes(SETOR_PADRAO) ? SETOR_PADRAO : (meus[0] ?? SETOR_PADRAO))) as SessaoTrabalho['setor_id']
+      return repos.itensConfirmacao.criar(
+        {
+          usuario_id: u,
+          setor_id,
+          dia: diaLocal(Date.parse(inicio), x.e.fuso),
+          inicio,
+          fim,
+          tipo: 'nao_era_esta',
+          texto: `"Não era esta": ${s ? `${`${s.atividade_id ?? ''} ${s.rotulo}`.trim()} ` : 'tarefa '}aberta por engano`,
+          pista: `${minutos} min na tarefa errada`,
+          sugestao: sug?.cliente_id || sug?.atividade_id ? { cliente_id: sug.cliente_id ?? null, atividade_id: sug.atividade_id ?? null, tarefa_id: sug.tarefa_id ?? null, rotulo: atividadeTs(sug.atividade_id ?? null)?.rotulo ?? 'corrigido', minutos } : null,
+          sessao_ref_id: s?.id ?? null,
+          situacao: sug?.cliente_id || sug?.atividade_id ? 'marcado' : 'pendente',
+          expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+          ...(a.origem_tela ? { extras: { s04: a.origem_tela } } : {}),
+        },
+        { ferramenta: 'timesheet.confirmar' },
+      )
     },
   },
   {
@@ -646,6 +742,9 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     nome: 'atribuir_artefato',
     preparar: async (p) => {
       const a = arg<{ item_id: string; usuario_id: string }>(p)
+      // Quem recebe o item também se trava, junto do dono de hoje e antes da linha.
+      const [i] = await p.tx`select usuario_id from item_confirmacao where id = ${a.item_id}`
+      await travarPessoas(p.tx, [a.usuario_id, i?.usuario_id as string | null])
       await prepararItens(p, [a.item_id])
       const [u] = await p.tx`select nome from usuario where id = ${a.usuario_id} and situacao = 'ativo'`
       preparado.set(a, u?.nome ?? null)
@@ -661,6 +760,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ sessao_id: string }>(p)
       await prepararSessao(p, a.sessao_id)
+      p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where sessao_ref_id = ${a.sessao_id}`) as unknown as Registro[])
       preparado.set(a, await escritorioDoTimesheet(p.tx))
     },
     executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string }) => {
@@ -677,6 +777,27 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         const doDia = bancoAtual().ler('sessao_trabalho').filter((n) => n.ator_tipo === 'pessoa' && n.usuario_dono_id === r.usuario_dono_id && !n.substituida_por && diaLocal(Date.parse(n.inicio), e.fuso) === dia)
         const anomalia = { ...r.anomalia, total_revisto_seg: totalQueConta(doDia) / 1000 }
         bancoAtual().transacao((tx) => tx.gravar('sessao_trabalho', { ...r, anomalia: anomalia as SessaoTrabalho['anomalia'] }))
+      }
+      // Pedir correção: a pessoa recebe o item em Confirmações (um só enquanto não responder).
+      if (a.revisao === 'corrigida' && s.ator_tipo === 'pessoa' && s.usuario_dono_id && !repos.itensConfirmacao.listar((i) => i.sessao_ref_id === s.id && (i.situacao === 'pendente' || i.situacao === 'marcado')).length) {
+        const minutos = Math.round((Date.parse(s.fim) - Date.parse(s.inicio)) / 60_000)
+        repos.itensConfirmacao.criar(
+          {
+            usuario_id: s.usuario_dono_id,
+            setor_id: s.setor_id,
+            dia: diaLocal(Date.parse(s.inicio), e.fuso),
+            inicio: s.inicio,
+            fim: s.fim,
+            tipo: 'sessao_longa',
+            texto: `Confirma ${duracaoEmTexto(minutos)} em ${`${s.atividade_id ?? ''} ${s.rotulo}`.trim()}?`,
+            pista: s.anomalia?.texto ?? 'sessão anômala',
+            sugestao: { atividade_id: s.atividade_id, rotulo: s.rotulo, cliente_id: s.cliente_id, minutos, tarefa_id: s.tarefa_id },
+            sessao_ref_id: s.id,
+            situacao: 'pendente',
+            expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+          },
+          { ferramenta: 'timesheet.revisar_anomalia' },
+        )
       }
       if (a.revisao === 'descartada' && s.ator_tipo === 'pessoa' && s.usuario_dono_id) {
         const ctx = contextoAtual()
@@ -838,11 +959,15 @@ export interface DadosLancamento {
   descricao?: string
   faturavel?: boolean
   lancamento_de?: string | null
-  sobreposicao?: Escolha
+  sobreposicao?: EscolhaDoLancamento
+  /** As capturas que a tela mostrou quando a pessoa escolheu substituir. */
+  capturas_vistas?: string[]
   cronometro?: boolean
 }
 
 type Escolha = 'manter' | 'substituir'
+/** Do lançamento: `substituir_capturada` é o "o meu substitui a capturada" da tela, que não apaga hora confirmada. */
+type EscolhaDoLancamento = Escolha | 'substituir_capturada'
 
 const MAXIMO_MS = 24 * 3600_000
 
@@ -870,7 +995,7 @@ async function cronometroAberto(tx: Tx, usuarioId: string): Promise<boolean> {
   return r.length > 0
 }
 
-function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = []): SessaoTrabalho {
+function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = []): SessaoTrabalho | { sessao_id: string; minutos_que_saem: number; minutos_que_entram: number } {
   const ctx = exigir('timesheet.lancar')
   const u = exigirPessoa(ctx, 'lançar o próprio tempo')
   if (d.tarefa_id && !x.tarefa) throw new ErroRegra(`Não encontrei a tarefa ${d.tarefa_id}.`)
@@ -887,7 +1012,7 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
   if (!d.cronometro) naoNoFuturo(fim)
   const faixa = faixaEm(x.e)
   const cruzam = d.cronometro ? [] : cruzamentos(u, inicio, fim)
-  conferirCruzamentos(cruzam, d.sobreposicao, x.e)
+  conferirCruzamentos(cruzam, d.sobreposicao, x.e, d.capturas_vistas)
   const rotulo = d.rotulo?.trim() || x.tarefa?.titulo || 'Lançamento manual'
   const daAtividade = atividadeTs(atividade_id)?.setor
   conferirSetor(ctx, d.setor_id, [x.tarefa?.setor_id, daAtividade, ...setoresAceitos])
@@ -897,6 +1022,8 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
   const nova = devolvendo(x.e, () => {
     const criada = repos.sessoes.criar(
     {
+      // O mesmo prefixo da tela: o id que ela gerou vale no servidor.
+      id: novoId('sm'),
       ator_tipo: 'pessoa',
       ator_id: u,
       usuario_dono_id: u,
@@ -911,7 +1038,7 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
       confianca: 'confirmada',
       evidencias: [
         `lançado à mão por ${nomeDoAtor(ctx.ator)}${d.lancamento_de ? ' (duplicado de outro lançamento)' : ''}`,
-        ...(cruzam.length ? [`cruza ${cruzam.map((c) => `${faixa(c)} ${c.rotulo} (${c.origem})`).join('; ')}: ${d.sobreposicao === 'substituir' ? 'substituiu a capturada' : 'a capturada fica como registro nesse horário'}`] : []),
+        ...(cruzam.length ? [`cruza ${cruzam.map((c) => `${faixa(c)} ${c.rotulo} (${c.origem})`).join('; ')}: ${d.sobreposicao === 'manter' ? 'a capturada fica como registro nesse horário' : 'substituiu a capturada'}`] : []),
       ],
       pacote: pacoteDe(atividade_id, setor_id),
       fora_da_jornada: d.cronometro ? false : foraDaJornada(Date.parse(inicio), Date.parse(fim), x.e),
@@ -921,20 +1048,25 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
     },
     { ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} ${d.cronometro ? 'iniciou o cronômetro' : 'lançou à mão'}: ${rotulo}${d.cronometro ? '' : `, ${faixa({ inicio, fim })}`}` },
     )
-    if (d.sobreposicao === 'substituir') marcarSubstituidas(cruzam, criada.id)
+    // `substituir_capturada` só chega aqui com as confirmadas que a pessoa viu: daí em diante é substituir.
+    if (d.sobreposicao && d.sobreposicao !== 'manter') marcarSubstituidas(cruzam, criada.id)
     else cortar(x.e, cruzam, [criada], criada.id)
     return criada
   })
   marcarExcesso(x.e, [nova.id])
-  return nova
+  // Substituir troca a captura inteira: a resposta diz quanto sai, que pode ser bem mais do que entra.
+  const saem = d.sobreposicao && d.sobreposicao !== 'manter' ? minutosDe(cruzam) : 0
+  return saem ? { sessao_id: nova.id, minutos_que_saem: saem, minutos_que_entram: minutosDe([nova]) } : nova
 }
+
+const minutosDe = (sessoes: { inicio: string; fim: string }[]) => Math.round(sessoes.reduce((t, s) => t + Date.parse(s.fim) - Date.parse(s.inicio), 0) / 60_000)
 
 /** As sessões vivas da pessoa que cruzam o intervalo (o cronômetro aberto, sem duração, não cruza). */
 const cruzamentos = (u: string, inicio: string, fim: string, ignorar: string[] = []) =>
   repos.sessoes.listar((s) => s.ator_tipo === 'pessoa' && s.usuario_dono_id === u && !s.substituida_por && !ignorar.includes(s.id) && Date.parse(s.inicio) < Date.parse(fim) && Date.parse(s.fim) > Date.parse(inicio))
 
 /** Sobre tempo já confirmado só se substitui (manter as duas contaria em dobro); sobre captura, a pessoa escolhe. */
-function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'substituir' | undefined, e: Escritorio_) {
+function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: EscolhaDoLancamento | undefined, e: Escritorio_, vistas: string[] = []) {
   const faixa = faixaEm(e)
   // A sessão que começou num mês fechado entrou inteira na fotografia dele (mesmo o que passa da
   // meia-noite do último dia): pôr outra por cima cobraria a mesma hora duas vezes.
@@ -956,7 +1088,14 @@ function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'subs
   if (pendentes.length) throw new ErroRegra(`Nesse horário há tempo contestado que aguarda o Gestor (${lista(pendentes)}): ajuste o horário.`)
   const confirmada = (c: SessaoTrabalho) => (c.origem as string) === 'manual' || c.confianca === 'confirmada' || c.confianca === 'contestada'
   const manuais = cruzam.filter(confirmada)
-  if (manuais.length && escolha !== 'substituir') throw new ErroRegra(`Este horário já tem hora confirmada sua (${lista(manuais)}): substitua ou ajuste o horário.`)
+  const digitadas = manuais.filter((c) => c.origem === 'manual')
+  if (digitadas.length && escolha === 'substituir_capturada')
+    throw new ErroRegra(`O seu só substitui a capturada, e nesse horário há lançamento seu (${lista(digitadas)}): ajuste o horário, ou edite ou descarte esse lançamento antes.`)
+  // Nem uma captura confirmada que a tela ainda não tinha quando a pessoa escolheu.
+  const naoMostradas = escolha === 'substituir_capturada' ? manuais.filter((c) => !vistas.includes(c.id)) : []
+  if (naoMostradas.length)
+    throw new ErroRegra(`Nesse horário há hora confirmada que a tela não mostrou (${lista(naoMostradas)}): atualize, confira e substitua de novo.`)
+  if (manuais.length && (!escolha || escolha === 'manter')) throw new ErroRegra(`Este horário já tem hora confirmada sua (${lista(manuais)}): substitua ou ajuste o horário.`)
   const capturadas = cruzam.filter((c) => !confirmada(c))
   if (capturadas.length && !escolha)
     throw new ErroRegra(`Cruza ${capturadas.length === 1 ? 'uma sessão capturada' : `${capturadas.length} sessões capturadas`} (${lista(capturadas)}): escolha manter as duas ou substituir.`)
@@ -1059,11 +1198,11 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       const x = await prepararLancamento(p, { inicio: s ? troca(String(s.inicio)) : undefined, cliente_id: (s?.cliente_id as string | null) ?? null, tarefa_id: (s?.tarefa_id as string | null) ?? null }, [d.sessao_id])
       preparado.set(d, { ...x, novo: s ? { inicio: troca(String(s.inicio)), fim: troca(String(s.fim)) } : null })
     },
-    executar: (d: { sessao_id: string; dia: string; sobreposicao?: 'manter' | 'substituir' }) => {
+    executar: (d: { sessao_id: string; dia: string; sobreposicao?: EscolhaDoLancamento; capturas_vistas?: string[] }) => {
       const x = preparado.get(d) as Preparado & { novo: { inicio: string; fim: string } | null }
       const s = meuLancamento(d.sessao_id, exigir('timesheet.lancar'), 'duplicar o próprio lançamento')
       return lancar(
-        { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, setor_id: s.setor_id, inicio: x.novo!.inicio, fim: x.novo!.fim, descricao: s.descricao ?? undefined, faturavel: !!s.faturavel, lancamento_de: s.id, sobreposicao: d.sobreposicao },
+        { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, setor_id: s.setor_id, inicio: x.novo!.inicio, fim: x.novo!.fim, descricao: s.descricao ?? undefined, faturavel: !!s.faturavel, lancamento_de: s.id, sobreposicao: d.sobreposicao, capturas_vistas: d.capturas_vistas },
         x,
         [s.setor_id],
       )
@@ -1131,7 +1270,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ ausencia_id: string }>(p)
       const linhas = await p.tx`select * from ausencia where id = ${a.ausencia_id} and arquivado_em is null for update`
-      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null`).map((v) => String(v.setor_id)) : []
+      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id)) : []
       preparado.set(a, { setores })
       p.bs.carregarTabela('ausencia', linhas as unknown as Registro[])
     },
@@ -1152,7 +1291,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
       const a = arg<{ usuario_id: string; substituto_id?: string }>(p)
       const [u] = await p.tx`select id from usuario where id = ${a.usuario_id}`
       const [s] = a.substituto_id ? await p.tx`select id from usuario where id = ${a.substituto_id}` : [{ id: null }]
-      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null`).map((v) => String(v.setor_id))
+      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id))
       preparado.set(a, { existe: !!u, substituto: !!s, setores })
       p.bs.carregarTabela('ausencia', (await p.tx`select * from ausencia where usuario_id = ${a.usuario_id}`) as unknown as Registro[])
     },
@@ -1174,15 +1313,12 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     nome: 'definir_custo_hora',
     preparar: async (p) => {
       p.bs.carregarTabela('custo_hora', [])
-      const a = arg<{ competencia: string }>(p)
-      preparado.set(a, await competenciasFechadas(p.tx))
     },
     executar: (a: { competencia: string; modo: 'gastos' | 'direto'; gastos?: { nome: string; valor: number }[]; horas_produtivas?: number; valor?: number; por_cargo?: boolean; fatores_cargo?: { cargo: string; fator: number }[]; por_pacote?: boolean; valor_bpo?: number }) => {
-      const fechadas = preparado.get(a) as Set<string>
       const ctx = exigir('custo_hora.definir')
       const quem = exigirPessoa(ctx, 'definir o custo-hora')
+      // A vigência pode ser de um mês fechado: a fotografia dele guarda o custo-hora que usou.
       const competencia = competenciaIso(a.competencia)
-      if (fechadas.has(competencia)) throw new ErroRegra(`A competência ${competencia} está fechada: o que foi fechado não muda.`, 'COMPETENCIA_FECHADA')
       let valor = a.valor
       if (a.modo === 'gastos') {
         if (!a.gastos?.length || !a.horas_produtivas) throw new ErroRegra('Informe os gastos do mês e as horas produtivas.')
@@ -1259,27 +1395,42 @@ export async function calcularFechamento(tx: Tx, competencia: string, e: Escrito
  * escritório inteiro (que não cabe no tempo de um pedido), marca os dias e o relógio deriva.
  */
 export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: string | null, agora = Date.now()): Promise<Record<string, number>> {
+  // Antes de tudo: o fechamento apaga marcas e só pede a cadeia no fim.
+  await travarFechamento(tx)
   const e = await escritorioDoTimesheet(tx)
   const fechadas = e.fechadas
   const aVencer = tx`situacao in ('pendente', 'marcado') and dia >= ${de} and dia <= ${ate} and expira_em < ${new Date(agora).toISOString()} and to_char(dia, 'YYYY-MM') <> all (${[...fechadas]})`
-  // As pessoas travadas antes das linhas delas, na mesma ordem de quem escreve.
-  const donos = usuarioId ? [{ usuario_id: usuarioId }] : await tx`select distinct usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null order by usuario_id`
-  for (const d of donos) await travarPessoa(tx, String(d.usuario_id))
+  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
+  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
+  // O escritório inteiro: os dias com evento, sinal ou execução no período.
+  const doPeriodo = tx`(
+      select ator_id as quem, (criado_em at time zone ${e.fuso})::date as dia from evento where ator_tipo = 'pessoa' and resultado = 'ok' and ator_id is not null and criado_em >= ${desde} and criado_em < ${antes}
+      union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
+      union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
+    ) x`
+  // As pessoas travadas antes das linhas, da cadeia e das marcas delas, na mesma ordem de quem
+  // escreve: o relógio de uma pessoa refaz a véspera e a marca no commit.
+  const donos = usuarioId
+    ? [{ usuario_id: usuarioId }]
+    : await tx`
+        select usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null
+        union select quem from ${doPeriodo} where quem not like 'integrante:%'`
+  const travadas = donos.map((d) => String(d.usuario_id))
+  await travarPessoas(tx, travadas)
   const vencidos = await tx`update item_confirmacao set situacao = 'expirado' where ${aVencer} ${usuarioId ? tx`and usuario_id = ${usuarioId}` : tx``} returning id`
   if (usuarioId) {
     // A véspera junto: o que atravessa a meia-noite muda o fim dela.
     const r = await derivarPessoa(tx, usuarioId, somarDias(de, -1), ate, agora, e)
     return { ...r, expirados: r.expirados + vencidos.length, pessoas: 1 }
   }
-  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
-  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
+  // A cadeia antes das marcas: quem grava um evento trava a cadeia e só depois marca o dia.
+  await tx`select 1 from cadeia_evento where escritorio_id = ${e.id} for update`
+  // Só quem foi travado (e os integrantes): o que chegar de outra pessoa agora marca o próprio dia.
   const marcados = await tx`
     insert into derivacao_pendente (escritorio_id, usuario_id, dia)
-    select ${e.id}, quem, dia from (
-      select ator_id as quem, (criado_em at time zone ${e.fuso})::date as dia from evento where ator_tipo = 'pessoa' and resultado = 'ok' and ator_id is not null and criado_em >= ${desde} and criado_em < ${antes}
-      union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
-      union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
-    ) x
+    select ${e.id}, quem, dia from ${doPeriodo}
+    where quem = any(${travadas}) or quem like 'integrante:%'
+    order by quem, dia
     on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()
     returning usuario_id`
   return { agendados: marcados.length, pessoas: new Set(marcados.map((m) => String(m.usuario_id))).size, expirados: vencidos.length }
@@ -1287,8 +1438,8 @@ export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: st
 
 const PERIODO_MAXIMO = 62
 
-/** Quantos dias pendentes o fechamento deriva dentro do próprio pedido. */
-const FILA_NO_PEDIDO = 200
+/** Quantos dias pendentes o fechamento deriva dentro do próprio pedido (cerca de 0,1 s por dia). */
+const FILA_NO_PEDIDO = 60
 
 const operacoesDeGestao: OperacaoTimesheet[] = [
   {
@@ -1299,16 +1450,23 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       const a = arg<{ competencia: string }>(p)
       const e = await escritorioDoTimesheet(p.tx)
       const competencia = competenciaIso(a.competencia)
-      // Um fechamento por vez no escritório.
-      await p.tx`select pg_advisory_xact_lock(hashtextextended(${`timesheet:fechar:${e.id}`}, 0))`
+      await travarFechamento(p.tx)
       const fechadas = await competenciasFechadas(p.tx)
       // O que ainda não foi derivado do mês entra antes da fotografia. Fila grande (depois de
       // uma reconstrução) não cabe no tempo do pedido: o relógio termina e a pessoa fecha depois.
       const [fila] = await p.tx`select count(*)::int as n from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia}`
       const derivando = Number(fila.n) > FILA_NO_PEDIDO
-      if (!fechadas.has(competencia) && !p.validarApenas && !derivando) {
-        // Todas as pessoas travadas antes de tirar as marcas (a ordem de quem escreve).
-        const quem = await p.tx`select distinct usuario_id from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia} and usuario_id not like 'integrante:%' order by usuario_id`
+      const de = new Date(instante(inicioDaCompetencia(competencia), '00:00', e.fuso)).toISOString()
+      const ate = new Date(instante(somarDias(fimDaCompetencia(competencia), 1), '00:00', e.fuso)).toISOString()
+      const grava = !fechadas.has(competencia) && !p.validarApenas && !derivando
+      // Cronômetro aberto de conta desativada: não tem quem pare, e o fechamento o encerra.
+      const esquecido = p.tx`u.escritorio_id = s.escritorio_id and u.id = s.usuario_dono_id and u.situacao <> 'ativo' and s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate}`
+      if (grava) {
+        // Todas as pessoas travadas antes de tirar as marcas e de mexer nas linhas (a ordem de quem escreve).
+        const quem = await p.tx`
+          select usuario_id from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia} and usuario_id not like 'integrante:%'
+          union select s.usuario_dono_id from sessao_trabalho s join usuario u on ${esquecido}
+          order by usuario_id`
         for (const u of quem) await travarPessoa(p.tx, String(u.usuario_id))
         // Só o que foi travado (e os integrantes): marca de outra pessoa que chegue agora fica para o relógio.
         const travadas = quem.map((u) => String(u.usuario_id))
@@ -1323,12 +1481,8 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       }
       // Daqui em diante ninguém escreve na competência até o fim: a mesma trava que o gatilho pega.
       await p.tx`select pg_advisory_xact_lock(hashtextextended(${`timesheet:competencia:${e.id}:${competencia}`}, 0))`
-      const de = new Date(instante(inicioDaCompetencia(competencia), '00:00', e.fuso)).toISOString()
-      const ate = new Date(instante(somarDias(fimDaCompetencia(competencia), 1), '00:00', e.fuso)).toISOString()
-      // Cronômetro de conta desativada não tem quem pare: encerra sem contar tempo.
-      if (!fechadas.has(competencia) && !p.validarApenas)
-        await p.tx`update sessao_trabalho s set ao_vivo = false from usuario u
-          where u.escritorio_id = s.escritorio_id and u.id = s.usuario_dono_id and u.situacao <> 'ativo' and s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate}`
+      // O cronômetro esquecido é encerrado sem contar tempo.
+      if (grava) await p.tx`update sessao_trabalho s set ao_vivo = false from usuario u where ${esquecido}`
       const abertos = await p.tx`
         select distinct u.nome from sessao_trabalho s join usuario u on u.id = s.usuario_dono_id
         where s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate} and u.situacao = 'ativo'
@@ -1476,8 +1630,10 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
 const operacoesDeIntegracao: OperacaoTimesheet[] = [
   {
     nome: 'equivalencia',
-    executar: (a: { equivalencia_id: string; atividade_id: string | null }) =>
-      repos.equivalencias.atualizar(a.equivalencia_id, { atividade_id: a.atividade_id, situacao: a.atividade_id ? 'equivalente' : 'sem_equivalente' }, { ferramenta: 'core.equivalencia' }),
+    executar: (a: { equivalencia_id: string; atividade_id: string | null; nao_medido?: boolean }) => {
+      const atividade_id = a.nao_medido ? null : a.atividade_id
+      return repos.equivalencias.atualizar(a.equivalencia_id, { atividade_id, situacao: a.nao_medido ? 'nao_medido' : atividade_id ? 'equivalente' : 'sem_equivalente' }, { ferramenta: 'core.equivalencia' })
+    },
   },
   {
     nome: 'conectar_core',
@@ -1535,7 +1691,8 @@ const operacoesDeIntegracao: OperacaoTimesheet[] = [
             : a.ate === 'fim_do_dia'
               ? new Date(instante(somarDias(diaLocal(agora, e.fuso), 1), '00:00', e.fuso)).toISOString()
               : '9999-01-01T00:00:00.000Z'
-      const rotulo = { '30min': '30 minutos', fim_do_dia: 'até o fim do dia', religar: 'até religar', retomar: null }[a.ate]
+      // Os mesmos rótulos da tela, que escreve "pausada {rótulo}".
+      const rotulo = { '30min': 'por 30 min', fim_do_dia: 'até o fim do dia', religar: 'até eu religar', retomar: null }[a.ate]
       // Sem evento: pausar é direito, não é dado de desempenho. Do passado fica só o que ainda
       // barra pulso atrasado (o prazo em que a fila da extensão é aceita).
       const recentes = (v.pausas ?? [])

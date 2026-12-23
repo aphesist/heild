@@ -26,7 +26,7 @@ function problemasDe(modulos: TraducaoDoModulo[]): string[] {
     vistas.add(operacao)
     if (!operacoes.has(operacao)) p.push(`${operacao}: a tela não tem essa operação`)
     if (entidadePorRepo.has(operacao.slice(0, ponto)) && METODOS_GENERICOS.has(operacao.slice(ponto + 1))) p.push(`${operacao}: é da F1, que o tradutor já faz`)
-    const chamadas = o.traduzir(o.exemplo)
+    const chamadas = o.traduzir(o.exemplo, (tabela, id) => o.cache?.[`${tabela} ${id}`] as never)
     if (!chamadas || (!chamadas.length && !o.semEnvio)) p.push(`${operacao}: o exemplo não virou ferramenta`)
     if (!CASOS.some((c) => c.operacao === operacao) && !(chamadas && !chamadas.length)) semCaso.push(operacao)
     for (const c of chamadas ?? []) {
@@ -91,17 +91,19 @@ describe('a bancada das telas: como o adaptador manda, fora da demonstração', 
     const nova = async (id: string) => banco()`insert into tarefa (escritorio_id, id, setor_id, atividade_id, titulo, origem, quem_conclui, status, status_desde, prioridade) values ('esc-andrade', ${id}, 'fiscal', 'FIS-010', 'Bancada', 'pessoa', 'pessoa', 'a_fazer', now(), 'normal')`
     const caso = (id: string): CasoDaTela => ({ operacao: 'sessoes.confirmar', quem: 'u7', argumentos: [id, 'duplicada'], preparar: () => nova(id), confere: [{ tabela: 'tarefa', id, linha: { status: 'cancelada', cancelada_motivo: 'duplicada' } }] })
     const comTraducao = async (entrada: (a: unknown[]) => Record<string, unknown>, c: CasoDaTela) => {
-      MODULOS.push({ 'sessoes.confirmar': { traduzir: (a) => [{ ferramenta: 'tarefa.cancelar', entrada: entrada(a) }], exemplo: [] } })
+      // Na frente: a operação de mentira passa na frente da do módulo que já a declara.
+      MODULOS.unshift({ 'sessoes.confirmar': { traduzir: (a) => [{ ferramenta: 'tarefa.cancelar', entrada: entrada(a) }], exemplo: [] } })
       try {
         return (await bancada.problemasDe(c)).join('\n')
       } finally {
-        MODULOS.pop()
+        MODULOS.shift()
       }
     }
     expect(await comTraducao(([id, motivo]) => ({ tarefa_id: id, motivo }), caso('tk-bancada-1'))).toBe('')
     expect(await comTraducao(([id]) => ({ tarefa_id: id, motivo: 'outro' }), caso('tk-bancada-2'))).toContain('cancelada_motivo')
     expect(await comTraducao(([id, motivo]) => ({ tarefa_id: motivo, motivo: id }), caso('tk-bancada-3'))).toMatch(/recusou \(422 NAO_ENCONTRADO\)[^]*tarefa\.status/)
-    expect((await bancada.problemasDe(caso('tk-bancada-4'))).join()).toContain('sem tradução')
+    // `pulsos.criar` é só do laboratório: nenhum módulo a traduz.
+    expect((await bancada.problemasDe({ ...caso('tk-bancada-4'), operacao: 'pulsos.criar' })).join()).toContain('sem tradução')
   })
 })
 

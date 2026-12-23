@@ -126,8 +126,9 @@ describe('derivação', () => {
     const lancamento = await ferramenta(app, bruna, 'timesheet.lancar', { cliente_id: 'c3', inicio: '2026-10-06T14:00:00-03:00', fim: '2026-10-06T15:00:00-03:00' })
     expect(lancamento.status).toBe(422)
     expect(lancamento.corpo.codigo).toBe('COMPETENCIA_FECHADA')
+    // O custo-hora é a exceção: a vigência pode ser de mês fechado (a fotografia guarda o que usou).
     const custo = await ferramenta(app, adm, 'custo_hora.definir', { competencia: '2026-10', modo: 'direto', valor: 200 })
-    expect(custo.corpo.codigo).toBe('COMPETENCIA_FECHADA')
+    expect(custo.status, JSON.stringify(custo.corpo)).toBe(200)
   })
 
   it('o evento da API deixa o dia pendente e o relógio deriva', async () => {
@@ -158,12 +159,17 @@ describe('derivação', () => {
   it('o relógio de um passo demorado é o do momento de cada pessoa, não o do começo', async () => {
     await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
     // Um trabalho que acontece enquanto o passo já está rodando (cinco minutos à frente do começo).
-    const em = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
+    // O começo do passo é injetado, às 9h da véspera: perto do almoço ou da meia-noite o trecho de
+    // seis minutos não viraria sessão, e o teste dependeria da hora em que roda.
+    const real = Date.now.bind(Date)
+    const vespera = new Date(real() - 86_400_000).toISOString().slice(0, 10)
+    const ligado = real()
+    const comeco = Date.parse(`${vespera}T09:00:00-03:00`)
+    const em = (min: number) => new Date(comeco + min * 60_000).toISOString()
     await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', em(2), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
     await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', em(8), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    const real = Date.now.bind(Date)
     let adiante = 0
-    const relogio = vi.spyOn(Date, 'now').mockImplementation(() => real() + adiante)
+    const relogio = vi.spyOn(Date, 'now').mockImplementation(() => comeco + (real() - ligado) + adiante)
     try {
       await derivarPendentes(async (esc, fazer) => {
         const r = await noEscritorio(sqlApi(), { sub: 'sistema:timesheet', escritorio_id: esc }, fazer)

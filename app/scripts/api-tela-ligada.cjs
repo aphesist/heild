@@ -299,6 +299,9 @@ let pagina = null
   ok((await bolhaFiscal.innerText()).toLowerCase().includes(fiscal.resposta.texto.split(/\[[^\]]+\]/)[0].trim().toLowerCase()), 'a resposta dele aparece como veio')
   await shot('chat-integrante')
 
+  // Pausar e religar vão pela ferramenta do módulo (ou pela operação genérica, em quem não a tem ligada).
+  const ehDaPausa = (q) => /\/ferramentas\/extensao\.pausar$/.test(q.url()) || /vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')
+
   /* ---------- 7. Leitura atrasada não desfaz o que a pessoa acabou de fazer ---------- */
   // O delta pedido depois do "Pausar" fica preso no caminho e só chega depois da resposta do "Religar".
   let soltar
@@ -322,7 +325,7 @@ let pagina = null
   await p.getByRole('dialog').getByRole('button', { name: 'Pausar' }).click()
   await ate(async () => presos, (n) => n > 0, 5000)
   await espera(500)
-  const religou = p.waitForResponse((r) => r.request().method() === 'POST' && /vinculosExtensao|vinculo_extensao/.test(r.request().postData() ?? ''))
+  const religou = p.waitForResponse((r) => r.request().method() === 'POST' && ehDaPausa(r.request()))
   await p.getByRole('button', { name: 'Religar' }).click()
   await religou
   await espera(200)
@@ -448,7 +451,7 @@ let pagina = null
   const chaves = []
   await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
     const q = rota.request()
-    if (!/vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')) return rota.fallback()
+    if (!ehDaPausa(q)) return rota.fallback()
     chaves.push(q.headers()['idempotency-key'])
     if (chaves.length > 1) return rota.fallback()
     const detalhes = { tentar_de_novo_em: new Date(Date.now() + 1500).toISOString() }

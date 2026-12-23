@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { catalogoTs, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, HOJE_TS, hm, rotuloCompetencia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
+import { banco } from '@/nucleo/banco'
 import type { ConectorCore, VinculoExtensao } from '@/nucleo/modelo/entidades'
 import { todosSetores } from '@/nucleo/permissoes/setores'
 import { repos, type ConfigTimesheet } from '@/nucleo/repositorios'
@@ -91,6 +92,8 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
   const [instalada, setInstalada] = useState<string | null>(null)
   const [vinculada, setVinculada] = useState(false)
   const [ciente, setCiente] = useState(false)
+  // Com o servidor, os passos simulados não vinculam nada: o vínculo é da própria extensão.
+  const comServidor = banco.adaptador.nome === 'api'
   const ok = [true, !!instalada, vinculada, ciente, true][passo]
   const ultimo = passo === passosExt.length - 1
   const chamar = async (f: () => Promise<void>) => {
@@ -104,6 +107,15 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
       setCarregando(false)
     }
   }
+  if (comServidor)
+    return (
+      <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo="Vincular a extensão" descricao="Mantém o tempo contando enquanto você trabalha nos portais." acao="Fechar" onAcao={onFechar}>
+        <div className="flex flex-col gap-2 text-sm" data-testid="ts-vinculo-pela-extensao">
+          <p>Instale a extensão no Chrome ou no Edge, clique no ícone dela e escolha Vincular. Ela abre a página de vínculo, onde você lê a ciência e confirma.</p>
+          <p className="text-muted-foreground">Por aqui nada é vinculado.</p>
+        </div>
+      </GavetaFormulario>
+    )
   return (
     <GavetaFormulario
       aberta
@@ -653,6 +665,9 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   const calculado = Math.round(total / (Number(horas) || 1))
   const valor = modo === 'gastos' ? calculado : Number(direto) || 0
   const competencia = somarMeses(competenciaDe(HOJE_TS), -1)
+  const mesFechado = ts.fechamentos.some((f) => f.competencia === competencia)
+  /** Definição feita depois do fechamento do mês: não entrou nele. */
+  const depoisDoFechamento = (c: { competencia: string; criado_em: string }) => ts.fechamentos.some((f) => f.competencia === c.competencia && f.criado_em < c.criado_em)
   const salvar = () => {
     const r = executar(
       () =>
@@ -666,6 +681,11 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   }
   return (
     <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo="Custo-hora do escritório" descricao={`Vigência: ${rotuloCompetencia(competencia)}. Só o Administrador vê. É do escritório, não da pessoa nem do cargo; cada definição fica guardada.`} acao={`Salvar ${brl(valor)}/h`} acaoDesabilitada={valor <= 0} onAcao={salvar}>
+      {mesFechado && (
+        <p role="status" className="bg-warning/10 rounded-lg px-3 py-2.5 text-sm">
+          {rotuloCompetencia(competencia)} já foi fechado e não muda: o valor novo vale só para os meses abertos.
+        </p>
+      )}
       <Campo rotulo="Como calcular">
         {() => (
           <Segmentado
@@ -740,6 +760,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             .map((c) => (
               <span key={c.id} className="text-muted-foreground text-xs tabular-nums">
                 {rotuloCompetencia(c.competencia)} · {brl(c.valor)}/h · {c.modo === 'gastos' ? 'pelos gastos' : 'valor direto'} · {c.definido_por_nome ?? ts.nomeUsuario(c.definido_por)} em {diaDe(c.criado_em).split('-').reverse().join('/')}
+                {depoisDoFechamento(c) ? ' · mês já fechado: não muda o fechamento' : ''}
               </span>
             ))}
         </div>
