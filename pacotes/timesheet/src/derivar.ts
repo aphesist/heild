@@ -509,8 +509,9 @@ export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioI
   for (const { usuario_id } of quem) {
     const r = await comEscritorio(escritorioId, async (tx) => {
       // A trava da pessoa antes de tirar as marcas, na mesma ordem de quem escreve (que trava a
-      // pessoa e só depois marca o dia): na ordem oposta, os dois esperariam um pelo outro.
-      if (!String(usuario_id).startsWith('integrante:')) await travarPessoa(tx, String(usuario_id))
+      // pessoa e só depois marca o dia): na ordem oposta, os dois esperariam um pelo outro. O
+      // integrante trava igual, para quem reescreve o escritório inteiro (a restauração) o esperar.
+      await travarPessoa(tx, String(usuario_id))
       const marcas = await tx`
         delete from derivacao_pendente where (usuario_id, dia) in (
           select usuario_id, dia from derivacao_pendente where usuario_id = ${usuario_id} for update skip locked)

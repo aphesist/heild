@@ -18,7 +18,7 @@ import { Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from '
 import type { SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtensao } from './configuracao'
-import { agrupar, confiancaDaLinha, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
+import { agrupar, confiancaDaLinha, depoisDaRecusa, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
 import { Amostra, Barras, ColunasEmpilhadas, Legenda, LinhaDoDia, Pergunta } from './graficos'
 
 function rotuloPeriodo(vista: 'dia' | 'semana' | 'mes', desvio: number) {
@@ -400,7 +400,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                         </span>
                         <span className="text-muted-foreground text-xs">
                           {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
-                          <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
+                          <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}${depoisDaRecusa(c)}`}</span>
                         </span>
                       </li>
                     )

@@ -21,7 +21,8 @@ import { z } from 'zod'
 
 const Instante = z.iso.datetime({ offset: true, message: 'Instante no formato ISO 8601, com fuso (AAAA-MM-DDTHH:MM:SS-03:00).' })
 const Texto = (max: number) => z.string().trim().min(1).max(max)
-const Atividade = z.string().regex(/^[A-Z]{2,4}-\d{3}$/, 'Atividade no formato XXX-000.')
+// As internas do catálogo (reunião, treinamento, administrativo) não têm número.
+const Atividade = z.string().regex(/^([A-Z]{2,4}-\d{3}|INT-[A-Z]{3,20})$/, 'Atividade no formato XXX-000 (ou INT-NOME, as internas).')
 const Paginacao = { visao: Visao, limite: z.number().int().min(1).max(100).optional(), cursor: z.string().max(400).optional() }
 
 const escrita = <E extends z.ZodObject>(nome: string, operacao: string, descricao_modelo: string, entrada: E, erros: CodigoErro[] = ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA']): FerramentaEscrita => ({
@@ -57,7 +58,21 @@ const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:M
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50).', z.object({ item_ids: z.array(Id).min(1).max(50) }).strict()),
+  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50). `sobreposicao` vale para todos, como no confirmar.', z.object({ item_ids: z.array(Id).min(1).max(50), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita(
+    'timesheet.nao_era_esta',
+    'nao_era_esta',
+    'Diz que a tarefa aberta não era a certa: o intervalo vira item de confirmação da própria pessoa, para corrigir. Informe a sessão (sessao_id) ou o intervalo.',
+    z
+      .object({
+        sessao_id: Id.optional(),
+        inicio: Instante.optional(),
+        fim: Instante.optional(),
+        sugestao: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), tarefa_id: Id.nullable().optional() }).strict().optional(),
+        origem_tela: Texto(200).optional(),
+      })
+      .strict(),
+  ),
   escrita('timesheet.marcar', 'marcar', 'Marca (ou desmarca) um item próprio para confirmar em lote.', z.object({ item_id: Id, marcado: z.boolean() }).strict()),
   escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar.', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
   escrita(
@@ -92,12 +107,12 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita(
     'timesheet.lancar',
     'lancar',
-    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas ou substituir.',
-    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional(), cronometro: z.boolean().optional() }).strict(),
+    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (nunca apaga lançamento digitado, e recusa hora confirmada que não esteja em `capturas_vistas`). Substituindo, a resposta diz quantos minutos saem.',
+    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), capturas_vistas: z.array(Id).max(200).optional(), cronometro: z.boolean().optional() }).strict(),
     ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
   escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), capturas_vistas: z.array(Id).max(200).optional() }).strict()),
   escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.', z.object({ sessao_id: Id, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'ausencia.registrar',
@@ -150,7 +165,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       })
       .strict(),
   ),
-  escrita('core.equivalencia', 'equivalencia', 'Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz).', z.object({ equivalencia_id: Id, atividade_id: Atividade.nullable() }).strict()),
+  escrita('core.equivalencia', 'equivalencia', 'Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz). `nao_medido`: não é trabalho medido.', z.object({ equivalencia_id: Id, atividade_id: Atividade.nullable(), nao_medido: z.boolean().optional() }).strict()),
   escrita(
     'core.conectar',
     'conectar_core',
@@ -174,6 +189,8 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita('extensao.portal.configurar', 'configurar_portal', 'Liga, desliga ou ajusta um portal da lista (só Administrador).', z.object({ portal_id: Id, situacao: z.enum(['ativo', 'desligado']).optional(), dominio: Texto(400).refine((t) => pedacosDoDominio(t).dominios.length > 0 && pedacosDoDominio(t).dominios.every(dominioDePortalAceito), RECUSA_DE_DOMINIO).optional(), leitura: Texto(200).optional(), atividade_sugerida: z.string().trim().max(200).optional() }).strict()),
   escrita('extensao.pausar', 'pausar', 'Pausa ou retoma a extensão da própria pessoa.', z.object({ ate: z.enum(['30min', 'fim_do_dia', 'religar', 'retomar']) }).strict(), []),
   escrita('extensao.revogar', 'revogar_dispositivo', 'Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o "sair").', z.object({ dispositivo_id: Id.optional() }).strict(), ['NAO_ENCONTRADO']),
+  // Ciência é ato da pessoa: não se oferece a modelo.
+  { ...escrita('extensao.termo.aceitar', 'aceitar_termo', 'Guarda a própria ciência de como o tempo é registrado, na versão do termo que a tela mostrou. Não vincula aparelho.', z.object({ termo_versao: Texto(40) }).strict(), []), exposta_mcp: false },
   escrita('extensao.captura.consentir', 'consentir_captura', 'Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.', z.object({ termo_versao: Texto(40), aceita: z.boolean() }).strict(), []),
 ]
 
@@ -241,6 +258,27 @@ export const ferramentasDeLeitura: FerramentaLeitura[] = [
       ]
     },
     compacta: (l) => ({ id: l.id, usuario_id: l.usuario_id ?? null, dia: l.dia, inicio: l.inicio, fim: l.fim ?? null, tipo: l.tipo, texto: l.texto, situacao: l.situacao }),
+  },
+  {
+    tipo: 'leitura',
+    nome: 'timesheet.listar_pulsos',
+    versao: 1,
+    descricao_modelo: 'Lista o tempo nos portais, medido pela extensão, por dia (o próprio; o Gestor vê o da equipe que gere).',
+    entrada: z.object({ usuario_id: Id.optional(), dia: DataEsquema.optional(), ...Paginacao }).strict() as unknown as z.ZodObject,
+    erros: ['CURSOR_INVALIDO'],
+    exposta_mcp: true,
+    tabela: 'pulso_portal',
+    autorizar_com: 'timesheet.listar_sessoes',
+    alvo: () => ({}),
+    filtros: (x, ctx) => {
+      const e = x as { usuario_id?: string; dia?: string }
+      return [
+        ...soOMeu(ctx, 'usuario_id'),
+        ...(e.usuario_id ? [{ coluna: 'usuario_id', op: '=' as const, valor: e.usuario_id }] : []),
+        ...(e.dia ? [{ coluna: 'dia', op: '=' as const, valor: e.dia }] : []),
+      ]
+    },
+    compacta: (l) => ({ id: l.id, usuario_id: l.usuario_id, dia: l.dia, portal: l.portal, cliente_id: l.cliente_id ?? null, minutos: l.minutos, primeiro: l.primeiro, ultimo: l.ultimo }),
   },
 ]
 
