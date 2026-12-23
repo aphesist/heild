@@ -259,7 +259,8 @@ describe('a manifestação pelo motor, com a aprovação que deixou de valer e o
         void a.sql`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-aprova'`.then(() => undefined)
         return o.chegou ? null : { derrubar: true }
       }
-      return eConsulta(p) && !mostra ? { derrubar: true } : null
+      // A pergunta de antes do primeiro envio é respondida: a SEFAZ só cai depois dele.
+      return eConsulta(p) && envios().length && !mostra ? { derrubar: true } : null
     }
     expect(await a.registro.chamar(quem, 'aprovacao.decidir', { cartao_id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
     return {
