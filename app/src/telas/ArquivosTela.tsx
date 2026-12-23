@@ -15,6 +15,7 @@ import { BotaoAcoes, Carregando, EstadoVazio, ListaComTeto, MenuContexto, usePod
 import { FilaAtencao, avisarPastaForaDoPadrao } from './arquivos/fila-atencao'
 import { useCarregandoInicial } from './config/comum-s09'
 import { cn } from '@/lib/utils'
+import { plural } from '@/telas/financeiro/comum'
 
 /** Pastas fixas da árvore-modelo (aparecem mesmo vazias). */
 const pastasModelo: string[][] = [
@@ -91,7 +92,8 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
   // A pasta que só tem subpastas mostra também o que há de mais novo lá dentro: um clique até o arquivo.
   const dentro = subpastas.length ? doRaiz.filter((d) => d.pasta.length > caminho.length && comeca(d.pasta, caminho)).sort((a, b) => dataDe(b.quando) - dataDe(a.quando)) : []
 
-  const resultados = busca.trim() ? loja.documentos.filter((d) => `${d.nome} ${pastaDoCliente(d.clienteId)} ${d.pasta.join(' ')}`.toLowerCase().includes(busca.trim().toLowerCase())).slice(0, 60) : null
+  const achados = busca.trim() ? loja.documentos.filter((d) => `${d.nome} ${pastaDoCliente(d.clienteId)} ${d.pasta.join(' ')}`.toLowerCase().includes(busca.trim().toLowerCase())) : null
+  const resultados = achados?.slice(0, 60) ?? null
   const recentes = [...loja.documentos].sort((a, b) => dataDe(b.quando) - dataDe(a.quando)).slice(0, 40)
 
   const irPara = (r: string | undefined, c: string[]) => {
@@ -139,7 +141,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
           <Carregando rotulo="Lendo o índice de arquivos" linhas={5} />
         ) : lista ? (
           <Caixa>
-            <p className="text-muted-foreground text-xs">{aba === 'recentes' && !busca ? 'O que chegou por último, de qualquer origem (app, conversas, integrantes, equipe, nuvem)' : `${lista.length} resultado(s) para “${busca}”`}</p>
+            <p className="text-muted-foreground text-xs">{aba === 'recentes' && !busca ? 'O que chegou por último, de qualquer origem (app, conversas, integrantes, equipe, nuvem)' : `${(achados?.length ?? 0) > 60 ? 'Mostrando 60 de ' : ''}${plural(achados?.length ?? 0, 'resultado', 'resultados')} para “${busca}”`}</p>
             {(aba === 'recentes' && busca ? (resultados ?? []) : lista).length === 0 ? (
               <EstadoVazio icone={MagnifyingGlassIcon} titulo="Nada encontrado" descricao="A busca olha o nome, a pasta e o cliente de todos os arquivos que você pode ver." compacto />
             ) : (
@@ -153,8 +155,10 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
             <div className="lg:hidden">
               <CampoEscolha rotulo="Pasta de" valor={raiz ?? ''} onMudar={(v) => irPara(v, [])} opcoes={raizes.map((r) => ({ valor: r.id, rotulo: r.nome }))} />
             </div>
-            <div data-pilha className="relative hidden lg:block lg:min-h-[20rem]">
-            <Caixa className="absolute inset-x-0 top-0 max-h-full overflow-hidden">
+            <div className="relative hidden lg:block lg:min-h-[20rem]">
+            {/* A árvore acompanha a pasta longa (não sobra coluna vazia ao rolar) e nunca passa da altura dela nem da tela. */}
+            <div className="absolute inset-0">
+            <Caixa className="sticky top-2 max-h-[min(100%,calc(100dvh-7rem))] overflow-hidden">
               <AreaRolagem as="ul" className="-mx-1 flex min-h-0 flex-col px-1 text-sm">
                 {raizes.map((r) => {
                   const aberto = abertos.includes(r.id)
@@ -179,6 +183,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
               </AreaRolagem>
             </Caixa>
             </div>
+            </div>
 
             <Caixa>
               <nav aria-label="Pasta atual" className="flex flex-wrap items-center gap-1 text-sm">
@@ -202,7 +207,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
                   <li key={p.join('/')}>
                     <button type="button" onClick={() => setCaminho(p)} className="hover:bg-sunken/50 -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-left text-sm">
                       <FolderIcon className="text-muted-foreground size-5 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{p[p.length - 1]}</span>
+                      <span className="min-w-0 flex-1 break-words">{p[p.length - 1]}</span>
                       {clienteId && pastaVisivel(p) && <EyeIcon className="text-success size-4 shrink-0" aria-label="visível ao cliente" />}
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{contado(contagem(p))}</span>
                     </button>
@@ -213,7 +218,8 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
               {dentro.length > 0 && (
                 <section aria-label="Últimos arquivos nas pastas de dentro" className="flex flex-col gap-1 pt-2">
                   <h2 className="text-muted-foreground text-xs font-medium">Últimos nas pastas de dentro</h2>
-                  <ListaArquivos itens={dentro} teto={6} titulo="Tudo o que há nesta pasta" comCaminho onAbrir={docs.abrirDoc} onPasta={(d) => irPara(d.clienteId ?? '_escritorio', d.pasta)} />
+                  {/* A chave é a pasta: ir para outra pelo "Ver todos" fecha a gaveta. */}
+                  <ListaArquivos key={`${raiz}/${caminho.join('/')}`} itens={dentro} teto={6} titulo="Tudo o que há nesta pasta" comCaminho onAbrir={docs.abrirDoc} onPasta={(d) => irPara(d.clienteId ?? '_escritorio', d.pasta)} />
                 </section>
               )}
               {subpastas.length === 0 && arquivosAqui.length === 0 && <p className="text-muted-foreground py-6 text-center text-sm">Pasta vazia. Arquivos que caírem aqui, por qualquer caminho, aparecem na hora.</p>}
@@ -335,11 +341,11 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
               <span className="block break-words">{d.nome}</span>
               <span className="text-muted-foreground block text-xs break-words">
                 {rotuloTipoDoc[d.tipo]}
-                {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]} · {d.por} · {d.quando}
+                {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]}{d.por === rotuloOrigem[d.origem] ? '' : ` · ${d.por}`} · {d.quando}
               </span>
             </button>
             {comCaminho && onPasta && (
-              <button type="button" onClick={() => onPasta(d)} className="text-muted-foreground hover:text-foreground hidden max-w-[16rem] shrink-0 cursor-pointer truncate text-xs underline-offset-2 hover:underline md:block">
+              <button type="button" onClick={() => onPasta(d)} className="text-muted-foreground hover:text-foreground hidden max-w-[16rem] shrink-0 cursor-pointer text-left text-xs break-words underline-offset-2 hover:underline md:block">
                 {[pastaDoCliente(d.clienteId).split(' - ').pop(), ...d.pasta].join(' / ')}
               </button>
             )}

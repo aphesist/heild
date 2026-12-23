@@ -18,6 +18,7 @@ import { Bloco, Faixa, Folha, Progresso, Selo, emDias } from './pecas'
 import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/telas/financeiro/comum'
 
 /**
  * S10-T02 · Início (06, 3.2). Blocos vazios somem; sem nada, "tudo em dia"
@@ -80,7 +81,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
       )}
 
       {implantacao && (
-        <Bloco titulo={`Implantação: ${implantacao.filter((i) => i.enviado).length} de ${implantacao.length} itens enviados`}>
+        <Bloco titulo={`Implantação: ${implantacao.filter((i) => i.enviado).length} de ${plural(implantacao.length, 'item enviado', 'itens enviados')}`}>
           <Progresso valor={implantacao.filter((i) => i.enviado).length} total={implantacao.length} rotulo="Itens da implantação enviados" />
           <ul className="flex flex-col gap-1 text-xs">
             {implantacao.map((i) => (
@@ -245,7 +246,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               className="hover:bg-sunken/50 -mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm"
             >
               <FileTextIcon className="text-muted-foreground size-5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{d.nome}</span>
+              <span className="min-w-0 flex-1 break-words">{d.nome}</span>
               <Selo tom="info">novo</Selo>
             </button>
           ))}
@@ -438,7 +439,7 @@ function ModoLeitura({ ctx, total }: { ctx: Ctx; total: number }) {
             exportarTudo(total)
               .then((r) => {
                 setRes({ ...r.dados, fonte: r.fonte })
-                ctx.registrar(`Exportou os próprios documentos (${total} arquivos) no modo leitura`)
+                ctx.registrar(`Exportou os próprios documentos (${plural(total, 'arquivo', 'arquivos')}) no modo leitura`)
               })
               .catch(() => ctx.avisarApp('Não deu para gerar agora. Tente de novo.'))
               .finally(() => setCarregando(false))
@@ -448,7 +449,7 @@ function ModoLeitura({ ctx, total }: { ctx: Ctx; total: number }) {
         </Button>
       ) : (
         <p className="flex flex-wrap items-center gap-2 text-sm">
-          <CheckCircleIcon className="text-success size-4" weight="fill" /> {res.nome}: {res.arquivos} arquivos, {res.formato}. <SeloDemonstracao fonte={res.fonte} />
+          <CheckCircleIcon className="text-success size-4" weight="fill" /> {res.nome}: {plural(res.arquivos, 'arquivo', 'arquivos')}, {res.formato}. <SeloDemonstracao fonte={res.fonte} />
         </p>
       )}
       <p className="text-muted-foreground flex items-center gap-1 text-xs">

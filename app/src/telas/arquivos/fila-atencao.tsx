@@ -46,6 +46,8 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
   ]
   const comItens = filas.filter((f) => listas[f.id].length > 0)
   const [fila, setFila] = useState<Fila>(comItens[0]?.id ?? 'origem')
+  // Ir para a pasta fecha a gaveta do "Ver todos" (a lista renasce): senão a pasta abre escondida atrás dela.
+  const [idas, setIdas] = useState(0)
   if (!comItens.length) return null
   const atual = comItens.some((f) => f.id === fila) ? fila : comItens[0].id
 
@@ -74,7 +76,7 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
         ))}
       </div>
       <ListaComTeto
-        key={atual}
+        key={`${atual}:${idas}`}
         teto={5}
         itens={listas[atual]}
         chave={(d) => d.id}
@@ -118,7 +120,10 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
                   </>
                 )}
                 {(atual === 'sem_bytes' || atual === 'repetidos') && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIrPasta(d)}>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => {
+                    setIdas((n) => n + 1)
+                    onIrPasta(d)
+                  }}>
                     Ver na pasta
                   </Button>
                 )}

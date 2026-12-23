@@ -15,6 +15,7 @@ import { EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/telas/financeiro/comum'
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
@@ -631,7 +632,7 @@ function Irpf({ ctx }: { ctx: Ctx }) {
           className="w-fit rounded-full"
           disabled={feitos.length < 3}
           onClick={() => {
-            registrar(`Enviou ${feitos.length} documentos do IRPF`)
+            registrar(`Enviou ${plural(feitos.length, 'documento', 'documentos')} do IRPF`)
             ctx.avisarApp('Documentos do IRPF enviados. A declaração fica pronta em março.')
           }}
         >

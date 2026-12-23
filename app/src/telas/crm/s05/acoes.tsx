@@ -66,7 +66,7 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
       ...x,
       itens: [
         ...x.itens,
-        { tipo: 'mensagem', id, de: 'integrante', setor: 'gestao_atendimento', hora: hora(), canal: x.canal, texto: `${x.pessoa.nome.split(' ')[0]}, ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios.map((h) => ({ rotulo: h })), entrega: 'enviada' },
+        { tipo: 'mensagem', id, de: 'integrante', autor: 'Atendimento', setor: 'gestao_atendimento', hora: hora(), canal: x.canal, texto: `${x.pessoa.nome.split(' ')[0]}, ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios.map((h) => ({ rotulo: h })), entrega: 'enviada' },
       ],
     }))
     onFechar()

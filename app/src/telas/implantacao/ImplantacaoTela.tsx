@@ -16,6 +16,7 @@ import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { registrar, repos } from '@/nucleo/repositorios'
+import { plural } from '@/telas/financeiro/comum'
 import { erroDeCnpj } from '../config/cnpj-campo'
 import { esperarDemonstracao } from '../config/comum-s09'
 import { MolduraTelaCheia, useTelasCheias } from '../config/telas-cheias'
@@ -282,10 +283,10 @@ function PassoClientes({ e, setE }: { e: EstadoImplantacao; setE: (f: (x: Estado
     setE((x) => ({ ...x, importacao: x.importacao && { ...x.importacao, enviada_em: new Date().toISOString() } }))
     loja.mensagemTime('i-geral', {
       autor: { tipo: 'integrante', setor: 'geral' },
-      texto: `Conferi a importação de ${imp!.fonte}: ${n} cliente(s) novos prontos para gravar; ${imp!.linhas.filter((l) => l.divergencia).length} com divergência ficaram de fora; ${imp!.linhas.filter((l) => l.existente).length} já estavam no cadastro.`,
-      cartoes: [{ tipo: 'aprovacao', id: `s09-importar-${Date.now()}`, resumo: `Gravar ${n} cliente(s) importado(s)`, argumentos: [{ rotulo: 'Fonte', valor: imp!.fonte }, { rotulo: 'Novos', valor: String(n) }, { rotulo: 'Situação', valor: 'em implantação' }], lote: n, expiraEm: 'expira em 3 dias' }],
+      texto: `Conferi a importação de ${imp!.fonte}: ${plural(n, 'cliente novo pronto', 'clientes novos prontos')} para gravar; ${imp!.linhas.filter((l) => l.divergencia).length} com divergência ficaram de fora; ${imp!.linhas.filter((l) => l.existente).length} já estavam no cadastro.`,
+      cartoes: [{ tipo: 'aprovacao', id: `s09-importar-${Date.now()}`, resumo: `Gravar ${plural(n, 'cliente importado', 'clientes importados')}`, argumentos: [{ rotulo: 'Fonte', valor: imp!.fonte }, { rotulo: 'Novos', valor: String(n) }, { rotulo: 'Situação', valor: 'em implantação' }], lote: n, expiraEm: 'expira em 3 dias' }],
     })
-    registrar(`${usuario.nome} enviou a importação de ${n} cliente(s) para aprovação`, 'implantacao.importar')
+    registrar(`${usuario.nome} enviou a importação de ${plural(n, 'cliente', 'clientes')} para aprovação`, 'implantacao.importar')
     loja.toast('Cartão de aprovação no chat do Geral, no Time. Nada é gravado antes do sim.', { modulo: 'inicio', aba: 'time', integrante: 'i-geral' }, 'Abrir o cartão')
   }
   return (
@@ -470,15 +471,15 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   const disparar = () => {
     loja.mensagemTime('i-societario', {
       autor: { tipo: 'integrante', setor: 'societario' },
-      texto: `Preparei a campanha de acessos: ${semAcesso.length} cliente(s) recebem o pedido de procuração no e-CAC (SOC-014) e os logins de prefeitura e Sefaz (SOC-011), pelo app e pelo WhatsApp. Eu acompanho e cobro quem não responder.`,
-      cartoes: [{ tipo: 'aprovacao', id: `s09-campanha-${Date.now()}`, resumo: `Enviar a campanha de acessos para ${semAcesso.length} cliente(s)`, argumentos: [{ rotulo: 'Canal', valor: 'app e WhatsApp' }, { rotulo: 'Lembrete', valor: 'em 3 e 7 dias' }], lote: semAcesso.length, expiraEm: 'expira em 2 dias' }],
+      texto: `Preparei a campanha de acessos: ${plural(semAcesso.length, 'cliente recebe', 'clientes recebem')} o pedido de procuração no e-CAC (SOC-014) e os logins de prefeitura e Sefaz (SOC-011), pelo app e pelo WhatsApp. Eu acompanho e cobro quem não responder.`,
+      cartoes: [{ tipo: 'aprovacao', id: `s09-campanha-${Date.now()}`, resumo: `Enviar a campanha de acessos para ${plural(semAcesso.length, 'cliente', 'clientes')}`, argumentos: [{ rotulo: 'Canal', valor: 'app e WhatsApp' }, { rotulo: 'Lembrete', valor: 'em 3 e 7 dias' }], lote: semAcesso.length, expiraEm: 'expira em 2 dias' }],
     })
     registrar(`${usuario.nome} pediu a campanha de acessos ao Societário`, 'implantacao.campanha')
     loja.toast('Cartão em lote no chat do Societário. Nada sai ao cliente sem o seu sim.', { modulo: 'inicio', aba: 'time', integrante: 'i-societario' }, 'Abrir o Societário')
   }
   return (
     <>
-      <p className="text-sm">{semAcesso.length} cliente(s) ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido para todos de uma vez.</p>
+      <p className="text-sm">{plural(semAcesso.length, 'cliente', 'clientes')} ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido para todos de uma vez.</p>
       <ul className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
         {semAcesso.map((c) => (
           <li key={c.id} className="bg-sunken rounded-full px-2 py-0.5">

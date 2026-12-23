@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { erroDeCnpj } from './cnpj-campo'
 import { CalendarioEscritorio, FaixaImplantacao, SetoresNaoAtendidos } from './escritorio-s09'
 import { DuasPilhas } from '@/components/kit/duas-pilhas'
+import { plural } from '@/telas/financeiro/comum'
 
 /** Pessoas ativas do escritório (do banco), para escolher responsáveis. */
 const usePessoas = () => useContas().filter((u) => u.situacao === 'ativo').map((u) => u.nome)
@@ -230,7 +231,7 @@ export function EscritorioTela() {
                       <span className="min-w-0 flex-1">
                         <span className="block">{s.nome}</span>
                         <span className="text-muted-foreground block text-xs">
-                          {s.cnpj} · {s.clientes} clientes · {s.visivelParaMae ? 'visível para a mãe' : 'privado'}
+                          {s.cnpj} · {plural(s.clientes, 'cliente', 'clientes')} · {s.visivelParaMae ? 'visível para a mãe' : 'privado'}
                         </span>
                       </span>
                       <Badge variant="sucesso">{s.situacao}</Badge>

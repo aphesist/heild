@@ -13,7 +13,7 @@ import { dataDoMomento, useMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cn } from '@/lib/utils'
-import { ator, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, useNomeEscritorio, type Ctx } from './contexto'
+import { ator, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, quemFala, useNomeEscritorio, type Ctx } from './contexto'
 import { agoraTexto, textosDoApp, tiposPedido } from './dados'
 import { useEstadoConversa } from './estado'
 import { prepararResposta } from './motor'
@@ -199,7 +199,7 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
         {itens.length === 0 && <p className="text-muted-foreground text-sm">Escreva sua dúvida ou pedido. Quem cuida do seu {nomeSetor[setor]?.toLowerCase()} responde aqui. O que você mandar pelo WhatsApp também aparece aqui.</p>}
         {itens.map((m) => (
           <div key={m.id} className={cn('max-w-[85%] rounded-lg px-3.5 py-2.5 text-sm', m.de === 'cliente' ? 'bg-foreground text-background self-end' : 'bg-surface shadow-cartao self-start')}>
-            {m.de !== 'cliente' && <span className="text-muted-foreground block text-xs">{m.de === 'integrante' ? `${m.autor} (${textos.assinaAssistente(m.autor ?? '')})` : m.de === 'auto' ? 'Mensagem automática' : m.autor}</span>}
+            {m.de !== 'cliente' && <span className="text-muted-foreground block text-xs">{m.de === 'integrante' ? `${quemFala(m, setor)} (${textos.assinaAssistente(quemFala(m, setor))})` : m.de === 'auto' ? 'Mensagem automática' : quemFala(m, setor)}</span>}
             {m.audio ? (
               <span className="flex items-center gap-2">
                 <PlayIcon className="size-4" weight="fill" /> Áudio · {m.audio.duracao}

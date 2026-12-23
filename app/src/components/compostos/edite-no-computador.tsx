@@ -36,6 +36,34 @@ export const useSoLeitura = () => useContext(Leitura)
 export const classeSoLeitura =
   '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_button:not([data-leitura-livre],[data-leitura-livre]_*,.valor-editavel,[aria-current])]:opacity-50 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none [&_[role=switch]]:opacity-50 [&_.valor-editavel]:no-underline!'
 
+/**
+ * A trava também vale para teclado e leitor de tela: o que não é `data-leitura-livre` fica
+ * `disabled` e `aria-disabled` enquanto ela durar. Vai no `ref` de quem leva `classeSoLeitura`;
+ * o que a tela montar depois entra na trava, e ao sair dela cada controle volta como estava.
+ */
+export function travarLeitura(raiz: HTMLElement | null) {
+  if (!raiz) return
+  const aplicar = () => {
+    for (const e of raiz.querySelectorAll<HTMLButtonElement>('button, input, select, textarea')) {
+      if (e.closest('[data-leitura-livre]')) continue
+      if (!e.hasAttribute('data-travado')) e.setAttribute('data-travado', e.disabled ? 'ja-estava' : 'pela-trava')
+      if (!e.disabled) e.disabled = true
+      if (e.getAttribute('aria-disabled') !== 'true') e.setAttribute('aria-disabled', 'true')
+    }
+  }
+  aplicar()
+  const vigia = new MutationObserver(aplicar)
+  vigia.observe(raiz, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+  return () => {
+    vigia.disconnect()
+    for (const e of raiz.querySelectorAll<HTMLButtonElement>('[data-travado]')) {
+      if (e.getAttribute('data-travado') === 'pela-trava') e.disabled = false
+      e.removeAttribute('data-travado')
+      e.removeAttribute('aria-disabled')
+    }
+  }
+}
+
 export function SoLeituraNoCelular({ children, texto, ativo = true }: { children: ReactNode; texto?: string; ativo?: boolean }) {
   const celular = useCelular()
   const trava = celular && ativo
@@ -45,7 +73,7 @@ export function SoLeituraNoCelular({ children, texto, ativo = true }: { children
     <Leitura.Provider value={trava}>
       <div className={trava ? 'flex h-full min-h-0 flex-col' : 'contents'} data-so-leitura={trava || undefined}>
         {trava && <AvisoEditeNoComputador className="mx-3 mt-2 mb-1 shrink-0" texto={texto} />}
-        <div aria-readonly={trava || undefined} className={trava ? cn('min-h-0 flex-1', classeSoLeitura) : 'contents'}>
+        <div ref={trava ? travarLeitura : undefined} aria-readonly={trava || undefined} className={trava ? cn('min-h-0 flex-1', classeSoLeitura) : 'contents'}>
           {children}
         </div>
       </div>

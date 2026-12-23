@@ -12,6 +12,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/configuracoes'
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
+import { plural } from '@/telas/financeiro/comum'
 import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
@@ -253,14 +254,14 @@ function TrocarPlano({ atual, uso, onFechar, onTrocar }: { atual: string; uso: t
             </span>
             <span className="font-heading text-lg font-light">{x.preco}</span>
             <span className="text-muted-foreground text-xs">
-              {x.usuarios} usuários · {x.clientes} clientes · {x.gb} GB · {x.tokens} tokens/mês
+              {plural(x.usuarios, 'usuário', 'usuários')} · {plural(x.clientes, 'cliente', 'clientes')} · {x.gb} GB · {x.tokens} tokens/mês
             </span>
           </button>
         ))}
       </div>
       {estoura && (
         <p className="bg-destructive/8 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
-          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({uso.clientes} clientes, {uso.gb.toLocaleString('pt-BR')} GB). Reduza antes de trocar.
+          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({plural(uso.clientes, 'cliente', 'clientes')}, {uso.gb.toLocaleString('pt-BR')} GB). Reduza antes de trocar.
         </p>
       )}
     </GavetaFormulario>

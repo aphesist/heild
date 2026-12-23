@@ -13,6 +13,7 @@ import { Orb } from '@/components/ui/orb'
 import { criadosPorUsuarios, integrantesPadraoCfg, limitesUsuario as limitesIniciais, memoriaParaRevisar, modelosIntegrante as modelosIniciais, perguntasPromocao, sozinhoFiscal, type IntegrantePadraoCfg } from '@/dados/configuracoes'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
+import { plural } from '@/telas/financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { LiberacaoAtendimento, TetoEscritorio } from './integrantes-s09'
 
@@ -336,7 +337,8 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
             <Interruptor ocultarRotulo rotulo={`${a.id} sozinho`} ligado={a.ligado} onMudar={(v) => setLista((xs) => xs.map((x) => (x.id === a.id ? { ...x, ligado: v } : x)))} />
           </li>
         ))}
-        {p.sozinho > lista.length && <li className="text-muted-foreground py-2.5 text-xs">e mais {p.sozinho - lista.length} atividades ligadas…</li>}
+        {visiveis.length === 0 && <li className="text-muted-foreground py-6 text-center text-sm">{busca ? `Nenhuma atividade com “${busca}”.` : 'Nada ligado: tudo o que o integrante prepara vai no cartão para uma pessoa.'}</li>}
+        {!busca && p.sozinho > lista.length && <li className="text-muted-foreground py-2.5 text-xs">e mais {plural(p.sozinho - lista.length, 'atividade ligada', 'atividades ligadas')}…</li>}
       </ul>
     </GavetaFormulario>
   )

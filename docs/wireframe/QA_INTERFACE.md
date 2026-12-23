@@ -180,12 +180,12 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 | --- | --- | --- |
 | X-1 | feito nas telas do grupo | 139 raios soltos viraram tokens em `telas/config`, `telas/arquivos`, `ArquivosTela` e `cliente/`: bloco no cartão `rounded-lg`, item `rounded-md`, miniatura `rounded-sm`, cartão `rounded-cartao`, diálogo e folha `rounded-xl`. Ficaram dois, de propósito: a moldura do aparelho em `MolduraCliente.tsx` (`rounded-[48px]` e `[40px]`), que desenha o celular e não é forma da marca |
 | X-2 | feito | 10 duotone tirados; o sino do app do cliente fica regular no inativo e preenchido no ativo (proposta 5) |
-| A-1 | parcial (fechado na onda 2, seção 8) | Pastas: grade `lg:items-start`, a árvore rola por dentro e fica presa ao topo (`lg:sticky`), a pasta aberta tem altura natural (saiu o `min-h-[24rem]`). O QA ainda acusa 313px sob a pasta aberta, ao lado da árvore alta (18 linhas): falta decidir se a árvore fica mais curta ou se a pasta mostra os arquivos dela |
+| A-1 | parcial (fechado na onda 2, seção 9) | Pastas: grade `lg:items-start`, a árvore rola por dentro e fica presa ao topo (`lg:sticky`), a pasta aberta tem altura natural (saiu o `min-h-[24rem]`). O QA ainda acusa 313px sob a pasta aberta, ao lado da árvore alta (18 linhas): falta decidir se a árvore fica mais curta ou se a pasta mostra os arquivos dela |
 | A-2 | feito | Armazenamento: Raio-X virou faixa compacta (estado à esquerda, Dicionário e Rodar à direita) e a Manutenção vem embaixo com a altura da lista. Funciona com Drive, OneDrive, Dropbox, Box e servidor local (o texto e o selo vêm do conector) |
 | A-3 | feito | Permissões: "Nunca liberável" em faixa de selos antes da matriz; a nota do "Simular" foi para dentro da matriz; Regras por papel em largura inteira (papel à esquerda, o que vê à direita) |
 | A-4 | feito | Tema: nome e e-mail do remetente em linhas próprias, o e-mail com `break-all`; integrantes padrão em 2 colunas de `lg` até `largo` |
 | A-5 | feito | Integrantes: Clientes-piloto e Modo simulação lado a lado (mesma altura); Liberação no atendimento embaixo, em largura inteira |
-| A-6 | não conferido (conferido na onda 2, seção 8) | — |
+| A-6 | não conferido (conferido na onda 2, seção 9) | — |
 | K-1 | feito | Atalhos e chips do app (`inicio.tsx`, `pecas.tsx`, `servicos.tsx`) com `esmaecer-lados`, sem barra e com encaixe (`snap-x`, `snap-start`) |
 | K-2 | feito | A rolagem e o aviso numa camada acima do menu inferior (o aviso deixou de cobrir o menu) e 32px de respiro no fim da lista; ritmo de 16px entre cards (`gap-4`) e `p-4` / `gap-3` no `Bloco` do app |
 | X-3 | junto com A-1 a A-5 | — |

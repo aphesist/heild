@@ -7,6 +7,8 @@ import { carimbo, dia } from './comum'
  * com N arquivos (0 a 200), com cada estado do índice (sem origem, conflito,
  * sem bytes, em conferência, só leitura), uma árvore funda, repetidos e
  * pastas vazias. `i50.tl#/arquivos` é a pasta cheia com nomes enormes.
+ * Tudo soma ao que o escritório de exemplo já tem: as outras telas continuam
+ * achando os documentos que esperam.
  */
 
 const CLIENTE = 'c1'
@@ -55,7 +57,7 @@ export const cenarioArquivos: ModuloDeCenario = {
     if (c.itens === undefined) return
     const n = c.itens
     // Os clones da transformação geral repetem a impressão digital: cada um tem a sua.
-    foto.documento = foto.documento.filter((d) => d.cliente_id !== CLIENTE).map((d, i) => (String(d.id).includes('~') ? { ...d, hash_sha256: `${d.hash_sha256}${i}` } : d))
+    foto.documento = foto.documento.map((d, i) => (String(d.id).includes('~') ? { ...d, hash_sha256: `${d.hash_sha256}${i}` } : d))
     const novos: Documento[] = []
     for (let i = 0; i < n; i++) {
       const s09 =

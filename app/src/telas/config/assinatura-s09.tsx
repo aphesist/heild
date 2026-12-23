@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
+import { plural } from '@/telas/financeiro/comum'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
 
@@ -106,7 +107,7 @@ export function Pacotes() {
         <li className="flex flex-wrap items-center gap-3 py-2.5">
           <ScalesIcon className="text-muted-foreground size-5" />
           <span className="min-w-0 grow basis-40">
-            Jurídico <span className="text-muted-foreground block text-xs">{juridico?.contratado ? `${juridico.advogados} advogado(s) · até ${juridico.processos} processos` : 'Processos, prazos, intimações e peças (pacote posterior)'}</span>
+            Jurídico <span className="text-muted-foreground block text-xs">{juridico?.contratado ? `${plural(juridico.advogados, 'advogado', 'advogados')} · até ${plural(juridico.processos, 'processo', 'processos')}` : 'Processos, prazos, intimações e peças (pacote posterior)'}</span>
           </span>
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => setConfig(true)}>
             Configurar preço

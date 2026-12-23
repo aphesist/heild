@@ -7,7 +7,7 @@ import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ItemConversa } from '@/dados/crm'
 import { cn } from '@/lib/utils'
-import { nomeSetor, useNomeEscritorio, type Ctx, type Tela } from './contexto'
+import { nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './contexto'
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
@@ -47,7 +47,7 @@ export function useCentral(ctx: Ctx) {
             categoria: 'conversa' as const,
             prioridade: 'alta' as const,
             // A mensagem automática não tem autor: o título diz o que ela é.
-            titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${i.de === 'integrante' ? `${i.autor} (assistente)` : i.autor}`} · ${nomeSetor[c.setor] ?? c.setor}`,
+            titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${quemFala(i, c.setor)}${i.de === 'integrante' ? ' (assistente)' : ''}`} · ${nomeSetor[c.setor] ?? c.setor}`,
             // O texto vai inteiro: a lista mostra tudo (data, prazo e valor) e só o aviso que desce do topo corta.
             corpo: i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo'),
             quando: `hoje ${i.hora}`,

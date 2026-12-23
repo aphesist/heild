@@ -6,7 +6,7 @@
 
 | Pedido | O que foi feito |
 | --- | --- |
-| Fechar por tela (A-1, A-6 e o que o QA acusa) | A-1: a árvore de Pastas tem a altura do que lista e a pasta só com subpastas mostra os últimos arquivos delas. A-6: no celular, Configurações não parece nem é editável. Ver [QA_INTERFACE.md](../QA_INTERFACE.md), seção 8 |
+| Fechar por tela (A-1, A-6 e o que o QA acusa) | A-1: a árvore de Pastas tem a altura do que lista e a pasta só com subpastas mostra os últimos arquivos delas. A-6: no celular, Configurações não parece nem é editável. Ver [QA_INTERFACE.md](../QA_INTERFACE.md), seção 9 |
 | Cenários de volume | `nucleo/semente/cenarios/{arquivos,config,app-cliente}.ts`, em `MODULOS`; abrem como os demais (`cen:<nome>`). Cobrem 0 a 200 itens, nomes e valores extremos, árvore funda, armazenamento (`arm-…`) e conectores (`con-…`) em cada estado, cliente com 0 a 50 pendências e documentos |
 | Edição no lugar | Destinos, pastas do agente, tetos, clientes-piloto, horários e cores se editam no próprio valor. Ver [EDICAO_NO_LUGAR.md](../EDICAO_NO_LUGAR.md) |
 | Scripts antigos | Tabela abaixo |
@@ -52,7 +52,7 @@ Testes novos: `s09d-volume-e-celular.cjs` (21 verificações), `lib/teste.cjs` e
 Sobre os números:
 
 - **Lab:** os 123 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 50 na central de aprovações (45 vãos e 5 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
-- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
+- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script (já no `wireframe`) mede a área. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
 - **Suíte:** os 21 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
 
 ## Arquivos compartilhados que mudaram
@@ -67,9 +67,9 @@ Sobre os números:
 | `nucleo/mapeadores/index.ts` | formatador único de hora |
 | `telas/Moldura.tsx` | a trava do celular só vale para quem entra em Configurações (antes, o Membro ficava no Início com os botões mortos) |
 | `ambiente/ver-como.tsx` | a faixa "Vendo como" usa a largura da tela; "Voltar" não quebra em três linhas |
-| `scripts/qa-interface.cjs` | área de toque dos pseudo-elementos; coluna em pilha não conta como buraco (mesma regra do `lib/detector.cjs`) |
 | `scripts/ui-lab-qa.cjs`, `scripts/lib/entrar.cjs` | foto que falha não derruba a rodada; entrada tolera nomes longos |
-| `telas/crm/numero-unico/pilotos.ts` (WF-CRM) | `definir(ids)`, para os clientes-piloto se editarem no próprio valor |
+| `telas/crm/numero-unico/pilotos.ts` (WF-CRM) | `definir(ids)` e `restaurar(ids, categorias)`, para os clientes-piloto se editarem no próprio valor, com "Desfazer" inteiro |
+| `ambiente/loja.tsx` (envio do integrante), `telas/crm/s05/acoes.tsx` (WF-CRM) | a mensagem do integrante grava o `autor` |
 
 ## Segunda rodada (pedidos da coordenação)
 
@@ -83,6 +83,23 @@ Sobre os números:
 - **Cenário:** as telas do grupo usam o mecanismo comum (`MODULOS` e `cen:<nome>`); o `?cenario=` saiu.
 - **Datas e valores cortados:** em Arquivos, nome e detalhe do arquivo quebram linha a 390 e 768, e sem largura para o nome o resto da linha desce. Ficam com reticências, de propósito, as prévias de conversa do app (o texto inteiro está a um toque), a prévia do modelo de texto em Tema e o aviso push simulado (a lista de avisos mostra o texto inteiro; antes a mensagem vinha cortada em 90 caracteres), marcadas com `data-corte-livre` (exceção declarada: prévia de mensagem, com o texto inteiro a um toque).
 - **Card esticado:** "Limites" e "Modelos do escritório", em Integrantes, viraram duas pilhas.
+
+## Quarta rodada (revisão independente do #74)
+
+| Item | O que mudou |
+| --- | --- |
+| 1 | A mensagem sem autor assina pelo setor, e senão pelo escritório (`quemFala`); as duas origens gravam o autor |
+| 2 e 12 | A lista de avisos mostra o texto inteiro (saiu o corte em 90 caracteres); nome de documento e destino do link quebram linha |
+| 3 | Aviso dos clientes-piloto com a lista nova; "Desfazer" devolve também as categorias |
+| 4 | Desmarcar todas as pastas do agente volta o valor e diz o motivo |
+| 5 | "Ver todos" em grade acima de 150 itens vira coluna |
+| 6 | Teto abaixo do gasto confirma antes, tem "Desfazer" e não religa o desconectado |
+| 7 e 8 | "Ver na pasta" fecha a gaveta; a busca conta o total e diz quantos mostra |
+| 9 a 11 | Leitura livre no que é consulta, trava para teclado, plurais, vazio em "Faz sozinho" |
+| 13 | Os cenários somam aos dados do exemplo; pilotos na chave real (0, 1 e a carteira); saíram as chaves sem leitor. Com 200, a escolha múltipla ganhou busca e "Pronto" à vista (kit) |
+| 14 | `varrer` relata o botão que não recebe o clique e só pula aba e opção única; voltou o modo `cliente`; a árvore de Pastas perdeu o `data-pilha` e acompanha a rolagem |
+
+O `s09d` cobre os itens 3 a 7 e 9.
 
 ## O que falta
 

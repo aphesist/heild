@@ -22,6 +22,7 @@ import { Avisos, PushSimulado, useNaoLidos } from './avisos'
 import { Assinaturas } from './assinaturas'
 import { Mais, PassosEscritorio } from './mais'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/telas/financeiro/comum'
 
 // O que as outras partes do app (BPO, serviços, painel da demonstração) importam daqui.
 export { pessoasDoApp, primeiroNome, idDoUsuario, oQueMandar, type PessoaApp, type Area, type Tela, type Ctx } from './contexto'
@@ -250,7 +251,7 @@ function SeletorEmpresa({ pessoa, atual, onEscolher, onFechar }: { pessoa: Pesso
           <div className="text-muted-foreground mt-1 flex items-center gap-2 border-t px-3 pt-2 pb-1 text-xs">
             <UsersThreeIcon className="size-4 shrink-0" />
             <span>
-              Visão do grupo · {grupo.nome}: {doGrupo.reduce((t, e) => t + (contagem[e.clienteId]?.pendencias ?? 0), 0)} pendências e {doGrupo.reduce((t, e) => t + (contagem[e.clienteId]?.vencimentos ?? 0), 0)} vencimentos nesta semana
+              Visão do grupo · {grupo.nome}: {plural(doGrupo.reduce((t, e) => t + (contagem[e.clienteId]?.pendencias ?? 0), 0), 'pendência', 'pendências')} e {plural(doGrupo.reduce((t, e) => t + (contagem[e.clienteId]?.vencimentos ?? 0), 0), 'vencimento', 'vencimentos')} nesta semana
             </span>
           </div>
         )}

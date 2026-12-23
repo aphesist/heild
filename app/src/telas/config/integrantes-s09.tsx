@@ -28,6 +28,13 @@ export function LiberacaoAtendimento() {
   const chavePilotos = pilotos.ids.join('|')
   const idsPilotos = useMemo(() => (chavePilotos ? chavePilotos.split('|') : []), [chavePilotos])
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
+  // Desfazer devolve a lista e as categorias que voltaram ao cartão por ela ter ficado vazia.
+  const mudarPilotos = (novos: string[]) => {
+    const antes = idsPilotos
+    const voltaram = pilotos.definir(novos)
+    const nomes = loja.clientes.filter((c) => novos.includes(c.id)).map((c) => c.nome)
+    loja.toastDesfazer(`Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.restaurar(antes, voltaram))
+  }
 
   return (
     <>
@@ -46,9 +53,11 @@ export function LiberacaoAtendimento() {
               valor={idsPilotos}
               desabilitado={!pode}
               vazio="Nenhum escolhido: o envio automático não pode ser ligado."
-              formatar={() => resumoNomes(pilotos.nomes)}
+              // O texto sai do valor recebido: o aviso mostra a lista nova, não a de antes da gravação.
+              formatar={(v) => resumoNomes(loja.clientes.filter((c) => (v as string[]).includes(c.id)).map((c) => c.nome))}
               config={{ tipo: 'multipla', opcoes: loja.clientes.map((c) => ({ valor: c.id, rotulo: c.nome })), outra: false }}
-              onMudar={(v) => pilotos.definir(v as string[])}
+              desfazer={false}
+              onMudar={(v) => mudarPilotos(v as string[])}
               className="min-w-0"
             />
           </p>

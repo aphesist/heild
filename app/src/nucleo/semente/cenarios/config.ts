@@ -12,6 +12,8 @@ import type { ModuloDeCenario } from './comum'
 
 // Sem importar de src/dados: este arquivo carrega junto com o banco.
 const CONECTORES: IdConector[] = ['integra_contador', 'ecac', 'esocial', 'reinf', 'dfe', 'nfse_nacional', 'cnpj', 'certidoes', 'sefaz_sp', 'dte_estadual', 'prefeitura_sp', 'prefeituras', 'alterdata', 'dominio', 'questor', 'open_finance', 'cobranca', 'assinatura', 'conta_azul', 'omie', 'bling', 'google_drive', 'onedrive', 's3', 'dropbox', 'box', 'servidor_local', 'drive_antigo', 'whatsapp', 'email']
+// A carteira do escritório de exemplo, na ordem da tabela de clientes.
+const CARTEIRA = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c-s03-mei'].map((id) => ({ id }))
 const ESTADOS = ['ativo', 'somente_leitura', 'erro_credencial', 'certificado_vencido', 'fora_do_ar', 'limite', 'captcha', 'timeout', 'pausado_teto', 'desconectado']
 
 interface Armazenamento {
@@ -71,7 +73,6 @@ const FIXAS = new Set([
   'cfg.arm.destinos',
   'cfg.int.padrao',
   'cfg.int.limites',
-  's09:int:categorias',
   's09:int:teto',
   's09:escritorio:plantao',
   'cfg.tema.modelos',
@@ -116,14 +117,15 @@ export const cenarioConfig: ModuloDeCenario = {
       // Árvore funda: subpastas até o sétimo nível.
       return [...arvore, ...['conciliação bancária', 'Banco Itaú, agência 0456', 'conta movimento 12345-6', 'lotes importados do extrato', 'lote 2026-10-A', 'conferidos e assinados'].map((x, i) => ({ caminho: a.texto(x), nivel: 2 + i, visivel: i % 2 === 0 }))]
     }
-    if (chave === 's09:int:pilotos') return c.itens === undefined ? undefined : { ligado: true, clientes: Array.from({ length: Math.min(c.itens, 10) }, (_, i) => `c${i + 1}`) }
+    // Clientes-piloto (CRM › Números e Configurações › Integrantes): 0, 1 ou a carteira toda do cenário.
+    // Os ids saem da mesma repetição que monta a tabela de clientes.
+    if (chave === 's05:crm:atendimento') return c.itens === undefined ? undefined : { ...(inicial as object), pilotos: a.redimensionar(CARTEIRA, c.itens).map((x) => x.id) }
     if (chave === 'cfg.tema.versoes') {
       // Sempre há ao menos a versão publicada.
       const l = inicial as { versao: number }[]
       const n = c.itens === undefined ? l.length : Math.max(1, c.itens)
       return a.semQuantidade(Array.from({ length: n }, (_, i) => ({ ...l[i % l.length], versao: n - i })))
     }
-    if (chave === 's09:int:categorias') return (a.semQuantidade(inicial) as { ligada: boolean }[]).map((x, i) => ({ ...x, ligada: c.itens ? i % 2 === 0 : x.ligada }))
     if (FIXAS.has(chave)) return a.semQuantidade(inicial)
     if (!LISTAS.has(chave)) return undefined
     if (chave === 'cfg.int.perguntas' || chave === 'cfg.int.memoria') return (a.transformar(inicial) as object[]).map((x) => ({ ...x, decisao: undefined }))

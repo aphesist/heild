@@ -1,5 +1,5 @@
 import { Children, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { classeSoLeitura, useSoLeitura } from '@/components/compostos/edite-no-computador'
+import { classeSoLeitura, travarLeitura, useSoLeitura } from '@/components/compostos/edite-no-computador'
 import { useTamanhoWidget, useTituloWidget } from '@/components/widgets/widget'
 import type { TamanhoWidget } from '@/components/widgets/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -71,7 +71,7 @@ export function ListaComTeto<T>({
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>
-            <div className={cn('contents', soLeitura && classeSoLeitura)}>
+            <div ref={soLeitura ? travarLeitura : undefined} className={cn('contents', soLeitura && classeSoLeitura)}>
               <ListaVirtual itens={itens} render={render} chave={chave} classeLista={classeLista} />
             </div>
           </SheetContent>
@@ -112,7 +112,7 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>
-            <div className={cn('contents', soLeitura && classeSoLeitura)}>
+            <div ref={soLeitura ? travarLeitura : undefined} className={cn('contents', soLeitura && classeSoLeitura)}>
               <ListaVirtual itens={itens} render={(x) => x} chave={(_, i) => String(i)} classeLista={classeLista} filhosProntos />
             </div>
           </SheetContent>
@@ -148,7 +148,8 @@ export function ListaVirtual<T>({ itens, render, chave, classeLista, acima = 150
   return (
     <AreaRolagem ref={area} className="flex-1 p-4">
       {virtual && <div aria-hidden style={{ height: ini * janela.altura }} />}
-      <ul className={classeLista} aria-rowcount={itens.length}>
+      {/* A conta da janela é de uma coluna: virtualizada, a lista em grade vira coluna (senão sobra branco ao rolar). */}
+      <ul className={cn(classeLista, virtual && 'flex flex-col')} aria-rowcount={itens.length}>
         {itens.slice(ini, fim).map((it, k) =>
           filhosProntos ? (
             render(it, ini + k)

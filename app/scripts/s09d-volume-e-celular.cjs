@@ -123,6 +123,12 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   const caixa = (await ativa.count()) ? await ativa.first().boundingBox() : null
   ok(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 390, 'celular: a aba ativa aparece inteira na faixa')
   await c.screenshot({ path: `${out}/s09d-celular-assinatura.png` })
+  // A trava vale para teclado e leitor de tela: controle desligado de verdade, não só apagado.
+  const travados = await c.evaluate(() => {
+    const todos = [...document.querySelectorAll('[aria-readonly="true"] button, [aria-readonly="true"] input')].filter((e) => !e.closest('[data-leitura-livre]'))
+    return { total: todos.length, soltos: todos.filter((e) => !e.disabled || e.getAttribute('aria-disabled') !== 'true').length }
+  })
+  ok(travados.total > 0 && travados.soltos === 0, `celular: os ${travados.total} controles travados estão desligados para o teclado`)
   const valor = c.locator('.valor-editavel').first()
   const estilo = await valor.evaluate((e) => ({ linha: getComputedStyle(e).textDecorationLine, toque: getComputedStyle(e).pointerEvents }))
   ok(estilo.linha === 'none' && estilo.toque === 'none', 'celular: o valor não parece nem é editável')
@@ -149,6 +155,125 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   await espera(c, 1800)
   await c.screenshot({ path: `${out}/s09d-celular-membro.png` })
   ok((await c.locator('[data-so-leitura]').count()) === 0, 'celular: sem acesso a Configurações, a tela em que se fica não é travada')
+
+  // "Pastas sem cliente" com 200: a gaveta virtualizada chega à última linha, sem metade em branco.
+  const g = await noCenario('i200')
+  await g.goto(`${base}#/config/armazenamento`)
+  await espera(g, 3000)
+  const semCliente = g.locator('[data-total="200"]').first()
+  await semCliente.locator('xpath=..').getByRole('button', { name: /^Ver todos \(200\)/ }).click()
+  await espera(g, 1000)
+  const gaveta = g.getByRole('dialog')
+  for (let k = 0; k < 12; k++) {
+    await gaveta.locator('ul[aria-rowcount]').evaluate((ul) => {
+      let e = ul.parentElement
+      while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement
+      if (e) e.scrollTop = e.scrollHeight
+    })
+    await espera(g, 250)
+  }
+  const fim = await gaveta.locator('ul[aria-rowcount]').evaluate((ul) => {
+    const ultima = ul.lastElementChild
+    const r = ultima.getBoundingClientRect()
+    return { indice: Number(ultima.dataset.indice), visivel: r.bottom <= window.innerHeight + 1 && r.top > 0, baixo: Math.round(window.innerHeight - r.bottom) }
+  })
+  ok(fim.indice === 199 && fim.visivel && fim.baixo < 120, `gaveta com 200 rolada até o fim mostra a última linha (${JSON.stringify(fim)})`)
+  await g.screenshot({ path: `${out}/s09d-gaveta-200.png` })
+
+  // "Ver na pasta" dentro do "Ver todos" fecha a gaveta.
+  const v = await noCenario('i200')
+  await v.goto(`${base}#/arquivos/pastas`)
+  await espera(v, 4500)
+  let conferido = false
+  for (const nome of [/^Sem bytes/, /^Repetidos/]) {
+    const fila = v.getByRole('button', { name: nome }).first()
+    if (!(await fila.count())) continue
+    await fila.click()
+    await espera(v, 500)
+    const daFila = v.locator('ul:has([data-fila]) + button', { hasText: 'Ver todos' })
+    if (!(await daFila.count())) continue
+    await daFila.first().click()
+    await espera(v, 800)
+    await v.getByRole('dialog').getByRole('button', { name: 'Ver na pasta' }).first().click()
+    await espera(v, 1000)
+    ok((await v.getByRole('dialog').count()) === 0, '"Ver na pasta" dentro do "Ver todos" fecha a gaveta')
+    conferido = true
+    break
+  }
+  if (!conferido) ok(false, 'há uma fila com "Ver todos" e "Ver na pasta" no cenário')
+
+  // Teto dos conectores: abaixo do gasto pergunta antes; recusar mantém; "Desfazer" devolve.
+  const t = await nova({ viewport: { width: 1440, height: 900 } })
+  await entrar(t, base)
+  await t.goto(`${base}#/config/conectores`)
+  await espera(t, 1800)
+  await t.getByRole('button', { name: /^Custo e teto/ }).click()
+  await espera(t, 500)
+  const teto = t.getByRole('button', { name: /^Teto de custo do mês:/ })
+  const antesDoTeto = await teto.textContent()
+  const aplicar = async (n) => {
+    await teto.click()
+    await t.getByRole('textbox', { name: 'Teto de custo do mês' }).fill(n)
+    await t.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    await espera(t, 500)
+  }
+  await aplicar('1')
+  await t.getByRole('dialog').getByRole('button', { name: 'Voltar', exact: true }).click()
+  await espera(t, 500)
+  ok((await teto.textContent()) === antesDoTeto, 'teto abaixo do gasto, recusado: o valor gravado continua')
+  await aplicar('1')
+  await t.getByRole('dialog').getByRole('button', { name: 'Salvar e pausar' }).click()
+  await espera(t, 500)
+  await t.getByRole('button', { name: 'Desfazer' }).first().click()
+  await espera(t, 600)
+  ok((await teto.textContent()) === antesDoTeto, 'teto: "Desfazer" devolve o valor')
+
+  // Clientes-piloto: o aviso mostra a lista nova; "Desfazer" devolve a anterior.
+  await t.goto(`${base}#/config/integrantes`)
+  await espera(t, 1800)
+  const pilotos = t.locator('[data-pilotos] .valor-editavel')
+  const listaAntes = await pilotos.textContent()
+  const marcar = async (nome) => {
+    await pilotos.click()
+    await t.getByRole('group', { name: 'Clientes-piloto' }).getByRole('button', { name: nome }).click()
+    await t.getByRole('dialog').getByRole('button', { name: /^Pronto/ }).click()
+    await espera(t, 600)
+  }
+  await marcar('Padaria Pão Quente ME')
+  const avisoPiloto = await t.getByText(/^Clientes-piloto: /).first().textContent()
+  ok(avisoPiloto.includes('Padaria'), `clientes-piloto: o aviso traz a lista nova (${avisoPiloto})`)
+  await t.getByRole('button', { name: 'Desfazer' }).first().click()
+  await espera(t, 600)
+  ok((await pilotos.textContent()) === listaAntes, 'clientes-piloto: "Desfazer" devolve a lista')
+
+  // Com a carteira de 200: busca, "Pronto" à vista e as fichas rolando por dentro.
+  const m = await noCenario('i200')
+  await m.goto(`${base}#/config/integrantes`)
+  await espera(m, 2500)
+  await m.locator('[data-pilotos] .valor-editavel').click()
+  await espera(m, 500)
+  const escolha = m.getByRole('dialog')
+  const pronto = await escolha.getByRole('button', { name: /^Pronto \(200\)/ }).boundingBox()
+  ok(!!pronto && pronto.y + pronto.height <= m.viewportSize().height, 'clientes-piloto com 200: "Pronto" à vista sem rolar')
+  await escolha.getByLabel(/^Buscar/).fill('café central')
+  await espera(m, 300)
+  const achadas = await escolha.getByRole('group').getByRole('button').count()
+  ok(achadas > 0 && achadas < 30, `clientes-piloto com 200: a busca reduz as fichas (${achadas})`)
+
+  // Pastas do agente: tirar todas não grava; o valor volta e o motivo aparece.
+  const a = await noCenario('i3.arm-servidor')
+  await a.goto(`${base}#/config/armazenamento`)
+  await espera(a, 3000)
+  const pastasDoAgente = a.getByRole('button', { name: /^Pastas compartilhadas de / }).first()
+  if (await pastasDoAgente.count()) {
+    const antesDasPastas = await pastasDoAgente.textContent()
+    await pastasDoAgente.click()
+    const marcadas = a.getByRole('dialog').locator('button[aria-pressed="true"]')
+    for (let k = 0; k < 20 && (await marcadas.count()); k++) await marcadas.first().click()
+    await a.getByRole('dialog').getByRole('button', { name: /^Pronto/ }).click()
+    await espera(a, 600)
+    ok((await pastasDoAgente.textContent()) === antesDasPastas && (await a.getByRole('alert').filter({ hasText: 'pelo menos uma pasta' }).count()) > 0, 'pastas do agente: desmarcar todas não grava e diz por quê')
+  } else ok(false, 'o cenário tem o agente local com as pastas editáveis')
 
   console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))
   console.log(falhas || erros.length ? `${falhas} falha(s), ${erros.length} erro(s) de página` : 'tudo certo')

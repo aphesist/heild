@@ -149,7 +149,7 @@ function Farol() {
         return (
           <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className={tom === 'erro' ? 'min-w-0 basis-full' : 'min-w-0 flex-1 basis-40'}>
-              <span className="block truncate">{d.nome}</span>
+              <span className="block break-words">{d.nome}</span>
               <span className="text-muted-foreground block text-xs">
                 enviado {d.quando.slice(0, 5)}
                 {r ? ` · reenvio ${r.situacao === 'preparado' ? 'preparado, aguarda aprovação' : r.situacao === 'enviado' ? `enviado por ${r.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}` : 'recusado'}` : ''}

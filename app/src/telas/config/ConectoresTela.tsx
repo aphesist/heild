@@ -46,6 +46,7 @@ import { rotuloSetor } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { servicos, ErroServico, type ResultadoTeste } from '@/servicos'
+import { plural } from '../financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha, reais, SeloEstado, tempoRelativo, useCarregandoInicial } from './comum-s09'
 
@@ -96,7 +97,7 @@ export function ConectoresTela() {
               <Numero valor={`${ativos}/${conectores.filter((c) => c.estado !== 'desconectado').length}`} rotulo="conexões funcionando" />
               <Numero valor={precisam} rotulo="precisam de alguém" detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
               <Numero valor={reais(total)} rotulo="custo do mês" detalhe={`teto ${reais(teto)}`} />
-              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${achados} achado(s) na auditoria` : undefined} />
+              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
             </Caixa>
             <nav aria-label="Seções" className="flex flex-wrap gap-1.5">
               {secoes.map((s) => (
@@ -433,8 +434,8 @@ function Cofre() {
       setCreds((xs) => xs.map((x) => (x.id === c.id ? { ...x, situacao: 'revogada', revogada_em: new Date().toLocaleDateString('pt-BR') } : x)))
       for (const a of afetados) definirEstadoConector(a.id, { estado: 'erro_credencial', mensagem: `Credencial ${c.titular} revogada por ${usuario.nome}: ${motivo}` })
       registrar(`${usuario.nome} revogou a credencial ${c.titular}: ${motivo}`, 'credencial.revogar')
-      loja.avisar({ para: [], tipo: 'sistema', setor: 'fiscal', titulo: `Credencial revogada: ${c.titular}`, detalhe: `${afetados.length} conector(es) pausado(s) até uma nova credencial`, destino: { modulo: 'config', aba: 'conectores' } })
-      loja.toast(`Revogada. ${afetados.length} conector(es) pausado(s) e o setor avisado.`)
+      loja.avisar({ para: [], tipo: 'sistema', setor: 'fiscal', titulo: `Credencial revogada: ${c.titular}`, detalhe: `${plural(afetados.length, 'conector pausado', 'conectores pausados')} até uma nova credencial`, destino: { modulo: 'config', aba: 'conectores' } })
+      loja.toast(`Revogada. ${plural(afetados.length, 'conector pausado', 'conectores pausados')} e o setor avisado.`)
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'O cofre não respondeu.')
     } finally {
@@ -481,7 +482,7 @@ function Cofre() {
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       {c.titular}
                       <SeloEstado tom={sit === 'ativa' ? 'ok' : sit === 'vencendo' ? 'atencao' : sit === 'revogada' ? 'neutro' : 'erro'}>
-                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${dias} dias` : sit === 'vencida' ? 'vencida' : `revogada em ${c.revogada_em}`}
+                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${plural(dias ?? 0, 'dia', 'dias')}` : sit === 'vencida' ? 'vencida' : `revogada em ${c.revogada_em}`}
                       </SeloEstado>
                     </span>
                     <span className="text-muted-foreground block text-xs">
@@ -489,13 +490,13 @@ function Cofre() {
                       {c.validade ? ` · vale até ${c.validade}` : ''} · usada em {c.servicos.map((s) => catalogoConectores.find((x) => x.id === s)?.nome ?? s).join(', ')}
                     </span>
                     <span className="text-muted-foreground block text-xs">
-                      {c.usos_mes.toLocaleString('pt-BR')} uso(s) no mês · último {c.ultimo_uso}
+                      {plural(c.usos_mes, 'uso', 'usos')} no mês · último {c.ultimo_uso}
                       {c.compartilhada_com.length ? ` · compartilhada com ${c.compartilhada_com.join(', ')}${c.termo ? '' : ' (sem termo)'}` : ''} · impressão <code>{c.impressao}</code>
                     </span>
                   </span>
                   <span className="flex flex-wrap items-center gap-1">
                     {ocupado === c.id && <SpinnerIcon className="size-4 animate-spin" aria-label="Aguardando o cofre" />}
-                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setVendoUso(c)}>
+                    <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => setVendoUso(c)}>
                       <ClockCounterClockwiseIcon /> Uso
                     </Button>
                     {pode && sit !== 'revogada' && (
@@ -514,7 +515,7 @@ function Cofre() {
             }}
           />
         )}
-        <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setMostrarRevogadas((v) => !v)}>
+        <Button size="sm" variant="ghost" className="w-fit rounded-full" data-leitura-livre onClick={() => setMostrarRevogadas((v) => !v)}>
           {mostrarRevogadas ? 'Esconder revogadas' : 'Mostrar revogadas'}
         </Button>
       </Caixa>
@@ -642,7 +643,7 @@ function Rotinas() {
       setRotinas((xs) => xs.map((x) => (x.id === r.id ? { ...x, situacao: 'ok', fila: 0, erros: 0, arquivos_com_erro: [], ultima_execucao: 'agora', proxima: x.frequencia } : x)))
       if (con) definirEstadoConector(con.id, { fila: 0, erros: 0, ultima_execucao: new Date().toISOString(), ...(con.estado === 'limite' ? {} : {}) })
       registrar(`${usuario.nome} reprocessou ${r.nome}: ${res.dados.processados} item(ns)`, 'rotina.reprocessar')
-      loja.toast(`${r.nome}: ${res.dados.processados} item(ns) processado(s). A fila andou.`)
+      loja.toast(`${r.nome}: ${plural(res.dados.processados, 'item processado', 'itens processados')}. A fila andou.`)
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'A rotina não respondeu.')
     } finally {
@@ -675,7 +676,7 @@ function Rotinas() {
               </span>
               <span className="flex gap-1">
                 {r.arquivos_com_erro.length > 0 && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setVendo(r)}>
+                  <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => setVendo(r)}>
                     {r.arquivos_com_erro.length} com erro
                   </Button>
                 )}
@@ -715,19 +716,35 @@ function Custo() {
   const total = custos.reduce((s, c) => s + c.valor, 0)
   const porCliente = custoPorCliente()
   const max = Math.max(1, ...custos.map((c) => c.valor))
+  const conectores = useConectores()
+  const confirmar = useConfirmar()
+  const [recusas, setRecusas] = useState(0)
 
-  const aplicarTeto = (novo: number) => {
-    setTeto(novo)
-    const pagos = catalogoConectores.filter((c) => c.pago)
-    if (total >= novo) {
-      for (const c of pagos) definirEstadoConector(c.id, { estado: 'pausado_teto' })
-      loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${pagos.length} conectores pagos pausados; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
-      loja.toast(`Teto de ${reais(novo)} já atingido: os conectores pagos pausaram e você foi avisado.`)
-    } else {
-      for (const c of pagos) definirEstadoConector(c.id, { estado: 'ativo' })
-      loja.toast(`Teto do mês: ${reais(novo)}.`)
+  const aplicarTeto = async (novo: number) => {
+    const pagos = conectores.filter((c) => catalogoConectores.some((x) => x.id === c.id && x.pago))
+    // Só pausa o que está ativo e só religa o que o próprio teto pausou: desconectado e com erro ficam como estão.
+    const atingido = total >= novo
+    const mudam = pagos.filter((c) => c.estado === (atingido ? 'ativo' : 'pausado_teto'))
+    if (atingido && mudam.length) {
+      const segue = await confirmar({
+        titulo: 'Pausar os conectores pagos?',
+        descricao: `O gasto do mês já é ${reais(total)}. Com o teto em ${reais(novo)}, ${plural(mudam.length, 'conector pago pausa', 'conectores pagos pausam')} agora; os gratuitos seguem.`,
+        acao: 'Salvar e pausar',
+        perigo: true,
+      })
+      // Recusado: o campo nasce de novo com o teto que está gravado.
+      if (!segue) return setRecusas((n) => n + 1)
     }
+    const antes = teto
+    setTeto(novo)
+    for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
+    if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
     registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
+    loja.toastDesfazer(atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`, () => {
+      setTeto(antes)
+      for (const c of mudam) definirEstadoConector(c.id, { estado: c.estado })
+      registrar(`${usuario.nome} desfez a troca do teto: voltou a ${reais(antes)}`, 'conector.teto')
+    })
   }
 
   return (
@@ -737,7 +754,7 @@ function Custo() {
         <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} unidade="" />
         <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
           Teto do mês
-          <ValorEditavel rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />
+          <ValorEditavel key={recusas} rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />
         </p>
         {custos.length === 0 ? (
           <EstadoVazio titulo="Sem custo neste mês" compacto />
@@ -750,7 +767,7 @@ function Custo() {
                 <span className="bg-sunken col-span-2 h-1.5 overflow-hidden rounded-full">
                   <span className="bg-foreground/60 block h-full rounded-full" style={{ width: `${(c.valor / max) * 100}%` }} />
                 </span>
-                <span className="text-muted-foreground col-span-2 text-xs">{c.consultas.toLocaleString('pt-BR')} consulta(s)</span>
+                <span className="text-muted-foreground col-span-2 text-xs">{plural(c.consultas, 'consulta', 'consultas')}</span>
               </li>
             ))}
           </ul>
@@ -845,7 +862,7 @@ function Auditoria({ onIr }: { onIr: (s: Secao) => void }) {
             <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <Badge variant={a.tipo === 'vencendo' ? 'erro' : 'destaque'}>{rotulo[a.tipo]}</Badge>
               <span className="min-w-0 grow basis-40">{a.texto}</span>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIr('cofre')}>
+              <Button size="sm" variant="ghost" className="rounded-full" data-leitura-livre onClick={() => onIr('cofre')}>
                 Abrir no cofre
               </Button>
             </div>

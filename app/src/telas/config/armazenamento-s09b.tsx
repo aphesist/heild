@@ -14,6 +14,7 @@ import type { ConectorArmazenamento } from '@/dados/configuracoes'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
+import { plural } from '@/telas/financeiro/comum'
 import { tempoRelativo } from './comum-s09'
 
 /**
@@ -335,7 +336,7 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
         )}
       </span>
       <span className="text-muted-foreground">
-        {revogado ? `revogado por ${a.revogado_por} em ${new Date(a.revogado_em!).toLocaleString('pt-BR')}` : `última sincronização ${tempoRelativo(a.ultima_sincronizacao)} · ${a.arquivos.toLocaleString('pt-BR')} arquivos · pareado por ${a.pareado_por} em ${new Date(a.pareado_em).toLocaleDateString('pt-BR')}`}
+        {revogado ? `revogado por ${a.revogado_por} em ${new Date(a.revogado_em!).toLocaleString('pt-BR')}` : `última sincronização ${tempoRelativo(a.ultima_sincronizacao)} · ${plural(a.arquivos, 'arquivo', 'arquivos')} · pareado por ${a.pareado_por} em ${new Date(a.pareado_em).toLocaleDateString('pt-BR')}`}
       </span>
       {!revogado && !a.online && (
         <span className="text-destructive-text flex items-start gap-1">
@@ -353,7 +354,8 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
           config={{ tipo: 'multipla', opcoes: [...new Set([...pastasDoServidor[a.so], ...a.pastas])].map((p) => ({ valor: p, rotulo: p })), outra: true }}
           onMudar={(v) => {
             const pastas = v as string[]
-            if (!pastas.length) return loja.toastErro('O agente precisa de pelo menos uma pasta; para parar de ler, revogue o dispositivo.')
+            // Erro lançado: o valor volta e o motivo aparece ao lado.
+            if (!pastas.length) throw new Error('O agente precisa de pelo menos uma pasta; para parar de ler, revogue o dispositivo.')
             setAgentes((xs) => xs.map((x) => (x.id === a.id ? { ...x, pastas } : x)))
           }}
           className="min-w-0 font-mono break-all"

@@ -10,6 +10,7 @@ import { CHAVE_RAIOX, estadoRaioXInicial, resumoDoEscritorio, type EstadoRaioX }
 import { registrar } from '@/nucleo/repositorios'
 import { banco } from '@/nucleo/banco'
 import { ID_HORIZONTE } from '@/nucleo/semente'
+import { plural } from '@/telas/financeiro/comum'
 import { SeloEstado } from './comum-s09'
 import { useTelasCheias } from './telas-cheias'
 
@@ -56,7 +57,7 @@ export function BlocoRaioX() {
           </SeloEstado>
           {rx.rodado_em ? (
             <span className="min-w-0 text-pretty">
-              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {r.pastasCliente} pastas casaram; {rx.aplicado_em ? 'decisões aplicadas' : `${Object.keys(rx.decisoes).length} decisões tomadas, falta aplicar`}.
+              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta casou', 'pastas casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${Object.keys(rx.decisoes).length} decisões tomadas, falta aplicar`}.
             </span>
           ) : (
             <span className="text-muted-foreground">Ainda não rodou.</span>

@@ -17,6 +17,7 @@ import { definirEstadoConector } from '@/dados/conectores'
 import { useSessao } from '@/ambiente/sessao'
 import { useLoja } from '@/ambiente/loja'
 import { registrar } from '@/nucleo/repositorios'
+import { plural } from '@/telas/financeiro/comum'
 
 /**
  * Configurações › Armazenamento (Fundações 7): onde ficam os documentos
@@ -90,7 +91,7 @@ export function ArmazenamentoTela() {
                   <span className="min-w-0 grow basis-40">
                     <span className="block text-sm font-medium">{c.nome}</span>
                     <span className="text-muted-foreground block text-xs">
-                      {rotuloTipoArmazenamento[c.tipo]} · raiz {c.raiz} · {c.arquivos.toLocaleString('pt-BR')} arquivos · sincronização: {c.sincronizacao}
+                      {rotuloTipoArmazenamento[c.tipo]} · raiz {c.raiz} · {plural(c.arquivos, 'arquivo', 'arquivos')} · sincronização: {c.sincronizacao}
                     </span>
                   </span>
                   {c.padrao && <Badge variant="sucesso">padrão para novos</Badge>}
@@ -299,7 +300,7 @@ function ConectarNuvem({ onFechar, onConectar }: { onFechar: () => void; onConec
       {passo === 1 &&
         (autorizado ? (
           <p className="bg-success/10 flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm">
-            <CheckCircleIcon weight="fill" className="text-success size-5" /> {agente ? `${agente.dispositivo} pareado; ${agente.pastas.length} pasta(s) compartilhada(s).` : conta ? `Acesso autorizado: ${conta.conta}.` : 'Acesso autorizado.'} A credencial fica no cofre.
+            <CheckCircleIcon weight="fill" className="text-success size-5" /> {agente ? `${agente.dispositivo} pareado; ${plural(agente.pastas.length, 'pasta compartilhada', 'pastas compartilhadas')}.` : conta ? `Acesso autorizado: ${conta.conta}.` : 'Acesso autorizado.'} A credencial fica no cofre.
           </p>
         ) : credencial ? (
           <>
@@ -373,7 +374,7 @@ function Migrar({ conectores, onFechar, onMigrar }: { conectores: ConectorArmaze
       onFechar={onFechar}
       titulo="Migrar documentos"
       descricao="Copia os arquivos, confere o hash no destino e só então muda o apontamento. Nada é apagado na origem; os documentos ficam disponíveis durante a migração."
-      acao={`Migrar ${n.toLocaleString('pt-BR')} arquivos`}
+      acao={`Migrar ${plural(n, 'arquivo', 'arquivos')}`}
       acaoDesabilitada={origem === destino}
       onAcao={() => onMigrar(origem)}
     >

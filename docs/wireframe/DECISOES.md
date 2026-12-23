@@ -1591,10 +1591,10 @@ Formato de cada registro:
 
 #### 2026-12-23 · WF-QA-C · Pasta aberta mostra os últimos arquivos (A-1)
 
-- **Decisão:** a pasta que só tem subpastas mostra, abaixo delas, "Últimos nas pastas de dentro" (os mais recentes em qualquer nível, até 6, com "Ver todos (N)"). A árvore tem a altura do que lista, limitada à da pasta aberta (mínimo 20rem), e rola por dentro. Abaixo de `lg`, a árvore vira o seletor "Pasta de".
+- **Decisão:** a pasta que só tem subpastas mostra, abaixo delas, "Últimos nas pastas de dentro" (os mais recentes em qualquer nível, até 6, com "Ver todos (N)"). A árvore tem a altura do que lista, limitada à da pasta aberta (mínimo 20rem) e à da tela, rola por dentro e acompanha a rolagem da pasta longa. Abaixo de `lg`, a árvore vira o seletor "Pasta de".
 - **Por quê:** entre encurtar a árvore e mostrar os arquivos, o segundo serve melhor a quem usa: o que se procura quase sempre é o documento que acabou de chegar, e ele fica a um clique; encurtar a árvore só tirava clientes da vista. No celular, a lista de clientes empurrava a pasta para fora da tela.
 - **Telas e ações:** S09 Arquivos › Pastas.
-- **Impacto no plano:** nenhum (só desenho).
+- **Impacto no plano:** a coordenação leva a regra a `docs/planos` (branch `main`), como proposta.
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** proposta.
 
@@ -1649,7 +1649,7 @@ Formato de cada registro:
 - **Por quê:** o item 3 desta entrega pede edição no lugar, e o seletor do kit aplica a lista inteira de uma vez.
 - **Telas e ações:** Configurações › Integrantes.
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`; `alternar` passa a usá-lo.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`, que devolve as categorias que voltaram ao cartão, e `restaurar(ids, categorias)`, para o "Desfazer" devolver as duas coisas; `alternar` usa `definir`.
 - **Situação:** proposta.
 
 #### 2026-12-23 · WF-QA-C · Telas do grupo seguem o relógio da demonstração
@@ -1657,7 +1657,7 @@ Formato de cada registro:
 - **Decisão:** validades do cofre, auditoria mensal, ano da fila de atenção e, no app do cliente, "fora do horário", modo de silêncio e a antecedência da reunião comparam com o dia da demonstração, nunca com o relógio da máquina. "Fora do horário" na conversa do app passa a valer o mesmo expediente e o mesmo "Testar" do CRM (antes, 8h às 18h da máquina). Carimbo de registro novo continua com a hora real.
 - **Por quê:** a demonstração tem de mostrar a mesma coisa em qualquer dia e hora. `scripts/lib/prova-de-data-arquivos-config-app.cjs` compara 27 telas com o relógio adiantado.
 - **Telas e ações:** Arquivos, Configurações › Conectores, app do cliente (Conversa, Avisos, Agenda).
-- **Impacto no plano:** nenhum.
+- **Impacto no plano:** o "fora do horário" do app seguir o expediente do CRM (desligado por padrão, então o aviso deixa de aparecer) vai pela coordenação a `docs/planos` (branch `main`), como proposta.
 - **Arquivos compartilhados:** nenhum (o app só lê o relógio e o horário do CRM).
 - **Situação:** proposta.
 
@@ -1749,3 +1749,30 @@ Formato de cada registro:
 - **Quem corrige:** WF-QA-A, dona do componente (`ambiente/interface.tsx`), com a pilha recolhida. Esta trilha não mexeu nele.
 - **Enquanto isso:** a base de perguntas troca o aviso em vez de empilhar, e o roteiro aciona esses botões pelo teclado, sem depender de os avisos saírem.
 - **Situação:** encaminhado pela coordenação.
+
+#### 2026-12-23 · WF-QA-C · Teto dos conectores pergunta antes de pausar
+
+- **Decisão:** teto igual ou menor que o gasto do mês abre a confirmação "Salvar e pausar"; recusar mantém o teto gravado. Só os conectores pagos ativos pausam, e ao subir o teto só voltam os que o próprio teto pausou. A troca tem "Desfazer".
+- **Por quê:** um valor digitado errado pausava tudo na hora, e subir o teto religava até o que estava desconectado ou com erro de credencial.
+- **Telas e ações:** Configurações › Conectores › Custo e teto.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Trava do celular para teclado, e gaveta virtual em coluna
+
+- **Decisão:** na trava "Edite no computador", o que não é `data-leitura-livre` fica `disabled` e `aria-disabled`. No "Ver todos" acima de 150 itens, a lista em grade vira uma coluna.
+- **Por quê:** a trava era só visual e de toque (teclado e leitor de tela acionavam); a janela virtual supõe uma coluna, e em grade sobrava meia gaveta em branco ao rolar.
+- **Telas e ações:** Configurações no celular; toda lista longa em grade.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/edite-no-computador.tsx` (`travarLeitura`), `components/kit/lista-com-teto.tsx`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Escolha múltipla longa ganha busca e "Pronto" à vista
+
+- **Decisão:** no seletor de vários itens do valor editável, acima de 7 opções aparece a busca (a mesma regra da escolha única), as fichas rolam por dentro e o "Pronto" fica sempre visível. Até 7, nada muda.
+- **Por quê:** nos clientes-piloto com 200 clientes eram 200 fichas sem busca e o "Pronto" depois de 7.600px de rolagem.
+- **Telas e ações:** todo valor editável de escolha múltipla com mais de 7 opções.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx` (só `SeletorMultipla`; a WF-QA-A mexe em outra parte do arquivo).
+- **Situação:** proposta.
