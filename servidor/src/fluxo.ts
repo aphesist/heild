@@ -5,7 +5,7 @@ import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL } from './
 import { config } from './config.ts'
 import { noEscritorio, paraJson, type Sql } from './banco/pg.ts'
 import { ErroApi } from './executor/erro.ts'
-import { escopoDaSessao, marcaDaLinha } from './executor/sincronizar.ts'
+import { escopoDaSessao, marcaDaLinha, podeSaberDaSaida } from './executor/sincronizar.ts'
 
 /**
  * O fluxo de mudanças (ARQUITETURA 6.3): `GET /v1/eventos/fluxo`, SSE.
@@ -128,7 +128,7 @@ export class Fluxo {
           union all (select versao, tabela, id from mudanca where gravada_em > now() - ${ATRASO_CONFIRMACAO}::interval and versao <= ${e.versao})`
       ).map((m) => ({ versao: Number(m.versao), tabela: String(m.tabela) as NomeTabela, id: String(m.id) }))
       // Exclusões (só as que a regra da tabela deixa: convite, vínculo, exceção) vêm de `remocao`.
-      const apagadas = (await tx`select versao_linha, tabela, id from remocao where versao_linha > ${e.versao} or removido_em > now() - ${ATRASO_CONFIRMACAO}::interval order by versao_linha limit ${MAX_MUDANCAS}`).map((m) => ({ versao: Number(m.versao_linha), tabela: String(m.tabela) as NomeTabela, id: String(m.id), removida: true }))
+      const apagadas = (await tx`select versao_linha, tabela, id, cliente_id from remocao where versao_linha > ${e.versao} or removido_em > now() - ${ATRASO_CONFIRMACAO}::interval order by versao_linha limit ${MAX_MUDANCAS}`).map((m) => ({ versao: Number(m.versao_linha), tabela: String(m.tabela) as NomeTabela, id: String(m.id), cliente_id: m.cliente_id as string | null, removida: true }))
       const novas = [...mudancas, ...apagadas].filter((m) => !e.vistos.has(m.versao))
       const linhas = new Map<string, Registro & Record<string, unknown>>()
       if (!novas.length || !e.conexoes.size) return { mudancas: novas, linhas }
@@ -157,7 +157,7 @@ export class Fluxo {
         // Linha excluída não diz mais de que setor era: vai a marca, que só reconhece quem tinha a linha.
         const removida = 'removida' in m
         const l = linhas.get(`${m.tabela}\u0000${m.id}`)
-        if (!removida && (!l || !podeLerLinha(c.escopo, m.tabela, l))) continue
+        if (removida ? !podeSaberDaSaida(c.sessao.ctx, m.tabela, m) : !l || !podeLerLinha(c.escopo, m.tabela, l)) continue
         const chave = removida ? `${m.tabela}\u0000-` : m.tabela
         const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { marcas: [] } : {}) }
         if (g.marcas) g.marcas.push({ marca: marcaDaLinha(m.tabela, m.id), versao: m.versao })

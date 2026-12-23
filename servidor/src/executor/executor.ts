@@ -421,7 +421,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
       if (!antes) continue
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
-      const [saida] = await tx`insert into remocao (escritorio_id, tabela, id) values (${esc}, ${tabela}, ${id}) returning versao_linha`
+      const [saida] = await tx`insert into remocao (escritorio_id, tabela, id, cliente_id) values (${esc}, ${tabela}, ${id}, ${(antes as { cliente_id?: string | null }).cliente_id ?? null}) returning versao_linha`
       r.versao = Math.max(r.versao ?? 0, Number(saida!.versao_linha))
       ;(r.removidas[tabela] ??= []).push(id)
       continue

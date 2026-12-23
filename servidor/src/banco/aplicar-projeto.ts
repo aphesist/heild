@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
-import { opcoesConexao } from './conexao.ts'
+import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
 
 /**
  * Aplica o esquema no projeto Supabase NOVO do backend (sa-east-1; P4 do backend). NÃO é
@@ -100,6 +100,7 @@ export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | u
     await q(`begin;\n${texto}\n;insert into heild_interno.migracao (nome) values (${literal(a)});\ncommit;`)
     dizer(`  aplicada ${a}`)
   }
+  await q(TROCAR_MARCA)
   await q(`do $$ begin
     if not exists (select 1 from pg_roles where rolname = 'app_api') then create role app_api login noinherit nobypassrls; end if;
   end $$; alter role app_api with password ${literal(o.senhaApi!)}; grant api_executor to app_api; grant usage on schema public to app_api;`)
@@ -135,6 +136,7 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
         await tx`insert into heild_interno.migracao (nome) values (${a})`
       })
     }
+    await sql.unsafe(TROCAR_MARCA)
     // O login da API: sem BYPASSRLS, sem privilégio em tabela; só assume api_executor.
     await sql.unsafe(`do $$ begin
       if not exists (select 1 from pg_roles where rolname = 'app_api') then create role app_api login noinherit nobypassrls; end if;

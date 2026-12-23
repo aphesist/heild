@@ -21,6 +21,16 @@ import { colunasDe } from './colunas.ts'
 /** O resumo de (tabela, id): só reconhece a linha quem já a tem. O navegador faz a mesma conta (`api.ts`). */
 export const marcaDaLinha = (tabela: string, id: string) => createHash('sha256').update(`${tabela}\n${id}`).digest('hex')
 
+/**
+ * A saída de uma linha pode ser avisada a quem pergunta? À equipe, sim. À pessoa do cliente, só a da linha que
+ * foi dela: a marca e a contagem das outras diriam quem mais o escritório atende e quando mexeu no que é deles.
+ */
+export function podeSaberDaSaida(ctx: Sessao['ctx'], t: string, l: { id: string; cliente_id?: unknown }): boolean {
+  const a = ctx.ator
+  if (a.tipo !== 'pessoa_cliente') return true
+  return !!a.cliente_id && REGRAS_DE_LEITURA[t as NomeTabela]?.cliente === 'dele' && (t === 'cliente' ? l.id : l.cliente_id) === a.cliente_id
+}
+
 export interface Fotografia {
   tabelas: Partial<Record<NomeTabela, Record<string, unknown>[]>>
   /** Com a versão da saída: não vence a linha que voltou depois. */
@@ -167,15 +177,15 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
       if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
       else if (t === 'ausencia' && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
-      else if (o.desde != null) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
+      else if (o.desde != null && podeSaberDaSaida(sessao.ctx, t, l)) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
     }
     tabelas[t] = visiveis
   }
   if (o.desde != null) {
-    const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
+    const apagadas = (await tx`select tabela, id, cliente_id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; cliente_id: string | null; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
-      if (cliente && REGRAS_DE_LEITURA[r.tabela as NomeTabela]?.cliente === 'nunca') continue
+      if (!podeSaberDaSaida(sessao.ctx, r.tabela, r)) continue
       removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }

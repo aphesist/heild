@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
 import { config } from '../config.ts'
-import { opcoesConexao } from './conexao.ts'
+import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
 
 /**
  * Aplica o esquema no Postgres local: primeiro o que o Supabase já traz (papéis e
@@ -52,6 +52,8 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
       aplicadas.push(arquivo)
       dizer(`aplicada ${arquivo}`)
     }
+    // Migração de módulo pode trazer a marca crua da restauração (20261223090000_sync_restauracao.sql).
+    await sql.unsafe(TROCAR_MARCA)
     // O papel de login da API: só pode assumir api_executor (e só isso grava).
     const api = new URL(config.pgApi)
     const usuarioApi = decodeURIComponent(api.username)

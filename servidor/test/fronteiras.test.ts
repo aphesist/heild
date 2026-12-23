@@ -3,6 +3,9 @@ import { podeLerLinha, type EscopoLeitura } from '@heild/dominio'
 import { ferramentas } from '@/nucleo/permissoes/ferramentas'
 import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { sqlApi } from '../src/banco/pg.ts'
+import { TROCAR_MARCA } from '../src/banco/conexao.ts'
+import { migrar } from '../src/banco/migrar.ts'
+import { config } from '../src/config.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -33,6 +36,38 @@ describe('restaurar a demonstração', () => {
     const gatilhos = await banco()`select t.tgname, pg_get_triggerdef(t.oid) as def, p.prosrc from pg_trigger t join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal`
     expect(gatilhos.filter((g) => `${g.def} ${g.prosrc}`.includes('heild.restaurando')).map((g) => g.tgname)).toEqual([])
     expect(gatilhos.filter((g) => String(g.def).includes('em_restauracao')).length).toBeGreaterThan(20)
+  })
+
+  /** Os gatilhos como a migração de um módulo que entrou depois os escreve (é a forma da do Financeiro). */
+  const MODULO_DEPOIS = `
+    create table public.t_modulo (escritorio_id text, id text);
+    create function public.t_modulo_aberto() returns trigger language plpgsql as $$ begin
+      if current_setting('heild.restaurando', true) = 'sim' then return old; end if;
+      raise exception 'mês fechado';
+    end $$;
+    create trigger mes_aberto before delete on public.t_modulo for each row execute function public.t_modulo_aberto();
+    create trigger nunca_apagar before delete on public.t_modulo for each row when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.recusar_operacao('não se apaga');`
+  const crus = async (tx: ReturnType<typeof banco>) => (await tx`select t.tgname, pg_get_triggerdef(t.oid) || p.prosrc as texto from pg_trigger t join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal`).filter((g) => String(g.texto).includes('heild.restaurando')).map((g) => String(g.tgname)).sort()
+
+  it('a migração de um módulo que entra depois não reabre a marca: `migrar` troca de novo no fim', async () => {
+    await banco().unsafe(MODULO_DEPOIS)
+    try {
+      expect(await crus(banco())).toEqual(['mes_aberto', 'nunca_apagar'])
+      expect(await migrar(config.pgAdmin, { silencioso: true })).toEqual([])
+      expect(await crus(banco())).toEqual([])
+    } finally {
+      await banco().unsafe('drop table public.t_modulo; drop function public.t_modulo_aberto()')
+    }
+  })
+
+  it('forma que a troca não conhece para a migração, em vez de passar; e só o dono a chama', async () => {
+    const estranho = banco().begin(async (tx) => {
+      await tx.unsafe(MODULO_DEPOIS.replace("= 'sim' then", "like 's%' then"))
+      await tx.unsafe(TROCAR_MARCA)
+    })
+    await expect(estranho).rejects.toThrow(/t_modulo_aberto usa a marca/)
+    const [pode] = await banco()`select has_function_privilege('api_executor', 'heild_interno.trocar_marca_da_restauracao()', 'execute') as pode`
+    expect(pode.pode).toBe(false)
   })
 
   it('o login da API, com a marca ligada à mão, continua sem apagar o que não se apaga', async () => {
@@ -226,5 +261,37 @@ describe('quem perde o acesso', () => {
     const delta = await sinc(rafael, `?desde=${versao}`)
     expect(delta.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', t.id), versao: expect.any(Number) })
     expect(JSON.stringify(delta)).not.toContain(`"${t.id}"`)
+  })
+
+  it('a pessoa do cliente só sabe da saída do que é dela: nem marca, nem contagem dos outros', async () => {
+    // Com a versão do escritório inteiro para trás, tudo é "mudança": o que não é dela não aparece.
+    const tudo = await sinc(c1, '?desde=0')
+    expect(tudo.completa).toBe(false)
+    expect(tudo.tabelas.cliente.map((c) => c.id)).toEqual(['c1'])
+    const deC1 = new Set<string>()
+    for (const t of new Set(tudo.removidas.map((x) => x.tabela))) {
+      expect(t).not.toBe('cliente')
+      for (const l of await banco()`select id from ${banco()(t)} where escritorio_id = ${ESC} and cliente_id = 'c1'`) deC1.add(marcaDaLinha(t, String(l.id)))
+    }
+    expect(tudo.removidas.filter((x) => !deC1.has(x.marca))).toEqual([])
+    // A tarefa dela que deixa de esperar por ela continua saindo da tela.
+    const [t] = await banco()`select id from tarefa where escritorio_id = ${ESC} and cliente_id = 'c1' and status = 'aguardando_cliente' and origem is distinct from 'pedido_cliente' order by id limit 1`
+    const { versao } = await sinc(c1)
+    await banco()`update tarefa set status = 'em_andamento', aguardando_detalhe = null where escritorio_id = ${ESC} and id = ${t.id}`
+    await banco()`update cobranca set atualizado_em = now() where escritorio_id = ${ESC} and cliente_id = 'c2'`
+    // Exclusões: a da própria empresa vai; a de outra, a sem dono e a da equipe, não.
+    await banco()`insert into remocao (escritorio_id, tabela, id, cliente_id) values (${ESC}, 'notificacao', 'av-dela', 'c1'), (${ESC}, 'notificacao', 'av-outra', 'c2'), (${ESC}, 'notificacao', 'av-sem', null), (${ESC}, 'excecao_tela', 'x-equipe', null), (${ESC}, 'carteira_cliente', 'cc-dela', 'c1')`
+    const delta = await sinc(c1, `?desde=${versao}`)
+    expect(delta.removidas.map((x) => [x.tabela, x.marca]).sort()).toEqual([['notificacao', marcaDaLinha('notificacao', 'av-dela')], ['tarefa', marcaDaLinha('tarefa', t.id)]])
+    // A equipe continua sabendo de todas.
+    expect((await sinc(adm, `?desde=${versao}`)).completa).toBe(true)
+  })
+
+  it('a exclusão feita pela API guarda de que cliente era', async () => {
+    const [n] = await banco()`select id, cliente_id from bpo_rotina where escritorio_id = ${ESC} and cliente_id is not null order by id limit 1`
+    const r = await linhas(adm, [], [{ tabela: 'bpo_rotina', id: n.id }])
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [saida] = await banco()`select cliente_id from remocao where escritorio_id = ${ESC} and tabela = 'bpo_rotina' and id = ${n.id}`
+    expect(saida.cliente_id).toBe(n.cliente_id)
   })
 })

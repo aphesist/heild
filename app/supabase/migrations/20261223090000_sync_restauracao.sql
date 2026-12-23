@@ -2,11 +2,22 @@
 -- como `authenticated`, e esta migração tira isso dela.
 
 -- 1. Os gatilhos trocam a marca pela função ------------------------------------------------
--- Pelo catálogo, para pegar todo módulo. As partições recebem o gatilho da tabela principal.
-do $$
+-- Pelo catálogo, para pegar todo módulo. As partições recebem o gatilho da tabela principal. É uma função
+-- porque a migração de módulo que entrar depois pode trazer a marca de volta: `npm run migrar` e
+-- `aplicar-projeto` a chamam de novo no fim. Forma que ela não conhece para tudo, em vez de passar.
+create or replace function public.cartao_nao_se_apaga() returns trigger
+language plpgsql as $$
+begin
+  if heild.em_restauracao() then return old; end if;
+  raise exception 'Operação DELETE não permitida em cartao_aprovacao: o cartão de aprovação não se apaga' using errcode = '42501';
+end $$;
+
+create or replace function heild_interno.trocar_marca_da_restauracao() returns integer
+language plpgsql set search_path = public, pg_temp as $troca$
 declare
   g record;
   novo text;
+  trocados integer := 0;
 begin
   for g in
     select t.oid, t.tgname, t.tgenabled, t.tgrelid::regclass as tabela, pg_get_triggerdef(t.oid) as def
@@ -16,39 +27,30 @@ begin
   loop
     novo := replace(g.def, '(current_setting(''heild.restaurando''::text, true) IS DISTINCT FROM ''sim''::text)', '(NOT heild.em_restauracao())');
     if novo like '%heild.restaurando%' then
-      raise exception 'O gatilho % de % usa a marca de um jeito que esta migração não conhece: %', g.tgname, g.tabela, g.def;
+      raise exception 'O gatilho % de % usa a marca de um jeito que esta troca não conhece: use heild.em_restauracao(). %', g.tgname, g.tabela, g.def;
     end if;
     execute format('drop trigger %I on %s', g.tgname, g.tabela);
     execute novo;
     if g.tgenabled = 'D' then execute format('alter table %s disable trigger %I', g.tabela, g.tgname); end if;
+    trocados := trocados + 1;
   end loop;
-end $$;
-
-create or replace function public.cartao_nao_se_apaga() returns trigger
-language plpgsql as $$
-begin
-  if heild.em_restauracao() then return old; end if;
-  raise exception 'Operação DELETE não permitida em cartao_aprovacao: o cartão de aprovação não se apaga' using errcode = '42501';
-end $$;
-
--- E dentro das funções de gatilho: a do Timesheet abria a competência fechada para quem ligasse a marca.
-do $$
-declare
-  f record;
-  novo text;
-begin
-  for f in
+  -- E dentro das funções de gatilho: a do Timesheet abria a competência fechada para quem ligasse a marca.
+  for g in
     select distinct p.oid, p.proname, pg_get_functiondef(p.oid) as def
     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
     where not t.tgisinternal and p.pronamespace = 'public'::regnamespace and p.prosrc like '%heild.restaurando%'
   loop
-    novo := replace(f.def, 'current_setting(''heild.restaurando'', true) = ''sim''', 'heild.em_restauracao()');
+    novo := replace(g.def, 'current_setting(''heild.restaurando'', true) = ''sim''', 'heild.em_restauracao()');
     if novo like '%heild.restaurando%' then
-      raise exception 'A função % usa a marca de um jeito que esta migração não conhece', f.proname;
+      raise exception 'A função % usa a marca de um jeito que esta troca não conhece: use heild.em_restauracao()', g.proname;
     end if;
     execute novo;
+    trocados := trocados + 1;
   end loop;
-end $$;
+  return trocados;
+end $troca$;
+revoke all on function heild_interno.trocar_marca_da_restauracao() from public;
+select heild_interno.trocar_marca_da_restauracao();
 
 -- 2. Restaurar só no banco de demonstração -------------------------------------------------
 -- Quem diz que o banco é de demonstração é o dono dele: `npm run migrar` no ambiente local e
@@ -79,6 +81,10 @@ begin
 end $$;
 revoke all on function public.restaurar_demonstracao() from public, anon, authenticated, service_role;
 grant execute on function public.restaurar_demonstracao() to api_executor;
+
+-- 2b. A exclusão diz de que cliente era a linha -------------------------------------------
+-- Sem isto, a pessoa do cliente só poderia receber a saída de todos, ou de nenhum. Nulo não vai a ela.
+alter table public.remocao add column if not exists cliente_id text;
 
 -- 3. O item da fila diz de que setor e cliente é -------------------------------------------
 -- O banco preenche, então vale para quem escreve hoje e para quem vier: pela execução, pelo cartão ou,
@@ -135,14 +141,17 @@ create trigger decidido_nao_muda before update on public.cartao_aprovacao
   for each row when (old.status <> 'pendente') execute function public.cartao_decidido_nao_muda();
 
 -- E a prévia (`extras`) do pendente fica parada: é o que a pessoa lê para aprovar, e está fora da assinatura.
--- A única mudança aceita é a do MCP aberto ao revogar a conexão: a data e o aviso na primeira linha, com o resto igual.
+-- A única mudança aceita é a do MCP aberto ao revogar a conexão: a data e o aviso na primeira linha,
+-- com o texto exato, e o resto igual.
 create or replace function public.cartao_previa_nao_muda() returns trigger
 language plpgsql as $$
 begin
   if new.extras -> 'mcp_aberto' ? 'conexao_revogada_em' and not old.extras -> 'mcp_aberto' ? 'conexao_revogada_em'
      and new.extras #- '{mcp_aberto,conexao_revogada_em}' #- '{argumentos_tela,0}' = jsonb_build_object('argumentos_tela', '[]'::jsonb) || old.extras
-     and new.extras #>> '{argumentos_tela,0,rotulo}' = 'Atenção'
-     and new.extras #>> '{argumentos_tela,0,valor}' like 'Conexão revogada em %' then
+     and jsonb_typeof(new.extras #> '{mcp_aberto,conexao_revogada_em}') = 'string'
+     and new.extras #> '{argumentos_tela,0}' = jsonb_build_object('rotulo', 'Atenção', 'valor',
+           to_char((new.extras #>> '{mcp_aberto,conexao_revogada_em}')::timestamptz at time zone 'America/Sao_Paulo',
+             '"Conexão revogada em "DD/MM/YYYY"; peça de novo ao assistente depois de reconectar. Só dá para recusar."')) then
     return new;
   end if;
   raise exception 'O cartão % guarda uma ação: a prévia dele não muda', old.id using errcode = '42501';

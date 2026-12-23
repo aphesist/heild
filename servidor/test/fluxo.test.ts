@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { config } from '../src/config.ts'
 import { limparCachePerfil } from '../src/auth/cache-perfil.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { verificarLeituras } from '../src/leituras.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
@@ -99,6 +100,21 @@ describe('SSE de mudanças, filtrado pela regra de leitura', () => {
     } finally {
       sr.fechar()
       sh.fechar()
+    }
+  })
+
+  it('a pessoa do cliente só ouve a exclusão do que é dela', async () => {
+    const c1 = await entrar(app, { escritorio_id: 'esc-andrade', cliente_id: 'c1' })
+    const [sc, sa] = [await abrir(c1), await abrir(adm)]
+    try {
+      await banco()`insert into remocao (escritorio_id, tabela, id, cliente_id) values ('esc-andrade', 'excecao_tela', 'x-sse', null), ('esc-andrade', 'notificacao', 'av-sse-c2', 'c2'), ('esc-andrade', 'notificacao', 'av-sse-c1', 'c1')`
+      await volta()
+      const saidas = (avisos: Aviso[]) => avisos.filter((a) => a.evento === 'mudanca').flatMap((a) => ((a.dados.marcas ?? []) as { marca: string }[]).map((m) => m.marca)).sort()
+      expect(saidas(sc.avisos)).toEqual([marcaDaLinha('notificacao', 'av-sse-c1')])
+      expect(saidas(sa.avisos)).toHaveLength(3)
+    } finally {
+      sc.fechar()
+      sa.fechar()
     }
   })
 

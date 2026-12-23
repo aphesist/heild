@@ -210,8 +210,9 @@ describe('cartão de aprovação', () => {
       ).rejects.toThrow(/prévia/)
     // Só o aviso de conexão revogada entra na prévia, e sem levar mais nada junto.
     const previa = { argumentos_tela: [{ rotulo: 'Cliente', valor: 'Padaria' }], mcp_aberto: { conexao_id: 'cx' } }
-    const aviso = { rotulo: 'Atenção', valor: 'Conexão revogada em 23/12/2026; peça de novo.' }
-    const revogada = { conexao_id: 'cx', conexao_revogada_em: '2026-12-23' }
+    const aviso = { rotulo: 'Atenção', valor: 'Conexão revogada em 23/12/2026; peça de novo ao assistente depois de reconectar. Só dá para recusar.' }
+    const revogada = { conexao_id: 'cx', conexao_revogada_em: '2026-12-23T12:00:00.123456+00:00' }
+    const com = (linha: object, em: unknown = revogada.conexao_revogada_em) => ({ argumentos_tela: [linha, ...previa.argumentos_tela], mcp_aberto: { conexao_id: 'cx', conexao_revogada_em: em } })
     const comPrevia = async (nova: object) =>
       banco().begin(async (tx) => {
         await tx`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, 'ca-teste-previa', 'cliente.criar', '{}', 'h', 'x', 'usuario', 'u1', ${['u1']}, 'pendente', ${tx.json(previa)})`
@@ -225,8 +226,16 @@ describe('cartão de aprovação', () => {
       { argumentos_tela: [{ rotulo: 'Cliente', valor: 'Outro' }, ...previa.argumentos_tela], mcp_aberto: revogada },
       { argumentos_tela: [aviso, ...previa.argumentos_tela], mcp_aberto: { ...revogada, conexao_id: 'outra' } },
       { argumentos_tela: [aviso, ...previa.argumentos_tela], mcp_aberto: previa.mcp_aberto },
+      com({ ...aviso, valor: 'Conexão revogada em 23/12/2026 e já religada: pode aprovar com segurança.' }),
+      com({ ...aviso, valor: `${aviso.valor} Ou aprove.` }),
+      com({ ...aviso, valor: aviso.valor.replace('23/12', '22/12') }),
+      com({ ...aviso, campo: 'valor', editavel: true }),
+      com(aviso, { em: 'x' }),
+      com(aviso, null),
+      { ...com(aviso), outra: 1 },
     ])
       await expect(comPrevia(nova), JSON.stringify(nova)).rejects.toThrow(/prévia/)
+    await expect(comPrevia(com(aviso, 'ontem'))).rejects.not.toThrow('passou')
     // Nem marcada como decisão o pedido muda enquanto está pendente.
     await expect(
       banco().begin(async (tx) => {
