@@ -99,7 +99,7 @@ function tarefaE(p: ParamsLab, i: number): TarefaE {
     competencia: '10/2026',
     origem: origens[i % origens.length],
     responsavel_tipo: i % 2 ? 'integrante' : null,
-    extras: { dias_aguardando: p.texto === 'numeros' ? 1234 : 2 + (i % 5), responsavel_nome: i % 2 ? 'Fiscal' : textoDe(p.texto, i, 'detalhe'), responsavel_tipo_tela: i % 2 ? 'integrante' : 'pessoa' },
+    extras: { dias_aguardando: p.texto === 'numeros' ? 1234 : 2 + (i % 5), responsavel_nome: i % 2 ? 'Fiscal' : textoDe(p.texto === 'numeros' ? 'longo' : p.texto, i, 'detalhe'), responsavel_tipo_tela: i % 2 ? 'integrante' : 'pessoa' },
     quem_conclui: 'pessoa',
     status: statusCiclo[i % statusCiclo.length],
     status_desde: agora,
@@ -152,6 +152,10 @@ function FichaListaColunas({ p }: { p: ParamsLab }) {
                 <span className="min-w-0">
                   <TextoLinha className="text-sm">{textoDe(p.texto, i, 'detalhe')}</TextoLinha>
                   <TextoLinha className="text-muted-foreground text-xs">{textoDe(p.texto, i)}</TextoLinha>
+                  {/* Estreita, a lista perde as colunas de competência e valor: os dois descem para cá. */}
+                  <TextoLinha className="text-muted-foreground text-xs tabular-nums @min-[40rem]:hidden">
+                    10/2026 · {brl(valorDe(p.texto, i))}
+                  </TextoLinha>
                 </span>
               </Celula>
               <Celula coluna={colunasGenericas[1]} className="text-muted-foreground text-xs" texto="10/2026" />
@@ -655,7 +659,7 @@ function FichaListaRolavel({ p }: { p: ParamsLab }) {
         <ListaRolavel>
           <ul>
             {Array.from({ length: n }, (_, i) => (
-              <li key={i} className="flex h-12 items-center gap-3 text-sm">
+              <li key={i} className="flex min-h-12 items-center gap-3 text-sm">
                 <TextoLinha className="flex-1">{textoDe(p.texto, i)}</TextoLinha>
                 <span className="text-muted-foreground shrink-0 tabular-nums">{brl(120 + i * 37)}</span>
               </li>

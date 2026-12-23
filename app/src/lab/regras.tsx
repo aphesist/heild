@@ -85,7 +85,7 @@ function Grade() {
     tamanhos: ['P', 'M', 'G', 'L', 'XL'],
     conteudo: (tam) => (
       <p className="text-muted-foreground text-sm">
-        {tam === 'P' ? `P · ${dimensoes.P.rotulo}` : `${tam} · ${dimensoes[tam].rotulo}: ${plural(dimensoes[tam].colunas, 'coluna', 'colunas')} de largura; teto de ${dimensoes[tam].linhas} célula(s). A altura é a do conteúdo.`}
+        {tam === 'P' ? `P · ${dimensoes.P.rotulo}` : `${tam} · ${dimensoes[tam].rotulo}: ${plural(dimensoes[tam].colunas, 'coluna', 'colunas')} de largura; teto de ${plural(dimensoes[tam].linhas, 'célula', 'células')}. A altura é a do conteúdo.`}
       </p>
     ),
   }))

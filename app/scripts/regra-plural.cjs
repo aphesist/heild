@@ -13,7 +13,7 @@ const fs = require('fs')
 const path = require('path')
 
 const raiz = path.join(__dirname, '..', 'src')
-const marca = /(?<![\w.(!])[a-zà-ú]{3,}\((?:s|es|ões|ns|is)\)(?!\s*(?:=>|&&|\|\||\?|===|\.|\)|\[|as\b))/
+const marca = /(?<![\w.(!])[a-zà-ú]{3,}\((?:s|es|ões|ns|is)\)(?!\s*(?:=>|&&|\|\||\?|===|\.\w|\)|\[|as\b))/
 const fixo = /\$?\{([^{}]*)\} ([a-zà-ú]+(?:s|ões|ns))(?![\wà-ú=(])/g
 // Palavras que terminam em "s" e não são contagem ("R$ 10 às 12h", "3 mais 2").
 const naoConta = new Set('às mas nas nos dos das aos menos mais seus suas as os após depois antes atrás pelas pelos três pôs propôs através graus ms tokens gratuitos'.split(' '))
