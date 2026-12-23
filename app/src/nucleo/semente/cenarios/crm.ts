@@ -51,4 +51,15 @@ export function cenarioCrm(foto: Fotografia, _base: Fotografia, c: Cenario, escr
     const extras = (l.extras ?? {}) as Record<string, unknown>
     return { ...l, extras: { ...extras, tela: { ...(extras.tela as Record<string, unknown> | undefined), canal_id: numeros[i % Math.min(numeros.length, 6)].id, ...pontos[i % pontos.length] } } }
   })
+  // Em rodízio: e-mail sem o endereço confirmado, confirmado depois, e mensagem da equipe editada no celular.
+  const posicao = new Map(f.conversa.map((l, i) => [l.id, i]))
+  f.mensagem = (f.mensagem ?? []).map((m) => {
+    const extras = (m.extras ?? {}) as Record<string, unknown>
+    const item = extras.item as Record<string, unknown> | undefined
+    const i = posicao.get(m.conversa_id) ?? 0
+    if (item?.tipo !== 'mensagem') return m
+    const marca =
+      item.de === 'cliente' && i % 4 === 1 ? { remetente_nao_confirmado: true } : item.de === 'cliente' && i % 4 === 2 ? { remetente_nao_confirmado: true, remetente_confirmado: { por: nomeado('Marina Costa', c), em: '2026-11-18T13:00:00.000Z' } } : item.de === 'atendente' && item.texto ? { editada_no_aparelho: { texto: nomeado('Vence no dia 21', c), em: '2026-11-18T13:05:00.000Z' } } : null
+    return marca ? { ...m, extras: { ...extras, item: { ...item, ...marca } } } : m
+  })
 }

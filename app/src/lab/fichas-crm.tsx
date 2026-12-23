@@ -7,6 +7,7 @@ import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { numerosDoCenario } from '@/nucleo/semente/cenarios/crm'
 import { ConversasTela } from '@/telas/crm/ConversasTela'
 import { ItemHistorico } from '@/telas/crm/itens'
+import { AvisoRemetente, confirmarRemetente, semConfirmacao, SeloRemetente } from '@/telas/crm/remetente'
 import { NumerosTela } from '@/telas/crm/NumerosTela'
 import { comModo, type CanalNumero, type EstadoCanal, type ModoCanal } from '@/telas/crm/numero-unico/canais'
 import { CartaoEnvioVista } from '@/telas/crm/numero-unico/CartaoEnvio'
@@ -147,7 +148,7 @@ function FichaCartaoEnvio({ p }: { p: ParamsLab }) {
   const args: ArgumentosEnvio = { ...exemploEnvio, categoria: p.variante, nome, ...(p.texto === 'numeros' ? { valor: 12345678901.23 } : {}), ...(p.texto === 'curto' ? {} : { documento: textoDe(p.texto, 3), servico: textoDe(p.texto, 4), funcionario: textoDe(p.texto, 1, 'detalhe') }) }
   const status: CartaoAprovacao['status'] = p.estado === 'selecionado' ? 'aprovado' : p.estado === 'erro' ? 'expirado' : p.estado === 'desabilitado' ? 'recusado' : 'pendente'
   const linha = { id: `lab-envio-${p.variante}`, escritorio_id: 'lab', criado_em: '2026-11-18T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', ferramenta: 'mensagem.enviar_modelo', argumentos: args as unknown as Record<string, unknown>, resumo_humano: `Enviar a ${nome}: ${categoriasEnvio.find((c) => c.id === p.variante)?.nome.toLowerCase()}`, pedido_por_tipo: 'integrante', pode_aprovar: [], status, extras: { expira: 'expira em 2 dias', argumentos_exibidos: argumentosDoEnvio(args, `${nome}, Metalúrgica Andrade Ltda`) } } as unknown as CartaoAprovacao
-  return <CartaoEnvioVista linha={linha} nomeCliente={() => 'Metalúrgica Andrade Ltda'} podeDecidir={p.estado !== 'sem-permissao'} onDecidir={nada} />
+  return <CartaoEnvioVista linha={linha} nomeCliente={() => 'Metalúrgica Andrade Ltda'} podeDecidir={p.estado !== 'sem-permissao'} travado={p.estado === 'so-leitura'} onDecidir={nada} />
 }
 
 /* ---------- Na conversa: a faixa do número, quem fala, a conversa anterior ---------- */
@@ -174,6 +175,47 @@ function FichaConversa({ p }: { p: ParamsLab }) {
   )
 }
 
+/* ---------- E-mail sem remetente confirmado e mensagem editada no aparelho ---------- */
+
+function FichaRemetente({ p }: { p: ParamsLab }) {
+  const nome = p.texto === 'curto' ? 'Fernanda Lima' : textoDe(p.texto, 1, 'detalhe')
+  const [c, setC] = useState<ConversaCrm>(() => {
+    const itens = Array.from({ length: quantos(p.itens, 1) }, (_, i) => ({
+      tipo: 'mensagem', id: `rem-${i}`, de: 'cliente', autor: 'Marcos', hora: '10:0' + (i % 10), canal: 'email', assunto: p.texto === 'curto' ? 'Novo e-mail' : textoDe(p.texto, i, 'detalhe'), texto: p.texto === 'curto' ? 'Oi, troquei de e-mail. Podem mandar a guia do DAS por aqui?' : textoDe(p.texto, i),
+      ...(p.variante === 'confirmado' ? {} : { remetente_nao_confirmado: true }),
+      ...(p.variante === 'confirmado-depois' ? { remetente_confirmado: { por: nome, em: '2026-11-18T13:00:00.000Z' } } : {}),
+    }) as unknown as ItemConversa)
+    return { id: 'lab', cliente: 'Metalúrgica Andrade Ltda', pessoa: { nome: 'Marcos Andrade', papel: 'sócio', contato: p.texto === 'sem-espaco' ? 'marcos.andrade.da.matriz.e.das.filiais.de.sorocaba.campinas@metalurgica-andrade.example' : 'marcos.andrade@metalurgica-andrade.example' }, setor: 'fiscal', status: 'nova', canal: 'email', prazoMin: 40, etiquetas: [], previa: '', janelaAberta: true, itens }
+  })
+  const pendente = semConfirmacao(c)
+  return (
+    <Caixa>
+      {pendente && <AvisoRemetente endereco={c.pessoa.contato} onConfirmar={p.estado === 'so-leitura' || p.estado === 'sem-permissao' ? undefined : () => setC((x) => confirmarRemetente(x, nome, '2026-11-18T13:00:00.000Z'))} />}
+      {pendente && <SeloRemetente />}
+      <div className="flex flex-col gap-3">
+        {c.itens.map((i, k) => <ItemHistorico key={k} item={i} />)}
+      </div>
+    </Caixa>
+  )
+}
+
+function FichaEditada({ p }: { p: ParamsLab }) {
+  const original = p.texto === 'curto' ? 'O DAS de outubro vence no dia 20.' : textoDe(p.texto, 0)
+  const agora = p.texto === 'curto' ? 'O DAS de outubro vence no dia 21.' : textoDe(p.texto, 1)
+  return (
+    <Caixa>
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: quantos(p.itens, 1) }, (_, i) => (
+          <ItemHistorico
+            key={i}
+            item={{ tipo: 'mensagem', id: `ed-${i}`, hora: '10:00', canal: 'whatsapp', entrega: 'lida', ...(p.variante === 'cliente' ? { de: 'cliente', autor: 'Marcos', texto: agora, editadaDe: original } : { de: 'atendente', autor: 'Fernanda Lima', texto: original, ...(p.variante === 'equipe' ? { editada_no_aparelho: { texto: agora, em: '2026-11-18T13:05:00.000Z' } } : {}) }) }}
+          />
+        ))}
+      </div>
+    </Caixa>
+  )
+}
+
 /* ---------- As telas inteiras com o banco do cenário ---------- */
 
 function FichaTelas({ p }: { p: ParamsLab }) {
@@ -182,7 +224,7 @@ function FichaTelas({ p }: { p: ParamsLab }) {
 }
 
 const grupo = 'CRM com número único'
-const curta = [{ valor: 'guia_emitida', rotulo: 'Guia emitida' }, { valor: 'documento_faltando', rotulo: 'Documento faltando' }, { valor: 'admissao_feita', rotulo: 'Admissão feita' }]
+const curta = [{ valor: 'guia_emitida', rotulo: 'Guia emitida' }, { valor: 'documento_faltando', rotulo: 'Documento faltando' }, { valor: 'admissao_feita', rotulo: 'Admissão feita' }, { valor: 'resposta_factual', rotulo: 'Pergunta frequente' }]
 
 export const fichasCrm: FichaLab[] = [
   { id: 'crm-numero', nome: 'Cartão de número', grupo, descricao: 'Um número de WhatsApp: modo, setores, triagem, saúde e o aceite do risco, com os valores mudando no lugar. Altura do conteúdo; o telefone nunca quebra no meio; nome e setores quebram linha; acima de 6, a tela mostra “Ver todos”.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado', 'desabilitado', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'conectada', rotulo: 'Conectado' }, { valor: 'restrita', rotulo: 'Restrito' }, { valor: 'pedindo_qr', rotulo: 'Pede o QR' }, { valor: 'caida', rotulo: 'Caiu' }, { valor: 'desconectada', rotulo: 'Desligado' }] }, render: (p) => <FichaNumero p={p} /> },
@@ -191,7 +233,9 @@ export const fichasCrm: FichaLab[] = [
   { id: 'crm-fluxo', nome: 'Construtor do fluxo do chatbot', grupo, descricao: 'Perguntas, opções, destinos e mensagens editados no lugar, com a conferência. Até 10 opções e 3 níveis; o que passa disso a conferência acusa, sem cortar nada. Cresce com o conteúdo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'so-leitura', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'simples', rotulo: 'Um nível' }, { valor: 'niveis', rotulo: 'Três níveis' }] }, render: (p) => <FichaFluxo p={p} /> },
   { id: 'crm-simulador', nome: 'Teste do fluxo', grupo, descricao: 'A conversa de teste do chatbot, sem gravar nem enviar. A conversa rola com esmaecido; o campo fica fixo embaixo.', eixos: { estados: ['padrao', 'erro'], itens: true, texto: true }, render: (p) => <FichaSimulador p={p} /> },
   { id: 'crm-categoria', nome: 'Linha de categoria de envio', grupo, descricao: 'Cartão, automático ou desligado por tipo de mensagem, com a mensagem de exemplo. O seletor desce para a linha de baixo quando falta largura.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'cada', rotulo: 'Cada uma no seu modo' }, { valor: 'automatico', rotulo: 'Automático' }, { valor: 'desligado', rotulo: 'Desligado' }, { valor: 'sem-pilotos', rotulo: 'Sem clientes-piloto' }] }, render: (p) => <FichaCategorias p={p} /> },
-  { id: 'crm-cartao-envio', nome: 'Cartão de envio ao cliente', grupo, descricao: 'A aprovação de um envio: a mensagem como o cliente recebe e os valores editáveis no lugar. Selecionado = aprovado; erro = passou do prazo; desabilitado = recusado.', eixos: { estados: ['padrao', 'selecionado', 'erro', 'desabilitado', 'sem-permissao'], texto: true, variantes: curta }, render: (p) => <FichaCartaoEnvio p={p} /> },
+  { id: 'crm-cartao-envio', nome: 'Cartão de envio ao cliente', grupo, descricao: 'A aprovação de um envio: a mensagem como o cliente recebe e os valores editáveis no lugar. Selecionado = aprovado; erro = passou do prazo; desabilitado = recusado; só leitura = remetente por confirmar.', eixos: { estados: ['padrao', 'selecionado', 'erro', 'desabilitado', 'sem-permissao', 'so-leitura'], texto: true, variantes: curta }, render: (p) => <FichaCartaoEnvio p={p} /> },
   { id: 'crm-conversa', nome: 'Faixa do número e quem fala', grupo, descricao: 'Por qual número a conversa corre, quem repassou e por quê, e quem escreveu cada mensagem. Erro = número fora do ar; só leitura = conversa anterior, do outro setor.', eixos: { estados: ['padrao', 'erro', 'so-leitura'], itens: true, texto: true, variantes: [{ valor: 'integrante', rotulo: 'Repassada pelo integrante' }, { valor: 'triagem', rotulo: 'Em triagem' }, { valor: 'menu', rotulo: 'No chatbot' }, { valor: 'aguardando_abertura', rotulo: 'Fora do horário' }, { valor: 'pessoa', rotulo: 'Transferida por uma pessoa' }] }, render: (p) => <FichaConversa p={p} /> },
+  { id: 'crm-remetente', nome: 'E-mail sem remetente confirmado', grupo, descricao: 'O aviso no alto da conversa, o selo da lista e a marca em cada mensagem. O aviso diz o que significa e o que fica travado; confirmar pede uma conversa por outro contato. Endereço longo quebra; o selo da lista trunca. Só leitura e sem permissão = sem o botão.', eixos: { estados: ['padrao', 'so-leitura', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'nao-confirmado', rotulo: 'Não confirmado' }, { valor: 'confirmado-depois', rotulo: 'Confirmado depois' }, { valor: 'confirmado', rotulo: 'Confirmado' }] }, render: (p) => <FichaRemetente key={p.variante} p={p} /> },
+  { id: 'crm-editada', nome: 'Mensagem editada', grupo, descricao: 'O balão mostra o que o cliente vê agora e diz quem editou; o original aparece num toque. Nada se apaga. Textos longos quebram dentro do balão.', eixos: { estados: ['padrao'], itens: true, texto: true, variantes: [{ valor: 'equipe', rotulo: 'Pela equipe, no celular' }, { valor: 'cliente', rotulo: 'Pelo cliente' }, { valor: 'nao', rotulo: 'Sem edição' }] }, render: (p) => <FichaEditada p={p} /> },
   { id: 'crm-telas', nome: 'Números e Conversas com o cenário', grupo, descricao: 'As telas inteiras lendo o banco do cenário: 0, 1, 3, 15, 50 ou 200 itens; textos e valores extremos; opcionais ausentes.', eixos: { estados: ['padrao'], cenario: true, variantes: [{ valor: 'numeros', rotulo: 'Números' }, { valor: 'conversas', rotulo: 'Conversas' }] }, render: (p) => <FichaTelas p={p} /> },
 ]

@@ -1528,3 +1528,30 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-CRM · E-mail sem remetente confirmado
+
+- **Decisão:** quando o provedor não comprova o endereço, a conversa e a lista avisam por extenso. Até uma pessoa confirmar, a tela não oferece anexar documento, reenviar, ligar a cliente nem registrar autorização; o cartão de envio aparece sem o botão de aprovar, e a central de aprovações recusa. O integrante nunca manda sozinho. Confirmar pede para falar antes por um telefone do cadastro, vale para as mensagens que já chegaram e guarda quem e quando. A mensagem marcada nunca serve de prova de autorização, nem depois de confirmada, como no servidor.
+- **Por quê:** alguém pode estar se passando pelo cliente.
+- **Telas e ações:** Conversas, central de aprovações. Proposta à BE-E6: `conversa.confirmar_remetente`, que o servidor ainda não tem.
+- **Impacto no plano:** proposta ao 04.
+- **Arquivos compartilhados:** `dados/crm.ts` (campos opcionais), `ambiente/efeitos.tsx` (uma linha), `ambiente/lab-s05.tsx` (botões de demonstração).
+- **Situação:** pedido da coordenação; a operação nova é proposta.
+
+#### 2026-12-23 · WF-CRM · Mensagem editada no celular
+
+- **Decisão:** o balão mostra o que o cliente vê agora, diz que foi editada e a que horas; um toque mostra o original. A mensagem editada pelo cliente passa a funcionar do mesmo jeito. A busca acha pelos dois textos, e a exportação traz os dois.
+- **Por quê:** nenhuma mensagem se apaga (regra do dono).
+- **Telas e ações:** Conversas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum além dos acima.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-CRM · Pergunta frequente é a décima categoria de envio
+
+- **Decisão:** entra `resposta_factual`, com o nome "Pergunta frequente", nascendo no cartão. A resposta é o texto fixo e aprovado da base, sem dado do cliente; no cartão se troca a pergunta, não o texto. Se a resposta depende de dado do cliente, vale uma das outras quatro: "quando vence o DAS?" é `resposta_prazo`. `resposta_guia` passa a se chamar "Guia ou documento já emitido" e cobre o reenvio de documento visível (04, P2). "Qual o horário?" fica fora da lista: a triagem responde com o horário configurado, e um texto fixo poderia contradizê-lo.
+- **Por quê:** o servidor já envia nessa categoria; sem ela na tela, o escritório não a controla.
+- **Telas e ações:** CRM › Números, Configurações › Integrantes, Conversas.
+- **Impacto no plano:** a lista das dez vai ao 04 (A.11).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** lista fechada com a BE-E6; registro no plano com a coordenação.

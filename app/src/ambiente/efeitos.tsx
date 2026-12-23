@@ -11,7 +11,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { efeitoS09 } from './efeitos-s09'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
 import { efeitoCartaoS08a } from '@/telas/bpo/integrantes-s08a' // S08a
-import { efeitoCartaoCrm } from '@/telas/crm/numero-unico/motor'
+import { efeitoCartaoCrm, envioTravado } from '@/telas/crm/numero-unico/motor'
 
 /** Opções da decisão (central de aprovações, fase 6). */
 export interface OpcoesDecisao {
@@ -62,6 +62,7 @@ export function useEfeitosCartao() {
   function executar(cartao: string, decisao: string, comentario?: string) {
     // S07: cartões do Financeiro (s07-* e o lote fik1) conferem a alçada e executam pelas entidades.
     if (decidirCartaoFin(cartao, decisao, { loja, usuario, permissoes })) return
+    if (envioTravado(loja, cartao, decisao)) return // CRM: remetente do e-mail por confirmar
     loja.decidir(cartao, decisao)
     if (efeitosS03(cartao, decisao)) return // S03
     // S02: cartões dos integrantes do Painel A executam a ação guardada no cartão e aprendem com a decisão.

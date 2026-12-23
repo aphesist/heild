@@ -1,4 +1,5 @@
-import { CheckIcon, ChecksIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { CheckIcon, ChecksIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -8,6 +9,7 @@ import { rotuloCanal } from '@/dados/crm'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { CartaoEnvio } from './numero-unico/CartaoEnvio'
+import { MarcaRemetente } from './remetente'
 
 export function IconeCanal({ canal, className }: { canal: CanalCrm; className?: string }) {
   const c = cn('size-3.5 shrink-0', className)
@@ -160,13 +162,11 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
             <EnvelopeSimpleIcon className="size-3" /> {item.daCaixa === 'enviado' ? 'enviado pela caixa do setor, fora do sistema · registrado pelo integrante' : 'lido da caixa do setor pelo integrante'}
           </div>
         )}
-        {item.texto && <p className={cn('whitespace-pre-wrap', item.apagada && 'line-through text-muted-foreground grayscale')}>{negritoWhatsApp(item.texto)}</p>}
+        <MarcaRemetente m={item} />
+        {item.texto && <p className={cn('break-words whitespace-pre-wrap', item.apagada && 'line-through text-muted-foreground grayscale')}>{negritoWhatsApp(textoAtual(item))}</p>}
         {item.apagada && <p className="text-muted-foreground text-xs">apagada pelo cliente no WhatsApp · o texto original fica guardado</p>}
-        {item.editadaDe && (
-          <p className="text-muted-foreground border-foreground/10 border-t pt-1.5 text-xs">
-            editada pelo cliente · antes: <span className="line-through">{item.editadaDe}</span>
-          </p>
-        )}
+        {item.editadaDe && <Editada rotulo="editada pelo cliente" original={item.editadaDe} />}
+        {item.editada_no_aparelho && <Editada rotulo={`editada no celular às ${horaDe(item.editada_no_aparelho.em)}`} original={item.texto ?? ''} />}
         {item.botoes && (
           <div className="flex flex-wrap gap-1.5">
             {item.botoes.map((b) => (
@@ -199,6 +199,27 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
             </button>
           )}
         </div>
+      )}
+    </div>
+  )
+}
+
+/** O que o cliente vê agora: editada no aparelho, vale o texto novo; o original fica guardado. */
+export const textoAtual = (m: Extract<ItemConversa, { tipo: 'mensagem' }>) => m.editada_no_aparelho?.texto ?? m.texto ?? ''
+const horaDe = (iso: string) => new Date(iso).toTimeString().slice(0, 5)
+
+/** Mensagem editada, pelo cliente ou por nós no celular: o original aparece num toque. Nada se apaga. */
+function Editada({ rotulo, original }: { rotulo: string; original: string }) {
+  const [aberta, setAberta] = useState(false)
+  return (
+    <div className="border-foreground/10 text-muted-foreground flex flex-col gap-1 border-t pt-1.5 text-xs">
+      <button type="button" aria-expanded={aberta} onClick={() => setAberta((v) => !v)} className="hover:text-foreground flex min-h-6 w-fit cursor-pointer flex-wrap items-center gap-x-1.5 text-left pointer-coarse:min-h-10">
+        <PencilSimpleIcon className="size-3.5 shrink-0" aria-hidden /> {rotulo} <span className="text-foreground underline underline-offset-2">{aberta ? 'esconder o original' : 'ver o original'}</span>
+      </button>
+      {aberta && (
+        <p data-original className="break-words whitespace-pre-wrap">
+          <span className="font-medium">Original:</span> {negritoWhatsApp(original)}
+        </p>
       )}
     </div>
   )

@@ -64,6 +64,12 @@ export type ItemConversa =
       devolvido?: string
       /** S05: movida para a conversa certa da mesma pessoa (S05-A16); fica aqui o registro. */
       movidaPara?: string
+      /** E-mail cujo provedor não comprovou o endereço: alguém pode estar se passando pelo cliente. */
+      remetente_nao_confirmado?: boolean
+      /** Uma pessoa confirmou depois, por um contato do cadastro. */
+      remetente_confirmado?: { por: string; em: string }
+      /** Saída que a equipe editou no próprio aparelho: `texto` segue o original; aqui fica o que o cliente vê agora. */
+      editada_no_aparelho?: { texto: string; em: string }
       /** Mensagem do chatbot sem IA (o fluxo de atendimento do número). */
       fluxo?: boolean
     }
