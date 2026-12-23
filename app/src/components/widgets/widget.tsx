@@ -77,7 +77,10 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
     const el = corpo.current
     if (!el || !ativo) return
     const medir = () => {
-      const transborda = el.scrollHeight > el.clientHeight + 4
+      // Contra a altura sem o rodapé: medido com ele na tela, "Ver tudo" encolhia o corpo e se justificava para sempre, mesmo com tudo cabendo.
+      const rodape = el.parentElement?.querySelector<HTMLElement>(':scope > footer')
+      const doRodape = rodape ? rodape.offsetHeight + (parseFloat(getComputedStyle(el.parentElement!).rowGap) || 0) : 0
+      const transborda = el.scrollHeight > el.clientHeight + doRodape + 4
       let n = 0
       // N é o total de verdade: o `data-total` da lista, ou os itens mais o "e mais N" da lista compacta.
       for (const lista of el.querySelectorAll<HTMLElement>('ul, ol, tbody, [role="table"]')) {
