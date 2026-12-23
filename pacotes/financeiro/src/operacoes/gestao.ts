@@ -79,6 +79,9 @@ export const gestao = {
       const lista = a_confirmar.slice(0, 10).map((r) => `${r.cliente}, ${emReais(r.valor_centavos)} em ${dataCurta(r.pago_em)} (${r.recebimento_id})`).join('; ')
       recusar(`Há ${total} ${total === 1 ? 'pagamento' : 'pagamentos'} até ${e.competencia} que ${total === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${total > 10 ? `; e mais ${total - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total, a_confirmar })
     }
+    // A conta que veio de um mês fechado está aqui à espera: fechar este a prenderia de novo.
+    const deFechado = banco().contar('conta_pagar', { igual: { titular_tipo: 'escritorio', competencia: e.competencia }, em: { coluna: 'situacao', valores: ['capturada'] }, entre: { coluna: 'competencia_fechada', de: '0000-00', ate: '9999-99' } })
+    if (deFechado) recusar(`Há ${deFechado} ${deFechado === 1 ? 'conta a pagar de mês já fechado esperando' : 'contas a pagar de meses já fechados esperando'} em ${e.competencia}. Diga em que mês ${deFechado === 1 ? 'ela fica' : 'elas ficam'}, ou descarte com motivo, antes de fechar.`)
     const x = exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', outraPessoa: true, ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
     const seguinte = somarMeses(e.competencia, 1)

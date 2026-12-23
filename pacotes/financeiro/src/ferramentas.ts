@@ -44,7 +44,7 @@ const tabela: { [N in NomeEscrita]: [(e: E<N>) => unknown, string] } = {
   'recebimento.estornar': [cobrancas.estornar, 'Registra o estorno de um recebimento e reabre a cobrança. Sempre com cartão.'],
   'nfse.escritorio.emitir': [gestao.emitirNota, 'Emite a NFS-e do escritório para uma cobrança. Sempre com cartão.'],
   'nfse.escritorio.cancelar': [gestao.cancelarNota, 'Cancela a NFS-e do escritório, com motivo. Sempre com cartão.'],
-  'conta_pagar.capturar': [pagarContas.capturar, 'Lança uma conta a pagar do escritório. Avisa quando parece repetida.'],
+  'conta_pagar.capturar': [pagarContas.capturar, 'Lança uma conta a pagar do escritório. Avisa quando parece repetida. A que uma busca traz de mês fechado entra no mês aberto, à espera de uma pessoa dizer em que mês fica.'],
   'conta_pagar.classificar': [pagarContas.classificar, 'Classifica a conta (categoria e centro) e manda para aprovação.'],
   'conta_pagar.aprovar': [pagarContas.aprovar, 'Aprova o pagamento conforme a alçada. Quem lançou não aprova. A liberação final é no banco.'],
   'conta_pagar.baixar': [pagarContas.baixar, 'Registra o pagamento de uma conta aprovada, com comprovante.'],

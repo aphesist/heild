@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "31d3f189951736c0",
+  "catalogo_hash": "083aac9e6a547116",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3963,7 +3963,7 @@
     {
       "name": "conta_pagar_capturar",
       "nome": "conta_pagar.capturar",
-      "description": "Lança uma conta a pagar do escritório. Avisa quando parece repetida.",
+      "description": "Lança uma conta a pagar do escritório. Avisa quando parece repetida. A que uma busca traz de mês fechado entra no mês aberto, à espera de uma pessoa dizer em que mês fica.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -1,6 +1,6 @@
 import { ErroAlcada } from '@heild/dominio'
 import { dataCurta, deReais, dia, emReais, hoje, paraReais, agora, somar, somarDias } from '../dinheiro.ts'
-import { aprovadores, autorizado, avisoDaGestao, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, mesFechado, novoId, pessoaAtual, pessoaResponsavel, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { aprovadores, autorizado, avisoDaGestao, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, mesFechado, novoId, pessoaAtual, primeiroMesAberto, pessoaResponsavel, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, creditoDoCliente as creditoEmNomeDoCliente, contaDoProvedor, creditoDoProvedor, DIAS_PARECIDOS, diaNoProvedor, esperaAviso, mesmoDinheiro, talvezLiquido, normalizar, normalizarDocumento, raizDoDocumento, SETOR } from '../regras.ts'
 import { baixa, creditoDoCliente, exigirDoCliente, partesDe, pessoaOuDecisao, recebimentosDe, semEsteRecebimento, temAberta } from './cobranca.ts'
@@ -126,7 +126,10 @@ function repasse(l: Reg, ids: string[], valor: number): Reg[] {
 export const pagarContas = {
   capturar(e: E<'conta_pagar.capturar'>) {
     autorizado('conta_pagar.capturar')
-    exigirMesAberto(e.competencia)
+    // Mês fechado não muda, mas a conta que uma busca trouxe existe e vai ter de ser paga: entra como pendência no primeiro mês aberto, e uma pessoa diz em que mês fica.
+    const deMesFechado = mesFechado(e.competencia)
+    if (deMesFechado && e.origem === 'manual' && pessoaAtual()) recusar(`A competência ${e.competencia} está fechada, e a conta não foi lançada. Lance-a em ${primeiroMesAberto()}, o mês aberto, ou reabra ${e.competencia} com motivo.`, 'COMPETENCIA_FECHADA')
+    const competencia = deMesFechado ? primeiroMesAberto() : e.competencia
     const classificada = e.categoria !== A_CLASSIFICAR
     if (classificada) exigirCategoria(e.categoria)
     exigirCentro(e.centro_custo_id)
@@ -134,10 +137,11 @@ export const pagarContas = {
     const igual = banco().lerPor('conta_pagar', 'hash_duplicidade', hash).find((x) => x.situacao !== 'cancelada' && x.titular_tipo === 'escritorio')
     if (igual && !(e.confirmar_duplicada && pessoaAtual())) recusar(`Parece a mesma conta de ${igual.fornecedor} (${emReais(deReais(igual.valor))}, vence ${dia(igual.vencimento)}). Se for outra, confirme com o motivo.`, 'REGRA_DE_NEGOCIO')
     const c: Reg = {
-      id: novoId('cp'), titular_tipo: 'escritorio', fornecedor: e.fornecedor, fornecedor_documento: e.fornecedor_documento ?? null, valor: paraReais(e.valor_centavos), moeda: 'BRL', vencimento: e.vencimento, competencia: e.competencia, origem: e.origem, categoria: e.categoria,
-      centro_custo_id: e.centro_custo_id ?? null, codigo_barras: e.codigo_barras ?? null, situacao: classificada ? 'aguardando_aprovacao' : 'capturada', hash_duplicidade: hash, grupo_alcada: grupoDeAlcada(e), criado_por_id: pessoaResponsavel(), alerta: igual ? `Duplicidade confirmada: ${e.confirmar_duplicada}` : null,
+      id: novoId('cp'), titular_tipo: 'escritorio', fornecedor: e.fornecedor, fornecedor_documento: e.fornecedor_documento ?? null, valor: paraReais(e.valor_centavos), moeda: 'BRL', vencimento: e.vencimento, competencia, competencia_fechada: deMesFechado ? e.competencia : null, origem: e.origem, categoria: e.categoria,
+      centro_custo_id: e.centro_custo_id ?? null, codigo_barras: e.codigo_barras ?? null, situacao: classificada && !deMesFechado ? 'aguardando_aprovacao' : 'capturada', hash_duplicidade: hash, grupo_alcada: grupoDeAlcada(e), criado_por_id: pessoaResponsavel(), alerta: [deMesFechado ? `Chegou conta de ${e.competencia}, que está fechado: reabra o mês ou lance no mês aberto` : '', igual ? `Duplicidade confirmada: ${e.confirmar_duplicada}` : ''].filter(Boolean).join('. ') || null,
     }
-    gravar([['conta_pagar', c]], { nome: 'conta_pagar.capturar', ferramenta: 'conta_pagar.capturar', ref: c.id, texto: `${quem()} lançou a conta de ${e.fornecedor}: ${emReais(e.valor_centavos)}, vence ${e.vencimento}`, dados: { valor_centavos: e.valor_centavos, ...(igual ? { parecida_com: igual.id } : {}) } })
+    const aviso = deMesFechado ? [avisoDaGestao({ id: `fin-conta-mes-fechado-${c.id}`, cliente_id: null, titulo: 'Chegou conta de mês fechado', corpo: `${e.fornecedor}: ${emReais(e.valor_centavos)}, vence em ${dataCurta(e.vencimento)}, competência ${e.competencia}. Nada mudou no mês fechado. Reabra-o, ou classifique a conta em ${competencia}, o mês aberto. Até lá ela não pode ser aprovada.`, acao: { modulo: 'financeiro', aba: 'pagar', conta_id: c.id } })] : []
+    gravar([['conta_pagar', c], ...aviso], { nome: 'conta_pagar.capturar', ferramenta: 'conta_pagar.capturar', ref: c.id, texto: `${quem()} lançou a conta de ${e.fornecedor}: ${emReais(e.valor_centavos)}, vence ${e.vencimento}${deMesFechado ? `. É de ${e.competencia}, mês fechado: espera a decisão de uma pessoa` : ''}`, dados: { valor_centavos: e.valor_centavos, ...(deMesFechado ? { competencia_fechada: e.competencia } : {}), ...(igual ? { parecida_com: igual.id } : {}) } })
     return { id: c.id, situacao: c.situacao }
   },
 
@@ -146,11 +150,15 @@ export const pagarContas = {
     const c = contaDoEscritorio(e.conta_id)
     if (!['capturada', 'classificada', 'aguardando_aprovacao', 'contestada'].includes(c.situacao)) recusar('Conta aprovada ou paga não muda de classificação.')
     exigirMesAberto(c.competencia)
+    if (c.competencia_fechada) {
+      if (!pessoaAtual()) recusar(`A conta é de ${c.competencia_fechada}, mês fechado: em que mês ela fica é decisão de uma pessoa.`, 'SO_PESSOA_DECIDE')
+      if (!e.competencia) recusar(`A conta é de ${c.competencia_fechada}, mês fechado. Diga em \`competencia\` em que mês ela fica: ${c.competencia}, o mês aberto, ou ${c.competencia_fechada}, depois de reaberto.`)
+    }
     if (e.competencia) exigirMesAberto(e.competencia)
     exigirCategoria(e.categoria)
     exigirCentro(e.centro_custo_id)
     // A primeira assinatura vale para o que a pessoa viu: mudou a classificação, começa de novo.
-    gravar([['conta_pagar', { ...c, categoria: e.categoria, centro_custo_id: e.centro_custo_id ?? c.centro_custo_id, competencia: e.competencia ?? c.competencia, situacao: 'aguardando_aprovacao', primeiro_aprovador_id: null }]], { nome: 'conta_pagar.classificar', ferramenta: 'conta_pagar.classificar', ref: c.id, texto: `${quem()} classificou ${c.fornecedor} em ${e.categoria}: esperando aprovação` })
+    gravar([['conta_pagar', { ...c, categoria: e.categoria, centro_custo_id: e.centro_custo_id ?? c.centro_custo_id, competencia: e.competencia ?? c.competencia, competencia_fechada: null, alerta: c.competencia_fechada ? (/Duplicidade confirmada: .*/s.exec(String(c.alerta ?? ''))?.[0] ?? null) : c.alerta, situacao: 'aguardando_aprovacao', primeiro_aprovador_id: null }]], { nome: 'conta_pagar.classificar', ferramenta: 'conta_pagar.classificar', ref: c.id, texto: `${quem()} classificou ${c.fornecedor} em ${e.categoria}: esperando aprovação` })
     return { id: c.id }
   },
 

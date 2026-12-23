@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "31d3f189951736c0",
+    "version": "083aac9e6a547116",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -52387,7 +52387,7 @@
     "/v1/ferramentas/conta_pagar.capturar": {
       "post": {
         "operationId": "conta_pagar_capturar",
-        "summary": "Lança uma conta a pagar do escritório. Avisa quando parece repetida.",
+        "summary": "Lança uma conta a pagar do escritório. Avisa quando parece repetida. A que uma busca traz de mês fechado entra no mês aberto, à espera de uma pessoa dizer em que mês fica.",
         "tags": [
           "financeiro"
         ],

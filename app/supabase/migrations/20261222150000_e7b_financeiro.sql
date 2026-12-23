@@ -86,6 +86,8 @@ alter table public.conta_pagar
   add column fornecedor_raiz text,
   add column pago_em date,
   add column lancamento_id text,
+  -- O mês fechado de que a conta é, enquanto uma pessoa não diz em que mês ela fica.
+  add column competencia_fechada text check (competencia_fechada ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   add constraint conta_pagar_dois_aprovadores check (primeiro_aprovador_id is null or aprovador_id is null or primeiro_aprovador_id <> aprovador_id);
 
 -- O retrato dos números no fechamento: o que o mês fechado diz não depende de cálculo novo.
@@ -319,7 +321,7 @@ end $$;
 create or replace function public.recusar_mes_fechado(comp text) returns void
 language plpgsql as $$
 begin
-  raise exception 'A competência % está fechada: lançamento retroativo bloqueado. Reabra o mês com motivo.', comp using errcode = '42501';
+  raise exception 'A competência % está fechada, e nada foi gravado. Lance no mês aberto, ou reabra este com motivo.', comp using errcode = '42501';
 end $$;
 
 -- O resultado gerencial do mês, em centavos (09, 8.4). Uma conta só: a leitura do mês aberto e o

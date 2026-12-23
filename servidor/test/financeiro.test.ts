@@ -793,6 +793,60 @@ describe('extrato, fechamento e gestão', () => {
       definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
     }
   })
+  it('a conta de mês fechado que a busca traz não se perde: vira pendência no mês aberto, avisa a gestão, e uma pessoa diz em que mês fica', async () => {
+    const retrato = async () => (await adm`select to_jsonb(f) as f, (select jsonb_agg(to_jsonb(p) order by p.id) from conta_pagar p where p.escritorio_id = f.escritorio_id and p.competencia = '2026-10') as contas from fechamento_financeiro f where f.escritorio_id = ${ESC} and f.competencia = '2026-10'`)[0]
+    const antes = await retrato()
+    expect((antes!.f as { situacao: string }).situacao).toBe('fechado')
+    const conta = { fornecedor: `Água ${chave('dda')}`, valor_centavos: 31_240, vencimento: '2026-11-30', competencia: '2026-10', origem: 'dda', categoria: 'Ocupação' }
+    const avisos = (id: string) => adm`select titulo, corpo, destinatario_ids, prioridade from notificacao where escritorio_id = ${ESC} and acao->>'conta_id' = ${id}`
+    // A pessoa que lança à mão está na tela: lê o que aconteceu e o que fazer.
+    const amao = await f(fabia, 'conta_pagar.capturar', { ...conta, origem: 'manual' })
+    expect(amao.status).toBe(422)
+    expect(JSON.stringify(amao.corpo)).toMatch(/2026-10 está fechada, e a conta não foi lançada\. Lance-a em 2026-11, o mês aberto, ou reabra 2026-10 com motivo/)
+    // O integrante a trouxe do DDA.
+    const pelaBusca = { integrante: 'i-financeiro' }
+    const r = ok(await f(fabia, 'conta_pagar.capturar', conta, pelaBusca))
+    const id = r.id as string
+    expect((await adm`select situacao, competencia, competencia_fechada, categoria from conta_pagar where escritorio_id = ${ESC} and id = ${id}`)[0]).toEqual({ situacao: 'capturada', competencia: '2026-11', competencia_fechada: '2026-10', categoria: 'Ocupação' })
+    const [sino, ...resto] = await avisos(id)
+    expect(resto).toHaveLength(0)
+    expect(sino).toMatchObject({ titulo: 'Chegou conta de mês fechado', prioridade: 'alta' })
+    expect(sino!.corpo).toMatch(/Nada mudou no mês fechado\. Reabra-o, ou classifique a conta em 2026-11/)
+    expect((sino!.destinatario_ids as string[]).length).toBeGreaterThan(0)
+    const lista = ok(await f(fernanda, 'conta_pagar.listar', { situacao: 'capturada', competencia: '2026-11' })).itens as { id: string; competencia_fechada: string; alerta: string }[]
+    expect(lista.find((x) => x.id === id)).toMatchObject({ competencia_fechada: '2026-10', alerta: expect.stringContaining('reabra o mês ou lance no mês aberto') })
+    // A busca de amanhã a encontra: nem outra conta, nem outro aviso.
+    expect((await f(fabia, 'conta_pagar.capturar', conta, pelaBusca)).status).toBe(422)
+    expect(await adm`select id from conta_pagar where escritorio_id = ${ESC} and fornecedor = ${conta.fornecedor}`).toHaveLength(1)
+    expect(await avisos(id)).toHaveLength(1)
+    // Sem a decisão ela não se aprova, o integrante não decide, e quem decide diz o mês.
+    expect((await f(fernanda, 'conta_pagar.aprovar', { conta_id: id })).status).toBe(422)
+    const doIntegrante = await f(fabia, 'conta_pagar.classificar', { conta_id: id, categoria: 'Ocupação', competencia: '2026-11' }, pelaBusca)
+    expect(doIntegrante.corpo.erro?.codigo ?? doIntegrante.corpo.codigo).toBe('SO_PESSOA_DECIDE')
+    expect(JSON.stringify((await f(fabia, 'conta_pagar.classificar', { conta_id: id, categoria: 'Ocupação' })).corpo)).toMatch(/Diga em `competencia` em que mês ela fica/)
+    expect((await f(fabia, 'conta_pagar.classificar', { conta_id: id, categoria: 'Ocupação', competencia: '2026-10' })).status).toBe(422)
+    // O mês aberto também não fecha com ela esperando.
+    definirRelogio(() => new Date('2026-12-02T15:00:00Z'))
+    try {
+      expect(JSON.stringify((await f(fernanda, 'fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido à mão' })).corpo)).toMatch(/conta a pagar de mês já fechado esperando em 2026-11/)
+    } finally {
+      definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
+    }
+    expect(await retrato()).toEqual(antes)
+    ok(await f(fabia, 'conta_pagar.classificar', { conta_id: id, categoria: 'Ocupação', competencia: '2026-11' }))
+    expect((await adm`select situacao, competencia, competencia_fechada, alerta from conta_pagar where escritorio_id = ${ESC} and id = ${id}`)[0]).toEqual({ situacao: 'aguardando_aprovacao', competencia: '2026-11', competencia_fechada: null, alerta: null })
+  })
+  it('a conta de mês fechado também pode voltar ao mês dela, depois de reaberto', async () => {
+    const conta = { fornecedor: `Luz ${chave('dda')}`, valor_centavos: 9_900, vencimento: '2026-11-28', competencia: '2026-10', origem: 'email' }
+    const id = ok(await f(fabia, 'conta_pagar.capturar', conta, { integrante: 'i-financeiro' })).id as string
+    ok(await f(fernanda, 'fechamento.reabrir', { competencia: '2026-10', motivo: 'Chegou a conta de luz' }))
+    try {
+      ok(await f(fabia, 'conta_pagar.classificar', { conta_id: id, categoria: 'Ocupação', competencia: '2026-10' }))
+      expect((await adm`select situacao, competencia, competencia_fechada from conta_pagar where escritorio_id = ${ESC} and id = ${id}`)[0]).toEqual({ situacao: 'aguardando_aprovacao', competencia: '2026-10', competencia_fechada: null })
+    } finally {
+      await comCartao(fernanda, 'fechamento.fechar', { competencia: '2026-10', aceitar_pendencias: 'Conferido à mão' })
+    }
+  })
   it('as leituras de gestão respondem, e o orçado diz por que ainda não liga', async () => {
     const cx = ok(await f(fabia, 'caixa.projetar', {}))
     expect(cx.semanas).toHaveLength(13)
