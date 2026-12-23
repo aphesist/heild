@@ -83,13 +83,26 @@ const { chromium } = require('playwright')
   await dlg().getByLabel('Senha do certificado').fill('1234')
   await dlg().getByRole('button', { name: 'Guardar no cofre' }).click()
   ok(await visivel(/guardado no cofre/, 6000), 'vincular o e-CNPJ do escritório vai ao cofre (S09-A66)')
+  // Com o certificado novo o cofre passa do teto: o fim da lista está no "Ver todos".
+  const abrirCofre = async () => {
+    await p.getByRole('button', { name: /^Ver todos \(/ }).click()
+    await espera(500)
+  }
+  const fecharCofre = async () => {
+    await p.keyboard.press('Escape')
+    await espera(400)
+  }
+  await abrirCofre()
   const s3 = p.locator('[data-credencial="cr8"]')
   await s3.getByRole('button', { name: 'Mais ações' }).click()
   await p.getByRole('menuitem', { name: 'Revogar' }).click()
   await confirmarDialogo('Revogar', 'chave vazou num print')
   ok(await visivel(/Revogada\. .* pausado/, 5000), 'revogar credencial com motivo pausa e avisa (S09-A67)')
+  await fecharCofre()
   await p.getByRole('button', { name: 'Mostrar revogadas' }).click()
+  await abrirCofre()
   ok((await s3.textContent()).includes('revogada'), 'a revogada fica no histórico do cofre')
+  await fecharCofre()
   await p.getByRole('button', { name: 'Conexões', exact: true }).click()
   await espera(300)
   ok((await p.locator('[data-conector="s3"]').textContent()).includes('Erro de credencial'), 'revogar pausa o conector que usava a credencial')
@@ -253,6 +266,8 @@ const { chromium } = require('playwright')
   await confirmarDialogo('Adicionar')
 
   // 10. Primeiro acesso por convite (S09-T12)
+  // O convite da demonstração vale até 23/11/2026 e o aceite olha o relógio de verdade: fixa o dia da demonstração.
+  await p.clock.setFixedTime(new Date('2026-11-18T12:00:00Z'))
   await p.getByRole('button', { name: /Demonstração/ }).click()
   await p.getByRole('button', { name: /Voltar para a tela de login/ }).click()
   await espera(800)
