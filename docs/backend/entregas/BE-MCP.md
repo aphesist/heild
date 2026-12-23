@@ -38,7 +38,7 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 - Só quem autorizou o assistente decide a proposta, e a decisão **vale como a própria pessoa pedir a ação pela tela**: roda como ela, com o perfil de agora, sem nada pré-liberado.
 - Se a regra exigir a aprovação de outra pessoa, nada executa: nasce o mesmo cartão que o pedido pela tela criaria, e a resposta traz `dados.executado: null` e `dados.aguardando_aprovacao`. A segregação que mora nas regras do domínio também é conferida de novo.
 - O assistente só vê a proposta que a pessoa poderia pedir hoje, inclusive nos processos de setor.
-- **Limite de hoje:** `autorizar` ainda não pede a aprovação de outra pessoa quando quem age é uma pessoa (só quando é integrante), e o cartão do caminho normal nasceria sem ninguém em `pode_aprovar`. Quem criar a alçada entre pessoas precisa preencher esse campo em `pedirAprovacao`; o MCP herda sem mudança. O teste (`testes/alcada.test.ts`) liga a regra dentro do próprio `autorizar`.
+- **Limite de hoje:** `autorizar` ainda não pede a aprovação de outra pessoa quando quem age é uma pessoa (só quando é integrante), e o cartão do caminho normal nasceria sem ninguém em `pode_aprovar`. A BE-E7B resolve isso no caminho comum, em `pedirAprovacao` (PR #64). Ao juntar: a proposta de fora (`deFora`) pula essa escolha e segue com `pode_aprovar` só de quem autorizou; o segundo cartão, o que nasce depois da decisão, passa por ela. O teste (`testes/alcada.test.ts`) liga a regra dentro do próprio `autorizar`.
 
 ### Revogação e propostas pendentes
 
@@ -193,25 +193,27 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 
 ## Revisão de segurança independente (22/12/2026)
 
-| # | Achado | O que foi feito | Teste |
-|---|---|---|---|
-| 1 | Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, exigido no consentimento, na troca, na renovação e em cada chamada | `conectores` |
-| 2a | Limite por endereço sem saber do proxy | Fora da demonstração, o MCP só sobe com `HEILD_PROXIES_CONFIAVEIS` preenchida (lista ou `nenhum`) | `unidade`, `ponta-a-ponta`, `proxies` |
-| 2b | Token inventado chegava ao banco | Limite por endereço antes de conferir o token | `seguranca` |
-| 2c | Busca de documento repetida à vontade | Falha guardada, busca única por endereço e limite próprio. Aplicativo conhecido segue por um dia se o fornecedor cair | `seguranca` |
-| 2d | Login sai do IP da API | 429 com mensagem própria em todos os passos; o que configurar está em "Para ligar em produção" | `ponta-a-ponta` |
-| 3 | Renovação concorrente derrubava a conexão | Janela de 60 s até o primeiro sucessor usado | `renovacao` |
-| 4 | Vazamento deixava proposta de pé | Revogação por segurança recusa as pendentes, com motivo e evento | `renovacao` |
-| 5 | Login trocado e senha trocada | Vínculo conferido a cada renovação, aviso na gestão e na tela, "revogar todas as minhas" | `ponta-a-ponta`, `gestao` |
-| 6 | Fator que não é autenticador passava sem `aal2` | Qualquer fator verificado exige `aal2`; sem autenticador, recusa explicando | `ponta-a-ponta` |
-| 7 | Prévia vinha do assistente, cortada em 60, e editável | Sai do comando validado, sem corte silencioso, e o cartão não se edita | `ferramentas` |
-| 8 | Limpeza contava da criação | Conta do último uso | `oauth` |
-| 9 | Número malformado virava limite que não limita | Esquema na subida | `unidade` |
-| 10 | `aal2` presumido | O nível é o do login que autorizou | `ferramentas`, `ponta-a-ponta` |
-| 11 | Erro ao conferir permissão | `alcanca` devolve não | `ferramentas` |
-| 12 | Registros e tokens sem teto | Teto global de registros; renovação usada sai em 30 dias e token vencido, na próxima conexão | `seguranca`, `renovacao` |
-| 13 | OpenID e `redirect_uri` | Descoberta do OpenID removida; `redirect_uri` opcional na troca, igual se vier | `oauth`, `seguranca` |
-| 14 | Testes que podiam passar sem provar | Cartão forjado e editado pela API; RLS com linhas dos dois escritórios em todas as tabelas | `ferramentas`, `seguranca` |
+A revisão leu o `da2c025`. O que faltava entrou no `2daf3bc`.
+
+| # | Achado | Já resolvido antes da revisão? | O que foi feito | Teste |
+|---|---|---|---|---|
+| 1 | Phishing pelo retorno compartilhado | Em parte (`821a8d8`): o nome mostrado já vinha do dono do retorno | Conector cadastrado pelo Administrador, exigido no consentimento, na troca, na renovação e em cada chamada | `conectores` |
+| 2a | Limite por endereço sem saber do proxy | Em parte (`821a8d8`): lista de proxies, nunca "todos" | Fora da demonstração, o MCP só sobe com `HEILD_PROXIES_CONFIAVEIS` preenchida (lista ou `nenhum`) | `unidade`, `ponta-a-ponta`, `proxies` |
+| 2b | Token inventado chegava ao banco | Não | Limite por endereço antes de conferir o token | `seguranca` |
+| 2c | Busca de documento repetida à vontade | Não | Falha guardada, busca única por endereço e limite próprio. Aplicativo conhecido segue por um dia se o fornecedor cair | `seguranca` |
+| 2d | Login sai do IP da API | Não | 429 com mensagem própria em todos os passos; o que configurar está em "Para ligar em produção" | `ponta-a-ponta` |
+| 3 | Renovação concorrente derrubava a conexão | Não | Janela de 60 s até o primeiro sucessor usado | `renovacao` |
+| 4 | Vazamento deixava proposta de pé | Em parte (`821a8d8`): aviso no cartão e recusa pedida por quem revoga | Revogação por segurança recusa as pendentes, com motivo e evento | `renovacao` |
+| 5 | Login trocado e senha trocada | Não | Vínculo conferido a cada renovação, aviso na gestão e na tela, "revogar todas as minhas" | `ponta-a-ponta`, `gestao` |
+| 6 | Fator que não é autenticador passava sem `aal2` | Não | Qualquer fator verificado exige `aal2`; sem autenticador, recusa explicando | `ponta-a-ponta` |
+| 7 | Prévia vinha do assistente, cortada em 60, e editável | Não | Sai do comando validado, sem corte silencioso, e o cartão não se edita | `ferramentas` |
+| 8 | Limpeza contava da criação | Não | Conta do último uso | `oauth` |
+| 9 | Número malformado virava limite que não limita | Não | Esquema na subida | `unidade` |
+| 10 | `aal2` presumido | Não | O nível é o do login que autorizou | `ferramentas`, `ponta-a-ponta` |
+| 11 | Erro ao conferir permissão | Não | `alcanca` devolve não | `ferramentas` |
+| 12 | Registros e tokens sem teto | Não | Teto global de registros; renovação usada sai em 30 dias e token vencido, na próxima conexão | `seguranca`, `renovacao` |
+| 13 | OpenID e `redirect_uri` | Não | Descoberta do OpenID removida; `redirect_uri` opcional na troca, igual se vier | `oauth`, `seguranca` |
+| 14 | Testes que podiam passar sem provar | Não | Cartão forjado e editado pela API; RLS com linhas dos dois escritórios em todas as tabelas | `ferramentas`, `seguranca` |
 
 - **Achado 7, conferido:** `cartao.atualizar` pede `aprovacao.decidir`, que não tem papel mínimo, e aceita `extras` inteiro. Qualquer conta ativa da equipe podia trocar a prévia do cartão de outra. A trava vale para todos os caminhos de escrita, porque fica no ponto único de gravação.
 - **Achado 14, conferido:** o teste antigo de RLS mandava o escritório no lugar errado do token e recebia lista vazia: passava sem provar nada. A separação em si estava certa.

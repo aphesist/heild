@@ -396,3 +396,10 @@ describe('cada ferramenta de proposta gera cartão sem mudar nada', () => {
     expect(await foto()).toBe(antes)
   })
 })
+
+it('nenhum cartão de proposta nasce sem quem o decida: é sempre, e só, quem autorizou a conexão', async () => {
+  const cartoes = await banco()`select c.id, c.ferramenta, c.pode_aprovar, x.usuario_id from cartao_aprovacao c join mcp_conexao x on x.id = c.extras -> 'mcp_aberto' ->> 'conexao_id' where c.id <> 'cartao-forjado'`
+  // Os testes acima propuseram tarefa, cliente, obrigação e os oito processos de setor.
+  expect(new Set(cartoes.map((c) => c.ferramenta)).size).toBeGreaterThanOrEqual(15)
+  for (const c of cartoes) expect(c.pode_aprovar, `${c.ferramenta} ${c.id}`).toEqual([c.usuario_id])
+})
