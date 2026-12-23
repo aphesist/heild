@@ -220,6 +220,19 @@ cobre chave vazada: quem a tem declara a sua, e o programa instalado continua co
 nesse caso, reinstalar. Perdida a privada sem declarar a sucessora, também. Guardar fora de
 máquina ligada à internet, com cópia.
 
+### Tabelas: todas só do servidor
+
+Nenhuma das cinco vai ao navegador (`sincronizar`, SSE, leitura genérica) nem aceita escrita
+genérica. Na BE-SYNC, entram em `TABELAS_DO_SERVIDOR` (`regras-leitura.ts`):
+
+| Tabela | Motivo |
+| --- | --- |
+| `dispositivo_agente` | agente: servidor vinculado e pastas autorizadas; lida por `agente.saude` |
+| `codigo_agente` | agente: código de instalação (só o HMAC) |
+| `agente_arquivo` | agente: índice dos arquivos, lido pelo conector de armazenamento |
+| `agente_comando` | agente: fila de pedidos, **com o endereço temporário do arquivo** |
+| `agente_nonce` | agente: número de uso único dos pedidos |
+
 ### Arquivos compartilhados que receberam acréscimo
 
 `package.json` (typecheck, lint, `test:e4b`), `package-lock.json`, `servidor/package.json`,
