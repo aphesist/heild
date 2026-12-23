@@ -172,7 +172,9 @@ export function DialogoMover({ c, conversas, aberto, onFechar, onMover }: { c: C
 export function DialogoAutorizacao({ c, aberto, onFechar, onAtualizar }: { c: ConversaCrm; aberto: boolean; onFechar: () => void; onAtualizar: Atualizar }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const doCliente = c.itens.filter((i): i is MsgItem => i.tipo === 'mensagem' && i.de === 'cliente')
+  // Endereço que o provedor não comprovou não serve de prova, nem depois de confirmado: a autorização é pedida de novo.
+  const doCliente = c.itens.filter((i): i is MsgItem => i.tipo === 'mensagem' && i.de === 'cliente' && !i.remetente_nao_confirmado)
+  const semProva = !doCliente.length && c.itens.some((i) => i.tipo === 'mensagem' && i.remetente_nao_confirmado)
   const tarefas = loja.tarefas.filter((t) => t.cliente === c.cliente && t.status !== 'concluida')
   const [msg, setMsg] = useState('')
   const [tarefa, setTarefa] = useState('')
@@ -214,7 +216,7 @@ export function DialogoAutorizacao({ c, aberto, onFechar, onAtualizar }: { c: Co
       }
     >
       {!doCliente.length || !tarefas.length ? (
-        <p className="text-muted-foreground text-sm">{!doCliente.length ? 'Ainda não há mensagem do cliente nesta conversa.' : 'O cliente não tem tarefa aberta para ligar a prova.'}</p>
+        <p className="text-muted-foreground text-sm">{semProva ? 'E-mail de endereço não confirmado não serve de prova. Peça a autorização de novo por um contato do cadastro.' : !doCliente.length ? 'Ainda não há mensagem do cliente nesta conversa.' : 'O cliente não tem tarefa aberta para ligar a prova.'}</p>
       ) : (
         <div className="flex flex-col gap-3">
           <CampoEscolha rotulo="Mensagem do cliente" valor={m?.id ?? ''} onMudar={setMsg} opcoes={doCliente.map((x) => ({ valor: x.id, rotulo: `${x.hora} · ${(x.texto ?? x.audio?.transcricao ?? 'anexo').slice(0, 70)}` }))} />
@@ -279,7 +281,7 @@ export function exportarConversa(c: ConversaCrm, quem: string) {
     if (i.tipo === 'nota') return `[${i.hora}] NOTA INTERNA (${i.autor}): ${i.texto}`
     if (i.tipo === 'cartao') return `[${i.hora}] CARTÃO: ${i.titulo} — ${i.decidido ?? 'pendente'}`
     const autor = i.de === 'cliente' ? (i.autor ?? c.pessoa.nome) : i.de === 'auto' ? `automática (${i.modelo})` : i.de === 'integrante' ? 'integrante (IA)' : (i.autor ?? 'escritório')
-    const extra = [i.audio ? `áudio ${i.audio.duracao}: "${i.audio.transcricao}"` : '', ...(i.anexos ?? []).map((a) => `anexo: ${a.nome}`), i.apagada ? '(apagada pelo cliente; original guardado)' : '', i.editadaDe ? `(editada pelo cliente; antes: "${i.editadaDe}")` : '', i.entrega ? `[${i.entrega}]` : ''].filter(Boolean).join(' ')
+    const extra = [i.audio ? `áudio ${i.audio.duracao}: "${i.audio.transcricao}"` : '', ...(i.anexos ?? []).map((a) => `anexo: ${a.nome}`), i.apagada ? '(apagada pelo cliente; original guardado)' : '', i.editadaDe ? `(editada pelo cliente; antes: "${i.editadaDe}")` : '', i.editada_no_aparelho ? `(editada no celular; agora: "${i.editada_no_aparelho.texto}")` : '', i.remetente_nao_confirmado ? (i.remetente_confirmado ? `(remetente confirmado por ${i.remetente_confirmado.por})` : '(remetente não confirmado)') : '', i.entrega ? `[${i.entrega}]` : ''].filter(Boolean).join(' ')
     return `[${i.hora}] ${autor} por ${i.canal}: ${i.texto ?? ''} ${extra}`.trim()
   })
   const corpo = [`Conversa ${c.id} · ${c.cliente ?? 'Lead'} · ${c.pessoa.nome} (${c.pessoa.contato})`, `Setor: ${rotuloSetor[c.setor]} · status: ${c.status}`, `Exportada por ${quem} em ${new Date(agoraCrm()).toLocaleString('pt-BR')}`, ...linhas].join('\n')

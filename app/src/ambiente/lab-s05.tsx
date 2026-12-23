@@ -1,4 +1,4 @@
-import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
+import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, DeviceMobileIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { ItemConversa } from '@/dados/crm'
 import { registrar, repos } from '@/nucleo/repositorios'
@@ -64,6 +64,24 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
       if (r.modo === 'desligado') return loja.toast('O aviso de guia emitida está desligado: nada foi ao cliente.')
       loja.toast(r.modo === 'cartao' ? 'A guia saiu e o aviso espera aprovação.' : 'A guia saiu e o aviso foi ao cliente.', { modulo: 'crm', aba: 'conversas', conversa: r.conversa }, 'Ver')
     }],
+    [<EnvelopeSimpleIcon key="n9" />, 'E-mail chega sem o endereço confirmado', () => {
+      const id = `cvr${Date.now()}`
+      const texto = 'Oi, troquei de e-mail. Podem mandar de novo a guia do DAS por aqui e atualizar o meu cadastro?'
+      loja.novaConversa({ id, clienteId: 'c1', cliente: loja.clientes.find((k) => k.id === 'c1')?.nome, pessoa: { nome: 'Marcos Andrade', papel: 'sócio', contato: 'marcos.andrade@metalurgica-andrade.example' }, setor: 'fiscal', status: 'nova', canal: 'email', prazoMin: 60, etiquetas: [], previa: texto, naoLidas: 1, janelaAberta: false, itens: [{ tipo: 'dia', texto: 'hoje · e-mail' }, { tipo: 'mensagem', id: `${id}-m`, de: 'cliente', autor: 'Marcos', hora: hora(), canal: 'email', assunto: 'Novo e-mail', texto, remetente_nao_confirmado: true }] })
+      prepararEnvio(loja, { categoria: 'resposta_guia', clienteId: 'c1', conversaId: id })
+      loja.toast('Chegou um e-mail de um endereço não confirmado.', { modulo: 'crm', aba: 'conversas', conversa: id }, 'Ver')
+    }],
+    [<DeviceMobileIcon key="n10" />, 'A equipe edita uma mensagem no celular', () => {
+      const c = [conversa('cv2'), ...loja.conversas].find((x) => x?.itens.some((i) => i.tipo === 'mensagem' && i.de === 'atendente' && i.canal === 'whatsapp' && i.texto && !i.editada_no_aparelho))
+      if (!c) throw new Error('Nenhuma mensagem da equipe no WhatsApp para editar.')
+      const k = c.itens.map((i) => i.tipo === 'mensagem' && i.de === 'atendente' && i.canal === 'whatsapp' && !!i.texto && !i.editada_no_aparelho).lastIndexOf(true)
+      loja.salvarConversa({ ...c, itens: c.itens.map((i, n) => (n === k && i.tipo === 'mensagem' ? { ...i, editada_no_aparelho: { texto: `${i.texto} (corrigido: vale a data do boleto)`, em: agoraCrm() } } : i)) })
+      loja.toast('A mensagem foi editada no celular; o original fica guardado.', { modulo: 'crm', aba: 'conversas', conversa: c.id }, 'Ver')
+    }],
+    ...([['Cliente faz uma pergunta frequente', 'Como mando os documentos do mês para vocês?'], ['Cliente pergunta quando vence o DAS', 'Quando vence o DAS?']] as const).map(([rotulo, texto]): [ReactNode, string, () => void] => [<QuestionIcon key={rotulo} />, rotulo, () => {
+      const c = conversa('cv1')
+      if (c) chega({ texto, nome: c.pessoa.nome, papel: c.pessoa.papel, contato: c.pessoa.contato, clienteId: c.clienteId, conversaId: c.id })
+    }]),
     [<LinkBreakIcon key="n7" />, compartilhado && !numeroNoAr(compartilhado) ? 'O número compartilhado volta' : 'O número compartilhado cai', () => {
       if (!compartilhado) throw new Error('Nenhum número compartilhado ligado.')
       const cai = numeroNoAr(compartilhado)
