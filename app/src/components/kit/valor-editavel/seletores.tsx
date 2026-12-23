@@ -2,6 +2,7 @@ import { CaretLeftIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, MinusIco
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
 import { SeletorCor } from './seletor-cor'
 import { SeletorHora } from './seletor-hora'
@@ -246,7 +247,8 @@ const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 
 /** Data: campo de data e atalhos. Competência: os 12 meses do ano, com o ano ao lado. */
 function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
-  const hoje = new Date()
+  // "Hoje" é o da demonstração, como nas telas: o relógio da máquina não muda os atalhos nem o mês padrão.
+  const hoje = new Date(`${HOJE_TS}T12:00:00`)
   const iso = isoLocal
   const limpar = config.tipo === 'data' || config.tipo === 'competencia' ? config.limpar : undefined
   if (config.tipo === 'competencia') {
@@ -254,7 +256,7 @@ function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
     return <SeletorCompetencia atual={atual} marcada={!!valor} rotulo={rotulo} aplicar={aplicar} limpar={valor ? limpar : undefined} />
   }
   const somar = (dias: number) => {
-    const d = new Date()
+    const d = new Date(hoje)
     d.setDate(d.getDate() + dias)
     return iso(d)
   }
