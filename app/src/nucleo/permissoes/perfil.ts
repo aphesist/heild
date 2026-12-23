@@ -23,7 +23,7 @@ export interface Perfil {
 export type Ator =
   | { tipo: 'pessoa'; perfil: Perfil }
   | { tipo: 'integrante'; id: Id; nome?: string; dono?: Perfil }
-  /** `decide_por_nome`: só a sessão da demonstração põe; sem ele, a pessoa do cliente decide só pelo cadastro. */
+  /** `pessoa_id`: qual pessoa da empresa entrou; sem ela, só chega o que é de todas. `decide_por_nome`: só a sessão da demonstração põe; sem ele, ela decide só pelo cadastro. */
   | { tipo: 'pessoa_cliente'; nome: string; cliente_id?: Id; pessoa_id?: Id; decide_por_nome?: boolean }
   | { tipo: 'sistema'; nome?: string }
 

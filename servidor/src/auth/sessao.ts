@@ -36,6 +36,8 @@ export interface ClaimsToken {
   cliente_id?: string | null
   /** Só no app do cliente: o login da pessoa (E2). É dele que saem as empresas e as áreas. */
   login_id?: string
+  /** Só na entrada de demonstração por empresa: a pessoa (`pessoa`) que entrou. Com `login_id`, quem diz é o cadastro. */
+  pessoa_id?: string
   nome?: string
   /** Id da sessão de autenticação (vai para o evento: `sessao_auth_id`). */
   sid: string
@@ -54,7 +56,7 @@ const EMISSOR = 'heild-api-local'
 export async function emitirToken(c: Omit<ClaimsToken, 'sid'>, horas = 12): Promise<{ token: string; expira_em: string }> {
   const sid = `sa${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const exp = Math.floor(Date.now() / 1000) + horas * 3600
-  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, login_id: c.login_id, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
+  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, login_id: c.login_id, pessoa_id: c.pessoa_id, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(c.sub)
     .setIssuer(EMISSOR)
@@ -114,7 +116,7 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
       const escritorio = typeof payload.escritorio_id === 'string' ? payload.escritorio_id : null
       const tipo = payload.tipo === 'cliente' ? 'cliente' : payload.tipo === 'equipe' ? 'equipe' : null
       if (!payload.sub || !escritorio || !tipo || typeof payload.sid !== 'string') throw new Error('claims incompletas')
-      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, login_id: typeof payload.login_id === 'string' ? payload.login_id : undefined, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
+      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, login_id: typeof payload.login_id === 'string' ? payload.login_id : undefined, pessoa_id: typeof payload.pessoa_id === 'string' ? payload.pessoa_id : undefined, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
       lembrar(token, claims, payload.exp)
       return claims
     }
@@ -133,20 +135,28 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
 /** Esvazia o cache de tokens verificados (testes). */
 export const esquecerTokens = () => verificados.clear()
 
-/** Monta o perfil da conta a partir do banco, pela mesma função que a sessão do app usa. */
-export async function carregarPerfil(tx: Tx, usuarioId: string): Promise<Perfil | null> {
-  const [usuario] = await tx`select * from usuario where id = ${usuarioId}`
-  if (!usuario || usuario.situacao !== 'ativo') return null
-  const [vinculos, excecoes, carteira, escritorio, assinatura] = await Promise.all([
-    tx`select * from vinculo_setor where usuario_id = ${usuarioId}`,
-    tx`select * from excecao_tela where usuario_id = ${usuarioId}`,
-    tx`select usuario_id, cliente_id from carteira_cliente where usuario_id = ${usuarioId}`,
+/** O perfil da conta, pela mesma regra de `carregarPerfis`: nulo se a conta não está ativa. */
+export const carregarPerfil = async (tx: Tx, usuarioId: string): Promise<Perfil | null> => (await carregarPerfis(tx, { usuario_id: usuarioId }))[0] ?? null
+
+/**
+ * Os perfis ativos do escritório, para saber quem pode aprovar: lidos do banco agora, sem o cache
+ * da sessão, em consultas fixas (não uma por pessoa). A carteira vem só do cliente em questão ou, para
+ * uma pessoa só e sem cliente, inteira. Conta, vínculo, exceção e carteira arquivados não valem, nem a
+ * vínculo e a exceção fora do prazo (na demonstração o prazo é o do cenário).
+ */
+export async function carregarPerfis(tx: Tx, o: { cliente_id?: string | null; usuario_id?: string } = {}): Promise<Perfil[]> {
+  const so = o.usuario_id ?? null
+  const [usuarios, vinculos, excecoes, carteira, escritorio, assinatura] = await Promise.all([
+    tx`select * from usuario where situacao = 'ativo' and arquivado_em is null and (${so}::text is null or id = ${so}) order by id`,
+    tx`select * from vinculo_setor where arquivado_em is null and (${config.demonstracao} or current_date between coalesce(vigente_de, '-infinity') and coalesce(vigente_ate, 'infinity')) and (${so}::text is null or usuario_id = ${so})`,
+    tx`select * from excecao_tela where arquivado_em is null and (${config.demonstracao} or current_date between coalesce(vigente_de, '-infinity') and coalesce(vigente_ate, 'infinity')) and (${so}::text is null or usuario_id = ${so})`,
+    o.cliente_id || so ? tx`select usuario_id, cliente_id from carteira_cliente where arquivado_em is null and (${o.cliente_id ?? null}::text is null or cliente_id = ${o.cliente_id ?? null}) and (${so}::text is null or usuario_id = ${so})` : [],
     tx`select carteira_ligada from escritorio limit 1`,
     // O app usa a primeira linha da tabela assinatura (useTabela('assinatura')[0]): mesma ordem aqui.
     tx`select modulos from assinatura order by ordem nulls last, criado_em limit 1`,
   ])
-  const conta = contaParaTela(usuario as never, vinculos as never, excecoes as never, carteira as never)
-  return perfilDeConta(conta, { carteira_ligada: Boolean(escritorio[0]?.carteira_ligada), modulos: (assinatura[0]?.modulos as Perfil['modulos']) ?? [] })
+  const extra = { carteira_ligada: Boolean(escritorio[0]?.carteira_ligada), modulos: (assinatura[0]?.modulos as Perfil['modulos']) ?? [] }
+  return usuarios.map((u) => perfilDeConta(contaParaTela(u as never, vinculos as never, excecoes as never, carteira as never), extra))
 }
 
 /**
@@ -171,7 +181,7 @@ export async function contextoDoIntegrante(tx: Tx, integranteId: string, dono: P
 async function pessoaDoCliente(sql: Sql, claims: ClaimsToken): Promise<Contexto['ator']> {
   if (!claims.login_id) {
     if (!config.demonstracao || !claims.cliente_id) throw new ErroApi('CONTA_SEM_VINCULO')
-    return { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined, decide_por_nome: true }
+    return { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined, pessoa_id: claims.pessoa_id, decide_por_nome: true }
   }
   const contas = await noEscritorio(sql, { sub: claims.sub, escritorio_id: claims.escritorio_id }, (tx) => tx`select l.nome, l.pessoa_id, c.areas, c.papel_cliente from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id
     where l.id = ${claims.login_id!} and l.situacao = 'ativo' and c.cliente_id = ${claims.cliente_id ?? null} and c.situacao = 'ativa'`)

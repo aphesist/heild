@@ -51,7 +51,7 @@ async function desenhar() {
       !!faltam.length && h('div', { class: 'linha' }, botao('Permitir', permitirPortais, true))),
     secao('Captura de downloads', ...captura()),
     secao('Este navegador',
-      h('p', { class: 'suave' }, 'Desvincular apaga a credencial e a fila deste navegador. Para revogar o dispositivo, use Minha conta › Dispositivos, na Heild.'),
+      h('p', { class: 'suave' }, 'Desvincular apaga a credencial e a fila deste navegador. Se ela não conseguir avisar a Heild, entre na plataforma e clique em "Sair" (desliga os seus navegadores), ou peça ao Administrador.'),
       h('div', { class: 'linha' }, botao('Desvincular', () => pedir({ tipo: 'desvincular' }).then(desenhar)))),
   )
 }

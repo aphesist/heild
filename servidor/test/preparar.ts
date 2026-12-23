@@ -70,6 +70,7 @@ async function prepararRemoto(url: string) {
   try {
     const reais = await adm`select id from escritorio where id not in ('esc-andrade', 'esc-horizonte') limit 1`
     if (reais.length) throw new Error(`O projeto ${ref} tem escritório que não é de demonstração: os testes semeiam e restauram, e não rodam aqui.`)
+    if (migrar) await adm`insert into heild_interno.ambiente (demonstracao) values (true) on conflict (unico) do update set demonstracao = true`
   } finally {
     await adm.end()
   }

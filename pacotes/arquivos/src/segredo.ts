@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
+import { segredoProprio } from '@heild/dominio'
 
 /**
  * Os tokens de convite e de link compartilhado são derivados: HMAC(segredo do servidor, tipo e id).
@@ -10,7 +11,7 @@ const LOCAL = 'segredo-local-dos-links-nao-usar-fora-daqui'
 export function segredoDosLinks(env: NodeJS.ProcessEnv = process.env): string {
   const s = env.HEILD_SEGREDO_LINKS
   if (s) {
-    if (s.length < 32) throw new Error('HEILD_SEGREDO_LINKS precisa de pelo menos 32 caracteres.')
+    if (!segredoProprio(s)) throw new Error('HEILD_SEGREDO_LINKS precisa de 32 caracteres ou mais, e não pode ser um dos segredos do repositório.')
     return s
   }
   if ((env.HEILD_DEMONSTRACAO ?? '1') !== '1') throw new Error('Defina HEILD_SEGREDO_LINKS (o mesmo na API e no worker): é com ele que os links de convite e de compartilhamento são assinados.')

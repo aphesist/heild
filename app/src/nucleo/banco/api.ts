@@ -4,7 +4,8 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
-import { traduzirOperacao, type Traducao } from './traducao'
+import { avisoDeRecusa, recusaParaPessoa, SEM_RESPOSTA, SESSAO_CAIU } from './recusa'
+import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 
 /**
  * Adaptador da API do backend real (branch `backend`; servidor/). Liga com
@@ -115,6 +116,17 @@ export interface OpcoesChamada {
   escreve?: boolean
   /** Chave de idempotência (só com `escreve`); repetir com a mesma é seguro. */
   chave?: string
+  /** A pessoa que age, dita por quem chama: para o que não pode depender do contexto da tela (a credencial da extensão). */
+  usuarioId?: Id
+  /** Com `escreve`: não espera a fila. Só para o que não pode ficar atrás dela (o "Sair"). */
+  foraDaFila?: boolean
+}
+
+/** Linha que sai da tela, com a versão da saída. */
+interface Saida {
+  tabela: NomeTabela
+  id: Id
+  versao: number
 }
 
 const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tipo === 'operacao' ? c.operacao : 'linhas')
@@ -153,7 +165,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** Última pessoa da equipe de cada escritório (age pelo "Sistema" do motor da demonstração). */
   const ultimaPessoa = new Map<Id, string>()
   let corrente: Promise<void> = Promise.resolve()
-  const recusas: string[] = []
+  const recusas: { tecnica: string; pessoa: string }[] = []
   const geracao = new Map<Id, number>()
   let banco: Banco | null = null
   /** Última versão sincronizada de cada escritório (para o delta). */
@@ -220,10 +232,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * valor velho). Elas esperam em `adiadas` e entram quando o último comando da linha é respondido.
    * E nada volta no tempo: uma leitura pedida antes pode chegar depois da resposta da edição seguinte.
    * `versao_linha` vem de uma sequência só, que nunca recua (nem ao restaurar a demonstração).
+   * A linha que sai segue a mesma regra: a saída atrasada não apaga a que voltou depois (desfazer),
+   * e a leitura de antes da saída não traz de volta a que saiu.
    */
   const adiadas = new Map<string, { tabela: NomeTabela; linha: Registro }>()
+  const saidas = new Map<string, Saida>()
+  const sairam = new Map<string, number>()
+  const esquecerPendencias = () => [adiadas, saidas, sairam].forEach((m) => m.clear())
   const versaoDa = (l: Registro) => Number((l as Registro & { versao_linha?: number }).versao_linha ?? 0)
-  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: { tabela: NomeTabela; id: Id }[]) => {
+  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: Saida[]) => {
     if (banco?.escritorioId !== escritorio) return
     const naFila = new Set(lerFila(escritorio).flatMap((x) => x.toca ?? []))
     const todas = new Map(adiadas)
@@ -232,19 +249,54 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const antes = todas.get(k)
       if (!antes || versaoDa(l.linha) >= versaoDa(antes.linha)) todas.set(k, l)
     }
-    for (const x of removidas) todas.delete(chaveLinha(x.tabela, x.id))
+    const saem = new Map(saidas)
+    for (const x of removidas) saem.set(chaveLinha(x.tabela, x.id), x)
     adiadas.clear()
+    saidas.clear()
+    const fora: Saida[] = []
+    for (const [k, x] of saem) {
+      if (naFila.has(k)) {
+        saidas.set(k, x)
+        continue
+      }
+      const chegou = todas.get(k)?.linha
+      const naTela = banco.obter(x.tabela, x.id) as Registro | undefined
+      if (Math.max(chegou ? versaoDa(chegou) : 0, naTela ? versaoDa(naTela) : 0) > x.versao) continue
+      todas.delete(k)
+      sairam.set(k, x.versao)
+      fora.push(x)
+    }
     const prontas: { tabela: NomeTabela; linha: Registro }[] = []
     for (const [k, l] of todas) {
       const naTela = banco.obter(l.tabela, l.linha.id) as Registro | undefined
+      // Menor, não igual: quem só perdeu o acesso à linha pode voltar a lê-la sem ela ter mudado.
+      if (versaoDa(l.linha) < (sairam.get(k) ?? 0)) continue
       if (naFila.has(k)) adiadas.set(k, l)
       else if (!naTela || versaoDa(l.linha) >= versaoDa(naTela)) prontas.push(l)
     }
-    banco.aplicarDoServidor(prontas, removidas)
+    banco.aplicarDoServidor(prontas, fora)
+  }
+  /** As linhas do cache que as marcas do servidor reconhecem (`marcaDaLinha`, em `sincronizar.ts`). */
+  const reconhecer = async (marcas: { tabela: string; marca: string; versao: number }[]): Promise<Saida[]> => {
+    const por = new Map<string, Map<string, number>>()
+    for (const m of marcas) por.set(m.tabela, (por.get(m.tabela) ?? new Map<string, number>()).set(m.marca, m.versao))
+    const achadas: Saida[] = []
+    for (const [tabela, daTabela] of por) {
+      const t = tabela as NomeTabela
+      const ids = new Set([...((banco?.ler(t) ?? []) as Registro[]).map((l) => l.id), ...[...adiadas.values()].filter((l) => l.tabela === t).map((l) => l.linha.id)])
+      await Promise.all(
+        [...ids].map(async (id) => {
+          const resumo = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${t}\n${id}`))
+          const versao = daTabela.get([...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join(''))
+          if (versao !== undefined) achadas.push({ tabela: t, id, versao })
+        }),
+      )
+    }
+    return achadas
   }
   const linhasDaResposta = (r: Record<string, unknown>) => ({
     linhas: Object.entries((r.linhas ?? {}) as Record<string, Registro[]>).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
-    removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
+    removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id, versao: Number(r.versao ?? 0) }))),
   })
 
   /** Quanto esperar quando o servidor pede calma (429): até a hora que ele diz, no máximo um minuto. */
@@ -270,7 +322,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const cabecalhos = { ...(await cabecalhosDe(escritorio, item.ator)), 'idempotency-key': item.chave }
         r =
           c.tipo === 'ferramenta'
-            ? await chamar('POST', `/v1/ferramentas/${c.ferramenta}`, { ...c.entrada, heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) } }, cabecalhos)
+            ? await chamar('POST', `/v1/ferramentas/${c.ferramenta}`, corpoDaFerramenta(c), cabecalhos)
             : await chamar('POST', '/v1/operacoes', { comando: c }, cabecalhos)
       } catch (e) {
         // Login recusado (conta inativa, escritório errado) não é rede: o comando é recusado
@@ -282,24 +334,24 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         }
         if (status && status >= 400 && status < 500) {
           guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
-          recusas.push(`${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`)
+          recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`, pessoa: SESSAO_CAIU })
           continue
         }
         // Rede: fica na fila (mesma chave) para a próxima tentativa.
-        throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`)
+        throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`, SEM_RESPOSTA)
       }
       // Limite de taxa não é recusa: a escrita fica na fila e vai de novo, com a mesma chave.
       if (r.status === 429) {
         await esperarNaFila(escritorio, minha, esperaDoLimite(r.json))
         continue
       }
-      if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`)
+      if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`, SEM_RESPOSTA)
       guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
       if (r.status === 200 || r.status === 202) {
         const { linhas, removidas } = linhasDaResposta(r.json)
         if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, removidas)
       } else {
-        recusas.push(`${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`)
+        recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, pessoa: recusaParaPessoa(r.json) })
       }
     }
   }
@@ -344,23 +396,36 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return r
   }
 
-  const sincronizar = async (escritorio: Id): Promise<Fotografia | null> => {
+  /**
+   * A foto é de quando foi pedida, e o histórico ainda leva um tempo para vir. O que chegou nesse meio
+   * (o cartão novo, a resposta de uma escrita) está na tela e sai com a troca: a versão volta para a da
+   * foto e o delta traz de novo. Chamada logo antes de devolver a foto: quem pediu troca antes do delta sair.
+   */
+  const retomarDaFoto = (escritorio: Id, versao: number) => {
+    versoes.set(escritorio, versao)
+    pedirDelta(escritorio)
+  }
+
+  /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
+  const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
     const r = await chamar('GET', '/v1/sincronizar?classes=1,2', undefined, await cabecalhosDe(escritorio, atorLeitor()))
     if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
     const tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
     if (!tabelas.escritorio?.length) return null
-    versoes.set(escritorio, Number(r.json.versao ?? 0))
+    const versaoDaFoto = Number(r.json.versao ?? 0)
+    versoes.set(escritorio, versaoDaFoto)
     leitorSincronizado = chaveDoLeitor()
-    adiadas.clear()
+    esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
-      const antes = banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
+      const antes = !limpo && banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
       const porId = new Map(antes.map((l) => [l.id, l]))
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
     garantirFluxo(escritorio)
+    retomarDaFoto(escritorio, versaoDaFoto)
     return paraFotografia(tabelas)
   }
 
@@ -376,9 +441,17 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const r = await chamar('GET', `/v1/sincronizar?classes=1,2&desde=${desde}`, undefined, await cabecalhosDe(escritorio, atorLeitor()))
         if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
-        versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
+        if (r.json.completa) {
+          // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
+          await emSerie(() => enviarFila(escritorio))
+          const foto = await sincronizar(escritorio, true)
+          if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
+          return
+        }
+        const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string; versao: number }[])
+        // Se a versão mudou no caminho, uma foto entrou: quem conta dali em diante é o delta dela.
+        if (versoes.get(escritorio) === desde) versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
-        const removidas = (r.json.removidas ?? []) as { tabela: NomeTabela; id: Id }[]
         aplicar(
           escritorio,
           Object.entries(tabelas).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
@@ -401,7 +474,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (chave === leitorSincronizado) return
     leitorSincronizado = chave
     void emSerie(() => enviarFila(esc))
-      .then(() => sincronizar(esc))
+      .then(() => sincronizar(esc, true))
       .then((foto) => {
         if (foto && banco?.escritorioId === esc) banco.recarregarDe(foto)
       })
@@ -438,10 +511,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             resto = resto.slice(i + 2)
             const evento = /^event: (.+)$/m.exec(bloco)?.[1]
             const dados = /^data: (.+)$/m.exec(bloco)?.[1]
-            if (evento !== 'mudanca' || !dados || banco?.escritorioId !== escritorio) continue
-            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; removidas?: boolean }
+            if (banco?.escritorioId !== escritorio) continue
+            if (evento === 'acesso') pedirDelta(escritorio)
+            if (evento !== 'mudanca' || !dados) continue
+            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: { marca: string; versao: number }[] }
             if (classeDaTabela(m.tabela) === 3) {
-              if (m.removidas) banco.aplicarDoServidor([], m.ids.map((id) => ({ tabela: m.tabela, id })))
+              if (m.marcas) void reconhecer(m.marcas.map((x) => ({ tabela: m.tabela, ...x }))).then((ls) => aplicar(escritorio, [], ls))
               for (const o of ouvintesConsulta) o(m.tabela)
             } else pedirDelta(escritorio)
           }
@@ -478,7 +553,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // A verdade é a do servidor: relê o escritório e desfaz o otimista recusado.
         const foto = await sincronizar(escritorioId).catch(() => null)
         if (foto && banco?.escritorioId === escritorioId) banco.recarregarDe(foto)
-        throw new ErroAdaptador('api', `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.join(' | ')}`)
+        throw new ErroAdaptador('api', `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.tecnica).join(' | ')}`, avisoDeRecusa(lista.map((x) => x.pessoa)))
       }
     },
 
@@ -486,7 +561,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       // Restaurar a demonstração: o servidor semeia com o mesmo código da semente e devolve o escritório.
       geracao.set(escritorioId, (geracao.get(escritorioId) ?? 0) + 1)
       guardarFila(escritorioId, [])
-      adiadas.clear()
+      esquecerPendencias()
       // A escrita que já estava a caminho termina antes (a fila para depois dela, pela geração):
       // senão ela corre junto com a restauração e espera a trava do escritório (com a API longe
       // do banco, passa do teto de trava e volta 500).
@@ -496,6 +571,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
       const tabelas = { ...((r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>), ...(await aquecer(escritorioId)) }
+      retomarDaFoto(escritorioId, Number(r.json.versao ?? 0))
       return paraFotografia(tabelas)
     },
 
@@ -521,10 +597,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       let r: { status: number; json: Record<string, unknown> } | null = null
       const mandar = async () => {
         opcoes.sinal?.throwIfAborted()
-        r = await chamar('POST', `/v1/ferramentas/${ferramenta}`, entrada, { ...(await cabecalhosDe(escritorio, atorLeitor())), ...(opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}) }, opcoes.sinal)
+        r = await chamar('POST', `/v1/ferramentas/${ferramenta}`, entrada, { ...(await cabecalhosDe(escritorio, opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : atorLeitor())), ...(opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}) }, opcoes.sinal)
       }
       // Na mesma série da fila: o que a tela já mandou chega antes, e nada passa na frente.
-      if (opcoes.escreve) await emSerie(async () => (await enviarFila(escritorio), await mandar()))
+      if (opcoes.escreve && !opcoes.foraDaFila) await emSerie(async () => (await enviarFila(escritorio), await mandar()))
       else await mandar()
       const { status, json } = r!
       const deu = status === 200 || status === 202
@@ -630,7 +706,7 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
     )
   }
 
-  const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.filter((m) => m.linha).map((m) => chaveLinha(m.tabela, m.linha!.id)))]
+  const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.map((m) => chaveLinha(m.tabela, m.linha?.id ?? m.removido!)))]
 
   const embrulhar = (repo: Record<string, unknown>, caminho: string, proprios = false) => {
     const metodos = new Set<string>()

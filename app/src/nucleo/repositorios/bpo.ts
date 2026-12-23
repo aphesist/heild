@@ -206,7 +206,8 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     this.banco().transacao((tx) => {
       for (const cid of l.conta_ids) {
         const c = tx.obter('bpo_conta', cid)
-        if (!c) continue
+        // Conta que já saiu deste lote (e pode estar em outro) não muda por ele.
+        if (c?.lote_id !== id) continue
         if (fora.includes(cid)) tx.gravar('bpo_conta', { ...c, etapa: 'conferida', lote_id: null, alerta: `tirada do lote por ${nome}`, atualizado_em: agora() })
         else if (completo) tx.gravar('bpo_conta', { ...c, etapa: l.modo_pagamento === 'M2' ? 'liberada' : 'aprovada', atualizado_em: agora() })
       }
@@ -226,7 +227,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     this.banco().transacao((tx) => {
       for (const cid of l.conta_ids) {
         const c = tx.obter('bpo_conta', cid)
-        if (c) tx.gravar('bpo_conta', { ...c, etapa: 'recusada', motivo, atualizado_em: agora() })
+        if (c?.lote_id === id) tx.gravar('bpo_conta', { ...c, etapa: 'recusada', motivo, atualizado_em: agora() })
       }
     })
     this.decidirCartao(l, 'recusado', ctx, motivo)
@@ -243,7 +244,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     this.banco().transacao((tx) => {
       for (const cid of l.conta_ids.filter((c) => !l.removidos.includes(c))) {
         const c = tx.obter('bpo_conta', cid)
-        if (c) tx.gravar('bpo_conta', { ...c, etapa: 'liberada', atualizado_em: agora() })
+        if (c?.lote_id === id) tx.gravar('bpo_conta', { ...c, etapa: 'liberada', atualizado_em: agora() })
       }
     })
     return depois
@@ -257,7 +258,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     this.banco().transacao((tx) => {
       for (const cid of l.conta_ids) {
         const c = tx.obter('bpo_conta', cid)
-        if (c) tx.gravar('bpo_conta', { ...c, etapa: 'conferida', lote_id: null, alerta: 'cartão expirou sem aprovação: vai num lote novo', atualizado_em: agora() })
+        if (c?.lote_id === id) tx.gravar('bpo_conta', { ...c, etapa: 'conferida', lote_id: null, alerta: 'cartão expirou sem aprovação: vai num lote novo', atualizado_em: agora() })
       }
       if (l.cartao_id) {
         const ca = tx.obter('cartao_aprovacao', l.cartao_id)

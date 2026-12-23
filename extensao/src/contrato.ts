@@ -59,7 +59,29 @@ const BLOQUEADOS = [
   'google.com', 'gmail.com', 'outlook.com', 'live.com', 'office.com', 'office365.com', 'microsoft.com', 'microsoftonline.com', 'sharepoint.com', 'yahoo.com',
   'yahoo.com.br', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'icloud.com', 'dropbox.com', 'amazonaws.com',
   'whatsapp.com', 'whatsapp.net', 'telegram.org', 'facebook.com', 'messenger.com', 'instagram.com', 'linkedin.com', 'slack.com', 'discord.com',
+  'caixa.gov.br', 'itaubba.com.br', 'zoho.com', 'zohomail.com', 'box.com', 'wetransfer.com',
+  // Todo `.b.br` é banco.
+  'b.br',
+  'bnb.gov.br', 'brb.com.br', 'banestes.com.br', 'banese.com.br', 'bancoamazonia.com.br', 'daycoval.com.br', 'bmg.com.br', 'bv.com.br', 'btgpactual.com.br', 'c6bank.com', 'nubank.com', 'pagbank.com', 'pagseguro.com.br',
+  'mercadopago.com', 'asaas.com.br', 'santandernegocioseempresas.com.br', 'safraempresas.com.br',
+  'onedrive.com', 'mediafire.com', 'pcloud.com', 'mail.protonmail.com', 'webmail.locaweb.com.br', 'zoho.com.br',
 ]
+
+/** Cooperativas de crédito, pelo nome inteiro entre pontos ou hífens; as três grandes também como começo. */
+const COOPERATIVAS = new Set(['cresol', 'cresolbaser', 'ailos', 'viacredi', 'cecred', 'credicoamo', 'primacredi', 'uniprime', 'credisis', 'sisprime', 'sisprimedobrasil'])
+const COMECO_DE_COOPERATIVA = /^(sicoob|sicredi|unicred)/
+/** A exceção ao bloqueio da Caixa: as páginas do FGTS, o endereço exato. */
+const FGTS_DA_CAIXA = new Set(['conectividadesocial.caixa.gov.br', 'conectividade.caixa.gov.br', 'empregador.caixa.gov.br', 'consulta-crf.caixa.gov.br'])
+
+/** O mesmo crivo do servidor (`pacotes/dominio/src/portais.ts`): não se mede o que ele recusa. */
+function bloqueado(dominio: string): boolean {
+  const host = dominio.replace(/^\*\./, '')
+  // Nome com acento ou de outro alfabeto imita endereço conhecido.
+  if (host.split('.').some((r) => r.startsWith('xn--'))) return true
+  if (FGTS_DA_CAIXA.has(dominio)) return false
+  if (BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))) return true
+  return host.split(/[.-]/).some((r) => COOPERATIVAS.has(r) || COMECO_DE_COOPERATIVA.test(r))
+}
 
 /**
  * Só `host` ou `*.host` com um nome antes do sufixo público (Public Suffix List): nada de caminho,
@@ -71,7 +93,7 @@ export const Dominio = z
   .regex(new RegExp(`^(\\*\\.)?([a-z0-9-]+\\.)+(${TERMINACOES})$`))
   .refine((d) => {
     const host = d.replace(/^\*\./, '')
-    return getDomain(host, { allowPrivateDomains: true }) !== null && !BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))
+    return getDomain(host, { allowPrivateDomains: true }) !== null && !bloqueado(d)
   })
 
 /** O portal como a extensão o usa (montado a partir da lista do servidor). */
@@ -99,7 +121,7 @@ export const CapturaDownloads = z.object({
 /** Resposta de `extensao.configuracao`. `dominio` é texto do Administrador: pode trazer vários. */
 export const ConfiguracaoDoServidor = z.object({
   ligada: z.boolean(),
-  portais: z.array(z.object({ id: z.string().min(1).max(80), portal: z.string().max(200), dominio: z.string().max(400), leitura: z.string().max(200) })).max(300),
+  portais: z.array(z.object({ id: z.string().min(1).max(80), portal: z.string().max(200), dominio: z.string().max(400), dominios: z.array(z.string().max(253)).max(50).optional(), leitura: z.string().max(200) })).max(300),
   versao: z.number().int().min(0),
   hash: z.string().regex(/^[0-9a-f]{16}$/),
   captura_downloads: CapturaDownloads.optional(),
@@ -141,6 +163,13 @@ export const EntradaPausar = z.object({ ate: AteDaPausa, versao_extensao: Versao
 export const EntradaDesvincular = z.object({ versao_extensao: Versao }).strict()
 
 export const EntradaContexto = z.object({ versao_extensao: Versao }).strict()
+/** `extensao.clientes` (proposta da BE-E7A): só na carteira da pessoa, até 10, com teto por minuto e por dia. */
+export const EntradaClientes = z.object({ versao_extensao: z.string().max(20), busca: z.string().min(3).max(80) }).strict()
+export const SaidaClientes = z.object({
+  linhas: z.array(z.object({ id: Id, nome: z.string(), documento: z.string().nullable() })).max(10),
+  tem_mais: z.boolean(),
+})
+
 export const SaidaContexto = z.object({
   tarefa: z.object({ id: Id, titulo: z.string() }).nullable(),
   cliente: z.object({ id: Id, nome: z.string(), documento: z.string().nullable() }).nullable(),

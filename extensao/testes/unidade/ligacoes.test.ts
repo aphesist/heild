@@ -109,6 +109,37 @@ describe('download', () => {
     await esperar(() => pendentes().length)
     expect(pendentes()[0]!.cnpjPortal).toBeNull()
   })
+  it('com duas abas do mesmo portal, nenhuma confirma', async () => {
+    const pedidos: unknown[] = []
+    chrome.tabs.query = (async (q: { url?: string[] }) => {
+      pedidos.push(q)
+      return q.url ? [{ id: 3, url: PORTAL }, { id: 4, url: PORTAL }] : [{ id: 3, url: PORTAL }]
+    }) as unknown as typeof chrome.tabs.query
+    await baixar()
+    await esperar(() => pendentes().length)
+    expect(pendentes()[0]!.cnpjPortal).toBeNull()
+    // Só pelos endereços do portal: nunca uma consulta a todas as abas.
+    expect(pedidos).toContainEqual({ url: ['https://cav.receita.fazenda.gov.br/*'] })
+  })
+  it('sem saber quantas abas há, nenhuma confirma', async () => {
+    chrome.tabs.query = (async (q: { url?: string[] }) => {
+      if (q.url) throw new Error('falhou')
+      return [{ id: 3, url: PORTAL }]
+    }) as unknown as typeof chrome.tabs.query
+    await baixar()
+    await esperar(() => pendentes().length)
+    expect(pendentes()[0]!.cnpjPortal).toBeNull()
+  })
+  it('a busca manda só os campos do contrato, e a escolha fica no pendente', async () => {
+    const { buscarClientes, escolher } = await import('../../src/fundo/downloads.ts')
+    responder = () => ({ linhas: [{ id: 'c9', nome: 'Maria', documento: null }], tem_mais: true })
+    expect(await buscarClientes('  mar  ')).toEqual({ clientes: [{ id: 'c9', nome: 'Maria', cnpj: null }], temMais: true })
+    expect(chamadas.at(-1)).toEqual({ nome: 'extensao.clientes', entrada: { versao_extensao: '1.0.0', busca: 'mar' } })
+    await expect(buscarClientes('ma')).rejects.toThrow('3 caracteres')
+    await sessao.set({ pendentes: [{ id: 7, em: Date.now() }] })
+    await escolher(7, { id: 'c9', nome: 'Maria', cnpj: null })
+    expect((sessao.dados.get('pendentes') as { escolhido?: { id: string } }[])[0]!.escolhido?.id).toBe('c9')
+  })
   it('página travada não segura o download', async () => {
     chrome.tabs.sendMessage = (() => new Promise(() => {})) as typeof chrome.tabs.sendMessage
     await baixar()

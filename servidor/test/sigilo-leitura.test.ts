@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { podeLerLinha } from '@heild/dominio'
 import { carregarPerfil } from '../src/auth/sessao.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
@@ -14,7 +15,7 @@ import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 const app = api()
 const ESC = 'esc-andrade'
-type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; id: string }[]; versao: number }
+type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; versao: number }
 const sinc = async (t: string, q = ''): Promise<Foto> => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
@@ -170,7 +171,8 @@ describe('Financeiro do escritório', () => {
     const [c] = await banco()`update cobranca set atualizado_em = now() where escritorio_id = ${ESC} and id = (select id from cobranca where escritorio_id = ${ESC} order by id limit 1) returning id`
     const f = await sinc(rafael, `?desde=${versao}`)
     expect(f.tabelas.cobranca).toEqual([])
-    expect(f.removidas).toContainEqual({ tabela: 'cobranca', id: c.id })
+    expect(f.removidas).toContainEqual({ tabela: 'cobranca', marca: marcaDaLinha('cobranca', c.id), versao: expect.any(Number) })
+    expect(JSON.stringify(f)).not.toContain(c.id)
   })
 })
 
@@ -241,7 +243,7 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
         expect(novo.tabelas.mensagem.filter((m) => m.conversa_id === cv.id).map((m) => m.id).sort()).toEqual(ids)
         const velho = await sinc(atendimento, `?desde=${antes}`)
         expect(velho.tabelas.mensagem.filter((m) => m.conversa_id === cv.id)).toEqual([])
-        expect(velho.removidas.filter((x) => x.tabela === 'mensagem').map((x) => x.id)).toEqual(expect.arrayContaining(ids))
+        expect(velho.removidas.filter((x) => x.tabela === 'mensagem').map((x) => x.marca)).toEqual(expect.arrayContaining(ids.map((id) => marcaDaLinha('mensagem', id))))
       },
     )
   })
@@ -329,7 +331,8 @@ describe('App do cliente: nada interno do escritório', () => {
           expect(JSON.stringify(f.tabelas), q).not.toContain('SEGREDO')
           const t = f.tabelas.tarefa.find((x) => x.id === id)!
           expect(t).toMatchObject({ titulo: 'Férias do João', status: 'a_fazer', extras: { pedido: { tipo: 'ferias' } } })
-          for (const c of ['descricao', 'checklist', 'responsavel_id', 'cancelada_motivo', 'risco', 'prioridade']) expect(t, c).not.toHaveProperty(c)
+          for (const c of ['descricao', 'responsavel_id', 'cancelada_motivo', 'risco', 'prioridade']) expect(t, c).not.toHaveProperty(c)
+          expect(t.checklist ?? []).toEqual([])
           expect(f.tabelas.tarefa.some((x) => x.id === outra)).toBe(false)
           expect(f.tabelas.tarefa.every((x) => x.origem === 'pedido_cliente' || x.status === 'aguardando_cliente' || x.aguardando_detalhe)).toBe(true)
           expect(f.tabelas.tarefa.some((x) => x.id === orgao), 'protocolo de órgão não é pendência dele').toBe(false)
@@ -345,13 +348,59 @@ describe('App do cliente: nada interno do escritório', () => {
     expect(clientes.length).toBeGreaterThan(0)
     const f = await sinc(await entrar(app, { escritorio_id: ESC, cliente_id: clientes[0] }))
     expect(f.tabelas.bpo_item_fila.every((x) => x.visibilidade === 'compartilhada')).toBe(true)
-    for (const c of f.tabelas.conversa) for (const k of ['resumo', 'etiquetas', 'responsavel_id']) expect(c).not.toHaveProperty(k)
-    for (const c of f.tabelas.cobranca) for (const k of ['historico', 'regua_etapa', 'extras']) expect(c[k] ?? null, k).toBeNull()
+    for (const c of f.tabelas.conversa) expect([c.resumo, c.etiquetas ?? [], c.responsavel_id]).toEqual([undefined, [], undefined])
+    for (const c of f.tabelas.cobranca) expect([c.historico ?? [], c.regua_etapa, c.regua_pausa_motivo, c.motivo]).toEqual([[], undefined, undefined, undefined])
     // Nem como o escritório está configurado, o integrante por dentro ou onde o arquivo mora.
     for (const e of f.tabelas.escritorio) expect(e.configuracao).toEqual({})
     expect(f.tabelas.integrante ?? []).toEqual([])
-    for (const d of f.tabelas.documento ?? []) expect([d.caminho ?? null, d.backend_id ?? null]).toEqual([null, null])
-    for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras && !(t === 'documento' && Object.keys(l.extras).join() === 'area')), t).toEqual([])
+    for (const d of f.tabelas.documento ?? []) expect([d.caminho, d.backend_id]).toEqual([undefined, undefined])
+    for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras && !Object.keys(l.extras).every((k) => ({ documento: ['area'], bpo_volume: ['extrato_enviado_em', 'prazo_contestacao'], bpo_alcada: ['modo_pagamento', 'teto_m2'] } as Record<string, string[]>)[t]?.includes(k))), t).toEqual([])
+  })
+})
+
+describe('o honorário na versão do perfil', () => {
+  it('não chega a quem só tem a carteira, e a versão nova que essa pessoa cria não o apaga', async () => {
+    const [v] = await banco()`select id, cliente_id from versao_perfil where escritorio_id = ${ESC} and cliente_id = 'c1' order by vigente_de desc limit 1`
+    const honorario = { valor: 1234, vencimento: 10 }
+    await banco()`update versao_perfil set honorario = ${banco().json(honorario)} where escritorio_id = ${ESC} and id = ${v.id}`
+    const de = async (t: string) => (await sinc(t)).tabelas.versao_perfil.find((x) => x.id === v.id)
+    const daEquipe = await de(await conta('u7'))
+    expect(daEquipe).toBeDefined()
+    expect(daEquipe!.honorario).toBeNull()
+    expect((await de(adm))!.honorario).toEqual(honorario)
+    expect((await de(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })))).not.toHaveProperty('honorario')
+    const r = await ferramenta(app, await conta('u7'), 'versao_perfil.criar', { id: 'vp-teste-nova', cliente_id: 'c1', vigente_de: '2026-12-20', regime: daEquipe!.regime, uf: daEquipe!.uf, cnaes: daEquipe!.cnaes ?? [], servicos_contratados: daEquipe!.servicos_contratados ?? [], fonte: 'manual', motivo_versao: 'Teste' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.linhas.versao_perfil[0].honorario).toBeNull()
+    expect((await banco()`select honorario from versao_perfil where escritorio_id = ${ESC} and id = 'vp-teste-nova'`)[0].honorario).toEqual(honorario)
+  })
+})
+
+describe('App do cliente: o que ainda está em preparo', () => {
+  it('o documento não liberado e a cobrança em rascunho não chegam; os liberados, sim', async () => {
+    const [d] = await banco()`select d.id, d.cliente_id, d.visivel_ao_cliente from documento d where d.escritorio_id = ${ESC} and d.enviado_por_tipo is distinct from 'pessoa' and d.origem <> 'upload_cliente_app'
+      and exists (select 1 from cobranca c where c.escritorio_id = d.escritorio_id and c.cliente_id = d.cliente_id) order by d.id limit 1`
+    const [c] = await banco()`select id, situacao from cobranca where escritorio_id = ${ESC} and cliente_id = ${d.cliente_id} order by id limit 1`
+    const token = await entrar(app, { escritorio_id: ESC, cliente_id: d.cliente_id })
+    const recebe = async () => {
+      const { tabelas } = await sinc(token)
+      return [tabelas.documento.some((x) => x.id === d.id), tabelas.cobranca.some((x) => x.id === c.id)]
+    }
+    const por = (visivel: boolean, situacao: string) =>
+      banco().begin(async (tx) => {
+        await tx`set local session_replication_role = replica`
+        await tx`update documento set visivel_ao_cliente = ${visivel} where escritorio_id = ${ESC} and id = ${d.id}`
+        await tx`update cobranca set situacao = ${situacao} where escritorio_id = ${ESC} and id = ${c.id}`
+      })
+    await durante(
+      () => por(false, 'rascunho'),
+      () => por(d.visivel_ao_cliente, c.situacao),
+      async () => {
+        expect(await recebe()).toEqual([false, false])
+        await por(true, 'emitida')
+        expect(await recebe()).toEqual([true, true])
+      },
+    )
   })
 })
 

@@ -54,6 +54,8 @@ export interface Pendente {
   cnpjsAntes: string[]
   /** Por que não há cliente. */
   semCliente?: SemCliente
+  /** Escolhido pela pessoa na busca: vale mais que a tarefa. */
+  escolhido?: ClienteDoArquivo
   /** O arquivo já foi buscado de novo uma vez: não se repete o pedido ao portal. */
   buscado?: boolean
 }

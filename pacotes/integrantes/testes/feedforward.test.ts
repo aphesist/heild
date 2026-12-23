@@ -123,10 +123,12 @@ describe('suposições na resposta e lacuna que retoma o rascunho', () => {
     expect(fim.dados.resposta.dados).toMatchObject({ tipo_evento: 'hora_extra', competencia: '2026-10', quantidade: '12' })
     // Quem preencheu fica no cartão, com os argumentos editados; o operário não foi chamado de novo.
     const ex = await lerExecucao(admin, s.esc, parado.dados.resposta.origem.execucao_id)
-    const [c] = await admin`select status, decidido_por, comentario, argumentos from cartao_aprovacao where execucao_id = ${ex.id} and tipo = 'nao_consegui'`
+    const [c] = await admin`select status, decidido_por, comentario, argumentos, argumentos_editados from cartao_aprovacao where execucao_id = ${ex.id} and tipo = 'nao_consegui'`
     expect(c).toMatchObject({ status: 'editado_e_aprovado', decidido_por: 'u-ana', comentario: 'Lacuna preenchida: quantidade' })
-    expect(c!.argumentos).toMatchObject({ quantidade: '12', tipo_evento: 'hora_extra', confianca: 1 })
-    expect(c!.argumentos).not.toHaveProperty('modelo')
+    expect(c!.argumentos_editados).toMatchObject({ quantidade: '12', tipo_evento: 'hora_extra', confianca: 1 })
+    expect(c!.argumentos_editados).not.toHaveProperty('modelo')
+    // O rascunho do integrante continua no cartão como foi mostrado.
+    expect(c!.argumentos.proposta.quantidade).not.toBe('12')
     const supFinal = Object.fromEntries(fim.dados.resposta.suposicoes.map((x: { campo: string }) => [x.campo, x]))
     expect(supFinal.quantidade).toMatchObject({ valor: '12', origem: 'pessoa', confianca: null })
     // Sem lacuna esperando, preencher é recusado.

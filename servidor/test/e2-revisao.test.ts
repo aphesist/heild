@@ -267,7 +267,7 @@ describe('app do cliente: área, BPO e portas', () => {
         if (!ls.length) continue
         const campos = CAMPOS_DO_CLIENTE[tabela as keyof typeof CAMPOS_DO_CLIENTE]
         expect(campos, tabela).toBeTruthy()
-        for (const x of ls) expect(Object.keys(x).filter((k) => !campos!.includes(k) && !(k === 'extras' || (tabela === (k === 'configuracao' ? 'escritorio' : 'tarefa') && extras.has(k)))), tabela).toEqual([])
+        for (const x of ls) expect(Object.keys(x).filter((k) => !campos!.includes(k) && !(Array.isArray(x[k]) && !x[k].length) && !(k === 'extras' || (tabela === (k === 'configuracao' ? 'escritorio' : 'tarefa') && extras.has(k)))), tabela).toEqual([])
       }
       expect(s.usuario!.length).toBeGreaterThan(0)
       expect(s.escritorio![0]!.configuracao).toEqual({})

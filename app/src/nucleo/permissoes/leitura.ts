@@ -79,8 +79,7 @@ type Linha = Registro & Record<string, unknown>
 
 /**
  * O cartão e o evento levam o valor no texto e nos argumentos: os das ferramentas do Financeiro
- * são lidos pela mesma aba da ferramenta. Nome que o BPO também usa (`conta_pagar.capturar`)
- * vale para os dois setores.
+ * são lidos pela mesma aba da ferramenta.
  */
 const LER_DA_ABA: Record<string, string> = {
   'aba.financeiro.contratos': FIN.contratos,
@@ -93,7 +92,7 @@ const LER_DA_ABA: Record<string, string> = {
 const LER_POR_FERRAMENTA = new Map<string, string[]>([['custo_hora.definir', [FIN.resultado]]])
 for (const f of ferramentas) {
   if (f.modulo !== 'financeiro' || f.nivel === 'ler') continue
-  LER_POR_FERRAMENTA.set(f.nome, [LER_DA_ABA[f.tela ?? ''] ?? FIN.resultado, ...(ferramentas.some((x) => x.nome === f.nome && x.modulo === 'bpo') ? ['bpo.ler'] : [])])
+  LER_POR_FERRAMENTA.set(f.nome, [LER_DA_ABA[f.tela ?? ''] ?? FIN.resultado])
 }
 const COM_FERRAMENTA = new Set<NomeTabela>(['cartao_aprovacao', 'evento'])
 /** O cartão de uma ferramenta só do BPO (o lote de pagamento) é do setor dele, mesmo com cliente. */
@@ -223,7 +222,7 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   if (a.tipo === 'pessoa_cliente') {
     if (regra.cliente === 'nunca') return false
     if (t === 'cliente') return l.id === a.cliente_id
-    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id && (SO_DO_CLIENTE[t]?.(l) ?? true)
+    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id && (SO_DO_CLIENTE[t]?.(l, a.pessoa_id) ?? true)
     return regra.cliente === 'geral'
   }
   // Folha e holerite: só quem a tabela de `documentos.ts` diz.
@@ -277,17 +276,24 @@ const itensDele = (l: Linha) => {
   return d?.itens?.length && !d.orgao ? d.itens : null
 }
 
+const EM_PREPARO = new Set(['rascunho', 'aguardando_aprovacao'])
 /** Linhas do cliente que ele não recebe: o trabalho interno do escritório sobre ele. */
-const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha) => boolean>> = {
+const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha, pessoa?: string) => boolean>> = {
   // Só o que ele pediu e o que o escritório espera dele (06, 4.1 e 4.3).
   tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!itensDele(l) && l.status !== 'concluida' && l.status !== 'cancelada'),
   bpo_item_fila: (l) => l.visibilidade === 'compartilhada',
   // Só para o lote dizer "fornecedor recorrente": o que é novo ou mudou de banco é conferência do escritório.
   bpo_fornecedor: (l) => l.risco === 'recorrente',
-  // O aviso à equipe sobre o cliente não é aviso ao cliente.
-  notificacao: (l) => l.destinatario_tipo === 'pessoa',
+  // O documento que o escritório liberou, ou que ele mesmo mandou.
+  documento: (l) => l.visivel_ao_cliente === true || l.enviado_por_tipo === 'pessoa' || l.origem === 'upload_cliente_app',
+  // O que ainda está em preparo é do escritório.
+  contrato_honorarios: (l) => l.situacao !== 'rascunho',
+  cobranca: (l) => !EM_PREPARO.has(String(l.situacao)),
+  nota_servico_escritorio: (l) => !EM_PREPARO.has(String(l.situacao)),
+  // O aviso à equipe sobre o cliente não é aviso ao cliente (`todos` é a equipe inteira). O de pessoa é de quem está na lista; sem lista, de todas as pessoas da empresa.
+  notificacao: (l, pessoa) => l.destinatario_tipo === 'pessoa' && (!Array.isArray(l.destinatario_ids) || !l.destinatario_ids.length || (!!pessoa && l.destinatario_ids.includes(pessoa))),
 }
-const BASE = ['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'arquivado_em', 'versao_linha']
+const BASE = ['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'arquivado_em', 'ordem', 'versao_linha']
 const DELE = [...BASE, 'cliente_id']
 const campos = (base: string[], nomes: string): readonly string[] => [...base, ...nomes.split(' ')]
 /**
@@ -295,8 +301,8 @@ const campos = (base: string[], nomes: string): readonly string[] => [...base, .
  * lista não vai; campo fora da lista também não, nem o que for criado depois. Vale igual no `sincronizar`,
  * no aviso do SSE, na leitura tipada e na resposta das escritas.
  *
- * `extras` nunca está aqui: é onde a tela do escritório guarda anotação, ficha e rascunho. O que a tarefa
- * e o documento precisam dele, `projetarParaOCliente` monta.
+ * `extras` nunca está aqui: dele só saem as chaves de `EXTRAS_DO_CLIENTE` e o que `projetarParaOCliente`
+ * monta para a tarefa e o documento.
  */
 export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> = {
   escritorio: campos(BASE, 'razao_social nome_fantasia cnpj crc fuso_horario situacao tema_id'),
@@ -308,17 +314,17 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> =
   conversa: campos(DELE, 'setor_id pessoa_id status canal_resposta_atual ultima_mensagem_em'),
   // Sem `caminho` e `backend_id`: a pasta do escritório e o índice são de dentro.
   documento: campos(DELE, 'tipo competencia nome_arquivo mime tamanho_bytes hash_sha256 origem visivel_ao_cliente versao versao_de tarefa_id'),
-  notificacao: campos(DELE, 'setor_id destinatario_tipo destinatario_ids categoria prioridade titulo corpo acao publicada_por_tipo lida_por quando'),
+  notificacao: campos(DELE, 'setor_id destinatario_tipo categoria prioridade titulo corpo acao publicada_por_tipo quando'),
   cobranca: campos(DELE, 'numero competencia linhas valor vencimento meio situacao paga_em substitui_id'),
   contrato_honorarios: campos(DELE, 'numero versao vigente_de vigente_ate situacao dia_vencimento meio_pagamento indice data_base politica_13o'),
   servico_avulso: campos(DELE, 'atividade_id descricao valor origem tarefa_id situacao cobranca_id'),
   despesa_adiantada: campos(DELE, 'tipo descricao valor pago_em situacao cobranca_id'),
   nota_servico_escritorio: campos(DELE, 'cobranca_id numero competencia servico codigo iss valor retencoes situacao substitui_id'),
   nota_emitida: campos(DELE, 'numero situacao'),
-  bpo_perfil: campos(DELE, 'situacao escopo modo_pagamento teto_m2 responsavel_nome caixa_minimo termo_aceito_em janela sla volume honorario'),
+  bpo_perfil: campos(DELE, 'situacao escopo modo_pagamento teto_m2 responsavel_nome caixa_minimo termo_aceito_em janela escalonamento sla volume honorario fluxo'),
   bpo_alcada: campos(DELE, 'situacao faixa1 faixa2 janela pessoas proposta_por_nome aceito_por aceito_em vigencia_ate'),
   bpo_conexao_erp: campos(DELE, 'provedor modo situacao ultima_sincronizacao'),
-  bpo_conta: campos(DELE, 'tipo contraparte categoria valor vencimento etapa lote_id motivo'),
+  bpo_conta: campos(DELE, 'tipo contraparte categoria valor vencimento etapa lote_id alerta motivo'),
   bpo_conta_bancaria: campos(DELE, 'nome saldo saldo_em via consentimento_ate'),
   bpo_entrega: campos(DELE, 'competencia tipo situacao documento_id enviado_em'),
   bpo_fornecedor: campos(DELE, 'nome risco'),
@@ -327,12 +333,25 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> =
   bpo_volume: campos(DELE, 'competencia itens contestacoes situacao extra_valor'),
 }
 
-/** A linha para a pessoa do cliente: só os campos da lista. */
+/** De `extras`, onde a tela do escritório guarda anotação, ficha e rascunho, o cliente só recebe estas chaves. */
+const EXTRAS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
+  bpo_volume: ['extrato_enviado_em', 'prazo_contestacao'],
+  bpo_alcada: ['modo_pagamento', 'teto_m2'],
+}
+
+/** A linha para a pessoa do cliente: só os campos da lista. Lista que não vai chega vazia, e não ausente: a tela a percorre. */
 function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
-  const r: Record<string, unknown> = Object.fromEntries((CAMPOS_DO_CLIENTE[t] ?? ['id']).filter((c) => c in l).map((c) => [c, l[c]]))
+  const vao = new Set(CAMPOS_DO_CLIENTE[t] ?? ['id'])
+  const r: Record<string, unknown> = {}
+  for (const [c, v] of Object.entries(l)) if (vao.has(c)) r[c] = v
+    else if (Array.isArray(v)) r[c] = []
   // Vazia, e não nula: a tela lê o cenário de dentro dela.
   if (t === 'escritorio') r.configuracao = {}
-  if ('extras' in l) r.extras = null
+  if ('extras' in l) {
+    const extras = (l.extras ?? {}) as Record<string, unknown>
+    const levam = (EXTRAS_DO_CLIENTE[t] ?? []).filter((c) => c in extras)
+    r.extras = levam.length ? Object.fromEntries(levam.map((c) => [c, extras[c]])) : null
+  }
   const x = (l.extras ?? {}) as { pedido?: { tipo?: unknown }; area?: unknown }
   // Do pedido vai só o tipo, que ele mesmo escolheu; do que falta, só os itens.
   if (t === 'tarefa' && l.origem === 'pedido_cliente' && typeof x.pedido?.tipo === 'string') r.extras = { pedido: { tipo: x.pedido.tipo } }
@@ -371,12 +390,14 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
     const { resposta: _doServidor, ...resto } = l
     return resto as Linha
   }
-  // O recado ao integrante repete a frase e os valores do cartão, e o item não diz de que setor é: é só do servidor.
+  // O recado ao integrante repete a frase e os valores do cartão, que pode ser mais restrito que o setor (a aba do Financeiro): é só do servidor.
   if (t === 'item_fila' && 'resumo' in l) {
     const { resumo: _doServidor, ...resto } = l
     return resto as Linha
   }
   if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
+  // O honorário guardado na versão do perfil é do contrato: a carteira abre o cadastro, não o que a empresa paga.
+  if (t === 'versao_perfil' && l.honorario != null && !autorizar(e.ctx, FIN.contratos, alvoDaLinha(t, l), 'ler').permitido) return { ...l, honorario: null } as Linha
   // Com o custo-hora restrito ao Administrador, o custo não sai nem se deduz: o da máquina (sessão de
   // integrante e evento) e, no fechamento, o custo-hora, o honorário e o variável, de onde ele se calcula.
   if (e.custoSoAdmin) {

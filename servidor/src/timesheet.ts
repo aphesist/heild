@@ -288,7 +288,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
       const { s, dispositivo } = await quemChama(req, nome)
       exigirEquipe(s, nome)
       const corpo = corpoDe(req)
-      const { validar_apenas: validarApenas, heild_tela: _tela, versao_extensao: _versao, ...bruto } = corpo
+      const { validar_apenas: validarApenas, versao_extensao: _versao, ...bruto } = corpo
       if (dispositivo) exigirVersao(versaoDe(req, corpo))
       const f = ferramentaTipada(nome)
       if (!f || f.tipo !== 'escrita') throw new ErroApi('FERRAMENTA_DESCONHECIDA')

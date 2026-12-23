@@ -17,6 +17,7 @@
       "@heild/processos": ["../pacotes/processos/src/index.ts"],
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
       "@heild/arquivos": ["../pacotes/arquivos/src/index.ts"],
+      "@heild/mcp-aberto": ["../pacotes/mcp-aberto/src/index.ts"],
       "@heild/timesheet": ["../pacotes/timesheet/src/index.ts"],
       "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
       "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"],

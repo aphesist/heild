@@ -44,7 +44,8 @@ function decodificar(s: string): Cursor {
   }
 }
 
-export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrada: Record<string, unknown>): Promise<Resultado> {
+/** `recorte` (MCP aberto) só tira linhas, por cima do que a pessoa já pode ver. */
+export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrada: Record<string, unknown>, recorte: (tabela: string, l: Registro & Record<string, unknown>) => boolean = () => true): Promise<Resultado> {
   try {
     return await noEscritorio(sql, { sub: sessao.claims.sub, escritorio_id: sessao.claims.escritorio_id }, async (tx) => {
       const ctx = sessao.ctx
@@ -55,12 +56,13 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       // A tabela interna do servidor não tem regra de linha: só a ferramenta própria a lê, com a autorização dela, e nunca o cliente.
       const interna = f.tabela in TABELAS_DO_SERVIDOR && ctx.ator.tipo !== 'pessoa_cliente'
       const leLinha = (l: Registro & Record<string, unknown>) => interna || podeLer(escopo, f.tabela, l)
-      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && leLinha(l)
+      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && leLinha(l) && recorte(f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
       const mostrar = (bruta: Registro & Record<string, unknown>) => {
         const l = projetarLinha(escopo, f.tabela, bruta) as Registro & Record<string, unknown>
-        return visao === 'tela' ? l : f.compacta(l)
+        // A tabela interna não tem recorte por campo: dela só sai o que a visão compacta declara.
+        return visao === 'tela' && !interna ? l : f.compacta(l)
       }
 
       if (f.unica) {
@@ -70,7 +72,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
         const l = paraJson(linha) as Registro & Record<string, unknown>
         const d = autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler')
         if (!d.permitido) throw new ErroApi(codigoDaNegacao(d.motivo), { mensagem: d.motivo, ferramenta: f.autorizar_com })
-        if (!leLinha(l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
+        if (!leLinha(l) || !recorte(f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
         return { status: 200, corpo: { resultado: 'ok', dados: mostrar(l) } }
       }
 

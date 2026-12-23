@@ -4,6 +4,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { config } from '../src/config.ts'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
@@ -246,7 +247,7 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
   const SEGREDO = 'SEGREDO-INTERNO'
   const ESC = 'esc-andrade'
   const [pend, interna, orgao, pedido] = ['tk-sig-pend', 'tk-sig-interna', 'tk-sig-orgao', 'tk-sig-pedido']
-  const sinc = async (t: string, q = '') => (await get(t, `/v1/sincronizar${q}`)).json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; id: string }[]; versao: number }
+  const sinc = async (t: string, q = '') => (await get(t, `/v1/sincronizar${q}`)).json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; completa: boolean; versao: number }
   beforeAll(async () => {
     const sql = banco()
     const criar = (id: string, x: Record<string, unknown>) =>
@@ -297,10 +298,12 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
   it('regravar a linha cortada não apaga o que o cliente não vê', async () => {
     const c2 = await entrar(m.app, { escritorio_id: ESC, cliente_id: 'c2' })
     const vista = (await sinc(c2)).tabelas.tarefa!.find((t) => t.id === pend)!
-    const r = await operacao(m.app, c2, { tipo: 'linhas', gravar: [{ tabela: 'tarefa', linha: { ...vista, titulo: 'Extrato do mês (novo)' } }], remover: [] })
+    const r = await operacao(m.app, c2, { tipo: 'linhas', gravar: [{ tabela: 'tarefa', linha: { ...vista, ordem: 77 } }], remover: [] })
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
-    const [t] = await banco()`select titulo, descricao, prioridade, risco, checklist, extras, responsavel_id from tarefa where escritorio_id = ${ESC} and id = ${pend}`
-    expect(t).toMatchObject({ titulo: 'Extrato do mês (novo)', descricao: `${SEGREDO} descrição`, prioridade: 'urgente', risco: true, responsavel_id: 'u7' })
+    // O título é do escritório.
+    expect((await operacao(m.app, c2, { tipo: 'linhas', gravar: [{ tabela: 'tarefa', linha: { ...vista, titulo: 'Outro título' } }], remover: [] })).corpo).toMatchObject({ codigo: 'NEGADO', campo: 'tarefa.titulo' })
+    const [t] = await banco()`select titulo, ordem, descricao, prioridade, risco, checklist, extras, responsavel_id from tarefa where escritorio_id = ${ESC} and id = ${pend}`
+    expect(t).toMatchObject({ titulo: 'Extrato do mês', ordem: 77, descricao: `${SEGREDO} descrição`, prioridade: 'urgente', risco: true, responsavel_id: 'u7' })
     expect(t!.checklist).toHaveLength(1)
     expect(t!.extras.nota).toBe(`${SEGREDO} extra`)
   })
@@ -371,7 +374,31 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
     const { versao } = await sinc(login.c2!.token)
     await banco()`update tarefa set status = 'em_andamento', aguardando_detalhe = null where escritorio_id = ${ESC} and id = ${pend}`
     const d = await sinc(login.c2!.token, `?desde=${versao}`)
-    expect(d.removidas).toContainEqual({ tabela: 'tarefa', id: pend })
+    expect(d.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', pend), versao: expect.any(Number) })
     expect(JSON.stringify(d.tabelas)).not.toContain(pend)
+  })
+
+  it('a pessoa do cliente que perde uma área recebe tudo de novo, sem os documentos dela', async () => {
+    const conta = { cliente_id: 'c2', nome: 'Lia Fictícia', email: 'lia.area@exemplo.test', papel: 'socio' }
+    const x = await convidarEAceitar(m, andrade, conta)
+    const antes = await sinc(x.token)
+    expect(antes.tabelas.documento!.map((d) => d.id)).toContain(doc)
+    expect((await sinc(x.token, `?desde=${antes.versao}`)).completa).toBe(false)
+    expect((await ferramenta(m.app, andrade, 'conta_cliente.convidar', { ...conta, areas: ['chat'] })).status).toBe(200)
+    const depois = await sinc(x.token, `?desde=${antes.versao}`)
+    expect([depois.completa, depois.tabelas.documento!.some((d) => d.id === doc)]).toEqual([true, false])
+    expect((await sinc(x.token, `?desde=${depois.versao}`)).completa).toBe(false)
+  })
+
+  it('o documento que vira holerite sai da tela de quem não lê pessoal, com quem o abriu', async () => {
+    const id = await documento(andrade, ESC, 'c2')
+    await banco()`insert into registro_entrega ${banco()({ escritorio_id: ESC, id: 're-virou', criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), documento_id: id, hash_no_momento: 'x', acao: 'visto', em: new Date().toISOString() } as never)}`
+    const antes = await sinc(colaborador)
+    expect([antes.tabelas.documento!.some((d) => d.id === id), antes.tabelas.registro_entrega!.some((r) => r.id === 're-virou')]).toEqual([true, true])
+    expect((await ferramenta(m.app, andrade, 'documento.classificar', { documento_id: id, tipo: 'holerite' })).status).toBe(200)
+    const d = await sinc(colaborador, `?desde=${antes.versao}`)
+    for (const [tabela, i] of [['documento', id], ['registro_entrega', 're-virou']]) expect(d.removidas, tabela).toContainEqual({ tabela, marca: marcaDaLinha(tabela!, i!), versao: expect.any(Number) })
+    expect(JSON.stringify(d)).not.toContain(id)
+    expect((await sinc(andrade, `?desde=${antes.versao}`)).removidas.map((r) => r.marca)).not.toContain(marcaDaLinha('documento', id))
   })
 })
