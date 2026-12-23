@@ -11,6 +11,7 @@ import {
   ErroPermissao,
   ErroRegra,
   nomeDoAtor,
+  podeLerLinha,
   novoIdPadrao,
   projetarLinha,
   registrarEvento,
@@ -214,9 +215,23 @@ export interface Aplicado {
 const comoAContaVe = (p: Pedido, linhas: Aplicado['linhas']): Aplicado['linhas'] =>
   Object.fromEntries(Object.entries(linhas).map(([t, ls]) => [t, ls.map((l) => projetarLinha({ ctx: p.sessao.ctx }, t as NomeTabela, l as Registro & Record<string, unknown>))]))
 
+/**
+ * O histórico segue a conversa transferida (`conversa_anterior_id`): só liga a anterior quem já a lê.
+ * Sem isto, criar uma conversa no próprio setor abriria a de outro.
+ */
+async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
+  for (const e of bs.escritas) {
+    const anterior = e.tabela === 'conversa' ? (e.linha as { conversa_anterior_id?: string | null } | null)?.conversa_anterior_id : null
+    if (!anterior || (bs.antes('conversa', e.id) as { conversa_anterior_id?: string | null } | undefined)?.conversa_anterior_id === anterior) continue
+    const [c] = await tx`select id, setor_id, cliente_id from conversa where id = ${anterior}`
+    if (!c || !podeLerLinha({ ctx: p.sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'conversa_anterior_id', mensagem: `Não encontrei a conversa ${anterior}.` })
+  }
+}
+
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
+  await conferirConversaAnterior(tx, bs, p)
   const colunas = await colunasDe(tx)
   // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
   const finais = new Map<string, { tabela: NomeTabela; id: string; linha: Registro | null }>()

@@ -84,6 +84,8 @@ const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel =
 /** O alvo de autorização de uma linha: setor e cliente, quando a linha tem. */
 export function alvoDaLinha(t: NomeTabela, l: Linha): Alvo {
   if (t === 'cliente') return { cliente_id: l.id }
+  // Conversa que ainda não tem setor está na triagem: é de Gestão e Atendimento (04, 3.2).
+  if (t === 'conversa' && !l.setor_id) return { setor_id: 'gestao_atendimento', cliente_id: typeof l.cliente_id === 'string' ? l.cliente_id : null }
   if (t === 'obrigacao') return { setor_id: (l.gera_tarefa_para_setor as string | null) ?? null }
   const setor = typeof l.setor_id === 'string' ? l.setor_id : null
   const cliente = typeof l.cliente_id === 'string' ? l.cliente_id : typeof l.titular_cliente_id === 'string' ? l.titular_cliente_id : null
@@ -124,7 +126,10 @@ export interface EscopoLeitura {
   participacoes?: ReadonlySet<string>
   /** Conversas internas abertas a todos (canais), para a leitura de mensagem interna. */
   canais?: ReadonlySet<string>
-  /** Conversas com cliente que a pessoa lê: a mensagem não tem setor, segue a conversa dela (04, 10.1). */
+  /**
+   * Conversas com cliente que a pessoa lê: as dos setores dela e o histórico das que foram transferidas
+   * para eles (04, 10.1). A mensagem não tem setor: segue a conversa dela.
+   */
   conversas?: ReadonlySet<string>
 }
 
@@ -141,7 +146,7 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   if (a.tipo === 'pessoa_cliente') {
     if (regra.cliente === 'nunca') return false
     if (t === 'cliente') return l.id === a.cliente_id
-    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id
+    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id && (SO_DO_CLIENTE[t]?.(l) ?? true)
     return regra.cliente === 'geral'
   }
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
@@ -150,6 +155,7 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
     if (propria === false) return false
     if (t === 'mensagem_interna' && propria === null && !(e.canais ?? new Set()).has(String(l.conversa_interna_id))) return false
   }
+  if (t === 'conversa' && e.conversas?.has(l.id)) return true
   if (regra.equipe === 'conversa') return !perfil || perfil.papel === 'administrador' || !!e.conversas?.has(String(l.conversa_id))
   if (regra.equipe === 'gestores' && !(perfil && gereOuAdministra(perfil))) return false
   if (regra.equipe === 'pessoa') {
@@ -169,6 +175,45 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   return fs.some((f) => autorizar(e.ctx, f, alvo, 'ler').permitido)
 }
 
+/** Linhas do cliente que ele não recebe: o trabalho interno do escritório sobre ele. */
+const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha) => boolean>> = {
+  // Só o que ele pediu e o que o escritório espera dele (06, 4.1 e 4.3).
+  tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!l.aguardando_detalhe && l.status !== 'concluida' && l.status !== 'cancelada'),
+  bpo_item_fila: (l) => l.visibilidade === 'compartilhada',
+  // O aviso à equipe sobre o cliente não é aviso ao cliente.
+  notificacao: (l) => l.destinatario_tipo === 'pessoa',
+}
+const BASE = ['id', 'escritorio_id', 'cliente_id', 'criado_em', 'atualizado_em', 'arquivado_em', 'versao_linha']
+/** Tabelas em que o cliente recebe só estes campos. */
+const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
+  usuario: ['id', 'escritorio_id', 'nome', 'papel', 'situacao', 'criado_em', 'atualizado_em', 'versao_linha'],
+  tarefa: [...BASE, 'setor_id', 'titulo', 'origem', 'status', 'status_desde', 'competencia', 'prazo_interno', 'prazo_legal', 'aguardando_detalhe', 'conversa_id'],
+  conversa: [...BASE, 'setor_id', 'pessoa_id', 'status', 'canal_resposta_atual', 'ultima_mensagem_em'],
+}
+/** Campos internos nas outras tabelas do cliente: régua de cobrança, custo e anotação do escritório. */
+const INTERNOS: Partial<Record<NomeTabela, string[]>> = {
+  cobranca: ['historico', 'regua_etapa'],
+  contrato_honorarios: ['indicado_por', 'faixa_estourada'],
+  versao_perfil: ['motivo_versao'],
+  bpo_perfil: ['horas_mes'],
+}
+
+/**
+ * A linha para a pessoa do cliente. `extras` nunca vai: é onde a tela do escritório guarda anotação,
+ * ficha e rascunho. Do pedido vai só o tipo, que ele mesmo escolheu.
+ */
+function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
+  const campos = CAMPOS_DO_CLIENTE[t]
+  const r: Record<string, unknown> = campos ? Object.fromEntries(campos.filter((c) => c in l).map((c) => [c, l[c]])) : { ...l }
+  for (const c of INTERNOS[t] ?? []) if (c in r) r[c] = null
+  if ('extras' in r) r.extras = null
+  if (t === 'tarefa') {
+    const tipo = (l.extras as { pedido?: { tipo?: unknown } } | null | undefined)?.pedido?.tipo
+    if (typeof tipo === 'string') r.extras = { pedido: { tipo } }
+  }
+  return r as Linha
+}
+
 /** Linha da janela da classe 2: aberta, ou fechada há menos de `JANELA_DIAS`. */
 export function naJanela(t: NomeTabela, l: Linha, agora = Date.now()): boolean {
   const dias = JANELA_DIAS[t]
@@ -181,7 +226,7 @@ export function naJanela(t: NomeTabela, l: Linha, agora = Date.now()): boolean {
 
 /**
  * A linha como a conta pode ver: some só o campo restrito, quando o resto da linha é dela.
- *  - para a pessoa do cliente, só o que a tela dela mostra de uma conta da equipe (nome e papel);
+ *  - para a pessoa do cliente, ver `projetarParaOCliente`;
  *  - o honorário do BPO e do contratante é de quem gere o setor, e a margem é só do
  *    Administrador (09, R8; 10, 5.4): o Membro do BPO vê o caixa da empresa, nunca o que ela
  *    paga ao escritório. Quem não vê o campo também não o grava (a escrita pede gestão).
@@ -189,7 +234,7 @@ export function naJanela(t: NomeTabela, l: Linha, agora = Date.now()): boolean {
 export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
   const a = e.ctx.ator
   if (a.tipo === 'sistema') return l
-  if (a.tipo === 'pessoa_cliente') return t === 'usuario' ? ({ id: l.id, escritorio_id: l.escritorio_id, nome: l.nome, papel: l.papel, situacao: l.situacao, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha } as Linha) : l
+  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
   const campos = HONORARIO_DO_BPO[t]
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
   if (!campos || !perfil || perfil.papel === 'administrador') return l

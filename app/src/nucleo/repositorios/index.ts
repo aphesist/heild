@@ -2,12 +2,13 @@ import { banco, bancoAtual } from '../banco'
 import { instalarCapturaApi } from '../banco/api'
 import type { Banco } from '../banco/banco'
 import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa } from '../modelo/entidades'
-import { ErroRegra } from '../permissoes/autorizar'
+import { ErroPermissao, ErroRegra } from '../permissoes/autorizar'
+import { alvoDoCartao, motivoParaNaoDecidir } from '../permissoes/decisao'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { criarReposBpo } from './bpo'
 import { contextoAtual } from './contexto'
 import { reposFinanceiro } from './financeiro'
-import { agora, definirGeradorId, novoId, novoIdPadrao, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { agora, definirGeradorId, noServidor, novoId, novoIdPadrao, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
 import { operacoesS08b } from './s08b-operacao'
 
@@ -103,6 +104,13 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
   decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
     const ctx = op.ctx ?? contextoAtual()
     if (ctx.ator.tipo === 'integrante' || ctx.ator.tipo === 'sistema') throw new ErroRegra('Aprovar é decisão de uma pessoa: o integrante prepara, quem decide é você.')
+    // No servidor, toda decisão confere quem pode decidir. O cartão simulado que só existe na tela (sem setor) ela registra.
+    if (noServidor()) {
+      const c = this.obter(id) ?? op.criarSeFaltar
+      const alvo = c && alvoDoCartao(c)
+      const motivo = c && (this.obter(id) || alvo?.setor_id || alvo?.cliente_id) ? motivoParaNaoDecidir(ctx, c) : null
+      if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
+    }
     const quando = agora()
     const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), decidido_por_nome: nomeDoAtor(ctx.ator) } }
     const texto = `${nomeDoAtor(ctx.ator)} ${status === 'recusado' ? 'recusou' : 'aprovou'} ${this.obter(id)?.resumo_humano ?? op.criarSeFaltar?.resumo_humano ?? 'o cartão'}`
@@ -158,6 +166,12 @@ function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao
   const c = antes as CartaoComAcaoGuardada
   if (mudou(antes.argumentos, depois.argumentos) && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) throw new ErroRegra('Este cartão guarda a ação exata que foi pedida: a correção vai junto com a decisão.')
   if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.status !== 'pendente') throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
+  // No servidor, corrigir ou comentar é de quem decide, de quem decidiu ou de quem pediu.
+  if (noServidor() && ctx.ator.tipo === 'pessoa') {
+    const eu = ctx.ator.perfil.usuario_id
+    const motivo = [antes.decidido_por, antes.usuario_dono_id, antes.pedido_por_id].includes(eu) ? null : motivoParaNaoDecidir(ctx, antes)
+    if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
+  }
   if (antes.decidido_por && mudou(antes.comentario, depois.comentario) && antes.decidido_por !== (idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator))) throw new ErroRegra('O comentário é de quem decidiu o cartão.')
   return depois
 }

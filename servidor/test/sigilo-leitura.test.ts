@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { podeLerLinha } from '@heild/dominio'
+import { carregarPerfil } from '../src/auth/sessao.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -215,16 +217,16 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
     expect(d.tabelas.mensagem.map((m) => m.id)).not.toContain(alheia.id)
   })
 
-  it('a conversa chega a quem tem o setor dela; sem setor, a toda a equipe; à pessoa do cliente, só a dela', async () => {
+  it('a conversa chega a quem tem o setor dela, e à pessoa do cliente só a dela', async () => {
     const tudo = (await sinc(adm)).tabelas.conversa
     const setores = (await banco()`select setor_id from vinculo_setor where escritorio_id = ${ESC} and usuario_id = 'u7' and vigente_ate is null`).map((v) => v.setor_id)
     const f = (await sinc(await conta('u7'))).tabelas.conversa
-    expect(f.map((c) => c.id).sort()).toEqual(tudo.filter((c) => !c.setor_id || setores.includes(c.setor_id)).map((c) => c.id).sort())
+    expect(f.map((c) => c.id).sort()).toEqual(tudo.filter((c) => setores.includes(c.setor_id)).map((c) => c.id).sort())
     const cliente = await sinc(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))
     expect(cliente.tabelas.conversa.every((c) => c.cliente_id === 'c1')).toBe(true)
   })
 
-  it('na transferência, as mensagens antigas chegam ao setor novo e saem do antigo no delta', async () => {
+  it('a conversa que troca de setor leva as mensagens ao novo e as tira do antigo no delta', async () => {
     const [cv] = await banco()`select c.id, c.setor_id from conversa c where c.escritorio_id = ${ESC} and c.setor_id = 'gestao_atendimento' and exists (select 1 from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id) limit 1`
     const ids = (await banco()`select id from mensagem where escritorio_id = ${ESC} and conversa_id = ${cv.id} order by id`).map((m) => m.id)
     const [atendimento, fiscal] = [await conta('u4'), await conta('u7')]
@@ -243,6 +245,56 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
     )
   })
 
+  it('a conversa sem setor está na triagem: só Gestão e Atendimento e o Administrador', async () => {
+    const semSetor = { id: 'cv-triagem', setor_id: null, cliente_id: null } as never
+    const le = async (u: string) => {
+      const [perfil] = await banco().begin(async (tx) => {
+        await tx`select set_config('app.escritorio_id', ${ESC}, true)`
+        return [await carregarPerfil(tx as never, u)]
+      })
+      return podeLerLinha({ ctx: { ator: { tipo: 'pessoa', perfil: perfil! }, origem: 'tela' } }, 'conversa', semSetor)
+    }
+    expect([await le('u1'), await le('u4'), await le('u7')]).toEqual([true, true, false])
+  })
+
+  it('transferida: o destino lê o histórico da origem; a origem fica com o que já tinha e não lê o que veio depois', async () => {
+    const [cv] = await banco()`select c.id from conversa c where c.escritorio_id = ${ESC} and c.setor_id = 'gestao_atendimento' and exists (select 1 from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id) limit 1`
+    const [atendimento, fiscal] = [await conta('u4'), await conta('u7')]
+    const desde = (await sinc(fiscal)).versao
+    const daOrigem = (await sinc(atendimento)).tabelas.mensagem.filter((m) => m.conversa_id === cv.id).map((m) => m.id).sort()
+    const nova = `cv-teste-${Date.now()}`
+    await durante(
+      async () => {
+        await banco()`insert into conversa (escritorio_id, id, cliente_id, setor_id, status, canal_resposta_atual, conversa_anterior_id, ultima_mensagem_em) select escritorio_id, ${nova}, cliente_id, 'fiscal', 'nova', canal_resposta_atual, id, now() from conversa where escritorio_id = ${ESC} and id = ${cv.id}`
+        await banco()`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo, origem_externa) values (${ESC}, ${`${nova}-m`}, ${nova}, 'entrada', 'whatsapp', 'pessoa', 'Depois da transferência', true)`
+      },
+      async () => {
+        await apagar('mensagem', `${nova}-m`)
+        await apagar('conversa', nova)
+      },
+      async () => {
+        for (const q of ['', `?desde=${desde}`]) {
+          const d = await sinc(fiscal, q)
+          expect(d.tabelas.conversa.map((c) => c.id), q).toEqual(expect.arrayContaining([cv.id, nova]))
+          expect(d.tabelas.mensagem.filter((m) => m.conversa_id === cv.id).map((m) => m.id).sort(), q).toEqual(daOrigem)
+          expect(d.tabelas.mensagem.some((m) => m.conversa_id === nova), q).toBe(true)
+        }
+        const o = await sinc(atendimento)
+        expect(o.tabelas.mensagem.filter((m) => m.conversa_id === cv.id).map((m) => m.id).sort()).toEqual(daOrigem)
+        expect(o.tabelas.conversa.some((c) => c.id === nova) || o.tabelas.mensagem.some((m) => m.conversa_id === nova)).toBe(false)
+      },
+    )
+  })
+
+  it('ligar a própria conversa à de outro setor não abre o histórico dela', async () => {
+    const fiscal = await conta('u7')
+    const [cv] = await banco()`select id from conversa where escritorio_id = ${ESC} and setor_id = 'dp' limit 1`
+    const linha = { id: `cv-forjada-${Date.now()}`, setor_id: 'fiscal', status: 'nova', canal_resposta_atual: 'whatsapp', etiquetas: [], conversa_anterior_id: cv.id, ultima_mensagem_em: new Date().toISOString() }
+    const r = await operacao(app, fiscal, { tipo: 'operacao', operacao: 'conversas.criar', argumentos: [linha] })
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
+    expect((await sinc(fiscal)).tabelas.conversa.some((c) => c.id === cv.id)).toBe(false)
+  })
+
   it('o lead é só de Gestão e Atendimento', async () => {
     await durante(
       () => banco()`insert into lead (escritorio_id, id, pessoa_id, empresa_nome, etapa, origem) select ${ESC}, 'l-teste-sigilo', id, 'Empresa nova', 'lead', 'site' from pessoa where escritorio_id = ${ESC} limit 1`,
@@ -254,6 +306,44 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
         expect(await le('u7')).toEqual([])
       },
     )
+  })
+})
+
+describe('App do cliente: nada interno do escritório', () => {
+  it('da tarefa, só o pedido dele e o que se espera dele, sem descrição, responsável nem anotação', async () => {
+    const id = `tk-teste-${Date.now()}`
+    const outra = `${id}-interna`
+    await durante(
+      () => banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, quem_conclui, status, status_desde, prioridade, risco, extras) values
+        (${ESC}, ${id}, 'c1', 'dp', 'DP-027', 'Férias do João', 'SEGREDO: cliente reclama de tudo', 'pedido_cliente', 'pessoa', 'a_fazer', now(), 'normal', false, ${banco().json({ pedido: { tipo: 'ferias', nota: 'SEGREDO' }, responsavel_nome: 'SEGREDO' })}),
+        (${ESC}, ${outra}, 'c1', 'fiscal', 'FIS-009', 'SEGREDO: revisar erro nosso', null, 'pessoa', 'pessoa', 'a_fazer', now(), 'normal', false, null)`,
+      async () => {
+        await apagar('tarefa', id)
+        await apagar('tarefa', outra)
+      },
+      async () => {
+        const token = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+        for (const q of ['', '?desde=0']) {
+          const f = await sinc(token, q)
+          expect(JSON.stringify(f.tabelas), q).not.toContain('SEGREDO')
+          const t = f.tabelas.tarefa.find((x) => x.id === id)!
+          expect(t).toMatchObject({ titulo: 'Férias do João', status: 'a_fazer', extras: { pedido: { tipo: 'ferias' } } })
+          for (const c of ['descricao', 'checklist', 'responsavel_id', 'cancelada_motivo', 'risco', 'prioridade']) expect(t, c).not.toHaveProperty(c)
+          expect(f.tabelas.tarefa.some((x) => x.id === outra)).toBe(false)
+          expect(f.tabelas.tarefa.every((x) => x.origem === 'pedido_cliente' || x.status === 'aguardando_cliente' || x.aguardando_detalhe)).toBe(true)
+        }
+      },
+    )
+  })
+
+  it('nem o resumo da conversa, a fila interna do BPO, a régua de cobrança ou `extras`', async () => {
+    const clientes = (await banco()`select distinct cliente_id from bpo_item_fila where escritorio_id = ${ESC} and visibilidade <> 'compartilhada'`).map((c) => c.cliente_id)
+    expect(clientes.length).toBeGreaterThan(0)
+    const f = await sinc(await entrar(app, { escritorio_id: ESC, cliente_id: clientes[0] }))
+    expect(f.tabelas.bpo_item_fila.every((x) => x.visibilidade === 'compartilhada')).toBe(true)
+    for (const c of f.tabelas.conversa) for (const k of ['resumo', 'etiquetas', 'responsavel_id']) expect(c).not.toHaveProperty(k)
+    for (const c of f.tabelas.cobranca) expect([c.historico, c.regua_etapa]).toEqual([null, null])
+    for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras), t).toEqual([])
   })
 })
 

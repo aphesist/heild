@@ -28,14 +28,36 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
   const [part, canais, conversas] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
-    tx`select id, setor_id, cliente_id from conversa`,
+    tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
   ])
   return {
     ctx: sessao.ctx,
     participacoes: new Set(part.map((p) => String(p.conversa_interna_id))),
     canais: new Set(canais.map((c) => String(c.id))),
-    conversas: new Set(conversas.filter((c) => podeLerLinha({ ctx: sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)).map((c) => String(c.id))),
+    conversas: comHistorico(conversas as unknown as LinhaConversa[], (c) => podeLerLinha({ ctx: sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)),
   }
+}
+
+interface LinhaConversa {
+  id: string
+  conversa_anterior_id: string | null
+  /** Coluna da BE-E6: só o histórico da transferência segue, não o de uma conversa resolvida antes. */
+  motivo: string | null
+}
+
+/** As conversas que a pessoa lê e, atrás de cada uma, as que foram transferidas até ela (04, 10.1). */
+function comHistorico(todas: LinhaConversa[], pode: (c: LinhaConversa) => boolean): Set<string> {
+  const por = new Map(todas.map((c) => [c.id, c]))
+  const anterior = (c: LinhaConversa) => {
+    const a = c.conversa_anterior_id ? por.get(c.conversa_anterior_id) : undefined
+    return a && (!a.motivo || a.motivo === 'transferida') ? a : undefined
+  }
+  const r = new Set<string>()
+  for (const c of todas) {
+    if (r.has(c.id) || !pode(c)) continue
+    for (let x: LinhaConversa | undefined = c; x && !r.has(x.id); x = anterior(x)) r.add(x.id)
+  }
+  return r
 }
 
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
@@ -45,6 +67,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
   let versao = o.desde ?? 0
+  // As conversas que mudaram e as que foram transferidas até elas: o que se lê delas pode ter mudado junto.
+  const mexidas =
+    o.desde != null
+      ? (await tx`with recursive h as (select id, conversa_anterior_id from conversa where versao_linha > ${o.desde} union select a.id, a.conversa_anterior_id from h join conversa a on a.id = h.conversa_anterior_id) select id from h`).map((c) => String(c.id))
+      : []
   for (const t of nomesTabelas as NomeTabela[]) {
     if (!colunas.has(t) || !classes.includes(classeDaTabela(t))) continue
     const dias = classeDaTabela(t) === 2 ? JANELA_DIAS[t] : undefined
@@ -56,8 +83,8 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
           : tx``
-    // A mensagem segue a conversa dela: a conversa transferida leva as antigas junto (ou as tira de quem saiu).
-    const daConversa = REGRAS_DE_LEITURA[t].equipe === 'conversa' && o.desde != null ? tx`or conversa_id in (select id from conversa where versao_linha > ${o.desde})` : tx``
+    // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
+    const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
     const linhas =
       o.desde != null
         ? await tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} order by ordem nulls last, criado_em, id`
