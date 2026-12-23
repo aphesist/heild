@@ -1,6 +1,7 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
 import { cenarioBpo } from './cenarios/bpo'
+import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
 
 /**
@@ -249,6 +250,7 @@ type CenarioDeModulo = (foto: Fotografia, base: Fotografia, c: Cenario, escritor
 const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
+  cenarioEquipe, // por último: ajusta a equipe depois de quem usa quem já está nela
 ]
 
 /** Tabelas que são a estrutura do escritório: não mudam de tamanho (as listas, sim). */

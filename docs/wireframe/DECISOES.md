@@ -1448,16 +1448,16 @@ Formato de cada registro:
 - **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`; passa a usar os nomes do plano e os três códigos (alinhamento com a coordenação).
 - **Dados:** sem migração. O código é uma linha de `convite` com `extras.forma = 'codigo'`; os dados da conta ficam em `usuario.extras`.
 - **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (11 ferramentas `conta.*`), `ambiente/conta.tsx`, `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`; novo `nucleo/repositorios/equipe.ts`.
-- **Situação:** aprovada pela coordenação (nomes de evento e códigos de recusa); tentativas e bloqueio, proposta.
+- **Situação:** aprovada pela coordenação (nomes de evento e códigos de recusa); cinco tentativas e 15 minutos de bloqueio, proposta aceita.
 
 #### 2026-12-22 · WF-EQUIPE · Verificação em duas etapas
 
 - **Decisão:** obrigatória para Administrador e Gestor (e para todos, se o escritório exigir). Aplicativo autenticador com QR e chave simulados e oito códigos de recuperação, cada um de uso único, mostrados uma vez. Na demonstração vale qualquer sequência de seis números, menos 000000. Quem precisa e não tem configura antes de entrar. Em Minha conta: ligar, trocar o aplicativo, gerar códigos novos e desligar (só quando o papel não obriga). O Administrador só redefine a de outra pessoa, na ficha, com desfazer; nunca vê chave nem códigos. Cinco erros na entrada travam por 15 minutos.
 - **Por quê:** pedido da trilha. Substitui o interruptor de demonstração que havia em Minha conta.
 - **Telas e ações:** entrada, primeiro acesso, aceite do convite, Minha conta, ficha da pessoa; `conta.segundo_fator.ligar`, `.trocar`, `.desligar`, `.gerar_codigos`, `.usar_codigo`, `.redefinir`.
-- **Impacto no plano:** **divergência**: 01, 2.5 e P12 dizem obrigatório só para o Administrador. Atualizar o plano para incluir o Gestor, ou voltar atrás aqui. O rótulo em Configurações › Escritório já diz Administrador e Gestor.
+- **Impacto no plano:** 01, 2.5 e P12 passam a dizer Administrador e Gestor (decisão do dono de 15/11/2026, que não tinha chegado ao texto; a coordenação registra o adendo). O rótulo em Configurações › Escritório já diz isso.
 - **Arquivos compartilhados:** `ambiente/conta.tsx`, `telas/config/EscritorioTela.tsx` (só o texto do segundo fator).
-- **Situação:** proposta (aguarda a atualização do plano).
+- **Situação:** aprovada.
 
 #### 2026-12-22 · WF-EQUIPE · Diretório da equipe
 
