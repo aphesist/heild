@@ -5,6 +5,7 @@
 //   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada)
 //   rolagem-lateral        a página rola de lado, ou o conteúdo é mais largo que a área e some
 //   toque                  alvo de toque menor que 44px (só nas larguras com toque)
+//   dado-cru               id, undefined, NaN ou separador dobrado ("· ·") à vista
 //   contraste              texto abaixo do AA (4,5:1; 3:1 no texto grande)
 //   vao                    widget com mais da metade vazia, célula vazia no meio da grade, card vazio
 //   fora-do-card           texto, botão ou selo que passa da borda do card
@@ -486,6 +487,15 @@ function detectar(opcoes) {
     if (vazias >= 0.5) add('vao', `${String(vazias).replace('.', ',')} célula(s) vazia(s) no meio da grade de widgets`, g)
   }
 
+  // Dado cru na tela: id no lugar do nome, valor que faltou virando "undefined" ou separador dobrado.
+  const cru = /(^|[\s·(])((h-)?[cu]\d{1,2}|undefined|null|NaN|Invalid Date|\[object Object\])(?=$|[\s·).,])|·\s*·/
+  for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option')) {
+    if ([...el.children].some((k) => !/^(svg|b|strong|em|i|br)$/i.test(k.tagName)) || el.closest('code, pre, [data-tecnico]')) continue
+    const t = (el.textContent ?? '').trim()
+    const m = t.length < 300 && t.match(cru)
+    if (m && (visivel(el) || el.tagName === 'OPTION')) add('dado-cru', `"${m[0].trim()}" em "${t.slice(0, 80)}"`, el)
+  }
+
   // Controle coberto por outro que flutua (o botão Chat sobre o "enviar"). Só conta onde rolar não resolve:
   // o que está numa área com rolagem sai de baixo; gaveta, menu e aviso cobrem de propósito.
   const controle = 'button, a[href], input, select, textarea'
@@ -505,6 +515,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'dado-cru', 'erro']
 
 module.exports = { detectar, regras }

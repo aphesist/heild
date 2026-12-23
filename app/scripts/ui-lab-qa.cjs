@@ -380,7 +380,7 @@ async function frenteTelas(navegador) {
 
 /* ---------- Frente 3: os widgets reais com os cenários de dados ---------- */
 
-const PESO = { sobreposicao: 4, 'fora-do-card': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
+const PESO = { sobreposicao: 4, 'dado-cru': 4, 'fora-do-card': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
 
 async function frenteWidgets(navegador) {
   const { ctx, p } = await novoContexto(navegador, 1440)
