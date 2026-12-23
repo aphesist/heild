@@ -2,6 +2,7 @@ import { atividadesInternas, catalogoTs, pacoteDaAtividade, rotuloAtividade } fr
 import { dh, diasUteis, HOJE_TS, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import type { ConfiancaSessao, Fotografia, ItemConfirmacao, OrigemSessao, SessaoTrabalho } from '../../modelo/entidades'
 import type { Cenario } from '../cenario'
+import { completarEquipe } from './equipe-base'
 import { opcional, recomecar, texto, valor } from './fin-bpo'
 
 /**
@@ -16,7 +17,6 @@ import { opcional, recomecar, texto, valor } from './fin-bpo'
 
 const EU = 'u1'
 const MAX_PESSOAS = 50
-const NOMES = ['Paulo Teixeira', 'Camila Rocha', 'Igor Menezes', 'Sofia Andrade', 'Tiago Barros', 'Larissa Campos', 'Murilo Freitas', 'Beatriz Nogueira', 'Diego Farias', 'Helena Prado']
 const SETORES = ['fiscal', 'contabil', 'dp', 'societario', 'notas', 'gestao_atendimento', 'bpo_financeiro']
 const ORIGENS: OrigemSessao[] = ['plataforma', 'core', 'extensao', 'artefato', 'confirmacao', 'manual']
 const CONFIANCAS: ConfiancaSessao[] = ['automatica', 'automatica', 'confirmada', 'automatica', 'estimada', 'contestada']
@@ -37,18 +37,7 @@ export function cenarioTimesheet(foto: Fotografia, base: Fotografia, c: Cenario,
   const cliente = (i: number) => (i % 9 === 8 || !clientes.length ? null : clientes[i % clientes.length].id)
 
   // A equipe: as pessoas da semente e, nos volumes grandes, colegas novos (até 50), cada um num setor.
-  const pessoas = foto.usuario.filter((u) => u.situacao === 'ativo').map((u) => u.id)
-  if (n > pessoas.length) {
-    const molde = foto.usuario.find((u) => u.papel === 'colaborador' && u.situacao === 'ativo') ?? foto.usuario[0]
-    for (let i = pessoas.length; i < Math.min(n, MAX_PESSOAS); i++) {
-      const id = `cn-u${i}`
-      const nome = texto(c, `${NOMES[i % NOMES.length]}${i >= NOMES.length * 2 ? ` ${Math.floor(i / NOMES.length)}` : ''}`, i)
-      foto.pessoa.push({ ...foto.pessoa[0], id: `pe-${id}`, nome, tipo: 'equipe' })
-      foto.usuario.push({ ...molde, id, pessoa_id: `pe-${id}`, nome, email_login: `pessoa${i}@contabilandrade.com.br`, papel: 'colaborador', cargo: opcional(c, 'Analista') ?? undefined })
-      foto.vinculo_setor.push({ ...foto.vinculo_setor[0], id: `vs-${id}`, usuario_id: id, setor_id: SETORES[i % SETORES.length], modo: 'execucao', vigente_ate: null })
-      pessoas.push(id)
-    }
-  }
+  const pessoas = completarEquipe(foto, Math.min(n, MAX_PESSOAS), c)
   if (!n) return
 
   let s = 0
