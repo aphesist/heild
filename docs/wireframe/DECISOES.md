@@ -1536,7 +1536,7 @@ Formato de cada registro:
 - **Telas e ações:** Início › Visão geral e todas as abas do Painel.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/widgets/{grade,widget}.tsx`, `components/widgets/tipos.ts`, `index.css`.
-- **Situação:** proposta.
+- **Situação:** decidida pela coordenação (23/12/2026).
 
 #### 2026-12-23 · WF-QA-A · O que é edição no lugar e o que continua formulário
 
@@ -1545,7 +1545,7 @@ Formato de cada registro:
 - **Telas e ações:** ficha do cliente, Notas (configuração de captura), Societário (digitação), Contábil (lista mensal), documentos, Tarefas e trilhas, Timesheet, integrante.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** nenhum (`telas/painel/ajustes.tsx` é do grupo).
-- **Situação:** proposta.
+- **Situação:** decidida pela coordenação (23/12/2026).
 
 #### 2026-12-23 · WF-QA-A · Seletor de hora, limpar na data e cor livre no kit
 
@@ -1563,7 +1563,7 @@ Formato de cada registro:
 - **Telas e ações:** Painel › Societário, Notas, DP e Obrigações na visão de carteira.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `dados/s02/colecao.ts`.
-- **Situação:** proposta.
+- **Situação:** decidida pela coordenação (23/12/2026).
 
 #### 2026-12-23 · WF-QA-A · O botão Chat sobe acima do campo no Assistente e no Time
 
@@ -1572,4 +1572,4 @@ Formato de cada registro:
 - **Telas e ações:** Início › Assistente e Time.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `telas/Plataforma.tsx` (uma condição), `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx`.
-- **Situação:** proposta.
+- **Situação:** decidida pela coordenação (23/12/2026).

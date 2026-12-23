@@ -86,5 +86,5 @@ Também foram corrigidos no kit, durante a conversão:
 ## Em aberto
 
 - **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), da trilha WF-QA-B.
-- **Esperando a coordenação.** No kit: o aviso com "Desfazer" (z-60) cobre o "Aplicar" do seletor (z-50) quando os dois caem no canto de baixo.
+- **Resolvido no kit.** O seletor aberto fica acima do aviso com "Desfazer", e o aviso acima de gaveta e diálogo: a ordem está nos tokens `--camada-*` (`index.css`). Os atalhos de data saem do hoje da demonstração.
 - **Dado perdido.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados.

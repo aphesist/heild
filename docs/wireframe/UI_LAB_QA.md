@@ -28,6 +28,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `contraste` | texto abaixo de 4,5:1 (3:1 no texto grande), com o fundo real atrás (camadas, transparência, gradiente na altura do elemento e opacidade); controles desabilitados não contam (WCAG) |
 | `vao` | widget com mais da metade do corpo vazia, card vazio, célula vazia no meio da grade de widgets |
 | `dado-cru` | id no lugar do nome ("c4"), `undefined`, `NaN`, data inválida ou separador dobrado ("· ·") à vista |
+| `colunas-desalinhadas` | numa `ListaColunas`, a mesma coluna começa (ou, alinhada ao fim, termina) a mais de 1px do lugar que tem na primeira linha |
 | `sobreposicao` (controle coberto) | botão, link ou campo coberto por outro que flutua (o botão Chat sobre o "enviar"), só onde rolar não resolve |
 | `fora-do-card` | texto, botão, selo ou campo que passa da borda do card (ou da tela) |
 
