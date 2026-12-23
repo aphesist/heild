@@ -358,15 +358,15 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `b4ad4c5` (com o #58 dentro). Três rodadas completas, uma suíte por vez, todas verdes.
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `d7025fc` (com o #58 e a leva 2 da BE-SYNC, #84, dentro). Três rodadas completas, uma suíte por vez, todas verdes.
 
 | Suíte | Resultado (igual nas três) |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 438 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 474 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 50 passaram |
+| Motor (`npm run test:b2`) | 59 passaram |
 | Integrantes (`npm run test:b3`) | 79 passaram |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
