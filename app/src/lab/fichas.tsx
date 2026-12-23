@@ -243,7 +243,7 @@ function FichaSelos({ p }: { p: ParamsLab }) {
         {[1, 9, 10, 99, 100, 1000].map((n) => (
           <Button key={n} variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Notificações (${n})`}>
             <BellIcon weight="duotone" className="size-5" />
-            <Contador valor={n} className="absolute top-0.5 left-1/2" />
+            <Contador valor={n} className="absolute top-0 left-[58%]" />
           </Button>
         ))}
       </div>

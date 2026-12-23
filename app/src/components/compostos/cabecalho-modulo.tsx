@@ -56,9 +56,9 @@ export function CabecalhoModulo({
           </Button>
         </Tooltip>
         {sino ?? (
-          <Button variant="ghost" size="icon" className={cn('relative shrink-0 rounded-full', naoLidas > 99 && 'mr-3')} aria-label={`Notificações (${naoLidas})`}>
+          <Button variant="ghost" size="icon" className={cn('relative shrink-0 rounded-full', naoLidas > 99 && 'mr-4')} aria-label={`Notificações (${naoLidas})`}>
             <BellIcon className="size-5" />
-            <Contador valor={naoLidas} className="absolute top-0.5 left-1/2" />
+            <Contador valor={naoLidas} className="absolute top-0 left-[58%]" />
           </Button>
         )}
         {cliente}
