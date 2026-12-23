@@ -33,7 +33,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (215 passam, 2 pulados; três rodadas seguidas)
+npm test                              # servidor (232 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -48,16 +48,18 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 
 | Consulta | Piloto: 20 pessoas, 68 mil sessões | 10×: 200 pessoas, 677 mil sessões |
 | --- | --- | --- |
-| Cobertura, 31 dias | 91 ms | 89 ms |
-| Rentabilidade por cliente, mês | 18 ms | 90 ms |
-| Fechamento do mês (cálculo) | 9 ms | 86 ms |
-| Listar sessões de 1 semana (Administrador) | 27 ms | 217 ms |
-| Exportar 500 linhas | 7 ms | 11 ms |
-| Derivar 1 pessoa, 1 dia | 32 ms | 30 ms |
-| Sincronização completa, Colaborador | 84 ms | 188 ms |
-| Sincronização completa, Administrador | 384 ms | **3,3 s** |
+| Cobertura, 31 dias | 209 ms | 169 ms |
+| Rentabilidade por cliente, mês | 33 ms | 201 ms |
+| Fechamento do mês (cálculo) | 21 ms | 214 ms |
+| Listar sessões de 1 semana (Administrador) | 111 ms | 536 ms |
+| Exportar 500 linhas | 18 ms | 15 ms |
+| Derivar 1 pessoa, 1 dia | 61 ms | 50 ms |
+| Sincronização completa, Colaborador | 93 ms | 307 ms |
+| Sincronização completa, Administrador | 841 ms | **6,2 s** |
 
-As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (961 ms na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as tabelas virarem classe 3 (fora da sincronização).
+Medido em 23/12 depois da segunda revisão, numa máquina mais lenta que a da primeira entrega: o commit anterior (`99afaaf`), na mesma máquina e a 10×, deu o mesmo (7,6 s na sincronização do Administrador e 576 ms na listagem), então a diferença não é do código. A tabela compara ordens de grandeza, não garante tempo.
+
+As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as tabelas virarem classe 3 (fora da sincronização).
 
 ## Revisão do PR #66: achado → o que foi feito
 
