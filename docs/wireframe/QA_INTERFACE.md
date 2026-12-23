@@ -265,7 +265,7 @@ Sobre os números:
 | Verificação | Casos | Antes | Depois |
 | --- | --- | --- | --- |
 | `ui-lab-qa.cjs`, telas do grupo (demo, horizonte, membro, escuro × 5 larguras) | 690 | 390 | 0 |
-| `ui-lab-qa.cjs`, telas do sistema inteiro, por causa do kit (95 rotas, 4 variantes × 5 larguras) | 1.630 | não medido | 0 no grupo; 5 em outras trilhas, a 768px (Comunicados e Cobranças) |
+| `ui-lab-qa.cjs`, telas do sistema inteiro, por causa do kit (95 rotas, 4 variantes × 5 larguras) | 1.630 | não medido | 0 no grupo; 5 em outras trilhas, a 768px (Comunicados e Cobranças), zerados na rodada final |
 | `ui-lab-qa.cjs`, telas do grupo com 7 cenários de volume (390, 1024, 1440) | 720 | 8 (o cartão do chat) | 0 |
 | `ui-lab-qa.cjs`, Timesheet em volume e variantes, sem cliente escolhido | 349 | não havia | 0 |
 | `ui-lab-qa.cjs`, widgets do Início e do Painel (390 e 1440) | 16.586 | não medido | 5, corrigidos e reconferidos em 276 casos, 0 |
@@ -277,6 +277,8 @@ Sobre os números:
 
 Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo com a máquina ocupada; repetido em 6 casos, passou. Com 0 itens, 15 passos do Timesheet não existem: a tela é o estado vazio.
 
+**Rodada final, com todas as trilhas juntas** (código `3303e3fa`): todas as 100 rotas, quatro larguras e seis variantes, 2.308 casos, 0 achados; Lab, 3.724 casos, 0. A contagem por módulo está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md).
+
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
 - O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.
@@ -284,5 +286,6 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 - "0 vencidas" ao lado de uma obrigação "atrasada": contador e selo passam a usar o mesmo prazo.
 - "Lançar" fora da tela no celular, empurrado por "Repetir os de ontem".
 - "Ver tudo" em widget que já mostrava tudo; escolhas com o desenho do navegador no meio das do sistema (14 trocadas); selo com o ícone colado na borda.
+- Já na junção: "0" solto em Armazenamento, BPO e Resultado; "Carteira · 1…" no lugar da quantidade, a 1024; 409 pendências em sequência no Início do app do cliente. Os dois primeiros viraram regra.
 
 **Componentes compartilhados:** os pedidos à coordenação foram autorizados e estão feitos; a lista está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 4.

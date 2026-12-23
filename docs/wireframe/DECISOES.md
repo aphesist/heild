@@ -1829,3 +1829,21 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx` (só `SeletorMultipla`; a WF-QA-A mexe em outra parte do arquivo).
 - **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · Avisos ficam acima do botão Chat, do campo e da janela flutuante
+
+- **Decisão:** a pilha de avisos soma a altura do botão Chat (`--espaco-chat`) à do campo de escrever (`--desvio-campo`), agora também o da gaveta do Chat e o da comunicação interna. Com a janela flutuante de conversa aberta, fica acima do campo dela; minimizada, acima da barra (`--desvio-janela`).
+- **Por quê:** o aviso cobria o botão Chat em toda tela a partir de 768px e, com a conversa aberta, o campo e o "Enviar".
+- **Telas e ações:** todas; o botão Chat não muda de lugar por causa da janela.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/desvio-campo.ts`, `ambiente/interface.tsx`, `telas/ModuloTela.tsx`, `telas/interna/{pecas,JanelaFlutuante}.tsx`.
+- **Situação:** pedido da coordenação; a janela flutuante foi achada na prova.
+
+#### 2026-12-23 · WF-QA-A · Escolha múltipla: "Pronto" à vista também até 7 opções
+
+- **Decisão:** até 7 opções a lista também tem teto e rola por dentro, com o "Pronto" embaixo, sempre à vista. A ficha de várias linhas tem canto `rounded-xl` em vez de pílula.
+- **Por quê:** com nomes longos, o "Pronto" ficava abaixo da dobra do seletor em 768 e 1024, e o texto de três linhas encostava na curva.
+- **Telas e ações:** todo valor editável de escolha múltipla. Completa a decisão da WF-QA-C acima.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx`.
+- **Situação:** proposta.

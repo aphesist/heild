@@ -29,12 +29,12 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `toque` | alvo menor que 44px com toque (390 e 768), contando a área invisível e o rótulo |
 | `contraste` | texto abaixo de 4,5:1 (3:1 no texto grande), com o fundo real atrás (camadas, transparência, gradiente na altura do elemento e opacidade); controles desabilitados não contam (WCAG) |
 | `vao` | widget com mais da metade do corpo vazia, card vazio, célula vazia no meio da grade de widgets |
-| `dado-cru` | id no lugar do nome ("c4"), `undefined`, `NaN`, data inválida ou separador dobrado ("· ·") à vista |
+| `dado-cru` | id no lugar do nome ("c4"), `undefined`, `NaN`, data inválida ou separador dobrado ("· ·") à vista; também o "0" solto entre blocos, sobra de `{total && <div>…}` com número |
 | `colunas-desalinhadas` | numa `ListaColunas`, a mesma coluna começa (ou, alinhada ao fim, termina) a mais de 1px do lugar que tem na primeira linha |
 | `sobreposicao` (controle coberto) | botão, link ou campo coberto por outro que flutua (o botão Chat sobre o "enviar"), só onde rolar não resolve |
 | `sobreposicao` (pilha de avisos) | em repouso, a pilha passa da altura de um aviso e das bordas, tem mais de três vivos ou um recolhido recebe clique |
 | `texto-espremido` (partido no meio) | um número, uma palavra de até 18 letras ou um código cai em duas linhas ("119980" e "0 min"; "co", "ncl", "uir"; "FIS-" e "019"). Sequência de 25 caracteres ou mais sem espaço (chave de nota, linha digitável) quebra de propósito |
-| `corte-esconde-dado` | reticências (`truncate`, `line-clamp`) escondem data, competência, hora, valor ou percentual, ou caem logo depois de "até", "às" ou "desde". Nome, empresa e e-mail podem cortar. Ficam de fora CNPJ e sequência com mais de 24 caracteres sem espaço. Exceção se marca com `data-corte-livre`, só onde o corte não perde dado: prévia de mensagem que abre inteira ao clicar e rótulo fixo (nome de etapa, "limpar", setor e cliente no calendário) |
+| `corte-esconde-dado` | reticências (`truncate`, `line-clamp`) escondem data, competência, hora, valor ou percentual, ou a quantidade do fim ("Carteira · 146"), ou caem logo depois de "até", "às" ou "desde". Nome, empresa e e-mail podem cortar. Ficam de fora CNPJ e sequência com mais de 24 caracteres sem espaço. Exceção se marca com `data-corte-livre`, só onde o corte não perde dado: prévia de mensagem que abre inteira ao clicar e rótulo fixo (nome de etapa, "limpar", setor e cliente no calendário) |
 | `fora-do-card` | texto, botão, selo ou campo que passa da borda do card (ou da tela) |
 
 ### O que mudou no script com a onda 2 (WF-QA-A e WF-QA-B)
@@ -43,7 +43,10 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Rotas de detalhe** (`lib/rotas-qa.cjs`): fichas, gavetas e subvisões entram com um passo depois do endereço (`#/timesheet/meu#lancar`). Passo que não existe na variante (a ficha de um item com zero itens) sai em `semPasso`; passo que quebra sai inteiro no relatório.
 - **`QA_NAVEGADORES=<n>`** muda quantos navegadores rodam juntos. Foto que não sai no tempo é tentada de novo e fica em `semFoto`, sem derrubar a rodada.
 - **`role="slider"`** (o canto do widget) não conta como alvo de toque pequeno: a área invisível tem 44px e a alternativa está no menu.
-- **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista, contador, pilha de avisos (1, 3 e 5) endereço depois do acesso negado, menu perto do pé da tela, menu da conta e a lista completa na gaveta (400 itens, em uma coluna e em grade, sem buraco ao rolar).
+- **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista, contador, pilha de avisos (1, 3 e 5), endereço depois do acesso negado, menu perto do pé da tela, menu da conta, a lista completa na gaveta (400 itens, em uma coluna e em grade, sem buraco ao rolar) e avisos que não cobrem o botão Chat, o campo de escrever nem a janela flutuante (390, 768, 1024 e 1440).
+- **App do cliente nos cenários:** a régua entra no app em cada cenário (`#/app/…`); se não conseguir entrar, `semPasso` diz, para a tela de entrada não contar como aba certa.
+- **Esmaecido:** só é cobrado com 16px ou mais escondidos; menos que isso é a sobra da última linha.
+- **Ficha `multipla-longa`:** a escolha múltipla com 0, 7, 8 e 200 opções.
 - **Tela que quebra:** se o Lab não desenha o caso pedido, o `ui-lab-qa.cjs` registra um achado `erro` e recarrega a página; antes, os casos seguintes saíam em branco e contavam como certos.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.

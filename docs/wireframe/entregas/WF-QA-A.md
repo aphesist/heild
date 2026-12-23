@@ -1,12 +1,12 @@
 # Entrega WF-QA-A · Interface certa em todos os estados (Início, Painel, Tarefas, Timesheet e comunicação interna)
 
-Branch `wf-qa-a`, criado de `origin/wireframe`, com o `wireframe` de 23/12 já trazido (validade de convite, regra do CNPJ e CRM de número único, PR 63). Sem migração e nada em nuvem.
+Branch `wf-qa-a`, criado de `origin/wireframe`, com o `wireframe` de 23/12 já trazido por inteiro (`bfb64924`: PRs 63, 70, 71, 72, 74, 76, 79, 80 e 82). Sem migração e nada em nuvem.
 
 ## O que foi feito
 
 ### 1. Itens abertos do QA_INTERFACE
 
-I-3 a I-6, P-1, P-4 a P-6, P-8 a P-10 e T-1 a T-4 fechados; o como de cada um está na tabela de [QA_INTERFACE.md](../QA_INTERFACE.md), seção 3, e o resumo na seção 8.
+I-3 a I-6, P-1, P-4 a P-6, P-8 a P-10 e T-1 a T-4 fechados; o como de cada um está na tabela de [QA_INTERFACE.md](../QA_INTERFACE.md), seção 3, e o resumo na seção 10.
 
 ### 2. Volume
 
@@ -47,13 +47,40 @@ Depois da primeira entrega, a coordenação autorizou os dez pedidos de componen
 | Cartão de aprovação no chat | o prazo desce para baixo do resumo em vez de sair do cartão |
 | `Interruptor` | desligado visível no claro e no escuro |
 | `ProgressoTrabalho` | título em até duas linhas |
+| Avisos × Chat | a pilha sobe acima do botão flutuante de Chat, do campo de escrever da gaveta e da janela flutuante (aberta ou minimizada), em todas as larguras |
+| Escolha múltipla | até 7 opções a lista tem teto e rola por dentro, então "Pronto" fica sempre à vista; acima disso segue a lista com busca da WF-QA-C |
+| Faixa de opções, ficha e barra de ações | canto que acompanha a altura: em duas linhas, a pílula deixava a opção ativa para fora da curva |
+| Seletor de cliente | o nome encurta e a quantidade fica inteira ("Carteira · 146"; a 1024 saía "Carteira · 1…") |
+| Código, e-mail e caminho | `ValorEditavel` e as telas não partem mais CNPJ, chave e e-mail no meio (`semQuebrarCodigo`, `wrap-anywhere`) |
 | 44px no toque | regra escrita no [PADRAO_DE_INTERFACE.md](../PADRAO_DE_INTERFACE.md), "Linha com ação tem 44px no toque" |
 | `SeletorData` | atalhos e mês saem do hoje da demonstração (18/11/2026) |
 | `CampoEscolha`, `BarraUso`, "Responsável:" | reticências, valor inteiro e rótulo sem espremer |
 
 Também saíram desta rodada: datas da semente comparadas com o hoje da demonstração (e não com o relógio da máquina), CNPJ com letras comparado inteiro na abertura de empresa, "Equipe" no lugar de "Usuários" e a equipe dos cenários crescendo pelo auxiliar comum da WF-EQUIPE.
 
-### 5. Olho de designer
+### 5. Junção com as outras trilhas
+
+Com os outros PRs dentro, a régua passou por todos os módulos, e o que ela acusou em tela de outra trilha foi corrigido aqui:
+
+- **Dado escondido pelo corte:** listas do CRM, Financeiro, BPO, Equipe e carteira usam `TextoLinha`: nome encurta, data, prazo e valor ficam.
+- **Configurações:** feriado, tema, armazenamento e conectores com texto longo não espremem mais o nome.
+- **"0" solto na tela:** condição com número em Armazenamento, BPO (Aprovações e Fila) e Resultado. Regra nova no detector.
+- **App do cliente em volume:** a régua só o abria na demonstração; agora entra nele em todos os cenários. No Início, cada bloco mostra 5 e "Ver todas (N)" (antes, 409 pendências em sequência); em Pedidos e Assinaturas o selo desce em vez de espremer o nome.
+
+O que foi resolvido à mão:
+
+| Arquivo | O que ficou |
+| --- | --- |
+| `ver-como.tsx` | as duas: camada pelo token e largura que não passa da tela |
+| `abas-segmentadas.tsx` | a desta trilha (aba ativa à vista) |
+| `seletores.tsx` | `SeletorMultipla` da WF-QA-C, com o teto e o canto daqui; `SeletorLista` com `TextoLinha`; hoje da demonstração |
+| `edite-no-computador.tsx`, `lista-com-teto.tsx`, `varrer.cjs` | a do `wireframe`; na lista, também a virtualização em grade |
+| `ArquivosTela.tsx`, `fila-atencao.tsx`, `TemaTela.tsx` | a do `wireframe` (quebra em vez de cortar) |
+| `tema-s09.tsx` | as duas: corte livre e sigla inteira |
+| `cenario.ts` | os cenários de todos os módulos, com a equipe por último |
+| `DECISOES.md`, `EDICAO_NO_LUGAR.md`, `QA_INTERFACE.md` | união; aqui o resumo desta trilha virou a seção 10 |
+
+### 6. Olho de designer
 
 Prints de cada rota do grupo nas cinco larguras, claro e escuro, mais o Horizonte e o Membro. O que saiu daí e nenhum script acusava:
 
@@ -66,14 +93,38 @@ Prints de cada rota do grupo nas cinco larguras, claro e escuro, mais o Horizont
 - no Meu tempo, sessões simultâneas se cobriam e a régua do dia ia além da meia-noite; agora dividem a altura e a régua para às 24h;
 - área de toque de um valor cobrindo o valor da linha de cima.
 
-Três regras novas no detector para isso não voltar: **controle coberto**, **dado cru** e **colunas desalinhadas**.
+Regras novas no detector para isso não voltar: **controle coberto**, **dado cru** (com o "0" solto) e **colunas desalinhadas**.
 
 ## Contagem
+
+### Rodada final, com tudo junto
+
+No código `3303e3fa` (o `wireframe` `bfb64924` já dentro; depois dele, só documentos): 400 casos por variante, em 390, 768, 1024 e 1440, nas variantes demo, escuro, `cen:i0`, `cen:i200`, `cen:i15.tl.ve` e `cen:i50.ts:escuro`.
+
+| Módulo | Rotas | Casos | Achados |
+| --- | --- | --- | --- |
+| Início | 3 | 72 | 0 |
+| Painel | 16 | 384 | 0 |
+| Tarefas e trilhas | 4 | 96 | 0 |
+| Timesheet | 13 | 292 | 0 |
+| Comunicação interna | 4 | 96 | 0 |
+| CRM | 4 | 96 | 0 |
+| Financeiro | 7 | 168 | 0 |
+| BPO | 13 | 312 | 0 |
+| BPO entre escritórios | 18 | 360 | 0 |
+| Arquivos | 2 | 48 | 0 |
+| Configurações | 8 | 192 | 0 |
+| App do cliente | 8 | 192 | 0 |
+| **Total** | **100** | **2.308** | **0** |
+
+Com 0 itens são 308 casos: sem contratante não existe a frente "Contratantes" (72) e, sem tempo lançado, 20 passos do Timesheet também não. Lab: 3.724 casos, 0 achados. Nenhum erro de JavaScript.
+
+### Durante a trilha
 
 | Verificação | Casos | Antes | Depois |
 | --- | --- | --- | --- |
 | `ui-lab-qa.cjs`, telas do grupo (demo, horizonte, membro, escuro × 5 larguras) | 690 | 390 | 0 |
-| `ui-lab-qa.cjs`, telas do sistema inteiro, por causa do kit (95 rotas, 4 variantes × 5 larguras) | 1.630 | não medido | 0 no grupo; 5 em outras trilhas, a 768px (Comunicados e Cobranças) |
+| `ui-lab-qa.cjs`, telas do sistema inteiro, por causa do kit (95 rotas, 4 variantes × 5 larguras) | 1.630 | não medido | 0 no grupo; 5 em outras trilhas, a 768px (Comunicados e Cobranças), zerados na rodada final |
 | `ui-lab-qa.cjs`, telas do grupo com 7 cenários de volume (390, 1024, 1440) | 720 | 8 (o cartão do chat) | 0 |
 | `ui-lab-qa.cjs`, Timesheet em volume e variantes, sem cliente escolhido | 349 | não havia | 0 |
 | `ui-lab-qa.cjs`, widgets do Início e do Painel (390 e 1440) | 16.586 | não medido | 5, corrigidos e reconferidos em 276 casos, 0 |
@@ -87,14 +138,14 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 ## Testes
 
-No modo local, sem `.env.local`, no build com o `wireframe` já integrado (CRM de número único incluído):
+No modo local, sem `.env.local`, no build do `3303e3fa`:
 
 - `npm run build` com as regras de rolagem e de raios, e typecheck: certos.
-- Suíte completa verde: `fundacao-fumaca`, `s01` a `s10`, `s06b`, `s08a` a `s08d`, `s09b` (17 de 17), mais o `s05b` do CRM.
-- `qa-edicao.cjs`: 258 casos, 0 com falha. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
-- `prova-de-data.cjs`: 28 de 28 telas iguais com o relógio da máquina em 15/06/2027.
+- Suíte completa verde, 21 de 21: `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c` (no servidor de desenvolvimento), `s09d` e `qa-financeiro-bpo`.
+- `qa-edicao.cjs`: 276 casos, 0 com falha. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
+- `prova-de-data.cjs`: telas iguais com o relógio da máquina em 15/06/2027.
 
-A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Timesheet (`7a200eb`), que os roteiros não usam; as telas em volume e o `qa-edicao` rodaram já com ele.
+Não repetido na rodada final: a frente de widgets (cada widget em todos os tamanhos e estados), medida antes da junção.
 
 ## Arquivos compartilhados tocados
 
@@ -112,6 +163,8 @@ A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Times
 | `ambiente/contadores-s01.ts` | o número do Timesheet no menu é o das confirmações da pessoa, não o do exemplo |
 | `telas/bpo/ConfigBpo.tsx` | alçada sem autor não mostra "null" (duas linhas) |
 | `ambiente/loja.tsx` | uma linha: status da conversa muda pelo sistema na resposta simulada |
+| `lib/desvio-campo.ts`, `telas/ModuloTela.tsx`, `JanelaFlutuante.tsx` | avisos acima do Chat, do campo e da janela |
+| `telas/{crm,financeiro,bpo,config,arquivos}`, `cliente/{inicio,pedidos,assinaturas}.tsx` | correções da junção (seção 5) |
 | `dados/s02/colecao.ts` | semente só com clientes do escritório |
 | `dados/timesheet-tempo.ts` | memória das contas do Timesheet |
 | `nucleo/semente/cenario.ts`, `nucleo/semente/cenarios/*` | cenários de volume |
@@ -120,11 +173,8 @@ A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Times
 
 ## O que falta
 
-- Trazer o `wireframe` uma vez, quando a coordenação avisar que os outros quatro PRs entraram, e repetir a conferência.
-- Dois achados do QA em telas de outras trilhas, a 768px, para reconferir nessa junção: em Comunicados (CRM), a área de toque de um valor cobre o botão "Documentos da competência"; em Cobranças (Financeiro), um vão de 122px no fim de uma coluna.
-- Rolagem: levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit e fechar os casos que a régua mais exigente dela acusa; depende do #71.
-- Peso com 200 itens: medido, não é a casca. É o trabalho simulado que "termina" a cada 400 ms no cenário de volume. A correção já está no `cenario.ts` da WF-QA-B (#71): nas Conversas do CRM, 15 s de tela parada caíram de 24 s de tarefas longas para 0,7 s. Medir de novo na junção.
-- Gavetas de Alçadas e de NFS-e do escritório: são do Financeiro, avisadas à WF-QA-B.
+- **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
+- **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
 ## Como testar
 
