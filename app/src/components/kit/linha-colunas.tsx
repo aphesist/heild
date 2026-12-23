@@ -9,6 +9,9 @@ import { cn } from '@/lib/utils'
  *   - `conteudo`: a trilha tem o tamanho do conteúdo (selo, valor, ação), então
  *     um selo comprido alarga a coluna em vez de vazar sobre a vizinha;
  *   - `NNrem`: largura fixa só para texto, que trunca (nunca para selo).
+ * A grade é uma só, da lista: as linhas (e o cabeçalho) a herdam por `subgrid`, e
+ * por isso a mesma coluna começa no mesmo x em todas, com texto curto ou longo.
+ * O que ficar entre a lista e a linha (borda, item que abre) usa `GrupoColunas`.
  * Abaixo da quebra (largura do contêiner, não da tela), as colunas `largo`
  * somem e as `abaixo` descem para a linha de baixo, sob a coluna fluida.
  */
@@ -40,7 +43,8 @@ export function ListaColunas({ colunas, quebra = 'larga', cabecalho = true, clas
     '--coluna-abaixo': Math.max(1, estreitas.findIndex((c) => c.largura === 'fluida') + 1),
   } as CSSProperties
   return (
-    <div role="table" aria-label={rotulo} data-quebra={quebra} className={cn('lista-colunas flex min-w-0 flex-col', className)} style={estilo} {...props}>
+    <div role="table" aria-label={rotulo} data-quebra={quebra} className={cn('lista-colunas min-w-0', className)} style={estilo} {...props}>
+      <div role="presentation" className="grade-colunas">
       {cabecalho && (
         <div role="row" className={cn('linha-colunas text-muted-foreground border-b pb-1.5 text-xs', classeCabecalho)} data-cabecalho>
           {colunas.map((c, i) => (
@@ -51,8 +55,14 @@ export function ListaColunas({ colunas, quebra = 'larga', cabecalho = true, clas
         </div>
       )}
       {children}
+      </div>
     </div>
   )
+}
+
+/** O que envolve uma linha dentro da lista (a borda, a linha mais o detalhe que abre embaixo): passa a grade adiante. */
+export function GrupoColunas({ className, ...props }: ComponentProps<'div'>) {
+  return <div className={cn('grupo-colunas', className)} {...props} />
 }
 
 function classeCelula(c?: Pick<ColunaLista, 'largo' | 'abaixo' | 'alinhar'>) {

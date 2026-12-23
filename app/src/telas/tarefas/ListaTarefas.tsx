@@ -5,7 +5,7 @@ import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
-import { BarraLote, CaixaSelecao, Celula, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
+import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
 import { nomeCurtoAtividade } from '@/dados/atividades-s04'
@@ -210,7 +210,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
   const feitas = filhas.filter((x) => x.status === 'concluida').length
   const rapida = t.status === 'a_fazer' ? { rotulo: 'Iniciar', icone: <PlayIcon />, f: () => executar(() => acoesTarefa.iniciar(t.id), { sucesso: 'Iniciada' }) } : t.status === 'aguardando_cliente' ? { rotulo: 'Cobrar', icone: <PaperPlaneTiltIcon />, f: onAbrir } : t.status === 'em_revisao' ? { rotulo: 'Revisar', icone: <EyeIcon />, f: onAbrir } : !statusFinal(t.status) ? { rotulo: 'Concluir', icone: <CheckIcon />, f: () => executar(() => acoesTarefa.concluir(t.id), { sucesso: 'Concluída' }) } : null
   return (
-    <div className="border-border/60 border-b last:border-b-0">
+    <GrupoColunas className="border-border/60 border-b last:border-b-0">
       <LinhaColunas className="hover:bg-accent/50 rounded-md px-1 py-2">
         <button type="button" onClick={onPrevia} aria-expanded={aberta} aria-label={`Pré-visualizar ${t.titulo}`} className="text-muted-foreground hover:text-foreground cursor-pointer rounded p-0.5">
           {aberta ? <CaretDownIcon className="size-3.5" /> : <CaretRightIcon className="size-3.5" />}
@@ -302,7 +302,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           </div>
         </div>
       )}
-    </div>
+    </GrupoColunas>
   )
 }
 

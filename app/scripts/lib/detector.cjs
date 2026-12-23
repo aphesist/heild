@@ -500,6 +500,30 @@ function detectar(opcoes) {
     if (m && (visivel(el) || el.tagName === 'OPTION')) add('dado-cru', `"${m[0].trim()}" em "${t.slice(0, 80)}"`, el)
   }
 
+  // Lista em colunas: a mesma coluna começa no mesmo x em todas as linhas e no cabeçalho (a alinhada ao fim termina no
+  // mesmo x). Compara a caixa das células, não o texto; a centralizada e a que desceu para a linha de baixo não contam.
+  for (const lista of document.querySelectorAll('.lista-colunas')) {
+    if (!visivel(lista)) continue
+    const linhas = [...lista.querySelectorAll('.linha-colunas')].filter((l) => l.closest('.lista-colunas') === lista && visivel(l))
+    const ref = new Map()
+    linhas: for (const l of linhas) {
+      const topo = l.firstElementChild?.getBoundingClientRect()
+      for (const [k, c] of [...l.children].entries()) {
+        const b = c.getBoundingClientRect()
+        const lado = cs(c).justifySelf
+        if (!b.width || !topo || b.top >= topo.bottom || /center/.test(lado)) continue
+        const fim = /end|right/.test(lado)
+        const x = fim ? b.right : b.left
+        const chave = `${k}${fim}`
+        if (!ref.has(chave)) ref.set(chave, x)
+        else if (Math.abs(ref.get(chave) - x) > 1) {
+          add('colunas-desalinhadas', `coluna ${k + 1} em ${Math.round(x)}px e, na primeira linha, em ${Math.round(ref.get(chave))}px`, c)
+          break linhas
+        }
+      }
+    }
+  }
+
   // Controle coberto por outro que flutua (o botão Chat sobre o "enviar"). Só conta onde rolar não resolve:
   // o que está numa área com rolagem sai de baixo, a não ser que os dois rolem juntos; gaveta, menu e aviso cobrem de propósito.
   const controle = 'button, a[href], input, select, textarea'
@@ -523,6 +547,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'dado-cru', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'dado-cru', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }

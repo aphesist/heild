@@ -292,11 +292,25 @@
 .lista-colunas {
   container: lista-colunas / inline-size;
 }
-.linha-colunas {
+/* Uma grade só para a lista inteira: o cabeçalho e as linhas são subgrades dela. */
+.grade-colunas {
   display: grid;
   grid-template-columns: var(--colunas-estreito);
-  align-items: center;
   column-gap: calc(var(--spacing) * 3);
+}
+.grade-colunas > *,
+.grupo-colunas > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.linha-colunas,
+.grupo-colunas {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.linha-colunas {
+  align-items: center;
   row-gap: calc(var(--spacing) * 1);
 }
 .linha-colunas > .celula-largo {
@@ -313,7 +327,7 @@
   display: none;
 }
 @container lista-colunas (min-width: 40rem) {
-  [data-quebra='media'] .linha-colunas {
+  [data-quebra='media'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='media'] .linha-colunas > .celula-largo {
@@ -325,7 +339,7 @@
   }
 }
 @container lista-colunas (min-width: 56rem) {
-  [data-quebra='larga'] .linha-colunas {
+  [data-quebra='larga'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='larga'] .linha-colunas > .celula-largo {
@@ -337,7 +351,7 @@
   }
 }
 @container lista-colunas (min-width: 72rem) {
-  [data-quebra='extra'] .linha-colunas {
+  [data-quebra='extra'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='extra'] .linha-colunas > .celula-largo {
