@@ -106,7 +106,10 @@ function conferirIndice(antes: Linha | undefined, linha: Linha | null, automatic
   const mexida = DO_ACESSO.find((k) => canonizar(extras(antes)[k] ?? null) !== canonizar(extras(linha)[k] ?? null))
   if (mexida && (noIndice || automatico || mexida === 'enviado_por_login')) throw recusar(`extras.${mexida}`)
   if (antes && canonizar(antes.mensagem_id ?? null) !== canonizar(linha.mensagem_id ?? null)) throw recusar('mensagem_id')
-  if (antes && (noIndice || automatico) && regraDoDocumento(antes) && !regraDoDocumento(linha)) throw recusar('tipo')
+  // O tipo, e não só a regra: a área de folha que ficou em `extras` seguraria a regra só até ser recalculada.
+  if (antes && (noIndice || automatico) && regraDoDocumento(antes) && (!regraDoDocumento(linha) || (regraDoDocumento({ tipo: antes.tipo }) && !regraDoDocumento({ tipo: linha.tipo })))) throw recusar('tipo')
+  // O que o cliente enviou ele vê sempre: a origem não muda depois, e integrante não a inventa.
+  if (antes ? canonizar(antes.origem ?? null) !== canonizar(linha.origem ?? null) : automatico && linha.origem === 'upload_cliente_app') throw recusar('origem')
   if (automatico && linha.visivel_ao_cliente && !antes?.visivel_ao_cliente) throw recusar('visivel_ao_cliente')
   if (automatico && antes && (antes.cliente_id ?? null) !== (linha.cliente_id ?? null)) throw recusar('cliente_id')
   if (!noIndice) return

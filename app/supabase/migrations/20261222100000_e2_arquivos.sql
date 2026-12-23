@@ -88,7 +88,7 @@ create table public.documento_arquivo (
   visibilidade_forcada boolean,
   visibilidade_motivo text,
   visibilidade_por text,
-  conferencia text check (conferencia in ('cliente_desconhecido','cliente_mudou','conflito')),
+  conferencia text check (conferencia in ('cliente_desconhecido','cliente_mudou','captura','conflito')),
   conferencia_detalhe jsonb,
   -- Falso no que a varredura achou e ligou ao cliente só pelo nome ou CNPJ da pasta: é palpite, e o
   -- cliente não vê até uma pessoa confirmar a pasta (`raiox.decidir`) ou o documento.

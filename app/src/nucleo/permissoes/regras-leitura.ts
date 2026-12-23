@@ -129,7 +129,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   bpo_perfil: r(por('bpo.ler'), 'dele'),
   bpo_conexao_erp: r(por('bpo.ler'), 'dele'),
   bpo_conta_bancaria: r(por('bpo.ler'), 'dele'),
-  bpo_fornecedor: r(por('bpo.ler')),
+  bpo_fornecedor: r(por('bpo.ler'), 'dele'),
   bpo_conta: r(por('bpo.ler'), 'dele'),
   bpo_lote: r(por('bpo.ler'), 'dele'),
   bpo_alcada: r(por('bpo.ler'), 'dele'),

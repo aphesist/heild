@@ -106,6 +106,10 @@ export function visibilidade(o: { cliente_id: string | null; tipo: string; orige
 /** Por que o documento está escondido quando quem o mostraria foi integrante ou automação (`visibilidade_por = 'sistema'`). */
 export const ESPERA_PESSOA = 'Registrado ou movido por integrante: o cliente vê quando uma pessoa mostrar ou aprovar o envio.'
 
+export const ESPERA_CAPTURA = 'Capturado pela extensão: o cliente vê quando uma pessoa confirmar, na plataforma, de quem é.'
+/** As conferências em que falta uma pessoa dizer de que cliente é o documento. Enquanto falta, ele não aparece. */
+export const ESPERA_DONO: readonly unknown[] = ['cliente_desconhecido', 'cliente_mudou', 'captura']
+
 /** O que decide se o documento aparece ao cliente agora, na parte física e no índice. */
 export interface EstadoDaPosicao {
   cliente_id?: string | null
@@ -126,7 +130,7 @@ export function posicao(o: EstadoDaPosicao, obter: (id: string) => Marca | undef
   const v = visibilidade({ cliente_id: o.cliente_id ?? null, tipo: o.tipo, origem: o.origem, pasta: o.pasta, forcada: o.forcada ?? null }, obter)
   if (o.arquivado_em) return { visivel: false, area: v.area }
   if (o.origem === 'upload_cliente_app') return { visivel: Boolean(o.cliente_id), area: v.area }
-  const presa = o.estado !== 'disponivel' || o.conferencia === 'cliente_desconhecido' || o.conferencia === 'cliente_mudou' || o.dono_confirmado === false
+  const presa = o.estado !== 'disponivel' || ESPERA_DONO.includes(o.conferencia) || o.dono_confirmado === false
   return { visivel: !presa && v.visivel, area: v.area }
 }
 

@@ -4,7 +4,7 @@ import { FILAS_ARQUIVOS } from '../filas.ts'
 import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
   AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, naPastaDoEscritorio, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
-  ESPERA_PESSOA, type EstadoDaPosicao, type TipoDocumento,
+  ESPERA_DONO, ESPERA_PESSOA, type EstadoDaPosicao, type TipoDocumento,
 } from '../regras.ts'
 import { avisoSemProva, naTrilha, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from '../remetente.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
@@ -12,6 +12,7 @@ import { hashDoToken, tokenDe } from '../segredo.ts'
 const Motivo = z.string().trim().min(3).max(280)
 const Nome = z.string().trim().min(1).max(200)
 const HORA = 3_600_000
+const SO_PESSOA_TIRA_DE_PESSOAL = 'Só uma pessoa, na tela, tira um documento do tipo de pessoal.'
 
 /** A regra de posição, com as marcas lidas do banco do pedido. */
 const posicaoAtual = (o: EstadoDaPosicao) => posicao(o, (id) => obter('pasta_visivel', id) as { visivel: boolean; area?: string | null } | undefined)
@@ -64,9 +65,14 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   }
   const quando = agora()
   const nome = nomeSeguro(e.nome_arquivo ?? envio.nome_arquivo)
+  if (anterior && automatico && e.tipo && regraDoDocumento(anterior) && !regraDoDocumento({ tipo: e.tipo })) throw erro('REGRA_DE_NEGOCIO', SO_PESSOA_TIRA_DE_PESSOAL)
+  // A versão nova nasce onde a anterior estava, e escondida se ela estava: trocar o arquivo não mostra nada.
+  const anteriorArq = anterior ? obter('documento_arquivo', anterior.id) : undefined
+  const forcada: boolean | null = !anterior ? null : anteriorArq ? (anteriorArq.visibilidade_forcada ?? null) : anterior.visivel_ao_cliente ? null : false
+  const heranca = anteriorArq ? { visibilidade_motivo: anteriorArq.visibilidade_motivo ?? null, visibilidade_por: anteriorArq.visibilidade_por ?? null, ...(anteriorArq.conferencia && anteriorArq.conferencia !== 'conflito' ? { conferencia: anteriorArq.conferencia, conferencia_detalhe: anteriorArq.conferencia_detalhe ?? null } : {}), dono_confirmado: anteriorArq.dono_confirmado } : {}
   const tipo = e.tipo ?? (anterior?.tipo as TipoDocumento | undefined) ?? tipoPeloNome(nome)
   const origem = c.cliente ? 'upload_cliente_app' : envio.dispositivo_id ? 'captura_governo' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
-  const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? pastaDoTipo(tipo)))
+  const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? anteriorArq?.pasta ?? pastaDoTipo(tipo)))
   const v = posicaoAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, estado: 'aguardando_conferencia' })
   const id = novoIdPadrao('doc')
   const comum = { id, escritorio_id: bancoAtual().escritorioId ?? '', criado_em: quando, atualizado_em: quando }
@@ -81,11 +87,13 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null,
     // A versão nova de um anexo continua sendo daquela mensagem.
     mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
-    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
+    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
-    ...comum, cliente_id: envio.cliente_id ?? null, pasta, pasta_fixada: Boolean(e.pasta) && !c.cliente, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
+    ...comum, cliente_id: envio.cliente_id ?? null, pasta, pasta_fixada: (Boolean(e.pasta) || anteriorArq?.pasta_fixada === true) && !c.cliente, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
+    // O que uma pessoa mostrou não vale para o arquivo novo que um integrante registra: ele espera.
+    ...heranca, visibilidade_forcada: forcada === true && automatico ? null : forcada,
   })
   gravar(tx, 'envio_arquivo', { ...envio, documento_id: id, chave: '', automatico })
   pedirConferencia(doc.escritorio_id, id)
@@ -206,7 +214,7 @@ const confirmado = (c: ChamadaEscrita) => (porAutomacao(c.ctx) ? {} : { dono_con
 
 definirEscrita({
   nome: 'documento.classificar',
-  descricao: 'Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar.',
+  descricao: 'Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar. De integrante, também é só sugestão o tipo que tiraria o documento de pessoal ou o mostraria a outras pessoas do cliente.',
   entrada: z.object({ documento_id: Id, tipo: TipoDocumentoEsquema, competencia: CompetenciaEsquema.optional(), confianca: z.number().min(0).max(1).optional(), setor_id: Id.optional() }),
   erros: ['NAO_ENCONTRADO'],
   executar: (e, c) => {
@@ -215,12 +223,17 @@ definirEscrita({
     const donos = [SETOR_DO_TIPO[d.tipo as TipoDocumento], SETOR_DO_TIPO[e.tipo], e.setor_id].filter((s): s is string => Boolean(s))
     for (const setor_id of new Set(donos.length ? donos : ['contabil'])) c.autorizar({ setor_id, cliente_id: d.cliente_id ?? null })
     const arq = doArquivo(d.id)
-    const triar = e.confianca !== undefined && e.confianca < CONFIANCA_MINIMA
     // A pasta acompanha o tipo só enquanto ninguém a escolheu e ela não veio da origem.
     const acompanha = !arq.pasta_fixada && d.origem !== 'nuvem_escritorio' && d.origem !== 'upload_cliente_app'
     const pasta = acompanha ? pastaDoTipo(e.tipo) : arq.pasta
-    // Mostrar ao cliente é decisão de uma pessoa: classificação de integrante só sugere a pasta.
-    const sugere = acompanha && porAutomacao(c.ctx) && !d.visivel_ao_cliente && revelaria(d, arq, { tipo: e.tipo, pasta })
+    const automatico = porAutomacao(c.ctx)
+    const pessoal = regraDoDocumento({ tipo: e.tipo })
+    // Mostrar ao cliente é decisão de uma pessoa, e mostrar a mais gente dele também: a área diz que logins
+    // veem. No documento que ele não vê, a classificação de integrante só sugere a pasta; no que ele vê, o
+    // tipo que muda a área também é sugestão. Fechar o acesso, para o tipo de pessoal, vale na hora.
+    const sugere = acompanha && automatico && !d.visivel_ao_cliente && revelaria(d, arq, { tipo: e.tipo, pasta })
+    const abre = automatico && !pessoal && (Boolean(regraDoDocumento(d)) || (Boolean(d.visivel_ao_cliente) && revelaria(d, arq, { tipo: e.tipo, pasta })))
+    const triar = abre || (e.confianca !== undefined && e.confianca < CONFIANCA_MINIMA)
     return bancoAtual().transacao((tx) => {
       // Um palpite não tira o documento de pessoal da regra dele: isso é de quem classifica com certeza.
       const sugerido = regraDoDocumento(d) && !regraDoDocumento({ tipo: e.tipo }) ? (d.extras?.tipo_sugerido ?? null) : e.tipo
@@ -232,7 +245,7 @@ definirEscrita({
             ...(acompanha && !sugere ? { pasta } : {}),
           })
       c.evento(tx, { texto: triar ? `deixou ${nomeNaTrilha({ ...d, tipo: e.tipo })} para triar` : `classificou ${nomeNaTrilha({ ...d, tipo: e.tipo })} como ${e.tipo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: e.tipo, confianca: e.confianca ?? null, triar } })
-      return { ...r, triar, ...(sugere && !triar ? { pasta_sugerida: pasta } : {}) }
+      return { ...r, triar, ...(abre ? { tipo_sugerido: e.tipo } : {}), ...(sugere && !triar ? { pasta_sugerida: pasta } : {}) }
     })
   },
 })
@@ -255,7 +268,7 @@ definirEscrita({
     const sugerida = automatico && e.pasta !== undefined && revelaria(d, arq, { pasta: e.pasta, ...(e.cliente_id !== undefined ? { cliente_id: e.cliente_id } : {}) }) ? normalizarPasta(e.pasta) : null
     const pasta = sugerida === null ? e.pasta : undefined
     // Fora de pessoa, o cliente novo é palpite: some dos dois até alguém confirmar (`documento.confirmar_origem`).
-    const esperavaDono = arq.conferencia === 'cliente_desconhecido' || arq.conferencia === 'cliente_mudou'
+    const esperavaDono = ESPERA_DONO.includes(arq.conferencia)
     const troca = !trocaCliente && (automatico || e.cliente_id === undefined || !esperavaDono) ? {} : automatico ? { conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: e.cliente_id ?? null, cliente_anterior: d.cliente_id ?? null }, dono_confirmado: false } : { conferencia: null, conferencia_detalhe: null }
     // A pessoa escolheu a pasta: o que estava escondido só por ter vindo de integrante volta a seguir a pasta.
     const solta = !automatico && e.pasta !== undefined && arq.visibilidade_por === 'sistema'
@@ -322,7 +335,7 @@ definirEscrita({
     if (d.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Documento arquivado não vai ao app.')
     const arq = doArquivo(d.id)
     if (e.visivel !== false && porAutomacao(c.ctx) && revelaria(d, arq, { forcada: e.visivel })) throw erro('REGRA_DE_NEGOCIO', 'Mostrar ao cliente é de uma pessoa. Use documento.enviar_cliente, que pede a aprovação.')
-    if (e.visivel && (arq.conferencia || (arq.dono_confirmado === false && porAutomacao(c.ctx)))) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
+    if (e.visivel && (ESPERA_DONO.includes(arq.conferencia) || (arq.dono_confirmado === false && porAutomacao(c.ctx)))) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     return bancoAtual().transacao((tx) => {
       const r = reposicionar(tx, c, d, arq, { forcada: e.visivel, extras: { visibilidade_forcada: e.visivel }, arquivo: { visibilidade_motivo: e.motivo, visibilidade_por: c.quem, ...(e.visivel ? confirmado(c) : {}) } })
       c.evento(tx, { texto: `${e.visivel === null ? 'devolveu à regra da pasta' : e.visivel ? 'mostrou ao cliente' : 'escondeu do cliente'} ${nomeNaTrilha(d)}: ${e.motivo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { visivel: e.visivel, motivo: e.motivo } })
@@ -362,13 +375,13 @@ definirEscrita({
 
 definirEscrita({
   nome: 'documento.confirmar_origem',
-  descricao: 'Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente).',
+  descricao: 'Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente) ou capturado pela extensão. Confirmado, ele aparece ao cliente se a pasta aparece.',
   entrada: z.object({ documento_id: Id, cliente_id: Id.nullable(), tipo: TipoDocumentoEsquema.optional() }),
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const d = c.documento(e.documento_id)
     const arq = doArquivo(d.id)
-    if (arq.conferencia !== 'cliente_desconhecido' && arq.conferencia !== 'cliente_mudou') throw erro('REGRA_DE_NEGOCIO', 'Esse documento não está esperando confirmação.')
+    if (!ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Esse documento não está esperando confirmação.')
     if (e.cliente_id) {
       if (!obter('cliente', e.cliente_id)) throw naoEncontrei('esse cliente')
       c.autorizar({ cliente_id: e.cliente_id })
@@ -376,9 +389,12 @@ definirEscrita({
     const automatico = porAutomacao(c.ctx)
     if (automatico && e.cliente_id && suspeitaDe(arq)) throw erro('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
     // Quem não é pessoa não desfaz a espera que existe para uma pessoa olhar.
+    if (automatico && arq.conferencia === 'captura') throw erro('REGRA_DE_NEGOCIO', 'Só uma pessoa, na plataforma, confirma o cliente de um arquivo que a extensão capturou.')
     if (automatico && arq.conferencia === 'cliente_mudou') throw erro('REGRA_DE_NEGOCIO', 'Só uma pessoa confirma o cliente de um documento que mudou de dono.')
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, c, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada: null, arquivo: { conferencia: null, conferencia_detalhe: null, dono_confirmado: !automatico } })
+      // O que uma pessoa escondeu deste cliente continua escondido: aqui só se diz de quem é.
+      const escondido = arq.visibilidade_forcada === false && Boolean(arq.visibilidade_por) && arq.visibilidade_por !== 'sistema' && e.cliente_id === (d.cliente_id ?? null)
+      const r = reposicionar(tx, c, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada: escondido ? false : null, arquivo: { conferencia: null, conferencia_detalhe: null, dono_confirmado: !automatico, ...(arq.visibilidade_por === 'sistema' && !automatico ? { visibilidade_motivo: null, visibilidade_por: null } : {}) } })
       c.evento(tx, { texto: `confirmou de quem é ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: e.cliente_id, resumo: { cliente_id: e.cliente_id, era: arq.conferencia } })
       return r
     })
@@ -443,7 +459,7 @@ definirEscrita({
     if (d.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Documento arquivado não vai ao cliente.')
     const arq = doArquivo(d.id)
     if (arq.estado !== 'disponivel') throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência. Tente em instantes.')
-    if (arq.conferencia === 'cliente_desconhecido' || arq.conferencia === 'cliente_mudou') throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
+    if (ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     return bancoAtual().transacao((tx) => {
       const r = reposicionar(tx, c, d, arq, { revelar: true, ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
       if (e.avisar_por_email) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: d.escritorio_id, modelo: 'documento_disponivel', referencia: `${d.id}:${novoIdPadrao('av')}`, documento_ids: [d.id] } })

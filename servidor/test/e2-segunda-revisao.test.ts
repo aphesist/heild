@@ -338,7 +338,13 @@ describe('BPO: o cliente aprova o que viu', () => {
       expect([await decide('Rogério Almeida'), await decide('ROGERIO  almeida'), await decide('administrador'), await decide(id)]).toEqual([false, false, false, true])
       expect(await alcada({ 'Rogério Almeida': 100 })).toEqual({ limite: 0, reforcada: false })
       expect(await alcada({ [id]: 100 })).toEqual({ limite: 10_000, reforcada: true })
+      // Trocar o nome no cadastro não tira o poder de quem foi chamado pelo cadastro, nem dá a quem tomou o nome dele.
+      await banco()`update login_cliente set nome = 'Rogério de Almeida Neto' where escritorio_id = ${ESC} and id = ${lg!.id}`
+      expect((await sessao()).ctx.ator).toMatchObject({ nome: 'Rogério de Almeida Neto', pessoa_id: id })
+      expect([await decide(id), await decide('Rogério de Almeida Neto'), await decide('Rogério Almeida')]).toEqual([true, false, false])
+      expect(await alcada({ [id]: 100 })).toEqual({ limite: 10_000, reforcada: true })
     } finally {
+      await banco()`update login_cliente set nome = 'Rogério Almeida' where escritorio_id = ${ESC} and id = ${lg!.id}`
       config.demonstracao = true
     }
     // Papel na lista não é nome de ninguém, nem na demonstração.

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "b3c29c32e44bf1f8",
+  "catalogo_hash": "d5923c645b984e6b",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4008,7 +4008,7 @@
     {
       "name": "documento_classificar",
       "nome": "documento.classificar",
-      "description": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar.",
+      "description": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar. De integrante, também é só sugestão o tipo que tiraria o documento de pessoal ou o mostraria a outras pessoas do cliente.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4139,7 +4139,7 @@
     {
       "name": "documento_confirmar_origem",
       "nome": "documento.confirmar_origem",
-      "description": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente).",
+      "description": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente) ou capturado pela extensão. Confirmado, ele aparece ao cliente se a pasta aparece.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4413,6 +4413,7 @@
             "enum": [
               "cliente_desconhecido",
               "cliente_mudou",
+              "captura",
               "conflito"
             ]
           },

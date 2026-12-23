@@ -256,9 +256,10 @@ describe('app do cliente: área, BPO e portas', () => {
   it('o login recebe só as tabelas e os campos da lista', async () => {
     await banco()`update conversa set etiquetas = ${['INADIMPLENTE']} where escritorio_id = ${ESC} and cliente_id = 'c8'`
     await banco()`update versao_perfil set motivo_versao = 'NOTA-INTERNA' where escritorio_id = ${ESC} and cliente_id = 'c8'`
+    await banco()`insert into bpo_fornecedor (escritorio_id, id, cliente_id, nome, banco, risco) values (${ESC}, 'bf-mudou', 'c8', 'FORNECEDOR-EM-EXAME', 'banco novo', 'alterado')`
     for (const t of [l.rogerio!.token, l.rh!.token]) {
       const s = await sinc(t)
-      expect(JSON.stringify(s)).not.toMatch(/INADIMPLENTE|NOTA-INTERNA|arq:/)
+      expect(JSON.stringify(s)).not.toMatch(/INADIMPLENTE|NOTA-INTERNA|FORNECEDOR-EM-EXAME|arq:/)
       const extras = new Set(['extras', 'aguardando_detalhe', 'configuracao'])
       for (const [tabela, ls] of Object.entries(s)) {
         if (!ls.length) continue
@@ -268,6 +269,9 @@ describe('app do cliente: área, BPO e portas', () => {
       }
       expect(s.usuario!.length).toBeGreaterThan(0)
       expect(s.escritorio![0]!.configuracao).toEqual({})
+      // Para o lote dizer "fornecedor recorrente": só o nome, e só dos recorrentes. O banco e a conferência ficam.
+      if (t === l.rogerio!.token) expect(s.bpo_fornecedor!.length).toBeGreaterThan(0)
+      expect((s.bpo_fornecedor ?? []).every((x) => x.risco === 'recorrente' && !('banco' in x) && !('canal_confirmacao' in x))).toBe(true)
       expect(s.integrante ?? []).toEqual([])
     }
   })

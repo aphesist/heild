@@ -5,7 +5,7 @@ import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../filas.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
+import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_CAPTURA, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
@@ -56,14 +56,17 @@ export async function conferir(b: Base, j: JobDocumento) {
       return
     }
     // Mostrar ao cliente é de uma pessoa: o que um integrante registra numa pasta que ele vê fica escondido
-    // até alguém mostrar ou aprovar o cartão de `documento.enviar_cliente`. A captura da extensão é da pessoa dela.
-    const seguro: L = { ...arq, estado: 'disponivel' }
-    const segurar = x.envio?.automatico !== false && !x.envio?.dispositivo_id && doc.origem !== 'upload_cliente_app' && arq.visibilidade_forcada === null
+    // até alguém mostrar ou aprovar o cartão de `documento.enviar_cliente`. A captura da extensão também espera: o cliente
+    // foi escolhido num clique, e uma pessoa confirma, na plataforma, de quem é (`documento.confirmar_origem`).
+    const captura = Boolean(x.envio?.dispositivo_id)
+    const seguro: L = { ...arq, estado: 'disponivel', ...(captura ? { conferencia: 'captura' } : {}) }
+    const segurar = (captura || x.envio?.automatico !== false) && doc.origem !== 'upload_cliente_app' && arq.visibilidade_forcada === null
     if (segurar) seguro.visibilidade_forcada = false
     const p = posicao(doc, seguro, await carregarMarcas(tx, [{ pasta: arq.pasta, cliente_id: doc.cliente_id }]))
     const [igual] = await tx`select id from documento where hash_sha256 = ${hash!} and cliente_id is not distinct from ${doc.cliente_id} and id <> ${doc.id} and arquivado_em is null order by criado_em limit 1`
     await tx`update documento_arquivo set estado = 'disponivel', suspeita_mensagem_id = ${suspeita?.mensagem_id ?? null} where id = ${doc.id}`
-    if (segurar) await tx`update documento_arquivo set visibilidade_forcada = false, visibilidade_motivo = ${ESPERA_PESSOA}, visibilidade_por = 'sistema' where id = ${doc.id}`
+    if (segurar) await tx`update documento_arquivo set visibilidade_forcada = false, visibilidade_motivo = ${captura ? ESPERA_CAPTURA : ESPERA_PESSOA}, visibilidade_por = 'sistema' where id = ${doc.id}`
+    if (captura) await tx`update documento_arquivo set conferencia = 'captura', conferencia_detalhe = ${tx.json({ cliente_sugerido: doc.cliente_id, portal: doc.extras?.portal ?? null })} where id = ${doc.id}`
     await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
     await substituirAnterior(tx, doc)
     await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}${suspeita ? `: ${naTrilha(suspeita)}` : ''}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null, ...email } })
@@ -152,10 +155,16 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
+    // O que foi enviado como extrato e não trouxe lançamento avisa: ninguém fica achando que ele foi lido.
+    if (l && r.doc.tipo === 'extrato' && !l.extrato?.lancamentos.length && !l.avisos.some((a) => a.includes('nenhum lançamento'))) l.avisos = [...l.avisos.slice(0, 19), 'Este arquivo foi enviado como extrato, mas nenhum lançamento foi lido: confira']
     // O leitor só preenche o que ninguém disse: tipo "outro" ou deduzido do nome, e competência vazia.
     // Folha e holerite têm acesso mais restrito: o que o nome disse ser um deles não afrouxa pela leitura.
     const deduzido = r.doc.tipo === 'outro' || (r.doc.extras?.tipo_deduzido === true && r.doc.tipo !== 'holerite' && r.doc.tipo !== 'folha')
-    const tipo = l?.tipo && deduzido && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
+    const lidoComo = l?.tipo && deduzido && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
+    // No documento que o cliente já vê, o tipo que mudaria a área (que logins veem) espera uma pessoa, a não
+    // ser o de pessoal, que fecha o acesso.
+    const outraArea = Boolean(r.doc.visivel_ao_cliente) && lidoComo !== r.doc.tipo && !regraDoDocumento({ tipo: lidoComo }) && posicao({ ...r.doc, tipo: lidoComo }, r.arq, await carregarMarcas(tx, [{ pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])).area !== (r.doc.extras?.area ?? null)
+    const tipo = outraArea ? r.doc.tipo : lidoComo
     const competencia = r.doc.competencia ?? (l && l.confianca >= 0.8 ? competenciaDaTela(competenciaIso(l.campos.competencia)) : null)
     // Gravado ou não: a ordem em que a leitura e a gravação terminam não muda o que se sugere.
     const sugerida = tipo !== r.doc.tipo && !r.arq.pasta_fixada && r.doc.origem !== 'nuvem_escritorio' && r.doc.origem !== 'upload_cliente_app' ? pastaDoTipo(tipo) : r.arq.pasta
@@ -179,7 +188,7 @@ export async function ler(b: Base, j: JobDocumento) {
     await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), leitura_ciclos = ${falha ? tx`leitura_ciclos` : 0}, pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
-      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : {}) })} where id = ${doc.id}`
+      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
       argumentos_resumo: { origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },

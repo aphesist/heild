@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "b3c29c32e44bf1f8",
+    "version": "d5923c645b984e6b",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -50756,7 +50756,7 @@
     "/v1/ferramentas/documento.classificar": {
       "post": {
         "operationId": "documento_classificar",
-        "summary": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar.",
+        "summary": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar. De integrante, também é só sugestão o tipo que tiraria o documento de pessoal ou o mostraria a outras pessoas do cliente.",
         "tags": [
           "painel"
         ],
@@ -52555,7 +52555,7 @@
     "/v1/ferramentas/documento.confirmar_origem": {
       "post": {
         "operationId": "documento_confirmar_origem",
-        "summary": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente).",
+        "summary": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente) ou capturado pela extensão. Confirmado, ele aparece ao cliente se a pasta aparece.",
         "tags": [
           "arquivos"
         ],
@@ -56173,6 +56173,7 @@
                     "enum": [
                       "cliente_desconhecido",
                       "cliente_mudou",
+                      "captura",
                       "conflito"
                     ]
                   },

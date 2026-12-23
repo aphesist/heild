@@ -278,7 +278,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   def({
     nome: 'documento.listar',
     descricao: 'Documentos do escritório por cliente, tipo, competência, tarefa ou busca no nome e no texto lido. `conferencia` traz os que esperam alguém dizer de quem são.',
-    entrada: Filtros.extend({ cliente_id: Id.optional(), conferencia: z.enum(['cliente_desconhecido', 'cliente_mudou', 'conflito']).optional(), arquivados: z.boolean().optional() }),
+    entrada: Filtros.extend({ cliente_id: Id.optional(), conferencia: z.enum(['cliente_desconhecido', 'cliente_mudou', 'captura', 'conflito']).optional(), arquivados: z.boolean().optional() }),
     so: 'equipe',
     executar: async (e, ctx) => {
       if (e.cliente_id) exigir(ctx, 'documento.listar', { cliente_id: e.cliente_id })

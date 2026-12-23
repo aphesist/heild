@@ -282,6 +282,8 @@ const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha) => boolean>> = {
   // Só o que ele pediu e o que o escritório espera dele (06, 4.1 e 4.3).
   tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!itensDele(l) && l.status !== 'concluida' && l.status !== 'cancelada'),
   bpo_item_fila: (l) => l.visibilidade === 'compartilhada',
+  // Só para o lote dizer "fornecedor recorrente": o que é novo ou mudou de banco é conferência do escritório.
+  bpo_fornecedor: (l) => l.risco === 'recorrente',
   // O aviso à equipe sobre o cliente não é aviso ao cliente.
   notificacao: (l) => l.destinatario_tipo === 'pessoa',
 }
@@ -319,6 +321,7 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> =
   bpo_conta: campos(DELE, 'tipo contraparte categoria valor vencimento etapa lote_id motivo'),
   bpo_conta_bancaria: campos(DELE, 'nome saldo saldo_em via consentimento_ate'),
   bpo_entrega: campos(DELE, 'competencia tipo situacao documento_id enviado_em'),
+  bpo_fornecedor: campos(DELE, 'nome risco'),
   bpo_item_fila: campos(DELE, 'departamento tipo texto codigo prazo prazo_legal bola situacao faltando valor visibilidade'),
   bpo_lote: campos(DELE, 'titulo conta_ids total saldo expira_em situacao aprovacoes removidos motivo preparado_por conferido_por aprovadores_necessarios modo_pagamento cartao_id'),
   bpo_volume: campos(DELE, 'competencia itens contestacoes situacao extra_valor'),

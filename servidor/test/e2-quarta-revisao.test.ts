@@ -9,7 +9,7 @@ import { sqlApi } from '../src/banco/pg.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
-/** Os achados da quarta e da quinta leituras da E2 (docs/backend/entregas/BE-E2.md, seções 2.5 e 2.6). */
+/** Os achados da quarta e da quinta leituras da E2 (docs/backend/entregas/BE-E2.md, seções 2.5 e 2.6), e da sexta (2.7). */
 const ESC = 'esc-andrade'
 const INTEGRANTE = { integrante: 'i-atendimento' }
 let m: Mundo
@@ -47,6 +47,8 @@ async function raiz() {
   await mkdir(path.join(m.pasta, ESC, 'Quarta'), { recursive: true })
   return ok(await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: 'Quarta' }] })).raizes[0] as string
 }
+
+const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, avisos: [], extrato: null, miniatura: false } as never
 
 beforeAll(async () => {
   m = await montarMundo()
@@ -365,7 +367,6 @@ describe('a conversa religada a outro cliente solta os documentos dela', () => {
 })
 
 describe('o leitor fora do ar', () => {
-  const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: false } as never
   const leitorQue = (ler: Leitor['ler']): Base => ({ ...base, leitor: { ler } as Leitor })
   const caido = () => leitorQue(async () => { throw new LeitorForaDoAr('sem resposta') })
   const criados = async (id: string) => Number((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'documento.criar' and resultado_ref = ${id}`)[0]!.n)
@@ -468,5 +469,99 @@ describe('a cópia que vem da pasta do escritório', () => {
     void _n
     expect((await fetch(destino.url, { method: 'PUT', headers: cabecalhos, body: 'trocado' })).status).toBe(412)
     expect(Buffer.from((await m.recursos.objetos.ler(chave, 1000))!)).toEqual(bytes)
+  })
+})
+
+describe('sexta leitura', () => {
+  const classificar = (id: string, e: Record<string, unknown>, o: { integrante?: string } = {}) => ferramenta(m.app, adm, 'documento.classificar', { documento_id: id, ...e }, o)
+  const preso = async (e: Record<string, unknown>) => {
+    const d = await subir(e)
+    expect(d.visivel_ao_cliente, JSON.stringify(e)).toBe(true)
+    return d
+  }
+  let guias: string
+  const ve = async (id: string) => (await ferramenta(m.app, guias, 'documento.obter', { documento_id: id }, { chave: null })).status === 200
+  beforeAll(async () => {
+    guias = (await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Guida Fictícia', email: 'guida.sexta@exemplo.test', papel: 'financeiro', areas: ['guias'] })).token
+  })
+
+  it('integrante não reclassifica o holerite que o cliente vê, nem muda a área de outro documento visível', async () => {
+    const h = await preso({ tipo: 'holerite', pasta: 'Entregáveis' })
+    expect(await ve(h.id)).toBe(false)
+    for (const chamar of [() => classificar(h.id, { tipo: 'guia', confianca: 0.8 }, INTEGRANTE), () => classificar(h.id, { tipo: 'guia' }, INTEGRANTE), () => peloMcp('documento.classificar', { documento_id: h.id, tipo: 'guia' })]) {
+      expect(ok(await chamar())).toMatchObject({ triar: true, tipo_sugerido: 'guia' })
+      expect(await doc(h.id)).toMatchObject({ tipo: 'holerite', visivel_ao_cliente: true, extras: { area: 'folha', triar: true } })
+      expect(await ve(h.id)).toBe(false)
+    }
+    const c = await preso({ tipo: 'contrato', pasta: 'Entregáveis' })
+    ok(await classificar(c.id, { tipo: 'guia', confianca: 0.99 }, INTEGRANTE))
+    expect(await doc(c.id)).toMatchObject({ tipo: 'contrato', extras: { area: 'societario', tipo_sugerido: 'guia' } })
+    expect(await ve(c.id)).toBe(false)
+    // O holerite que ninguém do cliente vê também só deixa de ser de pessoal por uma pessoa.
+    const oculto = await subir({ tipo: 'holerite', pasta: 'Interno' })
+    ok(await classificar(oculto.id, { tipo: 'guia' }, INTEGRANTE))
+    expect((await doc(oculto.id)).tipo).toBe('holerite')
+    // Fechar o acesso vale na hora; a pessoa reabre.
+    const g = await preso({ tipo: 'guia', pasta: 'Entregáveis' })
+    expect(await ve(g.id)).toBe(true)
+    ok(await classificar(g.id, { tipo: 'holerite' }, INTEGRANTE))
+    expect(await ve(g.id)).toBe(false)
+    ok(await classificar(g.id, { tipo: 'guia' }))
+    expect(await ve(g.id)).toBe(true)
+  })
+
+  it('a leitura do conteúdo também não muda a área do que o cliente já vê', async () => {
+    const d = await preso({ tipo: 'outro', pasta: 'Entregáveis' })
+    const de_novo = async (tipo: string) => {
+      await banco()`update documento set tipo = 'outro' where escritorio_id = ${ESC} and id = ${d.id}`
+      await banco()`update documento_arquivo set leitura_estado = 'pendente' where escritorio_id = ${ESC} and id = ${d.id}`
+      await lerDocumento({ ...base, leitor: { ler: async () => ({ leitura: { ...VAZIA, tipo, confianca: 0.95 } as never, texto: 'texto', miniatura: null }) } as never }, { escritorio_id: ESC, documento_id: d.id })
+      return doc(d.id)
+    }
+    expect(await de_novo('guia')).toMatchObject({ tipo: 'outro', visivel_ao_cliente: true, extras: { area: 'documentos', tipo_sugerido: 'guia', triar: true } })
+    // O de pessoal fecha na hora.
+    expect(await de_novo('holerite')).toMatchObject({ tipo: 'holerite', extras: { area: 'folha' } })
+  })
+
+  it('a versão nova nasce na pasta da anterior e escondida se ela estava', async () => {
+    const forcar = (id: string, visivel: boolean | null) => ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: id, visivel, motivo: 'teste da versão' })
+    const g = await preso({ tipo: 'guia' })
+    ok(await forcar(g.id, false))
+    const v2 = await subir({ versao_de: g.id })
+    expect(v2).toMatchObject({ versao: 2, visivel_ao_cliente: false, arq: { pasta: g.arq.pasta, visibilidade_forcada: false, visibilidade_motivo: 'teste da versão' } })
+    // Quem mostra é uma pessoa, e a versão seguinte continua à mostra.
+    ok(await forcar(v2.id, true))
+    expect(await subir({ versao_de: v2.id })).toMatchObject({ versao: 3, visivel_ao_cliente: true })
+    const interno = await subir({ tipo: 'guia', pasta: 'Interno' })
+    expect(await subir({ versao_de: interno.id })).toMatchObject({ visivel_ao_cliente: false, arq: { pasta: 'Interno', pasta_fixada: true } })
+    // O que espera uma pessoa dizer de quem é continua esperando na versão nova.
+    const espera = await preso({ tipo: 'guia' })
+    await banco()`update documento_arquivo set conferencia = 'cliente_mudou', dono_confirmado = false where escritorio_id = ${ESC} and id = ${espera.id}`
+    await banco()`update documento set visivel_ao_cliente = false where escritorio_id = ${ESC} and id = ${espera.id}`
+    expect(await subir({ versao_de: espera.id })).toMatchObject({ visivel_ao_cliente: false, arq: { conferencia: 'cliente_mudou', dono_confirmado: false } })
+  })
+
+  it('a porta genérica não muda a origem nem tira o tipo de pessoal que a área ainda segura', async () => {
+    const atualizar = (id: string, e: object, o = {}) => operacao(m.app, adm, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [id, e] }, o)
+    const e = await conversa('c2')
+    const crm = `dc-${randomUUID()}`
+    await banco()`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, backend_id, caminho, mensagem_id)
+      values (${ESC}, ${crm}, 'c2', 'guia', 'a.pdf', 'application/pdf', 1, 'x', 'email', 'pessoa', 'crm:teste', 'a.pdf', ${e.mensagem_id})`
+    for (const o of [{}, INTEGRANTE]) expect((await atualizar(crm, { origem: 'upload_cliente_app' }, o)).corpo).toMatchObject({ codigo: 'USE_FERRAMENTA_TIPADA', campo: 'documento.origem' })
+    expect(await ve(crm)).toBe(false)
+    const h = await subir({ tipo: 'holerite' })
+    for (const o of [{}, INTEGRANTE]) expect((await atualizar(h.id, { tipo: 'guia' }, o)).corpo).toMatchObject({ codigo: 'USE_FERRAMENTA_TIPADA', campo: 'documento.tipo' })
+    // Nem nasce como se o cliente tivesse enviado.
+    const { arq: _a, ...linha } = await doc(crm)
+    void _a
+    const novo = { ...JSON.parse(JSON.stringify(linha)), id: `dc-${randomUUID()}`, mensagem_id: null, origem: 'upload_cliente_app' }
+    expect((await operacao(m.app, adm, { tipo: 'linhas', gravar: [{ tabela: 'documento', linha: novo }], remover: [] }, INTEGRANTE)).status).not.toBe(200)
+    expect(await doc(novo.id)).toBeUndefined()
+  })
+
+  it('o que foi enviado como extrato e não trouxe lançamento avisa', async () => {
+    const d = await subir({ tipo: 'extrato' }, { nome: 'das-10-2026.pdf' })
+    expect(d).toMatchObject({ tipo: 'extrato', arq: { leitura: { extrato: null, avisos: expect.arrayContaining([expect.stringContaining('enviado como extrato')]) } } })
+    expect((await subir({ tipo: 'extrato' })).arq.leitura.avisos.join()).not.toContain('enviado como extrato')
   })
 })

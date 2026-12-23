@@ -51,9 +51,11 @@ export const LeituraEsquema = z.object({
       saldo_final_centavos: z.number().int().nullable(),
       /** Nenhum saldo do arquivo diz se é positivo ou negativo: sem isso, a conta negativa parece positiva. */
       saldo_sem_sinal: z.boolean().default(false),
+      /** Quantas contas o arquivo traz: só a primeira é lida. */
+      contas: z.number().int().min(1).default(1),
       lancamentos: z.array(LancamentoEsquema).max(20_000),
       /** Linhas do arquivo que não viraram lançamento, por motivo, com o número das primeiras. */
-      descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'limite']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
+      descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'resumo', 'futuro', 'outra_conta', 'limite']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
     })
     .nullable(),
   miniatura: z.boolean(),
