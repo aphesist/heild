@@ -324,10 +324,23 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
   /** As da quinta leitura: data sem dia, número disfarçado, situação dita de outro jeito e a segunda pergunta sem "?". */
   it.each(['Só depois do carnaval.', 'Depois das festas', 'Logo após o feriado', 'Dentro de uma hora', 'Todo trimestre', 'Vence no ５', 'Toque no item ５', '½ da taxa', 'Veja o anexo Ⅴ', 'Um e meio por mês', 'um e meio', 'Só ｈｏｊｅ', 'Consta no sistema da prefeitura', 'Você é da faixa de cima',
     'Consta em atraso.', 'Está tudo certo com a sua empresa', 'Há restrição no seu CNPJ', 'Você é isento', 'Você é optante do MEI', 'Tem restituição a receber', 'Já enviamos', 'A Receita negou o pedido', 'Deu certo o pedido'])('a resposta da quinta leitura pede uma pessoa: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(true))
-  it.each(['como envio as notas e o alvará', 'Como mando as notas. E a minha certidão', 'Como mando as notas. Tem novidade', 'como sei se sou isento', 'como sei se deu certo', 'onde anda minha certidão', 'onde anda a certidão', 'como faço, meu alvará expirou', 'como faço, o acesso expirou', 'como sei se o app abriu', 'qual o caminho do meu processo'])('a pergunta da quinta leitura pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(false))
+  it.each(['como envio as notas e o alvará', 'Como mando as notas. E a minha certidão', 'Como mando as notas. Tem novidade', 'como sei se sou isento', 'como sei se deu certo', 'onde anda minha certidão', 'onde anda a certidão', 'como faço, meu alvará expirou', 'como faço, o acesso expirou', 'como sei se o app abriu', 'qual o caminho do meu processo',
+    // Da sexta: o segundo assunto sem artigo, ou com "mais" e "também".
+    'Como envio notas e extratos?', 'como mando as notas mais o alvará', 'como envio as notas, também o alvará'])('a pergunta da quinta leitura pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(false))
   it.each(['Pelo app, em Arquivos.', 'A segunda via fica no app, em Financeiro > Boletos.', 'Se você mudou de celular, entre de novo com o seu e-mail.', 'Envie por aqui mesmo, em PDF ou foto.', 'Por meio do app, em Arquivos.', 'Os arquivos podem ser em PDF ou XML.'])('a resposta útil continua saindo: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(false))
-  it.each(['Qual é o jeito de mandar as notas?', 'Como pego a minha segunda via do boleto?', 'Como envio notas e extratos?', 'Boa tarde.\nComo mando as notas fiscais?'])('a pergunta útil continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(true))
+  it.each(['Qual é o jeito de mandar as notas?', 'Como pego a minha segunda via do boleto?', 'Como faço para emitir e enviar a nota?', 'O que é necessário para abrir filial?', 'Boa tarde.\nComo mando as notas fiscais?'])('a pergunta útil continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(true))
 
+  it('texto grande demais não passa pela trava: vai a uma pessoa', () => {
+    const grande = 'a certidao fica no app '.repeat(900)
+    expect([respostaPedePessoa(grande.slice(0, 1000)), pedeDadoDoCliente(grande.slice(0, 1000))]).toEqual([false, false])
+    expect([respostaPedePessoa(grande), pedeDadoDoCliente(grande), perguntaDeProcesso(`como envio${' '.repeat(5000)}`)]).toEqual([true, true, false])
+  })
+
+  const liberada = async (s: Awaited<ReturnType<typeof semear>>, metadados: Record<string, unknown>) => {
+    const id = await documento(admin, s, 'guia', metadados)
+    await admin`update documento set visivel_ao_cliente = true where id = ${id}`
+    return id
+  }
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
@@ -337,11 +350,16 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     const ex1 = await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', await documento(admin, s, 'guia', guia))
     expect(ex1.estado).toBe('aguardando_cartao')
     await configurar(s, 'u-admin', 'guia_emitida', 'automatico')
-    const doc = await documento(admin, s, 'guia', guia)
+    // Tributo e competência que o modelo de IA escolheu continuam pedindo uma pessoa.
+    expect((await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', await liberada(s, guia))).estado).toBe('aguardando_cartao')
+    const comCodigo = { texto_extraido: 'DARF', codigo_receita: '2089', competencia: '2026-09', valor_centavos: 870000, apuracao: { IRPJ: { '2026-09': 870000 } } }
+    // Nem a que o cliente ainda não pode ver.
+    expect((await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', await documento(admin, s, 'guia', comCodigo))).estado).toBe('aguardando_cartao')
+    const doc = await liberada(s, comCodigo)
     const ex2 = await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', doc)
     expect(ex2.estado).toBe('concluida')
     const [d] = await admin`select metadados from documento where id = ${doc}`
     // Guia sem conversa ligada: registra o modo; o envio fica com o CRM.
-    expect(d!.metadados.guia_conferida).toMatchObject({ tributo: 'DAS', envio: { categoria: 'guia_emitida', modo: 'automatico', enviada: false } })
+    expect(d!.metadados.guia_conferida).toMatchObject({ tributo: 'IRPJ', envio: { categoria: 'guia_emitida', modo: 'automatico', enviada: false } })
   })
 })

@@ -112,6 +112,14 @@ export const comCadeia = (tx: Tx, conversa: ReturnType<Tx>) => tx`with recursive
   )`
 
 /**
+ * A conversa passou a outro cliente: as que foram transferidas até ela vão junto. O que alguém escreveu lá,
+ * para o cliente anterior, ainda pode estar na fila, e a saída só recusa se a conversa de onde ela sai mudou.
+ * Travá-las também faz esperar o arquivo que ainda desce por uma delas: quem liga o vê já guardado.
+ */
+export const levarCadeia = (tx: Tx, conversa_id: string, cliente_id: string) => tx`
+  ${comCadeia(tx, tx`${conversa_id}`)} update conversa v set cliente_id = ${cliente_id}, cliente_inferido = false from cadeia k where v.id = k.id and v.id <> ${conversa_id} and (v.cliente_id is distinct from ${cliente_id} or v.cliente_inferido)`
+
+/**
  * A última mensagem recebida (também a da conversa de onde esta veio por transferência) está sem
  * prova do remetente? `conversa` é a coluna com o id. Só e-mail tem essa marca.
  */
@@ -131,9 +139,9 @@ export async function anexosDeFora(tx: Tx, conversa_id: string, ids: string[]): 
   return l.map((x) => String(x.id))
 }
 
-/** Quantos documentos desta conversa esperam uma pessoa dizer de qual cliente são. `conversa` é a coluna com o id. */
+/** Quantos documentos desta conversa esperam uma pessoa dizer de qual cliente são. O áudio é fala, não documento. `conversa` é a coluna com o id. */
 export const documentosAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`(
-  ${comCadeia(tx, conversa)} select count(*)::int from documento d join mensagem u on u.id = d.mensagem_id join cadeia k on k.id = u.conversa_id where d.cliente_id is null and d.arquivado_em is null and u.extras ? 'conversa_em_duvida')`
+  ${comCadeia(tx, conversa)} select count(*)::int from documento d join mensagem u on u.id = d.mensagem_id join cadeia k on k.id = u.conversa_id where d.cliente_id is null and d.arquivado_em is null and coalesce(d.mime, '') not like 'audio/%' and u.extras ? 'conversa_em_duvida')`
 
 /** Com o remetente por confirmar, nenhum integrante escreve ao cliente, nem com cartão: quem responde é uma pessoa. */
 export async function exigirRemetente(tx: Tx, conversa_id: string) {
@@ -248,6 +256,7 @@ export async function reconhecerPeloCnpj(d: DepsCrm, tx: Tx, c: Conversa, pessoa
     return { cliente_id, ligado: false }
   }
   await tx`update conversa set cliente_id = ${cliente_id}, cliente_inferido = false, lead_id = null where id = ${c.id}`
+  await levarCadeia(tx, c.id, cliente_id)
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: 'conversa.ligar_cliente', ferramenta: 'conversa.ligar_cliente', nivel: 'executar', resultado: 'ok', texto: 'Conversa ligada ao cliente pelo CNPJ que o contato escreveu', cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, de: c.cliente_id, para: cliente_id } })
   return { cliente_id, ligado: true }
 }

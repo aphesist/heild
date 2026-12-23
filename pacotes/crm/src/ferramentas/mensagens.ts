@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
-import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modoDeEnvioPara, modosDeEnvio, respondeComDado, VARIAVEIS_DO_SISTEMA, variaveisLivres } from '@heild/integrantes'
+import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
 import { alvoDa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type Carregado, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { ehContato, escritoPorIntegrante, lerDoRegistro, type DoRegistro } from '../registro.ts'
+import { lerDoRegistro, pedePessoa, type DoRegistro } from '../registro.ts'
 import { conversaDoAviso } from '../saida-integrantes.ts'
 import { chaveTelefone, cortar, normal } from '../texto.ts'
 import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, quemEOque, Setor, Texto, umaConversa } from './conversas.ts'
@@ -15,23 +15,23 @@ const Variavel = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)
 /** O valor não pode virar o texto: uma linha curta, para a mensagem padronizada continuar padronizada. */
 const Valor = z.string().trim().min(1).max(200).regex(/^[^\n\r{}]*$/, 'Uma linha, sem chaves.')
 
-export function preencher(modelo: { textos: string[]; variaveis: string[] }, valores: Record<string, string>, qual: number): string {
+export function preencher(modelo: { variaveis: string[] }, redacao: string, valores: Record<string, string>): string {
   const falta = modelo.variaveis.find((v) => !valores[v])
   if (falta) throw new ErroRegra('FALTA_VARIAVEL', `Falta preencher {${falta}}.`, 'variaveis')
   const sobra = Object.keys(valores).find((v) => !modelo.variaveis.includes(v))
   if (sobra) throw new ErroRegra('VARIAVEL_DESCONHECIDA', `O modelo não usa {${sobra}}.`, 'variaveis')
-  return modelo.textos[qual % modelo.textos.length]!.replace(/\{([a-z0-9_]+)\}/g, (_, v: string) => valores[v] ?? `{${v}}`)
+  return redacao.replace(/\{([a-z0-9_]+)\}/g, (_, v: string) => valores[v] ?? `{${v}}`)
 }
 const soma = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
 
-interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null; registro: DoRegistro | null }
+interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null; registro: DoRegistro | null; redacao: string }
 type Modelo = { id: string; nome: string; setor_id: string; textos: string[]; variaveis: string[]; nome_externo: string | null; categoria: string | null; idioma: string }
 
 export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
   return [
     ferramentaCrm(d, {
       nome: 'mensagem.enviar_modelo',
-      descricao: 'Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, toda variável vem do registro do cliente (`registro_id`: o documento ou a tarefa), nunca de texto do integrante.',
+      descricao: 'Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, só com o registro do cliente (`registro_id`: o documento ou a tarefa), de onde vem toda variável, e com anexo nenhum além do próprio documento do registro.',
       meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
       entrada: z
         .object({ conversa_id: Id.optional(), identidade_id: Id.optional(), setor: Setor.optional(), modelo_id: Id, registro_id: Id.optional(), variaveis: z.record(Variavel, Valor).default({}), documento_ids: z.array(Id).max(5).default([]), quando: z.iso.datetime({ offset: true }).optional(), em_lote: z.boolean().default(false) }),
@@ -39,6 +39,8 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const [m] = await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
         if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo de mensagem não encontrado.', 'modelo_id')
         const modelo = m as unknown as Modelo
+        // Entre as redações do modelo, a do dia; a que o cartão mostrou é a que sai.
+        const redacao = modelo.textos[soma(`${e.conversa_id ?? e.identidade_id}:${d.agora().toISOString().slice(0, 10)}`) % modelo.textos.length]!
         const doRegistro = async (cliente_id: string | null, certo: boolean) => {
           if (!e.registro_id) return null
           const c = CategoriaEnvio.safeParse(modelo.categoria)
@@ -52,36 +54,37 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           const c = await lerConversa(tx, e.conversa_id)
           if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
           const registro = await doRegistro(c.cliente_id, clienteCerto(c))
-          return { alvo: alvoDa(c), certo: clienteCerto(c), dados: registro?.valores, s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo, registro } }
+          return { alvo: alvoDa(c), certo: clienteCerto(c), dados: registro?.valores, s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo, registro, redacao } }
         }
         if (!e.identidade_id) throw new ErroRegra('FALTA_CAMPO', 'Diga a conversa ou o contato.', 'conversa_id')
         const k = await contatoDaIdentidade(tx, e.identidade_id)
         const setor_id = e.setor ?? modelo.setor_id
         const certo = k.cliente_id !== null && !k.cliente_inferido
         const registro = await doRegistro(k.cliente_id, certo)
-        return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro } }
+        return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao } }
       },
       resumo: async (e, s, tx) => {
         const q = s.conversa ? await quemEOque(tx, s.conversa, e.documento_ids) : { para: 'contato', anexos: e.documento_ids.length ? ` com ${e.documento_ids.length} anexo(s)` : '' }
-        return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, { ...e.variaveis, ...s.registro?.valores }, 0), 200)}”${q.anexos}`
+        return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), 200)}”${q.anexos}`
       },
+      congelar: (e, s) => ({ redacao: s.redacao, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
-      dispensa_cartao: async (tx, _e, s) => {
+      dispensa_cartao: async (tx, e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
         if (!c.success) return false
         const modo = await modoDeEnvioPara(tx, c.data, (s.conversa ?? s.contato)?.cliente_inferido ? null : s.cliente_id)
         if (modo === 'desligado') throw new ErroRegra('ENVIO_DESLIGADO', `O envio de "${CATEGORIAS_DE_ENVIO[c.data].nome}" pela IA está desligado: o aviso fica com uma pessoa.`)
         // Pergunta frequente sai sozinha só da base aprovada, pela trava dela: um modelo com texto livre a contornaria.
         if (modo !== 'automatico' || c.data === 'resposta_factual') return false
-        // O que o integrante escreve passa por uma pessoa, em categoria nenhuma sai sozinho. As respostas com dado do
-        // cliente exigem o registro mesmo sem variável: "a sua guia já saiu" também afirma algo dele.
-        if (!s.registro) return !s.modelo.variaveis.length && !respondeComDado(c.data)
-        if (variaveisLivres(c.data, s.modelo.variaveis).length) return false
-        return !(await escritoPorIntegrante(tx, s.registro)) && (await ehContato(tx, (s.conversa ?? s.contato)!.pessoa_id, s.cliente_id))
+        // O que o integrante escreve ou escolhe passa por uma pessoa: sozinho, só o texto do escritório com o dado do registro.
+        if (modeloPedePessoa(c.data, s.modelo)) return false
+        return !(await pedePessoa(tx, { registro: s.registro, documento_ids: e.documento_ids, pessoa_id: (s.conversa ?? s.contato)!.pessoa_id, cliente_id: s.cliente_id }))
       },
-      executar: async ({ tx, ctx, e, s, aprovada_por, evento }) => {
+      executar: async ({ tx, ctx, e, s, aprovada_por, congelado, evento }) => {
+        const redacao = congelado?.redacao ?? s.redacao
+        if (!s.modelo.textos.includes(redacao)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
         const variaveis = { ...e.variaveis, ...s.registro?.valores }
-        const texto = preencher(s.modelo, variaveis, soma(`${s.conversa?.id ?? e.identidade_id}:${d.agora().toISOString().slice(0, 10)}`))
+        const texto = preencher(s.modelo, redacao, variaveis)
         conferirTexto(texto)
         let c = s.conversa && s.conversa.status !== 'resolvida' ? s.conversa : null
         if (s.conversa && !c && s.conversa.motivo_resolucao === 'transferida') throw new ErroRegra('CONVERSA_RESOLVIDA', 'Esta conversa foi transferida: aqui ela é só leitura.', 'conversa_id')
@@ -154,9 +157,9 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const variaveis = porTexto[0]!
         // Redação que pede outra variável sairia incompleta em parte dos envios.
         if (porTexto.some((x) => [...x].sort().join() !== [...variaveis].sort().join())) throw new ErroRegra('VARIAVEIS_DIFERENTES', 'Todas as redações usam as mesmas variáveis.', 'textos')
-        const livres = e.categoria && !e.arquivar ? variaveisLivres(e.categoria, variaveis) : []
-        if (livres.length && (await modosDeEnvio(tx))[e.categoria!] === 'automatico')
-          throw new ErroRegra('MODELO_COM_VARIAVEL_LIVRE', `A categoria está em envio automático, e {${livres.join('}, {')}} seria escrita pelo integrante.`, 'textos', `Use só ${VARIAVEIS_DO_SISTEMA[e.categoria!].variaveis.map((v) => `{${v}}`).join(', ')}, ou volte a categoria para o cartão.`)
+        const ruimSozinho = e.categoria && !e.arquivar ? modeloPedePessoa(e.categoria, { textos: e.textos, variaveis }) : null
+        if (ruimSozinho && (await modosDeEnvio(tx))[e.categoria!] === 'automatico')
+          throw new ErroRegra(ruimSozinho.codigo, `A categoria está em envio automático, e ${ruimSozinho.motivo}.`, 'textos', `Use só ${VARIAVEIS_DO_SISTEMA[e.categoria!].variaveis.map((v) => `{${v}}`).join(', ')}, ou volte a categoria para o cartão.`)
         for (const t of e.textos) conferirTexto(t)
         const [m] = e.modelo_id
           ? await tx`update modelo_mensagem set nome = ${e.nome}, setor_id = ${e.setor}, textos = ${e.textos}, variaveis = ${variaveis}, nome_externo = ${e.nome_externo}, categoria = ${e.categoria}, idioma = ${e.idioma}, arquivado_em = ${e.arquivar ? d.agora() : null} where id = ${e.modelo_id} returning id`

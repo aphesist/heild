@@ -1,9 +1,10 @@
 import { ErroRegra, type Tx } from '@heild/processos'
-import { semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
+import { respondeComDado, semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
 import { avisar, gestores, type Canal } from './canal.ts'
 import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
+import { aindaDizOMesmo, pedePessoa, type DoRegistro } from './registro.ts'
 
 /** A conversa em que um aviso do escritório entra: a que já está aberta com o contato no canal do setor, ou uma nova. */
 export async function conversaDoAviso(tx: Tx, p: { contato: Contato; setor_id: string; assunto: string }): Promise<{ conversa: Conversa; canal: Canal }> {
@@ -46,6 +47,13 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
       const texto = semPrefixo(f.quem, f.corpo)
       conferirTexto(texto)
+      // Sem cartão, a regra do dado do cliente é a mesma dos modelos: registro dele, lido de novo, e contato dele.
+      const x = (f.extras ?? {}) as { categoria?: unknown; modo?: unknown; registro?: DoRegistro }
+      if (f.autor.tipo === 'integrante' && respondeComDado(x.categoria) && x.modo !== 'cartao') {
+        if (x.registro && !(await aindaDizOMesmo(t, { categoria: x.categoria, registro: x.registro, cliente_id: c.cliente_id }))) throw new ErroRegra('DADO_MUDOU', 'O dado do cliente nesta mensagem não confere com o registro.')
+        const p = await pedePessoa(t, { registro: x.registro, corpo: texto, documento_ids: [], pessoa_id: c.pessoa_id, cliente_id: c.cliente_id })
+        if (p) throw new ErroRegra(p.codigo, p.mensagem)
+      }
       const natureza = canal ? await conferirEnvio(d, t, c, canal, { categoria: f.extras?.categoria }) : 'resposta'
       return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, natureza })
     })

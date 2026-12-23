@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolverPresas } from '../src/tempos.ts'
 import { conferirSaude } from '../src/canal.ts'
 import { estadoWaha, mensagemWaha } from './simuladores.ts'
-import { aceitar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { aceitar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregar, entregasDe, escreve, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 const sql = sqlAdmin()
 let m: Montagem
@@ -324,7 +324,7 @@ describe('integrante: cartão, automático ou desligado', () => {
     const { de, cv } = await conversa(c)
     const mod = await modelo(c, { setor: 'gestao_atendimento', categoria: 'guia_emitida', textos: ['Sua guia está pronta.'] })
     const ctx = await comoIntegrante(m, c.esc)
-    const e = { conversa_id: cv.id, modelo_id: mod }
+    const e = { conversa_id: cv.id, modelo_id: mod, registro_id: await guiaLiberada(m, sql, c) }
     expect(((await m.registro.chamar(ctx, 'mensagem.enviar_modelo', e)) as any).resultado).toBe('aguardando_aprovacao')
     const modo = (v: string) => sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ envio_ao_cliente: { guia_emitida: v }, envio_pilotos: ['c-1'] })} where id = ${c.esc}`
     await modo('desligado')

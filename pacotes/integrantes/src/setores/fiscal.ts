@@ -30,6 +30,19 @@ const PALAVRAS: Record<(typeof TRIBUTOS)[number], RegExp> = {
 /** Código de receita do DARF → tributo (a regra decide sem modelo). */
 const CODIGO_RECEITA: Record<string, (typeof TRIBUTOS)[number]> = { '2089': 'IRPJ', '2372': 'CSLL', '8109': 'PIS', '2172': 'COFINS' }
 
+/**
+ * O que o documento da guia diz sem ninguém escolher: o tributo pelo código de receita, a competência e o
+ * valor, se ele é o da apuração. É só isto que sai sozinho, e o CRM lê de novo antes de enviar. Sem código
+ * de receita, tributo e competência seriam escolha do modelo de IA: nulo, e a mensagem pede o cartão.
+ */
+export function dadosDaGuia(metadados: unknown): { tributo: string; competencia: string; valor: string } | null {
+  const m = (metadados ?? {}) as { codigo_receita?: string; competencia?: string; valor_centavos?: number; apuracao?: Record<string, Record<string, number>> }
+  const tributo = m.codigo_receita ? CODIGO_RECEITA[m.codigo_receita] : undefined
+  if (!tributo || !Competencia.safeParse(m.competencia).success || typeof m.valor_centavos !== 'number') return null
+  if (m.apuracao?.[tributo]?.[m.competencia!] !== m.valor_centavos) return null
+  return { tributo, competencia: m.competencia!.split('-').reverse().join('/'), valor: reais(m.valor_centavos) }
+}
+
 export const contratoGuia = definirContrato({
   id: 'fis.guia.identificar',
   versao: 1,
@@ -71,7 +84,7 @@ const opcoesGuia = {
       candidatas: { tributo: tributos, competencia: competencias },
       regra,
       trecho: d.texto,
-      contexto: { valor_centavos: typeof m.valor_centavos === 'number' ? m.valor_centavos : null, apuracao: m.apuracao ?? {} },
+      contexto: { valor_centavos: typeof m.valor_centavos === 'number' ? m.valor_centavos : null, apuracao: m.apuracao ?? {}, dados: d.liberado ? dadosDaGuia(m) : null },
     }
   },
   recebe: (l) => ({ trecho: l.trecho, tributos: l.candidatas.tributo as string[], competencias: l.candidatas.competencia as string[] }),
@@ -105,6 +118,7 @@ export const fisGuiaConferirV2 = procedimentoDeEscolha(opcoesGuiaV2)
 /**
  * v3: o envio da guia ao cliente segue o modo da categoria `guia_emitida` escolhido pelo escritório
  * (cartão por padrão, envio automático ou desligado), com a mensagem padronizada escrita pelo sistema.
+ * No automático, só a guia que o cliente já pode ver e cujo tributo e competência saíram do código de receita.
  */
 export const fisGuiaConferirV3 = procedimentoDeEscolha({
   ...opcoesGuiaV2,
@@ -113,6 +127,8 @@ export const fisGuiaConferirV3 = procedimentoDeEscolha({
     ...opcoesGuia.aprovacao,
     exigida: 'por_categoria',
     categoria: 'guia_emitida',
+    cartao_se: (_e, l) => !l.contexto.dados,
+    registro: (l) => (l.contexto.dados ? { fonte: 'guia', valores: l.contexto.dados as Record<string, string> } : null),
     mensagem_ao_cliente: (e, l) => `Sua guia de ${e.tributo} da competência ${String(e.competencia).split('-').reverse().join('/')} está pronta: ${reais(Number(l.contexto.valor_centavos ?? 0))}.`,
   },
 })

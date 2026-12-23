@@ -34,6 +34,8 @@ export interface DocumentoLido {
   metadados: Record<string, unknown>
   texto: string
   criado_em: Date
+  /** O cliente já pode ver este documento, ele não veio do próprio cliente e não há versão mais nova. */
+  liberado: boolean
 }
 
 export interface OpcoesEscolha {
@@ -68,6 +70,8 @@ export interface OpcoesEscolha {
      * categoria desligada.
      */
     mensagem_ao_cliente?: (escolha: Escolha, lido: Lido) => string
+    /** De onde saiu cada valor da mensagem que vai sem cartão: o CRM lê de novo no documento na hora de enviar. */
+    registro?: (lido: Lido) => { fonte: 'guia'; valores: Record<string, string> } | null
     resumo: (escolha: Escolha, lido: Lido) => string
     cartoes?: (escolha: Escolha, lido: Lido) => CartaoVisual[]
     /** Campos extras que vão nos argumentos aprovados (ex.: o texto aprovado da resposta). */
@@ -100,6 +104,13 @@ export function escolhida(saidas: Readonly<Record<string, any>>, campos: string[
   return { escolha: pegar(r.escolha), origem: 'regra' as const, confianca: null, motivo: r.motivo }
 }
 
+/**
+ * O documento pode ser anunciado ao cliente? Só o que o escritório liberou para ele, que não veio dele e
+ * que não foi trocado por uma versão mais nova. `d` é o documento e `m`, a mensagem que o trouxe.
+ */
+export const documentoLiberado = (tx: Tx) => tx`(d.visivel_ao_cliente and d.arquivado_em is null and m.direcao is distinct from 'entrada' and d.origem <> 'upload_cliente_app'
+  and not exists (select 1 from documento n where n.versao_de = d.id and n.arquivado_em is null))`
+
 export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
   const campos = o.campos
   const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), extras: z.record(z.string(), z.string().max(2000)).optional() }).strict()
@@ -125,14 +136,14 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           tipo: 'deterministico',
           nome: 'ler_documento',
           executar: async (s, { tx }) => {
-            const [d] = await tx`select id, cliente_id, tipo, criado_em, metadados from documento where id = ${s.entrada.documento_id}`
+            const [d] = await tx`select d.id, d.cliente_id, d.tipo, d.criado_em, d.metadados, ${documentoLiberado(tx)} as liberado from documento d left join mensagem m on m.id = d.mensagem_id where d.id = ${s.entrada.documento_id}`
             if (!d) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Documento não encontrado.', 'documento_id')
             if (d.cliente_id !== s.entrada.cliente_id) throw new ErroRegra('DOCUMENTO_DE_OUTRO_CLIENTE', 'O documento é de outro cliente.', 'cliente_id')
             if (!o.tipos_documento.includes(d.tipo)) throw new ErroRegra('TIPO_DE_DOCUMENTO', `Este procedimento lê ${o.tipos_documento.join(', ')}, não ${d.tipo}.`, 'documento_id')
             const m = (d.metadados ?? {}) as Record<string, unknown>
             if (m[o.chave_metadados]) throw new ErroRegra('JA_FEITO', 'Este documento já foi tratado por este procedimento.')
             const texto = String(m.texto_extraido ?? '').slice(0, 2000)
-            return o.ler({ id: d.id, tipo: d.tipo, metadados: m, texto, criado_em: new Date(d.criado_em) }, s.memoria)
+            return o.ler({ id: d.id, tipo: d.tipo, metadados: m, texto, criado_em: new Date(d.criado_em), liberado: d.liberado === true }, s.memoria)
           },
         },
         {
@@ -222,9 +233,10 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
                 const [integ] = await tx`select id, nome_exibido from integrante where setor = ${o.setor} and tipo = 'padrao_setor' and situacao = 'ativo' order by criado_em limit 1`
                 const quem = { tipo: 'integrante' as const, nome: String(integ?.nome_exibido ?? o.setor) }
                 const corpo = comQuemFala(quem, o.aprovacao.mensagem_ao_cliente(decisao, lido(s)))
+                const registro = modo === 'automatico' ? o.aprovacao.registro?.(lido(s)) : null
                 const r = await falarAoCliente(tx, {
                   escritorio_id: s.execucao.escritorio_id, conversa_id: String(cv.conversa_id), quem, autor: { tipo: 'integrante', id: (integ?.id as string | undefined) ?? null }, corpo, cliente_id: s.entrada.cliente_id, aviso: true,
-                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id },
+                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id, ...(registro ? { registro: { tipo: 'documento', id: s.entrada.documento_id, ...registro } } : {}) },
                 })
                 enviada = r.enviada
                 if (!r.enviada) motivo = r.motivo

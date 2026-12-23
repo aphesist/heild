@@ -1,5 +1,5 @@
 import { ErroRegra, type Tx } from '@heild/processos'
-import { VARIAVEIS_DO_SISTEMA, type CategoriaEnvio } from '@heild/integrantes'
+import { CategoriaEnvio, dadosDaGuia, documentoLiberado, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
 import { lerEscritorio } from './canal.ts'
 
 /**
@@ -10,40 +10,52 @@ export interface DoRegistro {
   tipo: 'documento' | 'tarefa'
   id: string
   valores: Record<string, string>
+  /** A guia que o Fiscal conferiu: tributo, competência e valor lidos dos dados dela, não das variáveis de modelo. */
+  fonte?: 'guia'
 }
 
 const SITUACAO: Record<string, string> = { a_fazer: 'na fila', em_andamento: 'em andamento', aguardando_cliente: 'esperando você', aguardando_terceiro: 'esperando o órgão responsável', em_revisao: 'em revisão', concluida: 'concluído' }
-const FERRAMENTAS_QUE_ESCREVEM = ['tarefa.criar', 'tarefa.atualizar', 'documento.criar', 'documento.atualizar', 'documento.registrar']
+const FERRAMENTAS_QUE_ESCREVEM = [
+  'tarefa.criar', 'tarefa.atualizar', 'tarefa.iniciar', 'tarefa.aguardar_cliente', 'tarefa.aguardar_terceiro', 'tarefa.enviar_revisao', 'tarefa.concluir',
+  'documento.criar', 'documento.atualizar', 'documento.registrar', 'documento.classificar', 'documento.mover', 'documento.forcar_visibilidade', 'documento.confirmar_origem', 'documento.enviar_cliente',
+]
+/** Só a tarefa que diz "o eSocial foi transmitido" faz a admissão: receber o pedido ou os documentos ainda não. */
+const ADMISSAO_FEITA = ['DP-006']
 
 /**
  * Os valores das variáveis do sistema para um registro, ou o erro que diz por que ele não serve à
  * categoria. O registro que um integrante escreveu tem a sua conferência: `escritoPorIntegrante`.
  */
-export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: string; cliente_id: string | null; variaveis: readonly string[] }): Promise<DoRegistro> {
+export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: string; cliente_id: string | null; variaveis: readonly string[]; fonte?: 'guia' }): Promise<DoRegistro> {
   const { registro: tipo, variaveis: conhecidas } = VARIAVEIS_DO_SISTEMA[p.categoria]
   const nao = (mensagem: string, codigo = 'REGISTRO_INVALIDO') => new ErroRegra(codigo, mensagem, 'registro_id')
   if (!tipo) throw nao('Esta categoria não usa registro: a resposta vem da base de perguntas.')
   if (!p.cliente_id) throw nao('Confirme de qual cliente é a conversa antes de responder com dado dele.', 'CLIENTE_A_CONFIRMAR')
   const [r] = tipo === 'documento'
     ? await tx`
-        select d.nome_arquivo as documento, d.competencia, d.criado_em as recebido_em, d.visivel_ao_cliente, m.direcao, d.origem, cl.nome as cliente
+        select d.nome_arquivo as documento, d.competencia, d.criado_em as recebido_em, d.tipo, d.metadados, ${documentoLiberado(tx)} as liberado, m.direcao, d.origem, cl.nome as cliente
         from documento d join cliente cl on cl.id = d.cliente_id left join mensagem m on m.id = d.mensagem_id where d.id = ${p.id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null`
-    : await tx`select t.titulo as servico, t.competencia, t.prazo_legal::text as vencimento, t.status, t.concluida_em, cl.nome as cliente from tarefa t join cliente cl on cl.id = t.cliente_id where t.id = ${p.id} and t.cliente_id = ${p.cliente_id} and t.arquivado_em is null`
+    : await tx`select t.titulo as servico, t.competencia, t.prazo_legal::text as vencimento, t.status, t.concluida_em, t.atividade_id, cl.nome as cliente from tarefa t join cliente cl on cl.id = t.cliente_id where t.id = ${p.id} and t.cliente_id = ${p.cliente_id} and t.arquivado_em is null`
   if (!r) throw nao(`${tipo === 'documento' ? 'O documento' : 'A tarefa'} não é deste cliente ou não existe mais.`)
   const recebido = r.direcao === 'entrada' || r.origem === 'upload_cliente_app'
   const servem: Record<CategoriaEnvio, boolean> = {
-    guia_emitida: !recebido && r.visivel_ao_cliente === true,
-    resposta_guia: !recebido && r.visivel_ao_cliente === true,
+    guia_emitida: r.liberado === true && r.tipo === 'guia',
+    resposta_guia: r.liberado === true,
     resposta_documento: recebido,
     documento_faltando: r.status === 'aguardando_cliente',
     prazo_chegando: r.vencimento !== null && !['concluida', 'cancelada'].includes(String(r.status)),
     resposta_prazo: r.vencimento !== null && !['concluida', 'cancelada'].includes(String(r.status)),
     resposta_andamento: r.status !== 'cancelada',
     tarefa_concluida: r.status === 'concluida',
-    admissao_feita: r.status === 'concluida',
+    admissao_feita: r.status === 'concluida' && ADMISSAO_FEITA.includes(String(r.atividade_id)),
     resposta_factual: false,
   }
   if (!servem[p.categoria]) throw nao('Este registro não serve a esta categoria: confira a situação dele e se o cliente já pode vê-lo.')
+  if (p.fonte === 'guia') {
+    const valores = tipo === 'documento' ? dadosDaGuia(r.metadados) : null
+    if (!valores) throw nao('A guia não tem o código de receita, ou o valor dela não é o da apuração.')
+    return { tipo, id: p.id, valores, fonte: 'guia' }
+  }
   const { fuso } = await lerEscritorio(tx)
   const dia = (x: unknown) => (x ? new Intl.DateTimeFormat('pt-BR', { timeZone: fuso }).format(new Date(x as Date)) : null)
   const tudo: Record<string, string | null> = {
@@ -63,21 +75,73 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
 }
 
 /**
- * O registro foi escrito por um integrante, ou nasceu de uma conversa? Então o título pode ser frase dele:
- * sem isto, bastaria pôr a frase numa tarefa para ela sair como dado. Vai com cartão.
+ * O registro tem mão de integrante, ou diz algo que não é para o cliente ler? Então vai com cartão:
+ *  - um integrante o escreveu ou mudou a situação dele (o título poderia ser frase dele, e "concluído", palpite);
+ *  - a competência do documento foi escolha do modelo de IA;
+ *  - a tarefa nasceu de conversa ou à mão, ou alguém mexeu no título: ali o título é recado da equipe
+ *    ("Refazer o DAS que erramos"), não o nome do serviço, que só a obrigação, a trilha e o core trazem.
  */
-export async function escritoPorIntegrante(tx: Tx, r: Pick<DoRegistro, 'tipo' | 'id'>): Promise<boolean> {
+export async function escritoPorIntegrante(tx: Tx, r: DoRegistro): Promise<boolean> {
   const [x] = await tx`select exists (select 1 from evento where resultado_ref = ${r.id} and ator_tipo = 'integrante' and ferramenta = any(${FERRAMENTAS_QUE_ESCREVEM})) as sim`
-  if (x!.sim || r.tipo === 'documento') return Boolean(x!.sim)
-  const [t] = await tx`select origem in ('integrante', 'conversa', 'pedido_cliente') as sim from tarefa where id = ${r.id}`
-  return Boolean(t?.sim)
+  if (x!.sim) return true
+  if (r.tipo === 'documento') {
+    // A guia conferida traz a competência dela, do código de receita.
+    if (r.fonte === 'guia' || !('competencia' in r.valores)) return false
+    return (await tx`select 1 from documento where id = ${r.id} and metadados->>'competencia_origem' = 'modelo'`).length > 0
+  }
+  const [t] = await tx`
+    select origem not in ('obrigacao', 'trilha', 'core') or concluida_por_tipo is not distinct from 'integrante'
+      or (${'servico' in r.valores} and exists (select 1 from evento where resultado_ref = ${r.id} and ferramenta = 'tarefa.atualizar' and argumentos_resumo ? 'titulo')) as sim
+    from tarefa where id = ${r.id}`
+  return !t || Boolean(t.sim)
 }
 
 /** Só quem está cadastrado como contato recebe, sozinho, dado do cliente: a conversa ligada à mão não basta. */
 export async function ehContato(tx: Tx, pessoa_id: string | null, cliente_id: string | null): Promise<boolean> {
   return (await tx`select 1 from contato_cliente where pessoa_id = ${pessoa_id} and cliente_id = ${cliente_id} and arquivado_em is null`).length > 0
 }
-/** Quem fala por mais de um cliente: o arquivo dela só tem dono quando alguém diz de qual é. */
-export async function falaPorVarios(tx: Tx, pessoa_id: string): Promise<boolean> {
-  return (await tx`select 1 from contato_cliente where pessoa_id = ${pessoa_id} and arquivado_em is null limit 2`).length > 1
+
+/** O registro, lido agora, diz o mesmo que dizia quando a mensagem foi escrita? */
+export async function aindaDizOMesmo(tx: Tx, p: { categoria: unknown; registro: DoRegistro; cliente_id: string | null }): Promise<boolean> {
+  const categoria = CategoriaEnvio.safeParse(p.categoria)
+  if (!categoria.success) return false
+  const { id, fonte, valores } = p.registro
+  try {
+    const lido = await lerDoRegistro(tx, { categoria: categoria.data, id, cliente_id: p.cliente_id, variaveis: Object.keys(valores), fonte })
+    const nomes = Object.keys(valores)
+    return Object.keys(lido.valores).length === nomes.length && nomes.every((v) => lido.valores[v] === valores[v])
+  } catch (e) {
+    if (e instanceof ErroRegra) return false
+    throw e
+  }
+}
+
+const SEM_REGISTRO = 'Mensagem com dado do cliente só sai sozinha com o registro de onde ele veio. Confira e responda.'
+/**
+ * Por que a mensagem do integrante, numa categoria com dado do cliente, não pode sair sem uma pessoa; ou
+ * nulo. A mesma conta ao pedir (vira cartão), na porta dos procedimentos e na hora de sair (não sai).
+ * Os valores são conferidos à parte, por quem lê o registro.
+ */
+export async function pedePessoa(tx: Tx, m: { registro?: DoRegistro | null; corpo?: string; documento_ids: readonly string[]; pessoa_id: string | null; cliente_id: string | null }): Promise<{ codigo: string; mensagem: string } | null> {
+  const r = m.registro
+  if (!r) return { codigo: 'DADO_MUDOU', mensagem: SEM_REGISTRO }
+  if (m.corpo !== undefined && Object.values(r.valores).some((v) => !m.corpo!.includes(v))) return { codigo: 'DADO_MUDOU', mensagem: SEM_REGISTRO }
+  if (await escritoPorIntegrante(tx, r)) return { codigo: 'DADO_DE_INTEGRANTE', mensagem: 'Um integrante mexeu no registro de onde veio o dado desta mensagem: só uma pessoa a envia.' }
+  // O anexo também é escolha do integrante: sozinho, só o próprio documento do registro, e se o cliente já pode vê-lo.
+  if (m.documento_ids.some((id) => r.tipo !== 'documento' || id !== r.id) || (m.documento_ids.length && !(await tx`select 1 from documento where id = ${r.id} and visivel_ao_cliente`).length))
+    return { codigo: 'ANEXO_PEDE_PESSOA', mensagem: 'Sozinho, o integrante só anexa o documento de que a mensagem fala, e se o cliente já pode vê-lo.' }
+  if (!(await ehContato(tx, m.pessoa_id, m.cliente_id))) return { codigo: 'NAO_E_CONTATO', mensagem: 'Esta pessoa não está cadastrada como contato do cliente: só uma pessoa manda dado dele.' }
+  return null
+}
+
+/**
+ * Este número (ou endereço) fala por mais de um cliente? Conta por ele, não pela pessoa: o mesmo telefone
+ * em dois cadastros também é um só remetente. O arquivo dele só tem dono quando alguém diz de qual é.
+ */
+export async function falaPorVarios(tx: Tx, contato: { pessoa_id: string; identidade_id: string }): Promise<boolean> {
+  const l = await tx`
+    select distinct k.cliente_id from contato_cliente k where k.arquivado_em is null and (k.pessoa_id = ${contato.pessoa_id} or k.pessoa_id in (
+      select o.pessoa_id from identidade i join identidade o on o.escritorio_id = i.escritorio_id and identidade_chave(o.tipo, o.valor) = identidade_chave(i.tipo, i.valor)
+      where i.id = ${contato.identidade_id} and o.ativa and o.arquivado_em is null)) limit 2`
+  return l.length > 1
 }

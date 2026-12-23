@@ -415,6 +415,8 @@ create table public.entrega_mensagem (
   -- Vezes em que o fornecedor pediu para esperar: não gastam tentativa, mas têm limite.
   esperas_do_limite integer not null default 0,
   limite_desde timestamptz,
+  -- Quem escreveu já soube que ela espera: um aviso só, mesmo que o número caia e volte no meio.
+  limite_avisado_em timestamptz,
   enviando_desde timestamptz,
   erro_codigo text,
   erro_mensagem text,

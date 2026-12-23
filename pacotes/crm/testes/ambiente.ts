@@ -99,6 +99,13 @@ export async function arquivo(m: Montagem, sql: Sql, s: Semente, bytes: Buffer =
   return id
 }
 
+/** A guia que o cliente já pode ver: o registro que a categoria `guia_emitida` pede para sair sozinha. */
+export async function guiaLiberada(m: Montagem, sql: Sql, s: Semente, metadados: Record<string, unknown> = {}) {
+  const id = await arquivo(m, sql, s)
+  await sql`update documento set visivel_ao_cliente = true, metadados = ${sql.json(metadados as never)} where escritorio_id = ${s.esc} and id = ${id}`
+  return id
+}
+
 let contato = 10_000_000 + Math.floor(Math.random() * 80_000_000)
 export const novoContato = () => `554199${String(contato++).slice(-7)}`.padEnd(13, '0') + '@c.us'
 

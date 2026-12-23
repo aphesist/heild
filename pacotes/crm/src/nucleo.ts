@@ -124,6 +124,8 @@ export interface Acao<E, S, R> {
   r: R
   /** Quem aprovou, quando a ação veio de um cartão. */
   aprovada_por: { usuario_id: string; nome: string } | null
+  /** O texto que o cartão mostrou (`congelar`), quando a ação veio de um. */
+  congelado: Record<string, string> | null
   evento: (e: Omit<NovoEvento, 'ferramenta' | 'nivel' | 'resultado'> & Partial<Pick<NovoEvento, 'resultado'>>) => Promise<string>
 }
 
@@ -157,6 +159,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   resumo?: (e: z.output<E>, s: S, tx: Tx) => string | Promise<string>
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
   dispensa_cartao?: (tx: Tx, e: z.output<E>, s: S) => Promise<boolean>
+  /** O que o sistema escolheu e o cartão mostrou: fica nele, dentro do hash, e é isso que sai. */
+  congelar?: (e: z.output<E>, s: S) => Record<string, string>
   quem_aprova?: (s: S) => { responsavel_id: string | null; setor_id: string | null }
   fora?: (e: z.output<E>, ctx: ContextoExec, s: S) => Promise<R>
   executar: (a: Acao<z.output<E>, S, R>) => Promise<unknown>
@@ -167,6 +171,7 @@ export interface ParaQuem {
   cliente_id: string | null
   cliente_certo: boolean
   dados: Record<string, string> | null
+  texto?: Record<string, string> | null
 }
 
 export interface FerramentaCrm {
@@ -215,8 +220,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     o.conferir?.(ctx, e, s)
     return Boolean((dec as { aprovacao?: boolean }).aprovacao)
   }
-  const acao = (tx: Tx, ctx: ContextoExec, e: z.output<E>, s: S, r: R, alvo: Alvo, por: Acao<unknown, S, R>['aprovada_por'], cartao_id: string | null): Acao<z.output<E>, S, R> => ({
-    tx, ctx, e, s, r, aprovada_por: por,
+  const acao = (tx: Tx, ctx: ContextoExec, e: z.output<E>, s: S, r: R, alvo: Alvo, por: Acao<unknown, S, R>['aprovada_por'], cartao_id: string | null, congelado: Record<string, string> | null = null): Acao<z.output<E>, S, R> => ({
+    tx, ctx, e, s, r, aprovada_por: por, congelado,
     evento: (ev) => d.eventos.gravar(tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, resultado: 'ok', cliente_id: alvo.cliente_id ?? null, setor: alvo.setor_id ?? null, aprovacao_id: cartao_id, ...ev }),
   })
 
@@ -260,7 +265,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
         if (cartao) {
           if (validar_apenas) return { resultado: 'ok', dados: { validado: true, exige_aprovacao: true } }
           const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: lidos ?? null }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo, ...quem }))
+          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: lidos ?? null, ...(o.congelar ? { texto: o.congelar(e, s) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo, ...quem }))
         }
         const dados = await o.executar(acao(tx, ctx, e, s, r, alvo, null, null))
         // `validar_apenas` percorre tudo e desfaz: a regra conferida é exatamente a que vale.
@@ -290,7 +295,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       autorizar(ctx, v.data as z.output<E>, alvo, s)
       // Vale o modo da categoria de agora: desligada enquanto o cartão esperava, a mensagem não sai.
       await o.dispensa_cartao?.(tx, v.data as z.output<E>, s)
-      return o.executar(acao(tx, ctx, v.data as z.output<E>, s, null as R, alvo, por, cartao_id))
+      return o.executar(acao(tx, ctx, v.data as z.output<E>, s, null as R, alvo, por, cartao_id, para.texto ?? null))
     },
   }
 }

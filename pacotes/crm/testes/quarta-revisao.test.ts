@@ -5,7 +5,7 @@ import { processarEntradas } from '../src/entrada.ts'
 import { semEscritorio } from '../src/nucleo.ts'
 import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { baixarMidia, lerCaixa, vencerEsperas, vencerFluxos } from '../src/tempos.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O que a leitura do delta apontou: cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -42,11 +42,12 @@ const baseAprovada = async (c: { esc: string }) => {
   const p = await ok(m, c.esc, 'u-gestora', 'base_perguntas.salvar', { pergunta: 'Onde pego a segunda via?', resposta: 'A segunda via fica no app.' })
   await ok(m, c.esc, 'u-gestora', 'base_perguntas.aprovar', { id: p.id, versao: p.versao })
 }
-/** Uma fala do integrante com a categoria em automático, como a da pergunta frequente. */
-const falaDoIntegrante = async (c: { esc: string }, conversa_id: string, categoria: string, corpo: string, q = m) => {
+/** Uma fala do integrante com a categoria em automático: a da pergunta frequente, ou um aviso com o registro dele. */
+const falaDoIntegrante = async (c: C, conversa_id: string, categoria: string, corpo: string, q = m) => {
   await baseAprovada(c)
   await configurar(c, { guia_emitida: 'automatico', resposta_factual: 'automatico' })
-  return comEscritorio(q.sql, c.esc, (tx) => saidaDosIntegrantes(q.d)(tx, { escritorio_id: c.esc, conversa_id, quem: { tipo: 'integrante', nome: 'Atendimento' }, autor: { tipo: 'integrante', id: null }, corpo, extras: { tipo: 'mensagem_padronizada', categoria, modo: 'automatico' } }))
+  const registro = categoria === 'guia_emitida' ? { registro: { tipo: 'documento', id: await guiaLiberada(q, sql, c), valores: {} } } : {}
+  return comEscritorio(q.sql, c.esc, (tx) => saidaDosIntegrantes(q.d)(tx, { escritorio_id: c.esc, conversa_id, quem: { tipo: 'integrante', nome: 'Atendimento' }, autor: { tipo: 'integrante', id: null }, corpo, extras: { tipo: 'mensagem_padronizada', categoria, modo: 'automatico', ...registro } }))
 }
 
 let serie = 0

@@ -78,10 +78,10 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 269 de 269, em três rodadas completas seguidas |
-| API (`npm test`) | 170 de 170, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 302 de 302, em três rodadas completas seguidas |
+| API (`npm test`) | 171 de 171, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
-| Integrantes (`test:b3`) | 172 de 172 |
+| Integrantes (`test:b3`) | 177 de 177 |
 | Typecheck, lint e contratos | sem aviso |
 
 **Junto com o `be-sync`** (`4e44976`), numa cópia local que não foi enviada: na suíte inteira da API, 217 testes passaram, 2 foram pulados e 1 falhou, com as 12 tabelas declaradas em `TABELAS_DO_SERVIDOR`. O que falhou era um teste novo, por erro na consulta dele; corrigido, passou com o resto do arquivo dele. Ele confere que, pelo `/v1/sincronizar`, o colaborador do Fiscal não recebe a mensagem de uma conversa do DP, e a conta de cliente não recebe resumo, rascunho nem mensagem. Esse teste, a declaração das tabelas e o acerto dos conflitos (`package.json`, `servidor/src/app.ts` e contratos) entram neste branch quando o `be-sync` estiver no `backend`; sozinho, este branch falharia no teste.
@@ -109,13 +109,13 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Tirar uma pessoa dos contatos do cliente | `conversa.tirar_contato` (`conversa_id`; `pessoa_id` se não for a da conversa). Só pessoa. Todas as conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação (`conversas_a_confirmar`). `documentos_a_conferir` traz os que ela mandou e já estão no cliente: a tela avisa que podem ser de outro (nome proposto) |
 | Mensagem em dúvida (`conversa_em_duvida`) | `mensagem.mover`: leva a mensagem, recebida ou enviada pelo celular do escritório, e os documentos dela, e devolve `documentos` com o cliente de cada um. Se era dali mesmo, a própria conversa como destino confirma e tira a marca. Documento a que alguém já deu outro cliente fica como está |
 | Documento com o dono por confirmar | `documentos_a_confirmar` (número) em `conversa.listar` (`visao: "tela"`) e `conversa.obter`. Em cada mensagem, `conversa_em_duvida` e `cliente_anterior_id` (de quem era antes de religar). `conversa.confirmar_documento` (`conversa_id`, `documento_id`, `cliente_id`) diz de quem é, um a um. Só pessoa. Devolve quantos faltam (nome proposto) |
-| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `contato_cadastrado` (falso quando falta a prova de quem escreveu), `documentos_a_confirmar` (os ids dos que eram do cliente anterior e agora não são de nenhum) e `documentos_de_outro_cliente` (os que estão num terceiro e não mudam: a tela mostra para conferir) |
-| Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`) |
-| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita) e `NAO_E_CONTATO`. Os dois primeiros também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
+| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `segue_contato_do_anterior` (id do cliente anterior, se a pessoa continua cadastrada como contato dele, ou nulo: a tela pode oferecer `conversa.tirar_contato`; nome proposto), `contato_cadastrado` (falso quando falta a prova de quem escreveu), `documentos_a_confirmar` (os ids dos que eram do cliente anterior e agora não são de nenhum) e `documentos_de_outro_cliente` (os que estão num terceiro e não mudam: a tela mostra para conferir) |
+| Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`). Ao salvar o modelo de uma categoria no automático: `MODELO_COM_VARIAVEL_LIVRE` e `MODELO_COM_NUMERO` |
+| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita, também na mensagem aprovada ou agendada), `DADO_DE_INTEGRANTE`, `ANEXO_PEDE_PESSOA` e `NAO_E_CONTATO`. Os dois primeiros também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
-| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre |
+| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`) |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
 | Pausar, desconectar | `canal.pausar`, `canal.desconectar` |
@@ -162,7 +162,7 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 | `resposta_andamento` | Andamento de um serviço | "Como está a minha alteração?" |
 | `resposta_factual` | Pergunta frequente | Texto fixo do escritório, igual para todo cliente. Não serve para modelo de mensagem (`CATEGORIA_DA_BASE`) |
 
-**De onde vem o dado, no automático** (decisão da coordenação). Só sai sem cartão o modelo em que toda variável é preenchida pelo sistema, a partir de um registro daquele cliente (`VARIAVEIS_DO_SISTEMA`, em `pacotes/integrantes/src/envio.ts`):
+**De onde vem o dado, no automático** (decisão da coordenação). Vale para as nove categorias que falam de um cliente (todas menos a pergunta frequente), nos avisos e nas respostas, e também na porta por onde os procedimentos falam com ele. Só sai sem cartão o modelo em que toda variável é preenchida pelo sistema, a partir de um registro daquele cliente (`VARIAVEIS_DO_SISTEMA`, em `pacotes/integrantes/src/envio.ts`). **Estes são os nomes que um modelo pode usar:**
 
 | Categorias | Registro | Variáveis |
 | --- | --- | --- |
@@ -170,12 +170,16 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 | `documento_faltando`, `prazo_chegando`, `tarefa_concluida`, `admissao_feita`, `resposta_prazo`, `resposta_andamento` | Tarefa | `{cliente}`, `{servico}`, `{competencia}`, `{vencimento}`, `{situacao}`, `{concluido_em}` |
 
 - Qualquer outra variável é livre e pede cartão. Categoria com modelo assim não vai para o automático, e categoria no automático não aceita modelo assim (`MODELO_COM_VARIAVEL_LIVRE`).
-- As `resposta_*` pedem o registro mesmo quando o modelo não tem variável: "a sua guia já saiu" também afirma algo.
-- O registro precisa servir à categoria (guia que o cliente já pode ver, tarefa aberta com prazo) e ser do cliente da conversa, e a pessoa precisa ser contato cadastrado dele. Na saída, tudo é lido de novo: se mudou, não sai.
-- Registro escrito por integrante, ou nascido de conversa, vai com cartão: senão bastaria pôr a frase no título de uma tarefa.
-- **Falta o valor da guia.** `documento` não tem coluna de valor, então nenhum modelo com valor sai sozinho. Quando a BE-E2 gravar esse campo, ele entra na lista.
+- **Os exemplos da tela usam `{nome}`, `{valor}`, `{data}`, `{lista}` e `{empresa}`, que não são do sistema.** Com eles, nenhuma categoria vai ao automático. `{nome}` e `{empresa}` viram `{cliente}`; `{data}`, `{vencimento}`; `{valor}` e `{lista}` não têm equivalente. A troca na tela fica para o encaixe com a API.
+- Texto fixo com número, data, dia, mês ou valor ("vence dia 20") também não serve ao automático (`MODELO_COM_NUMERO`): nenhum registro o confere. A data entra por `{vencimento}`.
+- O registro é pedido mesmo quando o modelo não tem variável: "a sua guia já saiu" também afirma algo.
+- **Anexo, no automático: só o próprio documento do registro, e só se o cliente já pode vê-lo.** Qualquer outro vai a cartão, e a saída confere de novo (`ANEXO_PEDE_PESSOA`).
+- **Guia do Fiscal:** sozinha, só a que está liberada ao cliente e em que o tributo saiu do código de receita e o valor é o da apuração (`dadosDaGuia`). Se foi o modelo de IA que escolheu o tributo ou a competência, vai a cartão.
+- O registro precisa servir à categoria (documento do tipo `guia`, na versão que vale e que o cliente já pode ver; tarefa aberta com prazo; em `admissao_feita`, a DP-006, que transmite ao eSocial) e ser do cliente da conversa, e a pessoa precisa ser contato cadastrado dele. Na saída, tudo é lido de novo: se mudou, não sai.
+- Registro escrito por integrante vai com cartão: criado, alterado ou concluído por ele, ou com a competência escolhida pelo modelo de IA. Também vai a tarefa que não nasceu de obrigação, trilha ou core, e aquela cujo título alguém mudou: o título interno ("Refazer DAS que erramos") iria ao cliente.
+- **Falta o valor da guia nos modelos.** `documento` não tem coluna de valor, então nenhum modelo com valor sai sozinho. Quando a BE-E2 gravar esse campo, ele entra na lista.
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português e sem outra frase junto além de cumprimento, **e só se o texto da base não tem número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem, moeda, não conta o que já aconteceu nem afirma a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português, sem outra frase junto além de cumprimento e sem um segundo assunto ("mais o", "também", "e extratos"; por isso "Como envio notas e extratos?" vai a cartão). Texto com mais de 4.000 letras vai sempre a uma pessoa. **E o texto da base não pode ter número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem ou moeda, contar o que já aconteceu nem afirmar a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
 
 **A base é do escritório, pergunta a pergunta** (decisão da coordenação, igual à tela):
 
@@ -342,6 +346,32 @@ Testes em `pacotes/crm/testes/quinta-revisao.test.ts`, salvo onde a linha diz ou
 
 **Quanto dura a espera de verdade:** sem um `Retry-After` longo do fornecedor, as 24 tentativas acabam em cerca de 19 horas. As 24 horas só são alcançadas quando ele pede esperas maiores.
 
+## Terceira leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/sexta-revisao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada correção, uma por vez, e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. O anexo escolhido pelo integrante saía sem cartão | No automático, só o documento do registro e visível ao cliente, conferido ao pedir e de novo na saída. |
+| 2. Religar não alcançava a fila da conversa de origem | As conversas de onde ela veio por transferência vão junto para o cliente novo, à mão ou pelo CNPJ. O que foi escrito para o anterior não sai (`CLIENTE_MUDOU`). |
+| 3. A regra do dado não valia para os avisos | Vale para as nove categorias, também em `saidaDosIntegrantes`. A guia do Fiscal vai a cartão sem código de receita (`pacotes/integrantes/testes/envio.test.ts`). Modelo com número ou data no texto fixo é recusado ao salvar e ao ligar o automático. |
+| 4. N7: a queda encurtava o prazo de quem estava adiado | O prazo nunca volta para antes de onde estava. O aviso de espera não se repete depois de uma queda (coluna `limite_avisado_em`). |
+| 5. O mesmo telefone em dois cadastros | Os clientes são contados pela `identidade_chave`. |
+| 6. Citar mensagem de antes da religação | A citação só vale se a mensagem era do cliente atual da conversa. Senão, o arquivo fica em dúvida. |
+| 7. O que os procedimentos escrevem | Contam a competência escolhida pelo modelo de IA, a tarefa concluída pelo integrante e as transições de tarefa. As transições e o título são testados pela API, com o evento gravado por ela (`servidor/test/crm.test.ts`). |
+| 8. O título interno ia ao cliente | Só tarefa de obrigação, trilha ou core, com o título original. |
+| 9. O cartão do modelo não congelava o texto | A redação e o texto final ficam no cartão, dentro do hash. |
+| 10. O segundo anexo falhava no WhatsApp | O automático só tem um anexo. No cartão aprovado saem todos. Cada um guarda o registro, para que nenhum saia se o dado mudar. |
+| 11. O integrante religava uma conversa certa | Ele só liga conversa sem cliente ou com o cliente por confirmar. |
+| Baixo: guia substituída, tipo do registro | Só a versão que vale; `guia_emitida` pede uma guia, e `admissao_feita`, a DP-006. |
+| Baixo: contato do cliente anterior | `conversa.ligar_cliente` devolve `segue_contato_do_anterior`. |
+| Baixo: arquivo descendo na conversa de origem | Religar espera o arquivo terminar e o inclui nos que ficam sem dono. |
+| Baixo: áudio | Não conta em `documentos_a_confirmar`. |
+| Baixo: aprovada e agendada | O registro é lido de novo na saída. |
+| Baixo: trava com texto longo | Mais de 4.000 letras vai a uma pessoa, sem análise. |
+
+**Muda para quem usa:** a conversa transferida não aceita mais ser ligada a um cliente. Liga-se a que continua dela, e a de origem acompanha.
+
 ## Decisões da coordenação já aplicadas
 
 - **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
@@ -406,7 +436,9 @@ Segui com estas decisões para não parar:
   - `src/setores/atendimento.ts`, `src/envio.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente, a exigência da base do escritório e o gabarito.
   - `src/setores/triagem-conversa.ts`: a triagem se cala quando alguém assume.
   - `src/escolha.ts`: `aprovacao.cartao_se`, o que ainda pede cartão com a categoria em automático; `aprovacao.ainda_vale`, por que o cartão não vale mais; a mensagem segue a escolha feita no cartão.
-  - `src/envio.ts`: as variáveis que o sistema preenche em cada categoria e a recusa do automático com variável livre.
+  - `src/envio.ts`: as variáveis que o sistema preenche em cada categoria e a recusa do automático com variável livre, ou com número e data no texto fixo.
+  - `src/texto-com-dado.ts` (novo): o que conta como número ou data num texto.
+  - `src/escolha.ts` e `src/setores/fiscal.ts`: a mensagem automática da guia leva o registro de onde saiu; sem código de receita ou sem liberação ao cliente, vai a cartão.
   - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
   - `testes/envio.test.ts`, `testes/setores.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.

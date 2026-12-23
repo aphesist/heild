@@ -3,7 +3,7 @@ import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, me
 import { NOME_DO_SETOR } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, clienteCerto, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, clienteCerto, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
@@ -432,11 +432,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.ligar_cliente',
-      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. Se a conversa era de outro cliente, os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).',
+      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente ou com cliente por confirmar. Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).',
       meta: { nivel: 'executar' },
       entrada: z.object({ conversa_id: Id, cliente_id: Id }),
       carregar: umaConversa,
       executar: async ({ tx, ctx, e, s: c, evento }) => {
+        if (c.status === 'resolvida' && c.motivo_resolucao === 'transferida') throw new ErroRegra('CONVERSA_RESOLVIDA', 'Esta conversa foi transferida: ligue a que continua dela.', 'conversa_id')
         // O cliente de destino também precisa ser visível para quem liga (carteira).
         const dec = autorizarFerramenta(ctx, { nome: 'conversa.ligar_cliente', modulo: 'crm', nivel: 'executar', setor: 'alvo' }, { setor_id: c.setor_id, cliente_id: e.cliente_id })
         if (!dec.permitido) throw new ErroPermissao('conversa.ligar_cliente', dec.motivo)
@@ -445,9 +446,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         // Do integrante, só entre os clientes por quem a pessoa já fala: ligar a outro é cadastrar quem recebe os documentos dele.
         const [fala] = await tx`select 1 from contato_cliente where pessoa_id = ${c.pessoa_id} and cliente_id = ${e.cliente_id} and arquivado_em is null`
         if (ctx.ator.tipo === 'integrante' && !fala) throw new ErroPermissao('conversa.ligar_cliente', 'O contato ainda não fala por este cliente: só uma pessoa liga a conversa a ele.')
+        if (ctx.ator.tipo === 'integrante' && clienteCerto(c) && c.cliente_id !== e.cliente_id) throw new ErroPermissao('conversa.ligar_cliente', 'Esta conversa já está ligada, com certeza, a outro cliente: só uma pessoa a troca.')
         const [falso] = ctx.ator.tipo === 'integrante' ? await tx`select 1 from mensagem where conversa_id = ${c.id} and extras ? 'remetente_nao_confirmado' limit 1` : []
         if (falso) throw new ErroPermissao('conversa.ligar_cliente', 'O remetente deste e-mail não foi confirmado: só uma pessoa liga a conversa ao cliente.')
+        const cadeia = await cadeiaDe(tx, c.id)
         await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null, extras = extras - 'cliente_sugerido' where id = ${c.id}`
+        await levarCadeia(tx, c.id, e.cliente_id)
         // Sem prova de quem escreveu, a conversa fica com o cliente, mas ninguém entra na lista de contatos dele.
         const [dela] = c.pessoa_id ? await tx`${comCadeia(tx, tx`${c.id}`)} select u.extras from mensagem u join cadeia k on k.id = u.conversa_id where u.direcao = 'entrada' and u.autor_id = ${c.pessoa_id} order by u.criado_em desc, u.id desc limit 1` : []
         const [ultima] = await tx`select ${remetenteAConfirmar(tx, tx`${c.id}`)} as duvida`
@@ -456,7 +460,6 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
           await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
           await tx`update pessoa set tipo = 'cliente' where id = ${c.pessoa_id} and tipo in ('terceiro', 'lead')`
         }
-        const cadeia = await cadeiaDe(tx, c.id)
         // Religada a outro cliente, não se sabe de quem é cada arquivo que chegou por aqui: saem dos dois até uma pessoa
         // dizer, um a um. O que ainda está descendo também. Na dúvida, esconde.
         const anterior = c.cliente_id && c.cliente_id !== e.cliente_id ? c.cliente_id : null
@@ -471,7 +474,9 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         // O que já estava num terceiro cliente não muda sozinho: pode ser mesmo dele. Quem ligou decide.
         const outros = await tx`select id from documento where cliente_id <> ${e.cliente_id} and arquivado_em is null and mensagem_id in (select id from mensagem where conversa_id = any(${cadeia})) order by criado_em limit 50`
         await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id, contato, documentos_a_confirmar: soltos.map((x) => x.id) }), cliente_id: e.cliente_id })
-        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
+        // Quem ligou errado cadastrou a pessoa no cliente errado: ela segue recebendo o que é dele até alguém a tirar.
+        const segue = anterior ? (await tx`select 1 from contato_cliente where pessoa_id = ${c.pessoa_id} and cliente_id = ${anterior} and arquivado_em is null`).length > 0 : false
+        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
       },
     }),
     ferramentaCrm(d, {
@@ -526,7 +531,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (!pode) throw new ErroRegra('CLIENTE_INVALIDO', 'O documento é do cliente desta conversa, do anterior ou de outro por quem a pessoa fala.', 'cliente_id')
         await tx`update documento set cliente_id = ${e.cliente_id} where id = ${e.documento_id}`
         // A mensagem deixa de ter dúvida com o último documento dela.
-        const [resta] = await tx`select exists (select 1 from documento where mensagem_id = ${x.mensagem_id} and cliente_id is null and arquivado_em is null) or coalesce(${tx.json((x.extras.midias ?? []) as never)}::jsonb @> '[{"estado": "baixando"}]'::jsonb, false) as sim`
+        const [resta] = await tx`select exists (select 1 from documento where mensagem_id = ${x.mensagem_id} and cliente_id is null and arquivado_em is null and coalesce(mime, '') not like 'audio/%') or coalesce(${tx.json((x.extras.midias ?? []) as never)}::jsonb @> '[{"estado": "baixando"}]'::jsonb, false) as sim`
         if (!resta!.sim) {
           await liberarMudanca(tx, String(x.mensagem_id))
           await tx`update mensagem set extras = extras - ${['conversa_em_duvida', 'cliente_anterior_id']}::text[] where id = ${x.mensagem_id}`

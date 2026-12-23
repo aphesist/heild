@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "0231cfe016f1f3a2",
+    "version": "109e2e622484eb4a",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -36396,7 +36396,7 @@
     "/v1/ferramentas/conversa.ligar_cliente": {
       "post": {
         "operationId": "conversa_ligar_cliente",
-        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. Se a conversa era de outro cliente, os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
+        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente ou com cliente por confirmar. Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
         "tags": [
           "crm"
         ],
@@ -81909,7 +81909,7 @@
     "/v1/ferramentas/mensagem.enviar_modelo": {
       "post": {
         "operationId": "mensagem_enviar_modelo",
-        "summary": "Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, toda variável vem do registro do cliente (`registro_id`: o documento ou a tarefa), nunca de texto do integrante.",
+        "summary": "Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, só com o registro do cliente (`registro_id`: o documento ou a tarefa), de onde vem toda variável, e com anexo nenhum além do próprio documento do registro.",
         "tags": [
           "crm"
         ],

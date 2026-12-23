@@ -153,8 +153,9 @@ export async function mudarSituacao(d: DepsCrm, tx: Tx, c: Canal, situacao: Cana
     // Provado por outro escritório antes: aqui não liga, a sessão é encerrada e o aviso não diz onde.
     return recusarSessao(d, tx, c, NUMERO_EM_USO)
   }
-  // Fora do ar, nada foi recusado: o prazo de quem o fornecedor mandou esperar para de contar.
-  if (c.situacao !== 'conectado') await tx`update entrega_mensagem e set limite_desde = least(e.limite_desde + (now() - k.situacao_desde), now()) from canal k where k.id = ${c.id} and e.canal_id = k.id and e.estado = 'na_fila' and e.limite_desde is not null`
+  // Fora do ar, nada foi recusado: o prazo de quem o fornecedor mandou esperar para de contar. O que já estava
+  // marcado para mais tarde (a mensagem adiada para segunda) não volta para agora.
+  if (c.situacao !== 'conectado') await tx`update entrega_mensagem e set limite_desde = greatest(e.limite_desde, least(e.limite_desde + (now() - k.situacao_desde), now())) from canal k where k.id = ${c.id} and e.canal_id = k.id and e.estado = 'na_fila' and e.limite_desde is not null`
   await tx`
     update canal set situacao = ${situacao}, situacao_desde = now(), situacao_motivo = ${motivo}, alerta_queda_em = null,
       conectado_em = case when ${primeira} then now() else conectado_em end,

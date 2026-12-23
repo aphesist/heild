@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ErroRegra, pilotosDe, temBasePropria, type Tx } from '@heild/processos'
+import { textoTemNumeroOuData } from './texto-com-dado.ts'
 
 /** O modo que vale para um cliente, relido na hora (a mesma regra que o motor usa no cartão). */
 export { modoDeEnvioPara } from '@heild/processos'
@@ -58,8 +59,19 @@ export const VARIAVEIS_DO_SISTEMA: Record<CategoriaEnvio, { registro: 'documento
   resposta_factual: { registro: null, variaveis: [] },
 }
 export const variaveisLivres = (categoria: CategoriaEnvio, variaveis: readonly string[]) => variaveis.filter((v) => !VARIAVEIS_DO_SISTEMA[categoria].variaveis.includes(v))
-/** As respostas que dependem de dado do cliente: sozinhas, só com o registro de onde ele veio. */
-export const respondeComDado = (categoria: unknown) => String(categoria ?? '').startsWith('resposta_') && categoria !== 'resposta_factual'
+/**
+ * As categorias que falam de um cliente: todas, menos a pergunta frequente (texto igual para todos).
+ * Sozinhas, só com o registro daquele cliente, mesmo sem variável: "a sua guia já saiu" também afirma algo dele.
+ */
+export const respondeComDado = (categoria: unknown) => CategoriaEnvio.safeParse(categoria).success && categoria !== 'resposta_factual'
+
+/** Por que este modelo não serve ao envio automático da categoria, ou nulo. A mesma conta ao salvar, ao ligar e ao enviar. */
+export function modeloPedePessoa(categoria: CategoriaEnvio, m: { textos: readonly string[]; variaveis: readonly string[] }): { codigo: 'MODELO_COM_VARIAVEL_LIVRE' | 'MODELO_COM_NUMERO'; motivo: string } | null {
+  const livres = variaveisLivres(categoria, m.variaveis)
+  if (livres.length) return { codigo: 'MODELO_COM_VARIAVEL_LIVRE', motivo: `{${livres.join('}, {')}} seria escrita pelo integrante` }
+  if (respondeComDado(categoria) && m.textos.some(textoTemNumeroOuData)) return { codigo: 'MODELO_COM_NUMERO', motivo: 'o texto fixo diz número, data ou valor, que nenhum registro confere' }
+  return null
+}
 
 export async function modosDeEnvio(tx: Tx): Promise<Record<CategoriaEnvio, ModoEnvio>> {
   const [e] = await tx`select configuracao->'envio_ao_cliente' as envio from escritorio where id = escritorio_atual()`
@@ -93,9 +105,12 @@ export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: M
   if (modo === 'automatico' && categoria === 'resposta_factual' && !(await temBasePropria(tx)))
     throw new ErroRegra('SEM_BASE_PROPRIA', 'Aprove ao menos uma pergunta frequente do escritório antes de ligar o envio automático.', 'modo', 'Escreva com base_perguntas.salvar e aprove com base_perguntas.aprovar.')
   if (modo === 'automatico') {
-    const livres = (await tx`select nome, variaveis from modelo_mensagem where categoria = ${categoria} and arquivado_em is null order by nome`).filter((m) => variaveisLivres(categoria, m.variaveis as string[]).length)
-    if (livres.length)
-      throw new ErroRegra('MODELO_COM_VARIAVEL_LIVRE', `Nesta categoria há modelo com variável que o integrante escreveria: ${livres.slice(0, 5).map((m) => `“${m.nome}” ({${variaveisLivres(categoria, m.variaveis as string[]).join('}, {')}})`).join(', ')}. No automático, só o que o sistema preenche.`, 'modo', 'Troque as variáveis, mude a categoria do modelo ou mantenha o cartão.')
+    const ruins = (await tx`select nome, textos, variaveis from modelo_mensagem where categoria = ${categoria} and arquivado_em is null order by nome`).flatMap((m) => {
+      const p = modeloPedePessoa(categoria, m as unknown as { textos: string[]; variaveis: string[] })
+      return p ? [{ nome: String(m.nome), ...p }] : []
+    })
+    if (ruins.length)
+      throw new ErroRegra(ruins[0]!.codigo, `Nesta categoria há modelo que não pode sair sozinho: ${ruins.slice(0, 5).map((m) => `“${m.nome}” (${m.motivo})`).join(', ')}. No automático, só o que o sistema preenche.`, 'modo', 'Mude o modelo, a categoria dele ou mantenha o cartão.')
   }
   await tx`
     update escritorio set configuracao = jsonb_set(coalesce(configuracao, '{}'::jsonb), '{envio_ao_cliente}',

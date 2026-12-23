@@ -6,7 +6,7 @@ import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { processarEntradas, receberWebhook } from '../src/entrada.ts'
 import { lerCaixa, resolverPresas } from '../src/tempos.ts'
 import { ackWaha, avisoMeta, mensagemWaha, pedidoMeta, pedidoWaha } from './simuladores.ts'
-import { aceitar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, drenar, entregar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { aceitar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, drenar, entregar, entregasDe, escreve, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O que a segunda revisão independente do CRM apontou: cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -146,7 +146,7 @@ describe('A2. tudo é decidido de novo na hora de sair', () => {
     const { cv, de } = await conversa(c)
     await configurar(c, { guia_emitida: 'automatico' }, ['c-1'])
     const mod = await modelo(c, { categoria: 'guia_emitida' })
-    expect(await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod })).toMatchObject({ resultado: 'ok' })
+    expect(await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod, registro_id: await guiaLiberada(m, sql, c) })).toMatchObject({ resultado: 'ok' })
     await configurar(c, envio, [...pilotos])
     await drenar(m, c.esc, c.id)
     expect(enviadas(de)).toHaveLength(0)
@@ -379,7 +379,8 @@ describe('remetente sem prova na hora de sair', () => {
     const [cv] = await conversasDe(sql, c.esc)
     await configurar(c, { guia_emitida: 'automatico' }, ['c-1'])
     const mod = await modelo(c, { categoria: 'guia_emitida' })
-    const mandar = async () => m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod })
+    const registro_id = await guiaLiberada(m, sql, c)
+    const mandar = async () => m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod, registro_id })
     expect(await mandar()).toMatchObject({ resultado: 'ok' })
     await c.chega({ de: 'dona@padaria.test', texto: 'mande para outro e-mail', fio, autenticacao: null })
     await drenar(m, c.esc, c.id)

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { comEscritorio, ErroRegra, type Tx } from '@heild/processos'
+import { comEscritorio, type Tx } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, dentroDoHorario, modoDeEnvioPara, respondeComDado, proximaAbertura, proximoDia, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
@@ -9,7 +9,7 @@ import { ehAutomatica } from './atendimento.ts'
 import { avisarFalha, confirmarEntrega, quemEscreveu } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
 import { clienteMudou, semEscritorio, type DepsCrm } from './nucleo.ts'
-import { ehContato, lerDoRegistro, type DoRegistro } from './registro.ts'
+import { aindaDizOMesmo, pedePessoa, type DoRegistro } from './registro.ts'
 
 const TRAVA_S = 180
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -120,6 +120,8 @@ interface Pronta {
   criado_em: Date
   sair_em: Date
   limite_desde: Date | null
+  /** Quando quem escreveu soube que ela espera. */
+  avisada_em: Date | null
   telefone: string | null
   identidade_id: string | null
   chat_id: string | null
@@ -172,7 +174,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   // Respostas primeiro. Dentro da conversa, a ordem em que foram escritas; a que foi adiada (agendada,
   // restrição, horário) ou espera o ritmo das iniciadas não segura as que vêm depois dela.
   const [e] = await tx`
-    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
+    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.limite_avisado_em, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
     from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id
     where e.canal_id = ${canal_id} and e.estado = 'na_fila' and e.sair_em <= now() and (e.natureza = 'resposta' or ${Boolean(t.livre)})
       and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and (a.estado = 'enviando' or (a.estado = 'na_fila' and (a.natureza = 'resposta' or ${Boolean(t.livre)}) and (a.sair_em <= now()
@@ -186,7 +188,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
     if (automatica) return perdeuAHora()
     // Nunca para agora: adiada e pronta ao mesmo tempo, a mensagem seria pega em laço.
     // Parada por outro motivo, ela não está sendo recusada: o prazo do limite anda junto e só volta a contar na hora nova.
-    await tx`update entrega_mensagem set sair_em = greatest(${ate}::timestamptz, now() + interval '30 seconds'), limite_desde = limite_desde + (greatest(${ate}::timestamptz, now() + interval '30 seconds') - now()), erro_codigo = null, erro_mensagem = null where mensagem_id = ${e.mensagem_id}`
+    await tx`update entrega_mensagem set sair_em = greatest(${ate}::timestamptz, now() + interval '30 seconds'), limite_desde = limite_desde + (greatest(${ate}::timestamptz, now() + interval '30 seconds') - now()), limite_avisado_em = null, erro_codigo = null, erro_mensagem = null where mensagem_id = ${e.mensagem_id}`
     return 'pulada' as const
   }
   const recusar = async (codigo: string, mensagem: string, calado = false) => {
@@ -208,6 +210,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   }
   // O texto foi escrito para um cliente: se a conversa passou a outro, ele não vale mais.
   if (clienteMudou(extras, { cliente_id: e.cliente_id, cliente_certo: clienteCerto(e as never) })) return recusar('CLIENTE_MUDOU', 'O cliente desta conversa mudou depois que a mensagem foi escrita. Confira o texto e mande de novo.')
+  // O dado que veio de um registro é lido de novo, também na mensagem aprovada ou agendada por uma pessoa: o prazo pode ter mudado.
+  if (extras.registro && !(await aindaDizOMesmo(tx, { categoria: extras.categoria, registro: extras.registro, cliente_id: e.cliente_id }))) return recusar('DADO_MUDOU', 'O dado do cliente nesta mensagem não confere mais com o registro. Confira e responda.')
   const aviso = ehAviso(extras.categoria, extras.tipo === 'modelo')
   // Tudo é decidido de novo na hora de sair: entre escrever e enviar podem passar meses.
   const natureza = e.natureza === 'resposta' ? await naturezaDoEnvio(d, tx, canal, e.identidade_id) : 'iniciada'
@@ -224,10 +228,9 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
       if (modo === 'desligado') return recusar('ENVIO_DESLIGADO', `O envio de "${nome}" pela IA foi desligado: o aviso fica com uma pessoa.`)
       if (modo !== 'automatico' && !aprovada) return recusar('SEM_APROVACAO', `O envio de "${nome}" deixou de ser automático para este cliente e ninguém aprovou esta mensagem.`)
       if (!aprovada) {
-        // O dado do cliente vai sozinho só como está no registro agora, e só a quem é contato dele.
-        const lido = extras.registro ? await lerDoRegistro(tx, { categoria: categoria.data, id: extras.registro.id, cliente_id: e.cliente_id, variaveis: Object.keys(extras.registro.valores) }).catch((x: Error) => { if (x instanceof ErroRegra) return null; throw x }) : null
-        if (extras.registro ? !lido || Object.entries(lido.valores).some(([k, v]) => extras.registro!.valores[k] !== v || !String(e.corpo).includes(v)) : respondeComDado(categoria.data)) return recusar('DADO_MUDOU', 'O dado do cliente nesta mensagem não confere mais com o registro. Confira e responda.')
-        if (extras.registro && !(await ehContato(tx, e.pessoa_id, e.cliente_id))) return recusar('NAO_E_CONTATO', 'Esta pessoa não está cadastrada como contato do cliente: só uma pessoa manda dado dele.')
+        // Sozinha, a mensagem com dado do cliente tem o registro dele no texto, só o documento dela em anexo, e vai a um contato dele.
+        const p = respondeComDado(categoria.data) ? await pedePessoa(tx, { registro: extras.registro, corpo: String(e.corpo), documento_ids: (extras.anexos ?? []).map((a) => a.documento_id), pessoa_id: e.pessoa_id, cliente_id: e.cliente_id }) : null
+        if (p) return recusar(p.codigo, p.mensagem)
       }
     }
     const [r] = await tx`select ${remetenteAConfirmar(tx, tx`${e.conversa_id}`)} as duvida`
@@ -268,7 +271,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   if (usa_id) await tx`update mensagem set id_externo = ${id_proprio}, canal_id = ${canal_id} where id = ${e.mensagem_id}`
   else await tx`update mensagem set canal_id = ${canal_id} where id = ${e.mensagem_id} and canal_id is distinct from ${canal_id}`
   return {
-    canal, adaptador, mensagem_id: String(e.mensagem_id), conversa_id: String(e.conversa_id), natureza, tentativas: Number(e.tentativas) + 1, esperas: Number(e.esperas_do_limite), automatica, criado_em: new Date(e.criado_em), sair_em: new Date(e.sair_em), limite_desde: e.limite_desde ? new Date(e.limite_desde) : null,
+    canal, adaptador, mensagem_id: String(e.mensagem_id), conversa_id: String(e.conversa_id), natureza, tentativas: Number(e.tentativas) + 1, esperas: Number(e.esperas_do_limite), automatica, criado_em: new Date(e.criado_em), sair_em: new Date(e.sair_em), limite_desde: e.limite_desde ? new Date(e.limite_desde) : null, avisada_em: e.limite_avisado_em ? new Date(e.limite_avisado_em) : null,
     identidade_id: e.identidade_id, telefone: i && i.tipo !== 'email' && !String(i.valor).includes('@lid') ? String(i.valor).split('@')[0]!.replace(/\D/g, '') : null,
     chat_id: (k?.chat_id as string | undefined) ?? (email && i ? String(i.valor).toLowerCase() : null), visto: k?.responder ? ((ult?.id_externo as string | undefined) ?? null) : null,
     saida: {
@@ -288,7 +291,7 @@ async function saiu(d: DepsCrm, tx: Tx, p: Pronta, r: { id_externo: string; fio?
   await confirmarEntrega(d, tx, { mensagem_id: p.mensagem_id, id_externo: r.id_externo, situacao: 'enviada', erro: null, em: d.agora() })
   await tx`update entrega_mensagem set estado = 'enviada', erro_codigo = null, erro_mensagem = null where mensagem_id = ${p.mensagem_id} and estado <> 'falhou'`
   // O fornecedor voltou a aceitar: as que só esperavam atrás desta começam a contar do zero, se forem recusadas.
-  if (p.limite_desde) await tx`update entrega_mensagem set limite_desde = null where conversa_id = ${p.conversa_id} and canal_id = ${p.canal.id} and estado = 'na_fila' and esperas_do_limite = 0`
+  if (p.limite_desde) await tx`update entrega_mensagem set limite_desde = null, limite_avisado_em = null where conversa_id = ${p.conversa_id} and canal_id = ${p.canal.id} and estado = 'na_fila' and esperas_do_limite = 0`
   // A conversa que nasceu de um e-mail sem prova não toma o fio da que é do cliente.
   if (r.fio) await tx`update conversa set fio_externo = ${r.fio} where id = ${p.conversa_id} and fio_externo is distinct from ${r.fio} and not coalesce(extras ? 'fio_sem_prova', false)`
 }
@@ -322,11 +325,10 @@ async function falhou(d: DepsCrm, escritorio_id: string, p: Pronta, x: ContextoC
       const desde = p.limite_desde ?? d.agora()
       const mais = (h: number) => new Date(desde.getTime() + h * 3_600_000)
       // As que esperam atrás desta contam o mesmo prazo: senão, cada uma teria o seu, um dia depois do outro.
-      const atras = p.natureza === 'resposta' && !p.automatica ? await tx`
+      if (p.natureza === 'resposta' && !p.automatica) await tx`
         update entrega_mensagem e set limite_desde = ${desde} from mensagem m
         where m.id = e.mensagem_id and m.criado_em = e.criado_em and e.conversa_id = ${p.conversa_id} and e.canal_id = ${p.canal.id} and e.estado = 'na_fila' and e.limite_desde is null and e.sair_em <= now()
-          and (e.criado_em, e.mensagem_id) > (select criado_em, mensagem_id from entrega_mensagem where mensagem_id = ${p.mensagem_id}) and not ${ehAutomatica(tx, 'm')}
-        returning e.mensagem_id` : []
+          and (e.criado_em, e.mensagem_id) > (select criado_em, mensagem_id from entrega_mensagem where mensagem_id = ${p.mensagem_id}) and not ${ehAutomatica(tx, 'm')}`
       if (p.esperas >= d.config.esperas_do_limite || d.agora() >= mais(d.config.limite_max_horas)) return definitivo('LIMITE_EXTERNO', 'O fornecedor recusou esta mensagem por limite de envio repetidas vezes. Ela não saiu.')
       // O prazo que o fornecedor deu; se ele insiste (ou não dá prazo), uma espera que dobra até 1 h.
       const dobra = daqui(Math.min(60 * 2 ** p.esperas, 3600))
@@ -337,9 +339,10 @@ async function falhou(d: DepsCrm, escritorio_id: string, p: Pronta, x: ContextoC
       // Vai passar de uma hora parada: quem escreveu fica sabendo já, uma vez, e pode falar por outro meio. Também quem
       // escreveu as que esperam atrás.
       if (quando > mais(1)) {
-        const primeira = p.sair_em <= mais(1)
-        const fila = primeira ? await tx`select mensagem_id from entrega_mensagem where conversa_id = ${p.conversa_id} and canal_id = ${p.canal.id} and estado = 'na_fila' and limite_desde is not null and mensagem_id <> ${p.mensagem_id} order by criado_em` : atras
-        await avisarEspera(tx, [...(primeira ? [p.mensagem_id] : []), ...fila.map((x) => String(x.mensagem_id))], quando, p.conversa_id, primeira ? null : desde)
+        const fila = (await tx`select mensagem_id from entrega_mensagem where conversa_id = ${p.conversa_id} and canal_id = ${p.canal.id} and estado = 'na_fila' and limite_desde is not null and mensagem_id <> ${p.mensagem_id} order by criado_em`).map((x) => String(x.mensagem_id))
+        await avisarEspera(tx, [p.mensagem_id, ...fila], quando, p.conversa_id, p.avisada_em)
+        // A marca é a do primeiro aviso, não a conta do prazo: a queda do número empurra o prazo, e não é motivo para avisar de novo.
+        await tx`update entrega_mensagem set limite_avisado_em = coalesce(${p.avisada_em}::timestamptz, now()) where mensagem_id = any(${[p.mensagem_id, ...fila]})`
       }
       return
     }

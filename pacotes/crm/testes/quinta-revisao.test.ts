@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio } from '@heild/processos'
-import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { mudarSituacao, lerCanal } from '../src/canal.ts'
 import { drenarCanal } from '../src/saida.ts'
 import { baixarMidia } from '../src/tempos.ts'
@@ -329,10 +328,6 @@ describe('N4. no automático, o dado vem do registro', () => {
     expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: await tarefa(c, { cliente_id: 'c-2' }) })).toMatchObject({ codigo: 'REGISTRO_INVALIDO' })
     expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: await tarefa(c, { competencia: null }) })).toMatchObject({ codigo: 'DADO_FALTANDO' })
     expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: await tarefa(c, { status: 'concluida' }) })).toMatchObject({ codigo: 'REGISTRO_INVALIDO' })
-    // A frase posta no título da tarefa pelo integrante não vira dado.
-    const dele = await tarefa(c, { titulo: 'Seu imposto é R$ 4.820' })
-    await sql`insert into evento (escritorio_id, nome, ator_tipo, ferramenta, nivel, resultado, resultado_ref, origem, texto) values (${c.esc}, 'tarefa.criar', 'integrante', 'tarefa.criar', 'executar', 'ok', ${dele}, 'tela', 'x')`
-    for (const registro_id of [dele, await tarefa(c, { origem: 'conversa' })]) expect((await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id })).resultado).toBe('aguardando_aprovacao')
     // Nem a quem não é contato do cliente, ainda que a conversa esteja ligada a ele.
     await sql`update contato_cliente set arquivado_em = now() where pessoa_id = ${cv.pessoa_id}`
     expect((await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: id })).resultado).toBe('aguardando_aprovacao')
@@ -350,25 +345,7 @@ describe('N4. no automático, o dado vem do registro', () => {
     await sql`update contato_cliente set arquivado_em = now() where pessoa_id = ${cv.pessoa_id}`
     await drenar(m, c.esc, c.id)
     expect((await entregasDe(sql, c.esc)).map((x) => x.erro_codigo)).toEqual(['DADO_MUDOU', 'NAO_E_CONTATO'])
-    // Resposta com dado que não diz de que registro veio também não.
-    await sql`update contato_cliente set arquivado_em = null where pessoa_id = ${cv.pessoa_id}`
-    await comEscritorio(m.sql, c.esc, (tx) => saidaDosIntegrantes(m.d)(tx, { escritorio_id: c.esc, conversa_id: cv.id, quem: { tipo: 'integrante', nome: 'Fiscal' }, autor: { tipo: 'integrante', id: null }, corpo: 'Vence amanhã.', extras: { tipo: 'mensagem_padronizada', categoria: 'resposta_prazo', modo: 'automatico' } }))
-    await drenar(m, c.esc, c.id)
-    expect((await entregasDe(sql, c.esc)).at(-1)).toMatchObject({ estado: 'falhou', erro_codigo: 'DADO_MUDOU' })
     expect(enviadas(de)).toHaveLength(0)
-  })
-  it('variável livre pede cartão em toda categoria, e a categoria com modelo assim não vai para o automático', async () => {
-    const { c, cv, mod } = await pronto({ categoria: 'guia_emitida', textos: ['Aviso: {texto}'] })
-    expect((await enviar(c, { conversa_id: cv.id, modelo_id: mod, variaveis: { texto: 'pague R$ 4.820 hoje' } })).resultado).toBe('aguardando_aprovacao')
-    // Nem misturada com as do registro.
-    const misto = await pronto({ categoria: 'resposta_prazo', textos: ['{servico}: {texto}'] })
-    expect((await enviar(misto.c, { conversa_id: misto.cv.id, modelo_id: misto.mod, registro_id: await tarefa(misto.c), variaveis: { texto: 'pague hoje' } })).resultado).toBe('aguardando_aprovacao')
-    const ligarModo = (categoria: string) => chamar(m, c.esc, 'u-admin', 'envio_cliente.configurar', { categoria, modo: 'automatico' })
-    expect(await ligarModo('guia_emitida')).toMatchObject({ codigo: 'MODELO_COM_VARIAVEL_LIVRE', mensagem: expect.stringContaining('{texto}') })
-    expect(await ligarModo('resposta_guia')).toMatchObject({ resultado: 'ok' })
-    const salvar = (categoria: string, textos: string[]) => chamar(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Outro', textos, categoria })
-    expect(await salvar('resposta_guia', ['Guia: {texto}'])).toMatchObject({ codigo: 'MODELO_COM_VARIAVEL_LIVRE' })
-    expect(await salvar('resposta_guia', ['Guia: {documento}'])).toMatchObject({ resultado: 'ok' })
   })
   it('a guia que o cliente ainda não pode ver, ou que veio dele, não é "guia emitida"', async () => {
     const { c, cv, de, mod } = await pronto({ categoria: 'resposta_guia', textos: ['A guia {documento} está no app.'] })

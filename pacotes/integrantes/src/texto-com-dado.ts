@@ -1,0 +1,37 @@
+/**
+ * O que, num texto pronto, é número, data ou dinheiro. Serve à trava da pergunta frequente
+ * (`setores/atendimento.ts`) e ao texto fixo dos modelos de mensagem (`envio.ts`).
+ */
+
+/** `NFKC` antes: "５", "½" e "Ⅴ" são número como os outros. */
+export const normalizar = (s: string) => s.normalize('NFKC').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
+export const MESES = 'janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro'
+const NUMERO_POR_EXTENSO = 'dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes|meia|metade|dobro|primeir[oa]|terceir[oa]|quint[oa]|sext[oa]|setim[oa]|oitav[oa]|non[oa]|decim[oa]|vigesim[oa]|ultim[oa]'
+const MESES_CURTOS = 'jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez'
+export const NUMERO_OU_DATA = [
+  // Número por extenso (o algarismo é conferido à parte, em qualquer escrita; "um" só junto de dia ou de dinheiro: sozinho, é artigo), porcentagem e moeda.
+  new RegExp(`\\b(${NUMERO_POR_EXTENSO})\\b|%|\\bpor cento\\b|\\bpercentual\\b`),
+  /[$€£]|\b(reais|real|centavos?|dolar|dolares|euros?|pila|contos?)\b/,
+  /\bdias?\b|\bsemanas?\b|\bquinzenas?\b|\bfim de semana\b|\b(hoje|ontem|amanha|mensalmente|semanalmente|anualmente)\b/,
+  // "Segunda via" não é dia da semana.
+  /\bsegunda\b(?!\s+via)|\b(terca|quarta|quinta|sexta|sabado|domingo|seg|ter|qua|qui|sex|sab|dom)\b/,
+  new RegExp(`\\b(${MESES}|${MESES_CURTOS})\\b`),
+  /\b(mes|ano) (que vem|passad[oa]|seguinte|atual|corrente)\b|\b(proxim|segui?nte)\w*\b|\b(fim|final|inicio|comeco|meio|meados|virada) d[oea]s? (mes|ano)\b|\b(todo|cada|este|esse|neste|nesse|deste|desse) (mes|ano)\b/,
+]
+
+/**
+ * O texto fixo de um modelo diz número, data ou dinheiro? "A sua guia vence dia 20" afirma o que nenhum
+ * registro confere. As variáveis não contam (quem as preenche é o sistema), nem o "bom dia".
+ */
+export function textoTemNumeroOuData(texto: string): boolean {
+  const t = texto.replace(/\{[^{}]*\}/g, ' ')
+  const n = normalizar(t).replace(/\bbom dia\b/g, ' ')
+  return /\p{N}/u.test(t) || NUMERO_OU_DATA.some((r) => r.test(n))
+}
+
+/**
+ * O maior texto que as travas leem. Elas olham pares de palavras, e o tempo cresce com o quadrado do
+ * tamanho: maior que isto, o texto vai a uma pessoa sem ser lido.
+ */
+export const MAXIMO_DA_TRAVA = 4000

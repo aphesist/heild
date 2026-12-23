@@ -205,3 +205,41 @@ describe('cartão do CRM', () => {
     expect(JSON.stringify(cadeia.corpo)).not.toContain('"integra":false')
   })
 })
+
+describe('de onde veio o dado, pelos eventos de verdade', () => {
+  it('a tarefa que o integrante concluiu, ou cujo título alguém mudou, não vira aviso sozinha', async () => {
+    const tarefas = (await adm`select id, cliente_id, titulo from tarefa where escritorio_id = ${ESC} and origem = 'obrigacao' and setor_id = 'fiscal' and status = 'em_andamento' and cliente_id is not null and arquivado_em is null order by id limit 1`) as unknown as { id: string; cliente_id: string; titulo: string }[]
+    const { cliente_id } = tarefas[0]!
+    const novas = ['avs-pessoa', 'avs-integrante', 'avs-titulo']
+    for (const id of novas) await adm`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, origem, quem_conclui, status, status_desde, prioridade, competencia) values (${ESC}, ${id}, ${cliente_id}, 'fiscal', 'FIS-009', 'Transmitir PGDAS-D', 'obrigacao', 'pessoa', 'em_andamento', now(), 'normal', '2026-11')`
+    const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Contato do aviso', 'cliente') returning id`
+    await adm`insert into identidade (escritorio_id, id, pessoa_id, tipo, valor) values (${ESC}, 'ident-avs', ${p!.id}, 'telefone', '554199990077')`
+    await adm`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${ESC}, ${p!.id}, ${cliente_id})`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-cv-avs', 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Aviso', 'ident-avs', ${p!.id}, ${cliente_id}, 'whatsapp', now())`
+    await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', 'ident-avs', '554199990077@c.us', now())`
+    // O aceite do risco pode já ter sido dado por outro teste deste arquivo.
+    const clausula = await ferramenta(app, admin, 'whatsapp_web.clausula_risco', {}, { chave: null })
+    await ferramenta(app, admin, 'whatsapp_web.aceitar_risco', { versao: clausula.corpo.dados.versao, hash: clausula.corpo.dados.hash, li_e_aceito: true })
+    const [configuracao_antes] = await adm`select configuracao from escritorio where id = ${ESC}`
+    try {
+      const mod = await ferramenta(app, admin, 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Serviço concluído', textos: ['{servico}: {situacao}.'], categoria: 'tarefa_concluida' })
+      expect(mod.status, JSON.stringify(mod.corpo)).toBe(200)
+      expect((await ferramenta(app, admin, 'envio_cliente.definir_pilotos', { cliente_ids: [cliente_id] })).status).toBe(200)
+      expect((await ferramenta(app, admin, 'envio_cliente.configurar', { categoria: 'tarefa_concluida', modo: 'automatico' })).status).toBe(200)
+      const mudou = await ferramenta(app, admin, 'tarefa.atualizar', { tarefa_id: 'avs-titulo', campos: { titulo: 'Refazer PGDAS que erramos' } })
+      expect(mudou.status, JSON.stringify(mudou.corpo)).toBe(200)
+      for (const [id, o] of [['avs-pessoa', {}], ['avs-integrante', { integrante: 'i-fiscal' }], ['avs-titulo', {}]] as const) {
+        const r = await ferramenta(app, admin, 'tarefa.concluir', { tarefa_id: id }, o)
+        expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      }
+      // Só o evento conta quem agiu: a coluna, aqui, diz que foi uma pessoa.
+      await adm`update tarefa set concluida_por_tipo = 'usuario' where escritorio_id = ${ESC} and id = 'avs-integrante'`
+      const enviar = async (registro_id: string) => (await ferramenta(app, admin, 'mensagem.enviar_modelo', { conversa_id: 'zz-cv-avs', modelo_id: mod.corpo.dados.modelo_id, registro_id }, { integrante: 'i-atendimento' })).corpo.resultado
+      expect(await enviar('avs-pessoa')).toBe('ok')
+      expect(await enviar('avs-integrante')).toBe('aguardando_aprovacao')
+      expect(await enviar('avs-titulo')).toBe('aguardando_aprovacao')
+    } finally {
+      await adm`update escritorio set configuracao = ${configuracao_antes!.configuracao === null ? null : adm.json(configuracao_antes!.configuracao)} where id = ${ESC}`
+    }
+  })
+})

@@ -299,7 +299,7 @@ async function reabrir(d: DepsCrm, tx: Tx, c: Conversa): Promise<Conversa> {
  * a conversa em que ele cai é palpite, seja a única aberta ou a do assunto. Sem isso, nasce sem cliente,
  * marcado, e uma pessoa diz de quem é.
  */
-const arquivoSemDono = async (tx: Tx, contato: Contato, m: Mensagem, e: { duvida: boolean; citada?: boolean }) => e.duvida || (m.midias.length > 0 && !e.citada && (await falaPorVarios(tx, contato.pessoa_id)))
+const arquivoSemDono = async (tx: Tx, contato: Contato, m: Mensagem, e: { duvida: boolean; citada?: boolean }) => e.duvida || (m.midias.length > 0 && !e.citada && (await falaPorVarios(tx, contato)))
 
 /**
  * A conversa a que a mensagem pertence: a citada na resposta; o mesmo fio de e-mail; a aberta do
@@ -321,8 +321,8 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
-    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
-    // Citar a que ninguém sabe de quem é não tira a dúvida.
+    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or m.extras->>'cliente_id' is distinct from c.cliente_id as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente.
     if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: !c.citada_em_duvida }
   }
   const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
