@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { podeLerDocumento } from '@heild/dominio'
-import { lerDocumento, LeitorOcupado, limpar, recalcular, retomarLeituras, type Base, type Leitor, type Lido } from '@heild/arquivos'
+import { lerDocumento, LeitorForaDoAr, LeitorOcupado, limpar, recalcular, retomarLeituras, type Base, type Leitor, type Lido } from '@heild/arquivos'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
@@ -68,6 +68,14 @@ describe('folha e holerite no app do cliente pedem a área de folha', () => {
     expect((await doc(id)).extras).toMatchObject({ triar: true, tipo_sugerido: 'holerite' })
     await ferramenta(m.app, adm, 'documento.classificar', { documento_id: id, tipo: 'recibo' })
     expect(await ve(l.financeiro.token, id)).toMatchObject(tudo(true))
+  })
+
+  // A marca é da pasta inteira, e os outros casos contam com as de antes, em qualquer ordem.
+  let marcas: Record<string, unknown>[]
+  beforeEach(async () => void (marcas = await banco()`select * from pasta_visivel where escritorio_id = ${ESC}`))
+  afterEach(async () => {
+    await banco()`delete from pasta_visivel where escritorio_id = ${ESC}`
+    if (marcas.length) await banco()`insert into pasta_visivel ${banco()(marcas)}`
   })
 
   it('a área da pasta não abre a folha', async () => {
@@ -206,9 +214,10 @@ describe('BPO: o cliente aprova o que viu', () => {
     expect((await op(adm, 'bpo.contas.atualizar', id, { alerta: 'dados bancários confirmados' })).status).toBe(200)
     expect((await aprovar(l.rogerio!.token, visto)).corpo.codigo).toBe('VERSAO_DESATUALIZADA')
     expect((await aprovar(l.rogerio!.token, await lerLote(m, l.rogerio!.token, x.id))).status).toBe(200)
-    for (const r of await tentar()) expect(r.status, JSON.stringify(r.corpo)).toBeGreaterThanOrEqual(400)
+    // Quem recusa é a trava, e não um erro do repositório ou do banco.
+    for (const r of await tentar()) expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([422, 'REGRA_DE_NEGOCIO'])
     // Aprovada, liberada pelo cliente e só então paga pela conciliação.
-    expect((await op(adm, 'bpo.contas.marcarPaga', id)).status).toBeGreaterThanOrEqual(400)
+    expect((await op(adm, 'bpo.contas.marcarPaga', id)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect((await ferramenta(m.app, l.rogerio!.token, 'pagamento.liberar', { lote_id: x.id })).status).toBe(200)
     expect((await op(adm, 'bpo.contas.marcarPaga', id)).status).toBe(200)
     // Uma conta não nasce aprovada.
@@ -370,11 +379,37 @@ describe('nenhuma cópia nem leitura fica esquecida', () => {
   it('leitor ocupado não gasta tentativa; leitura parada é retomada; a que nunca termina para', async () => {
     const d = await subir(adm, 'das-10-2026.pdf', { tipo: 'guia' })
     const j = { escritorio_id: ESC, documento_id: d.id }
-    const pendente = (h = 0, tentativas = 0) => banco()`alter table documento_arquivo disable trigger tocar`.then(() => banco()`update documento_arquivo set leitura_estado = 'pendente', leitura_tentativas = ${tentativas}, atualizado_em = now() - ${`${h} hours`}::interval where escritorio_id = ${ESC} and id = ${d.id}`).then(() => banco()`alter table documento_arquivo enable trigger tocar`)
+    const envelhecer = async (h: number) => {
+      await banco()`alter table documento_arquivo disable trigger tocar`
+      await banco()`update documento_arquivo set atualizado_em = now() - ${`${h} hours`}::interval where escritorio_id = ${ESC} and id = ${d.id}`
+      await banco()`alter table documento_arquivo enable trigger tocar`
+    }
+    const pendente = async (h = 0, tentativas = 0) => {
+      await banco()`update documento_arquivo set leitura_estado = 'pendente', leitura_tentativas = ${tentativas}, leitura_adiada = 0 where escritorio_id = ${ESC} and id = ${d.id}`
+      await envelhecer(h)
+    }
     await pendente()
     await lerDocumento(leitorQue(async () => { throw new LeitorOcupado('ocupado') }), j)
     expect((await doc(d.id)).arq).toMatchObject({ leitura_estado: 'pendente', leitura_tentativas: 0 })
+    // Fora do ar também não gasta, e a espera cresce.
+    const fila = async () => (await banco()`select extract(epoch from start_after - now())::int as em from pgboss.job where data->>'documento_id' = ${d.id} and state = 'created'`).map((y) => Number(y.em))
+    await banco()`delete from pgboss.job where data->>'documento_id' = ${d.id}`
+    const caido = leitorQue(async () => { throw new LeitorForaDoAr('sem resposta') })
+    await lerDocumento(caido, j)
+    expect((await doc(d.id)).arq).toMatchObject({ leitura_estado: 'pendente', leitura_tentativas: 0, leitura_adiada: 1 })
+    expect((await fila())[0]).toBeGreaterThan(30)
+    expect((await fila())[0]).toBeLessThanOrEqual(40)
+    await banco()`delete from pgboss.job where data->>'documento_id' = ${d.id}`
+    // Horas assim: aparece como falha por indisponibilidade, e o relógio devolve a pendente e lê.
+    await banco()`update documento_arquivo set leitura_adiada = 11 where escritorio_id = ${ESC} and id = ${d.id}`
+    await lerDocumento(caido, j)
+    expect((await doc(d.id)).arq).toMatchObject({ leitura_estado: 'falhou', leitura_tentativas: 0, leitura: { indisponivel: true, erro: expect.stringContaining('fora do ar') } })
+    expect(await fila()).toEqual([])
+    await envelhecer(1)
+    await retomarLeituras(base)
+    expect((await pronto(d.id)).arq).toMatchObject({ leitura_estado: 'lida', leitura_adiada: 0 })
     // Outro erro conta e volta para a fila.
+    await pendente()
     const quebra = leitorQue(async () => { throw new Error('caiu') })
     await expect(lerDocumento(quebra, j)).rejects.toThrow('caiu')
     expect((await doc(d.id)).arq).toMatchObject({ leitura_estado: 'pendente', leitura_tentativas: 1 })
@@ -388,6 +423,10 @@ describe('nenhuma cópia nem leitura fica esquecida', () => {
     await pendente(0, 11)
     await lerDocumento(quebra, j)
     expect((await doc(d.id)).arq).toMatchObject({ leitura_estado: 'falhou', leitura_tentativas: 12 })
+    // Esta falha é do arquivo: o relógio não a traz de volta.
+    await envelhecer(1)
+    await retomarLeituras(base)
+    expect((await doc(d.id)).arq.leitura_estado).toBe('falhou')
   })
 
   it('byte nulo e metade de par não derrubam a gravação da leitura', async () => {

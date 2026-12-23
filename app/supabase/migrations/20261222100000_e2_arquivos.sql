@@ -120,6 +120,8 @@ create table public.documento_arquivo (
   leitura jsonb,
   -- Quantas vezes a leitura começou: arquivo que derruba o leitor não é tentado para sempre.
   leitura_tentativas integer not null default 0,
+  -- Quantas vezes ela foi adiada porque o serviço de leitura estava fora do ar (não gasta tentativa).
+  leitura_adiada integer not null default 0,
   lida_em timestamptz,
   texto_busca tsvector,
   primary key (escritorio_id, id),
@@ -133,7 +135,7 @@ create index documento_arquivo_gravar on public.documento_arquivo (escritorio_id
 create index documento_arquivo_busca on public.documento_arquivo using gin (escritorio_id, texto_busca);
 create index documento_arquivo_conferencia on public.documento_arquivo (escritorio_id, conferencia) where conferencia is not null;
 create index documento_arquivo_processamento on public.documento_arquivo (processamento_expira_em) where chave_processamento is not null;
-create index documento_arquivo_ler on public.documento_arquivo (atualizado_em) where leitura_estado = 'pendente' and estado = 'disponivel';
+create index documento_arquivo_ler on public.documento_arquivo (atualizado_em) where estado = 'disponivel' and (leitura_estado = 'pendente' or (leitura_estado = 'falhou' and leitura @> '{"indisponivel": true}'));
 create index documento_arquivo_entrega on public.documento_arquivo (entrega_expira_em) where chave_entrega is not null;
 
 -- Listas de documento: (escritório, cliente, criado_em desc, id desc) e a do escritório inteiro.
@@ -380,12 +382,12 @@ language sql stable security definer set search_path = public as $$
   group by a.escritorio_id limit 500
 $$;
 -- Leituras que não terminaram: o pedido se perdeu ou esgotou as tentativas da fila (o leitor fora do
--- ar por horas, por exemplo). O relógio pede de novo; quem conta as tentativas de verdade é a leitura.
+-- ar por horas, por exemplo), ou falhou só porque o leitor não respondia. O relógio pede de novo; quem conta as tentativas de verdade é a leitura.
 create or replace function heild_interno.leituras_paradas(antes_de timestamptz, maximo integer)
 returns table (escritorio_id text, id text)
 language sql stable security definer set search_path = public as $$
   select a.escritorio_id, a.id from public.documento_arquivo a
-  where a.leitura_estado = 'pendente' and a.estado = 'disponivel' and a.atualizado_em < antes_de
+  where a.estado = 'disponivel' and (a.leitura_estado = 'pendente' or (a.leitura_estado = 'falhou' and a.leitura @> '{"indisponivel": true}')) and a.atualizado_em < antes_de
   order by a.atualizado_em limit maximo
 $$;
 -- A busca no texto. Sob a RLS, o Postgres não leva o operador de busca para o índice (ele não é

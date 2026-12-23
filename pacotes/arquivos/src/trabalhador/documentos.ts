@@ -7,7 +7,7 @@ import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../f
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
 import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
-import { legivel, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
+import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
 const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
@@ -66,6 +66,14 @@ export async function conferir(b: Base, j: JobDocumento) {
 /** Pelas três da fila e pelas do relógio: depois disso o documento segue sem leitura, em vez de tentar para sempre. */
 const TENTATIVAS_LEITURA = 12
 const OCUPADO_S = 20
+/**
+ * O leitor fora do ar não gasta tentativa: o documento espera cada vez mais (de 40 segundos a 1 hora).
+ * Depois destas, umas seis horas, aparece como `falhou` por indisponibilidade, e o relógio o devolve a
+ * `pendente` (`retomarLeituras`). O arquivo que derruba o serviço entra aqui também: a espera crescente
+ * é o que impede um só de ocupar o leitor.
+ */
+const ADIAMENTOS_LEITURA = 12
+const ESPERA_MAXIMA_S = 3600
 
 export async function ler(b: Base, j: JobDocumento) {
   const x = await em(b, j.escritorio_id, (tx) => carregarDocumento(tx, j.documento_id))
@@ -85,6 +93,7 @@ export async function ler(b: Base, j: JobDocumento) {
   const [conta] = await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set leitura_tentativas = leitura_tentativas + 1 where id = ${doc.id} returning leitura_tentativas as n`)
   let lido: Awaited<ReturnType<Base['leitor']['ler']>> = null
   let falha: string | null = null
+  let indisponivel = false
   try {
     lido = await b.leitor.ler({
       tipo_conteudo: doc.mime, nome: doc.nome_arquivo,
@@ -100,7 +109,17 @@ export async function ler(b: Base, j: JobDocumento) {
       })
       return
     }
-    if (e instanceof LeituraFalhou) falha = e.message
+    if (e instanceof LeitorForaDoAr) {
+      const [a] = await em(b, j.escritorio_id, async (tx) => {
+        const r = await tx`update documento_arquivo set leitura_tentativas = leitura_tentativas - 1, leitura_adiada = leitura_adiada + 1 where id = ${doc.id} returning leitura_adiada as n`
+        const n = Number(r[0]?.n ?? 0)
+        if (n < ADIAMENTOS_LEITURA) await pedir(b, tx, F.ler, j, { singleton: doc.id, depois: Math.min(OCUPADO_S * 2 ** n, ESPERA_MAXIMA_S) })
+        return r
+      })
+      if (Number(a?.n ?? 0) < ADIAMENTOS_LEITURA) return
+      falha = 'O serviço de leitura está fora do ar. A leitura será tentada de novo.'
+      indisponivel = true
+    } else if (e instanceof LeituraFalhou) falha = e.message
     else if (Number(conta?.n) >= TENTATIVAS_LEITURA) falha = 'O leitor não conseguiu terminar este arquivo.'
     else throw e
   }
@@ -137,7 +156,7 @@ export async function ler(b: Base, j: JobDocumento) {
       ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), ...(l.campos.valor_centavos !== null ? { valor_centavos: l.campos.valor_centavos } : {}),
       ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto && !setor ? { texto_extraido: limparCaracteres(lido!.texto.slice(0, 2000)) } : {}),
     }
-    await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha }) as never)}, lida_em = now(), pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
+    await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : {}) })} where id = ${doc.id}`

@@ -71,13 +71,14 @@ export async function avisarGravacoesParadas(b: Base, agora = new Date()): Promi
   return n
 }
 
-/** Pede de novo a leitura parada há meia hora. Quem já está na fila não entra duas vezes. */
+/** Pede de novo a leitura parada há meia hora, também a que falhou só porque o leitor estava fora do ar. Quem já está na fila não entra duas vezes. */
 export async function retomarLeituras(b: Base, agora = new Date()): Promise<number> {
   const paradas = await b.sql`select * from heild_interno.leituras_paradas(${new Date(agora.getTime() - 30 * 60_000).toISOString()}, 500)`
   for (const p of paradas) {
     await em(b, p.escritorio_id, async (tx) => {
       // A marca de hora põe o documento no fim da lista da próxima volta.
-      await tx`update documento_arquivo set atualizado_em = now() where id = ${p.id}`
+      await tx`update documento_arquivo set atualizado_em = now(), leitura_estado = 'pendente', leitura_adiada = case when leitura_estado = 'falhou' then 0 else leitura_adiada end
+        where id = ${p.id} and (leitura_estado = 'pendente' or (leitura_estado = 'falhou' and leitura @> '{"indisponivel": true}'))`
       await pedir(b, tx, F.ler, { escritorio_id: p.escritorio_id, documento_id: p.id }, { singleton: p.id })
     })
   }

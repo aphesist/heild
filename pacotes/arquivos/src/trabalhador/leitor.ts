@@ -18,8 +18,8 @@ import { TipoDocumentoEsquema } from '../regras.ts'
  * Nos dois, o que volta é entrada de fora: passa pelo esquema antes de qualquer uso.
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-/** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal, e o leitor não adivinha. */
-export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito'])
+/** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal ou o valor, e o leitor não adivinha. */
+export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor'])
 export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(600), valor_centavos: z.number().int(), id: z.string().max(200).nullable(), conferir: ConferirEsquema.nullable() })
 export const LeituraEsquema = z.object({
   versao: z.literal(1),
@@ -76,6 +76,8 @@ export interface PedidoLeitura {
 export class LeituraFalhou extends Error {}
 /** O serviço está com outra leitura: não é falha do documento, e a vez dele volta logo. */
 export class LeitorOcupado extends Error {}
+/** O serviço não respondeu ou respondeu com erro dele (5xx). Também não é falha do documento. */
+export class LeitorForaDoAr extends Error {}
 
 const LEGIVEIS = new Set(['application/pdf', 'application/xml', 'application/x-ofx', 'text/csv', 'text/plain', 'image/png', 'image/jpeg', 'image/webp', 'image/tiff'])
 export const legivel = (tipo: string) => LEGIVEIS.has(tipo)
@@ -106,14 +108,20 @@ export function leitorRemoto(o: { endereco: string; tempo_ms?: number }): Leitor
     async ler({ url, tipo_conteudo, nome }) {
       if (!legivel(tipo_conteudo)) return null
       // Sem seguir redirecionamento; o que não for resposta do serviço volta para a fila.
-      const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: await url(), tipo: tipo_conteudo, extensao: extensao(nome) }), signal: AbortSignal.timeout(o.tempo_ms ?? 240_000) })
+      const pedido = JSON.stringify({ url: await url(), tipo: tipo_conteudo, extensao: extensao(nome) })
+      const semResposta = (e: unknown): never => {
+        if (e instanceof LeituraFalhou) throw e
+        throw new LeitorForaDoAr('O serviço de leitura não respondeu.', { cause: e })
+      }
+      const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: pedido, signal: AbortSignal.timeout(o.tempo_ms ?? 240_000) }).catch(semResposta)
       if (r.status === 422) {
         const { motivo } = (await r.json().catch(() => ({}))) as { motivo?: string }
         throw new LeituraFalhou(FALHAS[motivo ?? ''] ?? FALHAS.nao_leu)
       }
       if (r.status === 503) throw new LeitorOcupado('O serviço de leitura está ocupado.')
+      if (r.status >= 500) throw new LeitorForaDoAr(`O serviço de leitura respondeu ${r.status}.`)
       if (!r.ok) throw new Error(`O serviço de leitura respondeu ${r.status}.`)
-      const corpo = await lerCorpo(r, 20_000_000)
+      const corpo = await lerCorpo(r, 20_000_000).catch(semResposta)
       const c = Resposta.safeParse(corpo)
       if (!c.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
       const mini = c.data.miniatura ? Buffer.from(c.data.miniatura, 'base64') : null

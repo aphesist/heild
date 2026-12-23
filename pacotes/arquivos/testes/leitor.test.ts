@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { recursosDoAmbiente } from '../src/ambiente.ts'
 import { iniciarObjetosLocais, type ObjetosLocais } from '../src/objetos/local.ts'
-import { type Isolamento, isolamentoDaMaquina, lerDoFilho, LeitorOcupado, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
+import { type Isolamento, isolamentoDaMaquina, lerDoFilho, LeitorForaDoAr, LeitorOcupado, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
 
 /** O leitor abre arquivo de fora: aqui se prova que, tomado, ele não alcança segredo nem rede. */
 const raiz = path.resolve(import.meta.dirname, '../../..')
@@ -161,16 +161,31 @@ describe('leitor tomado: o que ele deixa na pasta é de fora', () => {
 })
 
 describe('serviço de leitura (produção)', () => {
-  it('ocupado é diferente de quebrado: a leitura volta à fila sem gastar tentativa', async () => {
+  it('ocupado e fora do ar são diferentes de arquivo ruim: a leitura volta à fila sem gastar tentativa', async () => {
     let status = 503
     const s = createServer((_q, r) => void r.writeHead(status, { 'content-type': 'application/json' }).end('{"motivo":"ocupado"}'))
     await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
     const l = leitorRemoto({ endereco: `http://127.0.0.1:${(s.address() as { port: number }).port}` })
     const p = pedido(Buffer.from('%PDF-1.4'), 'application/pdf', 'x.pdf')
     await expect(l.ler(p)).rejects.toBeInstanceOf(LeitorOcupado)
-    status = 502
-    await expect(l.ler(p)).rejects.not.toBeInstanceOf(LeitorOcupado)
+    for (status of [500, 502, 504]) await expect(l.ler(p), String(status)).rejects.toBeInstanceOf(LeitorForaDoAr)
+    // O pedido errado é defeito nosso: conta como tentativa.
+    status = 400
+    const e = await l.ler(p).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(Error)
+    for (const C of [LeitorForaDoAr, LeitorOcupado, LeituraFalhou]) expect(e).not.toBeInstanceOf(C)
+    // Ninguém na porta, e a conexão que cai no meio da resposta.
+    s.closeAllConnections()
     await new Promise((ok) => s.close(ok))
+    await expect(l.ler(p)).rejects.toBeInstanceOf(LeitorForaDoAr)
+    const corta = createServer((_q, r) => {
+      r.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' })
+      r.write('{"leitura":')
+      setTimeout(() => r.destroy(), 50)
+    })
+    await new Promise<void>((ok) => corta.listen(0, '127.0.0.1', ok))
+    await expect(leitorRemoto({ endereco: `http://127.0.0.1:${(corta.address() as { port: number }).port}` }).ler(p)).rejects.toBeInstanceOf(LeitorForaDoAr)
+    await new Promise((ok) => corta.close(ok))
   })
 
   it('recebe só a URL do arquivo e devolve o mesmo que o processo filho', async () => {
