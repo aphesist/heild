@@ -110,6 +110,27 @@ export function recuarCorte(el: HTMLElement) {
   if (el.scrollTop !== rolado) el.scrollTop = rolado
 }
 
+/**
+ * Mede com as áreas inteiras: o recuo do corte sai da raiz e de tudo dentro
+ * dela, e volta depois. Quem decide altura (a grade, o "Ver tudo" do widget)
+ * mede assim; senão a altura depende do recuo, o recuo da altura, e a tela se
+ * redesenha até quebrar.
+ */
+export function semRecuo<T>(raiz: HTMLElement, medir: () => T): T {
+  const areas = [...raiz.querySelectorAll<HTMLElement>('[data-recuo]')]
+  if (raiz.dataset.recuo) areas.push(raiz)
+  const antes = areas.map((a) => ({ altura: a.style.maxHeight, rolado: a.scrollTop }))
+  areas.forEach((a) => (a.style.maxHeight = ''))
+  try {
+    return medir()
+  } finally {
+    areas.forEach((a, i) => {
+      a.style.maxHeight = antes[i].altura
+      if (a.scrollTop !== antes[i].rolado) a.scrollTop = antes[i].rolado
+    })
+  }
+}
+
 let instalado = false
 
 export function instalarEsmaecerRolagem() {

@@ -2,6 +2,7 @@ import { ArrowClockwiseIcon, ArrowsOutCardinalIcon, LockSimpleIcon, MinusIcon, W
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetCorpo, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { semRecuo } from '@/lib/esmaecer-rolagem'
 import { cn } from '@/lib/utils'
 import { dimensoes, type DefWidget, type TamanhoWidget } from './tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -81,10 +82,7 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
       const rodape = el.parentElement?.querySelector<HTMLElement>(':scope > footer')
       const doRodape = rodape ? rodape.offsetHeight + (parseFloat(getComputedStyle(el.parentElement!).rowGap) || 0) : 0
       // A área recuada (o corte sobre um texto) mede menos do que tem: a conta é com a altura inteira.
-      const recuo = el.dataset.recuo ? el.style.maxHeight : ''
-      if (recuo) el.style.maxHeight = ''
-      const transborda = el.scrollHeight > el.clientHeight + doRodape + 4
-      if (recuo) el.style.maxHeight = recuo
+      const transborda = semRecuo(el, () => el.scrollHeight > el.clientHeight + doRodape + 4)
       let n = 0
       // N é o total de verdade: o `data-total` da lista, ou os itens mais o "e mais N" da lista compacta.
       for (const lista of el.querySelectorAll<HTMLElement>('ul, ol, tbody, [role="table"]')) {

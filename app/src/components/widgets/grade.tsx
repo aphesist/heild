@@ -8,6 +8,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useLoja } from '@/ambiente/loja'
 import { usePreferencia } from '@/hooks/usePreferencia'
+import { semRecuo } from '@/lib/esmaecer-rolagem'
 import { cn } from '@/lib/utils'
 import { arranjar, dimensoes, MODULO_PX, modulosPorCelula, tamanhoValido, vao, VAO_PX, type DefWidget, type ItemGrade, type Posicao, type TamanhoWidget } from './tipos'
 import { Widget } from './widget'
@@ -60,31 +61,31 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
     const partes = itens.map((el) => {
       const art = el.querySelector<HTMLElement>('article')
       const corpo = el.querySelector<HTMLElement>('[data-corpo-widget]')
-      // O recuo do corte (lib/esmaecer-rolagem.ts) não é altura do conteúdo: sai durante a medida e volta.
-      return { id: el.dataset.itemGrade!, art, corpo, recuo: corpo?.style.maxHeight ?? '' }
+      return { id: el.dataset.itemGrade!, art, corpo }
     })
-    for (const { corpo } of partes) {
-      if (!corpo) continue
-      corpo.style.flex = 'none'
-      corpo.style.height = 'auto'
-      corpo.style.maxHeight = 'none'
-      corpo.style.overflow = 'visible'
-    }
     const novo = new Map<string, number>()
-    for (const { id, art, corpo } of partes) {
-      if (!art || !corpo) continue
-      const a = getComputedStyle(art)
-      const cabecalho = art.querySelector('header')?.offsetHeight ?? 0
-      const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight + (parseFloat(getComputedStyle(corpo).marginBottom) || 0)
-      novo.set(id, Math.ceil((total + VAO_PX) / MODULO_PX))
-    }
-    for (const { corpo, recuo } of partes) {
-      if (!corpo) continue
-      corpo.style.maxHeight = recuo
-      corpo.style.removeProperty('flex')
-      corpo.style.removeProperty('height')
-      corpo.style.removeProperty('overflow')
-    }
+    // O recuo do corte não é altura do conteúdo: a medida é sem ele, no corpo e nas listas de dentro.
+    semRecuo(grade, () => {
+      for (const { corpo } of partes) {
+        if (!corpo) continue
+        corpo.style.flex = 'none'
+        corpo.style.height = 'auto'
+        corpo.style.overflow = 'visible'
+      }
+      for (const { id, art, corpo } of partes) {
+        if (!art || !corpo) continue
+        const a = getComputedStyle(art)
+        const cabecalho = art.querySelector('header')?.offsetHeight ?? 0
+        const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight + (parseFloat(getComputedStyle(corpo).marginBottom) || 0)
+        novo.set(id, Math.ceil((total + VAO_PX) / MODULO_PX))
+      }
+      for (const { corpo } of partes) {
+        if (!corpo) continue
+        corpo.style.removeProperty('flex')
+        corpo.style.removeProperty('height')
+        corpo.style.removeProperty('overflow')
+      }
+    })
     setAlturas((ant) => (ant.size === novo.size && [...novo].every(([k, v]) => ant.get(k) === v) ? ant : novo))
   }
   // A cada render (itens, tamanhos, colunas): atualiza a medida e mede antes de pintar.
