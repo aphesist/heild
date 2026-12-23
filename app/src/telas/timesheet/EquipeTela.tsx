@@ -188,7 +188,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
           {chip}
         </CabecalhoTs>
         <div className="grid grid-cols-2 items-center gap-2 max-sm:[&>[role=radiogroup]]:order-first max-sm:[&>[role=radiogroup]]:col-span-2 sm:flex sm:flex-wrap" data-testid="ts-filtros-equipe">
-          <span className="min-w-0 sm:w-44">
+          <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-36 lg:basis-48">
             <CampoEscolha rotulo="Setor" valor={setor} onMudar={setSetor} opcoes={[{ valor: 'todos', rotulo: admin ? 'Todos os setores' : 'Todos os meus setores' }, ...meusSetores.map((s) => ({ valor: s, rotulo: nomeSetor(s) }))]} />
           </span>
           <Segmentado
@@ -201,21 +201,21 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               { valor: 'anterior', rotulo: 'Mês anterior' },
             ]}
           />
-          <span className="min-w-0 sm:w-44">
+          <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-36 lg:basis-48">
             <CampoEscolha rotulo="Pessoa" valor={pessoa} onMudar={setPessoa} opcoes={[{ valor: 'todas', rotulo: 'Todas as pessoas' }, ...pessoas.map((p) => ({ valor: p.id, rotulo: p.nome }))]} />
           </span>
-          <span className="min-w-0 sm:w-40">
+          <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-36 lg:basis-48">
             <CampoEscolha rotulo="Confiança" valor={confianca} onMudar={setConfianca} opcoes={[{ valor: 'todas', rotulo: 'Toda confiança' }, ...(['automatica', 'confirmada', 'estimada', 'contestada'] as const).map((c) => ({ valor: c, rotulo: rotuloConfianca[c] }))]} />
           </span>
-          <span className="min-w-0 sm:w-36">
+          <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-36 lg:basis-48">
             <CampoEscolha rotulo="Origem" valor={origem} onMudar={setOrigem} opcoes={[{ valor: 'todas', rotulo: 'Toda origem' }, ...origens.map((o) => ({ valor: o, rotulo: o }))]} />
           </span>
           {temBpo && (
             <>
-              <span className="min-w-0 sm:w-44">
+              <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-40 lg:basis-48">
                 <CampoEscolha rotulo="Contratante" valor={contratante} onMudar={setContratante} opcoes={[{ valor: 'todos', rotulo: 'Todo contratante' }, { valor: 'escritorio', rotulo: 'O próprio escritório' }, ...subinquilinos.map((s) => ({ valor: s.id, rotulo: s.nome }))]} />
               </span>
-              <span className="min-w-0 sm:w-44">
+              <span className="min-w-0 sm:max-w-56 sm:grow sm:basis-28 lg:basis-48">
                 <CampoEscolha
                   rotulo="Frente"
                   valor={frente}
