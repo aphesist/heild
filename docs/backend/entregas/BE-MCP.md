@@ -281,12 +281,14 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, com o `backend` em `229ca67`. Uma rodada completa com este código. As três rodadas saem depois de trazer o PR da BE-SYNC, que muda o ponto de gravação:
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `6898ab3` (#77 e #78 dentro). Três rodadas completas, uma suíte por vez. Na primeira, um teste do MCP caiu porque o evento da decisão passou a levar a ferramenta do cartão (mudança do #77): era só o teste, foi ajustado, e a suíte dele rodou de novo.
 
-| Suíte | Resultado |
+| Suíte | Resultado (igual nas três) |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 166 passaram |
-| API (`npm test`) | 178 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 271 passaram, 2 pulados (os da nuvem) |
+| Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
+| Fontes públicas (`npm run test:abertos`) | 80 passaram |
 | Motor (`npm run test:b2`) | 40 passaram |
 | Integrantes (`npm run test:b3`) | 78 passaram |
 | Typecheck, lint, tipos do app e contratos | sem erro |
