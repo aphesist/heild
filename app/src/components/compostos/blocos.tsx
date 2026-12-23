@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { useNumeroInteiro } from '@/hooks/useNumeroInteiro'
 import { cn } from '@/lib/utils'
 
@@ -38,7 +39,7 @@ export function TituloBloco({ children, acao, descricao }: { children: ReactNode
     <header className="flex flex-wrap items-start gap-2">
       <div className="min-w-0 grow basis-40">
         <h3 className="text-sm font-medium text-balance">{children}</h3>
-        {descricao && <p className="text-muted-foreground text-xs">{descricao}</p>}
+        {descricao && <p className="text-muted-foreground text-xs">{typeof descricao === 'string' ? semQuebrarCodigo(descricao) : descricao}</p>}
       </div>
       {acao}
     </header>
