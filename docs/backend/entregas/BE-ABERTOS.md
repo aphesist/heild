@@ -14,8 +14,8 @@ Teto de tempo: 6 s por tentativa e 12 s no total (menores onde indicado); 3 tent
 
 | Fonte | O que entrega | Validade do cache | Intervalo mínimo | Quando cai |
 |---|---|---|---|---|
-| BCB SGS | Selic (meta, diária, mensal), IPCA, INPC, IGP-M | ano fechado 30 d; diária do ano 3 h; mensal do ano 12 h | 200 ms | cache vencido, marcado |
-| BCB PTAX | câmbio de fechamento | dia passado 30 d; hoje sem fechamento 10 min | 200 ms | cache vencido, marcado |
+| BCB SGS | Selic (meta, diária, mensal), IPCA, INPC, IGP-M | ano fechado 30 d; diária do ano 3 h; mensal do ano 12 h (Selic mensal: nunca além do fim do mês) | 200 ms | cache vencido, marcado |
+| BCB PTAX | câmbio de fechamento | cotação que cobre a data 30 d; faltando fechamento de dia útil 10 min (e a conversão é recusada) | 200 ms | cache vencido, marcado |
 | IBGE | municípios e CNAE | 30 d | 500 ms | cache vencido, marcado |
 | Portal Único Siscomex | tabela NCM | 1 d | 2 s (9 s por tentativa) | cache vencido, marcado |
 | BrasilAPI CEP, depois ViaCEP | endereço do CEP | 30 d | 500 ms (2 tentativas; 7 s e 5 s) | tenta o ViaCEP; depois cache vencido |
@@ -64,42 +64,67 @@ O teto da ferramenta é 13 s. Ao estourar, ou com a fonte fora e sem cache, o re
 
 Ligada por padrão, como o plano prevê; `HEILD_ABERTOS_BRASILAPI=0` desliga. É um serviço comunitário, sem contrato nem SLA. Só o CNPJ consultado sai: nenhum dado do escritório, do usuário ou do cliente.
 
-## Revisão independente do PR #59: achado → o que foi feito
+## Primeira revisão do PR #59: achado → o que foi feito
 
 | Achado | O que foi feito |
 |---|---|
-| 1. Multa sempre prorrogava o vencimento em dia não útil | `regra_vencimento` (`antecipa`, `prorroga`, `ja_ajustado`) obrigatória, sem padrão; a resposta traz o vencimento efetivo e a regra. `ja_ajustado` em dia sem expediente é recusado |
-| 1. 31/12 no vencimento e na Selic | calendários separados: `bancario` sem 31/12; `selic` com 31/12 |
+| 1. Multa sempre prorrogava o vencimento em dia não útil | a regra deixou de ser presumida (hoje vem do `tributo`, ver a segunda revisão) |
+| 1. 31/12 no vencimento e na Selic | calendários separados: `bancario` sem o último dia útil do ano; `selic` com ele |
 | 2. Selic mensal parcial virava mês fechado | o cache do mês corrente vence à 0h de Brasília do dia 1º; a competência só vale se lida depois de encerrada; `bcb.serie` marca o ponto `parcial` |
 | 3. Buraco na Selic diária dava fator menor | todo dia útil do período tem de estar na série (`DADO_NAO_PUBLICADO` diz o dia que falta); 404 de ano passado é falha; nenhum dado vencido entra em cálculo |
 | 4. Arquivo reprovado por leiaute era publicado depois | os descartes são guardados por arquivo e conferidos antes de concluir; `--recomecar` descarta o preparo |
 | 5. CRC não conferido com descritor de dados | o CRC vem do diretório central; zip sem ele é recusado |
 | 6. Retomada e download só olhavam contagem e tamanho | a carga guarda tamanho e CRC (arquivo trocado recomeça o mês); o download guarda o etag; uma pasta por mês |
-| 7. Chave repetida só aparecia no fim | a publicação remove as poucas repetidas, informa quantas e segue; muitas (mais de 5 e de 0,1%) param a carga sem perder o preparo |
+| 7. Chave repetida só aparecia no fim | a publicação remove as poucas linhas idênticas, informa quantas e segue; muitas (mais de 5 e de 0,1%) param a carga sem perder o preparo |
 | Arredondamento | **não confirmado** (abaixo) |
+
+## Segunda revisão (delta até o a3cbe4f): achado → o que foi feito
+
+Cada linha tem teste que cai quando a correção é retirada (conferido retirando uma de cada vez).
+
+| Achado | O que foi feito |
+|---|---|
+| 1. Linha de arquivo corrompido era publicada depois do novo download | o CRC do arquivo inteiro é conferido antes do primeiro lote (uma descompressão a mais por arquivo; tempo não medido na base inteira) |
+| 2. Amostra não publicada virava base completa; `--recomecar` não valia em mês publicado | o preparo guarda o modo (coluna `amostra`) e recomeça se mudar; `--recomecar` refaz mês publicado |
+| 3. Último dia útil do ano fixo em 31/12 | calculado (30/12/2022, 29/12/2023, 29/12/2028), Resolução CMN 4.880/2020, art. 3º |
+| 4. Quota de IRPJ e CSLL sem os juros | `quota` obrigatória; a 2ª e a 3ª são recusadas |
+| 5. Pagamento em dia não útil | vai ao dia útil seguinte; a resposta traz `pagamento_considerado` |
+| 6. Início da contagem da multa | primeiro dia útil após o vencimento; quando difere, vem também `contagem_literal_da_lei` |
+| 7. PTAX da véspera para dia útil sem fechamento | `DADO_NAO_PUBLICADO`, guardado só por 10 min |
+| 8. Chave repetida apagada sem olhar | só a linha idêntica sai; chave igual com dados diferentes para a carga e diz quais |
+| 9. Ferramenta sem saber o tributo | `tributo` de lista fechada define a regra; `regra_vencimento` deixou de ser entrada; ISS, ICMS e FGTS são recusados |
+| 10. Índice acumulado | declara o arredondamento e a memória não corta meses |
+| Selic recém-fechada conferida só pelo relógio | até 40 dias depois do mês, o mensal tem de bater com a composição das diárias |
 
 ### Calendário dos cálculos
 
-Os cálculos não dependem mais da BrasilAPI: usam os feriados nacionais calculados pela lei. Comparados com os 7.777 dias publicados na série 11 do SGS (1996 a 22/12/2026), erram só em cinco (quintas-feiras santas de 1996 a 1999 e 03/10/1996), que estão no código. Feriado nacional novo exige atualizar o código; enquanto isso a Selic diária falha em vez de errar. `calendario.feriados` continua vindo da BrasilAPI.
+Os cálculos usam os feriados nacionais calculados pela lei, sem fonte externa. Conferidos contra a série 11 do SGS de 1996 a 21/12/2026: coincidem, com cinco exceções que estão no código (quintas-feiras santas de 1996 a 1999 e 03/10/1996). A lista dos dias sem Selic está gravada nos testes. Desde 2016, o calendário também coincide com os 2.753 dias de fechamento da PTAX. Feriado nacional novo exige atualizar o código; enquanto isso a Selic diária falha em vez de errar. `calendario.feriados` continua vindo da BrasilAPI.
 
-### Arredondamento
+### Arredondamento e contagem da multa
 
-Cada parcela (multa, juros, valor corrigido, conversão) vai ao centavo mais próximo, meio para cima. Não achei fonte oficial que diga se o Sicalc arredonda ou trunca, e não o operei. `calculo.multa_juros` e a mora de `calculo.correcao_selic` devolvem `arredondamento.conferido_com_sicalc: false` e dizem isso na memória; a diferença possível é de 1 centavo por parcela. **Pendente:** conferir no Sicalc um caso como 10.070 centavos com 0,99% (100 arredondando, 99 truncando).
+Cada parcela (multa, juros, valor corrigido, conversão) vai ao centavo mais próximo, meio para cima. A multa conta do primeiro dia útil após o vencimento (decisão da coordenação, com base no glossário do Sicalc e nas páginas da Receita citados pela revisão, que eu não reli); a Lei 9.430/1996, art. 61, § 1º, diz "primeiro dia subsequente", e essa conta vem ao lado quando difere. Exemplo: IRPJ vencido em 28/12/2023 e pago em 10/01/2024 dá 9 dias pela regra do Sicalc e 13 pela letra da lei.
 
-### Regra de vencimento por tributo (para o cadastro de obrigações)
+**Pendente:** nada disso foi conferido operando o Sicalc (`conferido_com_sicalc: false`). Pedir duas guias de conferência: 10.070 centavos com 0,99% (100 arredondando, 99 truncando) e vencimento em 18/12/2026 pago em 21/12/2026 (1 ou 3 dias).
 
-Quando o dia do vencimento não tem expediente bancário. Trechos lidos no planalto.gov.br em 23/12/2026; confirmar a redação vigente antes de cadastrar.
+### Regra de vencimento por tributo (`tributo` de `calculo.multa_juros`)
 
-| Tributo | Regra | Base |
-|---|---|---|
-| INSS da empresa e retenções (DCTFWeb) | antecipa | Lei 8.212/1991, art. 30, § 2º |
-| INSS do contribuinte individual recolhido por ele (art. 30, II) | prorroga | Lei 8.212/1991, art. 30, § 2º |
-| PIS e Cofins | antecipa | MP 2.158-35/2001, art. 18, parágrafo único; Lei 11.933/2009, arts. 1º a 3º |
-| IPI | antecipa | Lei 11.933/2009, art. 4º |
-| IRRF | já vem em dia útil (`ja_ajustado`, informando a data efetiva) | Lei 11.196/2005, art. 70 |
-| IRPJ (quota trimestral e estimativa) | já vem em dia útil (`ja_ajustado`) | Lei 9.430/1996, arts. 5º e 6º |
-| DAS do Simples Nacional | prorroga (**não conferido**) | Resolução CGSN 140/2018, art. 40: o texto não abriu |
-| FGTS | **não conferido**; não é tributo e tem encargos próprios: não usar `calculo.multa_juros` | Lei 8.036/1990, art. 15 (não trata de dia não útil) |
+O que acontece quando o vencimento cai em dia sem expediente bancário. Confirmar a redação vigente antes de cadastrar obrigações.
+
+| `tributo` | Regra | Base | Conferência |
+|---|---|---|---|
+| `inss_dctfweb` | antecipa | Lei 8.212/1991, art. 30, § 2º | texto lido no planalto |
+| `contribuinte_individual` | prorroga | Lei 8.212/1991, art. 30, § 2º | texto lido no planalto |
+| `pis_cofins` | antecipa | MP 2.158-35/2001, art. 18; Lei 11.933/2009 | texto lido no planalto |
+| `ipi` | antecipa | Lei 11.933/2009, art. 4º | texto lido no planalto |
+| `irpj`, `csll` | antecipa (vence no último dia útil do mês) | Lei 9.430/1996, arts. 5º e 6º | texto lido no planalto |
+| `irrf` | antecipa (último dia útil do 2º decêndio) | Lei 11.196/2005, art. 70 | texto lido no planalto |
+| `retencoes_pis_cofins_csll` | antecipa | Lei 10.833/2003, art. 35 | indicado pela revisão; não li |
+| `iof` | a data já é dia útil (outra é recusada) | Lei 11.196/2005, art. 70 | indicado pela revisão |
+| `das` | prorroga | Resolução CGSN 140/2018, art. 40, § 3º | confirmado pela revisão; o texto não abriu para mim |
+| `empregador_domestico`, `dae_mei_empregado` | antecipa | indicados pela revisão | não li |
+| `iss`, `icms`, `fgts` | recusados | municipal, estadual e Lei 8.036/1990 | — |
+
+IRRF tem outros prazos além do decêndio: informar a data da obrigação, não um dia fixo.
 
 ## Como rodar
 
@@ -119,7 +144,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as ferramentas, o CNPJ pela reserva e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
-Resultado em 23/12/2026, três rodadas seguidas depois das correções da revisão: `npm test` com 158 aprovados e 2 pulados, `test:b2` com 38, `test:b3` com 78 e `test:abertos` com 66. Nenhuma falha.
+Resultado das três rodadas depois da segunda revisão: a registrar.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
@@ -183,5 +208,6 @@ A BE-E4A estendeu o contrato de conector no #65 (`escopo: 'global'`, `NAO_ENCONT
 
 ## Pontos a confirmar (propostas)
 
-- Arredondamento de multa e juros: conferir com o Sicalc antes de usar em guia.
+- Arredondamento e contagem da multa: conferir com o Sicalc antes de usar em guia.
+- 2ª e 3ª quotas de IRPJ e CSLL: calcular os juros pede o trimestre de origem; fica para quando houver o cadastro da obrigação.
 - Limites e termos da Calculadora, do Senado e da BrasilAPI não são publicados.
