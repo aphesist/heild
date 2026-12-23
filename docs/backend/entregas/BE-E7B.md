@@ -44,7 +44,7 @@ Enquanto há resposta pendente, a régua não cobra (o cartão que ela já tinha
 
 O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto. **Recebimento do provedor só casa com o repasse dele** (o nome do provedor no extrato, ou a conta que é dele, na Efí e no Inter). Crédito em nome do cliente é outro pagamento. Quando o extrato não diz de quem é, ou mostra em nome do cliente o que a pessoa disse ter vindo do provedor, `conciliacao.confirmar` pede `mesmo_dinheiro`, e a resposta **corrige a origem** da baixa. Resposta errada se desfaz com `conciliacao.desfazer`, com motivo e outra pessoa.
 
-**Crédito do cliente segura a cobrança** (decisão da coordenação). Quem tem crédito solto no escritório, de qualquer cobrança, não recebe lembrete, aviso formal, pausa parcial nem 2ª via antes de uma pessoa abater ou devolver. A régua espera e avisa a gestão uma vez por passo; o cartão que já tinha saído é recusado na decisão, com o motivo. Depois de resolvido, o passo sai na rodada seguinte.
+**Crédito do cliente segura a cobrança** (decisão da coordenação). Quem tem crédito solto no escritório, de qualquer cobrança, não recebe lembrete, aviso formal nem pausa parcial antes de uma pessoa abater ou devolver. A régua espera, sem gravar o passo, e avisa a gestão uma vez por cobrança. Quando o crédito nasce, os cartões da régua que estavam abertos caem. Na 2ª via, a recusa mostra o crédito a quem pede; a pessoa segue com `apesar_do_credito` e o motivo, que ficam na trilha. Depois de resolvido, o passo sai na rodada seguinte.
 
 **Repasse do provedor nunca é crédito do cliente.** Ele se liga ao pagamento avisado; se soma vários, a todos de uma vez (vínculo `repasse`, com `recebimento_ids`), e o líquido tem de fechar ao centavo. Sem o aviso, a conciliação recusa e diz para esperar.
 
@@ -152,16 +152,19 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
   - Com `ErroAlcada`, roda com o perfil de quem aprovou. É o caso do Financeiro.
   - Recusar não exige que quem pediu ainda esteja ativo; aprovar exige, porque roda em nome dele.
   - Ninguém pode aprovar: 422 `SEM_APROVADOR`, com o que fazer, e nenhum cartão.
-  - Na decisão, papel, setor e exceções são lidos do banco e conferidos de novo, também quando a pessoa edita o pedido antes de aprovar.
-  - Pedido de integrante com dono não muda: o dono decide. O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
+  - Na decisão, papel, setor e exceções são lidos do banco e conferidos de novo.
+  - Pedido de integrante com dono: vale a implementação da fundação (o dono decide, salvo se a regra pede outra pessoa). O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
 - `app/src/nucleo/cnpj.ts` e `servidor/test/cnpj.test.ts`: vieram do PR 61, por cherry-pick (d2f621c).
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: os ids das primeiras linhas de um filtro, sem travar (`achar`), e colunas vazias no filtro (`nulas`). É o que lista as outras baixas e cobranças do mesmo valor.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
-- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. Quando a assinatura do cartão (BE-MCP) entrar, **o worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**, e de `exigirSegredos` na partida.
-- `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3), que vem com a BE-MCP; não dupliquei.
+- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredos`).
+- `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3).
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
-- `servidor/src/executor/aprovacao.ts`, `executor.ts` e `banco-servidor.ts`: `decisao.editado` diz à operação que quem aprovou mudou a entrada.
+- `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, uma linha lida só para mostrar, sem travar.
+- `pacotes/dominio/src/alcada.ts` (`quem_pede_decide` na alçada) e `executor.ts` (`quemDecide` não tira o dono do integrante quando a alçada o declara).
+- `pacotes/dominio/src/ferramentas.ts` e `aprovacao.ts`: a ferramenta tipada também declara `editaveis`. `cobranca.enviar_lembrete` não está no catálogo com o próprio nome, e era lá que se procurava.
+- `servidor/src/config.ts`: `foraDoLocal` exportada, para o worker.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
@@ -172,7 +175,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 
 ## 6. Decisões (revistas pela coordenação depois da revisão independente)
 
-1. Quem pede decide o próprio cartão, se tiver alçada, só no que cobra ou registra. O que reduz o que o cliente deve, ou mexe no caixa, é de outra pessoa (tabela abaixo). Se não há outra com alçada, quem pediu aprova, e o evento guarda `excecao_segregacao`.
+1. Quem pede decide o próprio cartão, se tiver alçada, só no que cobra ou registra, e a alçada do cartão diz isso (`quem_pede_decide`). O que reduz o que o cliente deve, mexe no caixa ou não tem volta é de outra pessoa (tabela abaixo). Se não há outra com alçada, quem pediu aprova, e o evento guarda `excecao_segregacao`.
 2. Escritório com um aprovador só: ele aprova a conta que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam dois Administradores. `financeiro.conferir_alcada` avisa o que a equipe não cumpre, e nunca nasce cartão sem alguém apto.
 3. `custo_hora.propor` virou leitura (`custo_hora.apurar`); definir o valor é do Timesheet. `remuneracao.apurar` ficou de fora.
 4. Recebimento de um mês já fechado conta no caixa do primeiro mês aberto. Dinheiro sem cobrança é caixa na data em que entrou ("não identificado"); ligar depois não muda o caixa.
@@ -198,9 +201,12 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 | `conciliacao.ajustar`, `conciliacao.desfazer` | outra pessoa | 09, 3.3 (ajuste); decisão 1; quarta leitura, 13 |
 | `contrato.encerrar` | outra pessoa | quarta leitura, 6 |
 | `contrato.criar` por menos do que o cliente pagava em contrato encerrado há pouco | outra pessoa; Administrador acima do percentual, somando doze meses | quarta leitura, 6 |
+| `fechamento.fechar` | outro Administrador | decisão da coordenação, sexta leitura |
+| `nfse.escritorio.cancelar` | outra pessoa | a mesma |
+| `suspensao.aplicar`, pausa parcial | outro Administrador | a mesma |
 | `conta_pagar.aprovar` | nunca quem lançou; Administrador acima da alçada; dois Administradores diferentes acima do segundo limite | 09, 6.1 |
 
-Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `faturamento.aprovar_lote`, `nfse.escritorio.*`, aditivo que não reduz o valor, reajuste no aniversário, fechamento do mês e suspensão.
+Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `faturamento.aprovar_lote`, `nfse.escritorio.emitir`, lembrete da régua, aviso formal, acordo sem desconto, aditivo que não reduz o valor e reajuste no índice e no aniversário.
 
 **Desconto acumulado.** O limite é `acordo_desconto_max`, e compara a soma dos percentuais de aditivos e acordos do cliente em doze meses. Acordo quebrado devolve o desconto; os encargos dispensados nele continuam contando. **A fazer na política:** um percentual próprio para aditivo, porque desconto de mensalidade e de dívida são coisas diferentes. Aditivo anterior a esta entrega, sem o desconto gravado, entra pelo que mudou (`diff`).
 
@@ -211,14 +217,15 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **2ª via paga depois da data dela** quita a parcela. A multa e os juros que faltaram ficam em `encargos_faltando_centavos`, e a gestão é avisada; cobrar é decisão de uma pessoa.
 - **Baixa manual com a origem errada.** O servidor acredita em `entrou_por`. Quem marca `fora` um pagamento feito pelo boleto vê um crédito do cliente que não existe, com aviso alto; estornar a baixa manual resolve, e o boleto fica no lugar dela. Quem marca `provedor` uma TED no mesmo valor e na mesma semana do boleto junta os dois até a TED aparecer no extrato: sem ela, nada distingue um do outro. O contrário também: boleto dito `fora`, com uma TED igual no extrato, só se separa quando o aviso chega. A tela deve explicar as duas opções.
 - **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** só se concilia com ela sem perguntar se o meio não é dinheiro nem cheque (reconhecidos pelo texto do meio) e se nenhuma outra baixa ou cobrança em aberto do escritório tem o mesmo valor. Fora disso, `conciliacao.confirmar` pede `mesmo_dinheiro` e lista as outras. Sem outra do mesmo valor, o erro só se vê quando a segunda linha ou o aviso do provedor chega.
-- **Resposta errada à pergunta do aviso** (`mesmo` quando eram dois) só aparece quando a linha do outro pagamento chega no extrato.
+- **Resposta errada à pergunta do aviso** (`mesmo` quando eram dois) só aparece quando a linha do outro pagamento chega no extrato. Conserta-se com `recebimento.trocar_resposta`. Ela só troca a resposta de uma pessoa: o que o servidor juntou sozinho não teve pergunta, e se conserta estornando a baixa.
+- **O caixa não mostra o que se devolveu a mais do que entrou.** O provedor avisou R$ 1.000,00 e o escritório devolveu R$ 1.200,00: o recebimento vira estornado e o caixa dele fica em zero, quando a verdade é menos R$ 200,00. A gestão recebe um aviso alto ("Devolvido mais do que entrou"), e a saída aparece no extrato do banco, sem conciliar. Registrá-la é um `conciliacao.ajustar`.
 - **13º `integral` com política `diluido`.** Cada mês cobra um doze avos, a partir do início: contrato de R$ 1.000,00 que começa em julho cobra R$ 499,98 de 13º no ano, e não R$ 1.000,01. A pergunta vai ao dono.
 - **Repasse somado com devolução no meio.** Se o provedor desconta do repasse uma devolução ou uma taxa avulsa, o líquido não fecha ao centavo e a conciliação recusa. Resolve-se com `conciliacao.ajustar`.
 - **Segredo errado no webhook ainda consulta o banco.** O teto por IP conta só quem erra, e por isso é conferido depois do segredo (`servidor/src/app.ts`, na rota do webhook): cada tentativa custa uma leitura por índice, limitada pelo teto do endereço.
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
-- `congelado` fica dentro de `argumentos` do cartão, que a assinatura da BE-MCP cobre inteiro; o hash de hoje cobre só o comando.
+- `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
 - **Nomes repetidos no catálogo.** Vale o último, tanto em `autorizar` quanto na lista da B2. A coordenação decide se renomeia:
@@ -231,7 +238,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 | `integrante.configurar` | só Administrador | setor `configuracoes`, tela `config.integrantes` | deixa de exigir o papel de Administrador |
 
   **Decidido pela coordenação:** uma ferramenta por nome, e o `autorizar` escolhe a regra pelo titular (escritório: aba do Financeiro; empresa do BPO: `bpo_financeiro`, com o cliente como alvo). **Falta fazer:** a mudança é em `app/src/nucleo/permissoes`, que esta trilha não altera e fica com a BE-SYNC, na segunda leva dela. Aqui, as operações só aceitam conta do escritório.
-- **Cartão da régua que vence sem resposta** sai como `expirado` na rotina diária, a gestão é avisada e o passo é pedido de novo, inclusive o último. No cartão pedido pelo sistema, o texto se edita; o alvo (cobrança, cliente), não.
+- **Cartão da régua que vence sem resposta** sai como `expirado` na rotina diária, a gestão é avisada e o passo é pedido de novo, inclusive o último. No cartão, só o texto do lembrete se edita; valor, cliente e cobrança, nunca. Os outros cartões do Financeiro não aceitam edição: recusa-se e pede-se de novo.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
 - CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. **Na entrada, fora da demonstração, o dígito verificador é conferido** (`cnpjValido`): na captura de conta a pagar, antes de incluir no lote, de emitir a cobrança e de emitir a nota. Na demonstração ele não é exigido, porque a semente tem CNPJ fictício. Para casar com cadastro que já existe, a comparação é pelo número normalizado, sem conferir o dígito.
@@ -442,7 +449,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 **Eventos equivalentes nos outros provedores.** Na Efí, `settled` é a confirmação manual, é final e não se desfaz, e não traz valor: o adaptador só baixa com `paid`, então não há o que tratar. No Inter, a documentação pública não foi encontrada: continua sem conferir e travado para produção.
 
-## 15. Encaixe na fundação (`backend` 6898ab3)
+## 15. Encaixe na fundação (`backend` 6898ab3 e b4ad4c5)
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
@@ -451,9 +458,11 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 | Cartão só por `pedirAprovacao`, com setor e cliente | Já era. O alvo vai em `argumentos.alvo`, e os eventos de pedir, cancelar e expirar levam o setor, o cliente e a ferramenta do cartão. O texto do pedido não repete o resumo |
 | Estado só pela marca | O cancelamento usa `cancelarCartao`; a expiração, `naDecisaoDoCartao`. Os dois passam a deixar evento na trilha |
 | `DECIDEM` | Nada a acrescentar: o Financeiro só decide por `aprovacao.decidir` (`cartoes.decidir`) |
-| Cartão com ação pedido por pessoa | As três coisas que faltavam: `pedirAprovacao` grava quem pediu e quem aprova; `decidir` roda com o perfil de agora; recusar não exige quem execute. Cartão de pessoa ou do sistema sem alçada guardada continua sem executar |
-| Quem pediu não decide | Continua sendo a regra. A exceção é a da operação: no cartão que guarda uma ação, se a alçada gravada pelo servidor não põe quem pediu em `fora` e ele está na lista, ele decide (seção 6, decisões 1 e 2). Sem hash, sem alçada ou fora da lista, vale a regra geral |
-| Pedido pelo integrante | Segue a mesma alçada: o dono conta como quem pediu e como quem lançou. A conta a pagar lançada pelo integrante ficava sem autor, e o dono podia aprová-la sozinho; corrigido |
+| Cartão com ação pedido por pessoa | É a implementação da fundação (#58): quem pediu e a alçada gravados e assinados, execução com o perfil de agora, recusar sem exigir quem execute. Do Financeiro ficam `fora`, `papel_minimo` e a execução com o perfil de quem aprovou |
+| Quem pediu não decide | Continua sendo a regra. A exceção é explícita: a alçada gravada e assinada diz `quem_pede_decide: true`, e quem pediu ainda precisa estar na lista e não estar em `fora` |
+| Edição fechada por padrão | Só `cobranca.enviar_lembrete` declara `editaveis`: o texto |
+| Segredo dos cartões | O worker chama `exigirSegredos()` na partida |
+| Pedido pelo integrante | Segue a mesma alçada: o dono conta como quem pediu e como quem lançou, e só decide onde a alçada diz `quem_pede_decide`. A conta a pagar lançada pelo integrante ficava sem autor, e o dono podia aprová-la sozinho; corrigido |
 | Aviso | Todos os do Financeiro são para a equipe (`usuario`, com a lista de quem gere). Ao cliente vai mensagem na conversa, nunca aviso |
 | Partida | O worker faz a mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita. Antes ele assumia demonstração calado, e a conexão de teste e o CNPJ fictício passariam |
 
@@ -462,8 +471,30 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 | Caso | Quem pediu decide? | Teste |
 |---|---|---|
 | Escritório com um aprovador só | sim, e o evento guarda `excecao_segregacao` | `financeiro.test.ts`, "quem pede não aprova o que reduz a dívida" |
-| Operação que só cobra ou registra, com quem pediu na lista | sim | `alcada.test.ts`, "só decide o próprio pedido"; `financeiro.test.ts`, "a exceção não abre" |
-| Dois aprovadores, e quem pediu em `fora` | não | os mesmos, e "com a porta genérica fechada" |
+| Operação que só cobra ou registra (`quem_pede_decide: true` na alçada), com quem pediu na lista | sim | `alcada.test.ts`, "só decide o próprio pedido"; `financeiro.test.ts`, "a exceção não abre" |
+| A mesma, sem o campo na alçada, ou com ele escrito de outro jeito | não | `alcada.test.ts` |
+| Fechar o mês, cancelar NFS-e e pausa parcial, com outra pessoa com alçada | não, nem no cartão de quando era a única | `financeiro.test.ts`, "fechar o mês, cancelar NFS-e e pausar" |
+| As mesmas três, com um aprovador só | sim, e o evento guarda `excecao_segregacao` | o mesmo |
+| Dois aprovadores, e quem pediu em `fora` | não | "quem pede não aprova o que reduz a dívida" e "com a porta genérica fechada" |
 | Quem pediu fora da lista, ou lista por papel | não | `alcada.test.ts` |
-| Cartão sem ação (sem hash), mesmo com `alcada` escrita nos argumentos | não | `alcada.test.ts`; `financeiro.test.ts`, "a exceção não abre" |
+| Alçada mudada à mão no banco | não: o banco recusa a mudança, e a assinatura não confere | "fechar o mês, cancelar NFS-e e pausar" |
+| Cartão sem ação (sem assinatura), mesmo com `alcada` escrita nos argumentos | não | `alcada.test.ts`; `financeiro.test.ts`, "a exceção não abre" |
 | Pedido pelo integrante, com o dono em `fora` | não | `financeiro.test.ts`, "pelo integrante" |
+
+## 16. Sexta leitura: item → o que foi feito
+
+Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 dos 26 testes falham com o código anterior (c65c390), e os outros quatro são os casos que já davam certo.
+
+| Item | O que foi feito |
+|---|---|
+| 1. "Desfeito" do Asaas apagava boleto pago, com os avisos fora de ordem | "Desfeito" só age na marca em dinheiro; sobre qualquer outra coisa, só avisa. Boleto pago (ou devolvido) sobre a marca a desfaz e entra. Se a marca estava numa baixa manual, pergunta. Todas as ordens dos três avisos têm teste |
+| 2. Mês fechado mudava calado | O fechamento é recusado com dúvida de qualquer mês até o que se fecha, também pela data do estorno. A resposta que mudaria um mês fechado é recusada |
+| 3. Linha sem nome ligada direto a uma cobrança | Se há baixa ou cobrança do mesmo valor em outro lugar, pergunta antes e lista as duas |
+| 4. "Mesmo" errado não tinha conserto | `recebimento.trocar_resposta`: Gestor do Financeiro ou Administrador, com motivo, mês aberto e trilha. Refaz o efeito nos dois sentidos. Recusa o que já foi feito por cima (crédito usado, devolução, conciliação) e diz o que desfazer antes |
+| 5. Marca em dinheiro com mais de uma baixa `fora` | A segunda pergunta também as aceita e começa pela parcela da via. Desfeita a marca, valor e origem da baixa voltam |
+| 6. Devolvido mais do que o provedor avisou | Escrito na seção 7 |
+| 7. Tarifa sumia na devolução cheia | Continua em `tarifas_centavos` |
+| 8. Montar a pergunta travava linhas de outros clientes | Os candidatos são lidos sem travar |
+| 9. Teste por modelo | Piso de 15% de roteiros com erro humano. Sorteia as ordens dos avisos do item 1, a troca da resposta (com ida e volta, e a conta tem de ser a mesma) e a devolução pelo escritório depois de um erro |
+| Crédito e régua | Seção 1 |
+| Achado pelo modelo nesta rodada | Trocar a mesma resposta duas vezes falhava com 409: o aviso à gestão repetia o id. Cada ato gera um aviso novo |
