@@ -298,7 +298,7 @@ async function frenteTelas(navegador) {
         const erros = []
         p.on('pageerror', (e) => erros.push(e.message))
         try {
-          await entrar(p, base, variante === 'horizonte' ? { escritorio: 'esc-horizonte', pessoa: /Helena ?Duarte/ } : {})
+          await entrar(p, base, variante === 'horizonte' ? { escritorio: 'esc-horizonte', pessoa: /Helena Duarte/ } : {})
           if (variante === 'membro') {
             await p.waitForFunction(() => window.__demonstracao && window.__demonstracao.verComo, null, { timeout: 15000 })
             await p.evaluate(() => window.__demonstracao.verComo({ papel: 'colaborador', vinculos: [{ setor: 'fiscal', modo: 'execucao' }] }))
