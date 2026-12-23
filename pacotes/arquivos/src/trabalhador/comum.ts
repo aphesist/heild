@@ -58,3 +58,14 @@ export const pedir = (b: Base, tx: Tx, fila: string, dados: object, o: { priorid
 
 /** `tx.json(null)` grava o JSON `null`; aqui, ausência é NULL do banco. */
 export const jsonOuNulo = (tx: Tx, v: unknown) => (v === null || v === undefined ? null : tx.json(v as never))
+
+/** Aviso no sino de quem tem um destes papéis no escritório da transação. Falso: ninguém para avisar, ou o aviso já existe. */
+export async function notificar(tx: Tx, o: { id: string; papeis: string[]; titulo: string; corpo: string; quando?: Date }): Promise<boolean> {
+  const quem = (await tx`select escritorio_id, id from usuario where papel = any(${o.papeis}) and situacao = 'ativo' order by id`) as unknown as L[]
+  if (!quem.length) return false
+  const r = await tx`insert into notificacao ${tx({
+    escritorio_id: quem[0]!.escritorio_id, id: o.id, destinatario_tipo: 'usuario', destinatario_ids: quem.map((u) => String(u.id)), categoria: 'documento', prioridade: 'alta', titulo: o.titulo, corpo: o.corpo,
+    publicada_por_tipo: 'sistema', lida_por: [], quando: new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(o.quando ?? new Date()),
+  })} on conflict (escritorio_id, id) do nothing returning id`
+  return r.length > 0
+}

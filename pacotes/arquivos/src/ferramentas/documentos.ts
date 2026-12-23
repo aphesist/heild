@@ -4,7 +4,7 @@ import { FILAS_ARQUIVOS } from '../filas.ts'
 import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
   AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, naPastaDoEscritorio, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
-  type EstadoDaPosicao, type TipoDocumento,
+  ESPERA_PESSOA, type EstadoDaPosicao, type TipoDocumento,
 } from '../regras.ts'
 import { avisoSemProva, naTrilha, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from '../remetente.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
@@ -101,44 +101,48 @@ const doArquivo = (id: string): Linha => {
 /**
  * Muda pasta, tipo, cliente ou força: recalcula a visibilidade e a área e grava os dois lados. Fora de
  * pessoa na tela, o que o cliente não via continua escondido, seja qual for a mudança; só o envio
- * aprovado (`revelar`) mostra.
+ * aprovado (`revelar`) mostra. O arquivo que ainda espera a conferência não aparece a ninguém: o que
+ * conta é o que o cliente veria depois dela, e o que passaria a aparecer fica preso até uma pessoa soltar.
  */
 function reposicionar(tx: Transacao, c: ChamadaEscrita, doc: Linha, arq: Linha, m: { revelar?: boolean; cliente_id?: string | null; tipo?: string; pasta?: string; forcada?: boolean | null; competencia?: string | null; extras?: Record<string, unknown>; arquivo?: Record<string, unknown> }) {
   const cliente_id = m.cliente_id !== undefined ? m.cliente_id : (doc.cliente_id ?? null)
   const tipo = m.tipo ?? doc.tipo
   const pasta = normalizarPasta(m.pasta ?? arq.pasta)
-  const forcada = m.forcada !== undefined ? m.forcada : (arq.visibilidade_forcada ?? null)
+  let forcada = m.forcada !== undefined ? m.forcada : (arq.visibilidade_forcada ?? null)
   const fisica = { ...arq, ...m.arquivo } as Linha
-  const v = posicaoAtual({ cliente_id, tipo, origem: doc.origem, pasta, forcada, estado: fisica.estado, conferencia: fisica.conferencia, dono_confirmado: fisica.dono_confirmado, arquivado_em: doc.arquivado_em })
-  const visivel = v.visivel && (doc.visivel_ao_cliente || m.revelar || !porAutomacao(c.ctx))
+  const onde = () => ({ cliente_id, tipo, origem: doc.origem, pasta, forcada, conferencia: fisica.conferencia, dono_confirmado: fisica.dono_confirmado, arquivado_em: doc.arquivado_em })
+  const via = fisica.estado === 'disponivel' ? Boolean(doc.visivel_ao_cliente) : m.forcada !== true && posicaoAtual({ ...estadoAtual(doc, arq), estado: 'disponivel' }).visivel
+  if (porAutomacao(c.ctx) && !m.revelar && !via && posicaoAtual({ ...onde(), estado: 'disponivel' }).visivel) {
+    forcada = false
+    m = { ...m, arquivo: { ...m.arquivo, visibilidade_motivo: ESPERA_PESSOA, visibilidade_por: 'sistema' } }
+  }
+  const v = posicaoAtual({ ...onde(), estado: fisica.estado })
   const novo = {
-    ...doc, cliente_id, tipo, visivel_ao_cliente: visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
+    ...doc, cliente_id, tipo, visivel_ao_cliente: v.visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
     extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
   // Virou documento de pessoal: o trecho lido sai de `metadados`, que os procedimentos leem.
   if (regraDoDocumento(novo) && novo.metadados?.texto_extraido) novo.metadados = { ...novo.metadados, texto_extraido: undefined }
-  marcarDoEscritorio(novo, fisica, m.cliente_id === null && fisica.dono_confirmado && !porAutomacao(c.ctx))
+  if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
   return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta }
 }
 
 /**
- * `metadados.do_escritorio`: o documento é do próprio escritório, e a BE-E6 pode anexá-lo a uma conversa de
- * qualquer cliente. Só nasce quando uma pessoa, na tela, diz que ele não é de cliente nenhum
- * (`cliente_id: null` em `documento.mover` ou `documento.confirmar_origem`) e ele está em `_escritorio`.
- * Estar na pasta não basta: lá também cai o que chegou sem dono. Sai junto com qualquer uma das condições.
+ * `metadados.do_escritorio`: o documento é modelo do próprio escritório, e a BE-E6 pode anexá-lo a uma
+ * conversa de qualquer cliente. Só nasce em `documento.marcar_do_escritorio`: tirar o cliente de um
+ * documento diz que ele não é daquele cliente, e não que serve a todos. Estar em `_escritorio` também não
+ * basta, porque lá cai o que chegou sem dono. A marca sai junto com qualquer uma destas condições.
  */
-function marcarDoEscritorio(doc: Linha, arq: Linha, confirmou: boolean) {
-  const cabe = !doc.cliente_id && !doc.mensagem_id && !doc.arquivado_em && naPastaDoEscritorio(arq.caminho_origem, arq.raiz_id ? obter('raiz_armazenamento', arq.raiz_id) : undefined)
-  if (cabe && confirmou) doc.metadados = { ...doc.metadados, do_escritorio: true }
-  else if (!cabe && doc.metadados?.do_escritorio !== undefined) doc.metadados = { ...doc.metadados, do_escritorio: undefined }
-}
+const podeSerDoEscritorio = (doc: Linha, arq: Linha) =>
+  !doc.cliente_id && !doc.mensagem_id && !doc.arquivado_em && naPastaDoEscritorio(arq.caminho_origem, arq.raiz_id ? obter('raiz_armazenamento', arq.raiz_id) : undefined)
 
-/** O que esta mudança mostraria ao cliente (ou a mais gente dele) depois de o dono estar confirmado. */
+/** O que esta mudança mostraria ao cliente (ou a mais gente dele) com o arquivo conferido e o dono confirmado. */
 function revelaria(d: Linha, arq: Linha, m: { cliente_id?: string | null; tipo?: string; pasta?: string; forcada?: boolean | null }): boolean {
-  const antes = posicaoAtual({ ...estadoAtual(d, arq), conferencia: null, dono_confirmado: true })
-  const depois = posicaoAtual({ ...estadoAtual(d, arq), conferencia: null, dono_confirmado: true, ...(m.cliente_id !== undefined ? { cliente_id: m.cliente_id } : {}), ...(m.tipo ? { tipo: m.tipo } : {}), ...(m.pasta !== undefined ? { pasta: normalizarPasta(m.pasta) } : {}), ...(m.forcada !== undefined ? { forcada: m.forcada } : {}) })
+  const livre = { ...estadoAtual(d, arq), estado: 'disponivel', conferencia: null, dono_confirmado: true }
+  const antes = posicaoAtual(livre)
+  const depois = posicaoAtual({ ...livre, ...(m.cliente_id !== undefined ? { cliente_id: m.cliente_id } : {}), ...(m.tipo ? { tipo: m.tipo } : {}), ...(m.pasta !== undefined ? { pasta: normalizarPasta(m.pasta) } : {}), ...(m.forcada !== undefined ? { forcada: m.forcada } : {}) })
   return depois.visivel && (!antes.visivel || !d.visivel_ao_cliente || depois.area !== antes.area)
 }
 
@@ -177,7 +181,7 @@ definirEscrita({
     const { documento_id: _i, ...m } = e
     void _i
     if (!Object.values(m).some((v) => v !== undefined)) throw erro('CAMPO_OBRIGATORIO', 'Informe o que mudar.')
-    if (e.metadados && 'do_escritorio' in e.metadados) throw erro('REGRA_DE_NEGOCIO', 'Para dizer que o documento é do escritório, use documento.mover com cliente_id nulo.')
+    if (e.metadados && 'do_escritorio' in e.metadados) throw erro('REGRA_DE_NEGOCIO', 'Para dizer que o documento é do escritório, use documento.marcar_do_escritorio.')
     if (e.tarefa_id) {
       const t = obter('tarefa', e.tarefa_id)
       if (!t || (t.cliente_id ?? null) !== (d.cliente_id ?? null)) throw naoEncontrei('essa tarefa')
@@ -216,7 +220,7 @@ definirEscrita({
     const acompanha = !arq.pasta_fixada && d.origem !== 'nuvem_escritorio' && d.origem !== 'upload_cliente_app'
     const pasta = acompanha ? pastaDoTipo(e.tipo) : arq.pasta
     // Mostrar ao cliente é decisão de uma pessoa: classificação de integrante só sugere a pasta.
-    const sugere = porAutomacao(c.ctx) && !d.visivel_ao_cliente && revelaria(d, arq, { tipo: e.tipo, pasta })
+    const sugere = acompanha && porAutomacao(c.ctx) && !d.visivel_ao_cliente && revelaria(d, arq, { tipo: e.tipo, pasta })
     return bancoAtual().transacao((tx) => {
       // Um palpite não tira o documento de pessoal da regra dele: isso é de quem classifica com certeza.
       const sugerido = regraDoDocumento(d) && !regraDoDocumento({ tipo: e.tipo }) ? (d.extras?.tipo_sugerido ?? null) : e.tipo
@@ -235,7 +239,7 @@ definirEscrita({
 
 definirEscrita({
   nome: 'documento.mover',
-  descricao: 'Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta que mostraria o documento ao cliente fica como sugestão, e a troca de cliente espera uma pessoa confirmar. Com `cliente_id: null`, uma pessoa diz que o documento é do escritório. O arquivo do escritório fica onde está.',
+  descricao: 'Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta que mostraria o documento ao cliente fica como sugestão, e a troca de cliente espera uma pessoa confirmar. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.',
   entrada: z.object({ documento_id: Id, pasta: PastaEsquema.optional(), cliente_id: Id.nullable().optional(), competencia: CompetenciaEsquema.nullable().optional() }),
   erros: ['NAO_ENCONTRADO', 'CAMPO_OBRIGATORIO'],
   executar: (e, c) => {
@@ -265,6 +269,26 @@ definirEscrita({
       })
       c.evento(tx, { texto: sugerida === null ? `moveu ${nomeNaTrilha(d)}${e.pasta ? ` para ${r.pasta}` : ''}` : `sugeriu mover ${nomeNaTrilha(d)} para ${sugerida}`, doc: d.id, cliente_id: e.cliente_id !== undefined ? e.cliente_id : d.cliente_id, resumo: { de: arq.pasta, para: r.pasta, pasta_sugerida: sugerida, cliente_de: d.cliente_id ?? null, visivel_ao_cliente: r.visivel_ao_cliente } })
       return { ...r, ...(sugerida === null ? {} : { pasta_sugerida: sugerida }), ...(trocaCliente && automatico ? { conferencia: 'cliente_mudou' } : {}) }
+    })
+  },
+})
+
+definirEscrita({
+  nome: 'documento.marcar_do_escritorio',
+  descricao: 'Diz que o documento é modelo do próprio escritório, e que por isso pode ser anexado à conversa de qualquer cliente; ou tira essa marca. Só uma pessoa, na tela. O documento não pode ter cliente, ter vindo de uma mensagem nem estar fora da pasta _escritorio.',
+  entrada: z.object({ documento_id: Id, do_escritorio: z.boolean() }),
+  meta: { modulo: 'arquivos', nivel: 'executar', setor: 'geral', papel_minimo: 'gestor' },
+  so: 'equipe',
+  erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
+  executar: (e, c) => {
+    const d = c.documento(e.documento_id)
+    if (porAutomacao(c.ctx)) throw erro('REGRA_DE_NEGOCIO', 'Quem diz que o documento é do escritório é uma pessoa, na tela.')
+    if (e.do_escritorio && regraDoDocumento(d)) throw erro('REGRA_DE_NEGOCIO', 'Documento de pessoal não serve de modelo.')
+    if (e.do_escritorio && !podeSerDoEscritorio(d, doArquivo(d.id))) throw erro('REGRA_DE_NEGOCIO', 'Só vale para documento sem cliente, que não veio de uma mensagem e está na pasta _escritorio.')
+    return bancoAtual().transacao((tx) => {
+      gravar(tx, 'documento', { ...d, metadados: { ...d.metadados, do_escritorio: e.do_escritorio ? true : undefined }, atualizado_em: agora() })
+      c.evento(tx, { texto: `${e.do_escritorio ? 'marcou' : 'desmarcou'} ${nomeNaTrilha(d)} como documento do escritório`, doc: d.id, resumo: { do_escritorio: e.do_escritorio } })
+      return { documento_id: d.id, do_escritorio: e.do_escritorio }
     })
   },
 })
@@ -313,9 +337,11 @@ definirEscrita({
   entrada: z.object({ pasta: PastaEsquema, visivel: z.boolean(), cliente_id: Id.nullable().default(null), area: AreaEsquema.nullable().default(null) }),
   meta: { papel_minimo: 'gestor', tela: 'config.armazenamento' },
   so: 'equipe',
-  erros: ['NAO_ENCONTRADO', 'ENTRADA_INVALIDA'],
+  erros: ['NAO_ENCONTRADO', 'ENTRADA_INVALIDA', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     c.autorizar({ cliente_id: e.cliente_id })
+    // Uma pasta visível mostra tudo o que está dentro dela: é de uma pessoa, na tela.
+    if (e.visivel && porAutomacao(c.ctx)) throw erro('REGRA_DE_NEGOCIO', 'Mostrar uma pasta ao cliente é de uma pessoa, na tela.')
     const cli = e.cliente_id ? obter('cliente', e.cliente_id) : null
     if (e.cliente_id && !cli) throw naoEncontrei('esse cliente')
     const pasta = normalizarPasta(e.pasta)

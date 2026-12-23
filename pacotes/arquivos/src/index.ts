@@ -21,7 +21,7 @@ export { emailLocal, emailSes, type EnvioEmail, type Mensagem } from './email/en
 export { isolamentoDaMaquina, LeitorForaDoAr, LeitorOcupado, leitorPython, leitorRemoto, rodarIsolado, type Leitor, type Lido } from './trabalhador/leitor.ts'
 export { avisarGravacoesParadas, limpar, retomarLeituras, registrarFilasDeArquivos, relogio } from './trabalhador/index.ts'
 export { varrer } from './trabalhador/indice.ts'
-export { copiaValida, ler as lerDocumento, recalcular } from './trabalhador/documentos.ts'
+export { conferir as conferirDocumento, copiaValida, ler as lerDocumento, recalcular } from './trabalhador/documentos.ts'
 export { VALIDADE } from './trabalhador/comum.ts'
 export { atorCliente, clienteVeDocumento, clienteVeSetor, temArea, type AtorCliente } from './nucleo.ts'
 export { idDaConta, idDaPendencia, idDoLogin, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
@@ -36,3 +36,4 @@ export function registrarFerramentasDeArquivos(guardar: (o: (typeof operacoes)[n
 export const nomesDasEscritas = () => ferramentas.map((f) => f.nome)
 /** Tabelas que só o servidor vê: nunca voltam na resposta nem na idempotência. */
 export const TABELAS_INTERNAS = new Set(['conexao_armazenamento', 'raiz_armazenamento', 'pasta_cliente', 'documento_arquivo', 'envio_arquivo', 'pasta_visivel', 'login_cliente', 'conta_cliente', 'convite_cliente', 'pendencia_resposta', 'link_compartilhado', 'pacote_documentos', 'email_enviado'])
+export { porAutomacao } from './remetente.ts'

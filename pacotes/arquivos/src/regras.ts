@@ -103,6 +103,9 @@ export function visibilidade(o: { cliente_id: string | null; tipo: string; orige
   return { visivel: o.origem === 'upload_cliente_app' || (o.forcada ?? m.visivel), area }
 }
 
+/** Por que o documento está escondido quando quem o mostraria foi integrante ou automação (`visibilidade_por = 'sistema'`). */
+export const ESPERA_PESSOA = 'Registrado ou movido por integrante: o cliente vê quando uma pessoa mostrar ou aprovar o envio.'
+
 /** O que decide se o documento aparece ao cliente agora, na parte física e no índice. */
 export interface EstadoDaPosicao {
   cliente_id?: string | null

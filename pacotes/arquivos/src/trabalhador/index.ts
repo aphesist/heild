@@ -4,7 +4,7 @@ import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobEmail, type JobPacote, type JobRaiz, type JobRecalcular } from '../filas.ts'
 import { exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { DIA, em, pedir, sistema } from './comum.ts'
+import { DIA, em, notificar, pedir, sistema } from './comum.ts'
 import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, type JobBuscar } from './documentos.ts'
 import { enviarEmail } from './email.ts'
 import { varrer } from './indice.ts'
@@ -56,16 +56,14 @@ export async function avisarGravacoesParadas(b: Base, agora = new Date()): Promi
   let n = 0
   for (const p of paradas) {
     n += await em(b, p.escritorio_id, async (tx) => {
-      const adms = (await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' order by id`).map((u) => String(u.id))
-      if (!adms.length) return 0
       const total = Number(p.arquivos)
-      const r = await tx`insert into notificacao ${tx({
-        escritorio_id: p.escritorio_id, id: `nt-arq-${agora.toISOString().slice(0, 10)}`, destinatario_tipo: 'usuario', destinatario_ids: adms, categoria: 'documento', prioridade: 'alta',
+      const id = `nt-arq-${agora.toISOString().slice(0, 10)}`
+      const nova = await notificar(tx, {
+        id, papeis: ['administrador'], quando: agora,
         titulo: 'Arquivos esperando o armazenamento do escritório', corpo: `${total} ${total === 1 ? 'arquivo recebido ainda não foi gravado' : 'arquivos recebidos ainda não foram gravados'} na pasta do escritório. Confira a conexão em Configurações, Armazenamento.`,
-        publicada_por_tipo: 'sistema', lida_por: [], quando: new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(agora),
-      })} on conflict (escritorio_id, id) do nothing returning id`
-      if (r.length) await b.eventos.gravar(tx, sistema(p.escritorio_id), { nome: 'armazenamento.gravacao_parada', ferramenta: 'armazenamento.obter', nivel: 'executar', resultado: 'erro', texto: `${total} arquivos esperam o armazenamento do escritório há mais de um dia`, resultado_ref: String(r[0]!.id), argumentos_resumo: { arquivos: total } })
-      return r.length
+      })
+      if (nova) await b.eventos.gravar(tx, sistema(p.escritorio_id), { nome: 'armazenamento.gravacao_parada', ferramenta: 'armazenamento.obter', nivel: 'executar', resultado: 'erro', texto: `${total} arquivos esperam o armazenamento do escritório há mais de um dia`, resultado_ref: id, argumentos_resumo: { arquivos: total } })
+      return nova ? 1 : 0
     })
   }
   return n

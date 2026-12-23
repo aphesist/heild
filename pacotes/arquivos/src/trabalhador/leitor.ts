@@ -19,7 +19,7 @@ import { TipoDocumentoEsquema } from '../regras.ts'
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 /** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal ou o valor, e o leitor não adivinha. */
-export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor', 'outra_moeda', 'saldo_nao_fecha'])
+export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor', 'outra_moeda', 'saldo_nao_fecha', 'parece_saldo', 'data_incerta'])
 export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(600), valor_centavos: z.number().int(), id: z.string().max(200).nullable(), conferir: ConferirEsquema.nullable() })
 export const LeituraEsquema = z.object({
   versao: z.literal(1),
@@ -49,6 +49,8 @@ export const LeituraEsquema = z.object({
       inicio: Data.nullable(),
       fim: Data.nullable(),
       saldo_final_centavos: z.number().int().nullable(),
+      /** Nenhum saldo do arquivo diz se é positivo ou negativo: sem isso, a conta negativa parece positiva. */
+      saldo_sem_sinal: z.boolean().default(false),
       lancamentos: z.array(LancamentoEsquema).max(20_000),
       /** Linhas do arquivo que não viraram lançamento, por motivo, com o número das primeiras. */
       descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'limite']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),

@@ -5,7 +5,7 @@ import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../filas.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
+import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
@@ -21,7 +21,6 @@ export async function substituirAnterior(tx: Tx, doc: L) {
 
 /* ---------- 1. Conferir o que subiu ---------- */
 
-const ESPERA_PESSOA = 'Registrado por integrante: o cliente vê quando uma pessoa mostrar ou aprovar o envio.'
 
 export async function conferir(b: Base, j: JobDocumento) {
   const x = await em(b, j.escritorio_id, async (tx) => {
