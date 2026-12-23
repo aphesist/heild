@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
 import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
@@ -218,29 +219,29 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
         <button type="button" role="cell" onClick={onAbrir} className="min-w-0 cursor-pointer text-left">
           <span className="flex items-center gap-1.5 text-sm">
             {filhas.length > 0 && <TreeStructureIcon className="text-muted-foreground size-3.5 shrink-0" aria-label="raiz de trilha" />}
-            <span className="truncate" title={t.titulo}>
+            <TextoLinha title={t.titulo}>
               {t.titulo}
-            </span>
+            </TextoLinha>
             {filhas.length > 0 && (
               <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                 · {feitas} de {filhas.length}
               </span>
             )}
           </span>
-          <span className="text-muted-foreground block truncate text-xs">
+          <TextoLinha className="text-muted-foreground text-xs">
             {cliente ? `${cliente} · ` : ''}
             <span className="@4xl:hidden">
               {t.atividade_id} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
             </span>
             {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
-          </span>
+          </TextoLinha>
         </button>
         {!media && (
           <>
         <Celula coluna={colunasTarefas[2]} className="text-muted-foreground text-xs">
-          <span className="min-w-0 truncate" title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
+          <TextoLinha title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
             <span className="font-mono">{t.atividade_id}</span> {nomeCurtoAtividade(t.atividade_id)}
-          </span>
+          </TextoLinha>
         </Celula>
         <Celula coluna={colunasTarefas[3]} className={cn('text-xs tabular-nums', atrasadaE(t) ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
           {diaMes(t.prazo_interno)}
@@ -399,11 +400,11 @@ export function FilaRevisao({ tarefas }: { tarefas: TarefaE[] }) {
               <li key={t.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-md px-2.5 py-2 text-sm">
                 <CaixaSelecao rotulo={`Selecionar ${t.titulo}`} marcado={sel.marcado(t.id)} onMudar={(i) => sel.alternar(t.id, i)} />
                 <button type="button" className="min-w-0 grow basis-40 cursor-pointer text-left" onClick={() => fluxos.abrirTarefa(t.id)}>
-                  <span className="block truncate">{t.titulo}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha>{t.titulo}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {nomeClienteE(t, clientes)} · enviada por {String(t.extras?.enviada_revisao_por ?? responsavelE(t)?.nome ?? 'integrante')}
                     {t.extras?.resultado ? ` · evidência: ${String(t.extras.resultado)}` : ''}
-                  </span>
+                  </TextoLinha>
                 </button>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => acoesTarefa.aprovarRevisao(t.id), { sucesso: 'Aprovada e concluída' })}>
                   <CheckIcon /> Aprovar

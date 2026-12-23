@@ -1,5 +1,6 @@
 import { CheckIcon, ClockIcon, UserIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -181,9 +182,9 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                   vazio={<p className="text-muted-foreground text-sm">Ninguém neste setor.</p>}
                   render={(p) => (
                     <div className="flex justify-between gap-3">
-                      <span className="min-w-0 truncate" title={p.nome}>
+                      <TextoLinha title={p.nome}>
                         {p.nome}
-                      </span>
+                      </TextoLinha>
                       <span className="shrink-0 tabular-nums">{p.n}</span>
                     </div>
                   )}

@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { ListaComTeto } from '@/components/kit'
 import { Tooltip } from '@/components/ui/tooltip'
 import { fmtH, hm, minDoDia } from '@/dados/timesheet-tempo'
@@ -193,7 +194,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
                 {d.rotulo}
               </button>
             ) : (
-              <span className="truncate" title={d.rotulo}>{d.rotulo}</span>
+              <TextoLinha title={d.rotulo}>{d.rotulo}</TextoLinha>
             )}
             <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${Math.round(p.v * 10) / 10} ${unidade}`).join(' · ')}>
               <span className="flex h-4 gap-[2px]" style={{ width: `${(tot / max) * 100}%` }}>
@@ -344,7 +345,7 @@ export function Capacidade({ dados }: { dados: { id?: string; nome: string; usad
         const acima = pct > 100
         return (
           <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_6.5rem] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_7rem]">
-            <span className="truncate" title={d.nome}>{d.nome}</span>
+            <TextoLinha title={d.nome}>{d.nome}</TextoLinha>
             <span className="bg-sunken relative h-3 rounded-full">
               <span className="bg-success/20 absolute inset-y-0 rounded-sm" style={{ left: '85%', width: '15%' }} title="faixa de 85 a 100%" />
               <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: acima ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 65%, transparent)' }} />

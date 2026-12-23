@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 // duplicar, repetir o de ontem e o tempo padrão do que é feito por fora.
 import { ClockCounterClockwiseIcon, CopyIcon, PlayIcon, StopIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useAcao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -407,12 +408,12 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
               return (
                 <tr key={k}>
                   <td className="w-36 max-w-36 py-1.5 sm:w-full sm:max-w-0 pr-3">
-                    <span className="block truncate" title={ts.nomeCliente(cid || null)}>
+                    <TextoLinha title={ts.nomeCliente(cid || null)}>
                       {ts.nomeCliente(cid || null)}
-                    </span>
-                    <span className="text-muted-foreground block truncate text-xs" title={rot}>
+                    </TextoLinha>
+                    <TextoLinha className="text-muted-foreground text-xs" title={rot}>
                       {rot}
-                    </span>
+                    </TextoLinha>
                   </td>
                   {dias.map((d) => {
                     const doDia = daLinha.filter((s) => diaDe(s.inicio) === d)

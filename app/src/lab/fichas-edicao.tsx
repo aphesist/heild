@@ -1,5 +1,6 @@
 import { BabyIcon, BuildingsIcon, CakeIcon, ShieldCheckIcon, FishIcon, ForkKnifeIcon, LeafIcon, PawPrintIcon, PizzaIcon, TreeIcon, WhatsappLogoIcon, EnvelopeSimpleIcon, DeviceMobileIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Caixa } from '@/components/compostos/blocos'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { Toasts } from '@/ambiente/interface'
@@ -90,8 +91,8 @@ function FichaValorEditavel({ p }: { p: ParamsLab }) {
         {registro.length > 0 && (
           <ul className="text-muted-foreground border-t pt-2 text-xs" aria-label="Histórico desta demonstração">
             {registro.map((r, i) => (
-              <li key={i} className="truncate">
-                {r}
+              <li key={i}>
+                <TextoLinha>{r}</TextoLinha>
               </li>
             ))}
           </ul>

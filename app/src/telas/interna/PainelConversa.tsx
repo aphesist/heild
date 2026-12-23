@@ -2,6 +2,7 @@ import { ArrowLeftIcon, ArrowsOutIcon, BellSlashIcon, BellIcon, InfoIcon, Pictur
 import { useEffect, useMemo, useState } from 'react'
 import { resumoDoFio, useResumoDaManha, useAcoesInternas, useDigitando, useLidas, useLidasDeTodos, usePreferenciasInternas, usePresenca, useRotuloConversa } from '@/ambiente/interna'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { SeloDemonstracao, usePode } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -103,7 +104,7 @@ export function PainelConversa({ conversa, compacto, destaque, investigacao, onV
       <div className="min-w-0 flex-1">
         <h2 className="flex items-center gap-2 truncate text-sm font-medium sm:text-base">
           {outro && <PontoPresenca presenca={presenca(outro)} />}
-          <span className="truncate">{rotulo(conversa)}</span>
+          <TextoLinha>{rotulo(conversa)}</TextoLinha>
           {silenciada && <BellSlashIcon className="text-muted-foreground size-3.5 shrink-0" aria-label="silenciada" />}
         </h2>
         <p className="text-muted-foreground truncate text-xs">

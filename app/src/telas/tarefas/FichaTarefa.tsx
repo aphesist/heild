@@ -494,9 +494,9 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
               render={(d) => (
                 <div className="flex items-center gap-2">
                   <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate" title={d.nome_arquivo}>
+                  <TextoLinha className="flex-1" title={d.nome_arquivo}>
                     {d.nome_arquivo}
-                  </span>
+                  </TextoLinha>
                   <button type="button" className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer text-xs underline" onClick={() => fazer(() => repos.documentos.atualizar(d.id, { visivel_ao_cliente: !d.visivel_ao_cliente }))}>
                     {d.visivel_ao_cliente ? 'visível no app' : 'só escritório'}
                   </button>
@@ -611,7 +611,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             render={(f) => (
               <button type="button" onClick={() => onAbrirTarefa(f.id)} title={f.titulo} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left">
                 <span className="text-muted-foreground shrink-0 font-mono text-xs">{f.atividade_id}</span>
-                <span className="min-w-0 flex-1 truncate">{f.titulo}</span>
+                <TextoLinha className="flex-1">{f.titulo}</TextoLinha>
                 <StatusE t={f} />
               </button>
             )}

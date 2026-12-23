@@ -543,7 +543,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           return (
             <li key={x.id} className="flex items-center gap-2 text-sm">
               {Math.abs(dif) > 0.5 ? <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" /> : <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="confere" />}
-              <span className="min-w-0 flex-1 truncate">{x.rotulo}</span>
+              <TextoLinha className="flex-1">{x.rotulo}</TextoLinha>
               <span className={cn('text-xs tabular-nums', Math.abs(dif) > 0.5 ? 'text-warning-text' : 'text-muted-foreground')}>{Math.abs(dif) > 0.5 ? `dif. ${brl(dif)}` : 'confere'}</span>
             </li>
           )
@@ -742,7 +742,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     <ul className="flex flex-col gap-1.5">
       {f.parcelamentos.map((x) => (
         <li key={x.id} className="text-sm">
-          <span className="block truncate">{x.modalidade}</span>
+          <TextoLinha>{x.modalidade}</TextoLinha>
           <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
             {x.pagas} de {x.total} pagas · {brl(x.parcela)}/mês ·{' '}
             <span className={cn(x.atrasadas && 'text-warning-text font-medium')}>
@@ -898,7 +898,7 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
         <div key={t.id} className="bg-raised rounded-md px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
             <LockSimpleIcon className="size-4 shrink-0" aria-label="travado" />
-            <span className="min-w-0 grow basis-20 truncate" title={t.trimestre}>{t.trimestre}</span>
+            <TextoLinha className="grow basis-20" title={t.trimestre}>{t.trimestre}</TextoLinha>
             {t.complementares > 0 && <Rotulo tom="atencao">{t.complementares} complementar</Rotulo>}
             <span className="-mr-2 ml-auto flex shrink-0">
               <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
@@ -1256,7 +1256,7 @@ function CampanhaCarteira() {
         return (
           <li key={c.id} className="flex items-center gap-2 text-sm">
             <UserFocusIcon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{c.nome}</span>
+            <TextoLinha className="flex-1">{c.nome}</TextoLinha>
             <span className="text-muted-foreground text-xs">
               {etapasIrpf[etapa]} · docs {e.irpf.coletados ?? pf.campanha.coletados}/{pf.campanha.pedidos}
             </span>

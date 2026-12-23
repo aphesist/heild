@@ -10,7 +10,7 @@ export const classeItem = 'flex min-h-9 w-full cursor-pointer items-center gap-2
 export function BotaoLimpar({ onLimpar, className, children }: { onLimpar: () => void; className?: string; children: ReactNode }) {
   return (
     <Button type="button" size="sm" variant="ghost" className={cn('-ml-2 max-w-full self-start rounded-full', className)} onClick={onLimpar}>
-      <span className="min-w-0 truncate" title={typeof children === 'string' ? children : undefined}>
+      <span data-corte-livre className="min-w-0 truncate" title={typeof children === 'string' ? children : undefined}>
         {children}
       </span>
     </Button>

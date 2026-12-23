@@ -3,6 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { DotsSixVerticalIcon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
@@ -102,7 +103,9 @@ function Coluna({ coluna, ids, contagem, children }: { coluna: ColunaQuadro; ids
     // A coluna tem a altura do que carrega (até a do quadro): etapa com um cartão não vira um poço vazio.
     <section aria-label={coluna.titulo} className={cn('bg-sunken/60 flex max-h-full min-h-0 w-[85%] max-w-80 shrink-0 snap-start flex-col gap-2 self-start rounded-lg p-2 transition-colors duration-200 sm:w-auto sm:max-w-none sm:min-w-60 sm:flex-1 sm:basis-0', isOver && 'bg-sunken')}>
       <header className="flex items-center gap-2 px-2 pt-1">
-        <h3 className="min-w-0 truncate text-sm font-medium" title={coluna.titulo}>{coluna.titulo}</h3>
+        <h3 className="min-w-0 text-sm font-medium">
+          <TextoLinha>{coluna.titulo}</TextoLinha>
+        </h3>
         <span className="text-muted-foreground ml-auto text-xs tabular-nums">{contagem}</span>
       </header>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>

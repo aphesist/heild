@@ -401,14 +401,14 @@ function Certificados({ t }: { t: TamanhoWidget }) {
       {lista.map((c) => (
         <li key={c.id} className="flex items-center gap-2 py-2 first:pt-0">
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">
+            <TextoLinha className="text-sm">
               {c.tipo} · {c.titular}
-            </span>
-            <span className="text-muted-foreground block truncate text-xs">
+            </TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">
               {c.situacao === 'pedido_ao_cliente' ? 'renovação pedida pelo app · ' : ''}
               {c.servicos.join(', ')}
               {c.sem_arquivo ? ' · sem arquivo (A3)' : ''}
-            </span>
+            </TextoLinha>
           </span>
           <Dias dias={dias(c.validade)} />
           <BotaoAcoes
@@ -588,9 +588,9 @@ function Processos({ t }: { t: TamanhoWidget }) {
           <p className="text-muted-foreground text-xs">Licenças e renovações</p>
           {licencas.map((l) => (
             <div key={l.id} className="flex items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1 truncate">
+              <TextoLinha className="flex-1">
                 {l.nome} <span className="text-muted-foreground">· {l.orgao}</span>
-              </span>
+              </TextoLinha>
               <Dias dias={dias(l.validade)} />
             </div>
           ))}
@@ -750,10 +750,10 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
         {lista.slice(0, t === 'G' ? 4 : 8).map((a) => (
           <li key={a.id} className="flex items-center gap-2 py-1.5 first:pt-0">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{a.pessoa}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{a.pessoa}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {[a.papeis.contabil && `Contábil: ${a.papeis.contabil}`, a.papeis.bpo_financeiro && `BPO: ${a.papeis.bpo_financeiro}`].filter(Boolean).join(' · ')}
-              </span>
+              </TextoLinha>
             </span>
             <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</TextoLinha>
             {podeSoc && a.situacao !== 'revogado' && (

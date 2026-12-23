@@ -261,7 +261,7 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
     <li className="bg-raised flex flex-col gap-2 rounded-lg p-3">
       <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="min-w-0 grow basis-48">
-          <span className="block truncate text-sm font-medium">{a.nome}</span>
+          <TextoLinha className="text-sm font-medium">{a.nome}</TextoLinha>
           <span className="text-muted-foreground block text-xs text-pretty">
             {a.cargo} · início {a.inicio}
             {a.origem === 'app' ? ' · pedido pelo app' : ''}
@@ -351,7 +351,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
           <strong className="font-heading text-3xl font-light tabular-nums">{e.variaveis.filter((v) => v.recebido).length}</strong>
           <span className="text-muted-foreground"> de {e.variaveis.length} variáveis</span>
         </span>
-        <span className="text-muted-foreground truncate text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</span>
+        <TextoLinha className="text-muted-foreground text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</TextoLinha>
       </div>
     )
   return (
@@ -362,7 +362,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
             <Selo feito={v.recebido} alerta={!v.recebido}>
               {v.recebido ? 'recebida' : 'falta'}
             </Selo>
-            <span className="min-w-0 flex-1 truncate">{v.item}</span>
+            <TextoLinha className="flex-1">{v.item}</TextoLinha>
             <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{v.via ?? v.esperado}</TextoLinha>
           </li>
         ))}
@@ -559,7 +559,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
           <li key={f.nome} className="flex flex-col gap-1.5 py-2 first:pt-0">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{f.nome}</span>
+                <TextoLinha className="text-sm">{f.nome}</TextoLinha>
                 <TextoLinha className={cn('text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${f.programada.dias} dias${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</TextoLinha>
               </span>
               {f.alerta && !f.programada && t !== 'M' && <Mini onClick={() => setProgramando(programando === f.nome ? null : f.nome)}>Programar</Mini>}

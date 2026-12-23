@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import type { Tarefa } from '@/dados/tipos'
@@ -58,7 +59,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
       {visiveis.map((g) => (
         <li key={g.cliente} className="flex flex-col gap-1.5 border-b py-3 last:border-0">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-sm font-medium">{g.cliente}</span>
+            <TextoLinha className="text-sm font-medium">{g.cliente}</TextoLinha>
             <span className={cn('shrink-0 text-xs', g.dias >= 5 ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{g.dias ? `há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}` : 'hoje'}</span>
           </div>
           <ul className="flex flex-col gap-1">

@@ -1,6 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon, TimerIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { DuasPilhas, ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -98,9 +99,9 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
         render={(s) => (
           <div className="flex items-center gap-2" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
             <TagIcon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
+            <TextoLinha className="flex-1">
               {rotuloDia(diaDe(s.inicio))} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
-            </span>
+            </TextoLinha>
             <span className="shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
           </div>
         )}
@@ -234,10 +235,10 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                             {hm(l.inicio)}–{hm(l.fim)}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm max-sm:line-clamp-2 max-sm:whitespace-normal" title={rotuloLinha(l)}>
+                            <TextoLinha className="text-sm max-sm:line-clamp-2 max-sm:whitespace-normal" title={rotuloLinha(l)}>
                               {rotuloLinha(l)}
-                            </span>
-                            <span className="text-muted-foreground block truncate text-xs">
+                            </TextoLinha>
+                            <TextoLinha className="text-muted-foreground text-xs">
                               {/* No celular a hora desce para cá: o nome fica com a linha inteira. */}
                               <span className="tabular-nums sm:hidden">
                                 {hm(l.inicio)}–{hm(l.fim)} ·{' '}
@@ -248,7 +249,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                               {s?.fora_da_jornada && ' · fora da jornada'}
                               {s?.ao_vivo && ' · contando agora'}
                               {s?.contestacao && ` · contestada (${s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status})`}
-                            </span>
+                            </TextoLinha>
                           </span>
                         </button>
                         {s && (s.origem === 'manual' || ts.ehExtra(s)) && (
@@ -364,9 +365,9 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                           <span className="w-36 shrink-0 text-xs tabular-nums">
                             {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)}
                           </span>
-                          <span className="min-w-0 grow basis-40 truncate" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
+                          <TextoLinha className="grow basis-40" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
                             {s.atividade_id} {s.rotulo} <span className="text-muted-foreground">· {ts.nomeCliente(s.cliente_id)}</span>
-                          </span>
+                          </TextoLinha>
                           <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
                         </div>
                       )}
@@ -433,9 +434,9 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                       render={(p) => (
                         <div className="flex items-center gap-2" title={`${p.portal} · ${p.cliente_id ? ts.nomeCliente(p.cliente_id) : 'sem cliente'}`}>
                           <GlobeIcon className="text-muted-foreground size-4 shrink-0" />
-                          <span className="min-w-0 flex-1 truncate">
+                          <TextoLinha className="flex-1">
                             {p.portal} <span className="text-muted-foreground">· {p.cliente_id ? ts.nomeCliente(p.cliente_id) : 'sem cliente'}</span>
-                          </span>
+                          </TextoLinha>
                           <span className="shrink-0 text-xs tabular-nums">{p.minutos} min</span>
                         </div>
                       )}

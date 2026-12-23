@@ -264,9 +264,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   vazio={<p className="text-muted-foreground text-sm">Ninguém lançou tempo à mão neste período.</p>}
                   render={(p) => (
                     <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_minmax(6rem,max-content)] items-center gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(7rem,max-content)]">
-                      <span className="truncate" title={p.nome}>
+                      <TextoLinha title={p.nome}>
                         {p.nome}
-                      </span>
+                      </TextoLinha>
                       <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${p.pct}% manual`}>
                         <span className="bg-warning h-full" style={{ width: `${p.pct}%` }} />
                       </span>
@@ -327,9 +327,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   render={(f) => (
                     <div className="flex flex-col gap-1.5 px-2 py-2.5">
                       <div className="flex items-center gap-2 text-sm">
-                        <span className="min-w-0 flex-1 truncate">
+                        <TextoLinha className="flex-1">
                           “{f.core_tipo_tarefa}” <span className="text-muted-foreground">· {f.departamento} · {f.core_sistema}</span>
-                        </span>
+                        </TextoLinha>
                         <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{f.ocorrencias.toLocaleString('pt-BR')}× no mês</span>
                       </div>
                       {f.situacao !== 'sem_equivalente' ? (
@@ -359,7 +359,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 <ul className="flex flex-col gap-2 text-sm">
                   {porAtividadeEst.map((a) => (
                     <li key={a.atividade} className="grid grid-cols-[1fr_5rem_3rem] items-center gap-3 sm:grid-cols-[1fr_6rem_3rem]">
-                      <span className="truncate">{a.atividade}</span>
+                      <TextoLinha>{a.atividade}</TextoLinha>
                       <span className="bg-sunken h-2 rounded-full">
                         <span className="block h-full rounded-full" style={{ width: `${a.pct}%`, background: 'color-mix(in oklab, var(--foreground) 45%, transparent)' }} />
                       </span>
@@ -680,9 +680,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   vazio={<p className="text-muted-foreground text-sm">Ninguém neste setor.</p>}
                   render={(f) => (
                     <div className="flex justify-between gap-3">
-                      <span className="min-w-0 truncate" title={f.nome}>
+                      <TextoLinha title={f.nome}>
                         {f.nome}
-                      </span>
+                      </TextoLinha>
                       <span className="text-muted-foreground shrink-0 tabular-nums">{f.min ? `${fmtHoras(f.min)} em ${f.n} ${f.n === 1 ? 'vez' : 'vezes'}` : '—'}</span>
                     </div>
                   )}

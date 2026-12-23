@@ -3,6 +3,7 @@ import { FileZipIcon, SparkleIcon } from '@phosphor-icons/react'
 import { integranteDoSetor } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoErro, SeloDemonstracao, useFormulario } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoTexto, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -253,8 +254,8 @@ export function GavetaAbrirZip({ clienteId, onFechar }: { clienteId: string; onF
                 <input type="checkbox" checked={ok} onChange={() => setMarcados((xs) => (ok ? xs.filter((x) => x !== i) : [...xs, i]))} className="mt-1" />
                 <FileZipIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{certo}</span>
-                  {certo !== i && <span className="text-muted-foreground block truncate text-xs">no zip: {i}</span>}
+                  <TextoLinha>{certo}</TextoLinha>
+                  {certo !== i && <TextoLinha className="text-muted-foreground text-xs">no zip: {i}</TextoLinha>}
                 </span>
               </label>
             </li>

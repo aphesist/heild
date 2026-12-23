@@ -533,9 +533,9 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
           {itens.filter(aberta).map((o) => (
             <li key={o.id} className="flex items-center gap-2 py-1.5">
               <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => fluxos.abrirTarefa(o.id)}>
-                <span className="block truncate text-sm">
+                <TextoLinha className="text-sm">
                   {o.nome} {o.regerada && <Badge variant="outline">regerada</Badge>}
-                </span>
+                </TextoLinha>
                 <TextoLinha className="text-muted-foreground text-xs">
                   {rotuloSetorCurto[o.setor]} · {[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
                 </TextoLinha>
@@ -678,9 +678,9 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
       {semana.slice(0, tamanho === 'M' ? 2 : 6).map((p) => (
         <li key={p.id} className="flex items-center gap-2 text-sm">
           <SealQuestionIcon className="text-warning size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">
+          <TextoLinha className="flex-1">
             {p.falta} <span className="text-muted-foreground">· {p.nome}{clienteId ? '' : ` · ${p.cliente}`}</span>
-          </span>
+          </TextoLinha>
           <Tooltip conteudo="Pedir ao cliente (régua com o item certo)">
             <Button size="icon-sm" variant="outline" className="rounded-full" aria-label={`Pedir ${p.falta}`} onClick={() => fluxos.cobrar({ cliente: p.cliente, setor: p.setor, texto: '', assunto: p.falta, tarefa: p.id })}>
               <PaperPlaneTiltIcon />
@@ -692,7 +692,7 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
         fixos.map((p) => (
           <li key={p.item} className="flex items-center gap-2 text-sm">
             <ChecksIcon className="text-success size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{p.item}</span>
+            <TextoLinha className="flex-1">{p.item}</TextoLinha>
             <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{p.detalhe}</TextoLinha>
           </li>
         ))}
@@ -741,7 +741,7 @@ function Comprovacao({ tamanho }: { tamanho: TamanhoWidget }) {
           {com.slice(0, 5).map((o) => (
             <li key={o.id} className="flex items-center gap-2">
               <ChecksIcon className="text-success size-4" />
-              <span className="flex-1 truncate">{o.nome}</span>
+              <TextoLinha className="flex-1">{o.nome}</TextoLinha>
               <code className="text-muted-foreground text-xs">{o.recibo}</code>
             </li>
           ))}
@@ -912,11 +912,11 @@ function Eventuais({ tamanho }: { tamanho: TamanhoWidget }) {
           {eventuais.slice(0, tamanho === 'M' ? 2 : 6).map((o) => (
             <li key={o.id} className="flex items-center gap-2 py-1.5">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{o.nome}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-sm">{o.nome}</TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
                   {clienteId ? '' : `${o.cliente} · `}
                   {o.status === 'dispensada' ? 'sem imposto no mês: não é falta' : `legal ${ddmm(o.legal)}`}
-                </span>
+                </TextoLinha>
               </span>
               <SeloStatusObrigacao status={o.status} />
               <BotaoAcoes acoes={acoes(o)} rotulo={`Ações de ${o.nome}`} />

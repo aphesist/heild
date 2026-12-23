@@ -185,7 +185,7 @@ function FechamentoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
                   {s === 'feito' ? <CheckIcon weight="bold" className="text-success size-3" /> : <span className="tabular-nums">{i + 1}</span>}
                   {s === 'feito' ? 'feito' : s === 'andamento' ? 'em andamento' : 'a fazer'}
                 </span>
-                <span className="truncate text-sm font-medium">{e.rotulo}</span>
+                <TextoLinha className="text-sm font-medium">{e.rotulo}</TextoLinha>
                 <span className="text-muted-foreground line-clamp-2 text-xs leading-tight">{s === 'feito' ? (e.id === 'core' && estado.core ? `lote ${estado.core.lote}` : 'sem pendência') : trava.length ? `${trava.length} travando` : 'nada travando'}</span>
               </button>
             </li>
@@ -365,9 +365,9 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
             <li key={t.id} className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0">
               <span className="min-w-0 grow basis-40">
                 <span className="block truncate font-mono text-xs">{t.nome}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-muted-foreground text-xs">
                   {t.canal} · {conf ? `confirmado ${conf.confirmado}` : `${t.regra}: ${t.detalhe}`}
-                </span>
+                </TextoLinha>
               </span>
               <Rotulo tom={conf ? 'ok' : t.situacao === 'ok' || t.situacao === 'zip aberto' ? 'neutro' : 'atencao'}>{conf ? conf.competencia : t.situacao === 'ok' ? t.competencia : t.situacao}</Rotulo>
               {!conf && (
@@ -573,7 +573,7 @@ function ConciliacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
         <li key={c.id} className={cn('flex items-center gap-3 rounded-md px-3 py-1', c.diferenca === 0 ? 'bg-raised' : 'bg-warning/10')}>
           {c.diferenca === 0 ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="conciliada" /> : <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{c.conta}</span>
+            <TextoLinha className="text-sm">{c.conta}</TextoLinha>
             <span className="text-muted-foreground block text-xs tabular-nums">{c.diferenca === 0 ? 'conciliada' : `diferença de ${brl(c.diferenca)}${estado.diferencas[c.id] ? ' · tarefa aberta' : ''}`}</span>
           </span>
           {c.diferenca > 0 && (
@@ -887,14 +887,14 @@ function RelatoriosBloco({ cliente }: { cliente: Cliente }) {
             <li key={rel.id} className="flex flex-col gap-1.5 py-1.5 first:pt-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 grow basis-40">
-                  <span className="block truncate text-sm">
+                  <TextoLinha className="text-sm">
                     {rel.nome} {rel.fase > 1 && <SeloFase fase={rel.fase} />}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  </TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {rel.assina ? 'sai assinado pelo contador' : 'sem assinatura'}
                     {e?.motivo ? ` · ${e.motivo}` : ''}
                     {e?.recibo ? ` · recibo ${e.recibo}` : ''}
-                  </span>
+                  </TextoLinha>
                 </span>
                 <Rotulo tom={tom}>{rot}</Rotulo>
                 {(!e || e.situacao === 'trava') && (
@@ -944,7 +944,7 @@ function TravasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
           <div key={t.id} className="flex items-center gap-2 text-sm">
             {!t.aberta ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="ok" /> : j ? <CheckIcon className="text-warning size-4 shrink-0" aria-label="justificada" /> : <WarningIcon weight="fill" className="text-destructive size-4 shrink-0" aria-label="trava aberta" />}
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{t.rotulo}</span>
+              <TextoLinha>{t.rotulo}</TextoLinha>
               <TextoLinha className="text-muted-foreground text-xs">{j ? `justificada: ${j}` : t.detalhe}</TextoLinha>
             </span>
             {t.aberta && !j && (
@@ -1190,7 +1190,7 @@ function Fase4Bloco({ cliente }: { cliente: Cliente }) {
       <ul className="flex flex-col gap-1">
         {['Orçamento do cliente (CTB-029)', 'Consolidação de grupo (CTB-033)', 'Auditoria e revisão analítica (CTB-045)'].map((x) => (
           <li key={x} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">{x}</span>
+            <TextoLinha className="flex-1">{x}</TextoLinha>
             <SeloFase fase={4} />
             <Button size="sm" variant="ghost" onClick={() => fluxos.preparar({ cliente: cliente.nome, setor: 'contabil', documento: x })}>
               Preparar
@@ -1260,7 +1260,7 @@ function KanbanCarteira() {
           }}
           render={(l) => (
             <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5 text-sm">
-              <span className="truncate font-medium" title={l.c.nome}>{l.c.nome}</span>
+              <TextoLinha className="font-medium" title={l.c.nome}>{l.c.nome}</TextoLinha>
               <span className="text-muted-foreground text-xs">
                 {l.p.analista} · {etapasFechamento[ordemEtapa(l.etapa)].rotulo}
                 {l.d.atrasoDias ? ` · ${l.d.atrasoDias} dias de atraso` : ''}

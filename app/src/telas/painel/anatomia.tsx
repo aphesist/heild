@@ -4,6 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
@@ -180,7 +181,7 @@ export function CartoesPendentes({ setor, clienteId }: { setor: SetorIntegrante;
         <li key={c.id} className="bg-sunken flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
           <RobotIcon className="text-muted-foreground size-4 shrink-0" />
           <span className="min-w-0 grow basis-40">
-            <span className="block truncate">{c.resumo_humano}</span>
+            <TextoLinha>{c.resumo_humano}</TextoLinha>
             <span className="text-muted-foreground block text-xs">preparado pelo {rotuloSetorCurto[setor]} · aguardando aprovação</span>
           </span>
           {decide(c) && (

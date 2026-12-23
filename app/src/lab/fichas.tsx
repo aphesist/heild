@@ -1,5 +1,6 @@
 import { BellIcon, CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja } from '@/ambiente/loja'
 import { Toasts } from '@/ambiente/interface'
 import { Carregando, CaixaSelecao, EdicaoEmLinha, EstadoErro, EstadoVazio, Quadro, BotaoAcoes, Celula, LinhaColunas, ListaColunas, type ColunaLista } from '@/components/kit'
@@ -147,8 +148,8 @@ function FichaListaColunas({ p }: { p: ParamsLab }) {
             <LinhaColunas key={i} aria-selected={p.estado === 'selecionado' && i === 0} className={cn('border-border/60 border-b py-2 last:border-b-0', p.estado === 'selecionado' && i === 0 && 'bg-accent rounded-md')}>
               <Celula>
                 <span className="min-w-0">
-                  <span className="block truncate text-sm" title={textoDe(p.texto, i, 'detalhe')}>{textoDe(p.texto, i, 'detalhe')}</span>
-                  <span className="text-muted-foreground block truncate text-xs" title={textoDe(p.texto, i)}>{textoDe(p.texto, i)}</span>
+                  <TextoLinha className="text-sm">{textoDe(p.texto, i, 'detalhe')}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">{textoDe(p.texto, i)}</TextoLinha>
                 </span>
               </Celula>
               <Celula coluna={colunasGenericas[1]} className="text-muted-foreground text-xs" texto="10/2026" />
@@ -228,7 +229,7 @@ function FichaSelos({ p }: { p: ParamsLab }) {
       </div>
       {/* Selo dentro de uma linha estreita: trunca com reticências em vez de sair da caixa. */}
       <div className="bg-surface shadow-cartao rounded-cartao flex w-48 items-center gap-2 p-3">
-        <span className="min-w-0 truncate text-sm">{textoDe(p.texto, 0)}</span>
+        <TextoLinha className="text-sm">{textoDe(p.texto, 0)}</TextoLinha>
         <Badge variant="destaque">{textoDe(p.texto, 0, 'rotulo')}</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -493,8 +494,8 @@ function FichaQuadro({ p }: { p: ParamsLab }) {
           desabilitado={p.estado === 'desabilitado' || p.estado === 'so-leitura'}
           render={(t) => (
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-sm" title={t.titulo}>{t.titulo}</span>
-              <span className="text-muted-foreground truncate text-xs" title={t.cliente}>{t.cliente}</span>
+              <TextoLinha className="text-sm">{t.titulo}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">{t.cliente}</TextoLinha>
               <StatusTarefaBadge tarefa={t} />
             </div>
           )}

@@ -531,7 +531,7 @@ function RecuperacaoBloco({ cliente }: { cliente: Cliente }) {
       {k.creditos.map((c) => (
         <li key={c.id} className="flex items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{c.oportunidade}</span>
+            <TextoLinha>{c.oportunidade}</TextoLinha>
             <span className="text-muted-foreground block text-xs">
               até {brl0(c.valor)} (5 anos) · {c.etapa}
             </span>
@@ -560,7 +560,7 @@ function EntradaSaidaBloco({ cliente }: { cliente: Cliente }) {
       {itens.map((i) => (
         <li key={i.cod} className="flex items-center gap-2 text-sm">
           <BookBookmarkIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{i.nome}</span>
+          <TextoLinha className="flex-1">{i.nome}</TextoLinha>
           <SeloFase fase={i.fase} />
           <Button size="sm" variant="ghost" onClick={() => fluxos.preparar({ cliente: cliente.nome, setor: 'consultor', documento: `${i.cod} · ${i.nome}` })}>
             Preparar

@@ -4,6 +4,7 @@ import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { BotaoAcoes, usePode, type AcaoMenu } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -169,11 +170,11 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
               <button type="button" className="hover:bg-sunken flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left" onClick={() => abrir(d)}>
                 <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{d.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha className="text-sm">{d.nome}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {d.cliente && `${d.cliente} · `}
                     {d.competencia} · {d.origem} · {d.enviadoPor}
-                  </span>
+                  </TextoLinha>
                 </span>
               </button>
               <Tooltip conteudo={`${d.visivelNoApp ? 'Visível' : 'Oculto'} no app · pasta ${d.pasta}`}>

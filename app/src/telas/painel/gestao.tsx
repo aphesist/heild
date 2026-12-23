@@ -20,6 +20,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { salvarContas, useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { perfilDe, useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { ListaComTeto, EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -84,13 +85,13 @@ function Equipe({ t }: { t: TamanhoWidget }) {
           <li key={u.id} className="flex flex-col gap-1">
             <div className="flex items-center gap-3">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">
+                <TextoLinha className="text-sm">
                   {u.nome} {ausente(u.nome) && <Badge variant="outline">férias até {diaMes(ausente(u.nome)!.ate)} · {ausente(u.nome)!.substituto}</Badge>}
-                </span>
-                <span className="text-muted-foreground block truncate text-xs">
+                </TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
                   {u.papel === 'administrador' ? 'Administrador' : u.papel === 'gestor' ? 'Gestor' : 'Membro'} · {u.vinculos.map((v) => `${rotuloSetorCurto[v.setor]}${v.modo === 'gestao' ? ' (gestão)' : ''}`).join(', ') || 'todos os setores'}
                   {u.excecoes.length ? ` · ${u.excecoes.length} exceção` : ''}
-                </span>
+                </TextoLinha>
               </span>
               <span className="flex w-24 shrink-0 items-center gap-2" title="tarefas abertas">
                 <span className="bg-sunken h-1.5 flex-1 overflow-hidden rounded-full">
@@ -548,9 +549,9 @@ function Processos() {
           <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
             {moldes[molde].marcos.map((mc) => (
               <li key={mc.codigo} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">
+                <TextoLinha className="flex-1">
                   {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
-                </span>
+                </TextoLinha>
                 <input
                   type="number"
                   aria-label={`Prazo relativo de ${mc.codigo}`}
@@ -572,10 +573,10 @@ function Processos() {
             <li key={p.id} className="bg-raised flex flex-col gap-1 rounded-md px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 grow basis-40">
-                  <span className="block truncate">{p.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha>{p.nome}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${p.clientes.length} clientes` : 'interna'} · {p.geradas} geradas
-                  </span>
+                  </TextoLinha>
                 </span>
                 <label className="flex items-center gap-1 text-xs">
                   <input type="checkbox" className="accent-primary" checked={p.ativo} onChange={(e) => gravarGestao((x) => ({ processos: x.processos.map((y) => (y.id === p.id ? { ...y, ativo: e.target.checked } : y)) }))} /> ativo
@@ -845,8 +846,8 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
         <li key={r.id} className="flex flex-col gap-1 text-sm">
           <div className={cn('flex items-center gap-2', r.status === 'erro' && 'flex-wrap')}>
             <span className={cn('size-2 shrink-0 rounded-full', r.status === 'ok' ? 'bg-success' : r.status === 'erro' ? 'bg-destructive' : 'bg-warning animate-pulse')} aria-hidden />
-            <span className="min-w-0 grow basis-40 truncate" title={r.nome}>{r.nome}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs max-sm:ml-4">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
+            <TextoLinha className="grow basis-40" title={r.nome}>{r.nome}</TextoLinha>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-xs max-sm:ml-4">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</TextoLinha>
             {r.status === 'erro' && (
               <Mini onClick={() => reprocessar(r.id)}>
                 <ArrowsClockwiseIcon /> Reprocessar
@@ -881,10 +882,10 @@ function Criticas() {
       {lista.map((t) => (
         <li key={t.id}>
           <button type="button" className="hover:bg-accent/50 flex w-full cursor-pointer flex-col py-1.5 text-left" onClick={() => fluxos.abrirTarefa(t.id)}>
-            <span className="truncate text-sm">{t.titulo}</span>
-            <span className="text-muted-foreground truncate text-xs">
+            <TextoLinha className="text-sm">{t.titulo}</TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">
               {nomeClienteE(t, clientes)} · {String(t.extras?.critica_motivo ?? 'sem motivo')}
-            </span>
+            </TextoLinha>
           </button>
         </li>
       ))}

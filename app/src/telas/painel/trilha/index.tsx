@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio, ListaComTeto, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -534,7 +535,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
               <AreaRolagem as="ul" className="flex max-h-32 flex-col gap-0.5 text-xs">
                 {estado.dossie.manifesto.map((x) => (
                   <li key={x.arquivo} className="flex gap-2">
-                    <DownloadSimpleIcon className="size-3 shrink-0" /> <span className="min-w-0 flex-1 truncate">{x.arquivo}</span> <span className="text-muted-foreground font-mono">{x.hash}</span>
+                    <DownloadSimpleIcon className="size-3 shrink-0" /> <TextoLinha className="flex-1">{x.arquivo}</TextoLinha> <span className="text-muted-foreground font-mono">{x.hash}</span>
                   </li>
                 ))}
               </AreaRolagem>

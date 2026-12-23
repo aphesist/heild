@@ -4,6 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AvisoIntegrante } from '@/components/compostos/aviso-integrante'
 import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
 import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/components/compostos/calendario'
@@ -85,10 +86,10 @@ function Numero({ valor, detalhe, tom, onAbrir }: { valor: string; detalhe?: str
     <button type="button" onClick={onAbrir} disabled={!onAbrir} className="group flex h-full w-full cursor-pointer flex-col justify-end gap-0.5 text-left disabled:cursor-default">
       <span className="font-heading text-4xl leading-none font-light tracking-tight tabular-nums group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 baixa:text-3xl">{valor}</span>
       {detalhe && (
-        <span className="text-muted-foreground flex items-center gap-1 truncate text-xs">
+        <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {tom === 'atencao' && <WarningIcon className="text-warning size-3.5 shrink-0" aria-label="atenção" />}
           {tom === 'bom' && <CheckIcon className="text-success size-3.5 shrink-0" aria-label="bom" />}
-          <span className="truncate">{detalhe}</span>
+          <TextoLinha>{detalhe}</TextoLinha>
         </span>
       )}
     </button>
@@ -356,9 +357,9 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <li key={u.id}>
                   <button type="button" onClick={() => fluxos.abrirTarefa(u.id)} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs">
                     {u.atrasada ? <WarningIcon className="text-destructive size-3.5 shrink-0" aria-label="atrasada" /> : <CircleIcon className="text-muted-foreground size-3.5 shrink-0" />}
-                    <span className="min-w-0 flex-1 truncate">
+                    <TextoLinha className="flex-1">
                       {u.codigo} · {u.titulo}
-                    </span>
+                    </TextoLinha>
                     <span className="text-muted-foreground shrink-0 tabular-nums">{u.prazo}</span>
                   </button>
                 </li>
@@ -386,10 +387,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               <li key={c.id}>
                 <button type="button" onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">{c.pessoa.nome}</span>
-                    <span className="text-muted-foreground block truncate text-xs">
+                    <TextoLinha>{c.pessoa.nome}</TextoLinha>
+                    <TextoLinha className="text-muted-foreground text-xs">
                       {c.cliente ?? 'lead'} · {rotuloSetorCurto[c.setor]} · {c.responsavel ?? 'sem responsável'}
-                    </span>
+                    </TextoLinha>
                   </span>
                   <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive-text' : 'text-warning-text')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${-c.prazoMin} min` : `${c.prazoMin} min`}</span>
                 </button>
@@ -412,7 +413,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             {carga.map(([nome, c]) => (
               <li key={nome} className="flex flex-col gap-1 text-sm">
                 <span className="flex justify-between">
-                  <span className="truncate">{nome}</span>
+                  <TextoLinha>{nome}</TextoLinha>
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                     {c.tarefas} {c.tarefas === 1 ? 'tarefa' : 'tarefas'} · {c.horas.toLocaleString('pt-BR')} h
                   </span>
@@ -444,8 +445,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <li key={c.id}>
                   <button type="button" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', cliente: c.id, trilha: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{c.nome}</span>
-                      <span className="text-muted-foreground block truncate text-xs">{parado ? `parado em ${parado.codigo} · ${parado.titulo}` : 'trilha andando'}</span>
+                      <TextoLinha>{c.nome}</TextoLinha>
+                      <TextoLinha className="text-muted-foreground text-xs">{parado ? `parado em ${parado.codigo} · ${parado.titulo}` : 'trilha andando'}</TextoLinha>
                     </span>
                     <ArrowRightIcon className="text-muted-foreground size-4 shrink-0" />
                   </button>

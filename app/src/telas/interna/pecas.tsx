@@ -130,7 +130,7 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       </span>
       <span className="min-w-0">
         <span className="text-muted-foreground block text-xs tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
-        <span className="block truncate font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</span>
+        <TextoLinha className="font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</TextoLinha>
         {pode && tarefa && <TextoLinha className="text-muted-foreground">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</TextoLinha>}
       </span>
     </button>
@@ -625,7 +625,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
             <li key={s.chave} role="option" aria-selected={i === sel}>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
                 <span className="text-muted-foreground flex size-5 items-center justify-center">{s.icone}</span>
-                <span className="min-w-0 flex-1 truncate">{s.rotulo}</span>
+                <TextoLinha className="flex-1">{s.rotulo}</TextoLinha>
                 <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{s.detalhe}</TextoLinha>
               </button>
             </li>

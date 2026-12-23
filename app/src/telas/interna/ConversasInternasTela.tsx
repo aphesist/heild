@@ -165,7 +165,7 @@ function Preferencias({ onInvestigar }: { onInvestigar: (id: Id) => void }) {
               const ja = investigacoes.find((i) => i.conversa === c.id)
               return (
                 <li key={c.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{rotulo(c)}</span>
+                  <TextoLinha className="flex-1">{rotulo(c)}</TextoLinha>
                   <Button
                     size="sm"
                     variant={ja ? 'ghost' : 'outline'}
@@ -249,14 +249,14 @@ function ArquivosInternos({ onAbrir }: { onAbrir: (conversa: Id, mensagem: Id) =
                     <PaperclipIcon className="size-4" />
                   </span>
                   <button type="button" className="min-w-0 grow basis-[calc(100%-3rem)] cursor-pointer text-left sm:basis-0" title={a.nome} onClick={() => docs.abrir(a.nome)}>
-                    <span className="block truncate text-sm font-medium">{a.nome}</span>
+                    <TextoLinha className="text-sm font-medium">{a.nome}</TextoLinha>
                     <TextoLinha className="text-muted-foreground text-xs">
                       {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
                     </TextoLinha>
                   </button>
                   {/* No celular a conversa desce para a linha de baixo (os dois nomes inteiros); no largo, cede antes do nome do arquivo. */}
                   <Button size="sm" variant="ghost" className="ml-9 max-w-[calc(100%-2.25rem)] min-w-0 shrink-0 rounded-full sm:ml-0 sm:max-w-[40%]" title={rotulo(c)} onClick={() => onAbrir(c.id, a.m.id)}>
-                    <span className="truncate">{rotulo(c)}</span>
+                    <TextoLinha>{rotulo(c)}</TextoLinha>
                   </Button>
                 </div>
               )

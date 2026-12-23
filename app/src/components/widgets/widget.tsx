@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon, ArrowsOutCardinalIcon, LockSimpleIcon, MinusIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { temDado } from '@/components/compostos/texto-linha'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetCorpo, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { semRecuo } from '@/lib/esmaecer-rolagem'
@@ -142,7 +143,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
           <div className="flex min-w-0 flex-auto items-center gap-2">
             {Icone && <Icone className="text-muted-foreground size-[18px] shrink-0" aria-hidden />}
             {/* No P (um número), o título pode ir a duas linhas: é ele que dá sentido ao número. */}
-            <h3 className={cn('min-w-0 text-sm font-medium', usado === 'P' ? 'line-clamp-2 break-words' : 'truncate')} title={def.atividades ? `${def.titulo} · ${def.atividades}` : def.titulo}>
+            <h3 className={cn('min-w-0 text-sm font-medium', temDado(def.titulo) ? 'text-pretty' : usado === 'P' ? 'line-clamp-2 break-words' : 'truncate')} title={def.atividades ? `${def.titulo} · ${def.atividades}` : def.titulo}>
               {def.titulo}
             </h3>
             {def.atividades && usado !== 'P' && !editando && (

@@ -4,6 +4,7 @@ import type { ContatoCliente, FichaCliente, PreferenciaEntrega, ServicoFicha } f
 import { useFluxos } from '@/ambiente/fluxos'
 import { useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { rotuloSetorCurto, useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -160,7 +161,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           {contatos.map((c, i) => (
             <div key={i} className="bg-sunken flex flex-col gap-1 rounded-md p-3" role="group" aria-label={`Contato ${c.nome}`}>
               <div className="flex min-h-7 items-center gap-2">
-                <span className="min-w-0 truncate text-sm font-medium">
+                <TextoLinha className="text-sm font-medium">
                   <ValorEditavel
                     rotulo="Nome do contato"
                     valor={c.nome}
@@ -168,7 +169,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     desabilitado={!editaFicha}
                     onMudar={(v) => gravar(muda(i, { nome: v.trim() }), `contato ${c.nome} passou a se chamar ${v.trim()}`)}
                   />
-                </span>
+                </TextoLinha>
                 {c.principal && (
                   <Badge variant="outline" className="gap-1">
                     <StarIcon weight="fill" className="size-3" /> principal
@@ -502,7 +503,7 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
             <span className="text-muted-foreground text-xs">Até quanto cada pessoa aprova (0 = não aprova)</span>
             {contatos.map((c) => (
               <div key={c.nome} className="flex items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">{c.nome}</span>
+                <TextoLinha className="flex-1">{c.nome}</TextoLinha>
                 <div className="w-32 shrink-0">
                   <CampoTexto tipo="number" min={0} aria-label={`Alçada de ${c.nome}`} valor={pessoas[c.nome] ?? '0'} onMudar={(v) => setPessoas({ ...pessoas, [c.nome]: v })} />
                 </div>
@@ -615,7 +616,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
           {minhas.slice(0, 6).map((t) => (
             <li key={t.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-sm py-1.5 text-left text-sm">
-                <span className="min-w-0 flex-1 truncate">{t.titulo}</span>
+                <TextoLinha className="flex-1">{t.titulo}</TextoLinha>
                 <span className="text-muted-foreground shrink-0 text-xs">
                   {rotuloSetorCurto[t.setor] ?? t.setor} · {t.prazo}
                 </span>

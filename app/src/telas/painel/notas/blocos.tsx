@@ -57,13 +57,13 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
               <div key={f.tipo} className="bg-raised flex min-w-0 items-baseline gap-2 rounded-md px-3 py-1.5">
                 <span className="font-heading text-xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="text-muted-foreground block truncate text-xs">{f.tipo}</span>
+                  <TextoLinha className="text-muted-foreground text-xs">{f.tipo}</TextoLinha>
                   <TextoLinha className={cn('text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{paridade}</TextoLinha>
                 </span>
               </div>
             ) : (
               <div key={f.tipo} className="bg-raised flex min-w-0 flex-col justify-between rounded-md px-3 py-2">
-                <span className="text-muted-foreground truncate text-xs">{f.tipo}</span>
+                <TextoLinha className="text-muted-foreground text-xs">{f.tipo}</TextoLinha>
                 <span className="font-heading text-2xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <TextoLinha className={cn('text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</TextoLinha>
               </div>
@@ -225,9 +225,9 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
             {edita && l.editor ? (
               <span className="text-muted-foreground ml-auto flex max-w-full min-w-0 flex-wrap justify-end gap-x-2.5 gap-y-1 text-right text-xs leading-5">{l.editor}</span>
             ) : (
-              <span className="text-muted-foreground ml-auto max-w-full min-w-0 truncate text-right text-xs leading-5" title={l.valor}>
+              <TextoLinha className="text-muted-foreground ml-auto max-w-full text-right text-xs leading-5" title={l.valor}>
                 {l.valor}
-              </span>
+              </TextoLinha>
             )}
             </span>
           </li>
@@ -651,7 +651,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
           {e.guarda.map((g) => (
             <div key={g.competencia} className="flex items-center gap-2 text-sm">
               <PackageIcon className="text-muted-foreground size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
+              <TextoLinha className="flex-1">
                 Guarda {g.competencia}{' '}
                 {g.gerado_em ? (
                   <span className="text-muted-foreground text-xs">
@@ -660,7 +660,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
                 ) : (
                   <span className="text-muted-foreground text-xs">· a gerar</span>
                 )}
-              </span>
+              </TextoLinha>
               {pode.documento && (
                 <Button size="sm" variant="ghost" className={botaoAcao} onClick={() => (g.gerado_em ? fluxos.baixar(`Guarda ${g.competencia.replace('/', '-')} ${nome}.zip`) : guardar(g.competencia))}>
                   {g.gerado_em ? 'Baixar' : 'Gerar pacote'}

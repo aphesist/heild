@@ -2,7 +2,7 @@ import { Children, type ReactNode } from 'react'
 import { cn, textoDoNo } from '@/lib/utils'
 
 /** Data, competência, hora, valor e percentual (a mesma lista do `corte-esconde-dado`, em `scripts/lib/detector.cjs`). */
-const DADO = /\d{1,2}\/\d{2,4}|\d{1,2}:\d{2}|\d{1,2}h(\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/u
+const DADO = /(?<![\d./])\d{1,2}\/\d{2,4}|\d{1,2}:\d{2}|\d{1,2}h(\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/u
 export const temDado = (texto: string) => DADO.test(texto)
 
 /** Código de atividade ("FIS-019") não quebra no hífen, e "R$" não se separa do valor. */

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useMinhasConversasInternas, useNaoLidasInternas, usePreferenciasInternas, usePresenca, useRotuloConversa } from '@/ambiente/interna'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio } from '@/components/kit'
 import { Contador } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -159,9 +160,9 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                     <li key={m.id}>
                       <button type="button" onClick={() => onAbrir(c.id, m.id)} className="hover:bg-sunken flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left">
                         <span className="text-muted-foreground flex justify-between gap-2 text-xs">
-                          <span className="truncate">
+                          <TextoLinha>
                             {rotulo(c)} · {nomeAutor(m)}
-                          </span>
+                          </TextoLinha>
                           <span className="shrink-0">{quando(m.criado_em)}</span>
                         </span>
                         <span data-corte-livre className="line-clamp-2 text-sm">{m.corpo}</span>

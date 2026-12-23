@@ -178,7 +178,7 @@ function detectar(opcoes) {
   }
 
   // Corte que esconde dado: nome, empresa e e-mail podem terminar em reticências; data, hora, prazo e valor, nunca.
-  const DADO = /\d{1,2}\/\d{2,4}(?:\/\d{2,4})?|\d{1,2}:\d{2}|\d{1,2}h(?:\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/gu
+  const DADO = /(?<![\d.\/])\d{1,2}\/\d{2,4}(?:\/\d{2,4})?|\d{1,2}:\d{2}|\d{1,2}h(?:\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/gu
   for (const el of todos) {
     const s = cs(el)
     const linhas = s.webkitLineClamp && s.webkitLineClamp !== 'none'
@@ -197,6 +197,8 @@ function detectar(opcoes) {
       const n = nos.currentNode
       if (n.parentElement.closest('.sr-only')) continue
       for (const m of n.textContent.matchAll(/\S+/g)) {
+        // Sequência sem espaço muito comprida não é dado que se lê (chave de nota, endereço).
+        if (m[0].length > 24) continue
         r.setStart(n, m.index)
         r.setEnd(n, m.index + m[0].length)
         const q = r.getBoundingClientRect()

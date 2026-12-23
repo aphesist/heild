@@ -1,4 +1,5 @@
 import type { CSSProperties, ComponentProps, ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
 
 /**
@@ -82,9 +83,7 @@ export function Celula({ coluna, texto, title, className, children, ...props }: 
   return (
     <div role="cell" className={cn('flex min-w-0 items-center gap-1.5', coluna?.alinhar === 'fim' && 'justify-end', classeCelula(coluna), className)} {...props}>
       {texto !== undefined ? (
-        <span className="min-w-0 truncate" title={title ?? texto}>
-          {texto}
-        </span>
+        <TextoLinha title={title}>{texto}</TextoLinha>
       ) : (
         children
       )}

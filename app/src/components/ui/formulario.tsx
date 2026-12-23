@@ -1,5 +1,6 @@
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
@@ -246,9 +247,7 @@ export function Passos({ passos, atual }: { passos: string[]; atual: number }) {
       {passos.map((p, i) => (
         <li key={p} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-          <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')} title={p}>
-            {p}
-          </span>
+          <TextoLinha className={cn('text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</TextoLinha>
         </li>
       ))}
     </ol>
