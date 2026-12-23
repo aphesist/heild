@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { CONECTORES, receberWebhook, type Conector, type ExtensaoCrm } from '@heild/crm'
+import type { ComandoValidado } from '@heild/dominio'
+import { ErroApi } from './executor/erro.ts'
+import { noEscritorio, type Sql } from './banco/pg.ts'
 import { comEscritorio, ErroEntrada, ErroHeild, ErroPermissao, type ContextoExec, type Envelope, type Processos } from '@heild/processos'
 
 /**
@@ -30,6 +33,35 @@ export async function decidirNoCrm(p: Processos, crm: ExtensaoCrm, ctx: Contexto
     if (e instanceof ErroHeild) return { resultado: 'erro', codigo: e.codigo, campo: e.campo, mensagem: e.message, acao_sugerida: e.acao_sugerida }
     throw e
   }
+}
+
+/**
+ * Conversa de WhatsApp ou e-mail só muda pelas ferramentas do CRM: a operação genérica não confere
+ * descadastro, ritmo, texto nem quem fala. As conversas sem canal (as do aplicativo) seguem por ela.
+ */
+export async function recusarForaDoCrm(sql: Sql, s: { claims: { sub: string; escritorio_id: string } }, comando: ComandoValidado) {
+  let alvo: unknown
+  if (comando.tipo === 'operacao') {
+    if (!/^(conversas|mensagens)\./.test(comando.operacao)) return
+    alvo = comando.argumentos
+  } else {
+    const linhas = [...comando.gravar, ...comando.remover].filter((l) => l.tabela === 'conversa' || l.tabela === 'mensagem')
+    if (!linhas.length) return
+    alvo = linhas
+  }
+  const textos = new Set<string>()
+  let comCanal = false
+  const olhar = (v: unknown, k = ''): void => {
+    if (k === 'canal_id' && v) comCanal = true
+    if (typeof v === 'string') textos.add(v)
+    else if (v && typeof v === 'object') for (const [c, x] of Object.entries(v)) olhar(x, c)
+  }
+  olhar(alvo)
+  const ids = [...textos].filter((t) => t.length <= 80)
+  if (!comCanal && ids.length)
+    comCanal = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => (await tx`
+      select 1 from conversa where canal_id is not null and (id = any(${ids}) or id in (select conversa_id from mensagem where id = any(${ids}))) limit 1`).length > 0)
+  if (comCanal) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'Conversa de WhatsApp ou e-mail só muda pelas ferramentas do CRM (mensagem.enviar, conversa.transferir, conversa.resolver).' })
 }
 
 export function rotasDoCrm(app: FastifyInstance, crm: ExtensaoCrm | null) {

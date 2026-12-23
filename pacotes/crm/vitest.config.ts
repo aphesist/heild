@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { urlDeTeste } from '../processos/scripts/banco-teste.ts'
 
-// Os testes da E6 rodam contra o Postgres local da B1, num banco à parte (heild_e6_teste),
+// Os testes da E6 rodam contra o Postgres local da B1, num banco à parte (heild_e6_teste_<pid>),
 // recriado com todas as migrações a cada rodada (testes/preparar.ts). O simulado é o padrão:
 // nenhum modelo, WhatsApp ou e-mail de verdade é chamado (testes/simuladores.ts fala o formato real).
 export default defineConfig({
@@ -15,7 +16,7 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: 'postgres://postgres@127.0.0.1:54329/heild_e6_teste' },
+    env: { DATABASE_URL: urlDeTeste('heild_e6_teste') },
     globalSetup: ['./testes/preparar.ts'],
     fileParallelism: false,
     testTimeout: 90_000,

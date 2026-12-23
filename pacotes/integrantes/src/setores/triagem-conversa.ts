@@ -1,3 +1,4 @@
+import { falarAoCliente } from '../saida-cliente.ts'
 import { z } from 'zod'
 import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type Estado, type Procedimento, type Tx } from '@heild/processos'
 import { resolverCom } from '../metas.ts'
@@ -235,6 +236,8 @@ interface Lida {
   ultimas_do_cliente: string
   escritorio_ja_falou: boolean
   perguntas_feitas: number
+  /** A última pergunta da triagem que esta execução viu. */
+  ultima_pergunta?: string | null
   regra: { setor: SetorDestino; motivo: MotivoRegra } | null
   /** Primeiro nome de quem cuida do cliente em cada setor (carteira; senão, o responsável padrão). */
   quem_cuida: Record<SetorDestino, string | null>
@@ -297,13 +300,12 @@ async function responsavelNoSetor(tx: Tx, cliente_id: string | null, setor: Seto
   return { responsavel_id: (cart?.usuario_id as string | undefined) ?? (set?.responsavel_padrao_id as string | null | undefined) ?? null, integrante_id: (integ?.id as string | undefined) ?? null }
 }
 
-/** Grava a fala da triagem na conversa (o conector envia as de status de entrega vazio). */
-async function falar(tx: Tx, s: Estado, autor: { tipo: 'integrante' | 'sistema'; id: string | null }, corpo: string, extras: Record<string, unknown>) {
-  await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, extras)
-           values (${s.execucao.escritorio_id}, ${s.entrada.conversa_id}, 'saida', 'whatsapp', ${autor.tipo}, ${autor.id}, ${corpo},
-           ${tx.json({ ...extras, execucao_id: s.execucao.id } as never)})`
-  await tx`update conversa set ultima_mensagem_em = now() where id = ${s.entrada.conversa_id}`
+/** A fala da triagem, pela porta de saída (o CRM confere e envia). Devolve o motivo quando não saiu. */
+async function falar(tx: Tx, s: Estado, quem: QuemFala, autor: { tipo: 'integrante' | 'sistema'; id: string | null }, corpo: string, extras: Record<string, unknown>): Promise<string | null> {
+  const r = await falarAoCliente(tx, { escritorio_id: s.execucao.escritorio_id, conversa_id: s.entrada.conversa_id, quem, autor, corpo, extras: { ...extras, execucao_id: s.execucao.id } })
+  return r.enviada ? null : r.motivo
 }
+const integranteDe = (l: Lida): QuemFala => ({ tipo: 'integrante', nome: l.integrante.nome })
 
 const caminho = (...acoes: Decisao['acao'][]) => (s: Estado) => !acoes.includes(decisao(s).acao)
 
@@ -354,7 +356,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'Conversa não encontrada.', 'conversa_id')
           if (c.setor_id !== setor_entrada || (c.etiquetas as string[]).includes('triada')) throw new ErroRegra('JA_TRIADA', 'A conversa já foi repassada a um setor.')
           const msgs = await tx`
-            select direcao, autor_tipo, autor_id, corpo, extras from mensagem
+            select id, direcao, autor_tipo, autor_id, corpo, extras from mensagem
             where conversa_id = ${c.id} and direcao in ('entrada', 'saida') and corpo is not null
             order by criado_em desc limit ${MAX_MENSAGENS_LIDAS}`
           const todas = [...msgs].reverse()
@@ -455,6 +457,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             ultimas_do_cliente: ultimas,
             escritorio_ja_falou: ordem.some((m) => m.direcao === 'saida'),
             perguntas_feitas: ordem.filter((m) => m.direcao === 'saida' && (m.extras as { tipo?: string } | null)?.tipo === 'triagem_conversa').length,
+            ultima_pergunta: (ordem.findLast((m) => m.direcao === 'saida' && (m.extras as { tipo?: string } | null)?.tipo === 'triagem_conversa')?.id as string | undefined) ?? null,
             regra,
             quem_cuida,
             integrante: { id: (integ?.id as string | undefined) ?? null, nome: nomeInteg },
@@ -473,7 +476,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           if (!enfileirar) throw new ErroRegra('SEM_FILA', 'O motor não ofereceu a fila para retomar a triagem.')
           if (!l.ja_avisou_fora) {
             const texto = l.texto_fora ?? `Olá! Recebemos sua mensagem. Nosso horário de atendimento é ${l.horario_texto}. Assim que abrirmos, alguém responde por aqui.`
-            await falar(tx, s, { tipo: 'sistema', id: null }, comQuemFala({ tipo: 'sistema', escritorio: l.assina_automatica ?? l.escritorio }, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em })
+            const quem: QuemFala = { tipo: 'sistema', escritorio: l.assina_automatica ?? l.escritorio }
+            await falar(tx, s, quem, { tipo: 'sistema', id: null }, comQuemFala(quem, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em })
           }
           await tx`update conversa set etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['fora_do_horario']) e) where id = ${l.conversa_id}`
           await enfileirar(FILA_RETOMAR_TRIAGEM, { escritorio_id: s.execucao.escritorio_id, conversa_id: l.conversa_id }, { depois: new Date(l.retomar_em!), singleton: `${l.conversa_id}:${l.retomar_em}` })
@@ -511,7 +515,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         executar: (s): Decisao => {
           const l = lida(s)
           const d = decidida(s)
-          const integ: QuemFala = { tipo: 'integrante', nome: l.integrante.nome }
+          const integ = integranteDe(l)
           const fala = (t: string) => comQuemFala(integ, t, l.anterior)
           if (d.origem === 'fora') return { acao: 'fora_do_horario', setor: null, origem: 'fora', motivo_regra: null, motivo_pessoa: null, confianca: null, mensagem: null }
           if (d.origem === 'regra') {
@@ -538,7 +542,16 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         pular_se: caminho('perguntar'),
         executar: async (s, { tx }) => {
           const l = lida(s)
-          await falar(tx, s, { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'triagem_conversa', pergunta: l.perguntas_feitas + 1 })
+          // Uma triagem por vez fala na conversa: se outra perguntou enquanto esta pensava, esta se cala.
+          await tx`select 1 from conversa where id = ${l.conversa_id} for update`
+          const [p] = await tx`select id from mensagem where conversa_id = ${l.conversa_id} and direcao = 'saida' and extras->>'tipo' = 'triagem_conversa' order by criado_em desc, id desc limit 1`
+          if (l.ultima_pergunta !== undefined && p && p.id !== l.ultima_pergunta) return { dados: { pergunta: l.perguntas_feitas, repetida: true }, texto_evento: 'Triagem: outra execução já perguntou ao cliente; esta não repetiu' }
+          const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'triagem_conversa', pergunta: l.perguntas_feitas + 1 })
+          if (motivo) {
+            // A pergunta não pôde sair: a conversa fica à vista de uma pessoa, em vez de esperar uma resposta que não vem.
+            await tx`update conversa set status = 'nova', etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['precisa_pessoa']) e) where id = ${l.conversa_id} and status <> 'resolvida'`
+            return { dados: { pergunta: l.perguntas_feitas, motivo }, texto_evento: `Triagem: a pergunta não foi enviada (${motivo}); a conversa espera uma pessoa` }
+          }
           await tx`update conversa set status = 'aguardando_cliente' where id = ${l.conversa_id}`
           return { dados: { pergunta: l.perguntas_feitas + 1 }, texto_evento: `Triagem: o integrante continuou a conversa (pergunta ${l.perguntas_feitas + 1} de no máximo ${MAX_PERGUNTAS_TRIAGEM})` }
         },
@@ -594,8 +607,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         pular_se: (s) => !['repassar', 'pessoa'].includes(decisao(s).acao) || !decisao(s).mensagem,
         executar: async (s, { tx }) => {
           const l = lida(s)
-          await falar(tx, s, { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'aviso_repasse' })
-          return { dados: { avisado: true }, texto_evento: `Triagem: cliente avisado do repasse ao setor ${decisao(s).setor}` }
+          const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'aviso_repasse' })
+          return { dados: { avisado: !motivo, ...(motivo ? { motivo } : {}) }, texto_evento: motivo ? `Triagem: o aviso do repasse não foi enviado (${motivo})` : `Triagem: cliente avisado do repasse ao setor ${decisao(s).setor}` }
         },
       },
       {

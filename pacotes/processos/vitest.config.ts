@@ -1,8 +1,9 @@
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { urlDeTeste } from './scripts/banco-teste.ts'
 
 // Os testes rodam contra o Postgres local da B1 (servidor/scripts/pg-local.sh), num banco à
-// parte (heild_b2_teste), recriado do zero com as migrações a cada rodada (testes/preparar.ts).
+// parte (heild_b2_teste_<pid>), recriado do zero com as migrações a cada rodada (testes/preparar.ts).
 export default defineConfig({
   resolve: {
     alias: {
@@ -12,7 +13,7 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: 'postgres://postgres@127.0.0.1:54329/heild_b2_teste' },
+    env: { DATABASE_URL: urlDeTeste('heild_b2_teste') },
     globalSetup: ['./testes/preparar.ts'],
     // Um arquivo por vez: dividem o mesmo banco e o mesmo esquema do pg-boss.
     fileParallelism: false,

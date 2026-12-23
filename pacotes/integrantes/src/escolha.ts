@@ -1,3 +1,4 @@
+import { falarAoCliente } from './saida-cliente.ts'
 import { CategoriaEnvio, modoDeEnvioPara } from './envio.ts'
 import './validadores.ts'
 import { z } from 'zod'
@@ -204,24 +205,28 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             const agora = o.aprovacao.exigida === 'por_categoria' ? await modoDeEnvioPara(tx, CategoriaEnvio.parse(o.aprovacao.categoria), s.entrada.cliente_id) : null
             const modo = agora === 'desligado' ? 'desligado' : ((s.saidas.aprovar as { modo?: string }).modo ?? 'cartao')
             let enviada = false
+            let motivo: string | null = null
             if (o.aprovacao.mensagem_ao_cliente && modo !== 'desligado') {
               const [cv] = await tx`select m.conversa_id from documento d join mensagem m on m.id = d.mensagem_id where d.id = ${s.entrada.documento_id}`
               if (cv) {
                 const [integ] = await tx`select id, nome_exibido from integrante where setor = ${o.setor} and tipo = 'padrao_setor' and situacao = 'ativo' order by criado_em limit 1`
-                const texto = comQuemFala({ tipo: 'integrante', nome: String(integ?.nome_exibido ?? o.setor) }, o.aprovacao.mensagem_ao_cliente(escolhida(s.saidas, campos).escolha, lido(s)))
-                await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, extras)
-                         values (${s.execucao.escritorio_id}, ${cv.conversa_id}, 'saida', 'whatsapp', 'integrante', ${integ?.id ?? null}, ${texto},
-                         ${tx.json({ tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id } as never)})`
-                enviada = true
+                const quem = { tipo: 'integrante' as const, nome: String(integ?.nome_exibido ?? o.setor) }
+                const corpo = comQuemFala(quem, o.aprovacao.mensagem_ao_cliente(escolhida(s.saidas, campos).escolha, lido(s)))
+                const r = await falarAoCliente(tx, {
+                  escritorio_id: s.execucao.escritorio_id, conversa_id: String(cv.conversa_id), quem, autor: { tipo: 'integrante', id: (integ?.id as string | undefined) ?? null }, corpo, cliente_id: s.entrada.cliente_id, aviso: true,
+                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id },
+                })
+                enviada = r.enviada
+                if (!r.enviada) motivo = r.motivo
               }
             }
-            const envio = o.aprovacao.exigida === 'por_categoria' ? { envio: { categoria: o.aprovacao.categoria, modo, enviada } } : {}
+            const envio = o.aprovacao.exigida === 'por_categoria' ? { envio: { categoria: o.aprovacao.categoria, modo, enviada, ...(motivo ? { motivo } : {}) } } : {}
             const registro = { ...decisao, ...(args.extras ? { extras: args.extras } : {}), origem, execucao_id: s.execucao.id, ...envio }
             const linhas = await tx`
               update documento set metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json({ [o.chave_metadados]: registro } as never)}
               where id = ${s.entrada.documento_id} and not (coalesce(metadados, '{}'::jsonb) ? ${o.chave_metadados}) returning id`
             if (!linhas.length) throw new ErroRegra('JA_FEITO', 'O documento foi tratado por outra via enquanto esta execução rodava.')
-            const comoEnviou = o.aprovacao.exigida !== 'por_categoria' ? '' : modo === 'desligado' ? '; envio desligado: o aviso fica com a pessoa' : enviada ? `; mensagem na conversa do cliente (${modo})` : `; envio ${modo}, sem conversa ligada`
+            const comoEnviou = o.aprovacao.exigida !== 'por_categoria' ? '' : modo === 'desligado' ? '; envio desligado: o aviso fica com a pessoa' : enviada ? `; mensagem na conversa do cliente (${modo})` : motivo ? `; não enviada: ${motivo}` : `; envio ${modo}, sem conversa ligada`
             return { dados: { decisao, origem, ...envio }, texto_evento: `${o.nome}: ${campos.map((c) => `${c}=${decisao[c] ?? '-'}`).join(', ')} (${origem})${comoEnviou}` }
           },
         },

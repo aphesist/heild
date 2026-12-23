@@ -3,9 +3,10 @@ import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modoDeEnvioPara } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
-import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, lerConversa, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
+import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
+import { conversaDoAviso } from '../saida-integrantes.ts'
 import { chaveTelefone, cortar, normal } from '../texto.ts'
 import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, Setor, Texto, umaConversa } from './conversas.ts'
 
@@ -64,16 +65,9 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         if (c) canal = await canalParaResponder(tx, c)
         else {
           const k = s.contato ?? (await contatoDaIdentidade(tx, s.conversa!.identidade_id ?? ''))
-          const [i] = await tx`select tipo from identidade where id = ${k.identidade_id}`
-          const email = i!.tipo === 'email'
-          const doSetor = await canalDoSetor(tx, s.setor_id, email)
-          if (!doSetor) throw new ErroRegra('SEM_CANAL', email ? 'O setor não tem caixa de e-mail ligada.' : 'O setor não tem número de WhatsApp ligado.')
-          canal = doSetor
-          // Já há conversa aberta com o contato neste canal e setor? O aviso entra nela (um fio só).
-          const [ja] = await tx`select id from conversa where canal_id = ${canal.id} and identidade_id = ${k.identidade_id} and setor_id = ${s.setor_id} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1`
-          c = ja
-            ? await lerConversa(tx, String(ja.id))
-            : await criarConversa(tx, { canal, setor_id: s.setor_id, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: await responsavelDaCarteira(tx, k.cliente_id, s.setor_id), status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'regra', assunto: s.modelo.nome })
+          const r = await conversaDoAviso(tx, { contato: k, setor_id: s.setor_id, assunto: s.modelo.nome })
+          c = r.conversa
+          canal = r.canal
         }
         const natureza = await conferirEnvio(d, tx, c, canal, { tem_modelo: Boolean(s.modelo.nome_externo) })
         if (e.em_lote) {
@@ -158,6 +152,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         if (s.origem.id === s.destino.id) throw new ErroRegra('MESMA_CONVERSA', 'A mensagem já está nessa conversa.', 'conversa_destino_id')
         if (!s.origem.pessoa_id || s.origem.pessoa_id !== s.destino.pessoa_id) throw new ErroRegra('OUTRA_PESSOA', 'Só se move mensagem entre conversas da mesma pessoa.', 'conversa_destino_id')
         if (s.m.direcao !== 'entrada') throw new ErroRegra('SO_ENTRADA', 'Só se move mensagem recebida: a que saiu fica onde foi enviada.', 'mensagem_id')
+        await liberarMudanca(tx, e.mensagem_id)
         await tx`update mensagem set conversa_id = ${s.destino.id}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ movida_de: s.origem.id, movida_por: idDoAtor(ctx.ator) } as never)} where id = ${e.mensagem_id}`
         await tx`update conversa c set ultima_mensagem_em = coalesce((select max(criado_em) from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna'), c.criado_em) where c.id = any(${[s.origem.id, s.destino.id]})`
         await evento({ nome: 'mensagem.mover', texto: 'Mensagem levada a outra conversa da mesma pessoa', resultado_ref: s.destino.id, argumentos_resumo: { mensagem_id: e.mensagem_id, de: s.origem.id, para: s.destino.id } })

@@ -12,7 +12,9 @@ const JSON_ = { 'content-type': 'application/json', accept: 'application/json' }
 export const EVENTOS_WAHA = ['message.any', 'message.ack', 'message.revoked', 'message.edited', 'session.status']
 
 const Status = z.enum(['STOPPED', 'STARTING', 'SCAN_QR_CODE', 'PASSKEY_REQUIRED', 'PASSKEY_CONFIRMATION_REQUIRED', 'WORKING', 'FAILED'])
-const Sessao = z.looseObject({ name: z.string(), status: Status, me: z.looseObject({ id: z.string() }).nullish() })
+/** De quem é a sessão. O `id` pode vir como LID; o `jid` traz o número. */
+const Eu = z.looseObject({ id: z.string(), jid: z.string().nullish() })
+const Sessao = z.looseObject({ name: z.string(), status: Status, me: Eu.nullish() })
 const Midia = z.looseObject({ url: z.string().nullish(), mimetype: z.string().nullish(), filename: z.string().nullish(), error: z.unknown().optional() })
 const Mensagem = z.looseObject({
   id: z.string().min(1),
@@ -27,7 +29,7 @@ const Mensagem = z.looseObject({
   replyTo: z.looseObject({ id: z.string() }).nullish(),
   _data: z.unknown().optional(),
 })
-const Evento = z.looseObject({ id: z.string().min(1), timestamp: z.number(), session: z.string().min(1), event: z.string().min(1), me: z.looseObject({ id: z.string() }).nullish(), payload: z.looseObject({}) })
+const Evento = z.looseObject({ id: z.string().min(1), timestamp: z.number(), session: z.string().min(1), event: z.string().min(1), me: Eu.nullish(), payload: z.looseObject({}) })
 const Bloqueio = z.looseObject({ isActive: z.boolean(), enforcementType: z.string().nullish(), timeEnforcementEnds: z.number().nullish() })
 const EstadoSessao = z.looseObject({
   status: Status,
@@ -38,6 +40,7 @@ const EstadoSessao = z.looseObject({
 const curto = (id: string) => (/_(?:out|in)$/.test(id) ? id.split('_').at(-2)! : id.split('_').at(-1)!)
 const semGente = (chat: string) => /@(g\.us|newsletter|broadcast)$/.test(chat)
 const numeroDe = (chat: string) => (/@(c\.us|s\.whatsapp\.net)$/.test(chat) ? chat.split('@')[0]!.split(':')[0]! : null)
+const numeroDaSessao = (me: z.infer<typeof Eu> | null | undefined) => (me ? (numeroDe(me.id) ?? numeroDe(me.jid ?? '')) : null)
 const chatDaMensagem = (m: z.infer<typeof Mensagem>) => (m.fromMe ? (m.to ?? m.from) : m.from)
 
 const SITUACAO: Record<z.infer<typeof Status>, SituacaoSessao> = {
@@ -76,7 +79,7 @@ function conferirEnvio(r: RespostaHttps): { id: string } {
   return lerJson(r, z.looseObject({ id: z.string().min(1) }))
 }
 
-export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-gateway:3000', webhook = process.env.HEILD_WAHA_WEBHOOK_URL ?? 'http://api:8787/v1/webhooks/whatsapp_web'): AdaptadorCanal {
+export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-gateway:3000'): AdaptadorCanal {
   const url = (caminho: string) => `${base.replace(/\/$/, '')}${caminho}`
   const sessao = (x: ContextoCanal) => encodeURIComponent(String(x.configuracao.sessao))
   const nome = (x: ContextoCanal) => String(x.configuracao.sessao)
@@ -125,7 +128,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
     normalizar({ tipo, conteudo }): EventoCanal | null {
       const e = Evento.parse(conteudo)
       const em = new Date(e.timestamp)
-      const numero = e.me ? numeroDe(e.me.id) : null
+      const numero = numeroDaSessao(e.me)
       if (tipo === 'message' || tipo === 'message.any') {
         const m = Mensagem.parse(e.payload)
         const chat = chatDaMensagem(m)
@@ -172,7 +175,10 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
         const e = Evento.parse(JSON.parse(Buffer.from(p.corpo).toString('utf8')))
         const base = { ref_canal: e.session, tipo: e.event, conteudo: JSON.stringify(e), ocorrido_em: new Date(e.timestamp) }
         if (e.event === 'message' || e.event === 'message.any') {
-          const m = Mensagem.parse(e.payload)
+          const lida = Mensagem.safeParse(e.payload)
+          // Fora do formato: entra bruto e falha no processamento, que avisa a equipe. Recusar aqui a perderia.
+          if (!lida.success) return [{ ...base, tipo: 'message', id_externo: `bruto:${e.id}`, chave_ordem: `bruto:${e.id}` }]
+          const m = lida.data
           // `message` e `message.any` trazem a mesma mensagem: uma chave só para as duas.
           return semGente(chatDaMensagem(m)) ? [] : [{ ...base, tipo: 'message', id_externo: `msg:${curto(m.id)}`, chave_ordem: `chat:${chatDaMensagem(m)}`, ocorrido_em: new Date(m.timestamp * 1000) }]
         }
@@ -209,16 +215,16 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
     },
 
     async conectar(x) {
+      // Os avisos saem do webhook global do gateway (compose), que tem o endereço, os eventos e a chave do
+      // HMAC. Um webhook na sessão precisaria da própria chave: sem ela, sairia sem assinatura.
       const config = {
         metadata: { canal_id: x.conexao_id },
         ignore: { status: true, groups: true, channels: true, broadcast: true },
-        // A chave do HMAC é do serviço (WHATSAPP_HOOK_HMAC_KEY), para o segredo não passar por aqui.
-        webhooks: [{ url: webhook, events: EVENTOS_WAHA, retries: { policy: 'exponential', delaySeconds: 2, attempts: 15 } }],
       }
       const ja = await estado(x)
       if (!ja) return { situacao: SITUACAO[lerJson(await post(x, '/api/sessions', { name: nome(x), start: true, config }), Sessao).status] }
       // Sessão que já existe só liga se estiver parada: nunca reiniciar nem parear de novo (WHATSAPP.md, 3).
-      if (ja.status !== 'STOPPED') return { situacao: SITUACAO[ja.status], endereco: ja.me ? (numeroDe(ja.me.id) ?? undefined) : undefined }
+      if (ja.status !== 'STOPPED') return { situacao: SITUACAO[ja.status], endereco: numeroDaSessao(ja.me) ?? undefined }
       return { situacao: SITUACAO[lerJson(await post(x, `/api/sessions/${sessao(x)}/start`, {}), Sessao).status] }
     },
     async qr(x) {
@@ -236,7 +242,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
     async saude(x) {
       const s = await estado(x)
       if (!s) return { situacao: 'caido', motivo: 'A sessão não existe no gateway.', restricao: null }
-      return { situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao: null, numero: s.me ? numeroDe(s.me.id) : null }
+      return { situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao: null, numero: numeroDaSessao(s.me) }
     },
   }
 }

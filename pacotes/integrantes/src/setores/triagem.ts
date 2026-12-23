@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type Estado, type Procedimento, type Tx } from '@heild/processos'
 import { resolverCom } from '../metas.ts'
 import { comQuemFala, NOME_DO_SETOR } from '../identificacao.ts'
+import { falarAoCliente } from '../saida-cliente.ts'
 
 /**
  * GES-TRIAR-REPASSAR v2 (integrada no PR #36). Continua carregada só para as execuções que começaram
@@ -439,10 +440,8 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
           const a = (s.saidas.aprovar_pergunta as { argumentos: { conversa_id: string; texto: string } }).argumentos
           const l = s.saidas.ler_conversa as Lida
           const d = s.saidas.decidir as Decisao
-          // A mensagem fica na conversa para o conector enviar (status de entrega vazio = a enviar).
-          await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, extras)
-                   values (${s.execucao.escritorio_id}, ${a.conversa_id}, 'saida', 'whatsapp', 'integrante', ${l.integrante.id}, ${a.texto},
-                   ${tx.json({ tipo: 'pergunta_triagem', opcoes: d.opcoes, execucao_id: s.execucao.id } as never)})`
+          const r = await falarAoCliente(tx, { escritorio_id: s.execucao.escritorio_id, conversa_id: a.conversa_id, quem: { tipo: 'integrante', nome: l.integrante.nome }, autor: { tipo: 'integrante', id: l.integrante.id }, corpo: a.texto, extras: { tipo: 'pergunta_triagem', opcoes: d.opcoes, execucao_id: s.execucao.id } })
+          if (!r.enviada) return { dados: { numero: l.perguntas_feitas, opcoes: [], motivo: r.motivo }, texto_evento: `Triagem: a pergunta não foi enviada (${r.motivo})` }
           await tx`update conversa set status = 'aguardando_cliente', ultima_mensagem_em = now(),
                      etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['triagem_perguntou']) e)
                    where id = ${a.conversa_id}`

@@ -17,6 +17,23 @@ export function lerEndereco(v: string): { nome: string | null; email: string } |
   return { nome: nome && nome !== m[1] ? nome.slice(0, 120) : null, email: m[1]!.toLowerCase() }
 }
 
+/**
+ * O provedor da caixa provou que o remetente é quem diz ser? Vale só o `Authentication-Results` do
+ * topo, que é o do próprio provedor (os de baixo podem ter vindo com o e-mail), com `dmarc=pass` para o
+ * domínio exato do From. `servidor`: quem assina o resultado (Gmail); nulo quando ele não se identifica
+ * (Microsoft 365 começa direto pelos resultados). Mais de um From: não há de quem provar.
+ */
+export function remetenteAutenticado(cabecalhos: { name: string; value: string }[], remetente: string, servidor: string | null): boolean {
+  const de = (nome: string) => cabecalhos.filter((h) => h.name.toLowerCase() === nome)
+  const topo = de('authentication-results')[0]?.value
+  if (!topo || de('from').length > 1) return false
+  const partes = topo.replace(/\([^()]*\)/g, ' ').split(';').map((p) => p.trim().toLowerCase())
+  if (servidor ? partes[0] !== servidor : !/^(spf|dkim|dmarc|compauth)=/.test(partes[0]!)) return false
+  const dmarc = partes.find((p) => /^dmarc=/.test(p)) ?? ''
+  const dominio = /\bheader\.from=([^\s;]+)/.exec(dmarc)?.[1]
+  return /^dmarc=pass\b/.test(dmarc) && dominio === remetente.split('@').at(-1)!.toLowerCase()
+}
+
 /** RFC 5322 com anexos: o que o Gmail recebe em `raw`. Cabeçalho nunca leva quebra de linha de fora. */
 export function montarMime(de: string, s: Saida): string {
   const divisa = `heild-${randomUUID()}`

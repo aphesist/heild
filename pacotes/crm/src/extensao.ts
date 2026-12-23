@@ -1,4 +1,5 @@
 import { ErroPermissao, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos } from '@heild/processos'
+import { definirSaidaAoCliente } from '@heild/integrantes'
 import type { JobWithMetadata } from 'pg-boss'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
 import { adaptadorGmail } from './adaptadores/gmail.ts'
@@ -16,6 +17,7 @@ import { ferramentasDeLead } from './ferramentas/leads.ts'
 import { ferramentasDeMensagem } from './ferramentas/mensagens.ts'
 import { CONFIG_PADRAO, decidirCartaoDoCrm, type ConfigCrm, type DepsCrm, type FerramentaCrm } from './nucleo.ts'
 import { processarSaidas } from './saida.ts'
+import { saidaDosIntegrantes } from './saida-integrantes.ts'
 import { baixarMidia, FILA_LEMBRETE, lembrar, resolverPresas, tarefaEncerrada, triarConversa, vencerEsperas, vencerFluxos, visitarCanais } from './tempos.ts'
 import { metaEmailRegistrar, triarEmail } from './triar-email.ts'
 
@@ -40,7 +42,8 @@ export interface ExtensaoCrm extends ExtensaoProcessos {
   parar: () => Promise<void>
 }
 
-export const adaptadoresPadrao = (): AdaptadorCanal[] => [adaptadorWaha(), adaptadorMeta(), adaptadorGmail(), adaptadorGraph(), adaptadorEmailLocal()]
+/** A caixa em pasta não prova de quem é o endereço: só existe em demonstração declarada ou em teste. */
+export const adaptadoresPadrao = (env: NodeJS.ProcessEnv = process.env): AdaptadorCanal[] => [adaptadorWaha(), adaptadorMeta(), adaptadorGmail(), adaptadorGraph(), ...(env.HEILD_DEMONSTRACAO === '1' || env.NODE_ENV === 'test' ? [adaptadorEmailLocal()] : [])]
 
 const registrar = (o: Record<string, unknown>) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', ...o }))
 
@@ -70,6 +73,8 @@ export interface FilasRegistradas {
  * não cria fila e não trata sinal: isso é de quem monta o worker.
  */
 export async function registrarFilasDoCrm(boss: DepsCrm['boss'], d: DepsCrm, o: { intervalo_s?: number; laco?: OpcoesCrm['laco'] } = {}): Promise<FilasRegistradas> {
+  // O que a triagem e os procedimentos dizem ao cliente sai pelas regras do CRM, neste worker.
+  definirSaidaAoCliente(saidaDosIntegrantes(d))
   let parado = false
   const lacos: Promise<void>[] = []
   let acordar = () => {}

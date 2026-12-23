@@ -92,6 +92,8 @@ create table public.canal (
   segredo_ref text,
   -- Cursor da leitura de e-mail (historyId do Gmail, deltaLink do Graph).
   cursor_externo jsonb,
+  -- Sessão recusada (número de outro escritório ou diferente do cadastro): o worker a encerra no gateway.
+  sessao_a_encerrar boolean not null default false,
   proxima_leitura_em timestamptz,
   constraint canal_setor_unico check (modo = 'compartilhado' or cardinality(setores_atendidos) = 1),
   constraint canal_entrada_atendida check (modo = 'setor' or setor_entrada_id = any (setores_atendidos)),
@@ -293,6 +295,38 @@ create trigger nunca_apagar before delete on public.mensagem for each row when (
 create trigger nunca_apagar before delete on public.conversa for each row when (current_setting('heild.restaurando', true) is distinct from 'sim')
   execute function public.recusar_operacao('conversa do CRM nunca se apaga (04, 4.4)');
 
+-- O que foi dito não se reescreve: corpo, direção, autor e data ficam como nasceram, por qualquer
+-- caminho. A edição feita no aparelho entra só pelo CRM (a marca leva o id da mensagem), e o texto
+-- anterior vai para uma tabela em que só se insere. Mudar de conversa também é só do CRM.
+create table public.mensagem_versao (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id bigint generated always as identity,
+  mensagem_id text not null,
+  corpo text,
+  valeu_ate timestamptz not null default clock_timestamp(),
+  primary key (escritorio_id, id)
+);
+create index mensagem_versao_da_mensagem on public.mensagem_versao (escritorio_id, mensagem_id, id);
+
+create or replace function public.mensagem_nao_se_reescreve() returns trigger
+language plpgsql as $$
+declare do_crm boolean := current_setting('heild.mensagem_do_crm', true) is not distinct from new.id;
+begin
+  if current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
+  if row(new.id, new.escritorio_id, new.direcao, new.autor_tipo, new.autor_id, new.criado_em) is distinct from row(old.id, old.escritorio_id, old.direcao, old.autor_tipo, old.autor_id, old.criado_em) then
+    raise exception 'mensagem do CRM não muda de autor, direção nem data' using errcode = 'restrict_violation';
+  end if;
+  if new.corpo is distinct from old.corpo then
+    if not do_crm then raise exception 'o texto de uma mensagem do CRM não se reescreve' using errcode = 'restrict_violation'; end if;
+    insert into public.mensagem_versao (escritorio_id, mensagem_id, corpo) values (old.escritorio_id, old.id, old.corpo);
+  end if;
+  if new.conversa_id is distinct from old.conversa_id and not do_crm then
+    raise exception 'mensagem só muda de conversa pela ferramenta mensagem.mover' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end $$;
+create trigger nao_se_reescreve before update on public.mensagem for each row execute function public.mensagem_nao_se_reescreve();
+
 -- 5. Entrada e saída ----------------------------------------------------------------------
 
 -- O que chegou, como chegou (C5): gravado antes de processar; repetido conta e não entra.
@@ -320,8 +354,9 @@ create table public.webhook_recebido (
 create index webhook_pendente on public.webhook_recebido (processar_em) where situacao = 'pendente';
 create index webhook_em_ordem on public.webhook_recebido (escritorio_id, canal_id, chave_ordem, ocorrido_em, id) where situacao = 'pendente';
 
--- A caixa de saída: nasce por gatilho na mesma transação da mensagem, seja quem for que a gravou
--- (pessoa, fluxo, triagem ou procedimento de integrante).
+-- A caixa de saída: nasce por gatilho na mesma transação da mensagem. Só o CRM manda: ele confere
+-- texto, descadastro, ritmo e quem fala, e marca a transação com o id da mensagem. Saída gravada por
+-- outro caminho numa conversa ligada a um canal é recusada, para não ficar muda nem sair sem regra.
 create table public.entrega_mensagem (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
   mensagem_id text not null,
@@ -329,7 +364,7 @@ create table public.entrega_mensagem (
   canal_id text not null,
   conversa_id text not null,
   -- `resposta`: a quem está conversando. `iniciada`: o escritório puxa a conversa (opt-out, ritmo e teto valem).
-  natureza text not null default 'resposta' check (natureza in ('resposta', 'iniciada')),
+  natureza text not null default 'iniciada' check (natureza in ('resposta', 'iniciada')),
   em_lote boolean not null default false,
   estado text not null default 'na_fila' check (estado in ('na_fila', 'enviando', 'enviada', 'falhou', 'em_duvida')),
   sair_em timestamptz not null default now(),
@@ -351,10 +386,13 @@ declare c record;
 begin
   if new.direcao <> 'saida' or new.canal not in ('whatsapp', 'email') or new.status_entrega is not null or new.origem_externa then return new; end if;
   select canal_id into c from public.conversa where escritorio_id = new.escritorio_id and id = new.conversa_id;
-  if c.canal_id is null then return new; end if;
+  if c.canal_id is null or current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
+  if current_setting('heild.mensagem_do_crm', true) is distinct from new.id then
+    raise exception 'mensagem ao cliente só sai pelas ferramentas do CRM' using errcode = 'restrict_violation';
+  end if;
   insert into public.entrega_mensagem (escritorio_id, mensagem_id, criado_em, canal_id, conversa_id, natureza, em_lote, sair_em)
   values (new.escritorio_id, new.id, new.criado_em, coalesce(new.canal_id, c.canal_id), new.conversa_id,
-          case when new.extras->>'natureza' = 'iniciada' then 'iniciada' else 'resposta' end,
+          case when new.extras->>'natureza' = 'resposta' then 'resposta' else 'iniciada' end,
           coalesce((new.extras->>'em_lote')::boolean, false),
           coalesce((new.extras->>'sair_em')::timestamptz, now()));
   return new;
@@ -366,15 +404,15 @@ create trigger caixa_de_saida after insert on public.mensagem for each row execu
 do $$
 declare t text;
 begin
-  foreach t in array array['contato_cliente', 'canal', 'aceite_risco_whatsapp', 'ritmo_canal', 'contato_canal', 'fluxo_atendimento', 'fluxo_versao', 'execucao_fluxo', 'modelo_mensagem', 'webhook_recebido', 'entrega_mensagem'] loop
+  foreach t in array array['contato_cliente', 'canal', 'aceite_risco_whatsapp', 'ritmo_canal', 'contato_canal', 'fluxo_atendimento', 'fluxo_versao', 'execucao_fluxo', 'modelo_mensagem', 'webhook_recebido', 'entrega_mensagem', 'mensagem_versao'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
     execute format('create policy %I on public.%I for insert with check (escritorio_id = public.escritorio_atual())', t || '_inserir', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
-    if t = 'aceite_risco_whatsapp' then
+    if t in ('aceite_risco_whatsapp', 'mensagem_versao') then
       execute format('grant select, insert on public.%I to api_executor', t);
-      execute format('create trigger so_insercao before update or delete on public.%I for each row when (current_setting(''heild.restaurando'', true) is distinct from ''sim'') execute function public.recusar_operacao(%L)', t, 'o aceite de risco não se desfaz nem se reescreve (WHATSAPP, 4.1)');
+      execute format('create trigger so_insercao before update or delete on public.%I for each row when (current_setting(''heild.restaurando'', true) is distinct from ''sim'') execute function public.recusar_operacao(%L)', t, 'registro que só se insere: aceite de risco e versão de mensagem não se desfazem');
     else
       execute format('create policy %I on public.%I for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
       execute format('grant select, insert, update on public.%I to api_executor', t);
@@ -444,7 +482,7 @@ create or replace function heild_interno.crm_canais(p_conectores text[])
 returns table (escritorio_id text, canal_id text)
 language sql stable security definer set search_path = public as $$
   select c.escritorio_id, c.id from public.canal c
-  where c.arquivado_em is null and c.conector = any (p_conectores) and c.situacao in ('conectando', 'aguardando_qr', 'conectado', 'caido')
+  where c.arquivado_em is null and c.conector = any (p_conectores) and (c.situacao in ('conectando', 'aguardando_qr', 'conectado', 'caido') or c.sessao_a_encerrar)
     and (c.proxima_leitura_em is null or c.proxima_leitura_em <= now())
   order by c.proxima_leitura_em nulls first limit 500
 $$;

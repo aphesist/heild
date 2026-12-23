@@ -104,6 +104,14 @@ export function proximaAbertura(agora: Date, h: HorarioAtendimento, fuso: string
   return agora
 }
 
+/** O começo do dia seguinte no fuso: quando zera o que se conta por dia. */
+export function proximoDia(agora: Date, fuso: string): Date {
+  const l = local(agora, fuso)
+  const base = Date.UTC(l.ano, l.mes - 1, l.data + 1)
+  const palpite = new Date(base - deslocamento(new Date(base), fuso) * 60_000)
+  return new Date(base - deslocamento(palpite, fuso) * 60_000)
+}
+
 const NOME_DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 const hora = (hhmm: string) => (hhmm.endsWith(':00') ? `${Number(hhmm.slice(0, 2))}h` : `${Number(hhmm.slice(0, 2))}h${hhmm.slice(3)}`)
 

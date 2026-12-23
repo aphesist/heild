@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
-import { CABECALHO_HEILD, MAX_CORPO, textoDeHtml } from './mime.ts'
+import { CABECALHO_HEILD, MAX_CORPO, remetenteAutenticado, textoDeHtml } from './mime.ts'
 
 /** `graph`: caixas do Microsoft 365 pela Microsoft Graph v1.0, por `delta` em Entrada e Enviados. */
 const API = 'https://graph.microsoft.com/v1.0/me'
@@ -96,7 +96,7 @@ export function adaptadorGraph(): AdaptadorCanal {
       return {
         tipo: 'mensagem', id: m.id, chat_id: quem.address.toLowerCase(), de_mim: enviada, pela_api: enviada && Boolean(referencia), referencia: enviada ? referencia : null,
         texto: (m.body?.contentType.toLowerCase() === 'html' ? textoDeHtml(corpo) : corpo).slice(0, MAX_CORPO).trim(), midias, responde_a: null, em: new Date(m.receivedDateTime), nome: enviada ? null : (quem.name?.slice(0, 120) ?? null), telefone: null,
-        email: { assunto: (m.subject ?? '').slice(0, 300), fio: m.conversationId, rfc_id: null },
+        email: { assunto: (m.subject ?? '').slice(0, 300), fio: m.conversationId, rfc_id: null, autenticado: enviada || remetenteAutenticado(m.internetMessageHeaders ?? [], quem.address, null) },
       }
     },
 

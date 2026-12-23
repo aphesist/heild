@@ -22,8 +22,11 @@ export type EventoCanal =
       telefone: string | null
       /** O número da sessão que recebeu, quando o fornecedor diz. */
       numero?: string | null
-      /** `rfc_id`: o Message-ID, que a resposta cita para o fio não se partir no cliente. */
-      email?: { assunto: string; fio: string; rfc_id: string | null }
+      /**
+       * `rfc_id`: o Message-ID, que a resposta cita para o fio não se partir no cliente. `autenticado`:
+       * o provedor da caixa provou (DMARC) que o endereço do remetente é dele mesmo.
+       */
+      email?: { assunto: string; fio: string; rfc_id: string | null; autenticado: boolean }
     }
   | { tipo: 'entrega'; id: string; situacao: 'enviada' | 'entregue' | 'lida' | 'falhou'; referencia: string | null; erro: { codigo: string; mensagem: string } | null; em: Date }
   | { tipo: 'apagada'; id: string; em: Date }

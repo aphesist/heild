@@ -68,7 +68,7 @@ describe('transcrição', () => {
     const [cv] = await conversasDe(sql, c.esc)
     const l = await mensagensDe(sql, c.esc, cv.id)
     const audio = l.find((x) => x.extras.midias?.length)!
-    await baixarMidia(m.d, { escritorio_id: c.esc, mensagem_id: audio.id, indice: 0 }, false)
+    await baixarMidia(m.d, { escritorio_id: c.esc, mensagem_id: audio.id, indice: 0, ref: 'http://wa-gateway:3000/api/files/voz.oga' }, false)
     expect((await ok(m, c.esc, 'u-ana', 'mensagem.transcrever', { mensagem_id: audio.id })).transcricao).toBe('Preciso da guia de novembro.')
     await ok(m, c.esc, 'u-ana', 'mensagem.transcrever', { mensagem_id: audio.id })
     expect(transcritas).toBe(1)

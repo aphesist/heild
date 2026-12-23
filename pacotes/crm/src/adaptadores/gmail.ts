@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
-import { CABECALHO_HEILD, lerEndereco, MAX_CORPO, montarMime, textoDeHtml } from './mime.ts'
+import { CABECALHO_HEILD, lerEndereco, MAX_CORPO, montarMime, remetenteAutenticado, textoDeHtml } from './mime.ts'
 
 /** `gmail`: API do Gmail v1. O OAuth do escritório ainda não existe; o adaptador lê `refresh_token` do segredo. */
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -94,7 +94,7 @@ export function adaptadorGmail(): AdaptadorCanal {
       return {
         tipo: 'mensagem', id: m.id, chat_id: quem.email, de_mim: enviado, pela_api: enviado && Boolean(referencia), referencia: enviado ? referencia : null,
         texto: (texto ? abrir(texto) : html ? textoDeHtml(abrir(html)) : '').slice(0, MAX_CORPO).trim(), midias, responde_a: null, em: new Date(Number(m.internalDate)), nome: enviado ? null : quem.nome, telefone: null,
-        email: { assunto: (cabecalho(m.payload, 'Subject') ?? '').slice(0, 300), fio: m.threadId, rfc_id: cabecalho(m.payload, 'Message-ID') },
+        email: { assunto: (cabecalho(m.payload, 'Subject') ?? '').slice(0, 300), fio: m.threadId, rfc_id: cabecalho(m.payload, 'Message-ID'), autenticado: enviado || remetenteAutenticado(m.payload.headers ?? [], quem.email, 'mx.google.com') },
       }
     },
 

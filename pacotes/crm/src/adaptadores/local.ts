@@ -19,6 +19,8 @@ export const EmailLocal = z
     em: z.iso.datetime(),
     enviado: z.boolean().default(false),
     referencia: z.string().nullish(),
+    /** O remetente é quem diz ser? (o que o DMARC responde numa caixa de verdade) */
+    autenticado: z.boolean().default(true),
     anexos: z.array(z.object({ nome: z.string().max(200), mime: z.string().max(120), base64: z.string() }).strict()).max(20).default([]),
   })
   .strict()
@@ -59,7 +61,7 @@ export function adaptadorEmailLocal(raiz = process.env.HEILD_EMAIL_LOCAL_DIR ?? 
       const e = EmailLocal.parse(conteudo)
       return {
         tipo: 'mensagem', id: e.id, chat_id: (e.enviado ? e.para : e.de).toLowerCase(), de_mim: e.enviado, pela_api: e.enviado && Boolean(e.referencia), referencia: e.referencia ?? null, texto: e.texto.trim(),
-        midias: e.anexos.map((a, i) => ({ ref: String(i), nome: a.nome, mime: a.mime, tamanho: null })), responde_a: null, em: new Date(e.em), nome: e.enviado ? null : (e.de_nome ?? null), telefone: null, email: { assunto: e.assunto, fio: e.fio, rfc_id: null },
+        midias: e.anexos.map((a, i) => ({ ref: String(i), nome: a.nome, mime: a.mime, tamanho: null })), responde_a: null, em: new Date(e.em), nome: e.enviado ? null : (e.de_nome ?? null), telefone: null, email: { assunto: e.assunto, fio: e.fio, rfc_id: null, autenticado: e.autenticado },
       }
     },
     async baixar(x, m, mensagem) {

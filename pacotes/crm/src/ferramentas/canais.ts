@@ -3,11 +3,11 @@ import { z } from 'zod'
 import { comEscritorio, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, SETORES_DE_DESTINO, textoDoHorario } from '@heild/integrantes'
 import { CONECTORES } from '../adaptadores/contrato.ts'
-import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
+import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, encerrarSessao, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { ehTelefone, problemaDeLink } from '../texto.ts'
+import { chaveTelefone, ehTelefone, problemaDeLink } from '../texto.ts'
 
 const Setor = z.enum(SETORES_DE_DESTINO)
 const EMAILS = ['gmail', 'graph', 'email_local']
@@ -92,6 +92,7 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
       entrada: Atendimento.extend({ nome: z.string().trim().min(2).max(80), conector: z.enum(CONECTORES), endereco: z.string().min(5).max(200), phone_number_id: z.string().regex(/^\d{5,30}$/).optional() }),
       conferir: soPessoa('canal.criar'),
       executar: async ({ tx, ctx, e, evento }) => {
+        if (!d.adaptadores.has(e.conector)) throw new ErroRegra('CONECTOR_INDISPONIVEL', 'Este tipo de canal não está disponível aqui.', 'conector')
         const endereco = normalizarEndereco(e.conector, e.endereco)
         if (e.conector === 'whatsapp_cloud' && !e.phone_number_id) throw new ErroRegra('FALTA_CAMPO', 'Informe o identificador do número na Meta (phone_number_id).', 'phone_number_id')
         const setores = e.setores_atendidos ?? [...SETORES_DE_DESTINO]
@@ -223,7 +224,15 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
           }
         })
         try {
-          return await paraPessoa(() => adaptadorDe(d, s).conectar(contextoDoCanal(d, s)))
+          if (s.sessao_a_encerrar) {
+            // O worker pode estar encerrando agora: quem marcar a visita primeiro encerra.
+            const [minha] = await comEscritorio(d.sql, ctx.escritorio_id, (tx) => tx`update canal set proxima_leitura_em = now() + interval '60 seconds' where id = ${s.id} and (proxima_leitura_em is null or proxima_leitura_em <= now()) returning id`)
+            if (!minha) throw new ErroRegra('SESSAO_ENCERRANDO', 'A sessão anterior ainda está sendo encerrada. Tente de novo em um minuto.')
+            await paraPessoa(() => encerrarSessao(d, s))
+          }
+          const r = await paraPessoa(() => adaptadorDe(d, s).conectar(contextoDoCanal(d, s)))
+          if (s.conector === 'whatsapp_cloud' && chaveTelefone(r.endereco ?? '') !== chaveTelefone(s.endereco)) throw new ErroRegra('NUMERO_DIFERENTE', `Na Meta, este identificador é do número +${r.endereco ?? '?'}, e não do cadastrado. Confira o phone_number_id.`, 'phone_number_id')
+          return r
         } catch (e) {
           await comEscritorio(d.sql, ctx.escritorio_id, (tx) => tx`update canal set situacao = ${s.situacao}, situacao_motivo = ${(e as Error).message.slice(0, 200)} where id = ${s.id} and situacao = 'conectando'`)
           throw e
@@ -263,7 +272,7 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
       fora: (_e, _ctx, s) => paraPessoa(async () => void (await adaptadorDe(d, s).desconectar?.(contextoDoCanal(d, s)))),
       executar: async ({ tx, e, evento }) => {
         const c = await lerCanal(tx, e.canal_id, true)
-        await tx`update canal set cursor_externo = null, proxima_leitura_em = null, conectado_em = null where id = ${c.id}`
+        await tx`update canal set cursor_externo = null, proxima_leitura_em = null, conectado_em = null, sessao_a_encerrar = false where id = ${c.id}`
         await mudarSituacao(d, tx, c, 'desligado', 'Desligado pelo Administrador.')
         await evento({ nome: 'canal.desconectar', texto: `${c.nome} desligado`, resultado_ref: c.id })
         return publico(await lerCanal(tx, e.canal_id))

@@ -147,9 +147,11 @@ export class Simulador {
 
   /* ---------- Gmail ---------- */
 
-  chegarNoGmail(o: { id: string; fio: string; de: string; assunto: string; texto: string; html?: boolean; anexo?: { nome: string; mime: string; bytes: Buffer }; marcadores?: string[]; em?: Date; cabecalhos?: Record<string, string>; para?: string }) {
+  chegarNoGmail(o: { id: string; fio: string; de: string; assunto: string; texto: string; html?: boolean; anexo?: { nome: string; mime: string; bytes: Buffer }; marcadores?: string[]; em?: Date; cabecalhos?: Record<string, string>; para?: string; autenticacao?: string | null }) {
+    const dominio = /@([^>\s]+)/.exec(o.de)?.[1]?.toLowerCase()
+    const prova = o.autenticacao === undefined ? `mx.google.com;\r\n       dkim=pass header.i=@${dominio} header.s=s1 header.b=abc;\r\n       spf=pass (google.com: domain of x@${dominio} designates 1.2.3.4 as permitted sender) smtp.mailfrom=x@${dominio};\r\n       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=${dominio}` : o.autenticacao
     const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url')
-    const cabecalhos = { From: o.de, To: o.para ?? this.gmail.caixa, Subject: o.assunto, 'Message-ID': `<${o.id}@exemplo.test>`, ...o.cabecalhos }
+    const cabecalhos = { ...(prova ? { 'Authentication-Results': prova } : {}), From: o.de, To: o.para ?? this.gmail.caixa, Subject: o.assunto, 'Message-ID': `<${o.id}@exemplo.test>`, ...o.cabecalhos }
     const corpo = { partId: '0', mimeType: o.html ? 'text/html' : 'text/plain', filename: '', headers: [], body: { size: o.texto.length, data: b64(o.texto) } }
     const parts = [corpo, ...(o.anexo ? [{ partId: '1', mimeType: o.anexo.mime, filename: o.anexo.nome, headers: [], body: { attachmentId: `anexo-${o.id}`, size: o.anexo.bytes.length } }] : [])]
     this.gmail.mensagens.set(o.id, { id: o.id, threadId: o.fio, labelIds: o.marcadores ?? ['INBOX', 'UNREAD'], snippet: '', historyId: String(++this.gmail.historico), internalDate: String((o.em ?? new Date()).getTime()), payload: { partId: '', mimeType: 'multipart/mixed', filename: '', headers: Object.entries(cabecalhos).map(([name, value]) => ({ name, value })), body: { size: 0 }, parts }, sizeEstimate: 1, anexo: o.anexo?.bytes })
@@ -178,8 +180,10 @@ export class Simulador {
 
   /* ---------- Microsoft Graph ---------- */
 
-  chegarNoGraph(o: { id: string; fio: string; de: string; nome?: string; assunto: string; texto: string; anexo?: { nome: string; mime: string; bytes: Buffer }; em?: Date }) {
-    this.graph.entrada.push({ '@odata.etag': 'W/"1"', id: o.id, conversationId: o.fio, subject: o.assunto, isDraft: false, hasAttachments: Boolean(o.anexo), receivedDateTime: (o.em ?? new Date()).toISOString(), sentDateTime: new Date().toISOString(), body: { contentType: 'text', content: o.texto }, from: { emailAddress: { name: o.nome ?? '', address: o.de } }, toRecipients: [{ emailAddress: { address: this.graph.caixa } }] })
+  chegarNoGraph(o: { id: string; fio: string; de: string; nome?: string; assunto: string; texto: string; anexo?: { nome: string; mime: string; bytes: Buffer }; em?: Date; autenticacao?: string | null }) {
+    const dominio = o.de.split('@')[1]!.toLowerCase()
+    const prova = o.autenticacao === undefined ? `spf=pass (sender IP is 1.2.3.4) smtp.mailfrom=${dominio}; dkim=pass (signature was verified) header.d=${dominio};dmarc=pass action=none header.from=${dominio};compauth=pass reason=100` : o.autenticacao
+    this.graph.entrada.push({ internetMessageHeaders: [...(prova ? [{ name: 'Authentication-Results', value: prova }] : []), { name: 'From', value: o.de }], '@odata.etag': 'W/"1"', id: o.id, conversationId: o.fio, subject: o.assunto, isDraft: false, hasAttachments: Boolean(o.anexo), receivedDateTime: (o.em ?? new Date()).toISOString(), sentDateTime: new Date().toISOString(), body: { contentType: 'text', content: o.texto }, from: { emailAddress: { name: o.nome ?? '', address: o.de } }, toRecipients: [{ emailAddress: { address: this.graph.caixa } }] })
     if (o.anexo) this.graph.anexos.set(o.id, [{ '@odata.type': '#microsoft.graph.fileAttachment', id: `anexo-${o.id}`, name: o.anexo.nome, contentType: o.anexo.mime, size: o.anexo.bytes.length, isInline: false, bytes: o.anexo.bytes }])
   }
   private doGraph(c: Chamada): Response {

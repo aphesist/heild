@@ -7,7 +7,8 @@ name: heild-wa-gateway
 services:
   wa-gateway:
     # Versão fixa: atualizar é decisão, com ensaio no número de teste antes (docs/backend/entregas/BE-E6.md).
-    image: devlikeapro/waha:gows-2026.11.1
+    # O resumo (digest) trava o conteúdo: a etiqueta pode ser refeita por quem publica.
+    image: devlikeapro/waha:gows-2026.11.1@sha256:21fe3a3be3f500764ab7705609ad045e147845726423e896a90f7ba4ca179b76
     restart: unless-stopped
     depends_on:
       wa-postgres:
@@ -17,6 +18,12 @@ services:
       WAHA_BASE_URL: http://wa-gateway:3000
       # Só o hash da chave entra aqui; a chave em si fica no segredo da API (HEILD_SEGREDO_WHATSAPP_WEB_API_KEY).
       WAHA_API_KEY: sha512:${WAHA_API_KEY_SHA512:?defina no .env}
+      # O webhook é global: endereço, eventos e chave juntos. Webhook na sessão exigiria a chave na sessão.
+      WHATSAPP_HOOK_URL: ${WAHA_HOOK_URL:-http://api:8787/v1/webhooks/whatsapp_web}
+      WHATSAPP_HOOK_EVENTS: message.any,message.ack,message.revoked,message.edited,session.status
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "15"
       # A mesma chave em HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC, na API. Assina todo aviso.
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC:?defina no .env}
       WHATSAPP_SESSIONS_POSTGRESQL_URL: postgres://waha:${WAHA_PG_SENHA:?defina no .env}@wa-postgres:5432/waha?sslmode=disable
@@ -44,7 +51,7 @@ services:
       options: { max-size: 20m, max-file: "5" }
 
   wa-postgres:
-    image: postgres:16.6-alpine
+    image: postgres:16.6-alpine@sha256:1d04b9ba1d4996401f2552b51beda8187f175c0645c091e4781134fc9c9a3eef
     restart: unless-stopped
     environment:
       POSTGRES_USER: waha

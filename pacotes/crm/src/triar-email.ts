@@ -77,6 +77,8 @@ interface Lido {
   em: string
   /** CNPJ de um cliente que o e-mail cita sem o remetente falar por ele. */
   cnpj_citado?: string | null
+  /** O provedor não provou o remetente: o e-mail pode ser de qualquer um. */
+  sem_prova?: boolean
 }
 const lido = (s: Estado) => s.saidas.ler_email as Lido
 interface Decisao { origem: z.infer<typeof Origem>; acao: 'tarefa' | 'arquivar' | 'juntar'; setor: Setor | null; titulo: string | null; urgente: boolean; confianca: number | null }
@@ -110,15 +112,17 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             from mensagem m join conversa c on c.id = m.conversa_id left join canal k on k.id = m.canal_id where m.id = ${s.entrada.mensagem_id}`
           if (!m) throw new ErroRegra('EMAIL_INEXISTENTE', 'E-mail não encontrado.', 'mensagem_id')
           if (m.canal !== 'email' || m.direcao !== 'entrada') throw new ErroRegra('NAO_E_EMAIL_DE_ENTRADA', 'Só se tria e-mail que chegou.', 'mensagem_id')
-          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown }
+          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown; remetente_nao_confirmado?: boolean }
+          const sem_prova = extras.remetente_nao_confirmado === true
           if (extras.triagem_email) throw new ErroRegra('JA_TRIADO', 'Este e-mail já foi triado.')
-          const [t] = m.tarefa_id ? await tx`select id from tarefa where id = ${m.tarefa_id} and status not in ('concluida', 'cancelada') and arquivado_em is null` : []
+          // Sem prova do remetente, nada entra calado na tarefa do cliente: nasce outra, com o aviso.
+          const [t] = m.tarefa_id && !sem_prova ? await tx`select id from tarefa where id = ${m.tarefa_id} and status not in ('concluida', 'cancelada') and arquivado_em is null` : []
           const atendidos = SETORES.filter((x) => !m.setores_atendidos || (m.setores_atendidos as string[]).includes(x))
           const assunto = extras.assunto ?? (m.assunto as string | null) ?? ''
           return {
             conversa_id: String(m.conversa_id),
             // Pessoa de várias empresas: a tarefa nasce sem cliente até alguém confirmar qual é.
-            cliente_id: m.cliente_inferido ? null : (m.cliente_id as string | null),
+            cliente_id: m.cliente_inferido || sem_prova ? null : (m.cliente_id as string | null),
             assunto: cortar(assunto, 300),
             texto: cortar(String(m.corpo ?? ''), 3000),
             anexos: (extras.midias ?? []).map((x) => cortar(x.nome ?? 'arquivo sem nome', 200)).slice(0, 20),
@@ -127,6 +131,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             tarefa_aberta: t ? String(t.id) : null,
             em: new Date(m.criado_em).toISOString(),
             cnpj_citado: m.cnpj_citado as string | null,
+            sem_prova,
           }
         },
       },
@@ -163,7 +168,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             const titulo = cortar(d.titulo ?? (l.assunto || 'Ver e-mail recebido'), 120)
             const [t] = await tx`
               insert into tarefa (escritorio_id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, origem_ref, responsavel_tipo, responsavel_id, quem_conclui, status, status_desde, prioridade, conversa_id)
-              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}${l.cnpj_citado ? `\n\nO e-mail cita o CNPJ ${formatarCnpj(l.cnpj_citado)}, de um cliente do escritório. Confirme quem escreveu antes de ligar a conversa a ele.` : ''}`}, 'conversa', ${s.entrada.mensagem_id},
+              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}${l.cnpj_citado ? `\n\nO e-mail cita o CNPJ ${formatarCnpj(l.cnpj_citado)}, de um cliente do escritório. Confirme quem escreveu antes de ligar a conversa a ele.` : ''}${l.sem_prova ? '\n\nO provedor de e-mail não confirmou que o remetente é o dono deste endereço. Confira por outro canal antes de tratar como pedido do cliente.' : ''}`}, 'conversa', ${s.entrada.mensagem_id},
                 ${responsavel ? 'usuario' : null}, ${responsavel}, 'pessoa', 'a_fazer', now(), ${d.urgente ? 'alta' : 'normal'}, ${l.conversa_id}) returning id`
             tarefa_id = String(t!.id)
             await tx`update conversa set tarefa_id = ${tarefa_id}, setor_id = ${setor}, responsavel_id = ${responsavel}, origem_roteamento = coalesce(origem_roteamento, ${d.origem === 'pessoa' ? 'pessoa' : 'integrante'}), etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id}`

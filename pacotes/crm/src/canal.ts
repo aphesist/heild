@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { comEscritorio, ErroRegra, integranteDoSetor, type Tx } from '@heild/processos'
-import { dentroDoHorario, horarioDe, mensagemForaDoHorario, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
+import { dentroDoHorario, horarioDe, mensagemForaDoHorario, proximaAbertura, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Conector, SituacaoSessao } from './adaptadores/contrato.ts'
 import { criarHttp, hostsInternosDoAmbiente, type ContextoCanal } from './externo.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
@@ -30,6 +30,8 @@ export interface Canal {
   ref_externa: string
   segredo_ref: string | null
   cursor_externo: Record<string, unknown> | null
+  /** Sessão recusada, à espera do logout no gateway. */
+  sessao_a_encerrar: boolean
 }
 
 export const ehEmail = (c: Pick<Canal, 'conector'>) => c.conector === 'gmail' || c.conector === 'graph' || c.conector === 'email_local'
@@ -73,12 +75,14 @@ export interface Escritorio {
   /** O texto próprio para fora do horário, com as variáveis; null usa o fixo. */
   mensagem_fora: string | null
   aberto: (agora: Date) => boolean
+  /** Quando abre, se agora está fechado (o fim do período fechado). */
+  abre_em: (agora: Date) => Date
 }
 export async function lerEscritorio(tx: Tx): Promise<Escritorio> {
   const [e] = await tx`select coalesce(nullif(nome_fantasia, ''), razao_social) as nome, fuso_horario, configuracao from escritorio where id = escritorio_atual()`
   const horario = horarioDe(e!.configuracao)
   const fuso = String(e!.fuso_horario ?? 'America/Sao_Paulo')
-  return { nome: String(e!.nome), fuso, horario, texto_horario: horario ? textoDoHorario(horario) : null, mensagem_fora: mensagemForaDoHorario(e!.configuracao), aberto: (agora) => !horario || dentroDoHorario(agora, horario, fuso) }
+  return { nome: String(e!.nome), fuso, horario, texto_horario: horario ? textoDoHorario(horario) : null, mensagem_fora: mensagemForaDoHorario(e!.configuracao), aberto: (agora) => !horario || dentroDoHorario(agora, horario, fuso), abre_em: (agora) => (horario ? proximaAbertura(agora, horario, fuso) : agora) }
 }
 
 /* ---------- Aceite de risco (WHATSAPP.md, 4.1) ---------- */
@@ -112,20 +116,42 @@ export async function situacaoDoAceite(tx: Tx, agora: Date, clausula = CLAUSULA_
 
 /** O celular que leu o QR é o do cadastro? Outro número na sessão não envia nem recebe por este canal. */
 export const outroNumero = (c: Canal, numero: string | null | undefined) => Boolean(numero) && c.conector === 'whatsapp_web' && chaveTelefone(numero!) !== chaveTelefone(c.endereco)
-export const conforme = <S extends { situacao: Canal['situacao'] | SituacaoSessao; motivo: string | null; numero?: string | null }>(c: Canal, s: S): S =>
-  s.situacao === 'conectado' && outroNumero(c, s.numero) ? { ...s, situacao: 'caido', motivo: 'O celular que leu o QR é de outro número. Desligue o canal e leia de novo com o celular do número cadastrado.' } : s
+export const OUTRO_CELULAR = 'O celular que leu o QR é de outro número. A sessão foi encerrada: ligue de novo e leia com o celular do número cadastrado.'
+const SEM_PROVA = 'Esperando o WhatsApp confirmar de que número é a sessão.'
+/**
+ * A situação que o canal assume a partir do que o fornecedor diz. No não oficial, "conectado" só com o
+ * número da sessão legível e igual ao do cadastro; sem número não há prova, e o canal espera.
+ */
+export function conforme<S extends { situacao: Canal['situacao'] | SituacaoSessao; motivo: string | null; numero?: string | null }>(c: Canal, s: S): S {
+  if (s.situacao !== 'conectado' || c.conector !== 'whatsapp_web') return s
+  if (outroNumero(c, s.numero)) return { ...s, situacao: 'desligado', motivo: OUTRO_CELULAR }
+  return s.numero || (c.situacao === 'conectado' && c.conectado_em) ? s : { ...s, situacao: 'conectando', motivo: SEM_PROVA }
+}
+
+/** Sessão que não pode ficar: o canal desliga e o worker faz o logout e apaga as chaves no gateway. */
+export async function recusarSessao(d: DepsCrm, tx: Tx, c: Canal, motivo: string) {
+  if (c.situacao === 'desligado') return
+  await tx`update canal set sessao_a_encerrar = true, conectado_em = null, cursor_externo = null, proxima_leitura_em = null where id = ${c.id}`
+  await mudarSituacao(d, tx, { ...c, conectado_em: null, sessao_a_encerrar: true }, 'desligado', motivo)
+  await avisar(tx, c.escritorio_id, await gestores(tx, []), { categoria: 'canal', prioridade: 'alta', titulo: `${c.nome} não foi ligado`, corpo: motivo, setor_id: c.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id: c.id } })
+}
+/** Faz o logout pendente. Falhou: fica marcado e o laço tenta de novo. */
+export async function encerrarSessao(d: DepsCrm, c: Canal) {
+  await adaptadorDe(d, c).desconectar?.(contextoDoCanal(d, c))
+  await comEscritorio(d.sql, c.escritorio_id, (tx) => tx`update canal set sessao_a_encerrar = false where id = ${c.id}`)
+}
 
 /** Muda a situação e grava o evento só quando muda de verdade. */
 export async function mudarSituacao(d: DepsCrm, tx: Tx, c: Canal, situacao: Canal['situacao'], motivo: string | null) {
+  if (situacao === 'desligado' && motivo === OUTRO_CELULAR && !c.sessao_a_encerrar && c.situacao !== 'desligado') return recusarSessao(d, tx, c, motivo)
   if (c.situacao === situacao) {
     if (motivo !== c.situacao_motivo) await tx`update canal set situacao_motivo = ${motivo} where id = ${c.id}`
     return
   }
   const primeira = situacao === 'conectado' && !c.conectado_em
   if (primeira && (await enderecoEmUso(tx, c))) {
-    // Provado por outro escritório antes: aqui não liga, e o aviso não diz onde.
-    if (c.situacao === 'caido' && c.situacao_motivo === NUMERO_EM_USO) return
-    return mudarSituacao(d, tx, c, 'caido', NUMERO_EM_USO)
+    // Provado por outro escritório antes: aqui não liga, a sessão é encerrada e o aviso não diz onde.
+    return recusarSessao(d, tx, c, NUMERO_EM_USO)
   }
   await tx`
     update canal set situacao = ${situacao}, situacao_desde = now(), situacao_motivo = ${motivo}, alerta_queda_em = null,
@@ -197,6 +223,6 @@ export async function conferirSaude(d: DepsCrm, escritorio_id: string, canal_id:
       await tx`update canal set alerta_queda_em = now() where id = ${canal_id}`
       await avisar(tx, escritorio_id, await gestores(tx, atual.setores_atendidos), { categoria: 'canal', prioridade: 'urgente', titulo: `${atual.nome} está fora do ar há mais de ${d.config.alerta_queda_min} min`, corpo: s.motivo ?? 'O número não envia nem recebe até a sessão voltar.', setor_id: atual.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id } })
     }
-    await tx`update canal set proxima_leitura_em = now() + interval '60 seconds' where id = ${canal_id}`
+    await tx`update canal set proxima_leitura_em = case when sessao_a_encerrar then null else now() + interval '60 seconds' end where id = ${canal_id}`
   })
 }

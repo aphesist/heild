@@ -3,8 +3,8 @@ import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
-import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, outroNumero, restringir, triagemDo, type Canal } from './canal.ts'
-import { criarConversa, gravarMensagem, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { criarConversa, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { cortar, ehOptOut } from './texto.ts'
@@ -14,6 +14,8 @@ export const FILA_MIDIA = 'crm.midia'
 export const FILA_EMAIL_TRIAR = 'crm.email_triar'
 
 const TENTATIVAS = 8
+/** O aviso que veio antes da mensagem dele espera uns doze minutos. */
+const TENTATIVAS_ESPERA = 12
 const REABRIR_DIAS = 7
 
 /* ---------- Webhook: conferir, gravar, responder ---------- */
@@ -88,13 +90,15 @@ const primeira = (tx: Tx, canal_id: string, chave: string) =>
 
 /** Espera por outra coisa que ainda não chegou (o aviso veio antes da mensagem). */
 class Depois extends Error {}
+/** O número da sessão ainda não foi provado: a mensagem espera, sem prazo, e nada dela entra no CRM. */
+class SemProva extends Depois {}
 
 async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: string, chave: string): Promise<boolean> {
   const previa = await comEscritorio(d.sql, escritorio_id, async (tx) => {
     const [l] = await primeira(tx, canal_id, chave)
     if (!l?.pronta) return null
     const [k] = await tx`select telefone from contato_canal where canal_id = ${canal_id} and chat_id = ${chave.replace(/^chat:/, '')}`
-    return { l, canal: await lerCanal(tx, canal_id), visto: Boolean(k) }
+    return { l, canal: await lerCanal(tx, canal_id), visto: Boolean(k?.telefone) }
   })
   if (!previa) return false
   const { l, canal } = previa
@@ -118,12 +122,12 @@ async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: str
     falha = e as Error
   }
   const formato = falha instanceof z.ZodError
-  const desistir = formato || l.tentativas + 1 >= (falha instanceof Depois ? 5 : TENTATIVAS)
+  const desistir = formato || (!(falha instanceof SemProva) && l.tentativas + 1 >= (falha instanceof Depois ? TENTATIVAS_ESPERA : TENTATIVAS))
   await comEscritorio(d.sql, escritorio_id, async (tx) => {
     const texto = formato ? `ESQUEMA_EXTERNO: ${(falha as z.ZodError).issues.slice(0, 3).map((i) => i.path.join('.')).join(', ')}` : cortar(falha!.message, 300)
     await tx`
       update webhook_recebido set tentativas = tentativas + 1, motivo = ${texto}, situacao = ${desistir ? (falha instanceof Depois ? 'ignorado' : 'falhou') : 'pendente'},
-        processado_em = case when ${desistir} then now() end, processar_em = now() + make_interval(secs => ${Math.min(2 ** (l.tentativas + 1), 120)}) where id = ${l.id} and situacao = 'pendente'`
+        processado_em = case when ${desistir} then now() end, processar_em = now() + make_interval(secs => ${Math.min(2 ** Math.min(l.tentativas + 1, 7), 120)}) where id = ${l.id} and situacao = 'pendente'`
     // Mensagem de cliente que não entrou não pode sumir em silêncio.
     if (desistir && !(falha instanceof Depois) && (l.tipo === 'message' || l.tipo === 'email'))
       await avisar(tx, escritorio_id, await gestores(tx, [canal.setor_entrada_id]), { categoria: 'canal', prioridade: 'alta', titulo: `${canal.nome}: uma mensagem não pôde ser lida`, corpo: 'O conteúdo está guardado e pode ser reprocessado. Confira o aparelho para não deixar o cliente sem resposta.', setor_id: canal.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id } })
@@ -133,7 +137,14 @@ async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: str
 
 /** Aplica um evento do canal. Devolve o motivo quando não há o que fazer com ele. */
 async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentativas: number): Promise<string | null> {
-  if (ev.tipo === 'mensagem' && outroNumero(canal, ev.numero)) return 'a sessão está com outro número'
+  if (canal.situacao === 'desligado' || canal.situacao === 'nao_conectado') return 'canal desligado'
+  if (ev.tipo === 'mensagem' && canal.conector === 'whatsapp_web') {
+    if (outroNumero(canal, ev.numero)) {
+      await recusarSessao(d, tx, canal, OUTRO_CELULAR)
+      return 'a sessão está com outro número'
+    }
+    if (!canal.conectado_em || (!ev.numero && ['conectando', 'aguardando_qr'].includes(canal.situacao))) throw new SemProva('O número desta sessão ainda não foi confirmado.')
+  }
   if (ev.tipo === 'mensagem') return ev.de_mim ? mensagemNossa(d, tx, canal, ev, tentativas) : mensagemDoCliente(d, tx, canal, ev)
   if (ev.tipo === 'sessao') {
     // Avisos de sessão podem chegar fora de ordem: só vale o que for mais novo que a situação atual.
@@ -142,12 +153,14 @@ async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentat
     if (t?.em && new Date(t.em) > ev.em) return 'aviso antigo da sessão'
     const s = conforme(canal, ev)
     await mudarSituacao(d, tx, canal, s.situacao, s.motivo)
+    // Conectado sem dizer o número: a próxima visita pergunta ao gateway de quem é a sessão.
+    if (ev.situacao === 'conectado' && s.situacao === 'conectando') await tx`update canal set proxima_leitura_em = null where id = ${canal.id}`
     if (ev.restricao) await restringir(d, tx, canal, ev.restricao.codigo, ev.restricao.ate)
     return null
   }
   const [m] = await tx`
-    select m.id, m.corpo, m.status_entrega, m.conversa_id, m.autor_id, m.autor_tipo, m.extras from mensagem m where m.canal_id = ${canal.id} and m.id_externo = ${ev.id}
-    union all select m.id, m.corpo, m.status_entrega, m.conversa_id, m.autor_id, m.autor_tipo, m.extras from mensagem m where ${ev.tipo === 'entrega' ? ev.referencia : null}::text is not null and m.id = ${ev.tipo === 'entrega' ? ev.referencia : null} and m.canal_id = ${canal.id}
+    select m.id, m.direcao, m.origem_externa, m.conversa_id from mensagem m where m.canal_id = ${canal.id} and m.id_externo = ${ev.id}
+    union all select m.id, m.direcao, m.origem_externa, m.conversa_id from mensagem m where ${ev.tipo === 'entrega' ? ev.referencia : null}::text is not null and m.id = ${ev.tipo === 'entrega' ? ev.referencia : null} and m.canal_id = ${canal.id}
     limit 1`
   if (!m) throw new Depois('A mensagem deste aviso ainda não chegou.')
   if (ev.tipo === 'apagada') {
@@ -156,8 +169,16 @@ async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentat
     return null
   }
   if (ev.tipo === 'editada') {
-    const versoes = [...((m.extras as { versoes?: unknown[] } | null)?.versoes ?? []), { corpo: m.corpo, ate: ev.em.toISOString() }]
-    await tx`update mensagem set corpo = ${ev.texto}, editada_em = ${ev.em}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ versoes } as never)} where id = ${m.id}`
+    if (!ev.texto.trim()) return 'edição sem texto'
+    if (m.direcao === 'saida' && !m.origem_externa) {
+      // O que a equipe ou o integrante disse não se reescreve por fora: fica o original, com o registro.
+      await tx`update mensagem set editada_em = ${ev.em}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ editada_no_aparelho: { texto: ev.texto, em: ev.em.toISOString() } } as never)} where id = ${m.id}`
+      await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.editar_no_aparelho', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: 'Uma mensagem do escritório foi editada pelo aparelho', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
+      return null
+    }
+    // O texto anterior vai para `mensagem_versao` pelo gatilho do banco.
+    await liberarMudanca(tx, String(m.id))
+    await tx`update mensagem set corpo = ${ev.texto}, editada_em = ${ev.em} where id = ${m.id}`
     return null
   }
   await confirmarEntrega(d, tx, { mensagem_id: String(m.id), id_externo: ev.id, situacao: ev.situacao, erro: ev.erro, em: ev.em })
@@ -194,9 +215,9 @@ const corpoDe = (m: Mensagem) => m.texto.trim() || m.midias.map((x) => `[${NOME_
 
 async function guardarMidias(d: DepsCrm, tx: Tx, escritorio_id: string, mensagem_id: string, m: Mensagem) {
   // O arquivo desce à parte: mídia lenta ou quebrada nunca segura a mensagem.
-  for (const [indice] of m.midias.entries()) await enfileirar(d.boss, tx, FILA_MIDIA, { escritorio_id, mensagem_id, indice }, { singleton: `${mensagem_id}:${indice}` })
+  for (const [indice, x] of m.midias.entries()) await enfileirar(d.boss, tx, FILA_MIDIA, { escritorio_id, mensagem_id, indice, ref: x.ref }, { singleton: `${mensagem_id}:${indice}` })
 }
-const extrasDe = (m: Mensagem) => ({ ...(m.midias.length ? { midias: m.midias.map((x) => ({ ...x, estado: 'baixando' })) } : {}), ...(m.email ? { assunto: m.email.assunto, rfc_id: m.email.rfc_id } : {}), ...(m.responde_a ? { responde_a: m.responde_a } : {}) })
+const extrasDe = (m: Mensagem) => ({ ...(m.midias.length ? { midias: m.midias.map(({ ref: _r, ...x }) => ({ ...x, estado: 'baixando' })) } : {}), ...(m.email ? { assunto: m.email.assunto, rfc_id: m.email.rfc_id, ...(m.email.autenticado ? {} : { remetente_nao_confirmado: true }) } : {}), ...(m.responde_a ? { responde_a: m.responde_a } : {}) })
 
 /** Eco do que mandamos, ou mensagem escrita direto no aparelho ou no webmail do escritório. */
 async function mensagemNossa(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem, tentativas: number): Promise<string | null> {
@@ -279,6 +300,10 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: m.nome }, m.em)
   // Bloqueado: fica guardado no bruto; sem conversa, sem aviso e sem custo de IA (5.5).
   if (contato.bloqueada) return 'contato bloqueado'
+  // E-mail sem prova do remetente é de um terceiro: não herda o cliente do endereço que ele diz ter.
+  const semProva = m.email?.autenticado === false
+  const suposto = semProva ? contato.cliente_id : null
+  if (semProva) Object.assign(contato, { cliente_id: null, cliente_inferido: false, lead_id: null })
   const escolha = await conversaDaMensagem(tx, canal, contato, m)
   let c = escolha.conversa
   const nova = !c
@@ -299,12 +324,13 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 
   if (!c.cliente_id || c.cliente_inferido) {
-    const r = await reconhecerPeloCnpj(d, tx, c, contato.pessoa_id, [m.email?.assunto, m.texto], id)
+    const r = await reconhecerPeloCnpj(d, tx, c, semProva ? null : contato.pessoa_id, [m.email?.assunto, m.texto], id)
     if (r?.ligado) {
       Object.assign(contato, { cliente_id: r.cliente_id, cliente_inferido: false, lead_id: null })
       c = await lerConversa(tx, c.id)
     }
   }
+  if (suposto && !c.cliente_id) await tx`update conversa set extras = ${tx.json({ cliente_sugerido: { cliente_id: suposto, cnpj: null, mensagem_id: id, motivo: 'remetente_nao_confirmado' } } as never)}::jsonb || coalesce(extras, '{}'::jsonb) where id = ${c.id}`
   if (!email && ehOptOut(m.texto)) {
     await tx`update identidade set opt_out_em = greatest(opt_out_em, ${m.em}::timestamptz), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
     if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })

@@ -68,10 +68,12 @@ export async function setorPeloContexto(tx: Tx, contato: Contato, canal: Canal):
  */
 export async function avisarForaDoHorario(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, esc: Escritorio): Promise<boolean> {
   if (esc.aberto(d.agora())) return false
+  // Uma por período fechado: a de agora vale até a próxima abertura, mesmo que a pessoa abra outra conversa.
   const [ja] = await tx`
-    select 1 from mensagem where conversa_id = ${c.id} and direcao = 'saida' and ((extras->>'tipo' = 'fora_do_horario' and criado_em > now() - interval '12 hours') or (autor_tipo = 'usuario' and criado_em > now() - interval '1 hour')) limit 1`
+    select 1 from mensagem m join conversa v on v.id = m.conversa_id
+    where v.canal_id = ${canal.id} and v.identidade_id = ${c.identidade_id} and m.direcao = 'saida' and ((m.extras->>'tipo' = 'fora_do_horario' and (m.extras->>'retomar_em')::timestamptz > ${d.agora()}) or (m.autor_tipo = 'usuario' and m.criado_em > ${d.agora()}::timestamptz - interval '1 hour')) limit 1`
   if (ja) return false
-  await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, foraDoHorario(ambienteDe(d, esc, await nomeDoContato(tx, c))), { tipo: 'fora_do_horario' })
+  await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, foraDoHorario(ambienteDe(d, esc, await nomeDoContato(tx, c))), { tipo: 'fora_do_horario', natureza: 'resposta', retomar_em: esc.abre_em(d.agora()).toISOString() })
   return true
 }
 
@@ -144,7 +146,7 @@ async function aplicarPasso(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, x: { 
   let atraso = 0
   for (const m of s.enviar) {
     atraso += m.atraso_s
-    await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, m.texto, { tipo: 'fluxo', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
+    await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, m.texto, { tipo: 'fluxo', natureza: 'resposta', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
   }
   for (const e of s.escolhas) await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.opcao_escolher', texto: `Cliente escolheu: ${e.rotulo}`, argumentos_resumo: { conversa_id: c.id, ...e } })
   if (entrada.tipo === 'lembrar') await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.lembrar', texto: 'Lembrete do fluxo enviado', argumentos_resumo: { conversa_id: c.id } })

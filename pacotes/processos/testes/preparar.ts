@@ -1,10 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import path from 'node:path'
+import { prepararBanco } from '../scripts/banco-teste.ts'
 
-/** Recria o banco de teste da B2 (heild_b2_teste) com todas as migrações, antes da rodada. */
-export default function preparar() {
-  execFileSync('bash', [path.resolve(import.meta.dirname, '../scripts/banco.sh'), '--recriar'], {
-    env: { ...process.env, HEILD_PG_BANCO: 'heild_b2_teste' },
-    stdio: 'inherit',
-  })
-}
+/** O banco desta rodada da B2, com todas as migrações; apagado no fim. */
+export default () => prepararBanco('heild_b2_teste')

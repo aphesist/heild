@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { corpoJson, ErroConector, esperaDe, lerJson, type Autenticacao, type ContextoCanal, type RespostaHttps } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
@@ -36,7 +36,7 @@ const Aviso = z.looseObject({
       changes: z.array(
         z.looseObject({
           field: z.string(),
-          value: z.looseObject({ metadata: z.looseObject({ phone_number_id: z.string() }).nullish(), contacts: z.array(Contato).nullish(), messages: z.array(z.unknown()).nullish(), statuses: z.array(z.unknown()).nullish() }),
+          value: z.looseObject({ metadata: z.looseObject({ phone_number_id: z.string() }).nullish(), contacts: z.array(z.unknown()).nullish(), messages: z.array(z.unknown()).nullish(), statuses: z.array(z.unknown()).nullish() }),
         }),
       ),
     }),
@@ -62,6 +62,12 @@ const MOTIVOS: Record<number, string> = {
   368: 'A conta do WhatsApp Business está restrita.',
   131051: 'Tipo de mensagem não aceito.',
   132001: 'O modelo não existe ou não foi aprovado nesse idioma.',
+}
+
+function foraDoFormato(ref_canal: string, tipo: string, bruto: unknown): ItemEntrada {
+  const conteudo = JSON.stringify({ item: bruto })
+  const id = `bruto:${createHash('sha256').update(conteudo).digest('hex')}`
+  return { ref_canal, tipo, id_externo: id, chave_ordem: id, ocorrido_em: new Date(), conteudo }
 }
 
 export function adaptadorMeta(): AdaptadorCanal {
@@ -146,12 +152,24 @@ export function adaptadorMeta(): AdaptadorCanal {
             if (field !== 'messages' || !value.metadata) continue
             const ref_canal = value.metadata.phone_number_id
             for (const bruto of value.messages ?? []) {
-              const m = Mensagem.parse(bruto)
-              const contato = value.contacts?.find((c) => (c.wa_id && c.wa_id === m.from) || (c.user_id && c.user_id === m.from_user_id)) ?? value.contacts?.[0] ?? null
+              const lida = Mensagem.safeParse(bruto)
+              if (!lida.success) {
+                // Uma fora do formato não derruba o lote: entra bruta e falha no processamento, que avisa a equipe.
+                itens.push(foraDoFormato(ref_canal, 'message', bruto))
+                continue
+              }
+              const m = lida.data
+              const contatos = (value.contacts ?? []).map((c) => Contato.safeParse(c).data).filter((c) => c !== undefined)
+              const contato = contatos.find((c) => (c.wa_id && c.wa_id === m.from) || (c.user_id && c.user_id === m.from_user_id)) ?? contatos[0] ?? null
               itens.push({ ref_canal, tipo: 'message', id_externo: `msg:${m.id}`, chave_ordem: `chat:${m.from ?? m.from_user_id ?? ''}`, ocorrido_em: new Date(Number(m.timestamp) * 1000), conteudo: JSON.stringify({ item: bruto, contato }) })
             }
             for (const bruto of value.statuses ?? []) {
-              const s = Situacao.parse(bruto)
+              const lida = Situacao.safeParse(bruto)
+              if (!lida.success) {
+                itens.push(foraDoFormato(ref_canal, 'status', bruto))
+                continue
+              }
+              const s = lida.data
               itens.push({ ref_canal, tipo: 'status', id_externo: `ack:${s.id}:${s.status}`, chave_ordem: `ack:${s.id}`, ocorrido_em: new Date(Number(s.timestamp) * 1000), conteudo: JSON.stringify({ item: bruto }) })
             }
           }

@@ -10,6 +10,7 @@ import { integrantesContabil } from './integrantes.ts'
 import { metasB3 } from './metas.ts'
 import { ROTEADOR_BARATO_NO_HAIKU } from './modelos.ts'
 import { configRoteamentoPadrao, type ConfigRoteamento } from './roteador.ts'
+import { SETORES_DE_DESTINO } from './setores/triagem.ts'
 import { FILA_RETOMAR_TRIAGEM } from './setores/triagem-conversa.ts'
 
 /**
@@ -204,15 +205,20 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
  * há o que triar: o job termina sem erro.
  */
 export async function retomarTriagem(b: BaseExtensao, j: { escritorio_id: string; conversa_id: string }) {
-  const ctx = await comEscritorio(b.sql, j.escritorio_id, async (tx) => {
-    const [c] = await tx`select setor_id, responsavel_id, etiquetas from conversa where id = ${j.conversa_id}`
-    if (!c || c.responsavel_id || (c.etiquetas as string[]).includes('triada')) return null
+  const p = await comEscritorio(b.sql, j.escritorio_id, async (tx) => {
+    const [c] = await tx`select setor_id, responsavel_id, etiquetas, status from conversa where id = ${j.conversa_id}`
+    if (!c || c.status === 'resolvida' || c.responsavel_id || (c.etiquetas as string[]).includes('triada')) return null
+    // Última fala do escritório que não é o aviso de fora do horário: outra triagem já retomou.
+    const [m] = await tx`select direcao, extras->>'tipo' as tipo from mensagem where conversa_id = ${j.conversa_id} and direcao in ('entrada', 'saida') order by criado_em desc, id desc limit 1`
+    if (m?.direcao === 'saida' && m.tipo !== 'fora_do_horario') return null
     const integrante = await integranteDoSetor(tx, 'gestao_atendimento')
-    return integrante ? contextoDeIntegrante(tx, j.escritorio_id, integrante, 'job') : null
+    const setor_entrada = SETORES_DE_DESTINO.find((x) => x === c.setor_id)
+    return integrante ? { ctx: await contextoDeIntegrante(tx, j.escritorio_id, integrante, 'job'), setor_entrada } : null
   })
-  if (!ctx) return
+  if (!p) return
   try {
-    await b.motor.iniciar(ctx, 'GES-TRIAR-REPASSAR', { conversa_id: j.conversa_id }, { chave_idempotencia: `retomar:${j.conversa_id}:${new Date().toISOString().slice(0, 13)}` })
+    // A mesma entrada que o CRM usa: com uma triagem desta conversa em andamento, o motor devolve essa.
+    await b.motor.iniciar(p.ctx, 'GES-TRIAR-REPASSAR', { conversa_id: j.conversa_id, ...(p.setor_entrada ? { setor_entrada: p.setor_entrada } : {}) }, { chave_idempotencia: `retomar:${j.conversa_id}:${new Date().toISOString().slice(0, 13)}` })
   } catch (e) {
     if (!(e instanceof ErroHeild)) throw e
   }

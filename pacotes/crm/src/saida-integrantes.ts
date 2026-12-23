@@ -1,0 +1,58 @@
+import { ErroRegra, type Tx } from '@heild/processos'
+import { semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
+import { avisar, gestores, type Canal } from './canal.ts'
+import { canalDoSetor, contatoDaIdentidade, criarConversa, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
+import type { DepsCrm } from './nucleo.ts'
+
+/** A conversa em que um aviso do escritório entra: a que já está aberta com o contato no canal do setor, ou uma nova. */
+export async function conversaDoAviso(tx: Tx, p: { contato: Contato; setor_id: string; assunto: string }): Promise<{ conversa: Conversa; canal: Canal }> {
+  const k = p.contato
+  const [i] = await tx`select tipo from identidade where id = ${k.identidade_id}`
+  const email = i!.tipo === 'email'
+  const canal = await canalDoSetor(tx, p.setor_id, email)
+  if (!canal) throw new ErroRegra('SEM_CANAL', email ? 'O setor não tem caixa de e-mail ligada.' : 'O setor não tem número de WhatsApp ligado.')
+  const [ja] = await tx`select id from conversa where canal_id = ${canal.id} and identidade_id = ${k.identidade_id} and setor_id = ${p.setor_id} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1`
+  const conversa = ja
+    ? await lerConversa(tx, String(ja.id))
+    : await criarConversa(tx, { canal, setor_id: p.setor_id, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: await responsavelDaCarteira(tx, k.cliente_id, p.setor_id), status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'regra', assunto: p.assunto })
+  return { conversa, canal }
+}
+
+/** A conversa em que se fala agora: a mesma, a que nasceu dela por transferência, ou (só o aviso) outra. */
+async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa: Conversa; canal: Canal | null }> {
+  let c = await lerConversa(tx, id)
+  for (let n = 0; aviso && n < 20 && c.status === 'resolvida' && c.motivo_resolucao === 'transferida'; n++) {
+    const [s] = await tx`select id from conversa where conversa_anterior_id = ${c.id} and arquivado_em is null order by criado_em desc limit 1`
+    if (!s) break
+    c = await lerConversa(tx, String(s.id))
+  }
+  if (c.status !== 'resolvida') return { conversa: c, canal: c.canal_id ? await canalParaResponder(tx, c) : null }
+  if (!aviso || !c.identidade_id) throw new ErroRegra('CONVERSA_RESOLVIDA', 'A conversa já foi encerrada.')
+  return conversaDoAviso(tx, { contato: await contatoDaIdentidade(tx, c.identidade_id), setor_id: c.setor_id, assunto: c.assunto ?? 'Aviso do escritório' })
+}
+
+/**
+ * O que a triagem e os procedimentos mandam ao cliente passa pelas mesmas regras de quem escreve à
+ * mão: texto, descadastro, aquecimento, restrição, teto e situação da conversa. Recusado, nada sai, e
+ * quem atende fica sabendo.
+ */
+export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f) => {
+  try {
+    const mensagem_id = await tx.savepoint(async (sp) => {
+      const t = sp as unknown as Tx
+      const { conversa: c, canal } = await ondeFalar(t, f.conversa_id, Boolean(f.aviso))
+      if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
+      const texto = semPrefixo(f.quem, f.corpo)
+      conferirTexto(texto)
+      const natureza = canal ? await conferirEnvio(d, t, c, canal) : 'resposta'
+      return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, natureza })
+    })
+    return { enviada: true, mensagem_id: String(mensagem_id) }
+  } catch (e) {
+    if (!(e instanceof ErroRegra)) throw e
+    const [c] = await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${f.conversa_id}`
+    if (c) await avisar(tx, f.escritorio_id, c.responsavel_id ? [String(c.responsavel_id)] : await gestores(tx, [String(c.setor_id)]), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: e.message, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
+    return { enviada: false, motivo: e.message }
+  }
+}

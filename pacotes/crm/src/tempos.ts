@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { comEscritorio, contextoDeIntegrante, ErroHeild, enfileirar, integranteDoSetor } from '@heild/processos'
 import { CONECTORES, type MidiaExterna } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarResponsavel, responsavelValido } from './atendimento.ts'
-import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
+import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, encerrarSessao, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
 import { lerConversa } from './conversa.ts'
 import { FILA_TRIAR, guardarItens } from './entrada.ts'
 import { ErroConector } from './externo.ts'
@@ -69,6 +69,7 @@ async function visitar(d: DepsCrm, escritorio_id: string, canal_id: string) {
     return m ? lerCanal(tx, canal_id) : null
   })
   if (!c) return
+  if (c.sessao_a_encerrar) return encerrarSessao(d, c)
   if (adaptadorDe(d, c).buscar) return lerCaixa(d, escritorio_id, canal_id)
   return conferirSaude(d, escritorio_id, canal_id)
 }
@@ -140,21 +141,25 @@ export async function triarConversa(d: DepsCrm, j: { escritorio_id: string; conv
 }
 
 /** Baixa a mídia, guarda no armazenamento e cria o Documento (o evento `documento.criar` acorda os gatilhos). */
-export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensagem_id: string; indice: number }, ultima_tentativa: boolean) {
+export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensagem_id: string; indice: number; ref: string }, ultima_tentativa: boolean) {
   const p = await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
     const [m] = await tx`select m.id, m.id_externo, m.direcao, m.autor_id, m.extras, m.canal_id, c.cliente_id, c.setor_id, c.cliente_inferido from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${j.mensagem_id}`
-    const midia = (m?.extras as { midias?: (MidiaExterna & { estado: string })[] } | null)?.midias?.[j.indice]
+    const midia = (m?.extras as { midias?: (Omit<MidiaExterna, 'ref'> & { estado: string })[] } | null)?.midias?.[j.indice]
     return m && midia?.estado === 'baixando' ? { m, midia, canal: await lerCanal(tx, String(m.canal_id)) } : null
   })
   if (!p) return
   const { m, midia, canal } = p
+  // Só vira documento do cliente quando se sabe de qual é e que foi ele quem mandou.
+  const cliente_id = m.cliente_inferido || (m.extras as { remetente_nao_confirmado?: boolean } | null)?.remetente_nao_confirmado ? null : (m.cliente_id as string | null)
   const marcar = (tx: Parameters<Parameters<typeof comEscritorio>[2]>[0], v: Record<string, unknown>) =>
     tx`update mensagem set extras = jsonb_set(extras, ${['midias', String(j.indice)]}, (extras #> ${['midias', String(j.indice)]}) || ${tx.json(v as never)}) where id = ${j.mensagem_id}`
   try {
+    if (midia.mime && !midiaAceita(midia.mime.split(';')[0]!.trim().toLowerCase(), midia.nome)) throw new ErroConector('RECUSADO', TIPO_RECUSADO)
     if ((midia.tamanho ?? 0) > d.config.midia_max_bytes) throw new ErroConector('RECUSADO', 'O arquivo passa do tamanho aceito.')
-    const { bytes, mime } = await adaptadorDe(d, canal).baixar(contextoDoCanal(d, canal), midia, String(m.id_externo))
+    const { bytes, mime } = await adaptadorDe(d, canal).baixar(contextoDoCanal(d, canal), { ...midia, ref: j.ref }, String(m.id_externo))
     if (bytes.length > d.config.midia_max_bytes) throw new ErroConector('RECUSADO', 'O arquivo passa do tamanho aceito.')
     const tipo = (mime ?? midia.mime ?? 'application/octet-stream').split(';')[0]!.trim().toLowerCase()
+    if (!midiaAceita(tipo, midia.nome)) throw new ErroConector('RECUSADO', TIPO_RECUSADO)
     // Id derivado: o job repetido regrava o mesmo arquivo, não cria outro.
     const documento_id = `dc${createHash('sha256').update(`${j.escritorio_id}|${j.mensagem_id}|${j.indice}`).digest('hex').slice(0, 30)}`
     const g = await d.armazem.guardar({ escritorio_id: j.escritorio_id, documento_id, bytes })
@@ -162,16 +167,25 @@ export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensag
     await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
       const [n] = await tx`
         insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, enviado_por_id, backend_id, caminho, mensagem_id, metadados)
-        values (${j.escritorio_id}, ${documento_id}, ${m.cliente_inferido ? null : m.cliente_id}, 'outro', ${nome}, ${tipo}, ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${canal.conector.startsWith('whatsapp') ? 'whatsapp' : 'email'}, ${m.direcao === 'entrada' ? 'pessoa' : 'usuario'}, ${m.autor_id}, ${g.backend_id}, ${g.caminho}, ${j.mensagem_id}, '{}'::jsonb)
+        values (${j.escritorio_id}, ${documento_id}, ${cliente_id}, 'outro', ${nome}, ${tipo}, ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${canal.conector.startsWith('whatsapp') ? 'whatsapp' : 'email'}, ${m.direcao === 'entrada' ? 'pessoa' : 'usuario'}, ${m.autor_id}, ${g.backend_id}, ${g.caminho}, ${j.mensagem_id}, '{}'::jsonb)
         on conflict (escritorio_id, id) do nothing returning id`
       await marcar(tx, { estado: 'pronto', documento_id, nome, mime: tipo, tamanho: bytes.length })
-      if (n) await d.eventos.gravar(tx, ctxSistema(j.escritorio_id, 'Canais'), { nome: 'documento.criar', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Documento recebido por ${canal.nome}`, cliente_id: m.cliente_inferido ? null : m.cliente_id, setor: m.setor_id, resultado_ref: documento_id, argumentos_resumo: { mensagem_id: j.mensagem_id } })
+      if (n) await d.eventos.gravar(tx, ctxSistema(j.escritorio_id, 'Canais'), { nome: 'documento.criar', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Documento recebido por ${canal.nome}`, cliente_id, setor: m.setor_id, resultado_ref: documento_id, argumentos_resumo: { mensagem_id: j.mensagem_id } })
     })
   } catch (e) {
     const definitivo = e instanceof ErroConector && (e.codigo === 'RECUSADO' || e.codigo === 'ESQUEMA_EXTERNO')
     if (!definitivo && !ultima_tentativa) throw e
     await comEscritorio(d.sql, j.escritorio_id, (tx) => marcar(tx, { estado: 'falhou', motivo: (e as Error).message.slice(0, 200) }))
   }
+}
+const TIPO_RECUSADO = 'Este tipo de arquivo não é aceito. Peça ao cliente em PDF, imagem, planilha ou XML.'
+const EXTENSOES = new Set('pdf xml txt csv ofx qfx ret rem pfx p12 cer crt zip rar 7z jpg jpeg jfif png webp gif heic heif bmp tif tiff mp3 ogg oga opus m4a aac amr wav mp4 3gp mov webm doc docx xls xlsx xlsm ppt pptx odt ods rtf eml dec rec efd sped'.split(' '))
+const TIPOS = /^(image\/(?!svg)|audio\/|video\/|application\/(pdf|xml|zip|octet-stream|x-pkcs12|msword|vnd\.(ms-|openxmlformats-|oasis\.))|text\/(plain|csv|xml)$)/
+/** Formatos com que um escritório contábil trabalha. Página, desenho com script e programa ficam de fora, diga o tipo o que disser. */
+export function midiaAceita(tipo: string, nome: string | null): boolean {
+  if (/html|svg|script|x-(ms)?(dos|exec|download|sh)|x-elf|java|android/.test(tipo)) return false
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(nome ?? '')?.[1]?.toLowerCase()
+  return ext ? EXTENSOES.has(ext) : TIPOS.test(tipo) && tipo !== 'application/octet-stream'
 }
 const EXTENSAO: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'video/mp4': 'mp4', 'text/xml': 'xml', 'application/xml': 'xml' }
 

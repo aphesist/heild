@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { comEscritorio, type Tx } from '@heild/processos'
-import { dentroDoHorario, proximaAbertura, type HorarioAtendimento } from '@heild/integrantes'
+import { dentroDoHorario, proximaAbertura, proximoDia, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
 import { adaptadorDe, contextoDoCanal, ehEmail, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
@@ -53,7 +53,7 @@ export async function impedimento(d: DepsCrm, tx: Tx, p: Contexto): Promise<Impe
     if (p.canal.aquecimento_ate && new Date(p.canal.aquecimento_ate) > agora) return { codigo: 'NUMERO_EM_AQUECIMENTO', mensagem: 'Número novo: nas duas primeiras semanas ele só responde a quem escreve.', tentar_de_novo_em: new Date(p.canal.aquecimento_ate) }
     if (!k?.saida) {
       const [r] = await tx`select novos_no_dia, dia = (${agora}::timestamptz at time zone 'America/Sao_Paulo')::date as hoje from ritmo_canal where canal_id = ${p.canal.id}`
-      if (r?.hoje && Number(r.novos_no_dia) >= d.config.novos_por_dia) return { codigo: 'TETO_DIARIO', mensagem: `O número já falou com ${d.config.novos_por_dia} contatos novos hoje.`, tentar_de_novo_em: proximaAbertura(agora, d.config.comercial as HorarioAtendimento, 'America/Sao_Paulo') }
+      if (r?.hoje && Number(r.novos_no_dia) >= d.config.novos_por_dia) return { codigo: 'TETO_DIARIO', mensagem: `O número já falou com ${d.config.novos_por_dia} contatos novos hoje.`, tentar_de_novo_em: proximaAbertura(proximoDia(agora, 'America/Sao_Paulo'), d.config.comercial as HorarioAtendimento, 'America/Sao_Paulo') }
     }
   }
   if (p.em_lote) {
@@ -150,7 +150,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   if (canal.situacao !== 'conectado') return null
   // Respostas primeiro. Dentro da conversa, a ordem em que foram escritas.
   const [e] = await tx`
-    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.assunto, c.fio_externo
+    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
     from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id
     where e.canal_id = ${canal_id} and e.estado = 'na_fila' and e.sair_em <= now() and (e.natureza = 'resposta' or ${Boolean(t.livre)})
       and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and a.estado in ('na_fila', 'enviando') and (a.criado_em, a.mensagem_id) < (e.criado_em, e.mensagem_id))
@@ -158,7 +158,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   if (!e) return null
   const extras = (e.extras ?? {}) as { anexos?: { documento_id: string }[]; modelo?: Saida['modelo']; responde_a?: string; assunto?: string }
   const adiar = async (ate: Date) => {
-    await tx`update entrega_mensagem set sair_em = ${ate} where mensagem_id = ${e.mensagem_id}`
+    // Nunca para agora: adiada e pronta ao mesmo tempo, a mensagem seria pega em laço.
+    await tx`update entrega_mensagem set sair_em = greatest(${ate}::timestamptz, now() + interval '30 seconds') where mensagem_id = ${e.mensagem_id}`
     return 'pulada' as const
   }
   const recusar = async (codigo: string, mensagem: string) => {
@@ -180,8 +181,10 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   const [pes] = email && e.pessoa_id ? await tx`select nome from pessoa where id = ${e.pessoa_id}` : []
   const [ult] = await tx`select id_externo, extras from mensagem where conversa_id = ${e.conversa_id} and direcao = 'entrada' and id_externo is not null order by criado_em desc, id desc limit 1`
   const ids = (extras.anexos ?? []).map((a) => a.documento_id)
-  const docs = ids.length ? await tx`select id, nome_arquivo, mime, caminho from documento where id = any(${ids})` : []
+  const docs = ids.length ? await tx`select id, nome_arquivo, mime, caminho, cliente_id from documento where id = any(${ids})` : []
   if (docs.length !== ids.length) return recusar('ARQUIVO', 'O anexo não existe mais.')
+  // Conferido de novo aqui: o cliente da conversa ou do documento pode ter mudado com a mensagem na fila.
+  if (docs.some((x) => x.cliente_id !== null && (e.cliente_inferido || x.cliente_id !== e.cliente_id))) return recusar('DOCUMENTO_DE_OUTRO_CLIENTE', 'O anexo não é do cliente desta conversa.')
 
   const adaptador = adaptadorDe(d, canal)
   const id_proprio = idProprio(String(e.mensagem_id))

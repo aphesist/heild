@@ -249,6 +249,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))
       const { alvo, s } = await carregar(tx, v.data as z.output<E>, ctx)
       autorizar(ctx, v.data as z.output<E>, alvo, s)
+      // Vale o modo da categoria de agora: desligada enquanto o cartão esperava, a mensagem não sai.
+      await o.dispensa_cartao?.(tx, v.data as z.output<E>, s)
       return o.executar(acao(tx, ctx, v.data as z.output<E>, s, null as R, alvo, por, cartao_id))
     },
   }
@@ -284,6 +286,9 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
 /** O cartão é do CRM? (a rota `aprovacao.decidir` pergunta antes de escolher quem decide) */
 export const cartaoDoCrm = (c: { argumentos?: unknown; execucao_id?: unknown } | undefined) => !c?.execucao_id && typeof (c?.argumentos as { crm?: unknown } | null | undefined)?.crm === 'string'
 
+/** O que a pessoa pode mudar ao aprovar. */
+const EDITAVEIS = ['texto', 'variaveis']
+
 export const DecisaoCartao = z
   .object({ cartao_id: z.string().min(1).max(80), decisao: z.enum(['aprovar', 'recusar', 'editar']), comentario: z.string().max(500).optional(), argumentos_editados: z.record(z.string(), z.unknown()).optional() })
   .strict()
@@ -310,6 +315,9 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
     const args = c.argumentos as { crm: string; entrada: Record<string, unknown> }
     if (hashDe(args) !== c.argumentos_hash) throw new ErroRegra('CARTAO_ALTERADO', 'O conteúdo do cartão não confere com o que foi pedido.')
+    // Quem aprova ajusta o que se diz, nunca a quem se diz nem o que vai junto.
+    const troca = Object.keys(p.argumentos_editados ?? {}).find((k) => !EDITAVEIS.includes(k))
+    if (troca) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `No cartão só dá para mudar o texto e as variáveis (${troca} não muda). Recuse e peça outro.`, troca)
     const status = p.decisao === 'recusar' ? 'recusado' : p.argumentos_editados ? 'editado_e_aprovado' : 'aprovado'
     let resposta: unknown = null
     if (p.decisao !== 'recusar') {

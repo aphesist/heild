@@ -53,22 +53,30 @@ export interface NovaMensagem {
   extras?: Record<string, unknown>
 }
 export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensagem): Promise<string> {
+  // A marca leva o id desta mensagem: o gatilho da caixa de saída só aceita saída marcada pelo CRM.
   const [r] = await tx`
-    insert into mensagem (escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, extras)
-    values (${escritorio_id}, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp()), ${m.conversa_id}, ${m.direcao}, ${m.canal}, ${m.autor_tipo}, ${m.autor_id}, ${m.corpo}, ${m.origem_externa ?? false},
-      ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${m.extras ? tx.json(m.extras as never) : null})
+    with marca as materialized (select set_config('heild.mensagem_do_crm', gen_random_uuid()::text, true) as id)
+    insert into mensagem (id, escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, extras)
+    select marca.id, ${escritorio_id}, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp()), ${m.conversa_id}, ${m.direcao}, ${m.canal}, ${m.autor_tipo}, ${m.autor_id}, ${m.corpo}, ${m.origem_externa ?? false},
+      ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${m.extras ? tx.json(m.extras as never) : null}::jsonb from marca
     returning id`
   // Mensagem que chega atrasada não puxa a conversa para trás na lista.
   if (m.direcao !== 'nota_interna') await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp())) where id = ${m.conversa_id}`
   return String(r!.id)
 }
 
+/** Toda saída diz se responde a quem escreveu ou se é iniciativa do escritório (opt-out, ritmo e teto valem). */
+export type ExtrasDeSaida = Record<string, unknown> & { natureza: 'resposta' | 'iniciada' }
+
+/** O que só o CRM pode mudar numa mensagem já gravada (texto editado no aparelho, conversa errada). */
+export const liberarMudanca = (tx: Tx, mensagem_id: string) => tx`select set_config('heild.mensagem_do_crm', ${mensagem_id}, true)`
+
 /**
  * Mensagem ao cliente, com quem fala (A.6): em número compartilhado, ou fora do número do setor, toda
  * saída leva o prefixo na primeira de cada um e de novo quando muda quem fala. O integrante leva
  * "(IA)" sempre. No e-mail, vira assinatura.
  */
-export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: QuemFala, autor: { tipo: 'usuario' | 'integrante' | 'sistema'; id: string | null }, texto: string, extras: Record<string, unknown> = {}) {
+export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: QuemFala, autor: { tipo: 'usuario' | 'integrante' | 'sistema'; id: string | null }, texto: string, extras: ExtrasDeSaida) {
   const email = canal ? ehEmail(canal) : false
   const nome = prefixoDeQuemFala(quem)
   let corpo = texto
@@ -179,7 +187,7 @@ export const documentoLimpo = (tx: Tx, coluna: 'documento' | 'cl.documento' = 'd
  * Os outros só geram uma sugestão, para uma pessoa confirmar em `conversa.ligar_cliente`: CNPJ é dado
  * público, e escrever um não prova que a pessoa é da empresa. Dois clientes no mesmo texto: nada.
  */
-export async function reconhecerPeloCnpj(d: DepsCrm, tx: Tx, c: Conversa, pessoa_id: string, textos: (string | null | undefined)[], mensagem_id: string): Promise<{ cliente_id: string; ligado: boolean } | null> {
+export async function reconhecerPeloCnpj(d: DepsCrm, tx: Tx, c: Conversa, pessoa_id: string | null, textos: (string | null | undefined)[], mensagem_id: string): Promise<{ cliente_id: string; ligado: boolean } | null> {
   const cnpjs = [...new Set(textos.flatMap((t) => [...acharCnpjs(t), ...[normalizarCnpj(t)].filter((x) => x !== null)]))].slice(0, 20)
   if (!cnpjs.length) return null
   const l = await tx`select id, ${documentoLimpo(tx)} as cnpj from cliente where ${documentoLimpo(tx)} = any(${cnpjs}) and arquivado_em is null and fundido_em is null limit 2`
@@ -219,12 +227,36 @@ export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; ema
 }
 
 /**
+ * Quem chegou só pelo id interno do WhatsApp (`@lid`) e agora tem telefone conhecido é uma pessoa só:
+ * a identidade passa a valer pelo telefone. Se o telefone já é de alguém do cadastro, as conversas e o
+ * lead vão para essa pessoa, com o descadastro e o bloqueio, e a identidade do id interno se aposenta.
+ */
+async function juntarIdInterno(d: DepsCrm, tx: Tx, escritorio_id: string, chat_id: string, telefone: string) {
+  const [i] = await tx`select id, pessoa_id, opt_out_em, opt_out_texto, bloqueada_em, bloqueada_motivo, bloqueada_por from identidade where identidade_chave(tipo, valor) = ${chat_id} and tipo = 'whatsapp_id' and ativa and arquivado_em is null order by criado_em limit 1 for update`
+  if (!i) return
+  const outra = await acharIdentidade(tx, { telefone })
+  if (!outra) return void (await tx`update identidade set valor = ${`+${telefone}`} where id = ${i.id}`)
+  await tx`update identidade set opt_out_em = greatest(opt_out_em, ${i.opt_out_em}::timestamptz), opt_out_texto = coalesce(opt_out_texto, ${i.opt_out_texto}), bloqueada_em = coalesce(bloqueada_em, ${i.bloqueada_em}::timestamptz), bloqueada_motivo = coalesce(bloqueada_motivo, ${i.bloqueada_motivo}), bloqueada_por = coalesce(bloqueada_por, ${i.bloqueada_por}) where id = ${outra}`
+  const k = await contatoDaIdentidade(tx, outra)
+  if (k.cliente_id || k.lead_id) await tx`update lead set arquivado_em = now() where pessoa_id = ${i.pessoa_id} and arquivado_em is null`
+  else await tx`update lead set pessoa_id = ${k.pessoa_id} where pessoa_id = ${i.pessoa_id} and arquivado_em is null`
+  await tx`update contato_canal set identidade_id = ${outra} where identidade_id = ${i.id}`
+  await tx`
+    update conversa set identidade_id = ${outra}, pessoa_id = ${k.pessoa_id}, lead_id = case when ${k.cliente_id !== null} then null else coalesce(${k.lead_id}, lead_id) end,
+      cliente_inferido = case when cliente_id is null then ${k.cliente_inferido} else cliente_inferido end, cliente_id = coalesce(cliente_id, ${k.cliente_id})
+    where identidade_id = ${i.id}`
+  await tx`update identidade set ativa = false, principal = false, arquivado_em = now() where id = ${i.id}`
+  await d.eventos.gravar(tx, ctxSistema(escritorio_id, 'Canais'), { nome: 'identidade.juntar', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: 'O WhatsApp revelou o telefone de um contato que já estava no cadastro: as conversas foram juntadas', cliente_id: k.cliente_id, resultado_ref: outra, argumentos_resumo: { de: i.id, para: outra } })
+}
+
+/**
  * Quem escreveu (5.1): identidade conhecida ou Pessoa nova. Desconhecido no WhatsApp vira lead (com o
  * registro no quadro); no e-mail vira terceiro, porque caixa de entrada recebe de todo mundo. `em` nulo:
  * a mensagem é nossa (escrita no aparelho), e o contato não conta como quem já nos escreveu.
  */
 export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { chat_id: string; telefone: string | null; nome: string | null }, em: Date | null): Promise<Contato> {
   const email = ehEmail(canal)
+  if (q.telefone && q.chat_id.endsWith('@lid')) await juntarIdInterno(d, tx, canal.escritorio_id, q.chat_id, q.telefone)
   const [visto] = await tx`select identidade_id from contato_canal where canal_id = ${canal.id} and chat_id = ${q.chat_id}`
   let id = (visto?.identidade_id as string | undefined) ?? (await acharIdentidade(tx, email ? { email: q.chat_id } : { telefone: q.telefone, chat_id: q.chat_id }))
   let novo = false

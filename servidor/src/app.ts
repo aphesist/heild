@@ -29,7 +29,7 @@ import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, crmDe, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import { cartaoDoCrm, comRequisicao } from '@heild/crm'
-import { decidirNoCrm, rotasDoCrm } from './crm.ts'
+import { decidirNoCrm, recusarForaDoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras, type Leitura } from './leituras.ts'
@@ -221,6 +221,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    await recusarForaDoCrm(sql, s, comando)
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
