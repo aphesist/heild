@@ -1438,8 +1438,8 @@ export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: st
 
 const PERIODO_MAXIMO = 62
 
-/** Quantos dias pendentes o fechamento deriva dentro do próprio pedido. */
-const FILA_NO_PEDIDO = 200
+/** Quantos dias pendentes o fechamento deriva dentro do próprio pedido (cerca de 0,1 s por dia). */
+const FILA_NO_PEDIDO = 60
 
 const operacoesDeGestao: OperacaoTimesheet[] = [
   {

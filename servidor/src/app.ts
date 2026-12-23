@@ -16,7 +16,7 @@ import {
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
 import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
-import { repetirNoImpasse, semearEscritorio } from './banco/semear.ts'
+import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
@@ -427,19 +427,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   app.post('/v1/demonstracao/restaurar', async (req) => {
     if (!config.demonstracao) throw new ErroApi('DEMONSTRACAO_DESLIGADA')
     const s = await sessao(req)
-    // O relógio do Timesheet e os outros trabalhos escrevem ao mesmo tempo: no impasse, o banco
-    // desfaz tudo e a restauração inteira se repete. Se não der, é "tente de novo", não erro interno.
-    try {
-      return await repetirNoImpasse(() =>
-        noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
-          const r = await semearEscritorio(tx, s.claims.escritorio_id)
-          return { ...r, ...(await sincronizar(tx, s)) }
-        }),
-      )
-    } catch (e) {
-      if (!['40P01', '40001', '55P03'].includes(String((e as { code?: string }).code))) throw e
-      throw new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
-    }
+    return noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
+      const r = await semearEscritorio(tx, s.claims.escritorio_id)
+      return { ...r, ...(await sincronizar(tx, s)) }
+    })
   })
 
   // MCP aberto a assistentes de IA (E8): rotas próprias, desligado por escritório.

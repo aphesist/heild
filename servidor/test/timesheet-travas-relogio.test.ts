@@ -329,18 +329,21 @@ describe('a reconstrução do escritório contra quem também trava várias pess
 
 /** Restaurar a demonstração reescreve o escritório: trava as pessoas e os integrantes antes. Vai por último. */
 describe('restaurar a demonstração contra o relógio', () => {
-  const restaurar = async (): Promise<Chamada> => {
+  const restaurar = async () => {
     const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${adm}` } })
-    return { status: r.statusCode, corpo: r.json() }
+    return { status: r.statusCode, corpo: r.json() as unknown }
   }
-  const integrante = async () => `integrante:${(await banco()`select id from integrante where escritorio_id = ${ESC} order by id limit 1`)[0].id}`
+  async function umIntegrante(): Promise<string> {
+    const linhas: { id: string }[] = await banco()`select id from integrante where escritorio_id = ${ESC} order by id limit 1`
+    return `integrante:${linhas[0]!.id}`
+  }
 
   /** A exclusão do escritório espera, já com as pessoas travadas; ninguém mais é barrado. */
   const segurarEscritorio = () => segurar((tx) => tx`select 1 from escritorio where id = ${ESC} for key share`)
 
   it.each([
-    ['uma pessoa', async () => 'u7', 'atividade_pulso'],
-    ['um integrante', integrante, 'execucao'],
+    ['uma pessoa', async (): Promise<string> => 'u7', 'atividade_pulso'],
+    ['um integrante', umIntegrante, 'execucao'],
   ] as const)('o relógio começa primeiro, derivando %s', async (_nome, quem, tabela) => {
     await marcar(await quem())
     // O relógio para na leitura, já com a trava e a marca do dia.
@@ -366,13 +369,5 @@ describe('restaurar a demonstração contra o relógio', () => {
     ok(await pedido)
     await derivacao
     expect(espera).toContain('pessoa')
-  })
-
-  it('sem conseguir a trava no prazo, responde que é para tentar de novo, e não erro interno', async () => {
-    const soltar = await segurarEscritorio()
-    const r = await restaurar()
-    await soltar()
-    expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA'])
-    ok(await restaurar())
   })
 })

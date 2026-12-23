@@ -355,7 +355,9 @@ Custo: enquanto a reconstrução do escritório roda (um pedido), quem grava tem
 
 **Teste de outra trilha tocado:** `pacotes/cofre/testes/seguranca.test.ts` (BE-E4A), o caso "com o Timesheet". Ele provava que o mês fechado vale para `api_executor` e `worker_executor` inserindo `custo_hora` no mês fechado, que hoje passa por decisão. Passa a provar com `update` e `delete` de `custo_hora` e com inserção, mudança e exclusão em `sessao_trabalho`, e registra que a definição nova entra.
 
-**Restaurar a demonstração** (arquivos da fundação e da BE-SYNC, a pedido da coordenação): `semearEscritorio` (`servidor/src/banco/semear.ts`) trava as pessoas e os integrantes antes de tudo; a rota `POST /v1/demonstracao/restaurar` (`servidor/src/app.ts`) repete a transação em `40P01` e `40001` e, se não der (inclusive prazo de trava), responde 409 `VERSAO_DESATUALIZADA`.
+**Restaurar a demonstração:** `semearEscritorio` (`servidor/src/banco/semear.ts`, arquivo da fundação, a pedido da coordenação) trava as pessoas e os integrantes, os que há e os da semente, antes de tudo, e o relógio passa a travar também o integrante. Há teste nas duas ordens. A repetição da rota no impasse vem com a leva 3 (#86).
+
+**Fechamento:** deriva no próprio pedido até 60 dias pendentes (eram 200, cerca de 19 s), por proposta da BE-SYNC: acima disso responde que ainda está calculando e o relógio termina.
 
 **Proposta, não feita: a semente não deveria marcar dia.** Depois de restaurar há 55 marcas; o relógio não cria nem muda sessão, mas cria 184 itens de confirmação sobre os 44 da semente. Isso já acontecia antes (a marca era imediata). Proposta: no fim de `semearEscritorio`, `set constraints all immediate` e apagar as marcas do escritório.
 
@@ -526,7 +528,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 7 | **A confirmar com o dono** (a coordenação leva): o Gestor lê `custo_hora` pela sincronização; o plano propõe só o Administrador (adendo de 15/11 do subplano 05) | A restrição está pronta atrás da configuração. Recomendo ligar |
 | 8 | Ausência inteira: a pessoa, o Administrador e o Gestor do setor dela. O colega recebe só as datas, como `ausente` | Decisão da coordenação na terceira revisão |
 | 9 | A renovação sucessiva estende o prazo de 30 dias | É o que dá sentido ao giro: aparelho em uso não pede vínculo novo |
-| 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 200 dias na fila | Não cabem no tempo de um pedido |
+| 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 60 dias na fila | Não cabem no tempo de um pedido |
 | 11 | **Proposta, aceita pela coordenação, a conferir no piloto:** `portais[].dominios` das SEFAZ leva `portal.fazenda.sp.gov.br`, `*.fazenda.sp.gov.br`, `*.fazenda.mg.gov.br`, `*.fazenda.pr.gov.br`, `*.sef.sc.gov.br` e `*.sefaz.rs.gov.br`; a NFS-e, `www.nfse.gov.br` e `*.nfse.gov.br` | Os demais portais da semente: `cav.receita.fazenda.gov.br`, `www8.receita.fazenda.gov.br`, `login.esocial.gov.br` e `fgtsdigital.sistema.gov.br`. SEFAZ e NFS-e são a mesma lista que a extensão embute |
 | 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
 | 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
