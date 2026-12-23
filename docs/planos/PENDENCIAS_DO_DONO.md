@@ -20,6 +20,7 @@ Os dois projetos tinham sido pausados pelo plano gratuito, por falta de uso desd
 - [ ] **Uma segunda guia no Sicalc, pelo mesmo contador.** As fontes oficiais divergem sobre quando a multa de mora começa a contar: a lei diz "primeiro dia subsequente ao vencimento"; as páginas do Sicalc dizem "primeiro dia útil". Pedir um DARF com vencimento numa sexta-feira e pagamento na segunda seguinte (por exemplo, vencimento em 18/12/2026 e pagamento em 21/12/2026): o Sicalc cobra 1 dia de multa (0,33%) ou 3 dias (0,99%)? Até lá a ferramenta segue a regra documentada do Sicalc e avisa da divergência.
 - [ ] **Mais duas guias no Sicalc, se o contador puder.** (a) Vencimento em 28/12/2023 e pagamento em 10/01/2024: o Sicalc cobra 9 dias de multa (contando a partir de 02/01) ou 13 (a partir de 29/12, último dia útil do ano, sem atendimento bancário)? (b) Um pagamento em 31/12: o Sicalc aceita a data ou leva para o primeiro dia útil de janeiro, com 1% de juros a mais?
 - [ ] **Qual é o sistema do servidor do escritório que guarda os arquivos localmente** (Windows, Linux ou um NAS, e qual): o instalador do agente local muda conforme a resposta, e para NAS ainda não existe pacote.
+- [ ] **Com o contador do piloto: quais páginas da Caixa o DP usa (Conectividade Social, FGTS)?** A extensão não mede tempo em sites de banco, e por isso o domínio `caixa.gov.br` inteiro está bloqueado como portal de trabalho. Se o DP usa a Conectividade Social, abre-se só o endereço exato dessa página, não o domínio.
 
 ## 0.2 Decisões pequenas que apareceram na construção (23/12/2026)
 
