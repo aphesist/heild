@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
@@ -102,7 +103,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                       {r.id === 'r6' ? (
                         r.nome
                       ) : (
-                        <Button variant="link" className="text-foreground h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
+                        <Button variant="link" className="text-foreground relative z-[1] h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
                           {r.nome}
                         </Button>
                       )}
@@ -244,7 +245,9 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-medium">{c.titulo}</h3>
+          <h3 className="min-w-0 text-sm font-medium">
+            <TextoLinha>{c.titulo}</TextoLinha>
+          </h3>
           <p className="text-muted-foreground truncate text-xs">
             {c.segmento} · {c.canal}
           </p>

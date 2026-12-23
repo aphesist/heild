@@ -2,6 +2,7 @@ import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIc
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { BarraUso } from '@/components/compostos/blocos'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -220,7 +221,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
               <li className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-2 py-3">
                 <FileTextIcon className="text-muted-foreground mt-0.5 size-4" />
                 <span className="min-w-0">
-                  {e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)'}
+                  {semQuebrarCodigo(e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)')}
                   <span className="text-muted-foreground block text-xs">{fch?.situacao === 'enviado' ? `entregue ${dataHora(fch.enviado_em)}` : rel?.situacao !== 'enviado' ? 'até dia 7 · feche o relatório antes' : e.transacoes.length ? `até dia 7 · ainda há ${plural(e.transacoes.length, 'lançamento', 'lançamentos')} do extrato para conciliar` : 'até dia 7 · conciliação sem pendência e relatório aprovado'}</span>
                 </span>
                 <span className="col-start-2 flex flex-wrap items-center gap-2 empty:hidden">
@@ -923,7 +924,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
             {lista.length > 0 && (
               <Caixa className="gap-0">
                 <TituloBloco descricao={base === 'faturado' ? 'Honorário do BPO no mês menos as horas da equipe e os custos variáveis.' : 'O que já entrou no caixa do escritório (fatura de novembro paga) menos os mesmos custos.'}>Margem por empresa</TituloBloco>
-                <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem] gap-3 text-xs sm:grid">
+                <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem] gap-3 text-xs sm:grid">
                   <span />
                   <span className="text-right">{base === 'faturado' ? 'faturado' : 'recebido'}</span>
                   <span className="text-right">horas</span>
@@ -934,12 +935,12 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                 <ListaRolavel principal>
                   <ul className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
                     {linhas.map(({ e, custoHoras, variaveis, receita, margem }) => (
-                      <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem]">
+                      <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem]">
                         <span className="truncate" title={e.nome}>{e.nome}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(receita)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(custoHoras)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(variaveis)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(receita)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(custoHoras)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(variaveis)}</span>
                         <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : pct(margem)}</span>
                         <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
                           {brl(receita)} · {e.perfil.horas_mes.toLocaleString('pt-BR')} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
@@ -1045,7 +1046,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
                 {poupadas.linhas.map((l) => (
                   <li key={l.rotulo} className="flex gap-2">
-                    <span className="flex-1">{l.rotulo}</span>
+                    <span className="flex-1">{semQuebrarCodigo(l.rotulo)}</span>
                     <span className="shrink-0 tabular-nums">
                       {l.n.toLocaleString('pt-BR')} × {l.min} min
                     </span>

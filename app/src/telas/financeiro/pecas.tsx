@@ -1,5 +1,7 @@
 import { ArrowSquareOutIcon, BankIcon, BuildingsIcon, CheckIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { NumeroInteiro } from '@/components/compostos/blocos'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, Segmentado } from '@/components/ui/formulario'
@@ -41,8 +43,8 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-end gap-2">
-        <span className="flex flex-1 flex-col">
-          <span className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{brl(disponivel)}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <NumeroInteiro valor={brl(disponivel)} className="text-2xl sm:text-3xl" />
           <span className="text-muted-foreground text-xs">disponível nas contas · {brl(aPagar30)} a pagar nos próximos 30 dias</span>
         </span>
         {acao}
@@ -210,10 +212,10 @@ export function FilaContasPagar({
                 />
                 <span className="min-w-0 flex-1 basis-56">
                   <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {c.categoria} · vence {c.vencimento} · via {c.origem}
                     {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
-                  </span>
+                  </TextoLinha>
                   {c.alerta && (
                     <span className="text-warning-text flex items-center gap-1 text-xs">
                       <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}

@@ -1,6 +1,7 @@
 import { CheckIcon, EnvelopeOpenIcon, FileTextIcon, PaperPlaneTiltIcon, PaperclipIcon, ScalesIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -76,7 +77,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
         </span>
         <span className="min-w-0 grow basis-40">
           <span className="block truncate text-sm font-medium">{c.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</span>
+          <TextoLinha className="text-muted-foreground text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</TextoLinha>
         </span>
         <Button size="sm" variant="ghost" className="rounded-full sm:order-last" onClick={onFechar} aria-label="Sair do portal">
           <XIcon /> <span className="hidden sm:inline">Sair</span>

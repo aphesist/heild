@@ -2,6 +2,7 @@ import { formatarCnpj } from '@/nucleo/cnpj'
 import { BankIcon, CheckCircleIcon, PlusIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -138,10 +139,10 @@ export function FornecedoresEmpresa({ e }: { e: EmpresaVista }) {
                   {ok ? <CheckCircleIcon weight="fill" className="text-success size-4 shrink-0" /> : <ShieldWarningIcon weight="fill" className="text-warning size-4 shrink-0" />}
                   <span className="min-w-0 flex-1 basis-48">
                     <span className="block truncate">{f.nome}</span>
-                    <span className="text-muted-foreground block truncate text-xs">
+                    <TextoLinha className="text-muted-foreground text-xs">
                       {f.banco ?? 'dados bancários não informados'}
                       {ok && f.confirmado_por && ` · confirmado por ${f.confirmado_por} (${f.canal_confirmacao ?? 'segundo canal'}) em ${dataCurta(f.dados_bancarios_confirmados_em)}`}
-                    </span>
+                    </TextoLinha>
                   </span>
                   <Badge variant={ok ? 'sucesso' : 'destaque'}>{ok ? rotuloRisco.recorrente : rotuloRisco[f.risco]}</Badge>
                   {!ok && podeConfirmar && (

@@ -204,7 +204,7 @@ export function TimeAgora({ integrantes, compacto, onAbrir }: { integrantes: Int
                 <Orb cor={t.cor} corOlhos={t.corOlhos} estado={i.estado} tamanho={28} cutucavel={false} extras={false} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{t.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">{i.resumo ?? rotuloDoEstado[i.estado]}</span>
+                  <span className="text-muted-foreground line-clamp-3 text-xs text-pretty">{i.resumo ?? rotuloDoEstado[i.estado]}</span>
                 </span>
               </button>
             </li>

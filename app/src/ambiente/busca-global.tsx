@@ -1,5 +1,6 @@
 import { ArrowElbowDownLeftIcon, BuildingsIcon, ChatCircleIcon, ChatsTeardropIcon, FileTextIcon, ListChecksIcon, MagnifyingGlassIcon, ScrollIcon, SquaresFourIcon, UserIcon, type Icon } from '@phosphor-icons/react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Orb } from '@/components/ui/orb'
 import { buscarTudo, type ResultadoBusca, type TipoResultado } from '@/dados/busca'
@@ -178,8 +179,8 @@ export function BuscaGlobal() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm">{aparenciaIntegrante?.nome ?? r.titulo}</span>
-                          {r.trecho && <span className="text-muted-foreground block truncate text-xs italic">{r.trecho}</span>}
-                          {r.detalhe && <span className="text-muted-foreground block truncate text-xs">{r.detalhe}</span>}
+                          {r.trecho && <TextoLinha className="text-muted-foreground text-xs italic">{r.trecho}</TextoLinha>}
+                          {r.detalhe && <TextoLinha className="text-muted-foreground text-xs">{r.detalhe}</TextoLinha>}
                         </span>
                         {i === ativo && <ArrowElbowDownLeftIcon className="text-muted-foreground size-4 shrink-0 max-sm:hidden" />}
                       </button>

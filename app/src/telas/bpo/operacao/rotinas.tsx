@@ -1,5 +1,6 @@
 import { ArrowRightIcon, CaretDownIcon, GearSixIcon, ListChecksIcon, TrashIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
@@ -127,10 +128,10 @@ function ItemRotina({ e, r, onIr }: { e: EmpresaVista; r: BpoRotina; onIr?: () =
         <input type="checkbox" checked={!!r.feita_em} onChange={(ev) => marcar(e, r, ev.target.checked)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
         <span className="min-w-0 flex-1">
           <span className={cn('block', r.feita_em && 'text-muted-foreground line-through')}>{r.nome}</span>
-          <span className="text-muted-foreground block text-xs">
+          <TextoLinha className="text-muted-foreground text-xs">
             {r.cadencia} · {r.quando} · {r.codigo}
             {r.feita_em && ` · ${r.feita_por}, ${dataHora(r.feita_em)}`}
-          </span>
+          </TextoLinha>
         </span>
       </label>
       {onIr && !r.feita_em && (
@@ -353,9 +354,9 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
                     <input type="checkbox" checked={false} onChange={() => marcar(e, r, true)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
                     <span className="min-w-0 flex-1">
                       <span className="block">{r.nome}</span>
-                      <span className="text-muted-foreground block text-xs">
+                      <TextoLinha className="text-muted-foreground text-xs">
                         {e.nome} · {r.quando} · {r.codigo}
-                      </span>
+                      </TextoLinha>
                     </span>
                   </label>
                 </li>
@@ -406,9 +407,9 @@ function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => v
           <div className={cn('bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-sm', !r.ativa && 'text-muted-foreground grayscale')}>
             <span className="min-w-0 flex-1 basis-48">
               <EdicaoEmLinha valor={r.nome} rotulo="Nome da rotina" onSalvar={(v) => void executar(() => repos.bpo.rotinas.atualizar(r.id, { nome: v }), { sucesso: 'Rotina renomeada' })} />
-              <span className="text-muted-foreground block text-xs">
+              <TextoLinha className="text-muted-foreground text-xs">
                 {r.codigo} · {r.quando}
-              </span>
+              </TextoLinha>
             </span>
             <span className="w-28">
               <CampoEscolha rotulo={`Periodicidade de ${r.nome}`} valor={r.cadencia} onMudar={(v) => executar(() => repos.bpo.rotinas.atualizar(r.id, { cadencia: v }))} opcoes={cadencias.map((c) => ({ valor: c, rotulo: c }))} />

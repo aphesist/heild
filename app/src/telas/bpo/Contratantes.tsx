@@ -2,10 +2,12 @@ import { ArrowRightIcon, BellRingingIcon, BuildingsIcon, CheckIcon, EyeIcon, Fil
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EdicaoEmLinha, EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BolaBpo, BpoItemFila, Subinquilino } from '@/nucleo/modelo/entidades'
@@ -137,9 +139,9 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
                     <span className="truncate font-medium" title={c.nome}>{c.nome}</span>
                     {c.situacao !== 'ativo' && <Badge variant="outline">{rotuloSituacao[c.situacao]}</Badge>}
                   </span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')} · transferência {c.transferencia}
-                  </span>
+                  </TextoLinha>
                 </span>
                 <span className="lg:text-right lg:tabular-nums">
                   <span className="text-muted-foreground text-xs lg:hidden">Empresas </span>
@@ -428,9 +430,9 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
                         <span className="block truncate" title={f.texto}>
                           {f.texto}
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs">
+                        <TextoLinha className="text-muted-foreground text-xs">
                           {f.cliente_final} · {quando(f.prazo)}
-                        </span>
+                        </TextoLinha>
                       </span>
                       <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
                     </li>
@@ -659,10 +661,10 @@ function FilaContratante({ c }: { c: ContratanteVista }) {
                 <li key={f.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
                   <span className="min-w-0 flex-1 basis-64">
                     <span className="block">{f.texto}</span>
-                    <span className="text-muted-foreground block truncate text-xs">
+                    <TextoLinha className="text-muted-foreground text-xs">
                       {f.cliente_final} · {rotuloDepto[f.departamento ?? ''] ?? f.departamento} · {f.codigo} · {f.responsavel_nome}
                       {f.detalhe && ` · ${f.detalhe}`}
-                    </span>
+                    </TextoLinha>
                     <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
                       {sla.texto}
                       {f.prazo_legal && ` · prazo legal ${quando(f.prazo_legal)}`}
@@ -929,6 +931,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
   const confirmar = useConfirmar()
   const { usuario } = useSessao()
   const gestor = ehGestorBpo()
+  const duas = useMedia('(min-width: 768px)')
   const decidir = async (c: ContratanteVista, id: string, situacao: 'aceita' | 'recusada') => {
     const v = c.volume!
     let motivo = ''
@@ -940,76 +943,79 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
     const contestacoes = v.contestacoes.map((y) => (y.id === id ? { ...y, situacao, ...(motivo ? { motivo: `${y.motivo} · recusada: ${motivo}` } : {}) } : y))
     executar(() => repos.bpo.volumes.atualizar(v.id, { contestacoes, situacao: contestacoes.some((y) => y.situacao === 'aberta') ? 'contestado' : 'aberto' }, { texto: `Contestação de ${c.nome} ${situacao === 'aceita' ? 'aceita: glosa' : `recusada: ${motivo}`}` }), { sucesso: situacao === 'aceita' ? 'Glosa aplicada' : 'Contestação recusada' })
   }
+  const cartoes = contratantes.map((c) => {
+      const v = c.volume
+      if (!v) return <EstadoVazio key={c.id} compacto titulo={`${c.nome}: sem extrato ainda`} descricao="O extrato nasce com as primeiras entregas do mês." />
+      const glosas = v.contestacoes.filter((x) => x.situacao === 'aceita')
+      const total = v.itens.reduce((s, i) => s + (i.quantidade - glosas.filter((g) => g.unidade === i.unidade).reduce((t, g) => t + g.quantidade, 0)) * i.preco, 0)
+      return (
+        <Caixa key={c.id}>
+          <TituloBloco descricao={`${rotuloCompetencia(v.competencia)} · ${v.situacao}`}>{c.nome}</TituloBloco>
+          <ul className="flex flex-col gap-1 text-sm">
+            {v.itens.map((i) => (
+              <li key={i.unidade} className="flex gap-2">
+                <span className="flex-1">{i.unidade}</span>
+                <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+                <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
+              </li>
+            ))}
+          </ul>
+          {v.contestacoes.map((x) => (
+            <div key={x.id} className="flex flex-wrap items-center gap-2 text-xs">
+              <ScalesIcon className="size-4" />
+              <span className="min-w-0 grow basis-40">
+                {qtdUnidade(x.quantidade, x.unidade)}: {x.motivo} · {x.por}
+              </span>
+              {x.situacao === 'aberta' && gestor ? (
+                <>
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => void decidir(c, x.id, 'aceita')}>
+                    <CheckIcon /> Aceitar
+                  </Button>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void decidir(c, x.id, 'recusada')}>
+                    <XIcon /> Recusar
+                  </Button>
+                </>
+              ) : (
+                <Badge variant="outline">{x.situacao === 'aberta' ? 'aguardando o Gestor' : x.situacao}</Badge>
+              )}
+            </div>
+          ))}
+          <div className="border-border/70 flex items-center gap-2 border-t pt-2 text-sm">
+            <span className="flex-1">
+              A faturar <span className="tabular-nums">{brl(total)}</span>
+            </span>
+            {v.situacao === 'faturado' ? (
+              <Badge variant="sucesso">faturado</Badge>
+            ) : (
+              <SePode ferramenta="bpo.volume.faturar">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={v.contestacoes.some((x) => x.situacao === 'aberta')}
+                  title={v.contestacoes.some((x) => x.situacao === 'aberta') ? 'Decida a contestação antes de faturar' : undefined}
+                  onClick={async () => {
+                    const ok = await confirmar({ titulo: `Faturar ${brl(total)} a ${c.nome}?`, descricao: 'Vai para a fatura do contratante no Financeiro (o contratante é cliente do BPO; o Financeiro conta os contratantes, não os clientes finais).', acao: 'Faturar' })
+                    const antes = v
+                    if (ok === true) executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'faturado', extra_valor: total, faturado_por: usuario.nome }, { ferramenta: 'bpo.volume.faturar', texto: `Volume de ${c.nome} faturado (${brl(total)})` }), { sucesso: 'Faturado no Financeiro', desfazer: () => repos.bpo.volumes.reverter(antes) })
+                  }}
+                >
+                  Faturar
+                </Button>
+              </SePode>
+            )}
+          </div>
+        </Caixa>
+      )
+  })
   return (
     <PaginaBpo>
       <CabecalhoBpo integrante={null} titulo="Volume e faturamento" sub="O contratante vê o extrato no portal antes da fatura e pode contestar; o aceito vira glosa" />
-      <div className="grid items-start gap-4 md:grid-cols-2">
-        {contratantes.map((c) => {
-          const v = c.volume
-          if (!v) return <EstadoVazio key={c.id} compacto titulo={`${c.nome}: sem extrato ainda`} descricao="O extrato nasce com as primeiras entregas do mês." />
-          const glosas = v.contestacoes.filter((x) => x.situacao === 'aceita')
-          const total = v.itens.reduce((s, i) => s + (i.quantidade - glosas.filter((g) => g.unidade === i.unidade).reduce((t, g) => t + g.quantidade, 0)) * i.preco, 0)
-          return (
-            <Caixa key={c.id}>
-              <TituloBloco descricao={`${rotuloCompetencia(v.competencia)} · ${v.situacao}`}>{c.nome}</TituloBloco>
-              <ul className="flex flex-col gap-1 text-sm">
-                {v.itens.map((i) => (
-                  <li key={i.unidade} className="flex gap-2">
-                    <span className="flex-1">{i.unidade}</span>
-                    <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                    <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
-                  </li>
-                ))}
-              </ul>
-              {v.contestacoes.map((x) => (
-                <div key={x.id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <ScalesIcon className="size-4" />
-                  <span className="min-w-0 grow basis-40">
-                    {qtdUnidade(x.quantidade, x.unidade)}: {x.motivo} · {x.por}
-                  </span>
-                  {x.situacao === 'aberta' && gestor ? (
-                    <>
-                      <Button size="sm" variant="outline" className="rounded-full" onClick={() => void decidir(c, x.id, 'aceita')}>
-                        <CheckIcon /> Aceitar
-                      </Button>
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void decidir(c, x.id, 'recusada')}>
-                        <XIcon /> Recusar
-                      </Button>
-                    </>
-                  ) : (
-                    <Badge variant="outline">{x.situacao === 'aberta' ? 'aguardando o Gestor' : x.situacao}</Badge>
-                  )}
-                </div>
-              ))}
-              <div className="border-border/70 flex items-center gap-2 border-t pt-2 text-sm">
-                <span className="flex-1">
-                  A faturar <span className="tabular-nums">{brl(total)}</span>
-                </span>
-                {v.situacao === 'faturado' ? (
-                  <Badge variant="sucesso">faturado</Badge>
-                ) : (
-                  <SePode ferramenta="bpo.volume.faturar">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="rounded-full"
-                      disabled={v.contestacoes.some((x) => x.situacao === 'aberta')}
-                      title={v.contestacoes.some((x) => x.situacao === 'aberta') ? 'Decida a contestação antes de faturar' : undefined}
-                      onClick={async () => {
-                        const ok = await confirmar({ titulo: `Faturar ${brl(total)} a ${c.nome}?`, descricao: 'Vai para a fatura do contratante no Financeiro (o contratante é cliente do BPO; o Financeiro conta os contratantes, não os clientes finais).', acao: 'Faturar' })
-                        const antes = v
-                        if (ok === true) executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'faturado', extra_valor: total, faturado_por: usuario.nome }, { ferramenta: 'bpo.volume.faturar', texto: `Volume de ${c.nome} faturado (${brl(total)})` }), { sucesso: 'Faturado no Financeiro', desfazer: () => repos.bpo.volumes.reverter(antes) })
-                      }}
-                    >
-                      Faturar
-                    </Button>
-                  </SePode>
-                )}
-              </div>
-            </Caixa>
-          )
-        })}
-      </div>
+      {duas ? (
+        <DuasPilhas className="md:grid-cols-2" esquerda={cartoes.filter((_, n) => n % 2 === 0)} direita={cartoes.filter((_, n) => n % 2 === 1)} />
+      ) : (
+        <div className="flex flex-col gap-4">{cartoes}</div>
+      )}
       <BlocoAssinatura empresas={[]} contratantes={todos} />
     </PaginaBpo>
   )

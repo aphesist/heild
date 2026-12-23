@@ -186,7 +186,7 @@ export function CabecalhoFin({ titulo, sub, status, children, exportar = 'contra
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={fin.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-2 text-xs">{status ?? fin.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{status ?? fin.resumo}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: fin.id })}>

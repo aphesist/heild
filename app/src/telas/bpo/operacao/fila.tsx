@@ -2,6 +2,7 @@ import { ArrowCounterClockwiseIcon, ArrowRightIcon, BellRingingIcon, CaretDownIc
 import { useMemo, useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EstadoVazio, Quadro, SePode, useAcao, useConfirmar, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -262,11 +263,11 @@ function LinhaResolvida({ f, e, mostrarEmpresa, onAbrir }: { f: BpoItemFila; e?:
     <li className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
       <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={onAbrir}>
         <span className="text-muted-foreground block line-through">{f.texto}</span>
-        <span className="text-muted-foreground block truncate text-xs">
+        <TextoLinha className="text-muted-foreground text-xs">
           {mostrarEmpresa && e && `${e.nome} · `}
           {f.responsavel_nome} · {dataHora(noDiaDaDemo(f.atualizado_em))}
           {nota && ` · ${nota.texto}`}
-        </span>
+        </TextoLinha>
       </button>
       <SePode ferramenta="fila.atualizar">
         <Button
@@ -353,12 +354,12 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           <span className="min-w-0 wrap-break-word">{f.texto}</span>
           {f.tipo !== 'pedido' && <Badge variant="outline">{rotuloTipoItem[f.tipo]}</Badge>}
         </span>
-        <span className="text-muted-foreground line-clamp-2 block text-xs" title={f.detalhe ?? undefined}>
+        <TextoLinha className="text-muted-foreground text-xs">
           {mostrarEmpresa && `${e.nome} · `}
           {f.codigo} · {rotuloCanal[f.canal]} · {f.responsavel_nome}
           {f.detalhe && ` · ${f.detalhe}`}
           {notas > 0 && ` · ${notas} anotaç${notas > 1 ? 'ões' : 'ão'}`}
-        </span>
+        </TextoLinha>
         <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
           {sla.texto}
           {parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}

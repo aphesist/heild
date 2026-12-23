@@ -2,6 +2,7 @@ import { ArrowRightIcon, ArrowsClockwiseIcon, BriefcaseIcon, CaretDownIcon, Chec
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, DuasPilhas, EstadoVazio, Quadro, SePode, useAcao, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -248,7 +249,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                           <span className="sr-only">{d.cor === 'vermelho' ? 'Agir hoje: ' : 'Atenção: '}</span>
                           {d.texto}
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs" title={d.detalhe}>{d.detalhe}</span>
+                        <TextoLinha className="text-muted-foreground text-xs">{d.detalhe}</TextoLinha>
                       </span>
                       <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => onEscolher(d.empresa, d.aba)}>
                         {d.rotulo} <ArrowRightIcon />
@@ -374,7 +375,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                           <SeloAudit e={e} compacto onIr={(a) => onEscolher(e.clienteId, a)} />
                           <button type="button" onClick={() => onEscolher(e.clienteId)} className="min-w-0 flex-1 cursor-pointer text-left">
                             <span className="block truncate" title={e.nome}>{e.nome}</span>
-                            <span className="text-muted-foreground block truncate text-xs" title={e.audit.motivos[0]?.texto}>{e.audit.motivos[0]?.texto ?? 'em dia'}</span>
+                            <TextoLinha className="text-muted-foreground text-xs">{e.audit.motivos[0]?.texto ?? 'em dia'}</TextoLinha>
                           </button>
                           <span className="text-muted-foreground hidden text-xs sm:inline">{e.erp.provedor}</span>
                         </li>
@@ -633,7 +634,7 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                       <span className="size-2 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
                       <span className="truncate">{e.nome}</span>
                     </span>
-                    <span className="text-muted-foreground line-clamp-2 text-xs">
+                    <span className="text-muted-foreground line-clamp-4 text-pretty text-xs">
                       {rotuloCor[e.audit.cor]} · {e.erp.provedor} · confere {e.perfil.responsavel_nome}
                     </span>
                   </button>
@@ -669,9 +670,9 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                             )}
                             {e.perfil.situacao !== 'ativo' && <Badge variant="destaque">{rotuloSituacaoPerfil[e.perfil.situacao]}</Badge>}
                           </span>
-                          <span className="text-muted-foreground mt-0.5 block truncate text-xs">
+                          <TextoLinha className="text-muted-foreground mt-0.5 text-xs">
                             {rotuloCor[e.audit.cor]} · {e.perfil.responsavel_nome === e.perfil.analista_nome ? e.perfil.responsavel_nome : `${e.perfil.analista_nome} faz · ${e.perfil.responsavel_nome} confere`} · {e.audit.motivos[0]?.texto ?? 'tudo em dia'}
-                          </span>
+                          </TextoLinha>
                         </button>
                         <span className="flex max-w-full min-w-0">
                           <SeloErp e={e} />

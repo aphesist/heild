@@ -2,6 +2,7 @@ import { ArrowFatLinesUpIcon, CertificateIcon, ClipboardTextIcon, FileArrowUpIco
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -247,9 +248,9 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                     {comunicados.map((a) => (
                       <li key={a.id} className="flex items-center gap-2">
                         <Badge variant="outline">carta enviada</Badge>
-                        <span className="min-w-0 flex-1 truncate">
+                        <TextoLinha className="flex-1">
                           {fin.contratos.find((c) => c.id === a.contrato_id)?.cliente} · {a.diff[0]?.antes} → {a.diff[0]?.depois}
-                        </span>
+                        </TextoLinha>
                       </li>
                     ))}
                   </ul>
@@ -338,7 +339,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                         {c.numero} · {c.regime} · v{c.versao} desde {rotuloCompetencia(c.vigente_de)}
                       </span>
                     </span>
-                    <span className="text-muted-foreground row-start-2 truncate text-xs md:col-start-2 md:row-start-1" title={c.itens.map((i) => i.descricao).join(' · ')}>{c.itens.map((i) => i.descricao).join(' · ')}</span>
+                    <TextoLinha className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">{c.itens.map((i) => i.descricao).join(' · ')}</TextoLinha>
                     <span className="text-right md:col-start-3">
                       <span className="block whitespace-nowrap tabular-nums">{brl(c.total)}</span>
                       <span className="text-muted-foreground block text-xs">
