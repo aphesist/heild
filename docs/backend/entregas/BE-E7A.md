@@ -365,9 +365,15 @@ Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do rel
 
 `extensao.pausar` gravava "30 minutos" e "até religar"; a tela escreve "pausada por 30 min" e "até eu religar". Depois da releitura, "Meu tempo" mostrava "pausada 30 minutos". O servidor passou a gravar os rótulos da tela. Apareceu com a porta genérica fechada, em que a releitura chega antes (S06-A45).
 
-### Teste que dependia da hora
+### Testes que dependiam da hora ou da data
 
-`timesheet-derivacao.test.ts`, "o relógio de um passo demorado…" (entrou no #66), punha o trabalho em "agora + 2 a 8 minutos" e **falhava perto do almoço do escritório**, que a estimativa não conta. Agora o começo do passo é injetado, às 9h da véspera. Continua falhando se a derivação usar a hora do começo no lugar da de cada pessoa.
+Varridos com o relógio do Node e do Postgres deslocado (14 momentos: almoço, virada do dia, do mês e do ano). Três testes mudaram, todos vindos do #66, sem tocar em código de produção:
+
+| Teste | O que dependia do relógio | Como ficou |
+| --- | --- | --- |
+| `timesheet-derivacao`, "o relógio de um passo demorado…" | trabalho em "agora + 2 a 8 min": falhava das 12h às 13h | começo do passo injetado, às 9h da véspera |
+| `timesheet-horas`, "cada corte volta só no trecho que cortou" | `dia(36)` e `dia(44)` contam para trás de hoje e, a partir de 24/12, caíam no dia fixo da semente | sai o tempo da semente dos usuários do arquivo |
+| `timesheet-api`, "o mês fechado vira fotografia…" | novembro de 2026 fixo saía dos 90 dias da reconstrução (01/02/2027) | o mês passado |
 
 ### Vínculo de setor arquivado
 

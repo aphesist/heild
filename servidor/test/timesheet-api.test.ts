@@ -480,17 +480,23 @@ describe('ausência e fechamento', () => {
   })
 
   it('o mês fechado vira fotografia e não muda mais', async () => {
-    const custo = await ferramenta(app, helena, 'custo_hora.definir', { competencia: '2026-11', modo: 'gastos', gastos: [{ nome: 'Folha', valor: 30000 }], horas_produtivas: 200 })
+    // O mês passado, e não um mês fixo: a reconstrução só alcança os 90 dias em que os sinais ficam guardados.
+    const inicioDoMes = `${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(Date.now()).slice(0, 7)}-01`
+    const ultimoDia = new Date(Date.parse(`${inicioDoMes}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+    const mes = ultimoDia.slice(0, 7)
+    // Trabalho da própria pessoa nesse mês, de madrugada, onde a semente não tem nada.
+    await lancar(helena, { cliente_id: 'h-c1', atividade_id: 'CTB-016', inicio: `${mes}-10T02:00:00-03:00`, fim: `${mes}-10T03:00:00-03:00` })
+    const custo = await ferramenta(app, helena, 'custo_hora.definir', { competencia: mes, modo: 'gastos', gastos: [{ nome: 'Folha', valor: 30000 }], horas_produtivas: 200 })
     ok(custo)
-    ok(await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: '2026-11' }))
-    const [f] = await banco()`select count(*)::int as n, min(custo_hora)::float as c from fechamento_timesheet where escritorio_id = 'esc-horizonte' and competencia = '2026-11'`
+    ok(await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: mes }))
+    const [f] = await banco()`select count(*)::int as n, min(custo_hora)::float as c from fechamento_timesheet where escritorio_id = 'esc-horizonte' and competencia = ${mes}`
     expect(f.n).toBeGreaterThan(0)
     expect(f.c).toBe(150)
-    expect((await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: '2026-11' })).corpo.codigo).toBe('COMPETENCIA_FECHADA')
-    const depois = await ferramenta(app, helena, 'timesheet.lancar', { atividade_id: 'CTB-016', inicio: '2026-11-25T09:00:00-03:00', fim: '2026-11-25T10:00:00-03:00' })
+    expect((await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: mes })).corpo.codigo).toBe('COMPETENCIA_FECHADA')
+    const depois = await ferramenta(app, helena, 'timesheet.lancar', { atividade_id: 'CTB-016', inicio: `${mes}-25T04:00:00-03:00`, fim: `${mes}-25T05:00:00-03:00` })
     expect(depois.corpo.codigo).toBe('COMPETENCIA_FECHADA')
-    const [s] = await banco()`select id, usuario_dono_id from sessao_trabalho where escritorio_id = 'esc-horizonte' and inicio >= '2026-11-01' and inicio < '2026-12-01' and ator_tipo = 'pessoa' and substituida_por is null limit 1`
-    const reconstruir = await ferramenta(app, helena, 'timesheet.reconstruir', { de: '2026-11-01', ate: '2026-11-30' })
+    const [s] = await banco()`select id, usuario_dono_id from sessao_trabalho where escritorio_id = 'esc-horizonte' and inicio >= ${`${mes}-01T00:00:00-03:00`} and inicio < ${`${inicioDoMes}T00:00:00-03:00`} and ator_tipo = 'pessoa' and substituida_por is null limit 1`
+    const reconstruir = await ferramenta(app, helena, 'timesheet.reconstruir', { de: `${mes}-01`, ate: ultimoDia })
     ok(reconstruir)
     expect((await linha(String(s.id))).substituida_por).toBeNull()
   })
