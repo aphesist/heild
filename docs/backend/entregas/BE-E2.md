@@ -12,6 +12,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Leitor em Python | OCR em português, texto de PDF, extrato (OFX, CSV e PDF), XML de nota, miniatura. Tem teto de memória, CPU e tamanho; não executa nada do arquivo | `trabalhadores/documentos` |
 | E-mail de saída | Interface com adaptador SES v2 e caixa de saída local em pasta | `src/email` |
 | App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês | `src/ferramentas/cliente.ts`, `servidor/src/arquivos.ts` |
+| Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
 
 São 49 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
@@ -30,9 +31,9 @@ O recorte do app do cliente tinha quatro furos no código anterior à E2:
 ## 3. Como rodar
 
 ```bash
-npm run pg -- iniciar                      # Postgres local
-npm run migrar -w @heild/servidor          # inclui 20261222100000_e2_arquivos.sql
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261222100000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
+npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
 npm run dev                                # API
 ```
@@ -45,13 +46,15 @@ O worker cria as filas. Suba o worker antes da API na primeira vez.
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento e produção | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 46 |
-| Assinatura e objetos locais | `npm run test:e2` | 8 |
-| Leitor em Python | `npm run test:leitor` (também dentro do `test:e2`) | 13 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 51 |
+| Assinatura, objetos locais, CORS e CNPJ nas pastas | `npm run test:e2` | 13 |
+| Leitor em Python | `npm run test:leitor` (também dentro do `test:e2`) | 15 |
 
 `HEILD_TESTE_BANCO=heild_teste_<nome>` roda partes da suíte do servidor ao mesmo tempo, cada uma no seu banco.
 
 O teste de vazamento chama 31 combinações de ferramenta e id alheio, com três sessões: administrador de outro escritório, cliente de outro escritório e outro cliente do mesmo escritório. Confere que nada muda no banco e que a recusa é por dono, não por entrada malfeita.
+
+O envio pelo navegador foi conferido também num Chromium: a origem da lista envia, a de fora é bloqueada.
 
 **Desempenho**, com 60 mil documentos num escritório: lista 0,6 ms, lista do app do cliente 1,3 ms, busca no texto 1,9 ms. A busca levava 389 ms porque, sob a RLS, o Postgres não leva o operador de busca ao índice; ela passou para `heild_interno.documentos_com_texto`, que fixa o escritório por dentro e devolve só ids.
 
@@ -68,12 +71,25 @@ O teste de vazamento chama 31 combinações de ferramenta e id alheio, com três
 | O tipo deduzido do nome cede ao lido no conteúdo, menos holerite e folha | O acesso a esses dois é mais restrito; a leitura nunca o afrouxa |
 | A migração fica em `app/supabase/migrations` | É a pasta que `migrar.ts` lê. Nada mais foi tocado em `app/` |
 | E-mail entregue ao menos uma vez | Se o worker cair entre o envio e a anotação, o mesmo convite pode chegar duas vezes, com o mesmo link |
+| O evento da extensão sai com origem `api_externa`, e `extensao` vai no resumo com o `dispositivo_id` | `evento.origem` tem lista fechada no banco (Fundações), sem `extensao` |
 
 **Propostas a confirmar pela coordenação:** a árvore de gravação (`Heild/Recebidos/<CNPJ - Nome>/<AAAA-MM>/` e `Heild/Entregáveis/…`) e o teto de 60 envios abertos por pessoa.
 
 **Limite conhecido:** um e-mail só pode ter login do app em um escritório, porque `conta_auth` guarda uma linha por login do Supabase.
 
-## 6. O que a tela precisa chamar (para a trilha BE-SYNC)
+## 6. Encaixe com as outras trilhas
+
+- **BE-E7A (token da extensão).** A porta está em `servidor/src/dispositivo.ts` e só atende `documento.preparar_envio` e `documento.registrar`. Quem entrar por último no `backend` liga, no começo de `registrarRotasDoTimesheet`:
+
+  ```ts
+  ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })
+  ```
+
+  Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
+- **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
+- **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. **Proposta a confirmar:** `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse das pastas ao dispositivo.
+
+## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
 Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, já recortado.
 
@@ -97,7 +113,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 
 O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. Com login próprio, o app do cliente **não grava** `documento`, `tarefa`, `conversa`, `mensagem`, `registro_entrega` nem `pessoa` por `/v1/operacoes`: responde `USE_FERRAMENTA_TIPADA`.
 
-## 7. Como ligar em produção
+## 8. Como ligar em produção
 
 Sem estas variáveis, com `HEILD_DEMONSTRACAO=0`, a API e o worker sobem com os documentos desligados e dizem o motivo no log. Os valores são os mesmos nos dois processos.
 
@@ -107,6 +123,7 @@ Sem estas variáveis, com `HEILD_DEMONSTRACAO=0`, a API e o worker sobem com os 
 | `HEILD_EMAIL=ses`, `HEILD_EMAIL_REMETENTE`, `HEILD_EMAIL_CONJUNTO` | Remetente verificado e conjunto de configuração |
 | `HEILD_SEGREDO_LINKS` | Pelo menos 32 caracteres aleatórios, no cofre. Trocar invalida convites e links abertos |
 | `HEILD_URL_APP` | Endereço do app, usado nos links dos e-mails |
+| `HEILD_ORIGENS`, `HEILD_ORIGENS_EXTENSAO` | Endereço do app (`https://…`) e, por loja, `chrome-extension://<id>`. Separadas por vírgula; curinga é recusado |
 | `HEILD_PYTHON`, `HEILD_LEITOR`, `HEILD_LEITURAS_SIMULTANEAS` | Opcionais; o padrão são 2 leituras ao mesmo tempo |
 
 Credencial da AWS: papel da tarefa no ECS ou as variáveis padrão da AWS.
@@ -114,16 +131,17 @@ Credencial da AWS: papel da tarefa no ECS ou as variáveis padrão da AWS.
 O bucket precisa de:
 
 - acesso público bloqueado;
-- CORS só para a origem do app, com `GET` e `PUT` e os cabeçalhos `content-type`, `if-none-match`, `x-amz-checksum-sha256` e `x-amz-server-side-encryption*`;
+- CORS: `npm run cors -w @heild/arquivos -- --aplicar`, com as duas variáveis de origem definidas. O app lê e envia; a extensão só envia. A credencial precisa de `s3:PutBucketCORS` só nessa hora;
 - ciclo de vida como rede de segurança: `tmp/entrega/` em 30 dias. Em `tmp/processamento/`, só com folga sobre as 72 h, porque a cópia ainda não gravada na pasta do escritório é o único exemplar.
 
 No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho `heild_interno.gancho_token` ligado no Supabase Auth, que agora põe `login_id` no token.
 
-## 8. O que falta
+## 9. O que falta
 
 **Depende de fora:**
 
-- S3 e KMS de verdade: o código foi testado contra o servidor local, nunca contra a AWS.
+- S3 e KMS de verdade: o código foi testado contra o servidor local, nunca contra a AWS. Conferir no bucket se ele aceita `chrome-extension://` como origem de CORS.
+- Ids da extensão publicada no Chrome e no Edge.
 - SES: a **saída do sandbox ainda não foi pedida**. Sem ela, o convite só chega a endereço verificado, e o critério "convite chegando a endereço não verificado" da E2 não fecha.
 - Migração no HEILD-BACKEND.
 
@@ -134,14 +152,14 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 - Do grupo do app do cliente na `API_INTERNA` 6.6: agenda e reuniões, certificado e credenciais, serviços extras, financeiro com o escritório, `atendimento.avaliar`, `cliente.perfil_em`, `pessoa.listar_da_empresa`, `acesso.listar` e `preferencia.salvar`. São de outros domínios ou dependem deles.
 - `documento.ocr` por fornecedor externo: o OCR é o Tesseract. Foto ruim e manuscrito leem mal.
 
-## 9. Arquivos compartilhados tocados
+## 10. Arquivos compartilhados tocados
 
 | Arquivo | Acréscimo |
 | --- | --- |
 | `pacotes/dominio/src/erros.ts` | Código `ORIGEM_INDISPONIVEL` (503) |
 | `pacotes/processos/src/contexto.ts`, `ligacao-api.ts` | Evento de pessoa do cliente sai como `pessoa`; status HTTP de quatro códigos |
 | `pacotes/integrantes/scripts/worker.ts`, `package.json`, `tsconfig.json` | O worker soma a extensão de arquivos |
-| `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, retrato e conexões do cliente refeitas quando a conta muda |
+| `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta |
 | `servidor/test/preparar.ts`, `vitest.config.ts`, `tsconfig.json`, `package.json` | Nome do banco de teste por variável; o pacote novo |
