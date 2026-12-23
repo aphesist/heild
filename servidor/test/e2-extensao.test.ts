@@ -81,40 +81,6 @@ describe('captura de downloads pela extensão', () => {
     expect(d).toMatchObject({ origem: 'captura_governo', cliente_id: 'c2', hash_sha256: sha(nota) })
   })
 
-  it('o capturado fica fora da vista do cliente até uma pessoa confirmar, na plataforma, de quem é', async () => {
-    const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as Record<string, any>
-    const capturar = async () => {
-      const { envio_id, url, cabecalhos } = (await preparar()).corpo.dados
-      const { 'content-length': _n, ...h } = cabecalhos
-      void _n
-      expect((await fetch(url, { method: 'PUT', body: nota as BodyInit, headers: { ...h, origin: ORIGEM } })).status).toBe(200)
-      const { documento_id } = await certo(daExtensao(ANA, 'documento.registrar', { envio_id, tipo: 'guia', origem_portal: portal }))
-      return esperar(() => doc(documento_id), (d) => d.arq.estado === 'disponivel' && d.arq.leitura_estado !== 'pendente')
-    }
-    const d = await capturar()
-    expect(d).toMatchObject({ visivel_ao_cliente: false, arq: { conferencia: 'captura', visibilidade_forcada: false, visibilidade_por: 'sistema', conferencia_detalhe: { cliente_sugerido: 'c2' } } })
-    const [conferido] = await banco()`select argumentos_resumo from evento where escritorio_id = ${ESC} and nome = 'documento.conferido' and resultado_ref = ${d.id}`
-    expect(conferido!.argumentos_resumo).toMatchObject({ visivel_ao_cliente: false })
-    // Enquanto espera, nada mostra: nem integrante, nem mudar de pasta, nem enviar sem confirmar.
-    const confirmar = (cliente_id: string, o = {}) => ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: d.id, cliente_id }, o)
-    expect((await confirmar('c2', { integrante: 'i-atendimento' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
-    await certo(ferramenta(m.app, adm, 'documento.mover', { documento_id: d.id, pasta: 'Entregáveis' }))
-    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
-    expect((await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: d.id, visivel: true, motivo: 'sem confirmar' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
-    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
-    // Está na lista do que espera conferência.
-    const lista = await certo(ferramenta(m.app, adm, 'documento.listar', { conferencia: 'captura' }, { chave: null }))
-    expect(JSON.stringify(lista)).toContain(d.id)
-    // A pessoa vê que era de outro cliente e corrige: aparece só para o certo.
-    await certo(confirmar('c3'))
-    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: true, arq: { conferencia: null, visibilidade_forcada: null, visibilidade_por: null, dono_confirmado: true } })
-    // Quem confirma o dono não desfaz o que outra pessoa escondeu.
-    const outro = await capturar()
-    await certo(ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: outro.id, visivel: false, motivo: 'Guia errada' }))
-    await certo(ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: outro.id, cliente_id: 'c2' }))
-    expect(await doc(outro.id)).toMatchObject({ visivel_ao_cliente: false, arq: { conferencia: null, visibilidade_forcada: false, visibilidade_motivo: 'Guia errada' } })
-  })
-
   it('exige cliente, hash e portal da lista, e não aceita o que é da plataforma', async () => {
     expect((await preparar(ANA, { cliente_id: undefined })).corpo.codigo).toBe('ENTRADA_INVALIDA')
     expect((await preparar(ANA, { sha256: undefined })).corpo.codigo).toBe('ENTRADA_INVALIDA')

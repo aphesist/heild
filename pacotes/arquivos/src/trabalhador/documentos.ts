@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
+import { mesmaRaizDeCnpj, mesmoCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
@@ -8,7 +8,7 @@ import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
 import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_CAPTURA, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
-import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
+import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres, type Lido } from './leitor.ts'
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
 const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
@@ -57,7 +57,8 @@ export async function conferir(b: Base, j: JobDocumento) {
     }
     // Mostrar ao cliente é de uma pessoa: o que um integrante registra numa pasta que ele vê fica escondido
     // até alguém mostrar ou aprovar o cartão de `documento.enviar_cliente`. A captura da extensão também espera: o cliente
-    // foi escolhido num clique, e uma pessoa confirma, na plataforma, de quem é (`documento.confirmar_origem`).
+    // foi escolhido num clique, e uma pessoa confirma, na plataforma, de quem é (`documento.confirmar_origem`). A guia
+    // que o portal identificou se solta sozinha, mas só depois de lida (`capturaSeConfirma`).
     const captura = Boolean(x.envio?.dispositivo_id)
     const seguro: L = { ...arq, estado: 'disponivel', ...(captura ? { conferencia: 'captura' } : {}) }
     const segurar = (captura || x.envio?.automatico !== false) && doc.origem !== 'upload_cliente_app' && arq.visibilidade_forcada === null
@@ -66,7 +67,7 @@ export async function conferir(b: Base, j: JobDocumento) {
     const [igual] = await tx`select id from documento where hash_sha256 = ${hash!} and cliente_id is not distinct from ${doc.cliente_id} and id <> ${doc.id} and arquivado_em is null order by criado_em limit 1`
     await tx`update documento_arquivo set estado = 'disponivel', suspeita_mensagem_id = ${suspeita?.mensagem_id ?? null} where id = ${doc.id}`
     if (segurar) await tx`update documento_arquivo set visibilidade_forcada = false, visibilidade_motivo = ${captura ? ESPERA_CAPTURA : ESPERA_PESSOA}, visibilidade_por = 'sistema' where id = ${doc.id}`
-    if (captura) await tx`update documento_arquivo set conferencia = 'captura', conferencia_detalhe = ${tx.json({ cliente_sugerido: doc.cliente_id, portal: doc.extras?.portal ?? null })} where id = ${doc.id}`
+    if (captura) await tx`update documento_arquivo set conferencia = 'captura', conferencia_detalhe = ${tx.json({ cliente_sugerido: doc.cliente_id, portal: doc.extras?.portal ?? null, ...(arq.conferencia_detalhe?.identificacao ? { identificacao: arq.conferencia_detalhe.identificacao } : {}) })} where id = ${doc.id}`
     await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
     await substituirAnterior(tx, doc)
     await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}${suspeita ? `: ${naTrilha(suspeita)}` : ''}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null, ...email } })
@@ -155,6 +156,8 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
+    const confirmada = await capturaSeConfirma(tx, r.doc, r.arq, l)
+    if (confirmada) r.arq = { ...r.arq, conferencia: null, conferencia_detalhe: null, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null }
     // O que foi enviado como extrato e não trouxe lançamento avisa: ninguém fica achando que ele foi lido.
     if (l && r.doc.tipo === 'extrato' && !l.extrato?.lancamentos.length && !l.avisos.some((a) => a.includes('nenhum lançamento'))) l.avisos = [...l.avisos.slice(0, 19), 'Este arquivo foi enviado como extrato, mas nenhum lançamento foi lido: confira']
     // O leitor só preenche o que ninguém disse: tipo "outro" ou deduzido do nome, e competência vazia.
@@ -171,12 +174,12 @@ export async function ler(b: Base, j: JobDocumento) {
     const marcas = await carregarMarcas(tx, [{ pasta: sugerida, cliente_id: r.doc.cliente_id }, { pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])
     // A leitura nunca mostra ao cliente o que ele não via: a pasta visível fica como sugestão, e uma
     // pessoa confirma (`documento.classificar` ou `documento.mover`).
-    const revelaria = !r.doc.visivel_ao_cliente && posicao({ ...r.doc, tipo }, { ...r.arq, pasta: sugerida }, marcas).visivel
+    const revelaria = !confirmada && !r.doc.visivel_ao_cliente && posicao({ ...r.doc, tipo }, { ...r.arq, pasta: sugerida }, marcas).visivel
     const pasta = revelaria ? r.arq.pasta : sugerida
     const p = posicao({ ...r.doc, tipo }, { ...r.arq, pasta }, marcas)
-    const visivel = r.doc.visivel_ao_cliente && p.visivel
+    const visivel = (confirmada || r.doc.visivel_ao_cliente) && p.visivel
     // Parece de pessoal, mas sem certeza: vale o acesso mais fechado até alguém classificar.
-    const talvezPessoal = l?.tipo && deduzido && l.tipo !== tipo && l.confianca >= 0.5 && regraDoDocumento({ tipo: l.tipo }) ? l.tipo : null
+    const talvezPessoal = l?.tipo && (deduzido || r.arq.conferencia === 'captura') && l.tipo !== tipo && l.confianca >= 0.5 && regraDoDocumento({ tipo: l.tipo }) ? l.tipo : null
     // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
     const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
@@ -187,11 +190,12 @@ export async function ler(b: Base, j: JobDocumento) {
     }
     await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), leitura_ciclos = ${falha ? tx`leitura_ciclos` : 0}, pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
+    if (confirmada) await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null, visibilidade_forcada = null, visibilidade_motivo = null, visibilidade_por = null where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
-      argumentos_resumo: { origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
+      argumentos_resumo: { ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
     })
     // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
     // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez. E nunca o
@@ -202,6 +206,19 @@ export async function ler(b: Base, j: JobDocumento) {
     }
   })
 }
+/**
+ * A captura da extensão aparece sozinha ao cliente só quando nada depende da palavra de quem clicou: o CNPJ
+ * da página do portal é o do cadastro do cliente (conferido aqui de novo), o arquivo foi registrado e lido
+ * como guia, e o CNPJ dentro dele, se há algum, é da mesma empresa. O que uma pessoa já decidiu fica.
+ */
+async function capturaSeConfirma(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
+  const i = arq.conferencia_detalhe?.identificacao
+  if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || arq.suspeita_mensagem_id || doc.arquivado_em) return false
+  if (doc.tipo !== 'guia' || l?.tipo !== 'guia' || l.confianca < 0.8) return false
+  const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
+  return mesmoCnpj(i.cnpj, cliente?.documento) && (!l.campos.cnpjs.length || l.campos.cnpjs.some((x) => mesmaRaizDeCnpj(x, cliente!.documento)))
+}
+
 /** O nome sem os sinais que grudam as palavras (`guia_das-10.pdf` → `guia das 10 pdf`). */
 const pesquisavel = (nome: string) => nome.replace(/[_\-.()[\]]+/g, ' ')
 

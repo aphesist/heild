@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "d5923c645b984e6b",
+  "catalogo_hash": "ba348badc8c8e8a9",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4937,6 +4937,43 @@
             "minLength": 1,
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "identificacao": {
+            "description": "Só da extensão: `portal` com o CNPJ que a própria aba do portal mostrava, ou `pessoa` quando alguém escolheu o cliente. Sem ele, vale `pessoa`.",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "como": {
+                    "type": "string",
+                    "const": "portal"
+                  },
+                  "cnpj": {
+                    "type": "string",
+                    "minLength": 14,
+                    "maxLength": 18
+                  }
+                },
+                "required": [
+                  "como",
+                  "cnpj"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "como": {
+                    "type": "string",
+                    "const": "pessoa"
+                  }
+                },
+                "required": [
+                  "como"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [

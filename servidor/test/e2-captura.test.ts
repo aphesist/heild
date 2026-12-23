@@ -1,0 +1,166 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { lerDocumento, regrasDeCors, type Base } from '@heild/arquivos'
+import { banco, chave, entrar, ferramenta } from './ajuda.ts'
+import { convidarEAceitar, esperar, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+
+/**
+ * Quando o arquivo capturado pela extensão aparece ao cliente (EXTENSAO.md, adendo de 23/12/2026): sozinho,
+ * só a guia que o portal identifica pelo CNPJ; o resto espera uma pessoa; folha e holerite, sempre.
+ */
+const ESC = 'esc-andrade'
+const ORIGEM = `chrome-extension://${'e'.repeat(32)}`
+const nota = Buffer.from('<?xml version="1.0"?><nfeProc><NFe><infNFe><emit><CNPJ>12ABC34501DE35</CNPJ></emit></infNFe></NFe></nfeProc>')
+let m: Mundo
+let adm: string
+let portal: string
+const tokens: string[] = []
+let vez = 0
+const certo = async (r: Promise<{ status: number; corpo: Record<string, any> }>) => {
+  const x = await r
+  expect(x.status, JSON.stringify(x.corpo)).toBe(200)
+  return x.corpo.dados
+}
+/** Um dispositivo por captura, para o limite de chamadas por minuto não entrar no teste. */
+const daExtensao = async (nome: string, entrada: object) => {
+  const r = await m.app.inject({ method: 'POST', url: `/v1/ferramentas/${nome}`, payload: entrada, headers: { authorization: `Bearer ${tokens[vez % tokens.length]}`, 'idempotency-key': chave('cap'), 'x-heild-extensao-versao': '1.0.0' } })
+  return { status: r.statusCode, corpo: r.json() as Record<string, any> }
+}
+const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as Record<string, any>
+
+beforeAll(async () => {
+  m = await montarMundo()
+  await m.objetos.objetos.definirCors(regrasDeCors({ HEILD_ORIGENS_EXTENSAO: ORIGEM } as NodeJS.ProcessEnv))
+  adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
+  portal = String((await banco()`select id from portal_extensao where escritorio_id = ${ESC} and situacao = 'ativo' order by id limit 1`)[0]!.id)
+  await certo(ferramenta(m.app, adm, 'timesheet.configurar', { captura_downloads: true }))
+  for (const u of ['u1', 'u1', 'u7']) {
+    const pessoa = await entrar(m.app, { escritorio_id: ESC, usuario_id: u })
+    const { codigo } = await certo(ferramenta(m.app, pessoa, 'extensao.vincular', { termo_versao: '2026-11-07', navegador: 'chrome' }))
+    const r = await m.app.inject({ method: 'POST', url: '/v1/ferramentas/extensao.vincular', payload: { codigo, versao_extensao: '1.0.0', nome: `dsp-${tokens.length}` } })
+    expect(r.statusCode, r.body).toBe(200)
+    tokens.push(r.json().dados.token)
+    await certo(ferramenta(m.app, pessoa, 'extensao.captura.consentir', { termo_versao: '1', aceita: true }))
+  }
+})
+afterAll(() => m?.parar())
+
+async function capturar(bytes: Buffer, identificacao: object | undefined, mais: { tipo?: string; cliente_id?: string } = {}) {
+  vez++
+  const png = bytes[0] === 0x89
+  const xml = bytes === nota
+  const { envio_id, url, cabecalhos } = (await daExtensao('documento.preparar_envio', { cliente_id: mais.cliente_id ?? 'c2', nome_arquivo: `arquivo.${png ? 'png' : xml ? 'xml' : 'pdf'}`, tipo_conteudo: png ? 'image/png' : xml ? 'application/xml' : 'application/pdf', tamanho_bytes: bytes.length, sha256: sha(bytes) })).corpo.dados
+  const { 'content-length': _n, ...h } = cabecalhos
+  void _n
+  expect((await fetch(url, { method: 'PUT', body: bytes as BodyInit, headers: { ...h, origin: ORIGEM } })).status).toBe(200)
+  const r = await certo(daExtensao('documento.registrar', { envio_id, tipo: mais.tipo ?? 'guia', origem_portal: portal, ...(identificacao ? { identificacao } : {}) }))
+  const d = await esperar(() => doc(r.documento_id), (x) => x.arq.estado === 'disponivel' && x.arq.leitura_estado !== 'pendente')
+  return { d, ao_cliente: r.ao_cliente as string }
+}
+
+describe('o que o portal identifica', () => {
+  const CNPJ = '12.345.678/0001-95' // O da guia dos exemplos.
+  let antes: string
+  let guia: Buffer
+  let holerite: Buffer
+  const cadastro = (cnpj: string) => banco()`update cliente set documento = ${cnpj} where escritorio_id = ${ESC} and id = 'c2'`
+  beforeAll(async () => {
+    antes = String((await banco()`select documento from cliente where escritorio_id = ${ESC} and id = 'c2'`)[0]!.documento)
+    guia = await readFile(path.join(m.exemplos, 'das-10-2026.pdf'))
+    holerite = await readFile(path.join(m.exemplos, 'holerite-foto.png'))
+    await cadastro(CNPJ)
+  })
+  afterAll(() => cadastro(antes))
+  const DO_PORTAL = { como: 'portal', cnpj: '12345678000195' }
+  const espera = { visivel_ao_cliente: false, arq: { conferencia: 'captura', visibilidade_forcada: false } }
+
+  it('a guia com o CNPJ do portal igual ao do cadastro aparece sozinha, depois de lida', async () => {
+    const { d, ao_cliente } = await capturar(guia, DO_PORTAL)
+    expect(ao_cliente).toBe('apos_conferencia')
+    expect(d).toMatchObject({ cliente_id: 'c2', tipo: 'guia', visivel_ao_cliente: true, extras: { area: 'guias' }, arq: { conferencia: null, visibilidade_forcada: null } })
+    const evs = await banco()`select nome, argumentos_resumo as a from evento where escritorio_id = ${ESC} and resultado_ref = ${d.id}`
+    expect(evs.find((x) => x.nome === 'documento.conferido')!.a).toMatchObject({ visivel_ao_cliente: false })
+    expect(evs.find((x) => x.nome === 'documento.registrar_leitura')!.a).toMatchObject({ captura: expect.stringContaining('CNPJ do portal'), visivel_ao_cliente: true })
+  })
+
+  it('escolhido pela pessoa, sem o campo, ou com outro CNPJ: espera', async () => {
+    for (const i of [{ como: 'pessoa' }, undefined, { como: 'portal', cnpj: '11222333000181' }, { como: 'portal', cnpj: 'x'.repeat(14) }]) {
+      const { d, ao_cliente } = await capturar(guia, i)
+      expect(ao_cliente, JSON.stringify(i)).toBe('espera_confirmacao')
+      expect(d, JSON.stringify(i)).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cliente_sugerido: 'c2', identificacao: { como: i?.como ?? 'pessoa', confere: false } } } })
+    }
+  })
+
+  it('o cliente errado no clique não vê: o CNPJ da página é de outro', async () => {
+    const { d, ao_cliente } = await capturar(guia, DO_PORTAL, { cliente_id: 'c3' })
+    expect(ao_cliente).toBe('espera_confirmacao')
+    expect(d).toMatchObject({ cliente_id: 'c3', ...espera })
+    const c3 = await convidarEAceitar(m, adm, { cliente_id: 'c3', nome: 'Carla Fictícia', email: 'carla.ext@exemplo.test', papel: 'socio' })
+    expect((await ferramenta(m.app, c3.token, 'documento.obter', { documento_id: d.id }, { chave: null })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    expect(JSON.stringify((await m.app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${c3.token}` } })).json())).not.toContain(d.id)
+  })
+
+  it('o registrado como outro tipo espera, e o que uma pessoa escondeu antes da leitura fica escondido', async () => {
+    const { d, ao_cliente } = await capturar(guia, DO_PORTAL, { tipo: 'contrato' })
+    expect(ao_cliente).not.toBe('apos_conferencia')
+    expect(d).toMatchObject({ tipo: 'contrato', ...espera })
+    // De volta ao instante entre a conferência e a leitura.
+    const { d: g } = await capturar(guia, { como: 'pessoa' })
+    const antesDeLer = async (por: string) => {
+      await banco()`update documento_arquivo set leitura_estado = 'pendente', visibilidade_por = ${por}, conferencia_detalhe = ${banco().json({ identificacao: { ...DO_PORTAL, confere: true } })} where escritorio_id = ${ESC} and id = ${g.id}`
+      await lerDocumento({ ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base, { escritorio_id: ESC, documento_id: g.id })
+      return doc(g.id)
+    }
+    expect(await antesDeLer('u1')).toMatchObject(espera)
+    expect(await antesDeLer('sistema')).toMatchObject({ visivel_ao_cliente: true, arq: { conferencia: null } })
+  })
+
+  it('folha e holerite esperam sempre, mesmo ditos guia; e o que o leitor não reconhece como guia também', async () => {
+    expect((await capturar(holerite, DO_PORTAL, { tipo: 'holerite' })).ao_cliente).not.toBe('apos_conferencia')
+    const { d } = await capturar(holerite, DO_PORTAL)
+    expect(d).toMatchObject({ ...espera, extras: { tipo_sugerido: 'holerite', triar: true } })
+    // Confirmado o cliente, ele ainda é só de quem tem a área de folha.
+    await certo(ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: d.id, cliente_id: 'c2' }))
+    const f = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Fausto Fictício', email: 'fausto.ext@exemplo.test', papel: 'financeiro' })
+    const s = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Sara Fictícia', email: 'sara.ext@exemplo.test', papel: 'socio' })
+    const ve = async (t: string) => (await ferramenta(m.app, t, 'documento.obter', { documento_id: d.id }, { chave: null })).status === 200
+    expect([await ve(f.token), await ve(s.token)]).toEqual([false, true])
+    expect((await capturar(nota, DO_PORTAL)).d).toMatchObject(espera)
+  })
+
+  it('o CNPJ do portal confere, mas a guia é de outra empresa: espera; e só a extensão manda o campo', async () => {
+    await cadastro('11.222.333/0001-81')
+    const { d, ao_cliente } = await capturar(guia, { como: 'portal', cnpj: '11222333000181' })
+    await cadastro(CNPJ)
+    expect(ao_cliente).toBe('apos_conferencia')
+    expect(d).toMatchObject(espera)
+    expect((await ferramenta(m.app, adm, 'documento.registrar', { envio_id: 'env-x', identificacao: DO_PORTAL })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+    expect((await daExtensao('documento.registrar', { envio_id: 'env-x', origem_portal: portal, identificacao: { ...DO_PORTAL, confirmado: true } })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+  })
+})
+
+it('o capturado fica fora da vista do cliente até uma pessoa confirmar, na plataforma, de quem é', async () => {
+  const { d } = await capturar(nota, undefined)
+  expect(d).toMatchObject({ visivel_ao_cliente: false, arq: { conferencia: 'captura', visibilidade_forcada: false, visibilidade_por: 'sistema', conferencia_detalhe: { cliente_sugerido: 'c2' } } })
+  const [conferido] = await banco()`select argumentos_resumo from evento where escritorio_id = ${ESC} and nome = 'documento.conferido' and resultado_ref = ${d.id}`
+  expect(conferido!.argumentos_resumo).toMatchObject({ visivel_ao_cliente: false })
+  // Enquanto espera, nada mostra: nem integrante, nem mudar de pasta, nem enviar sem confirmar.
+  const confirmar = (cliente_id: string, o = {}) => ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: d.id, cliente_id }, o)
+  expect((await confirmar('c2', { integrante: 'i-atendimento' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  await certo(ferramenta(m.app, adm, 'documento.mover', { documento_id: d.id, pasta: 'Entregáveis' }))
+  expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  expect((await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: d.id, visivel: true, motivo: 'sem confirmar' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+  // Está na lista do que espera conferência.
+  const lista = await certo(ferramenta(m.app, adm, 'documento.listar', { conferencia: 'captura' }, { chave: null }))
+  expect(JSON.stringify(lista)).toContain(d.id)
+  // A pessoa vê que era de outro cliente e corrige: aparece só para o certo.
+  await certo(confirmar('c3'))
+  expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: true, arq: { conferencia: null, visibilidade_forcada: null, visibilidade_por: null, dono_confirmado: true } })
+  // Quem confirma o dono não desfaz o que outra pessoa escondeu.
+  const { d: outro } = await capturar(nota, undefined)
+  await certo(ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: outro.id, visivel: false, motivo: 'Guia errada' }))
+  await certo(ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: outro.id, cliente_id: 'c2' }))
+  expect(await doc(outro.id)).toMatchObject({ visivel_ao_cliente: false, arq: { conferencia: null, visibilidade_forcada: false, visibilidade_motivo: 'Guia errada' } })
+})

@@ -1,4 +1,4 @@
-import { bancoAtual, CompetenciaEsquema, idDoAtor, IdEsquema as Id, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, type Transacao } from '@heild/dominio'
+import { bancoAtual, CompetenciaEsquema, idDoAtor, IdEsquema as Id, mesmoCnpj, normalizarCnpj, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
 import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
@@ -12,6 +12,9 @@ import { hashDoToken, tokenDe } from '../segredo.ts'
 const Motivo = z.string().trim().min(3).max(280)
 const Nome = z.string().trim().min(1).max(200)
 const HORA = 3_600_000
+/** Como a extensão soube de que cliente é o arquivo. Não há campo de "confirmado": o servidor confere o CNPJ. */
+const Identificacao = z.discriminatedUnion('como', [z.object({ como: z.literal('portal'), cnpj: z.string().trim().min(14).max(18) }).strict(), z.object({ como: z.literal('pessoa') }).strict()])
+type Identificacao = z.output<typeof Identificacao>
 const SO_PESSOA_TIRA_DE_PESSOAL = 'Só uma pessoa, na tela, tira um documento do tipo de pessoal.'
 
 /** A regra de posição, com as marcas lidas do banco do pedido. */
@@ -156,25 +159,40 @@ function revelaria(d: Linha, arq: Linha, m: { cliente_id?: string | null; tipo?:
 
 /* ---------- Registro e cadastro ---------- */
 
+/**
+ * O que a extensão capturou espera uma pessoa confirmar de quem é, salvo a guia em que o CNPJ da página do
+ * portal é o do cliente: essa aparece depois de conferida e lida (`capturaSeConfirma`, no trabalhador). Aqui
+ * fica anotado o que foi dito, e a resposta diz à extensão o que esperar.
+ */
+function capturado(tx: Transacao, d: Linha, i: Identificacao) {
+  const confere = i.como === 'portal' && mesmoCnpj(i.cnpj, obter('cliente', d.cliente_id)?.documento)
+  const identificacao = { como: i.como, ...(i.como === 'portal' ? { cnpj: normalizarCnpj(i.cnpj) } : {}), confere }
+  const arq = tx.obter('documento_arquivo' as never, d.id) as unknown as Linha
+  gravar(tx, 'documento_arquivo', { ...arq, conferencia_detalhe: { identificacao } })
+  const apareceria = posicaoAtual({ ...estadoAtual(d, arq), estado: 'disponivel' }).visivel
+  return { identificacao, ao_cliente: !apareceria ? 'nunca' : confere && d.tipo === 'guia' ? 'apos_conferencia' : 'espera_confirmacao' }
+}
+
 definirEscrita({
   nome: 'documento.registrar',
   descricao: 'Registra no índice o arquivo que subiu pela URL de documento.preparar_envio. O worker confere tamanho, tipo e SHA-256, lê o conteúdo e grava o original no armazenamento do escritório.',
   areas: ['documentos', 'guias', 'folha', 'societario', 'bpo'],
-  entrada: EnvioEsquema.extend({ pasta: PastaEsquema.optional(), tarefa_id: Id.optional(), mensagem_id: Id.optional(), versao_de: Id.optional(), origem_portal: Id.optional().describe('Só da extensão de navegador: o id do portal de onde o arquivo foi baixado.') }),
+  entrada: EnvioEsquema.extend({ pasta: PastaEsquema.optional(), tarefa_id: Id.optional(), mensagem_id: Id.optional(), versao_de: Id.optional(), origem_portal: Id.optional().describe('Só da extensão de navegador: o id do portal de onde o arquivo foi baixado.'), identificacao: Identificacao.optional().describe('Só da extensão: `portal` com o CNPJ que a própria aba do portal mostrava, ou `pessoa` quando alguém escolheu o cliente. Sem ele, vale `pessoa`.') }),
   erros: ['NAO_ENCONTRADO', 'ID_EM_USO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     if (c.cliente && (e.pasta || e.mensagem_id || e.versao_de)) throw erro('ENTRADA_INVALIDA', 'Pasta, mensagem e versão são do escritório.')
     if (dispositivoDe(c.ctx)) {
       if (e.pasta || e.tarefa_id || e.mensagem_id || e.versao_de) throw erro('ENTRADA_INVALIDA', 'A extensão só registra o arquivo; pasta, tarefa, mensagem e versão são da plataforma.')
       if (!e.origem_portal || obter('portal_extensao', e.origem_portal)?.situacao !== 'ativo') throw erro('ENTRADA_INVALIDA', 'Mande em origem_portal um portal ativo da lista do escritório.')
-    } else if (e.origem_portal) throw erro('ENTRADA_INVALIDA', 'origem_portal é só da extensão de navegador.')
+    } else if (e.origem_portal || e.identificacao) throw erro('ENTRADA_INVALIDA', 'origem_portal e identificacao são só da extensão de navegador.')
     return bancoAtual().transacao((tx) => {
       const d = registrarEnvio(tx, c, e)
+      const captura = dispositivoDe(c.ctx) ? capturado(tx, d, e.identificacao ?? { como: 'pessoa' }) : null
       const envio = tx.obter('envio_arquivo' as never, e.envio_id) as unknown as Linha
       if (e.mensagem_id) conferirMensagem(e.mensagem_id, d.cliente_id ?? null, envio.automatico)
       const suspeita = suspeitaDe(envio)
-      c.evento(tx, { texto: `registrou o documento ${nomeNaTrilha(d)}${suspeita ? `, ${naTrilha(suspeita)}` : ''}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}), ...(suspeita ? { igual_a_email_nao_confirmado: suspeita } : {}) } })
-      return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo, ...(suspeita && !c.cliente ? { aviso: avisoSemProva(suspeita) } : {}) }
+      c.evento(tx, { texto: `registrou o documento ${nomeNaTrilha(d)}${suspeita ? `, ${naTrilha(suspeita)}` : ''}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}), ...(captura ? { identificado_por: captura.identificacao.como, cnpj_confere: captura.identificacao.confere } : {}), ...(suspeita ? { igual_a_email_nao_confirmado: suspeita } : {}) } })
+      return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo, ...(captura ? { ao_cliente: captura.ao_cliente } : {}), ...(suspeita && !c.cliente ? { aviso: avisoSemProva(suspeita) } : {}) }
     })
   },
 })

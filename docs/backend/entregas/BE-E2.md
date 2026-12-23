@@ -269,7 +269,7 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts`, `servidor/test/e2
 
 ## 2.7. Sexta leitura: achado → o que foi feito
 
-Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leitura"), `e2-extensao.test.ts`, `e2-segunda-revisao.test.ts` e `trabalhadores/documentos/testes/`.
+Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leitura"), `e2-captura.test.ts`, `e2-segunda-revisao.test.ts` e `trabalhadores/documentos/testes/`.
 
 | # | Achado | O que foi feito |
 | --- | --- | --- |
@@ -285,7 +285,16 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leit
 | 10, 11 | A regra marcava demais, e o gerador era gentil | Gerador refeito (seção 2.3). O que ainda vai todo para conferência está dito lá |
 | 12 | O lote e o nome de quem aprova | Fora da demonstração, só o `pessoa_id` decide, no cartão, na lista e na alçada; mudar o nome da pessoa não tira nem dá poder. O que falta está nos requisitos 7 e 8 do BPO (seção 2.3). `bpo.lotes.recusar` e `.liberar`, do repositório da tela, ainda registram pelo nome: em produção estão desligadas |
 | 13 | `bpo_fornecedor` tinha sumido do app do cliente | Voltou só com o nome e o rótulo, e o texto errado deste documento foi corrigido (seção 6) |
-| 14 | A captura da extensão ia direto à vista do cliente | Nasce escondida, com `conferencia: 'captura'` e o cliente dito pela extensão como sugestão, até uma pessoa confirmar na plataforma com `documento.confirmar_origem`. Mudar de pasta, mostrar ou enviar antes disso não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. **É proposta da coordenação ao dono, ainda sem resposta** |
+| 14 | A captura da extensão ia direto à vista do cliente | Regra do adendo de 23/12 no `EXTENSAO.md`: aparece sozinha **só a guia que o portal identificou**; o resto nasce escondido, com `conferencia: 'captura'` e o cliente dito pela extensão como sugestão, até uma pessoa confirmar na plataforma com `documento.confirmar_origem`. Detalhes abaixo. **É proposta da coordenação ao dono, ainda sem resposta** |
+
+**A captura que aparece sozinha.** A extensão manda em `documento.registrar` o campo `identificacao`: `{como: 'portal', cnpj}` quando a própria aba do portal mostrava o CNPJ, ou `{como: 'pessoa'}`. Sem ele, vale `pessoa`. Não existe campo de "confirmado". O arquivo só se solta quando **tudo** isto vale:
+
+- o CNPJ da página é o do cadastro do cliente, conferido no registro e de novo depois da leitura;
+- ele foi registrado como guia e o leitor também o reconheceu como guia;
+- o CNPJ dentro do arquivo, se há algum, é da mesma empresa (mesma raiz). As duas últimas condições são um aperto desta entrega;
+- os mesmos bytes não vieram de um e-mail não confirmado, e ninguém o escondeu nem mudou nesse meio tempo.
+
+Entre a conferência e a leitura ele continua escondido; se o leitor não o lê, espera uma pessoa. Folha e holerite esperam sempre, mesmo quando a extensão diz que é guia, e depois de confirmados só os vê quem tem a área de folha. Nos que esperam, mudar de pasta, mostrar ou enviar antes de confirmar não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. A resposta do registro traz `ao_cliente`: `apos_conferencia`, `espera_confirmacao` ou `nunca` (a pasta do tipo não é visível ao cliente). O teste é `servidor/test/e2-captura.test.ts`.
 
 **O que a tela ganha a tratar:** a fila de conferência passa a ter `captura` (seção 7), e `documento.classificar` pode responder que o tipo ficou só sugerido.
 
@@ -307,7 +316,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 145 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 151 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 380 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -345,7 +354,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 ## 6. Encaixe com as outras trilhas
 
 - **BE-E7A (token da extensão).** Ligado: `registrarRotasDoTimesheet` chama `ligarDispositivos`, e o token de dispositivo vale em `documento.preparar_envio` e `documento.registrar`, e só nelas (`servidor/src/dispositivo.ts`). A captura exige o escritório ligado, o termo aceito, a extensão sem pausa e na versão mínima (cabeçalho `X-Heild-Extensao-Versao`), cliente, SHA-256 e portal ativo. Só o dispositivo que pediu a URL registra o envio. O teste usa o token de verdade (`servidor/test/e2-extensao.test.ts`). Em produção, precisa de `HEILD_SEGREDO_EXTENSAO` (BE-E7A.md).
-- **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
+- **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, identificacao?, nome_arquivo?, competencia?, tipo?}`, que devolve `ao_cliente` (seção 2.7).
 - **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. O repasse ao dispositivo está ligado (`servidor/src/agente.ts`): `armazenamento.configurar` entrega, na mesma transação, todas as raízes ativas da conexão, e o agente para de indexar a pasta pausada.
 - **BE-SYNC (fundação).** Junção feita neste PR, sobre o `backend` `6898ab3` (e depois sobre o `11899cf`, com o Timesheet). Ficou um mecanismo de cada:
   - **O que o cliente recebe:** a lista fechada da E2 passou para `CAMPOS_DO_CLIENTE` (`leitura.ts`), para todas as tabelas, com login próprio ou na demonstração. `INTERNOS` saiu, e campo novo nasce oculto. Da tarefa vão o tipo do pedido e os itens que faltam; do documento, a área; do lote, quem aprovou, sem o id do login. `assinatura`, `bpo_rotina`, `bpo_transacao` e `bpo_documento` não vão mais: nenhuma aparece na tela do cliente. `bpo_fornecedor` vai só com `nome` e `risco`, e só o fornecedor recorrente, porque o lote mostra "fornecedor recorrente" (`app/src/cliente/bpo.tsx`); o banco, o CNPJ e a conferência dele ficam. (Uma versão anterior deste documento dizia que a tela não a usava: estava errado, e o rótulo tinha sumido.) Um teste exige que toda tabela que vai ao cliente tenha a lista.
@@ -380,7 +389,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. `pasta_sugerida` também vem de integrante: aceitar é `documento.mover` por uma pessoa |
 | Cliente trocado por integrante ou por conversa religada | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
-| Capturado pela extensão | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível |
+| Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível |
 | Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
 | Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
 | Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha`; em `descartadas`, `resumo`, `futuro` e `outra_conta`. Com `saldo_final_centavos` nulo, diga que o saldo não foi lido |
