@@ -74,6 +74,27 @@ export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx:
   })) as T
 }
 
+/** Impasse (40P01) e conflito de transação (40001): o Postgres desfez tudo, e repetir a transação inteira é seguro. */
+export const desfeitaPeloBanco = (e: unknown) => ['40P01', '40001'].includes(String((e as { code?: string } | null)?.code))
+
+/** Repete a transação que o banco desfez por impasse. Só serve à que não deixa nada fora do banco. */
+export async function repetirNoImpasse<T>(transacao: () => Promise<T>, o: { vezes?: number; espera?: number; dizer?: (m: string) => void } = {}): Promise<T> {
+  const { vezes = 3, espera = 40, dizer = console.warn } = o
+  for (let vez = 1; ; vez++) {
+    try {
+      return await transacao()
+    } catch (e) {
+      if (!desfeitaPeloBanco(e) || vez >= vezes) throw e
+      dizer(`O banco desfez a transação (${(e as { code: string }).code}); tentando de novo, ${vez + 1} de ${vezes}.`)
+      // Com sorteio, para as duas que se travaram não voltarem juntas.
+      await new Promise((ok) => setTimeout(ok, espera * vez * (0.5 + Math.random())))
+    }
+  }
+}
+
+/** A escrita de uma pessoa: quem perde o impasse é o servidor, que tenta de novo, e não ela. */
+export const gravarNoEscritorio = <T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> => repetirNoImpasse(() => noEscritorio(sql, claims, fazer))
+
 /** Converte bytea (Buffer) em hexadecimal para a resposta JSON. */
 export function paraJson<T extends Record<string, unknown>>(linha: T): T {
   const r: Record<string, unknown> = {}

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { repetirNoImpasse } from '../src/banco/semear.ts'
+import { repetirNoImpasse } from '../src/banco/pg.ts'
 import { banco } from './ajuda.ts'
 
 /** A semente com a API no ar: o impasse no banco repete a transação; outro erro continua derrubando. */
@@ -22,18 +22,17 @@ describe('a semente diante de um impasse', () => {
             await asDuas
             await tx`update t_impasse set n = n + 1 where id = ${segunda}`
           }),
-        (m) => ditos.push(m),
-        1,
+        { dizer: (m) => ditos.push(m), espera: 1 },
       )
     await Promise.all([transacao('a', 'b'), transacao('b', 'a')])
     expect((await banco()`select n from t_impasse order by id`).map((l) => l.n)).toEqual([2, 2])
-    expect(ditos).toEqual(['O banco desfez a transação (40P01); tentando de novo, 2 de 5.'])
+    expect(ditos).toEqual(['O banco desfez a transação (40P01); tentando de novo, 2 de 3.'])
   })
 
   it('outro erro derruba na primeira, e o impasse que não passa derruba na quinta', async () => {
     const vezes = async (code: string) => {
       let n = 0
-      await expect(repetirNoImpasse(async () => { n++; throw Object.assign(new Error('caiu'), { code }) }, () => {}, 1)).rejects.toMatchObject({ code })
+      await expect(repetirNoImpasse(async () => { n++; throw Object.assign(new Error('caiu'), { code }) }, { vezes: 5, espera: 1, dizer: () => {} })).rejects.toMatchObject({ code })
       return n
     }
     expect(await vezes('23503')).toBe(1)

@@ -30,7 +30,7 @@ import {
 } from '@heild/timesheet'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { config } from './config.ts'
-import { noEscritorio, type Sql, type Tx } from './banco/pg.ts'
+import { gravarNoEscritorio, noEscritorio, type Sql, type Tx } from './banco/pg.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { gravarEventos } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
@@ -258,7 +258,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     if (!entrada.success) throw erroDeEntrada(entrada.error.issues)
     if (validar === true && f.tipo === 'escrita') return rep.send({ resultado: 'validado', erros: [], previa: {} })
     try {
-      const dados = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => f.executar(tx, { ctx: s.ctx, dispositivo }, entrada.data as never))
+      const dados = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => f.executar(tx, { ctx: s.ctx, dispositivo }, entrada.data as never))
       if (f.tipo === 'leitura' && f.tabela) {
         // Quem leu o quê: os ids da página e os filtros.
         const linhas = (dados as { linhas?: { id?: string; usuario_id?: string; integrante_id?: string }[] }).linhas ?? []

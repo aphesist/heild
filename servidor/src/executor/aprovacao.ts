@@ -1,7 +1,7 @@
 import { campoNaoEditavel, canonizar, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
-import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { desfeitaPeloBanco, gravarNoEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { assinaturaConfere } from './assinatura.ts'
@@ -64,7 +64,7 @@ export async function decidirCartaoDoExecutor(sql: Sql, s: Sessao, d: DecisaoExe
   const esc = s.claims.escritorio_id
   try {
     if (!chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
-    const r = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, (tx) => decidir(tx, s, d))
+    const r = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, (tx) => decidir(tx, s, d))
     const linhas = (r.corpo as { linhas?: Record<string, unknown> } | null)?.linhas
     if (linhas && Object.keys(linhas).some((t) => TABELAS_DO_PERFIL.has(t))) invalidarEscritorio(esc)
     return r
@@ -369,6 +369,7 @@ async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; car
   try {
     await (deFora ? conferir : rodar)(tx, bs, p)
   } catch (e) {
+    if (desfeitaPeloBanco(e)) throw e
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
     // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
     return pedirAprovacao(tx, p, e, bs).catch((x: unknown) => {

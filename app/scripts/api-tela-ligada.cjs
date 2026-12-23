@@ -465,6 +465,58 @@ let pagina = null
   ok((await p.getByText(/pausada por 30 min/).count()) > 0, 'e continua na tela')
   await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+  /* ---------- 8b. A fila é de cada aba, e a que fica adota a da que fechou ---------- */
+  const alternar = async (nome) => {
+    const antes = await pausadaNoBanco()
+    await p.getByRole('button', { name: nome }).first().click()
+    if (nome === 'Pausar') await p.getByRole('dialog').getByRole('button', { name: 'Pausar' }).click()
+    return (await ate(pausadaNoBanco, (t) => t !== antes, 8000)) !== antes
+  }
+  const outra = await ctx.newPage()
+  outra.setDefaultTimeout(12000)
+  await outra.addInitScript((g) => Object.entries(g).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })))
+  await outra.goto(`${base}#/config/usuarios`)
+  const conviteDela = outra.locator(`[data-convite="${email}"]`)
+  await visivel(conviteDela, 45000)
+  // Sem rede para esta escrita: ela fica na fila da outra aba.
+  let semRede = 0
+  await outra.route(/\/v1\/ferramentas\/(convite\.excluir|usuario\.atualizar)$/, (rota) => (semRede++, rota.abort()))
+  const doConvite = []
+  p.on('request', (r) => r.method() === 'POST' && /\/v1\/ferramentas\/convite\.excluir$/.test(r.url()) && doConvite.push(r.headers()['idempotency-key']))
+  await conviteDela.getByRole('button', { name: 'Cancelar' }).click()
+  await outra.getByRole('dialog').last().getByRole('button', { name: 'Cancelar convite', exact: true }).click()
+  await ate(async () => semRede, (n) => n > 0, 8000)
+  const gravou = await alternar('Religar')
+  ok(semRede > 0 && gravou && doConvite.length === 0 && (await sql`select 1 from convite where destino = ${email}`).length === 1, 'com as duas abas abertas, esta grava o dela e não manda o que é da outra')
+  await outra.close()
+  const gravouDeNovo = await alternar('Pausar')
+  await noBanco(0)
+  ok(gravouDeNovo && doConvite.length === 1 && (await sql`select 1 from convite where destino = ${email}`).length === 0, 'fechada a outra, esta adota o que ela deixou e nada se perde')
+
+  /* ---------- 8c. O token venceu com a página aberta ---------- */
+  const tentativas = []
+  await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+    const q = rota.request()
+    if (!/vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')) return rota.fallback()
+    tentativas.push(q.headers()['idempotency-key'])
+    if (tentativas.length > 1) return rota.fallback()
+    return rota.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'NAO_AUTENTICADO', mensagem: 'Token vencido.' }) })
+  })
+  const trocou = p.waitForRequest((r) => /\/v1\/auth\/demonstracao$/.test(r.url()), { timeout: 8000 }).then(() => true, () => false)
+  ok((await alternar('Religar')) && (await trocou) && tentativas.length === 2 && tentativas[0] === tentativas[1], 'com o token vencido, a tela entra de novo e a escrita vai com a mesma chave')
+  ok((await p.getByText(/^Não foi gravado|sessão caiu/).count()) === 0, 'sem aviso nenhum à pessoa')
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+
+  /* ---------- 8d. A leitura do que mudou falhou: ela é pedida de novo ---------- */
+  let perdidas = 0
+  await p.route(/\/v1\/sincronizar\?.*desde=/, (rota) => (++perdidas <= 2 ? rota.abort() : rota.fallback()))
+  const depoisDaQueda = await mensagem(`Chegou sem rede (${vez}).`)
+  await ate(async () => perdidas, (n) => n >= 2, 10000)
+  await abrirCentral()
+  ok((await visivel(naCentral(depoisDaQueda), 15000)) && perdidas > 2, 'a leitura que não veio é pedida de novo, e o cartão aparece sozinho')
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+  await p.keyboard.press('Escape')
+
   /* ---------- 9. Sigilo: cada conta recebe só o que pode ler, e a tela dela abre inteira ---------- */
   const FIN = ['contrato_honorarios', 'item_contrato', 'cobranca', 'parcela', 'recebimento', 'conta_pagar', 'lancamento', 'conta_bancaria', 'fechamento_financeiro']
   const comoConta = async (nome, modulos, depois) => {
