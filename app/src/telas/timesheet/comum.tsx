@@ -105,7 +105,7 @@ export function TimesheetVazio() {
       icone={DatabaseIcon}
       className="h-full"
       titulo="Ainda não há tempo registrado"
-      descricao="O Timesheet começa a contar quando alguém abre uma tarefa no Painel ou atende no CRM. Este banco foi guardado antes do Timesheet existir: carregue os dados de exemplo para ver as quatro abas funcionando."
+      descricao="O Timesheet começa a contar quando alguém abre uma tarefa no Painel ou atende no CRM. Para ver as quatro abas funcionando, carregue os dados de exemplo."
       acao={
         <Button className="rounded-full" onClick={() => executar(() => semearTimesheet(), { sucesso: 'Dados de exemplo do Timesheet carregados' })}>
           <ClockCountdownIcon /> Carregar os dados de exemplo

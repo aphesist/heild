@@ -71,6 +71,14 @@ const { chromium } = require('playwright')
   const abas = await texto(p.getByRole('tablist').first())
   ok(/Meu tempo[\s\S]*Confirmações[\s\S]*Equipe[\s\S]*Rentabilidade/.test(abas), 'abas na ordem da Coordenação: Meu tempo · Confirmações · Equipe · Rentabilidade')
   ok(/Confirmações\s*\d+/.test(abas), `contador de pendências na aba Confirmações (${abas.replace(/\s+/g, ' ')})`)
+  // O número do menu é o da aba (e muda junto): era um valor fixo do exemplo.
+  const doMenuEDaAba = async () => {
+    const menu = await p.locator('aside, nav').getByRole('button', { name: /^Timesheet/ }).first().getAttribute('aria-description')
+    const aba = (await texto(p.getByRole('tablist').first())).match(/Confirmações\s*(\d+)/)
+    return [Number((menu || '0').match(/\d+/)[0]), aba ? Number(aba[1]) : 0]
+  }
+  const [menuAntes, abaAntes] = await doMenuEDaAba()
+  ok(menuAntes === abaAntes && abaAntes > 0, `o menu e a aba contam as mesmas confirmações (${menuAntes} e ${abaAntes})`)
   const lista = p.getByTestId('ts-lista-dia')
   ok((await lista.locator('li').count()) >= 8, 'linha do dia com sessões, itens pré-preenchidos e lacunas')
   ok(await p.getByText('registradas hoje').count(), 'resumo do dia (registradas, automáticas, confirmadas, sem classificação)')
@@ -163,6 +171,8 @@ const { chromium } = require('playwright')
   if (marcadosAntes) await p.getByRole('button', { name: 'Confirmar tudo marcado' }).click()
   await espera(500)
   ok(marcadosAntes && !(await p.getByText(/marcados com a sugestão/).count()), 'S06-A18 confirmar tudo marcado (em lote)')
+  const [menuDepois, abaDepois] = await doMenuEDaAba()
+  ok(menuDepois === abaDepois && abaDepois < abaAntes, `confirmar em lote baixa o número nos dois (${menuDepois} e ${abaDepois})`)
   // S06-A20: atribuir arquivo sem pessoa
   await p.getByTestId('ts-sem-pessoa').getByRole('button', { name: 'Atribuir' }).first().click()
   await dialogo().getByRole('button', { name: 'Atribuir' }).click()
