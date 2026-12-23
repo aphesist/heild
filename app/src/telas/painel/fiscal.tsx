@@ -891,16 +891,18 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
     <div className="flex flex-col gap-1.5">
       {f.trimestresReinf.slice(tamanho === 'M' ? -2 : 0).map((t) => (
         <div key={t.id} className="bg-raised rounded-md px-3 py-1.5">
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
             <LockSimpleIcon className="size-4 shrink-0" aria-label="travado" />
-            <span className="min-w-0 flex-1 truncate">{t.trimestre}</span>
+            <span className="min-w-0 grow basis-20 truncate" title={t.trimestre}>{t.trimestre}</span>
             {t.complementares > 0 && <Rotulo tom="atencao">{t.complementares} complementar</Rotulo>}
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
-              protocolo
-            </Button>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
-              exportar
-            </Button>
+            <span className="-mr-2 ml-auto flex shrink-0">
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
+                protocolo
+              </Button>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
+                exportar
+              </Button>
+            </span>
           </div>
           {aberto === t.id && (
             <p className="text-muted-foreground pl-6 text-xs">
