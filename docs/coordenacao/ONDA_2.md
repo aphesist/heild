@@ -162,6 +162,7 @@ O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz
 | 23/12 | BE-E2 e BE-E6 | Ao registrar documento, comparar o hash com anexos de e-mail de remetente não confirmado: integrante e automação recusados; pessoa avisada, com registro na trilha | `pacotes/arquivos` | no #68 ou na junção |
 | 23/12 | Coordenação | **#59 (fontes públicas e ferramentas de cálculo) integrado no `backend` em d12ba54** (squash). Conferência própria na junção: typecheck, lint, contratos, API 160 e 2 pulados, B2 38, B3 78, abertos 80, e4b 22. Multa e juros seguem marcados como não conferidos com o Sicalc; quotas e ajuste anual de IRPJ e CSLL, guias com FGTS, ISS e ICMS são recusados. Depois dele nada entra no `backend` antes do PR da BE-SYNC | `backend` | feito |
 | 23/12 | Coordenação | Com o `backend` andando, os PRs de backend ainda abertos ficaram com conflito (contratos gerados, `package.json`, lockfile) e sem CI nos commits novos; cada trilha traz o `backend` uma vez só, depois da BE-SYNC | CI | esperado |
+| 23/12 | BE-E7A | Tela do Timesheet ligada ao servidor precisa mandar `sobreposicao` ao confirmar e ao parar o cronômetro, `motivo` ao descartar sessão de outra pessoa, e usar `ausencia.cancelar`; a busca `extensao.clientes` é nova (para a captura de cliente pessoa física pela extensão) | `app/src/telas/timesheet`, adaptador `api` | quando a tela for ligada à API |
 
 ## 6. Anotações para a passada de beleza
 
