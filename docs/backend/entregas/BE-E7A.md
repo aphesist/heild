@@ -33,7 +33,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (209 passam, 2 pulados; três rodadas seguidas)
+npm test                              # servidor (211 passam, 2 pulados; três rodadas seguidas)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
