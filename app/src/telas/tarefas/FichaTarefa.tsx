@@ -58,6 +58,7 @@ import {
   type ResponsavelE,
   type TarefaE,
 } from './modelo'
+import { EscolhaCurta } from '../painel/ajustes'
 import { AreaTexto, Entrada, GavetaLarga, ResponsavelDe, Secao, StatusE } from './pecas'
 
 export interface CallbacksFicha {
@@ -925,14 +926,14 @@ function PainelAcao({
     return caixa(
       'Não era esta tarefa',
       <>
-        <select aria-label="Tarefa certa" className="bg-popover h-9 rounded-md border px-2 text-sm" value={outra} onChange={(e) => setOutra(e.target.value)}>
+        <EscolhaCurta aria-label="Tarefa certa" value={outra} onChange={(e) => setOutra(e.target.value)}>
           <option value="">Escolha a tarefa em que você estava</option>
           {outras.map((x) => (
             <option key={x.id} value={x.id}>
               {x.atividade_id} · {x.titulo}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         <p className="text-muted-foreground text-xs">Corrige a sessão em curso; vira item de confirmação no Timesheet.</p>
       </>,
       <Button size="sm" className="rounded-full" disabled={!outra} onClick={() => fazer(() => acoesTarefa.naoEraEsta(t.id, { tarefaId: outra }), 'Sessão corrigida: confirme no Timesheet')}>

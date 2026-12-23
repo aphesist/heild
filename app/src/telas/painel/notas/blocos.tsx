@@ -156,7 +156,7 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
           />
           {p.modelos.map((m) => (
             <span key={m} className="inline-flex max-w-full min-w-0 items-baseline gap-1">
-              {m} por <ValorEditavel rotulo={`Caminho de ${m}`} valor={p.caminho[m] ?? ''} vazio="escolher" config={{ tipo: 'escolha', opcoes: caminhos.map((c) => ({ valor: c, rotulo: c })) }} onMudar={(v: string) => gravar(`o caminho de ${m}`, { caminho: { ...p.caminho, [m]: v as CaminhoCaptura } })} />
+              <span className="shrink-0">{m} por</span> <ValorEditavel rotulo={`Caminho de ${m}`} valor={p.caminho[m] ?? ''} vazio="escolher" config={{ tipo: 'escolha', opcoes: caminhos.map((c) => ({ valor: c, rotulo: c })) }} onMudar={(v: string) => gravar(`o caminho de ${m}`, { caminho: { ...p.caminho, [m]: v as CaminhoCaptura } })} />
             </span>
           ))}
         </>
@@ -215,18 +215,21 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
               .slice(0, 3)
           : linhas
         ).map((l) => (
-          <li key={l.item} className="flex items-start gap-2.5 text-sm">
+          <li key={l.item} className="flex items-start gap-x-2.5 text-sm">
             <span className="flex h-5 items-center">
               <IconeSituacao s={l.s} />
             </span>
-            <span className="min-w-20 flex-1 text-pretty">{l.item}</span>
+            {/* O valor que não cabe ao lado desce inteiro para a linha de baixo, em vez de se partir no meio. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2.5">
+            <span>{l.item}</span>
             {edita && l.editor ? (
-              <span className="text-muted-foreground flex max-w-[62%] min-w-0 flex-wrap justify-end gap-x-2.5 gap-y-1 text-right text-xs leading-5">{l.editor}</span>
+              <span className="text-muted-foreground ml-auto flex max-w-full min-w-0 flex-wrap justify-end gap-x-2.5 gap-y-1 text-right text-xs leading-5">{l.editor}</span>
             ) : (
-              <span className="text-muted-foreground max-w-[60%] min-w-0 truncate text-right text-xs leading-5" title={l.valor}>
+              <span className="text-muted-foreground ml-auto max-w-full min-w-0 truncate text-right text-xs leading-5" title={l.valor}>
                 {l.valor}
               </span>
             )}
+            </span>
           </li>
         ))}
       </ul>

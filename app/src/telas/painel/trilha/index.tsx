@@ -16,6 +16,7 @@ import { ListaTarefas } from '@/telas/tarefas/ListaTarefas'
 import { checklistDe, comoIntegrante, criarTarefa, diaMes, diasEntre, HOJE_ISO, useClientesE, useTarefasE, type TarefaE } from '@/telas/tarefas/modelo'
 import { Entrada, GavetaLarga, Secao } from '@/telas/tarefas/pecas'
 import { bloqueio, bloqueiosDaMudanca, gerarTrilha, gravarTrilha, lerTrilha, moldes, moldeSugerido, mudarEstado, nomeSetor, rotuloCiclo, useTrilha, type EstadoTrilha, type IdMolde } from './modelo'
+import { EscolhaCurta } from '../ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
@@ -96,13 +97,13 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
       <div className="bg-raised mx-auto grid w-full max-w-xl gap-3 rounded-lg p-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           Molde
-          <select aria-label="Molde" className="bg-popover h-9 rounded-md border px-2" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
+          <EscolhaCurta aria-label="Molde" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
             {opcoes.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.nome} · {m.marcos.length} marcos{m.id === moldeSugerido(c, tipo) ? ' (sugerido)' : ''}
               </option>
             ))}
-          </select>
+          </EscolhaCurta>
         </label>
         {tipo === 'saida' && (
           <>

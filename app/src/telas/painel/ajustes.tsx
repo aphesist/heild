@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { CaretDownIcon } from '@phosphor-icons/react'
+import type { ComponentProps, ReactNode } from 'react'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -49,5 +50,17 @@ export function Ajuste({ rotulo, ajuda, children }: { rotulo: ReactNode; ajuda?:
       </div>
       {ajuda && <p className="text-muted-foreground text-xs text-pretty">{ajuda}</p>}
     </div>
+  )
+}
+
+/** Escolha curta dentro de widget ou barra de ações (o select do navegador, com a forma e a seta do sistema). */
+export function EscolhaCurta({ className, children, ...props }: ComponentProps<'select'>) {
+  return (
+    <span className={cn('relative inline-flex max-w-full min-w-0 items-center', className)}>
+      <select {...props} className="bg-popover h-8 w-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full border pr-7 pl-3 text-xs">
+        {children}
+      </select>
+      <CaretDownIcon aria-hidden className="text-muted-foreground pointer-events-none absolute right-2.5 size-3" />
+    </span>
   )
 }

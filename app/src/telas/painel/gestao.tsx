@@ -40,6 +40,7 @@ import { gravarGestao, useGestao, type Processo } from './gestao/estado'
 import { Linha, Numero, Tabela } from './Tabela'
 import { moldes, type IdMolde } from './trilha/modelo'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { EscolhaCurta } from './ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
@@ -137,27 +138,27 @@ function EditarVinculos({ u, contas, onFechar }: { u: UsuarioCfg; contas: Usuari
         {setores.map((s) => {
           const v = vinculos.find((x) => x.setor === s)
           return (
-            <select key={s} aria-label={`Vínculo em ${rotuloSetorCurto[s]}`} className="bg-popover h-7 rounded-md border px-1" value={v?.modo ?? ''} onChange={(e) => setVinculos(e.target.value ? [...vinculos.filter((x) => x.setor !== s), { setor: s, modo: e.target.value as 'gestao' | 'execucao' }] : vinculos.filter((x) => x.setor !== s))}>
+            <EscolhaCurta key={s} aria-label={`Vínculo em ${rotuloSetorCurto[s]}`} value={v?.modo ?? ''} onChange={(e) => setVinculos(e.target.value ? [...vinculos.filter((x) => x.setor !== s), { setor: s, modo: e.target.value as 'gestao' | 'execucao' }] : vinculos.filter((x) => x.setor !== s))}>
               <option value="">{rotuloSetorCurto[s]}: sem</option>
               <option value="execucao">{rotuloSetorCurto[s]}: execução</option>
               <option value="gestao">{rotuloSetorCurto[s]}: gestão</option>
-            </select>
+            </EscolhaCurta>
           )
         })}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <select aria-label="Efeito da exceção" className="bg-popover h-7 rounded-md border px-1" value={efeito} onChange={(e) => setEfeito(e.target.value as 'liberar' | 'bloquear')}>
+        <EscolhaCurta aria-label="Efeito da exceção" value={efeito} onChange={(e) => setEfeito(e.target.value as 'liberar' | 'bloquear')}>
           <option value="bloquear">bloquear</option>
           <option value="liberar">liberar (ler)</option>
-        </select>
-        <select aria-label="Tela da exceção" className="bg-popover h-7 rounded-md border px-1" value={excecao} onChange={(e) => setExcecao(e.target.value)}>
+        </EscolhaCurta>
+        <EscolhaCurta aria-label="Tela da exceção" value={excecao} onChange={(e) => setExcecao(e.target.value)}>
           <option value="">sem exceção nova</option>
           {['aba.fiscal', 'aba.dp', 'aba.contabil', 'aba.notas', 'aba.societario', 'aba.financeiro.contratos', 'aba.financeiro.cobrancas'].map((x) => (
             <option key={x} value={x}>
               {x}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
       </div>
       <Entrada aria-label="Motivo da mudança" placeholder="Motivo (obrigatório; vai para o evento)" className="h-8" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       <div className="flex gap-1.5">
@@ -198,15 +199,15 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
     <div className="bg-raised flex flex-col gap-2 rounded-md p-3 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
         {modo === 'ferias' ? 'Quem sai de férias' : 'De'}
-        <select aria-label="De" className="bg-popover h-7 rounded-md border px-1" value={de} onChange={(e) => setDe(e.target.value)}>
+        <EscolhaCurta aria-label="De" value={de} onChange={(e) => setDe(e.target.value)}>
           {contas.map((u) => (
             <option key={u.id} value={u.id}>
               {u.nome}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         {modo === 'ferias' ? 'substituto' : 'para'}
-        <select aria-label="Para" className="bg-popover h-7 rounded-md border px-1" value={para} onChange={(e) => setPara(e.target.value)}>
+        <EscolhaCurta aria-label="Para" value={para} onChange={(e) => setPara(e.target.value)}>
           {contas
             .filter((u) => u.id !== de)
             .map((u) => (
@@ -214,7 +215,7 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
                 {u.nome}
               </option>
             ))}
-        </select>
+        </EscolhaCurta>
         {modo === 'ferias' && (
           <>
             até <input type="date" aria-label="Até" className="bg-background h-7 rounded border px-1" value={ate} onChange={(e) => setAte(e.target.value)} />
@@ -533,14 +534,14 @@ function Processos() {
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="text-xs font-medium">Moldes das trilhas</span>
-        <select aria-label="Molde" className="bg-popover h-8 max-w-full min-w-0 rounded-md border px-1 text-xs" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
+        <EscolhaCurta aria-label="Molde" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
           <option value="">escolha um molde</option>
           {Object.values(moldes).map((m) => (
             <option key={m.id} value={m.id}>
               {m.nome} · versão {g.moldes[m.id]?.versao ?? 1}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         </div>
         {molde && (
           <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
@@ -600,13 +601,13 @@ function Processos() {
             <Entrada aria-label="Nome do processo" placeholder="Nome (ex.: relatório gerencial do mês)" value={nome} onChange={(e) => setNome(e.target.value)} className="h-8" />
             <div className="flex gap-1.5">
               <Entrada aria-label="Regra" value={regra} onChange={(e) => setRegra(e.target.value)} className="h-8" />
-              <select aria-label="Setor do processo" className="bg-popover h-8 rounded-md border px-1" value={setor} onChange={(e) => setSetor(e.target.value)}>
+              <EscolhaCurta aria-label="Setor do processo" value={setor} onChange={(e) => setSetor(e.target.value)}>
                 {['contabil', 'fiscal', 'dp', 'societario', 'notas', 'gestao_atendimento'].map((s) => (
                   <option key={s} value={s}>
                     {rotuloSetorCurto[s as SetorIntegrante]}
                   </option>
                 ))}
-              </select>
+              </EscolhaCurta>
             </div>
             <textarea aria-label="Checklist padrão" rows={2} className="bg-background rounded-md border px-2 py-1" value={itens} onChange={(e) => setItens(e.target.value)} />
             <Button type="submit" size="sm" className="h-7 w-fit rounded-full" disabled={!nome.trim()}>
@@ -705,11 +706,11 @@ function Compliance() {
               setAcao('')
             }}
           >
-            <select aria-label="Cliente do incidente" className="bg-popover h-8 rounded-md border px-1" value={cliente} onChange={(e) => setCliente(e.target.value)}>
+            <EscolhaCurta aria-label="Cliente do incidente" value={cliente} onChange={(e) => setCliente(e.target.value)}>
               {clientes.map((c) => (
                 <option key={c.id}>{c.nome}</option>
               ))}
-            </select>
+            </EscolhaCurta>
             <Entrada aria-label="O que aconteceu" placeholder="O que aconteceu (ligado à mensagem)" value={desc} onChange={(e) => setDesc(e.target.value)} className="h-8" />
             <Entrada aria-label="Ação tomada" placeholder="Ação tomada" value={acao} onChange={(e) => setAcao(e.target.value)} className="h-8" />
             <Button type="submit" size="sm" className="h-7 w-fit rounded-full">
@@ -776,20 +777,20 @@ function Auditoria() {
         <Kpi v="R$ 3,10" r="custo médio de IA por cliente" />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <select aria-label="Ator" className="bg-popover h-7 rounded-md border px-1" value={ator} onChange={(e) => setAtor(e.target.value)}>
+        <EscolhaCurta aria-label="Ator" value={ator} onChange={(e) => setAtor(e.target.value)}>
           <option value="">todos os atores</option>
           {atores.map((a) => (
             <option key={a}>{a}</option>
           ))}
-        </select>
-        <select aria-label="Ferramenta" className="bg-popover h-7 rounded-md border px-1" value={ferr} onChange={(e) => setFerr(e.target.value)}>
+        </EscolhaCurta>
+        <EscolhaCurta aria-label="Ferramenta" value={ferr} onChange={(e) => setFerr(e.target.value)}>
           <option value="">todas as ferramentas</option>
           {['tarefa', 'cliente', 'aprovacao', 'conta', 'documento', 'conversa'].map((f) => (
             <option key={f} value={f}>
               {f}.*
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         <button type="button" aria-pressed={negado} onClick={() => setNegado(!negado)} className={cn('h-7 cursor-pointer rounded-md border px-2', negado && 'bg-foreground text-background')}>
           só negados
         </button>

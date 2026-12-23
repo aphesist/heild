@@ -130,16 +130,16 @@ function Ficha({ t }: { t: TamanhoWidget }) {
       {gaveta === 'fundir' && <GavetaFundir cliente={cliente} onFechar={() => setGaveta(null)} />}
       <div className="flex items-start gap-2">
         {div ? (
-          <div className="bg-warning/10 flex min-w-0 flex-1 items-start gap-2 rounded-md px-3 py-2 text-sm">
+          <div className="bg-warning/10 flex min-w-0 flex-1 flex-wrap items-start gap-2 rounded-md px-3 py-2 text-sm">
             <IconeSituacao s="atencao" className="mt-0.5" />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 grow basis-40">
               <span className="block">Receita × cadastro: {div.campo}</span>
               <span className="text-muted-foreground block text-xs">
                 Receita {div.receita} · aqui {div.cadastro}
               </span>
             </span>
             {t !== 'M' && podeSoc && !/inapta/i.test(div.receita) && (
-              <Button size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={() => setGaveta('receita')}>
+              <Button size="sm" variant="ghost" className="ml-auto shrink-0 rounded-full" onClick={() => setGaveta('receita')}>
                 Versionar
               </Button>
             )}
@@ -152,7 +152,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
         {acoes.length > 0 && <BotaoAcoes acoes={acoes} rotulo="Ações da ficha" />}
       </div>
       {t !== 'M' && (
-        <ol className="border-border relative flex flex-col gap-2.5 border-l pl-4">
+        <ol className="border-border relative ml-1.5 flex flex-col gap-2.5 border-l pl-4">
           {lista.slice(0, 4).map((v) => (
             <li key={v.id} className="relative">
               <span className={cn('absolute top-1.5 -left-[21px] size-2.5 rounded-full', !v.vigente_ate ? 'bg-foreground' : 'bg-sunken ring-border ring-1')} />

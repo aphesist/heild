@@ -300,7 +300,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
 function ItemChegada({ chegou, nome, detalhe, onMarcar }: { chegou: boolean; nome: string; detalhe: string; onMarcar: () => void }) {
   return (
     <li className="flex items-center gap-2 text-sm">
-      <Rotulo tom={chegou ? 'ok' : 'atencao'}>
+      <Rotulo tom={chegou ? 'ok' : 'atencao'} className="min-w-[4.75rem] justify-center">
         {chegou ? <CheckIcon weight="bold" className="text-success size-3" /> : <WarningIcon weight="fill" className="text-warning size-3" />}
         {chegou ? 'chegou' : 'falta'}
       </Rotulo>

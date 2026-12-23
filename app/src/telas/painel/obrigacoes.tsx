@@ -563,7 +563,7 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
               )}
               {o.eventual && <span className="text-muted-foreground ml-1.5 text-xs">eventual</span>}
               {o.falta && <span className="text-warning-text block text-xs">falta {o.falta}</span>}
-              {o.feitoPor && <FeitoPor refId={o.id} quem={o.feitoPor} className="block" />}
+              {o.feitoPor && <FeitoPor refId={o.id} quem={o.feitoPor} className="flex w-fit" />}
             </td>
             <td className="py-1.5 pr-2">
               <OrbDoSetor setor={o.setor} />

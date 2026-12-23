@@ -40,7 +40,10 @@ import { CHAVE_VISAO, gravarDP, lerDP, useDP, useIntegranteDP, visaoDP, type Est
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
 import { Linha, Tabela } from './Tabela'
 import { widgetCicloDeVida } from './trilha/faixa'
+import { EscolhaCurta } from './ajustes'
 import type { CtxAba, WidgetsAba } from './tipos'
+
+const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 /**
  * Trabalhista e DP (S04-T01; 03, 6.5): ciclo do empregado, eSocial e FGTS
@@ -86,7 +89,7 @@ function Visao({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWid
   const v = visaoDP()
   const e = clienteId ? lerDP(clienteId) : undefined
   const contagem: Record<VisaoDP, string> = e
-    ? { rotina: `${e.admissoes.length} admissões · ${e.variaveis.filter((x) => !x.recebido).length} variáveis faltando`, rescisao: `${e.rescisoes.length} rescisões · ${e.simulados.filter((s) => s.status !== 'respondido').length} simulados abertos` }
+    ? { rotina: `${contar(e.admissoes.length, 'admissão', 'admissões')} · ${contar(e.variaveis.filter((x) => !x.recebido).length, 'variável', 'variáveis')} faltando`, rescisao: `${contar(e.rescisoes.length, 'rescisão', 'rescisões')} · ${contar(e.simulados.filter((s) => s.status !== 'respondido').length, 'simulado aberto', 'simulados abertos')}` }
     : { rotina: 'folha, admissões e eSocial da carteira', rescisao: 'rescisões e simulados da carteira' }
   return (
     <div className="flex h-full flex-col justify-center gap-2">
@@ -278,10 +281,10 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
       <div className="flex flex-wrap items-center gap-1.5">
         {!a.contrato && (
           <>
-            <select aria-label="Experiência" value={escolha} onChange={(e) => setEscolha(e.target.value as '45+45' | '90')} className="bg-popover h-7 rounded-md border px-1.5 text-xs">
+            <EscolhaCurta aria-label="Experiência" value={escolha} onChange={(e) => setEscolha(e.target.value as '45+45' | '90')}>
               <option value="45+45">experiência 45+45</option>
               <option value="90">experiência 90 dias</option>
-            </select>
+            </EscolhaCurta>
             <Mini onClick={gerarContrato}>
               <PenNibIcon /> Gerar contrato
             </Mini>
@@ -971,11 +974,11 @@ function Termos({ id }: { id: string }) {
           setQuem('')
         }}
       >
-        <select aria-label="Tipo de termo" value={tipo} onChange={(ev) => setTipo(ev.target.value)} className="bg-popover h-8 rounded-md border px-1.5 text-xs">
+        <EscolhaCurta aria-label="Tipo de termo" value={tipo} onChange={(ev) => setTipo(ev.target.value)}>
           <option>Ciência da política de uso de celular</option>
           <option>Advertência por atraso</option>
           <option>Ciência do regulamento interno</option>
-        </select>
+        </EscolhaCurta>
         <input aria-label="Empregado do termo" value={quem} onChange={(ev) => setQuem(ev.target.value)} placeholder="Empregado" className="bg-background h-8 min-w-0 grow basis-40 rounded-md border px-2 text-sm" />
         <Button type="submit" size="sm" variant="outline" className="h-8 rounded-full" disabled={!quem.trim()}>
           Gerar termo

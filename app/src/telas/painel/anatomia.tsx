@@ -205,15 +205,15 @@ export function FeitoPor({ refId, quem, className }: { refId: string; /** Nome d
   if (!ev && !quem) return null
   if (!ev)
     return (
-      <span className={cn('text-muted-foreground inline-flex items-center gap-1 text-xs', className)}>
-        <RobotIcon className="size-3" /> feito por {quem}
+      <span className={cn('text-muted-foreground inline-flex items-center gap-1 text-xs whitespace-nowrap', className)}>
+        <RobotIcon className="size-3 shrink-0" /> feito por {quem}
       </span>
     )
   return (
     <>
       <Tooltip conteudo="Ver o evento: quem fez, quando e com qual ferramenta">
-        <button type="button" onClick={() => setAberto(ev)} className={cn('text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 hover:underline', className)}>
-          <RobotIcon className="size-3" /> feito por {quem ?? ev.ator_nome ?? 'integrante'}
+        <button type="button" onClick={() => setAberto(ev)} className={cn('text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 whitespace-nowrap hover:underline', className)}>
+          <RobotIcon className="size-3 shrink-0" /> feito por {quem ?? ev.ator_nome ?? 'integrante'}
         </button>
       </Tooltip>
       {aberto && <GavetaEvento evento={aberto} onFechar={() => setAberto(null)} />}
