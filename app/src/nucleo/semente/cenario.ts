@@ -35,7 +35,7 @@ export interface Cenario {
 }
 
 /** Um arquivo por módulo em cenarios/, registrado aqui. */
-const MODULOS: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
+const MODULOS_TELA: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
 
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
 export const PREFIXO_CENARIO = 'esc-cenario:'
@@ -146,7 +146,7 @@ const ajuda = (c: Cenario): Ajuda => ({
  */
 export function comCenarioTela<T>(chave: string, inicial: T): T {
   if (!ativo) return inicial
-  for (const m of MODULOS) {
+  for (const m of MODULOS_TELA) {
     const v = m.tela?.(chave, inicial, ativo, ajuda(ativo))
     if (v !== undefined) return v as T
   }
@@ -315,6 +315,6 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
-  for (const m of MODULOS) m.foto?.(foto, c, escritorioId, ajuda(c))
+  for (const m of MODULOS_TELA) m.foto?.(foto, c, escritorioId, ajuda(c))
   return foto
 }
