@@ -127,6 +127,16 @@ export function posicao(o: EstadoDaPosicao, obter: (id: string) => Marca | undef
   return { visivel: !presa && v.visivel, area: v.area }
 }
 
+/**
+ * O arquivo está em `_escritorio`, a pasta do que é do próprio escritório (na raiz ou nas pastas em que a
+ * Heild grava)? Sem caminho ainda, vale o cliente: o que não tem nenhum é gravado lá.
+ */
+export function naPastaDoEscritorio(caminho: string | null | undefined, raiz: Record<string, unknown> | undefined): boolean {
+  if (!caminho) return true
+  const gravavel = [raiz?.pasta_recebidos, raiz?.pasta_entregas].find((g): g is string => typeof g === 'string' && caminho.startsWith(`${g}/`))
+  return (gravavel ? caminho.slice(gravavel.length + 1) : caminho).startsWith('_escritorio/')
+}
+
 /** Nome de arquivo ou pasta que serve em Windows, Linux e Drive. */
 export function nomeSeguro(n: string, maximo = 150): string {
   // eslint-disable-next-line no-control-regex

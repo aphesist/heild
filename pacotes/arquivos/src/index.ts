@@ -25,7 +25,8 @@ export { copiaValida, ler as lerDocumento, recalcular } from './trabalhador/docu
 export { VALIDADE } from './trabalhador/comum.ts'
 export { atorCliente, clienteVeDocumento, clienteVeSetor, temArea, type AtorCliente } from './nucleo.ts'
 export { idDaConta, idDaPendencia, idDoLogin, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
-export { idDaRaiz } from './ferramentas/armazenamento.ts'
+export { aoMudarPastas, idDaRaiz, type PastasDaConexao } from './ferramentas/armazenamento.ts'
+export { soltarDocumentosDaConversa } from './conversa.ts'
 
 /** Registra as escritas tipadas no catálogo da API. Chamado na carga do módulo do servidor. */
 export function registrarFerramentasDeArquivos(guardar: (o: (typeof operacoes)[number]) => void) {

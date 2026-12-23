@@ -122,6 +122,10 @@ create table public.documento_arquivo (
   leitura_tentativas integer not null default 0,
   -- Quantas vezes ela foi adiada porque o serviço de leitura estava fora do ar (não gasta tentativa).
   leitura_adiada integer not null default 0,
+  -- Desde quando ela está sendo adiada, e em quantas dessas vezes o leitor leu outros arquivos enquanto
+  -- este falhava: aí a culpa é do arquivo.
+  leitura_ciclo_em timestamptz,
+  leitura_ciclos integer not null default 0,
   lida_em timestamptz,
   -- O e-mail de remetente não confirmado que trouxe estes mesmos bytes (remetente.ts).
   suspeita_mensagem_id text,
@@ -138,6 +142,7 @@ create index documento_arquivo_busca on public.documento_arquivo using gin (escr
 create index documento_arquivo_conferencia on public.documento_arquivo (escritorio_id, conferencia) where conferencia is not null;
 create index documento_arquivo_processamento on public.documento_arquivo (processamento_expira_em) where chave_processamento is not null;
 create index documento_arquivo_ler on public.documento_arquivo (atualizado_em) where estado = 'disponivel' and (leitura_estado = 'pendente' or (leitura_estado = 'falhou' and leitura @> '{"indisponivel": true}'));
+create index documento_arquivo_lida on public.documento_arquivo (lida_em) where leitura_estado = 'lida';
 create index documento_arquivo_entrega on public.documento_arquivo (entrega_expira_em) where chave_entrega is not null;
 
 -- Listas de documento: (escritório, cliente, criado_em desc, id desc) e a do escritório inteiro.
@@ -398,6 +403,12 @@ language sql stable security definer set search_path = public as $$
   where a.estado = 'disponivel' and (a.leitura_estado = 'pendente' or (a.leitura_estado = 'falhou' and a.leitura @> '{"indisponivel": true}')) and a.atualizado_em < antes_de
   order by a.atualizado_em limit maximo
 $$;
+-- O leitor é um só para todos os escritórios: responde sim ou não, sem dizer de quem é o outro arquivo.
+create or replace function heild_interno.leitor_leu_outro(este text, desde timestamptz)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.documento_arquivo a where a.leitura_estado = 'lida' and a.lida_em > desde and not (a.escritorio_id = public.escritorio_atual() and a.id = este))
+$$;
 -- A busca no texto. Sob a RLS, o Postgres não leva o operador de busca para o índice (ele não é
 -- `leakproof`) e lê a tabela inteira. Aqui o escritório é fixado por dentro, pelas claims da sessão,
 -- e só saem ids: quem chama ainda passa pela RLS e pelo recorte de `documento`.
@@ -409,7 +420,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)','gravacoes_paradas(timestamptz)','leituras_paradas(timestamptz, integer)'] loop
+  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)','gravacoes_paradas(timestamptz)','leituras_paradas(timestamptz, integer)','leitor_leu_outro(text, timestamptz)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

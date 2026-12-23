@@ -1,0 +1,345 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { lerDocumento, LeitorForaDoAr, retomarLeituras, soltarDocumentosDaConversa, varrer, type Base, type Leitor, type Lido } from '@heild/arquivos'
+import { comEscritorio, contextoDePessoa } from '@heild/processos'
+import { banco, operacao } from './ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+
+/** Os achados da quarta leitura da E2 (docs/backend/entregas/BE-E2.md, "Quarta leitura"). */
+const ESC = 'esc-andrade'
+const INTEGRANTE = { integrante: 'i-atendimento' }
+let m: Mundo
+let base: Base
+let adm: string
+const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as Record<string, any>
+const pronto = (id: string) => esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado !== 'aguardando_conferencia')
+const csv = () => Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`)
+const ok = (r: { status: number; corpo: any }) => {
+  expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+  return r.corpo.dados
+}
+async function subir(e: Record<string, unknown> = {}, o: { cliente_id?: string | null; bytes?: Uint8Array; nome?: string } = {}) {
+  const x = await enviar(m, adm, o.nome ?? 'extrato.csv', { ...(o.cliente_id === null ? {} : { cliente_id: o.cliente_id ?? 'c2' }), ...(o.nome ? {} : { bytes: o.bytes ?? csv() }) })
+  return pronto(ok(await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, ...e })).documento_id)
+}
+const mover = (id: string, e: Record<string, unknown>, o: { integrante?: string } = {}) => ferramenta(m.app, adm, 'documento.mover', { documento_id: id, ...e }, o)
+const confirmar = (id: string, cliente_id: string | null, o: { integrante?: string } = {}) => ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: id, cliente_id }, o)
+async function conversa(cliente_id: string | null, extras: object = {}) {
+  const id = randomUUID()
+  await banco()`insert into conversa (escritorio_id, id, cliente_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, ${`cv-${id}`}, ${cliente_id}, 'gestao_atendimento', 'nova', 'email', now())`
+  await banco()`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo, extras) values (${ESC}, ${`ms-${id}`}, ${`cv-${id}`}, 'entrada', 'email', 'pessoa', 'segue', ${banco().json(extras as never)})`
+  return { conversa_id: `cv-${id}`, mensagem_id: `ms-${id}` }
+}
+async function raiz() {
+  const [ja] = await banco()`select id from raiz_armazenamento where escritorio_id = ${ESC} and localizacao = 'Quarta'`
+  if (ja) return String(ja.id)
+  await mkdir(path.join(m.pasta, ESC, 'Quarta'), { recursive: true })
+  return ok(await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: 'Quarta' }] })).raizes[0] as string
+}
+
+beforeAll(async () => {
+  m = await montarMundo()
+  base = { ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base
+  adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
+})
+afterAll(() => m?.parar())
+
+describe('integrante não mostra documento ao cliente nem o troca de cliente sem pessoa', () => {
+  it('a guia que o cliente via, movida para outro cliente, some dos dois até uma pessoa confirmar', async () => {
+    const d = await subir({ tipo: 'guia', pasta: 'Entregáveis' })
+    expect(d).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true })
+    const r = ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))
+    expect(r).toMatchObject({ visivel_ao_cliente: false, conferencia: 'cliente_mudou' })
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: false, arq: { dono_confirmado: false, conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'c3', cliente_anterior: 'c2' } } })
+    // Nem o próprio integrante desfaz a espera, nem ela se abre por outra porta.
+    expect((await confirmar(d.id, 'c3', INTEGRANTE)).status).toBe(422)
+    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id, mensagem: 'Segue a guia' })).status).toBeGreaterThanOrEqual(400)
+    expect(ok(await confirmar(d.id, 'c3')).visivel_ao_cliente).toBe(true)
+  })
+
+  it('a pasta que o cliente vê vira sugestão; a de dentro do escritório passa; a pessoa move', async () => {
+    const d = await subir({ pasta: 'Interno' })
+    expect(d.visivel_ao_cliente).toBe(false)
+    expect(ok(await mover(d.id, { pasta: 'Entregáveis' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: false, pasta_sugerida: 'Entregáveis' })
+    expect(await doc(d.id)).toMatchObject({ visivel_ao_cliente: false, arq: { pasta: 'Interno' }, extras: { pasta_sugerida: 'Entregáveis' } })
+    ok(await mover(d.id, { pasta: 'Interno/Conferir' }, INTEGRANTE))
+    expect((await doc(d.id)).arq.pasta).toBe('Interno/Conferir')
+    expect(ok(await mover(d.id, { pasta: 'Entregáveis' })).visivel_ao_cliente).toBe(true)
+    expect((await doc(d.id)).extras.pasta_sugerida ?? null).toBeNull()
+  })
+
+  it('o documento sem cliente ganha cliente e pasta visível de uma vez: nada aparece', async () => {
+    const d = await subir({}, { cliente_id: null })
+    ok(await mover(d.id, { cliente_id: 'c2', pasta: 'Entregáveis' }, INTEGRANTE))
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, arq: { dono_confirmado: false }, extras: { pasta_sugerida: 'Entregáveis' } })
+    // Confirmar o cliente não aprova a pasta: ela segue sugestão.
+    ok(await confirmar(d.id, 'c2'))
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+  })
+
+  it('forçar a visibilidade é recusado para mostrar e vale para esconder', async () => {
+    const d = await subir({ pasta: 'Interno' })
+    const forcar = (visivel: boolean | null, o = {}) => ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: d.id, visivel, motivo: 'teste da regra' }, o)
+    const r = await forcar(true, INTEGRANTE)
+    expect(r.corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('documento.enviar_cliente') })
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+    expect(ok(await forcar(true)).visivel_ao_cliente).toBe(true)
+    expect(ok(await forcar(false, INTEGRANTE)).visivel_ao_cliente).toBe(false)
+    // Soltar o que uma pessoa escondeu também mostraria.
+    ok(await mover(d.id, { pasta: 'Entregáveis' }))
+    ok(await forcar(false))
+    expect((await forcar(null, INTEGRANTE)).status).toBe(422)
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+  })
+
+  it('registrar numa pasta visível não publica; a pessoa que move, publica', async () => {
+    const bytes = csv()
+    const p = ok(await ferramenta(m.app, adm, 'documento.preparar_envio', { nome_arquivo: 'x.csv', tipo_conteudo: 'text/csv', tamanho_bytes: bytes.length, cliente_id: 'c2' }, { chave: null, ...INTEGRANTE }))
+    const { 'content-length': _n, ...cabecalhos } = p.cabecalhos
+    void _n
+    expect((await fetch(p.url, { method: 'PUT', headers: cabecalhos, body: bytes as BodyInit })).status).toBe(200)
+    const d = await pronto(ok(await ferramenta(m.app, adm, 'documento.registrar', { envio_id: p.envio_id, tipo: 'guia', pasta: 'Entregáveis' }, INTEGRANTE)).documento_id)
+    expect(d).toMatchObject({ visivel_ao_cliente: false, arq: { estado: 'disponivel', visibilidade_forcada: false, visibilidade_por: 'sistema' } })
+    // Nem no intervalo entre a conferência e a leitura.
+    const [conferido] = await banco()`select argumentos_resumo from evento where escritorio_id = ${ESC} and nome = 'documento.conferido' and resultado_ref = ${d.id}`
+    expect(conferido!.argumentos_resumo).toMatchObject({ visivel_ao_cliente: false })
+    ok(await ferramenta(m.app, adm, 'documento.classificar', { documento_id: d.id, tipo: 'relatorio', confianca: 0.99 }, INTEGRANTE))
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+    expect(ok(await mover(d.id, { pasta: 'Entregáveis' })).visivel_ao_cliente).toBe(true)
+  })
+
+  it('o que o cliente não via não aparece por uma mudança qualquer de integrante', async () => {
+    const d = await subir({ tipo: 'guia', pasta: 'Entregáveis' })
+    // Escondido na linha, com a pasta dizendo que aparece: a regra da pasta mudou e ninguém recalculou.
+    await banco()`update documento set visivel_ao_cliente = false where escritorio_id = ${ESC} and id = ${d.id}`
+    ok(await mover(d.id, { competencia: '2026-10' }, INTEGRANTE))
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+    expect(ok(await mover(d.id, { competencia: '2026-11' })).visivel_ao_cliente).toBe(true)
+  })
+
+  it('pelo MCP, a sessão de uma pessoa vale como integrante', async () => {
+    const d = await subir({ pasta: 'Interno' })
+    const sub = JSON.parse(Buffer.from(adm.split('.')[1]!, 'base64url').toString()).sub as string
+    const ctx = await comEscritorio(m.worker.sql, ESC, (tx) => contextoDePessoa(tx, ESC, sub, 'mcp'))
+    await m.api.registro.chamar(ctx, 'documento.mover', { documento_id: d.id, pasta: 'Entregáveis' }).catch(() => undefined)
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+  })
+})
+
+describe('a mensagem de que o arquivo veio', () => {
+  it('tem de existir e ser da conversa do mesmo cliente', async () => {
+    const [dele, de_outro, sem_cliente] = [await conversa('c2'), await conversa('c3'), await conversa(null)]
+    const tentar = async (mensagem_id: string, cliente_id: string | null = 'c2') => ferramenta(m.app, adm, 'documento.registrar', { envio_id: (await enviar(m, adm, 'extrato.csv', { ...(cliente_id ? { cliente_id } : {}), bytes: csv() })).envio_id, mensagem_id })
+    for (const id of [de_outro.mensagem_id, sem_cliente.mensagem_id, 'ms-nao-existe']) expect((await tentar(id)).corpo, id).toMatchObject({ codigo: 'NAO_ENCONTRADO' })
+    expect((await tentar(dele.mensagem_id, null)).corpo).toMatchObject({ codigo: 'NAO_ENCONTRADO' })
+    expect((await doc(ok(await tentar(dele.mensagem_id)).documento_id)).mensagem_id).toBe(dele.mensagem_id)
+    expect((await doc(ok(await tentar(sem_cliente.mensagem_id, null)).documento_id)).mensagem_id).toBe(sem_cliente.mensagem_id)
+  })
+
+  it('o hash é comparado ao confirmar a origem: o anexo não confirmado não entra por integrante', async () => {
+    const bytes = csv()
+    const e = await conversa(null, { remetente_nao_confirmado: true })
+    await banco()`insert into documento (escritorio_id, id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, backend_id, caminho, mensagem_id)
+      values (${ESC}, ${`dc-${e.mensagem_id}`}, 'outro', 'anexo.csv', 'text/csv', ${bytes.length}, ${sha(bytes)}, 'email', 'pessoa', 'crm:teste', 'anexo.csv', ${e.mensagem_id})`
+    const d = await subir({}, { cliente_id: null, bytes })
+    await banco()`update documento_arquivo set conferencia = 'cliente_desconhecido' where escritorio_id = ${ESC} and id = ${d.id}`
+    expect((await confirmar(d.id, 'c2', INTEGRANTE)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('remetente não confirmado') })
+    expect((await doc(d.id)).cliente_id).toBeNull()
+    ok(await confirmar(d.id, 'c2'))
+    expect((await doc(d.id)).cliente_id).toBe('c2')
+  })
+})
+
+describe('documento do escritório', () => {
+  const marca = async (id: string) => (await doc(id)).metadados?.do_escritorio
+
+  it('só uma pessoa marca, e a marca sai com o cliente', async () => {
+    const d = await subir({}, { cliente_id: null })
+    expect(await marca(d.id)).toBeUndefined()
+    ok(await mover(d.id, { cliente_id: null }, INTEGRANTE))
+    expect(await marca(d.id)).toBeUndefined()
+    ok(await mover(d.id, { cliente_id: null }))
+    expect(await marca(d.id)).toBe(true)
+    ok(await mover(d.id, { cliente_id: 'c2' }))
+    expect(await marca(d.id)).toBeUndefined()
+  })
+
+  it('o que veio de uma mensagem não é do escritório, e a marca não entra pelas outras portas', async () => {
+    const e = await conversa(null)
+    const anexo = await subir({ mensagem_id: e.mensagem_id }, { cliente_id: null })
+    ok(await mover(anexo.id, { cliente_id: null }))
+    expect(await marca(anexo.id)).toBeUndefined()
+    const d = await subir({}, { cliente_id: null })
+    expect((await ferramenta(m.app, adm, 'documento.atualizar', { documento_id: d.id, metadados: { do_escritorio: 'true' } })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    const { arq: _a, ...linha } = await doc(d.id)
+    void _a
+    const gravar = (id: string, extra: object) => operacao(m.app, adm, { tipo: 'linhas', gravar: [{ tabela: 'documento', linha: { ...JSON.parse(JSON.stringify(linha)), id, ...extra } }], remover: [] })
+    for (const [id, extra] of [[d.id, {}], [randomUUID(), { backend_id: 'app:teste' }]] as const) expect((await gravar(id, { ...extra, metadados: { do_escritorio: true } })).corpo.codigo, id).toBe('USE_FERRAMENTA_TIPADA')
+    const r = await operacao(m.app, adm, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [d.id, { metadados: { do_escritorio: true } }] })
+    expect(r.corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
+    expect(await marca(d.id)).toBeUndefined()
+  })
+
+  it('na varredura: estar em _escritorio não marca, estar fora não deixa marcar, e sair de lá tira', async () => {
+    const raiz_id = await raiz()
+    const pasta = path.join(m.pasta, ESC, 'Quarta')
+    await mkdir(path.join(pasta, '_escritorio'), { recursive: true })
+    await mkdir(path.join(pasta, 'Sem dono'), { recursive: true })
+    await writeFile(path.join(pasta, '_escritorio', 'modelo.csv'), csv())
+    await writeFile(path.join(pasta, 'Sem dono', 'solto.csv'), csv())
+    await varrer(base, { escritorio_id: ESC, raiz_id })
+    const achar = async (nome: string) => String((await banco()`select d.id from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and a.raiz_id = ${raiz_id} and d.nome_arquivo = ${nome}`)[0]!.id)
+    const [modelo, solto] = [await achar('modelo.csv'), await achar('solto.csv')]
+    expect(await marca(modelo)).toBeUndefined()
+    for (const id of [modelo, solto]) ok(await mover(id, { cliente_id: null }))
+    expect([await marca(modelo), await marca(solto)]).toEqual([true, undefined])
+    await varrer(base, { escritorio_id: ESC, raiz_id })
+    expect(await marca(modelo)).toBe(true)
+    await rename(path.join(pasta, '_escritorio', 'modelo.csv'), path.join(pasta, 'Sem dono', 'modelo.csv'))
+    await varrer(base, { escritorio_id: ESC, raiz_id })
+    expect((await doc(modelo)).arq.caminho_origem).toContain('Sem dono/')
+    expect(await marca(modelo)).toBeUndefined()
+  })
+})
+
+describe('a conversa religada a outro cliente solta os documentos dela', () => {
+  it('some dos dois, espera uma pessoa, não mexe no que é do cliente novo nem no que o cliente mandou', async () => {
+    const e = await conversa('c2')
+    const d = await subir({ mensagem_id: e.mensagem_id, tipo: 'guia', pasta: 'Entregáveis' })
+    expect(d.visivel_ao_cliente).toBe(true)
+    // Como a BE-E6 guarda hoje: sem a parte física.
+    const cru = `dc-${randomUUID()}`
+    await banco()`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, backend_id, caminho, mensagem_id, visivel_ao_cliente)
+      values (${ESC}, ${cru}, 'c2', 'outro', 'a.pdf', 'application/pdf', 1, 'x', 'email', 'pessoa', 'crm:teste', 'a.pdf', ${e.mensagem_id}, true)`
+    const link = ok(await ferramenta(m.app, adm, 'documento.obter_link', { documento_id: d.id }, { chave: null }))
+    expect(link.url).toBeTruthy()
+    const sub = JSON.parse(Buffer.from(adm.split('.')[1]!, 'base64url').toString()).sub as string
+    const soltar = (cliente_id: string | null) => comEscritorio(m.worker.sql, ESC, async (tx) => soltarDocumentosDaConversa(base, tx, await contextoDePessoa(tx, ESC, sub, 'tela'), { conversa_id: e.conversa_id, cliente_id }))
+    expect(await soltar('c2')).toEqual([])
+    expect((await soltar('c3')).sort()).toEqual([d.id, cru].sort())
+    for (const id of [d.id, cru]) expect(await doc(id), id).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, arq: { dono_confirmado: false, conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'c3', conversa_id: e.conversa_id } } })
+    const eventos = async () => Number((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'documento.cliente_mudou' and resultado_ref = any(${[d.id, cru]})`)[0]!.n)
+    expect(await eventos()).toBe(2)
+    await soltar('c3')
+    expect(await eventos()).toBe(2)
+    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id, mensagem: 'Segue' })).status).toBeGreaterThanOrEqual(400)
+    expect(ok(await confirmar(d.id, 'c3')).visivel_ao_cliente).toBe(true)
+    expect((await doc(d.id)).cliente_id).toBe('c3')
+    // O já confirmado no novo cliente fica; o que a conta do cliente enviou nunca entra.
+    const socio = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Quel Fictícia', email: 'quel.qua@exemplo.test', papel: 'socio' })
+    const x = await enviar(m, socio.token, 'extrato.csv', { bytes: csv() })
+    const do_app = await pronto(ok(await ferramenta(m.app, socio.token, 'documento.registrar', { envio_id: x.envio_id })).documento_id)
+    await banco()`update documento set mensagem_id = ${e.mensagem_id} where escritorio_id = ${ESC} and id = ${do_app.id}`
+    expect(await soltar('c3')).toEqual([cru])
+    expect((await doc(do_app.id)).visivel_ao_cliente).toBe(true)
+  })
+})
+
+describe('o leitor fora do ar', () => {
+  const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: false } as never
+  const leitorQue = (ler: Leitor['ler']): Base => ({ ...base, leitor: { ler } as Leitor })
+  const caido = () => leitorQue(async () => { throw new LeitorForaDoAr('sem resposta') })
+  const criados = async (id: string) => Number((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'documento.criar' and resultado_ref = ${id}`)[0]!.n)
+  const preparar = async (id: string, adiada: number) => {
+    await banco()`delete from pgboss.job where data->>'documento_id' = ${id}`
+    await banco()`update documento_arquivo set leitura_estado = 'pendente', leitura_adiada = ${adiada}, leitura_ciclo_em = now() - interval '6 hours' where escritorio_id = ${ESC} and id = ${id}`
+  }
+  const obter = async (id: string) => ok(await ferramenta(m.app, adm, 'documento.obter', { documento_id: id }, { chave: null }))
+  const sozinho = async () => void (await banco()`update documento_arquivo set lida_em = now() - interval '2 days' where leitura_estado = 'lida'`)
+
+  it('o gatilho da classificação espera o texto; o dono vê o motivo e que é passageiro', async () => {
+    const d = await subir()
+    const antes = await criados(d.id)
+    await banco()`update documento set competencia = null where escritorio_id = ${ESC} and id = ${d.id}`
+    const j = { escritorio_id: ESC, documento_id: d.id }
+    await preparar(d.id, 0)
+    await lerDocumento(caido(), j)
+    expect(await obter(d.id)).toMatchObject({ leitura: 'pendente', leitura_indisponivel: true, leitura_erro: expect.stringContaining('fora do ar') })
+    await sozinho()
+    await preparar(d.id, 11)
+    await lerDocumento(caido(), j)
+    expect(await obter(d.id)).toMatchObject({ leitura: 'falhou', leitura_indisponivel: true, leitura_erro: expect.stringContaining('fora do ar') })
+    expect(await criados(d.id)).toBe(antes)
+    await preparar(d.id, 0)
+    await lerDocumento(leitorQue(async () => ({ leitura: VAZIA, texto: 'texto', miniatura: null })), j)
+    expect(await criados(d.id)).toBe(antes + 1)
+    expect(await obter(d.id)).toMatchObject({ leitura: 'lida', leitura_indisponivel: false, leitura_erro: null })
+  })
+
+  it('o arquivo que derruba o leitor para no segundo ciclo em que os outros foram lidos', async () => {
+    const [d, outro] = [await subir(), await subir()]
+    const j = { escritorio_id: ESC, documento_id: d.id }
+    const ciclo = async (outros: boolean) => {
+      await sozinho()
+      if (outros) await banco()`update documento_arquivo set leitura_estado = 'lida', lida_em = now() where escritorio_id = ${ESC} and id = ${outro.id}`
+      await preparar(d.id, 11)
+      await lerDocumento(caido(), j)
+      return (await doc(d.id)).arq
+    }
+    // Leitor caído para todos: quantos ciclos forem, a culpa não é do arquivo.
+    for (let i = 0; i < 3; i++) expect(await ciclo(false)).toMatchObject({ leitura_estado: 'falhou', leitura_ciclos: 0, leitura: { indisponivel: true } })
+    expect(await ciclo(true)).toMatchObject({ leitura_ciclos: 1, leitura: { indisponivel: true } })
+    const fim = await ciclo(true)
+    expect(fim).toMatchObject({ leitura_estado: 'falhou', leitura_ciclos: 2, leitura: { erro: expect.stringContaining('cai toda vez') } })
+    expect(fim.leitura.indisponivel).toBeUndefined()
+    expect(await obter(d.id)).toMatchObject({ leitura_indisponivel: false, leitura_erro: expect.stringContaining('cai toda vez') })
+    await retomarLeituras(base, new Date(Date.now() + 3_600_000))
+    expect((await doc(d.id)).arq.leitura_estado).toBe('falhou')
+  })
+
+  it('a espera dobra até uma hora', async () => {
+    const d = await subir()
+    const esperas: number[] = []
+    for (let n = 0; n < 11; n++) {
+      await preparar(d.id, n)
+      await lerDocumento(caido(), { escritorio_id: ESC, documento_id: d.id })
+      esperas.push(Math.round(Number((await banco()`select extract(epoch from start_after - created_on) as em from pgboss.job where data->>'documento_id' = ${d.id} and state = 'created'`)[0]!.em) / 10) * 10)
+    }
+    expect(esperas).toEqual([40, 80, 160, 320, 640, 1280, 2560, 3600, 3600, 3600, 3600])
+  })
+
+  it('valor em dúvida não vai para onde os integrantes leem; o certo vai', async () => {
+    const d = await subir()
+    const j = { escritorio_id: ESC, documento_id: d.id }
+    const com = (valor_conferir: string | null) => leitorQue(async () => ({ leitura: { ...VAZIA, campos: { ...VAZIA.campos, valor_centavos: 12345, valor_conferir } } as never, texto: 'texto', miniatura: null }))
+    await preparar(d.id, 0)
+    await lerDocumento(com('mais_de_um_valor'), j)
+    const r = await doc(d.id)
+    expect(r.metadados.valor_centavos).toBeUndefined()
+    expect(r.arq.leitura.campos).toMatchObject({ valor_centavos: 12345, valor_conferir: 'mais_de_um_valor' })
+    await preparar(d.id, 0)
+    await lerDocumento(com(null), j)
+    expect((await doc(d.id)).metadados.valor_centavos).toBe(12345)
+  })
+})
+
+describe('a cópia que vem da pasta do escritório', () => {
+  it('a URL de escrita serve uma vez só', async () => {
+    const raiz_id = await raiz()
+    await mkdir(path.join(m.pasta, ESC, 'Quarta', 'Copia'), { recursive: true })
+    const bytes = csv()
+    await writeFile(path.join(m.pasta, ESC, 'Quarta', 'Copia', 'copia.csv'), bytes)
+    await varrer(base, { escritorio_id: ESC, raiz_id })
+    const [d] = await banco()`select d.id from documento d where d.escritorio_id = ${ESC} and d.nome_arquivo = 'copia.csv'`
+    const destinos: { url: string; cabecalhos: Record<string, string> }[] = []
+    const espiao = Object.assign(Object.create(Object.getPrototypeOf(m.recursos.objetos)), m.recursos.objetos, {
+      assinarPut: async (...a: Parameters<Base['objetos']['assinarPut']>) => {
+        const x = await m.recursos.objetos.assinarPut(...a)
+        destinos.push(x as never)
+        return x
+      },
+    }) as Base['objetos']
+    await esperar(async () => (await doc(d!.id)).arq.leitura_estado, (x) => x !== 'pendente')
+    await banco()`update documento_arquivo set chave_processamento = null, processamento_expira_em = null, leitura_estado = 'pendente' where escritorio_id = ${ESC} and id = ${d!.id}`
+    await lerDocumento({ ...base, objetos: espiao }, { escritorio_id: ESC, documento_id: d!.id })
+    const chave = (await doc(d!.id)).arq.chave_processamento as string
+    expect(chave).toBeTruthy()
+    const destino = destinos.find((x) => decodeURIComponent(x.url).includes(chave))!
+    const { 'content-length': _n, ...cabecalhos } = destino.cabecalhos
+    void _n
+    expect((await fetch(destino.url, { method: 'PUT', headers: cabecalhos, body: 'trocado' })).status).toBe(412)
+    expect(Buffer.from((await m.recursos.objetos.ler(chave, 1000))!)).toEqual(bytes)
+  })
+})

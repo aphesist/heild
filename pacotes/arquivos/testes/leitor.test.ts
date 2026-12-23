@@ -104,7 +104,7 @@ print(json.dumps(r))`
 })
 
 describe('leitor tomado: o que ele deixa na pasta é de fora', () => {
-  const RESPOSTA = JSON.stringify({ versao: 1, origem_texto: 'arquivo', paginas: 1, paginas_lidas: 1, tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, codigo_barras: null, numero: null }, extrato: null, miniatura: true, avisos: [] })
+  const RESPOSTA = JSON.stringify({ versao: 1, origem_texto: 'arquivo', paginas: 1, paginas_lidas: 1, tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: true, avisos: [] })
   /** Um programa no lugar do leitor: faz o que quiser com a pasta e responde certo. */
   async function atacante(corpo: string) {
     const p = path.join(await mkdtemp(path.join(base, 'atacante-')), 'leitor.py')
@@ -163,17 +163,22 @@ describe('leitor tomado: o que ele deixa na pasta é de fora', () => {
 describe('serviço de leitura (produção)', () => {
   it('ocupado e fora do ar são diferentes de arquivo ruim: a leitura volta à fila sem gastar tentativa', async () => {
     let status = 503
-    const s = createServer((_q, r) => void r.writeHead(status, { 'content-type': 'application/json' }).end('{"motivo":"ocupado"}'))
+    let corpo = '{"motivo":"ocupado"}'
+    const s = createServer((_q, r) => void r.writeHead(status, { 'content-type': 'application/json' }).end(corpo))
     await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
     const l = leitorRemoto({ endereco: `http://127.0.0.1:${(s.address() as { port: number }).port}` })
     const p = pedido(Buffer.from('%PDF-1.4'), 'application/pdf', 'x.pdf')
     await expect(l.ler(p)).rejects.toBeInstanceOf(LeitorOcupado)
     for (status of [500, 502, 504]) await expect(l.ler(p), String(status)).rejects.toBeInstanceOf(LeitorForaDoAr)
-    // O pedido errado é defeito nosso: conta como tentativa.
-    status = 400
-    const e = await l.ler(p).catch((x: unknown) => x)
-    expect(e).toBeInstanceOf(Error)
-    for (const C of [LeitorForaDoAr, LeitorOcupado, LeituraFalhou]) expect(e).not.toBeInstanceOf(C)
+    // Só 422 fala do arquivo: 400 é host fora da lista, 404 é endereço errado, e nenhum deles é culpa dele.
+    for (status of [400, 401, 404, 413]) await expect(l.ler(p), String(status)).rejects.toBeInstanceOf(LeitorForaDoAr)
+    // 422 sem motivo conhecido é um proxy no meio; 200 que não é do serviço também.
+    status = 422
+    await expect(l.ler(p)).rejects.toBeInstanceOf(LeitorForaDoAr)
+    corpo = '{"motivo":"com_senha"}'
+    await expect(l.ler(p)).rejects.toBeInstanceOf(LeituraFalhou)
+    status = 200
+    for (corpo of ['<html>manutenção</html>', '{"ok":true}', 'null']) await expect(l.ler(p), corpo).rejects.toBeInstanceOf(LeitorForaDoAr)
     // Ninguém na porta, e a conexão que cai no meio da resposta.
     s.closeAllConnections()
     await new Promise((ok) => s.close(ok))

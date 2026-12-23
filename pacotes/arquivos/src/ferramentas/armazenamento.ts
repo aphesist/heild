@@ -1,12 +1,42 @@
-import { bancoAtual, IdEsquema as Id, pedirJob } from '@heild/dominio'
+import { bancoAtual, IdEsquema as Id, pedirJob, type NomeTabela, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { TIPOS_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, definirEscrita, erro, gravar, naoEncontrei, obter } from '../nucleo.ts'
+import { agora, definirEscrita, erro, gravar, naoEncontrei, obter, type Linha } from '../nucleo.ts'
 import { PastaEsquema, resumo } from '../regras.ts'
 
 export const idDaRaiz = (conexao_id: string, localizacao: string) => `rz${resumo(`${conexao_id}\u0000${localizacao}`)}`
 export const idDaPastaCliente = (raiz_id: string, pasta: string) => `pc${resumo(`${raiz_id}\u0000${pasta}`)}`
+
+/** As pastas ativas de uma conexão `agente_local`, para quem fala com o servidor do escritório. */
+export interface PastasDaConexao {
+  dispositivo_id: string
+  raizes: { id: string; localizacao: string; gravaveis: string[] }[]
+}
+let repassar: ((tx: Transacao, p: PastasDaConexao) => void) | null = null
+/** O pacote do agente depende deste; por isso é o servidor que liga os dois (servidor/src/agente.ts). */
+export const aoMudarPastas = (fn: typeof repassar) => void (repassar = fn)
+
+/**
+ * O agente recebe a lista inteira do que pode abrir, na mesma transação da configuração: o que não vai na
+ * lista sai do índice dele. Conexão parada manda a lista vazia, e o dispositivo trocado também.
+ */
+function repassarAoAgente(tx: Transacao, conexao: Linha, antes: Linha | undefined) {
+  if (conexao.tipo !== 'agente_local' || !repassar) return
+  const vivo = (id: string) => {
+    const d = obter('dispositivo_agente', id)
+    return d && !d.revogado_em
+  }
+  const atual = conexao.credencial_ref as string | null
+  const anterior = antes?.credencial_ref as string | null | undefined
+  if (anterior && anterior !== atual && vivo(anterior)) repassar(tx, { dispositivo_id: anterior, raizes: [] })
+  if (!atual) return
+  const ativa = conexao.situacao === 'ativa'
+  // Pausar ou revogar a conexão de um servidor que já saiu não pode falhar.
+  if (!ativa && !vivo(atual)) return
+  const raizes = ativa ? (tx.ler('raiz_armazenamento' as NomeTabela) as unknown as Linha[]).filter((r) => r.conexao_id === conexao.id && r.situacao === 'ativa') : []
+  repassar(tx, { dispositivo_id: atual, raizes: raizes.map((r) => ({ id: r.id, localizacao: r.localizacao, gravaveis: [r.pasta_recebidos, r.pasta_entregas] })) })
+}
 
 definirEscrita({
   nome: 'armazenamento.configurar',
@@ -30,7 +60,8 @@ definirEscrita({
     const principal = (escritorio?.configuracao as { armazenamento_principal?: string } | null)?.armazenamento_principal
     return bancoAtual().transacao((tx) => {
       const virou = e.situacao === 'ativa' && (!principal || principal === id)
-      gravar(tx, 'conexao_armazenamento', { ...base, ...antes, id, tipo: e.tipo, nome: e.nome, situacao: e.situacao, principal: virou, ...(e.credencial_ref ? { credencial_ref: e.credencial_ref } : {}) })
+      const conexao = { ...base, ...antes, id, tipo: e.tipo, nome: e.nome, situacao: e.situacao, principal: virou, ...(e.credencial_ref ? { credencial_ref: e.credencial_ref } : {}) } as Linha
+      gravar(tx, 'conexao_armazenamento', conexao)
       if (virou && !principal && escritorio) gravar(tx, 'escritorio', { ...escritorio, configuracao: { ...(escritorio.configuracao as object), armazenamento_principal: id }, atualizado_em: agora() })
       const raizes = e.raizes.map((r) => {
         const rid = idDaRaiz(id, r.localizacao)
@@ -39,6 +70,7 @@ definirEscrita({
         if (e.situacao === 'ativa' && r.situacao === 'ativa') pedirJob({ fila: FILAS_ARQUIVOS.varrer, dados: { escritorio_id: esc, raiz_id: rid }, singleton: `${esc}:${rid}` })
         return rid
       })
+      repassarAoAgente(tx, conexao, antes)
       c.evento(tx, { texto: `configurou o armazenamento "${e.nome}" (${e.situacao})`, ref: id, resumo: { tipo: e.tipo, raizes: raizes.length, situacao: e.situacao } })
       return { conexao_id: id, raizes, principal: virou }
     })

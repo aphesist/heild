@@ -236,7 +236,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         texto = { trecho: t.slice(e.a_partir_de, e.a_partir_de + 20_000), proximo: t.length > e.a_partir_de + 20_000 ? e.a_partir_de + 20_000 : null }
       }
       return ok({
-        ...compacto(doc, arq, a), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, paginas: l?.paginas ?? null, campos: l?.campos ?? null,
+        ...compacto(doc, arq, a), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, ...situacaoDaLeitura(arq), paginas: l?.paginas ?? null, campos: l?.campos ?? null,
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(suspeita ? { aviso: avisoSemProva(suspeita) } : {}),
@@ -244,6 +244,14 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       })
     },
   })
+
+  /** Por que o texto ainda não veio: o serviço está fora (tenta de novo sozinho) ou o problema é deste arquivo. */
+  const situacaoDaLeitura = (arq: L) => {
+    const adiada = arq.leitura_estado === 'pendente' && Number(arq.leitura_adiada) > 0
+    const indisponivel = adiada || (arq.leitura_estado === 'falhou' && arq.leitura?.indisponivel === true)
+    const erro = arq.leitura_estado === 'falhou' ? (arq.leitura?.erro ?? (arq.busca_erro ? 'O arquivo não pôde ser buscado na pasta do escritório.' : 'O arquivo não pôde ser lido.')) : null
+    return { leitura_indisponivel: indisponivel, leitura_erro: adiada ? 'O serviço de leitura está fora do ar. A leitura será tentada de novo.' : erro }
+  }
 
   const compacto = (d: L, arq: L | null, a: AtorCliente | null) => ({
     id: d.id, cliente_id: d.cliente_id, tipo: d.tipo, competencia: d.competencia, nome_arquivo: d.nome_arquivo, mime: d.mime, tamanho_bytes: Number(d.tamanho_bytes), versao: d.versao, criado_em: iso(d.criado_em), area: d.extras?.area ?? null, tarefa_id: d.tarefa_id,

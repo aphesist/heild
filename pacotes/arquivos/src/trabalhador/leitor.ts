@@ -19,7 +19,7 @@ import { TipoDocumentoEsquema } from '../regras.ts'
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 /** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal ou o valor, e o leitor não adivinha. */
-export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor'])
+export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor', 'outra_moeda', 'saldo_nao_fecha'])
 export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(600), valor_centavos: z.number().int(), id: z.string().max(200).nullable(), conferir: ConferirEsquema.nullable() })
 export const LeituraEsquema = z.object({
   versao: z.literal(1),
@@ -35,6 +35,8 @@ export const LeituraEsquema = z.object({
     vencimento: Data.nullable(),
     data_emissao: Data.nullable(),
     valor_centavos: z.number().int().nullable(),
+    /** Por que uma pessoa precisa conferir o valor do papel. Nulo: ele está provado. */
+    valor_conferir: z.enum(['mais_de_um_valor', 'rotulo_generico', 'outra_moeda']).nullable(),
     codigo_barras: z.string().regex(/^\d{44,48}$/).nullable(),
     numero: z.string().max(60).nullable(),
   }),
@@ -76,7 +78,7 @@ export interface PedidoLeitura {
 export class LeituraFalhou extends Error {}
 /** O serviço está com outra leitura: não é falha do documento, e a vez dele volta logo. */
 export class LeitorOcupado extends Error {}
-/** O serviço não respondeu ou respondeu com erro dele (5xx). Também não é falha do documento. */
+/** O serviço não respondeu, ou respondeu o que não é sobre o arquivo (erro dele, configuração errada). Também não é falha do documento. */
 export class LeitorForaDoAr extends Error {}
 
 const LEGIVEIS = new Set(['application/pdf', 'application/xml', 'application/x-ofx', 'text/csv', 'text/plain', 'image/png', 'image/jpeg', 'image/webp', 'image/tiff'])
@@ -114,16 +116,15 @@ export function leitorRemoto(o: { endereco: string; tempo_ms?: number }): Leitor
         throw new LeitorForaDoAr('O serviço de leitura não respondeu.', { cause: e })
       }
       const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: pedido, signal: AbortSignal.timeout(o.tempo_ms ?? 240_000) }).catch(semResposta)
-      if (r.status === 422) {
-        const { motivo } = (await r.json().catch(() => ({}))) as { motivo?: string }
-        throw new LeituraFalhou(FALHAS[motivo ?? ''] ?? FALHAS.nao_leu)
+      if (!r.ok) {
+        const { motivo } = ((await r.json().catch(() => null)) ?? {}) as { motivo?: unknown }
+        // Só o 422 do serviço é culpa do arquivo. Um 400 ou 404 é endereço ou host mal configurado: vale para todos.
+        if (r.status === 422 && typeof motivo === 'string' && Object.hasOwn(FALHAS, motivo)) throw new LeituraFalhou(FALHAS[motivo])
+        if (r.status === 503) throw new LeitorOcupado('O serviço de leitura está ocupado.')
+        throw new LeitorForaDoAr(`O serviço de leitura respondeu ${r.status}${typeof motivo === 'string' ? ` (${motivo.slice(0, 40)})` : ''}.`)
       }
-      if (r.status === 503) throw new LeitorOcupado('O serviço de leitura está ocupado.')
-      if (r.status >= 500) throw new LeitorForaDoAr(`O serviço de leitura respondeu ${r.status}.`)
-      if (!r.ok) throw new Error(`O serviço de leitura respondeu ${r.status}.`)
-      const corpo = await lerCorpo(r, 20_000_000).catch(semResposta)
-      const c = Resposta.safeParse(corpo)
-      if (!c.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
+      const c = Resposta.safeParse(await lerCorpo(r, 20_000_000).catch(semResposta))
+      if (!c.success) throw new LeitorForaDoAr('Quem respondeu não é o serviço de leitura.')
       const mini = c.data.miniatura ? Buffer.from(c.data.miniatura, 'base64') : null
       return { leitura: conferirLeitura(c.data.leitura), texto: limparTexto(c.data.texto), miniatura: mini && mini.length <= MINIATURA_MAXIMA ? mini : null }
     },
@@ -140,7 +141,7 @@ async function lerCorpo(r: Response, maximo: number): Promise<unknown> {
   try {
     return JSON.parse(Buffer.concat(partes).toString('utf8'))
   } catch {
-    throw new LeituraFalhou('O leitor não devolveu uma resposta válida.')
+    throw new LeitorForaDoAr('Quem respondeu não é o serviço de leitura.')
   }
 }
 

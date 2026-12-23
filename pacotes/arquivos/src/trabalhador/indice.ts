@@ -4,7 +4,7 @@ import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
-import { chaveDoDocumento, competenciaDaTela, lerCaminho, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
+import { chaveDoDocumento, competenciaDaTela, lerCaminho, naPastaDoEscritorio, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
 import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
 import { substituirAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
@@ -61,7 +61,7 @@ function donoDe(d: Donos, raiz: L, caminho: string) {
  */
 async function darCliente(tx: Tx, doc: L, cliente_id: string | null): Promise<boolean> {
   try {
-    await tx.savepoint((sp) => sp`update documento set cliente_id = ${cliente_id} where id = ${doc.id}`)
+    await tx.savepoint((sp) => sp`update documento set cliente_id = ${cliente_id}, metadados = metadados - 'do_escritorio' where id = ${doc.id}`)
   } catch (e) {
     if ((e as { code?: string }).code !== '23001') throw e
     return false
@@ -174,6 +174,8 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       continue
     }
     const p = posicao(doc, arq, marcas)
+    // Saiu de `_escritorio`: deixa de ser do escritório até uma pessoa dizer de novo.
+    if (doc.metadados?.do_escritorio !== undefined && !naPastaDoEscritorio(i.caminho, raiz)) await tx`update documento set metadados = metadados - 'do_escritorio' where id = ${doc.id}`
     await tx`update documento_arquivo set id_externo = ${i.id_externo}, caminho_origem = ${i.caminho}, versao_externa = ${i.versao_externa}, modificado_em = ${i.modificado_em}, bytes_ausentes_desde = null, pasta = ${arq.pasta}, pasta_fixada = ${arq.pasta_fixada}, dono_confirmado = ${a.dono_confirmado}, sha256_origem = ${i.sha256},
       conferencia = ${arq.conferencia ?? null}, conferencia_detalhe = ${jsonOuNulo(tx, arq.conferencia_detalhe)} where id = ${doc.id}`
     await tx`update documento set nome_arquivo = ${mudouLugar ? lido.nome : doc.nome_arquivo}, caminho = ${i.caminho}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta: arq.pasta })} where id = ${doc.id}`

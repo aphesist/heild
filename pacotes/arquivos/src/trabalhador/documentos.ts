@@ -21,10 +21,12 @@ export async function substituirAnterior(tx: Tx, doc: L) {
 
 /* ---------- 1. Conferir o que subiu ---------- */
 
+const ESPERA_PESSOA = 'Registrado por integrante: o cliente vê quando uma pessoa mostrar ou aprovar o envio.'
+
 export async function conferir(b: Base, j: JobDocumento) {
   const x = await em(b, j.escritorio_id, async (tx) => {
     const r = await carregarDocumento(tx, j.documento_id)
-    const [envio] = await tx`select sha256_declarado, automatico from envio_arquivo where documento_id = ${j.documento_id}`
+    const [envio] = await tx`select sha256_declarado, automatico, dispositivo_id from envio_arquivo where documento_id = ${j.documento_id}`
     return r && { ...r, envio }
   })
   if (!x || x.arq.estado !== 'aguardando_conferencia' || !x.arq.chave_processamento) return
@@ -54,9 +56,15 @@ export async function conferir(b: Base, j: JobDocumento) {
       await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.recusado', ferramenta: 'documento.registrar', texto: `Recusou ${nomeNaTrilha(doc)}: ${motivo}`, argumentos_resumo: { motivo, ...email } })
       return
     }
-    const p = posicao(doc, { ...arq, estado: 'disponivel' }, await carregarMarcas(tx, [{ pasta: arq.pasta, cliente_id: doc.cliente_id }]))
+    // Mostrar ao cliente é de uma pessoa: o que um integrante registra numa pasta que ele vê fica escondido
+    // até alguém mostrar ou aprovar o cartão de `documento.enviar_cliente`. A captura da extensão é da pessoa dela.
+    const seguro: L = { ...arq, estado: 'disponivel' }
+    const segurar = x.envio?.automatico !== false && !x.envio?.dispositivo_id && doc.origem !== 'upload_cliente_app' && arq.visibilidade_forcada === null
+    if (segurar) seguro.visibilidade_forcada = false
+    const p = posicao(doc, seguro, await carregarMarcas(tx, [{ pasta: arq.pasta, cliente_id: doc.cliente_id }]))
     const [igual] = await tx`select id from documento where hash_sha256 = ${hash!} and cliente_id is not distinct from ${doc.cliente_id} and id <> ${doc.id} and arquivado_em is null order by criado_em limit 1`
     await tx`update documento_arquivo set estado = 'disponivel', suspeita_mensagem_id = ${suspeita?.mensagem_id ?? null} where id = ${doc.id}`
+    if (segurar) await tx`update documento_arquivo set visibilidade_forcada = false, visibilidade_motivo = ${ESPERA_PESSOA}, visibilidade_por = 'sistema' where id = ${doc.id}`
     await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
     await substituirAnterior(tx, doc)
     await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}${suspeita ? `: ${naTrilha(suspeita)}` : ''}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null, ...email } })
@@ -73,10 +81,15 @@ const OCUPADO_S = 20
 /**
  * O leitor fora do ar não gasta tentativa: o documento espera cada vez mais (de 40 segundos a 1 hora).
  * Depois destas, umas seis horas, aparece como `falhou` por indisponibilidade, e o relógio o devolve a
- * `pendente` (`retomarLeituras`). O arquivo que derruba o serviço entra aqui também: a espera crescente
- * é o que impede um só de ocupar o leitor.
+ * `pendente` (`retomarLeituras`).
  */
 const ADIAMENTOS_LEITURA = 12
+/**
+ * O arquivo que derruba o serviço chega aqui igual ao leitor fora do ar, e cada queda para a leitura de
+ * todos. O que separa os dois casos é o que aconteceu com os outros: ciclo em que outro documento foi
+ * lido conta contra este, e no segundo a leitura dele acaba de vez.
+ */
+const CICLOS_LEITURA = 2
 const ESPERA_MAXIMA_S = 3600
 
 export async function ler(b: Base, j: JobDocumento) {
@@ -114,15 +127,18 @@ export async function ler(b: Base, j: JobDocumento) {
       return
     }
     if (e instanceof LeitorForaDoAr) {
+      // A mensagem diz o que o serviço respondeu (400 é configuração errada), nunca a URL.
+      console.error(JSON.stringify({ nivel: 'erro', tarefa: 'ler_documento', id: doc.id, erro: e.message }))
       const [a] = await em(b, j.escritorio_id, async (tx) => {
-        const r = await tx`update documento_arquivo set leitura_tentativas = leitura_tentativas - 1, leitura_adiada = leitura_adiada + 1 where id = ${doc.id} returning leitura_adiada as n`
+        const r = await tx`update documento_arquivo set leitura_tentativas = leitura_tentativas - 1, leitura_adiada = leitura_adiada + 1, leitura_ciclo_em = case when leitura_adiada = 0 then now() else leitura_ciclo_em end where id = ${doc.id} returning leitura_adiada as n, leitura_ciclos as ciclos`
         const n = Number(r[0]?.n ?? 0)
+        if (n >= ADIAMENTOS_LEITURA) return tx`update documento_arquivo set leitura_ciclos = leitura_ciclos + (case when heild_interno.leitor_leu_outro(id, leitura_ciclo_em) then 1 else 0 end) where id = ${doc.id} returning leitura_adiada as n, leitura_ciclos as ciclos`
         if (n < ADIAMENTOS_LEITURA) await pedir(b, tx, F.ler, j, { singleton: doc.id, depois: Math.min(OCUPADO_S * 2 ** n, ESPERA_MAXIMA_S) })
         return r
       })
       if (Number(a?.n ?? 0) < ADIAMENTOS_LEITURA) return
-      falha = 'O serviço de leitura está fora do ar. A leitura será tentada de novo.'
-      indisponivel = true
+      indisponivel = Number(a?.ciclos ?? 0) < CICLOS_LEITURA
+      falha = indisponivel ? 'O serviço de leitura está fora do ar. A leitura será tentada de novo.' : 'O leitor cai toda vez que abre este arquivo.'
     } else if (e instanceof LeituraFalhou) falha = e.message
     else if (Number(conta?.n) >= TENTATIVAS_LEITURA) falha = 'O leitor não conseguiu terminar este arquivo.'
     else throw e
@@ -157,10 +173,11 @@ export async function ler(b: Base, j: JobDocumento) {
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
     const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
     const campos = l && {
-      ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), ...(l.campos.valor_centavos !== null ? { valor_centavos: l.campos.valor_centavos } : {}),
+      ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), // Valor em dúvida não vai para onde os integrantes leem: a conferência da guia o tomaria por certo.
+      ...(l.campos.valor_centavos !== null && !l.campos.valor_conferir ? { valor_centavos: l.campos.valor_centavos } : {}),
       ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto && !setor ? { texto_extraido: limparCaracteres(lido!.texto.slice(0, 2000)) } : {}),
     }
-    await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
+    await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), leitura_ciclos = ${falha ? tx`leitura_ciclos` : 0}, pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : {}) })} where id = ${doc.id}`
@@ -170,8 +187,9 @@ export async function ler(b: Base, j: JobDocumento) {
     })
     // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
     // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez. E nunca o
-    // de pessoal, que não é do Contábil.
-    if (!setor && doc.cliente_id && !competencia && r.doc.origem !== 'nuvem_escritorio') {
+    // de pessoal, que não é do Contábil. Com o leitor fora do ar, o evento espera o texto: sem ele, o
+    // procedimento rodaria no vazio, e o segundo evento cairia na execução já parada.
+    if (!indisponivel && !setor && doc.cliente_id && !competencia && r.doc.origem !== 'nuvem_escritorio') {
       await b.eventos.gravar(tx, sistema(j.escritorio_id), { setor, nome: 'documento.criar', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Recebeu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { documento_id: doc.id } })
     }
   })
@@ -250,7 +268,7 @@ export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null
   try {
     const c = await conectorDaRaiz(b, j.escritorio_id, arq.raiz_id)
     if (!c) throw new ErroConector('ORIGEM_INDISPONIVEL', 'A conexão com o armazenamento está pausada.')
-    const destino = await b.objetos.assinarPut({ chave, tipo_conteudo: doc.mime, validade_s: VALIDADE.url_s })
+    const destino = await b.objetos.assinarPut({ chave, tipo_conteudo: doc.mime, uma_vez: true, validade_s: VALIDADE.url_s })
     await comPrazo(PRAZO, (s) => c.conector.obter({ raiz_id: arq.raiz_id, id_externo: arq.id_externo, caminho: arq.caminho_origem, destino, tamanho_maximo: TAMANHO_MAXIMO }, s))
     // O hash é sobre o que chegou; o que o conector diz não vale como prova.
     const bytes = await b.objetos.ler(chave, TAMANHO_MAXIMO)

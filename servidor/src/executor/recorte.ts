@@ -183,6 +183,9 @@ function conferirCartao(antes: Linha | undefined, linha: Linha | null) {
 }
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null) {
+  // A marca libera o documento para a conversa de qualquer cliente: só a ferramenta que a confere grava.
+  const doEscritorio = (l: Linha | null | undefined) => (l?.metadados as { do_escritorio?: unknown } | null | undefined)?.do_escritorio
+  if (linha && doEscritorio(linha) !== undefined && canonizar(doEscritorio(antes) ?? null) !== canonizar(doEscritorio(linha))) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'documento.metadados', mensagem: 'Quem diz que o documento é do escritório é uma pessoa, por documento.mover com cliente_id nulo.' })
   const doIndice = (l: Linha | null | undefined) => String(l?.backend_id ?? '').startsWith('arq:')
   if (!linha || (!doIndice(antes) && !doIndice(linha))) return
   const mudou = antes ? PROTEGIDOS.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null)) : 'backend_id'
