@@ -23,7 +23,7 @@ Para ver os estados sem esperar: julia.ramos@ com `VENC-2345-6789` (vencido), lu
 
 `nucleo/semente/cenarios/equipe-base.ts` tem o auxiliar comum, `completarEquipe(foto, tamanho, c)`: tamanho é o número de contas ativas, só acrescenta, é idempotente e usa ids e nomes determinísticos (`cn-u<n>`). O `cenarioEquipe` (em `cenarios/equipe.ts`, último da lista `MODULOS`) usa o auxiliar para `cen:iN`, de 1 a 200 pessoas, sempre com a Fernanda Lima; para menos gente, quem sobra fica desativado. Entra também quem espera o primeiro acesso em cada estado do código, e a equipe já vem dentro dos canais de conversa (sem isso, `useSincronizarCanais` incluía um por um ao abrir e a tela travava). **Vale para todas as telas**: com `cen:i200`, as das outras trilhas também veem 200 pessoas.
 
-**Achado para outras trilhas (já existia sem a equipe):** com `i200`, navegando em sequência na mesma sessão, o Painel › Contábil e o Painel › Consultoria ficam mais de 12 s sem responder, e o `ui-lab-qa` em paralelo não consegue tirar parte dos prints. Abertas sozinhas, as mesmas telas carregam em menos de 1 s. Com `cen:i3`, `#/bpo/rentabilidade` tem dois achados de "vão" (WF-QA-B).
+**Achado para outras trilhas (já existia sem a equipe):** com `i200`, navegando em sequência na mesma sessão, o Painel › Contábil e o Painel › Consultoria ficam mais de 12 s sem responder. Abertas sozinhas, carregam em menos de 1 s. A WF-QA-B achou a causa provável (um trabalho simulado que não terminava nos cenários) e o conserto chega com o #71. Com `cen:i3`, `#/bpo/rentabilidade` tem dois achados de "vão" (WF-QA-B).
 
 ## Arquivos compartilhados (acréscimo)
 
@@ -79,20 +79,21 @@ Na mão: entre como Fernanda (código do app: 123456) → Configurações › Eq
 
 ## Testes
 
-Sobre o branch com o `wireframe` de 23/12 (cb8f397) mesclado, no modo local (sem `.env.local`).
+Depois das correções da revisão, sobre o branch com o `wireframe` que já tem o CRM (#63 e #72), no modo local (sem `.env.local`).
 
 | Verificação | Resultado |
 | --- | --- |
 | `npm run typecheck` e `npm run build` (com as regras de rolagem e de raios) | passam |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c`), antes do montador dos cenários | 18 arquivos, 896 verificações, 0 falhas |
-| Depois do montador (só muda os cenários): build, `fundacao-fumaca`, `s09`, `s09c` | passam (26, 48 e 85) |
-| `s09c-equipe-contas.cjs` (novo) | 85/85 |
-| `qa-edicao.cjs` | 198 casos, 0 com falha |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c`) | 19 arquivos, 1143 verificações, 0 falhas |
+| `s09c-equipe-contas.cjs` | 115/115 |
+| `qa-edicao.cjs` | 258 casos, 0 com falha |
 | `ui-lab-qa.cjs`, fichas `equipe-*` (5 larguras) | 391 casos, 0 achados |
-| `ui-lab-qa.cjs`, telas Equipe, Diretório e Escritório (5 larguras × 4 variantes) | 60 casos, 0 achados |
-| `ui-lab-qa.cjs`, telas Equipe e Diretório com 1, 3, 15, 50 e 200 pessoas (`cen:`) | 60 casos, 0 achados |
-| `ui-lab-qa.cjs`, comunicação interna com 3, 15 e 50 pessoas | 30 casos, 0 achados |
-| `ui-lab-qa.cjs`, widgets Time, Carga, Equipe, Produtividade e Permissões | 790 casos, 0 achados |
-| `ui-lab-qa.cjs`, todas as telas com `cen:i3` | 156 casos; só os 2 do BPO, que já existiam |
+| `ui-lab-qa.cjs`, telas Equipe, Diretório e Escritório (claro e escuro) | 30 casos, 0 achados |
+| `ui-lab-qa.cjs`, Equipe e Diretório com 1, 3, 15, 50 e 200 pessoas (`cen:`), antes das correções | 60 casos, 0 achados |
+| `ui-lab-qa.cjs`, comunicação interna com 3, 15 e 50 pessoas, antes das correções | 30 casos, 0 achados |
+| `ui-lab-qa.cjs`, widgets Time, Carga, Equipe, Produtividade e Permissões, antes das correções | 790 casos, 0 achados |
+| `ui-lab-qa.cjs`, todas as telas com `cen:i3`, antes das correções | 156 casos; só os 2 do BPO, que já existiam |
+
+A repetir depois de trazer o #71 (conserto do trabalho simulado que não terminava): o QA visual das telas com 200 itens.
 
 Prints olhados em 390, 768, 1024, 1440 e 1920, claro e escuro.
