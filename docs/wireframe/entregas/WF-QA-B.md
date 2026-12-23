@@ -45,8 +45,6 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 - `CampoEscolha` (lista nativa) corta o texto longo sem reticências.
 - Central de aprovações no Lab: 45 vãos (de 300 a 690px) sob "Decisões nesta demonstração" e no fim da coluna; já existiam.
 - `BarraUso` deixa o valor quebrar no meio quando o rótulo é longo.
-
-- O convite de exemplo `cv-carla` vence em 23/11/2026. Depois dessa data o `s09-arquivos-config.cjs` falha, com ou sem este branch; com o relógio do navegador em 18/11 ele passa. Sugiro a validade relativa ao dia da demonstração.
 - **Conflito com o `wf-qa-a`:** os dois mexeram no `ui-lab-qa.cjs`. Fica a gravação de lá (`semFoto`, com a segunda tentativa) no lugar da minha (`semPrint`), e as duas coisas no laço das telas: o `fotografar` com a medição da página aberta e o nome da rota com `#passo`.
 
 ## Testes
@@ -54,14 +52,14 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (com as regras de rolagem e raio) e typecheck | passam |
-| `ui-lab-qa.cjs`, telas do grupo | 14 (claro) e 15 (escuro) antes, 0 depois; cenários na seção 8 do `QA_INTERFACE.md` |
+| `ui-lab-qa.cjs`, telas do grupo | 15 (claro) e 15 (escuro) antes, 0 depois; cenários na seção 8 do `QA_INTERFACE.md` |
 | `ui-lab-qa.cjs`, Lab | 55 antes e 55 depois, todos de componente compartilhado |
 | `qa-interface.cjs` | 109 antes (soma das quatro larguras), 0 depois; parte da queda é da régua (seção 8) |
 | `qa-edicao.cjs` | 258 casos, 0 falhas |
 | `qa-financeiro-bpo.cjs` (novo) | passa |
 | `fundacao-fumaca`, `s01` a `s08`, `s06b`, `s08a` a `s08d`, `s09b`, `s10` | passam |
-| `s09-arquivos-config` | passa com o relógio do navegador em 18/11/2026; no dia real falha, também no código de partida (convite de exemplo vencido) |
+| `s09-arquivos-config` | passa no dia real, com a validade de convite pelo relógio da demonstração que veio do `wireframe` |
 
 O `qa-financeiro-bpo.cjs` cobre: vazio explicado em todas as abas, escritório sem contratos, 200 itens com teto de página, trabalhos simulados que terminam uma vez só, edição no lugar gravada e recusada com motivo, celular, formulários que não acusam ao abrir e resposta do contato no WhatsApp.
 
-A suíte rodou ao longo dos últimos acertos. Depois do último (`AprovacoesBpo.tsx`), repeti build, telas do grupo (claro, escuro, membro e 1 item), `qa-financeiro-bpo`, `s08` e `s08c`.
+A suíte rodou ao longo dos últimos acertos. Depois do último (`AprovacoesBpo.tsx`), repeti build, telas do grupo (claro, escuro, membro e 1 item), `qa-financeiro-bpo`, `s08` e `s08c`. Com o `wireframe` juntado, repeti build, `s07`, `s09`, `fundacao-fumaca` e `qa-financeiro-bpo`.

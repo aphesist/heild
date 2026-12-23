@@ -204,8 +204,8 @@ Pastas `telas/financeiro` e `telas/bpo`. O que mudou em cada item da seção 3 e
 
 | `ui-lab-qa.cjs`, rotas do Financeiro e do BPO, cinco larguras | Casos | Antes | Depois |
 | --- | --- | --- | --- |
-| Escritório completo, claro | 195 | 14 (9 reais e 5 falsos, de `<details>` fechado) | 0 |
-| Escritório completo, escuro | 195 | 15 (todos reais) | 0 |
+| Escritório completo, claro | 195 | 15 | 0 |
+| Escritório completo, escuro | 195 | 15 | 0 |
 | Escritório pequeno (Horizonte) | 100 | 0 | 0 |
 | Membro | 100 | 0 | 0 |
 | Cenário 0 itens | 100 | não medido | 0 |
