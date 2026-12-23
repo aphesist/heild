@@ -381,6 +381,19 @@ describe('uma pergunta por vez', () => {
     expect([perguntas(), envios().length, m.eventos.size]).toEqual([antes + 1, 2, 1])
   })
 
+  it('o "não chegou" de antes do reenvio não serve depois dele: pergunta de novo, na hora, e acha', async () => {
+    const n = await comNota()
+    const { enviar } = await emDuvida(n, { chegou: false })
+    expect(await porta(`${n.chave}:confirmada`)).toBeNull()
+    // Chega à SEFAZ, e a resposta se perde.
+    m.estado.derrubar_evento = true
+    await expect(enviar()).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.derrubar_evento = false
+    const antes = perguntas()
+    expect(await porta(`${n.chave}:confirmada`)).toMatchObject({ repetido: true })
+    expect([perguntas(), envios().length, m.eventos.size]).toEqual([antes + 1, 2, 1])
+  })
+
   it('quem manda repetir logo depois da resposta não faz perguntar de novo, e lê quando dá', async () => {
     const n = await comNota()
     const { cartao_id } = await emDuvida(n, { chegou: false })

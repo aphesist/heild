@@ -395,8 +395,10 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const resolucao = so_pergunta ? { ...(soPediuPergunta ? soProtocolo(linha.resolucao) : linha.resolucao), so_perguntar: true, ...(ordem ? { ordem } : {}) } : (soProtocolo(linha.resolucao) ?? (naFila && pessoaDa(linha.resolucao) ? { por: linha.resolucao.por, por_id: linha.resolucao.por_id, em: linha.resolucao.em } : null))
     // Pode ter saído, e não há registro do quê: é de antes de a Heild guardar isto.
     const semMarca = cap.marca && (duvida || linha.duvida_encerrada) && !(linha.saidas as Saida[]).length ? [{ marca: null, cartao_id: linha.cartao_id, entrada: linha.entrada, em: linha.criado_em } as Saida] : []
+    // A resposta guardada sai da linha enquanto se tenta, e só volta se nada sair: se o processo cair, ela
+    // pode ser de antes do envio, e "não chegou" seria falso.
     await tx`
-      update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
+      update conexao_execucao set situacao = 'em_andamento', ultima_resposta = null, tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
         entrada = ${tx.json(pedido.entrada as never)}, cartao_id = ${pedido.cartao_id}, proxima_em = null, saidas = saidas || ${tx.json(semMarca as never)}::jsonb, resolucao = ${resolucao ? tx.json(resolucao as never) : null}, perguntado_em = case when ${conferir && (!ultima || (negada && ultima.codigo === 'RECUSADO'))} then ${agora} else perguntado_em end, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
     return { x, conferir, so_pergunta, automatica: soPediuPergunta, ultima, antes: linha, pessoa_id: pessoaDa(linha.resolucao) ?? pessoaDa(ordem?.resolucao), aprovada, pedido, duvida: duvida || Boolean(informado), negada, informado, vista, desde: linha.terminado_em ? new Date(linha.terminado_em) : null, decisao: negada ? (linha.resolucao as Linha) : null }
   })
@@ -513,7 +515,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       await fecharComErro(d, tx, x, erro, r.situacao, Date.now() - inicio, r.em)
       // A pessoa disse que não saiu e o órgão não mostrou: a dúvida acaba, e não há prova. Fica escrito.
       const semProva = posse.duvida && !incerto && posse.decisao ? { por: posse.decisao.por, em: posse.decisao.em, recusa: erro.codigo_externo, texto: erro.message } : null
-      await tx`update conexao_execucao set pode_ter_saido = ${incerto}, perguntado_em = case when ${enviou} then null else perguntado_em end, ultima_resposta = case when ${enviou} then null else coalesce(${visto.resposta ? tx.json(visto.resposta as never) : null}, ultima_resposta) end, duvida_encerrada = coalesce(${semProva ? tx.json(semProva) : null}, duvida_encerrada), recusas_vistas = case when ${r.situacao === 'falhou'} then '{}' else recusas_vistas end where id = ${x.execucao_id}`
+      const resposta = enviou ? null : (visto.resposta ?? posse.antes.ultima_resposta ?? null)
+      await tx`update conexao_execucao set pode_ter_saido = ${incerto}, perguntado_em = case when ${enviou} then null else perguntado_em end, ultima_resposta = ${resposta ? tx.json(resposta as never) : null}, duvida_encerrada = coalesce(${semProva ? tx.json(semProva) : null}, duvida_encerrada), recusas_vistas = case when ${r.situacao === 'falhou'} then '{}' else recusas_vistas end where id = ${x.execucao_id}`
       if (posse.so_pergunta) {
         // Perguntar não é uma tentativa nova: a dúvida é de antes, e é de lá que se conta a espera.
         const resolucao = volta ? volta.resolucao : soProtocolo(atual?.resolucao as Linha | null)

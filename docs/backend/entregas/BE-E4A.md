@@ -88,8 +88,8 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | Suíte | Testes |
 | --- | --- |
 | Cofre | 84 |
-| Conectores | 89 |
-| Notas | 145 |
+| Conectores | 90 |
+| Notas | 146 |
 | API, com a ponta a ponta da E4A (13) | 552, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo e da desistência | 55 |
 | Integrantes (B3), sem mudança | 79 |
@@ -284,6 +284,8 @@ Leitura do `4e8444b` (#85). Nenhum caminho inseguro; os achados são de aviso e 
 | 11 | Um escritório com muitas dúvidas despejava as perguntas de uma vez | 60 por minuto na capacidade, por escritório, e dois segundos entre as da ronda. Acima do limite, espera na fila | `notas/testes/duvida.test.ts` |
 | 12 | `MANIFESTACAO_EM_DUVIDA` prometia uma pergunta que podia não sair | Diz se está perguntando agora, ou quando perguntou e a partir de quando pergunta de novo | `notas/testes/duvida.test.ts` |
 | 13 | De 30 a 11 dias do prazo a dúvida não avisava | Semanal até o 11º dia, diário a partir do 10º | `notas/testes/duvida.test.ts` |
+
+A resposta guardada nunca é de antes do último envio: ela sai da linha enquanto se tenta e só volta se nada saiu, de modo que um processo que caia no meio não deixa um "não chegou" falso (`conectores/testes/chamada.test.ts`).
 
 A exceção à regra dos dez minutos: a pessoa que manda passar por cima de uma recusa sempre faz perguntar, porque outro registro pode ter entrado depois da lista que ela viu.
 
