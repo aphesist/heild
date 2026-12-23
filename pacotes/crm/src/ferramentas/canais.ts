@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { comEscritorio, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, SETORES_DE_DESTINO, temTexto, textoDoHorario } from '@heild/integrantes'
+import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, semVariaveis, SETORES_DE_DESTINO, temTexto, textoDoHorario } from '@heild/integrantes'
 import { CONECTORES } from '../adaptadores/contrato.ts'
 import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, encerrarSessao, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { chaveTelefone, ehTelefone, problemaDeLink } from '../texto.ts'
+import { chaveTelefone, ehTelefone, problemaDoTexto } from '../texto.ts'
 
 const Setor = z.enum(SETORES_DE_DESTINO)
 const EMAILS = ['gmail', 'graph', 'email_local']
@@ -59,8 +59,9 @@ const publico = (c: Canal) => ({
 const MensagemFora = z.string().trim().min(3).max(600).refine(temTexto, 'A mensagem não pode ficar em branco.').superRefine((t, x) => {
   const estranha = [...t.matchAll(/\{([^{}]*)\}/g)].find(([, v]) => !/^(nome|hor[aá]rio|escrit[oó]rio)$/i.test(v!))
   if (estranha) x.addIssue({ code: 'custom', message: `A variável ${estranha[0]} não existe. Use {nome}, {horario} ou {escritorio}.` })
-  const link = problemaDeLink(t)
-  if (link) x.addIssue({ code: 'custom', message: link })
+  // Quem escreve pode não ter nome: o texto tem de dizer algo sem ele.
+  else if (!temTexto(semVariaveis(t))) x.addIssue({ code: 'custom', message: 'Escreva algo além das variáveis: quem não tem nome no cadastro receberia uma mensagem vazia.' })
+  else if (problemaDoTexto(semVariaveis(t))) x.addIssue({ code: 'custom', message: problemaDoTexto(semVariaveis(t))!.mensagem })
 })
 const administrador = (nivel: 'ler' | 'executar') => ({ nivel, setor: 'geral', papel_minimo: 'administrador' as const })
 const alvoDoCanal = async (tx: Tx, id: string) => ({ alvo: {}, s: await lerCanal(tx, id, true) })

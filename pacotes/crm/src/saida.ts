@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { comEscritorio, type Tx } from '@heild/processos'
+import { comEscritorio, contextoDeIntegrante, ErroHeild, type Tx } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, dentroDoHorario, modoDeEnvioPara, respondeComDado, proximaAbertura, proximoDia, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
 import { adaptadorDe, avisar, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
-import { ANEXO_SEM_CLIENTE, anexosDeFora, clienteCerto, descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
+import { ANEXO_SEM_CLIENTE, anexosDeFora, arquivadoDesde, clienteCerto, descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
 import { ehAutomatica } from './atendimento.ts'
 import { avisarFalha, confirmarEntrega, quemEscreveu } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
 import { clienteMudou, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { oQueMudou, pedePessoa, type DoRegistro } from './registro.ts'
+import { assuntoDe, nomeComoTexto, problemaDoAssunto, problemaDoTexto } from './texto.ts'
 
 const TRAVA_S = 180
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -84,9 +85,22 @@ export async function impedimento(d: DepsCrm, tx: Tx, p: Contexto): Promise<Impe
 /* ---------- Caixa de saída ---------- */
 
 export async function processarSaidas(d: DepsCrm): Promise<number> {
+  await avisarCanceladas(d)
   const canais = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_canais_com_saida(50)`)
   const feitas = await Promise.all(canais.map((c) => drenarCanal(d, String(c.escritorio_id), String(c.canal_id))))
   return feitas.reduce((a, b) => a + b, 0)
+}
+
+/**
+ * O que o banco cancelou ao arquivar ou fundir o cliente (gatilho `cliente_saiu`): nada mais sai, nem depois
+ * de desarquivar, e quem escreveu ou aprovou é avisado agora, não na data para a qual estava agendado.
+ */
+export async function avisarCanceladas(d: DepsCrm) {
+  for (const x of await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_canceladas_a_avisar(200)`))
+    await comEscritorio(d.sql, String(x.escritorio_id), async (tx) => {
+      const [e] = await tx`update entrega_mensagem set avisar_cancelada = false where mensagem_id = ${x.mensagem_id} and avisar_cancelada returning erro_codigo, erro_mensagem`
+      if (e) await avisarFalha(d, tx, String(x.mensagem_id), { codigo: String(e.erro_codigo), mensagem: String(e.erro_mensagem) })
+    }).catch((e: Error) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', ...x, erro: e.message.slice(0, 200) })))
 }
 
 /** Um número fala com uma voz só: a trava deixa um worker por canal, e as mensagens saem uma a uma. */
@@ -201,9 +215,9 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   // Respostas primeiro. Dentro da conversa, a ordem em que foram escritas; a que foi adiada (agendada,
   // restrição, horário) ou espera o ritmo das iniciadas não segura as que vêm depois dela.
   const [e] = await tx`
-    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.limite_avisado_em, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo,
-      cl.arquivado_em is not null and not (m.autor_tipo = 'usuario' and coalesce(m.extras->>'tipo', '') <> 'modelo' and m.criado_em > cl.arquivado_em) as cliente_arquivado
-    from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
+    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.limite_avisado_em, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.autor_id, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, coalesce(c.extras ? 'de_integrante', false) and c.assunto is not null as assunto_de_integrante, c.fio_externo,
+      ar.desde is not null and not (m.autor_tipo = 'usuario' and coalesce(m.extras->>'tipo', '') <> 'modelo' and m.criado_em > ar.desde) as cliente_arquivado
+    from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id cross join lateral (select ${arquivadoDesde(tx, tx`c.cliente_id`, tx`c.pessoa_id`)} as desde) ar
     where e.canal_id = ${canal_id} and e.estado = 'na_fila' and e.sair_em <= now() and (e.natureza = 'resposta' or ${Boolean(t.livre)})
       and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and (a.estado = 'enviando' or (a.estado = 'na_fila' and (a.natureza = 'resposta' or ${Boolean(t.livre)}) and (a.sair_em <= now()
         or (((a.erro_codigo = 'LIMITE_EXTERNO' and a.natureza = 'resposta') or ((a.tentativas > 0 or a.erro_codigo is not null) and a.sair_em < now() + make_interval(secs => ${REPETE_EM_S})))
@@ -211,7 +225,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     order by (e.natureza = 'resposta') desc, e.sair_em, e.criado_em limit 1 for update of e skip locked`
   if (!e) return null
   vez.mensagem_id = String(e.mensagem_id)
-  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string }[]; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: unknown; tipo?: string; cliente_id?: string | null; cliente_certo?: boolean; registro?: DoRegistro }
+  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string; nome?: string }[]; motivada_por?: string; modelo_id?: string; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: unknown; tipo?: string; cliente_id?: string | null; cliente_certo?: boolean; registro?: DoRegistro }
   const automatica = Boolean(e.automatica)
   const adiar = async (ate: Date) => {
     if (automatica) return perdeuAHora()
@@ -228,6 +242,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   }
   // Toda saída passa por aqui: é a última conferência, e quem escreveu ou aprovou é avisado.
   if (e.cliente_arquivado) return recusar('CLIENTE_ARQUIVADO', 'O cliente foi arquivado depois que esta mensagem foi preparada, e ela não saiu. Se ele ainda precisa saber, escreva de novo na conversa.')
+  const email = ehEmail(canal)
   // Pergunta da triagem, menu e "estamos fechados" são da hora em que nasceram: atrasados, não saem.
   const perdeuAHora = () => recusar('PERDEU_A_HORA', PERDEU_A_HORA)
   if (automatica) {
@@ -252,6 +267,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     if (!t.livre) return 'pulada'
   }
   const aprovada = Boolean(extras.aprovada_por) || extras.modo === 'cartao'
+  // O assunto que um integrante escreveu só sai por cartão que o mostrou.
+  if (e.autor_tipo === 'integrante' && !aprovada && email && e.assunto_de_integrante) return recusar('SEM_APROVACAO', 'O assunto deste e-mail foi escrito por um integrante, e ninguém o aprovou.')
   if (e.autor_tipo === 'integrante') {
     const categoria = CategoriaEnvio.safeParse(extras.categoria)
     if (categoria.success) {
@@ -263,6 +280,11 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
         // Sozinha, a mensagem com dado do cliente tem o registro dele no texto, só o documento dela em anexo, e vai a um contato dele.
         const p = respondeComDado(categoria.data) ? await pedePessoa(tx, { registro: extras.registro, corpo: String(e.corpo), documento_ids: (extras.anexos ?? []).map((a) => a.documento_id), pessoa_id: e.pessoa_id, cliente_id: e.cliente_id }) : null
         if (p) return recusar(p.codigo, p.mensagem)
+        // A resposta é à pergunta que ele fez: se escreveu de novo ("esquece, quero cancelar"), uma pessoa lê antes.
+        if (ehResposta(categoria.data) && (await escreveuDepois(tx, { motivo: extras.motivada_por ?? null, criado_em: e.criado_em as Date, identidade_id: e.identidade_id as string | null, conversa_id: String(e.conversa_id) }))) {
+          const pediu = await virarCartao(d, tx, canal.escritorio_id, { autor_id: e.autor_id as string | null, conversa_id: String(e.conversa_id), corpo: String(e.corpo), extras })
+          return recusar('CLIENTE_ESCREVEU_DE_NOVO', `O cliente escreveu de novo antes de a resposta automática sair. ${pediu ? 'Ela virou um cartão, para uma pessoa conferir.' : 'Ela não saiu: uma pessoa responde.'}`, pediu)
+        }
       }
     }
     const [r] = await tx`select ${remetenteAConfirmar(tx, tx`${e.conversa_id}`)} as duvida`
@@ -281,10 +303,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   }
   if (imp) return imp.tentar_de_novo_em ? adiar(imp.tentar_de_novo_em) : recusar(imp.codigo, imp.mensagem)
 
-  const email = ehEmail(canal)
   const [k] = e.identidade_id ? await tx`select chat_id, ultima_entrada_em > coalesce(ultima_saida_em, 'epoch') as responder from contato_canal where canal_id = ${canal_id} and identidade_id = ${e.identidade_id} order by ultima_entrada_em desc nulls last limit 1` : []
   const [i] = e.identidade_id ? await tx`select tipo, valor from identidade where id = ${e.identidade_id}` : []
-  const [pes] = email && e.pessoa_id ? await tx`select nome from pessoa where id = ${e.pessoa_id}` : []
   const [ult] = await tx`select id_externo, extras from mensagem where conversa_id = ${e.conversa_id} and direcao = 'entrada' and id_externo is not null order by criado_em desc, id desc limit 1`
   const ids = (extras.anexos ?? []).map((a) => a.documento_id)
   const docs = ids.length ? await tx`select id, nome_arquivo, mime, caminho, cliente_id, hash_sha256 from documento where id = any(${ids})` : []
@@ -293,6 +313,11 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   if (docs.some((x) => x.cliente_id !== null && (e.cliente_inferido || x.cliente_id !== e.cliente_id))) return recusar('DOCUMENTO_DE_OUTRO_CLIENTE', 'O anexo não é do cliente desta conversa.')
   if (ids.length && (await anexosDeFora(tx, String(e.conversa_id), ids)).length) return recusar('ANEXO_SEM_CLIENTE', ANEXO_SEM_CLIENTE)
   if (docs.some((x) => x.hash_sha256 !== extras.anexos!.find((a) => a.documento_id === x.id)!.hash)) return recusar('ANEXO_MUDOU', ANEXO_MUDOU)
+
+  // O último assunto conferido é o que sai. O aviso do próprio sistema não leva o que um integrante escreveu.
+  const assunto = email ? assuntoDe(extras.assunto ?? (e.autor_tipo === 'sistema' && e.assunto_de_integrante ? null : e.assunto), Boolean(ult)) : ''
+  const ruim = (email && problemaDoAssunto(assunto)) || problemaDoTexto(String(e.corpo ?? ''))?.mensagem
+  if (ruim) return recusar('TEXTO_COM_LACUNA', `A mensagem não saiu. ${ruim}`)
 
   const adaptador = adaptadorDe(d, canal)
   const id_proprio = idProprio(String(e.mensagem_id))
@@ -310,13 +335,44 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
       mensagem_id: String(e.mensagem_id), id_proprio, texto: String(e.corpo ?? ''), modelo: extras.modelo ?? null,
       // No Graph a resposta nasce da mensagem recebida; no WhatsApp, só cita se a pessoa pediu.
       responde_a: email ? ((ult?.id_externo as string | undefined) ?? null) : (extras.responde_a ?? null),
-      email: email ? { assunto: assuntoDe(extras.assunto ?? e.assunto, Boolean(ult)), fio: e.fio_externo, para_nome: (pes?.nome as string | undefined) ?? null, rfc_id: ((ult?.extras as { rfc_id?: string } | null)?.rfc_id) ?? null } : null,
+      email: email ? { assunto, fio: e.fio_externo, rfc_id: ((ult?.extras as { rfc_id?: string } | null)?.rfc_id) ?? null } : null,
     },
-    anexos: docs.map((x) => ({ documento_id: String(x.id), nome: String(x.nome_arquivo), mime: String(x.mime), caminho: String(x.caminho), hash: String(x.hash_sha256) })),
+    anexos: docs.map((x) => ({ documento_id: String(x.id), nome: extras.anexos!.find((a) => a.documento_id === x.id)!.nome ?? nomeComoTexto(String(x.nome_arquivo)), mime: String(x.mime), caminho: String(x.caminho), hash: String(x.hash_sha256) })),
   }
 }
-/** O assunto que o cliente lê: na conversa em que ele já escreveu, é resposta. */
-export const assuntoDe = (a: string | null, resposta: boolean) => (!a ? 'Mensagem do seu escritório de contabilidade' : resposta && !/^(re|res|fwd?|enc):/i.test(a) ? `Re: ${a}` : a)
+
+/** A categoria responde a algo que o cliente escreveu. */
+export const ehResposta = (categoria: unknown) => typeof categoria === 'string' && categoria.startsWith('resposta_')
+/** O cliente escreveu depois da mensagem que motivou esta (ou, sem saber qual foi, depois de ela ser escrita)? */
+export async function escreveuDepois(tx: Tx, p: { motivo: string | null; criado_em: Date; identidade_id: string | null; conversa_id: string }) {
+  const [m] = p.motivo ? await tx`select criado_em from mensagem where id = ${p.motivo}` : []
+  // Em qualquer conversa dele. O relógio do provedor tem segundos: a do mesmo segundo conta como nova.
+  const l = await tx`
+    select 1 from mensagem n join conversa v on v.id = n.conversa_id where n.direcao = 'entrada' and n.id is distinct from ${p.motivo} and n.criado_em >= ${m?.criado_em ?? p.criado_em}
+      and (v.id = ${p.conversa_id} or v.identidade_id = ${p.identidade_id}) limit 1`
+  return l.length > 0
+}
+/** A resposta automática que perdeu a certeza vira o cartão que o integrante teria pedido. Diz se conseguiu pedir. */
+async function virarCartao(d: DepsCrm, tx: Tx, escritorio_id: string, m: { autor_id: string | null; conversa_id: string; corpo: string; extras: { tipo?: string; modelo_id?: string; registro?: DoRegistro; anexos?: { documento_id: string }[]; quem_fala?: string } }) {
+  const documento_ids = (m.extras.anexos ?? []).map((a) => a.documento_id)
+  const nome = m.extras.quem_fala ?? ''
+  const assinatura = `\n\n-- \n${nome.replaceAll('*', '')}`
+  const texto = m.corpo.endsWith(assinatura) ? m.corpo.slice(0, -assinatura.length) : m.corpo.startsWith(`${nome}\n`) ? m.corpo.slice(nome.length + 1) : m.corpo
+  const [ferramenta, entrada] = m.extras.tipo === 'modelo' && m.extras.registro ? ['mensagem.enviar_modelo', { conversa_id: m.conversa_id, modelo_id: m.extras.modelo_id, registro_id: m.extras.registro.id, documento_ids }] : ['conversa.responder', { conversa_id: m.conversa_id, texto, documento_ids }]
+  try {
+    return await tx.savepoint(async (sp) => {
+      const t = sp as unknown as Tx
+      const f = d.ferramentas?.get(ferramenta as string)
+      if (!f || !m.autor_id) return false
+      await f.pedir(t, await contextoDeIntegrante(t, escritorio_id, m.autor_id, 'evento'), entrada)
+      return true
+    })
+  } catch (e) {
+    // Sem quem aprove, integrante pausado, conversa encerrada: quem cuida dela é avisado no lugar do cartão.
+    if (e instanceof ErroHeild) return false
+    throw e
+  }
+}
 
 async function saiu(d: DepsCrm, tx: Tx, p: Pronta, r: { id_externo: string; fio?: string }) {
   await liberarMudanca(tx, p.mensagem_id)

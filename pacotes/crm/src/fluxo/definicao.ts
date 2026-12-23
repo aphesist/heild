@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { temTexto } from '@heild/integrantes'
-import { normal, problemaDeLink } from '../texto.ts'
+import { semVariaveis, temTexto } from '@heild/integrantes'
+import { normal, problemaDoTexto } from '../texto.ts'
 
 /**
  * Fluxo de atendimento sem IA (subplano 04, A.2): a árvore de blocos que o construtor da tela grava.
@@ -41,7 +41,7 @@ export const DefinicaoFluxo = z
 export type DefinicaoFluxo = z.infer<typeof DefinicaoFluxo>
 
 export interface ProblemaFluxo {
-  codigo: 'BLOCO_INEXISTENTE' | 'BLOCO_SOLTO' | 'LACO' | 'SEM_PESSOA' | 'OPCAO_REPETIDA' | 'PALAVRA_REPETIDA' | 'PALAVRA_RESERVADA' | 'NIVEIS' | 'AUTOMATICAS' | 'VARIAVEL' | 'LINK' | 'SETOR_NAO_ATENDIDO'
+  codigo: 'BLOCO_INEXISTENTE' | 'BLOCO_SOLTO' | 'LACO' | 'SEM_PESSOA' | 'OPCAO_REPETIDA' | 'PALAVRA_REPETIDA' | 'PALAVRA_RESERVADA' | 'NIVEIS' | 'AUTOMATICAS' | 'VARIAVEL' | 'TEXTO' | 'LINK' | 'SETOR_NAO_ATENDIDO'
   bloco: string
   mensagem: string
 }
@@ -79,8 +79,11 @@ export function validarFluxo(f: DefinicaoFluxo, setoresAtendidos?: string[]): Pr
     }
     const texto = 'texto' in b ? (b.texto ?? '') : ''
     for (const [, v] of texto.matchAll(/\{([^{}]*)\}/g)) if (!VARIAVEIS.has(v!.trim().toLowerCase())) p.push({ codigo: 'VARIAVEL', bloco: id, mensagem: `A variável {${v}} não existe. Use {nome}, {escritório} ou {horário}.` })
-    const link = problemaDeLink(texto)
-    if (link) p.push({ codigo: 'LINK', bloco: id, mensagem: link })
+    // O texto é conferido como chega a quem não tem nome no cadastro, e o nome de cada opção como vai no menu.
+    for (const t of [...(texto ? [semVariaveis(texto)] : []), ...(b.tipo === 'menu' ? b.opcoes.map((o) => o.rotulo) : [])]) {
+      const ruim = temTexto(t) ? problemaDoTexto(t) : { codigo: 'TEXTO_VAZIO', mensagem: 'Escreva algo além das variáveis: quem não tem nome no cadastro receberia uma mensagem vazia.' }
+      if (ruim) p.push({ codigo: ruim.codigo === 'LINK_RECUSADO' ? 'LINK' : 'TEXTO', bloco: id, mensagem: ruim.mensagem })
+    }
     if ((b.tipo === 'rotear' || b.tipo === 'horario') && setoresAtendidos && !setoresAtendidos.includes(b.setor)) p.push({ codigo: 'SETOR_NAO_ATENDIDO', bloco: id, mensagem: `O número não atende o setor ${b.setor}.` })
   }
   if (p.some((x) => x.codigo === 'BLOCO_INEXISTENTE')) return p

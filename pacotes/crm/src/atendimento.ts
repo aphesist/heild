@@ -1,6 +1,6 @@
 import { hashDe, type ContextoExec, type Tx } from '@heild/processos'
 import { DIAS_RESPOSTA_A_ENVIO, NOME_DO_SETOR, primeiroNome } from '@heild/integrantes'
-import { avisar, lerEscritorio, type Canal, type Escritorio } from './canal.ts'
+import { avisar, lerEscritorio, quemAvisar, type Canal, type Escritorio } from './canal.ts'
 import { atendeSetor, falar, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { DefinicaoFluxo, fluxoDePartida } from './fluxo/definicao.ts'
 import { foraDoHorario, passoDoFluxo, type AmbienteFluxo, type EntradaFluxo, type EstadoFluxo } from './fluxo/motor.ts'
@@ -43,7 +43,8 @@ export async function rotear(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa,
   return nova as unknown as Conversa
 }
 
-export const avisarResponsavel = (tx: Tx, c: Conversa, titulo: string, corpo?: string) => avisarDaConversa(tx, c, c.responsavel_id ? [c.responsavel_id] : [], titulo, corpo)
+/** O responsável que já saiu do escritório não lê aviso: vai a quem gere o setor. */
+export const avisarResponsavel = async (tx: Tx, c: Conversa, titulo: string, corpo?: string) => avisarDaConversa(tx, c, c.responsavel_id ? await quemAvisar(tx, [c.responsavel_id], c.setor_id) : [], titulo, corpo)
 /** Uma notificação por conversa enquanto a anterior não foi lida: dez mensagens não viram dez avisos. */
 export async function avisarDaConversa(tx: Tx, c: Conversa, para: string[], titulo: string, corpo?: string) {
   if (!para.length) return
@@ -117,8 +118,9 @@ export async function fluxoDoCanal(d: DepsCrm, tx: Tx, canal: Canal): Promise<Fl
 
 export const ambienteDe = (d: DepsCrm, esc: Escritorio, nome: string | null): AmbienteFluxo => ({ nome, escritorio: esc.nome, horario: esc.texto_horario, mensagem_fora: esc.mensagem_fora, dentroDoHorario: () => esc.aberto(d.agora()) })
 
+/** O nome que um integrante escreveu no cadastro não vai a ninguém: só o que a pessoa disse, ou o que a equipe pôs. */
 async function nomeDoContato(tx: Tx, c: Conversa) {
-  const [p] = c.pessoa_id ? await tx`select nome from pessoa where id = ${c.pessoa_id}` : []
+  const [p] = c.pessoa_id ? await tx`select nome from pessoa where id = ${c.pessoa_id} and extras->>'nome_de_integrante' is distinct from nome` : []
   return primeiroNome((p?.nome as string | undefined) ?? null)
 }
 

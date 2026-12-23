@@ -3,7 +3,7 @@ import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processo
 import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from './canal.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
-import { chaveTelefone, cortar } from './texto.ts'
+import { assuntoDe, chaveTelefone, conferirTexto, cortar } from './texto.ts'
 
 export interface Conversa {
   id: string
@@ -75,11 +75,13 @@ export const liberarMudanca = (tx: Tx, mensagem_id: string) => tx`select set_con
 /**
  * Mensagem ao cliente, com quem fala (A.6): em número compartilhado, ou fora do número do setor, toda
  * saída leva o prefixo na primeira de cada um e de novo quando muda quem fala. O integrante leva
- * "(IA)" sempre. No e-mail, vira assinatura.
+ * "(IA)" sempre. No e-mail, vira assinatura. O texto chega aqui pronto, já preenchido, e é conferido assim: só
+ * com o nome de quem fala, o cliente receberia "*Atendimento*" e mais nada.
  */
 export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: QuemFala, autor: { tipo: 'usuario' | 'integrante' | 'sistema'; id: string | null }, texto: string, extras: ExtrasDeSaida) {
   const email = canal ? ehEmail(canal) : false
   const nome = prefixoDeQuemFala(quem)
+  conferirTexto(texto)
   let corpo = texto
   if (email) corpo = `${texto}\n\n-- \n${nome.replaceAll('*', '')}`
   else if (canal && (canal.modo === 'compartilhado' || !canal.setores_atendidos.includes(c.setor_id) || quem.tipo === 'integrante')) {
@@ -88,6 +90,13 @@ export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: Quem
     corpo = anterior === nome ? texto : comQuemFala(quem, texto)
   }
   return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c) } })
+}
+
+/** O assunto com que uma mensagem sai desta conversa; vazio fora do e-mail. Nas outras contas, `padrao` é o do modelo. */
+export async function assuntoDaConversa(tx: Tx, c: Pick<Conversa, 'id' | 'canal_id' | 'assunto'>, padrao: string | null = null): Promise<string> {
+  if (!c.canal_id || !ehEmail(await lerCanal(tx, c.canal_id))) return ''
+  const [entrou] = await tx`select 1 from mensagem where conversa_id = ${c.id} and direcao = 'entrada' and id_externo is not null limit 1`
+  return assuntoDe(c.assunto ?? padrao, Boolean(entrou))
 }
 
 /** Quem fala, a partir do ator: a pessoa com o setor, ou o integrante com o "(IA)". */
@@ -167,13 +176,15 @@ export interface NovaConversa {
   no_fluxo?: boolean
   assunto?: string | null
   fio?: string | null
+  /** Quem abriu foi um integrante: o assunto desta conversa nunca dispensa cartão. */
+  de_integrante?: boolean
 }
 export async function criarConversa(tx: Tx, n: NovaConversa): Promise<Conversa> {
   const [c] = await tx`
     insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, canal_resposta_atual, etiquetas, conversa_anterior_id, ultima_mensagem_em,
-      canal_id, identidade_id, origem_roteamento, no_fluxo, assunto, fio_externo, cliente_inferido)
+      canal_id, identidade_id, origem_roteamento, no_fluxo, assunto, fio_externo, cliente_inferido, extras)
     values (${n.canal.escritorio_id}, ${n.cliente_id}, ${n.lead_id}, ${n.pessoa_id}, ${n.setor_id}, ${n.responsavel_id ?? null}, ${n.status ?? 'nova'}, ${ehEmail(n.canal) ? 'email' : 'whatsapp'}, ${n.etiquetas ?? []}, ${n.anterior_id ?? null}, now(),
-      ${n.canal.id}, ${n.identidade_id}, ${n.origem ?? null}, ${n.no_fluxo ?? false}, ${n.assunto ?? null}, ${n.fio ?? null}, ${n.cliente_inferido ?? false})
+      ${n.canal.id}, ${n.identidade_id}, ${n.origem ?? null}, ${n.no_fluxo ?? false}, ${n.assunto ?? null}, ${n.fio ?? null}, ${n.cliente_inferido ?? false}, ${n.de_integrante ? tx.json({ de_integrante: true }) : null}::jsonb)
     returning *`
   return c as unknown as Conversa
 }
@@ -197,10 +208,20 @@ export async function atendeSetor(tx: Tx, usuario_id: string, setor_id: string):
  * Para cliente arquivado só sai o que uma pessoa escreve à mão, depois de arquivado: nada automático, nada
  * que já estava escrito, agendado ou num cartão, e nenhum modelo. Vale ao pedir, ao aprovar e na hora de sair.
  */
-export const clienteArquivado = async (tx: Tx, cliente_id: string | null) => cliente_id !== null && (await tx`select 1 from cliente where id = ${cliente_id} and arquivado_em is not null`).length > 0
+export const clienteArquivado = async (tx: Tx, c: DeQuem) => Boolean((await tx`select ${arquivadoDesde(tx, tx`${c.cliente_id}::text`, tx`${c.pessoa_id}::text`)} as desde`)[0]!.desde)
+export type DeQuem = Pick<Conversa, 'cliente_id' | 'pessoa_id'>
+/**
+ * Desde quando ninguém do outro lado é cliente ativo, ou nulo. Com a conversa ainda sem cliente, vale para quem
+ * escreve: se todos os clientes por quem ele responde estão arquivados, a regra é a do arquivado. As colunas são
+ * as da conversa.
+ */
+export const arquivadoDesde = (tx: Tx, cliente: ReturnType<Tx>, pessoa: ReturnType<Tx>) => tx`(case
+    when ${cliente} is not null then (select a.arquivado_em from cliente a where a.escritorio_id = escritorio_atual() and a.id = ${cliente})
+    else (select case when bool_and(a.arquivado_em is not null) then max(a.arquivado_em) end from contato_cliente k join cliente a on a.escritorio_id = k.escritorio_id and a.id = k.cliente_id
+      where k.escritorio_id = escritorio_atual() and k.pessoa_id = ${pessoa} and k.arquivado_em is null) end)`
 export const CLIENTE_ARQUIVADO = 'O cliente desta conversa está arquivado: só sai para ele o que uma pessoa escrever à mão.'
-export async function exigirClienteAtivo(tx: Tx, cliente_id: string | null) {
-  if (await clienteArquivado(tx, cliente_id)) throw new ErroRegra('CLIENTE_ARQUIVADO', CLIENTE_ARQUIVADO, 'conversa_id')
+export async function exigirClienteAtivo(tx: Tx, c: DeQuem) {
+  if (await clienteArquivado(tx, c)) throw new ErroRegra('CLIENTE_ARQUIVADO', CLIENTE_ARQUIVADO, 'conversa_id')
 }
 
 /** Tira do fluxo do chatbot quando uma pessoa ou outra regra assume a conversa. */

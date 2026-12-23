@@ -3,9 +3,11 @@ import { respondeComDado, semPrefixo, type SaidaAoCliente } from '@heild/integra
 import { avisar, type Canal } from './canal.ts'
 import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirClienteAtivo, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { PODE_CONFERIR, quemEscreveu } from './entrada.ts'
-import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
+import { canalParaResponder, conferirEnvio } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { oQueMudou, pedePessoa, SEM_REGISTRO, type DoRegistro } from './registro.ts'
+import { ehResposta, escreveuDepois } from './saida.ts'
+import { conferirTexto } from './texto.ts'
 
 /** Por onde o setor avisa o contato, e a conversa que já está aberta ali. */
 export async function abertaDoAviso(tx: Tx, identidade_id: string, setor_id: string): Promise<{ email: boolean; canal: Canal | null; id: string | null; assunto: string | null }> {
@@ -27,6 +29,7 @@ export async function conversaDoAviso(tx: Tx, p: { contato: Contato; setor_id: s
   return { conversa, canal }
 }
 
+const AVISO = 'Aviso do escritório'
 /** A conversa em que se fala agora: a mesma, a que nasceu dela por transferência, ou (só o aviso) outra. */
 async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa: Conversa; canal: Canal | null }> {
   let c = await lerConversa(tx, id)
@@ -37,7 +40,7 @@ async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa
   }
   if (c.status !== 'resolvida') return { conversa: c, canal: c.canal_id ? await canalParaResponder(tx, c) : null }
   if (!aviso || !c.identidade_id) throw new ErroRegra('CONVERSA_RESOLVIDA', 'A conversa já foi encerrada.')
-  return conversaDoAviso(tx, { contato: await contatoDaIdentidade(tx, c.identidade_id), setor_id: c.setor_id, assunto: c.assunto ?? 'Aviso do escritório' })
+  return conversaDoAviso(tx, { contato: await contatoDaIdentidade(tx, c.identidade_id), setor_id: c.setor_id, assunto: c.extras?.de_integrante ? AVISO : (c.assunto ?? AVISO) })
 }
 
 /**
@@ -52,12 +55,12 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       const { conversa: c, canal } = await ondeFalar(t, f.conversa_id, Boolean(f.aviso))
       await exigirRemetente(t, c.id)
       // Também no chat do app do cliente, que não passa pela fila de saída.
-      await exigirClienteAtivo(t, c.cliente_id)
+      await exigirClienteAtivo(t, c)
       if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
       const texto = semPrefixo(f.quem, f.corpo)
       conferirTexto(texto)
       // Com ou sem cartão, o dado do cliente vem de um registro dele, lido de novo aqui e na saída. Sem cartão, a regra é a mesma dos modelos.
-      const x = (f.extras ?? {}) as { categoria?: unknown; modo?: unknown; registro?: DoRegistro }
+      const x = (f.extras ?? {}) as { categoria?: unknown; modo?: unknown; registro?: DoRegistro; motivada_por?: string }
       if (f.autor.tipo === 'integrante' && respondeComDado(x.categoria)) {
         if (!x.registro || Object.values(x.registro.valores).some((v) => !texto.includes(v))) throw new ErroRegra('DADO_MUDOU', SEM_REGISTRO)
         const mudou = await oQueMudou(t, { categoria: x.categoria, registro: x.registro, cliente_id: c.cliente_id })
@@ -65,6 +68,9 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
         const p = x.modo === 'cartao' ? null : await pedePessoa(t, { registro: x.registro, corpo: texto, documento_ids: [], pessoa_id: c.pessoa_id, cliente_id: c.cliente_id })
         if (p) throw new ErroRegra(p.codigo, p.mensagem)
       }
+      // Sem fila de saída (chat do app), a conferência da saída é agora. Na fila, ela vira cartão.
+      if (!canal && x.modo === 'automatico' && ehResposta(x.categoria) && (await escreveuDepois(t, { motivo: x.motivada_por ?? null, criado_em: new Date(), identidade_id: c.identidade_id, conversa_id: c.id })))
+        throw new ErroRegra('CLIENTE_ESCREVEU_DE_NOVO', 'O cliente escreveu de novo antes de a resposta automática sair. Ela não saiu: uma pessoa responde.')
       const natureza = canal ? await conferirEnvio(d, t, c, canal, { categoria: f.extras?.categoria }) : 'resposta'
       return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, natureza })
     })

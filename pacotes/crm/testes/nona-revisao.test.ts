@@ -41,7 +41,7 @@ async function drenarTudo(c: C) {
   await drenar(m, c.esc, c.id)
 }
 
-const PERGUNTA = 'Como pego a segunda via do boleto?'
+const PERGUNTA = BASE_PADRAO[0]!.pergunta
 async function perguntaFrequente(c: C, modo: 'automatico' | 'cartao', antes: () => Promise<unknown> = async () => {}) {
   await sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ envio_ao_cliente: { resposta_factual: modo }, envio_pilotos: ['c-1'] })} where id = ${c.esc}`
   await comEscritorio(sql, c.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${c.esc}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados(BASE_PADRAO) as never)}, 1)`)

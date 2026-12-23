@@ -56,7 +56,8 @@ export interface Saida {
   anexos: { nome: string; mime: string; bytes: Uint8Array }[]
   /** Modelo aprovado (Cloud API, fora da janela de 24 h). */
   modelo: { nome: string; idioma: string; variaveis: string[] } | null
-  email: { assunto: string; fio: string | null; para_nome: string | null; rfc_id: string | null } | null
+  /** Sem o nome do contato: ele é do cadastro, que um integrante também escreve, e o endereço basta. */
+  email: { assunto: string; fio: string | null; rfc_id: string | null } | null
 }
 
 /** Item bruto com o que a fila de entrada precisa: de que canal é, em que ordem e quando aconteceu. */

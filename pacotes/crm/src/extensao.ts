@@ -162,6 +162,7 @@ export function extensaoCrm(o: OpcoesCrm): ExtensaoCrm {
       ext.deps = d
       const todas = [...ferramentasDeCanal(d), ...ferramentasDeFluxo(d), ...ferramentasDeConversa(d), ...ferramentasDeMensagem(d), ...ferramentasDeLead(d)]
       ferramentas = new Map(todas.map((f) => [f.meta.nome, f]))
+      d.ferramentas = ferramentas
       return todas.map((f) => f.definicao)
     },
     observadores: () => ['tarefa.concluir', 'tarefa.cancelar'].map((evento) => ({

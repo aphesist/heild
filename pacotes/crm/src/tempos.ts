@@ -3,7 +3,7 @@ import { comEscritorio, contextoDeIntegrante, ErroHeild, enfileirar, integranteD
 import { CONECTORES, type MidiaExterna } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarResponsavel, responsavelValido } from './atendimento.ts'
 import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, encerrarSessao, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
-import { clienteArquivado, lerConversa, semProva } from './conversa.ts'
+import { clienteArquivado, lerConversa, semProva, type Conversa } from './conversa.ts'
 import { FILA_TRIAR, guardarItens } from './entrada.ts'
 import { ErroConector } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
@@ -21,7 +21,7 @@ export async function vencerFluxos(d: DepsCrm): Promise<number> {
       if (canal.situacao !== 'conectado' || parada) return void (await tx`update execucao_fluxo set lembrar_em = lembrar_em + interval '5 minutes', expira_em = expira_em + interval '5 minutes' where id = ${x.execucao_id}`)
       const c = await lerConversa(tx, String(e.conversa_id))
       // Arquivado no meio do menu: ninguém é lembrado, e a conversa vai para a fila.
-      await avancarFluxo(d, tx, c, canal, { tipo: e.expirou || (await clienteArquivado(tx, c.cliente_id)) ? 'expirar' : 'lembrar' })
+      await avancarFluxo(d, tx, c, canal, { tipo: e.expirou || (await clienteArquivado(tx, c)) ? 'expirar' : 'lembrar' })
     }),
   )
 }
@@ -120,8 +120,8 @@ export async function lerCaixa(d: DepsCrm, escritorio_id: string, canal_id: stri
  */
 export async function triarConversa(d: DepsCrm, j: { escritorio_id: string; conversa_id: string }) {
   const p = await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
-    const [c] = await tx`select c.setor_id, c.responsavel_id, c.etiquetas, c.status, c.canal_id, c.cliente_id from conversa c where c.id = ${j.conversa_id} and c.arquivado_em is null`
-    if (!c?.canal_id || c.responsavel_id || c.status === 'resolvida' || (c.etiquetas as string[]).includes('triada') || (await clienteArquivado(tx, c.cliente_id))) return null
+    const [c] = await tx`select c.setor_id, c.responsavel_id, c.etiquetas, c.status, c.canal_id, c.cliente_id, c.pessoa_id from conversa c where c.id = ${j.conversa_id} and c.arquivado_em is null`
+    if (!c?.canal_id || c.responsavel_id || c.status === 'resolvida' || (c.etiquetas as string[]).includes('triada') || (await clienteArquivado(tx, c as unknown as Conversa))) return null
     const [m] = await tx`select id, direcao, criado_em > now() - make_interval(secs => ${d.config.juntar_mensagens_s}) and criado_em <= now() as recente, extract(epoch from now() - criado_em) as ha from mensagem where conversa_id = ${j.conversa_id} and direcao in ('entrada', 'saida') order by criado_em desc, id desc limit 1`
     if (!m || m.direcao !== 'entrada') return null
     if (m.recente && d.config.juntar_mensagens_s > 1) return 'esperar' as const

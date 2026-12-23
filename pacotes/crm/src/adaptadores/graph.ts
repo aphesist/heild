@@ -49,8 +49,9 @@ export function adaptadorGraph(): AdaptadorCanal {
       const mensagem = {
         body: { contentType: 'text', content: s.texto },
         internetMessageHeaders: [{ name: CABECALHO_HEILD, value: s.mensagem_id }],
-        ...(s.responde_a ? {} : { subject: s.email?.assunto ?? '' }),
-        toRecipients: [{ emailAddress: { address: s.chat_id, ...(s.email?.para_nome ? { name: s.email.para_nome } : {}) } }],
+        // Também na resposta: sem ele, iria o do e-mail recebido, que pode não ser o que a pessoa aprovou.
+        subject: s.email?.assunto ?? '',
+        toRecipients: [{ emailAddress: { address: s.chat_id } }],
         ...(s.anexos.length ? { attachments: s.anexos.map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.nome, contentType: a.mime, contentBytes: Buffer.from(a.bytes).toString('base64') })) } : {}),
       }
       // Rascunho e envio em dois passos: o `sendMail` direto não devolve o id da mensagem.

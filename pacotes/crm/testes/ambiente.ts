@@ -1,6 +1,5 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { comEscritorio, contextoDeIntegrante, criarProcessos, integranteDoSetor, selarCartao, type ContextoExec, type Envelope, type Sql } from '@heild/processos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
@@ -12,7 +11,7 @@ import { processarEntradas, receberWebhook } from '../src/entrada.ts'
 import { segredosDoAmbiente } from '../src/externo.ts'
 import { adaptadoresPadrao, extensaoCrm, gesEmailTriar, type ConfigCrm } from '../src/index.ts'
 import { comRequisicao } from '../src/nucleo.ts'
-import { drenarCanal } from '../src/saida.ts'
+import { avisarCanceladas, drenarCanal } from '../src/saida.ts'
 import { estadoWaha, mensagemWaha, pedidoWaha, SEGREDOS, Simulador } from './simuladores.ts'
 
 export { documento, esperar, fornecedorSimulado, pessoa, semear, sqlAdmin, type Semente }
@@ -24,7 +23,7 @@ export const PAR = generateKeyPairSync('ed25519')
 export const RITMO_ZERO: Partial<ConfigCrm> = { digitando: { ms_por_letra: 0, minimo_ms: 0, maximo_ms: 0 }, intervalo_iniciadas_s: [0, 0], juntar_mensagens_s: 1, avisos: { inicio: '00:00', fim: '24:00', dias: [0, 1, 2, 3, 4, 5, 6] } }
 
 export async function montar(o: { workers?: boolean; /** Com os workers no ar, a fila de saída só anda por `drenar`. */ saida_parada?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
-  const raiz = await mkdtemp(path.join(tmpdir(), 'heild-crm-'))
+  const raiz = await mkdtemp(path.join(process.env.HEILD_CRM_PASTA!, 'montagem-'))
   const sim = new Simulador()
   const relogio = { agora: null as Date | null }
   const segredos: Record<string, string> = { ...SEGREDOS }
@@ -94,7 +93,11 @@ export async function entregar(m: Montagem, ...eventos: unknown[]) {
   while (await processarEntradas(m.d)) { /* até esvaziar */ }
 }
 export const escreve = (m: Montagem, sessao: string, o: Parameters<typeof mensagemWaha>[1]) => entregar(m, mensagemWaha(sessao, o))
-export const drenar = (m: Montagem, esc: string, canal: string) => drenarCanal(m.d, esc, canal)
+/** Uma volta do laço de saída para um canal: os avisos do que o banco cancelou e o que está na fila. */
+export async function drenar(m: Montagem, esc: string, canal: string) {
+  await avisarCanceladas(m.d)
+  return drenarCanal(m.d, esc, canal)
+}
 
 /** Documento do cliente com o arquivo no armazenamento e o hash dele, como o upload grava. */
 export async function arquivo(m: Montagem, sql: Sql, s: Semente, bytes: Buffer = Buffer.from(`pdf ${randomUUID()}`)) {

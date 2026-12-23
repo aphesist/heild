@@ -415,20 +415,25 @@ create table public.entrega_mensagem (
   enviando_desde timestamptz,
   erro_codigo text,
   erro_mensagem text,
+  -- Cancelada pelo banco (cliente arquivado ou fundido): o worker ainda deve o aviso a quem escreveu.
+  avisar_cancelada boolean not null default false,
   primary key (escritorio_id, mensagem_id)
 );
 create index entrega_na_fila on public.entrega_mensagem (escritorio_id, canal_id, sair_em) where estado = 'na_fila';
 -- A vez de cada conversa: nada passa na frente do que ainda não saiu.
 create index entrega_da_conversa on public.entrega_mensagem (escritorio_id, conversa_id, criado_em) where estado in ('na_fila', 'enviando');
 create index entrega_que_falhou on public.entrega_mensagem (escritorio_id, canal_id, criado_em) where estado = 'falhou';
+create index entrega_a_avisar on public.entrega_mensagem (escritorio_id, mensagem_id) where avisar_cancelada;
 create index entrega_presa on public.entrega_mensagem (enviando_desde) where estado in ('enviando', 'em_duvida');
 
 create or replace function public.mensagem_para_a_caixa_de_saida() returns trigger
 language plpgsql as $$
 declare c record;
 begin
-  if new.direcao = 'nota_interna' then return new; end if;
   select canal_id into c from public.conversa where escritorio_id = new.escritorio_id and id = new.conversa_id;
+  -- Sem conversa, ninguém a veria: nem a nota interna fica órfã.
+  if not found then raise exception 'a conversa desta mensagem não existe' using errcode = 'restrict_violation'; end if;
+  if new.direcao = 'nota_interna' then return new; end if;
   if c.canal_id is null then return new; end if;
   if current_setting('heild.mensagem_do_crm', true) is distinct from new.id then
     -- Nem a que diz já ter saído, nem a que diz ter chegado: o histórico com o cliente é só o que o canal provou.
@@ -443,6 +448,44 @@ begin
   return new;
 end $$;
 create trigger caixa_de_saida after insert on public.mensagem for each row execute function public.mensagem_para_a_caixa_de_saida();
+
+-- O cliente saiu, arquivado ou fundido noutro, por qualquer caminho (ferramenta, tela, sincronização). O que
+-- estava na fila ou agendado para ele é cancelado aqui, na mesma transação: desarquivar não solta mensagem
+-- velha. Fundido, os contatos e as conversas seguem com o cliente que fica; o contato de um cliente ativo
+-- não pode ficar preso ao cadastro arquivado.
+create or replace function public.cliente_saiu() returns trigger
+language plpgsql as $$
+declare
+  fundiu boolean := old.fundido_em is null and new.fundido_em is not null;
+begin
+  if fundiu then
+    insert into public.contato_cliente (escritorio_id, pessoa_id, cliente_id, papel, assuntos, principal)
+    select k.escritorio_id, k.pessoa_id, new.fundido_em, k.papel, k.assuntos,
+      k.principal and not exists (select 1 from public.contato_cliente p where p.escritorio_id = k.escritorio_id and p.cliente_id = new.fundido_em and p.principal and p.arquivado_em is null)
+    from public.contato_cliente k where k.escritorio_id = new.escritorio_id and k.cliente_id = new.id and k.arquivado_em is null
+    on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null;
+    update public.contato_cliente set arquivado_em = now() where escritorio_id = new.escritorio_id and cliente_id = new.id and arquivado_em is null;
+  elsif not (old.arquivado_em is null and new.arquivado_em is not null) then
+    return new;
+  end if;
+  with paradas as (
+    update public.entrega_mensagem e set estado = 'falhou', avisar_cancelada = true, erro_codigo = case when fundiu then 'CLIENTE_FUNDIDO' else 'CLIENTE_ARQUIVADO' end,
+      erro_mensagem = case when fundiu then 'O cadastro deste cliente foi fundido em outro antes de a mensagem sair, e ela foi cancelada. Confira o texto e mande de novo.'
+        else 'O cliente foi arquivado antes de a mensagem sair, e ela foi cancelada. Se ele ainda precisa saber, escreva de novo na conversa.' end
+    from public.conversa c, public.mensagem m
+    where c.escritorio_id = new.escritorio_id and e.escritorio_id = c.escritorio_id and e.conversa_id = c.id and e.estado = 'na_fila'
+      and m.escritorio_id = e.escritorio_id and m.id = e.mensagem_id and m.criado_em = e.criado_em
+      -- A conversa sem cliente, de quem só responde por clientes arquivados, segue a mesma regra.
+      -- Quem funde pode ter levado a conversa antes: a mensagem ainda diz para quem foi escrita.
+      and (c.cliente_id = new.id or (fundiu and m.extras->>'cliente_id' = new.id) or (c.cliente_id is null
+        and exists (select 1 from public.contato_cliente k where k.escritorio_id = c.escritorio_id and k.pessoa_id = c.pessoa_id and k.cliente_id = new.id and k.arquivado_em is null)
+        and not exists (select 1 from public.contato_cliente k join public.cliente a on a.escritorio_id = k.escritorio_id and a.id = k.cliente_id where k.escritorio_id = c.escritorio_id and k.pessoa_id = c.pessoa_id and k.arquivado_em is null and a.arquivado_em is null)))
+    returning e.escritorio_id, e.mensagem_id)
+  update public.mensagem m set status_entrega = 'falhou' from paradas p where m.escritorio_id = p.escritorio_id and m.id = p.mensagem_id;
+  if fundiu then update public.conversa set cliente_id = new.fundido_em where escritorio_id = new.escritorio_id and cliente_id = new.id; end if;
+  return new;
+end $$;
+create trigger saiu after update of arquivado_em, fundido_em on public.cliente for each row execute function public.cliente_saiu();
 
 -- RLS, papéis e versão das tabelas novas --------------------------------------------------
 
@@ -518,6 +561,12 @@ language sql stable security definer set search_path = public as $$
   order by e.enviando_desde limit p_limite
 $$;
 
+create or replace function heild_interno.crm_canceladas_a_avisar(p_limite integer)
+returns table (escritorio_id text, mensagem_id text)
+language sql stable security definer set search_path = public as $$
+  select e.escritorio_id, e.mensagem_id from public.entrega_mensagem e where e.avisar_cancelada limit p_limite
+$$;
+
 create or replace function heild_interno.crm_fluxos_vencidos(p_limite integer)
 returns table (escritorio_id text, execucao_id text)
 language sql stable security definer set search_path = public as $$
@@ -544,7 +593,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['crm_canal_por_ref(text, text)', 'crm_endereco_em_uso(text, text)', 'crm_entradas_pendentes(integer)', 'crm_canais_com_saida(integer)', 'crm_entregas_presas(integer)', 'crm_fluxos_vencidos(integer)', 'crm_aguardando_vencidas(integer)', 'crm_canais(text[])'] loop
+  foreach f in array array['crm_canal_por_ref(text, text)', 'crm_endereco_em_uso(text, text)', 'crm_entradas_pendentes(integer)', 'crm_canais_com_saida(integer)', 'crm_entregas_presas(integer)', 'crm_canceladas_a_avisar(integer)', 'crm_fluxos_vencidos(integer)', 'crm_aguardando_vencidas(integer)', 'crm_canais(text[])'] loop
     execute format('revoke all on function heild_interno.%s from public', f);
     execute format('grant execute on function heild_interno.%s to api_executor', f);
   end loop;

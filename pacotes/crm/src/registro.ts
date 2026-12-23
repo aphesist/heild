@@ -82,6 +82,7 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
 /**
  * O registro tem mão de integrante, ou diz algo que não é para o cliente ler? Então vai com cartão:
  *  - um integrante o escreveu ou mudou a situação dele ("concluído" poderia ser palpite);
+ *  - o nome do cliente, que a mensagem diz, passou pela mão de um integrante;
  *  - a competência do documento foi escolha do modelo de IA;
  *  - a tarefa nasceu de conversa ou à mão, não de obrigação, trilha ou core.
  * O título da tarefa tem regra própria, em `pedePessoa`.
@@ -89,6 +90,11 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
 export async function escritoPorIntegrante(tx: Tx, r: DoRegistro): Promise<boolean> {
   const [x] = await tx`select exists (select 1 from evento where resultado_ref = ${r.id} and ator_tipo = 'integrante' and ferramenta = any(${FERRAMENTAS_QUE_ESCREVEM})) as sim`
   if (x!.sim) return true
+  // O nome do cliente vem do cadastro, que o integrante também escreve.
+  if ('cliente' in r.valores) {
+    const [k] = await tx`select 1 from evento where ator_tipo = 'integrante' and ferramenta in ('cliente.criar', 'cliente.atualizar') and resultado_ref = (select cliente_id from ${r.tipo === 'documento' ? tx`documento` : tx`tarefa`} where id = ${r.id}) limit 1`
+    if (k) return true
+  }
   if (r.tipo === 'documento') {
     // A guia conferida traz a competência dela, do código de receita.
     if (r.fonte === 'guia' || !('competencia' in r.valores)) return false

@@ -1,4 +1,6 @@
 import { cnpjValido, normalizarCnpj } from '@heild/dominio'
+import { temAlgoVisivel, temChave, temTexto } from '@heild/integrantes'
+import { ErroRegra } from '@heild/processos'
 /** Texto e números: normalização usada na entrada, no fluxo e nas regras de envio. */
 
 export const normal = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -42,3 +44,42 @@ export function problemaDeLink(texto: string): string | null {
 
 /** Lacuna sem preencher (04, A.13): pontilhado, sublinhado longo ou {{campo}}. O cliente nunca recebe. */
 export const temLacuna = (texto: string) => /[·•]{3,}|_{4,}|\{\{[^}]*\}\}|\[\[[^\]]*\]\]/.test(texto)
+
+/**
+ * Por que este texto não pode chegar a um cliente (vazio, lacuna, link), ou nulo. A mesma régua para pessoa,
+ * integrante, cartão editado, modelo e chatbot, ao escrever e na hora de sair.
+ * `modelo`: o texto ainda por preencher, em que `{variavel}` é o lugar do dado, não lacuna.
+ */
+export function problemaDoTexto(texto: string, modelo = false): { codigo: 'TEXTO_VAZIO' | 'TEXTO_COM_LACUNA' | 'LINK_RECUSADO'; mensagem: string } | null {
+  if (!temAlgoVisivel(texto)) return { codigo: 'TEXTO_VAZIO', mensagem: 'O texto não tem nada que se veja: o cliente receberia um balão vazio.' }
+  if (temLacuna(texto) || temChave(modelo ? texto.replace(/\{[a-z][a-z0-9_]*\}/g, '') : texto)) return { codigo: 'TEXTO_COM_LACUNA', mensagem: 'O texto tem campo sem preencher. Complete antes de enviar.' }
+  const link = problemaDeLink(texto)
+  return link ? { codigo: 'LINK_RECUSADO', mensagem: link } : null
+}
+export function conferirTexto(texto: string, modelo = false) {
+  const p = problemaDoTexto(texto, modelo)
+  if (p) throw new ErroRegra(p.codigo, p.mensagem, 'texto')
+}
+/** O texto do escritório que não se sustenta depois de preenchido ("{nome}" de quem não tem nome) dá lugar ao fixo. */
+export const textoOu = (texto: string, fixo: string) => (!temTexto(texto) || problemaDoTexto(texto) ? fixo : texto)
+
+/** Por que este assunto não pode ir num e-mail, ou nulo: a régua do corpo, numa linha só e com letra ou número. */
+export function problemaDoAssunto(assunto: string): string | null {
+  if (!temTexto(assunto)) return 'O assunto não pode ficar em branco.'
+  if (/[\n\r\u2028\u2029]/.test(assunto)) return 'O assunto é uma linha só.'
+  return problemaDoTexto(assunto)?.mensagem.replace(/^O texto/, 'O assunto') ?? null
+}
+export const ASSUNTO_PADRAO = 'Mensagem do seu escritório de contabilidade'
+/**
+ * O assunto que o cliente lê: na conversa em que ele já escreveu, é resposta. O que ele mesmo escreveu e não
+ * passa na régua dá lugar ao padrão, para não travar a resposta; o que o escritório escreveu é recusado na saída.
+ */
+export function assuntoDe(a: string | null, resposta: boolean): string {
+  const assunto = !a || (resposta && problemaDoAssunto(a)) ? ASSUNTO_PADRAO : a
+  return resposta && !/^(re|res|fwd?|enc):/i.test(assunto) ? `Re: ${assunto}` : assunto
+}
+/** O cliente que responde enquanto o cartão espera faz do assunto um "Re:": é o mesmo assunto. */
+export const semRe = (a = '') => a.replace(/^re: /i, '')
+
+/** O nome com que o arquivo chega ao cliente, também como texto da mensagem que o leva: o que não serve de texto dá lugar a "Documento". */
+export const nomeComoTexto = (nome: string) => textoOu(nome, `Documento${/\.[a-z0-9]{1,5}$/i.exec(nome)?.[0] ?? ''}`)

@@ -1,16 +1,21 @@
 import { z } from 'zod'
 import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { NOME_DO_SETOR, temAlgoVisivel, temChave } from '@heild/integrantes'
+import { NOME_DO_SETOR } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, clienteArquivado, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
-import { cortar, pedeParaSair, problemaDeLink, temLacuna } from '../texto.ts'
+import { conferirTexto, cortar, nomeComoTexto, pedeParaSair, problemaDoAssunto, semRe } from '../texto.ts'
 
 export const Setor = z.string().regex(/^[a-z_]{2,40}$/)
 export const Texto = z.string().trim().min(1).max(4000)
+/** O assunto passa pela régua do corpo já ao ser escrito, por quem for. */
+export const Assunto = z.string().trim().max(200).superRefine((v, x) => {
+  const p = problemaDoAssunto(v)
+  if (p) x.addIssue({ code: 'custom', message: p })
+})
 const Etiqueta = z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}_ -]{2,40}$/u)
 /** Marcas do próprio atendimento: a triagem decide por elas, então a mão da pessoa não as põe nem tira. */
 const DO_SISTEMA = ['triada', 'sem_escolha', 'triagem_perguntou', 'lead', 'opt_out', 'conversa_em_duvida']
@@ -46,19 +51,8 @@ const daConversa = (c: Conversa, acao: string, texto: string, extra: Record<stri
 
 /* ---------- O que sai ao cliente ---------- */
 
-/**
- * O texto pode sair? (vazio, lacuna, link) A mesma régua para pessoa, integrante, cartão editado e modelo.
- * `modelo`: o texto ainda por preencher, em que `{variavel}` é o lugar do dado, não lacuna.
- */
-export function conferirTexto(texto: string, modelo = false) {
-  if (!temAlgoVisivel(texto)) throw new ErroRegra('TEXTO_VAZIO', 'O texto não tem nada que se veja: o cliente receberia um balão vazio.', 'texto')
-  if (temLacuna(texto) || (!modelo && temChave(texto))) throw new ErroRegra('TEXTO_COM_LACUNA', 'O texto tem campo sem preencher. Complete antes de enviar.', 'texto')
-  const link = problemaDeLink(texto)
-  if (link) throw new ErroRegra('LINK_RECUSADO', link, 'texto')
-}
-
 export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, o: { tem_modelo?: boolean; categoria?: unknown; modelo?: boolean; /** Uma pessoa escreveu agora, sem cartão nem modelo. */ a_mao?: boolean } = {}) {
-  if (!o.a_mao) await exigirClienteAtivo(tx, c.cliente_id)
+  if (!o.a_mao) await exigirClienteAtivo(tx, c)
   const natureza = await naturezaDoEnvio(d, tx, canal, c.identidade_id)
   const i = await impedimento(d, tx, { canal, identidade_id: c.identidade_id, natureza, em_lote: false, tem_modelo: o.tem_modelo ?? false, aviso: ehAviso(o.categoria, o.modelo) })
   if (i) throw new ErroRegra(i.codigo, i.tentar_de_novo_em ? `${i.mensagem} Tente a partir de ${i.tentar_de_novo_em.toISOString()}.` : i.mensagem, undefined, i.codigo === 'MODELO_OBRIGATORIO' ? 'Use mensagem.enviar_modelo com um modelo aprovado.' : undefined)
@@ -66,12 +60,12 @@ export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Cana
 }
 
 /** O que o anexo confere da conversa. A que ainda vai nascer não tem id: nenhum arquivo chegou por ela. */
-type DeQuemE = Pick<Conversa, 'id' | 'cliente_id' | 'cliente_inferido'>
-export const conversaPorNascer = (k: Pick<Conversa, 'cliente_id' | 'cliente_inferido'>): DeQuemE => ({ id: '', cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido })
+type DeQuemE = Pick<Conversa, 'id' | 'cliente_id' | 'cliente_inferido' | 'pessoa_id'>
+export const conversaPorNascer = (k: Omit<DeQuemE, 'id'>): DeQuemE => ({ id: '', cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, pessoa_id: k.pessoa_id })
 
 /**
  * Anexo é do cliente da conversa, e só quando se sabe qual é: guia da empresa A não vai na conversa da B.
- * O hash fica na mensagem: na hora de sair, o arquivo tem de ser o mesmo.
+ * O hash e o nome ficam na mensagem: na hora de sair, o arquivo tem de ser o mesmo, e vai com o nome que se leu.
  */
 export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (!ids.length) return []
@@ -85,14 +79,23 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (docs.some((x) => !/^[0-9a-f]{64}$/.test(String(x.hash_sha256)))) throw new ErroRegra('ANEXO_EM_CONFERENCIA', 'O arquivo ainda está em conferência. Tente de novo em instantes.', 'documento_ids')
   return [...new Set(ids)].map((id) => {
     const x = docs.find((y) => y.id === id)!
-    return { documento_id: id, nome: String(x.nome_arquivo), hash: String(x.hash_sha256) }
+    return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256) }
   })
+}
+type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
+/** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo e com que nome. */
+export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.stringify(await conferirAnexos(tx, c, ids))
+/** Quem aprovou leu este assunto e estes arquivos? O que mudou desde então não sai com aquela aprovação. */
+export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos }) {
+  if (!congelado) return
+  if (semRe(congelado.assunto) !== semRe(agora.assunto)) throw new ErroRegra('ASSUNTO_MUDOU', 'O assunto do e-mail mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
+  if (congelado.anexos !== JSON.stringify(agora.anexos)) throw new ErroRegra('ANEXO_MUDOU', 'O arquivo, ou o nome dele, mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
 }
 
 /** Para o cartão: quem aprova vê de quem é a conversa e qual arquivo vai. O que não pode sair (texto, anexo, cliente arquivado) nem vira cartão. */
 export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string) {
   conferirTexto(texto)
-  await exigirClienteAtivo(tx, c.cliente_id)
+  await exigirClienteAtivo(tx, c)
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
   const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}”`)
   return { para: cl ? `${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente', anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
@@ -102,12 +105,11 @@ export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string
  * Grava a saída com os anexos. No e-mail vão todos juntos; no WhatsApp, um arquivo por mensagem: o
  * primeiro leva o texto e os outros seguem na ordem, com o nome do arquivo como corpo.
  */
-export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, anexos: Awaited<ReturnType<typeof conferirAnexos>>) {
+export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, anexos: Anexos) {
   const juntos = ehEmail(canal) ? anexos : anexos.slice(0, 1)
-  const guardar = (l: typeof anexos) => l.map(({ documento_id, hash }) => ({ documento_id, hash }))
-  const id = await falar(tx, c, canal, quem, autor, texto, { ...extras, ...(juntos.length ? { anexos: guardar(juntos) } : {}) })
+  const id = await falar(tx, c, canal, quem, autor, texto, { ...extras, ...(juntos.length ? { anexos: juntos } : {}) })
   const { responde_a: _r, modelo: _m, ...resto } = extras
-  for (const a of anexos.slice(juntos.length)) await falar(tx, c, canal, quem, autor, a.nome, { ...resto, anexos: guardar([a]), junto_de: id })
+  for (const a of anexos.slice(juntos.length)) await falar(tx, c, canal, quem, autor, a.nome, { ...resto, anexos: [a], junto_de: id })
   return id
 }
 
@@ -145,7 +147,7 @@ async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e:
   const nome = NOME_DO_SETOR[e.setor] ?? e.setor
   const trocou = Boolean(origem && destino && destino.id !== origem.id)
   // Quem nunca foi atendido não precisa saber que mudou de setor; quem precisa ligar a outro número, precisa.
-  const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id))) && !(await clienteArquivado(tx, c.cliente_id))
+  const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id))) && !(await clienteArquivado(tx, c))
   if (avisa) {
     const texto = trocou ? `Seu assunto passou ao setor ${nome}; fale por ${ehEmail(destino!) ? destino!.endereco : `+${destino!.endereco}`}.` : `Seu assunto passou ao setor ${nome}; continue por aqui.`
     await falar(tx, c, origem, { tipo: 'sistema', escritorio: origem!.nome }, { tipo: 'sistema', id: null }, texto, { tipo: 'aviso_transferencia', natureza: await naturezaDoEnvio(d, tx, origem!, c.identidade_id) })
@@ -155,8 +157,8 @@ async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e:
   const responsavel_id = quem?.id ?? (await responsavelDaCarteira(tx, c.cliente_id, e.setor))
   const etiquetas = [...new Set([...c.etiquetas.filter((x) => x !== 'sem_escolha' && x !== 'triagem_perguntou'), 'triada'])]
   const [n] = await tx`
-    insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, tarefa_id, canal_resposta_atual, etiquetas, resumo, conversa_anterior_id, ultima_mensagem_em, canal_id, identidade_id, assunto, fio_externo, origem_roteamento, cliente_inferido)
-    select escritorio_id, cliente_id, lead_id, pessoa_id, ${e.setor}, ${responsavel_id}, 'nova', tarefa_id, canal_resposta_atual, ${etiquetas}, resumo, id, now(), ${destino?.id ?? null}, identidade_id, assunto, ${trocou ? null : c.fio_externo}, 'pessoa', cliente_inferido from conversa where id = ${c.id} returning *`
+    insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, tarefa_id, canal_resposta_atual, etiquetas, resumo, conversa_anterior_id, ultima_mensagem_em, canal_id, identidade_id, assunto, fio_externo, origem_roteamento, cliente_inferido, extras)
+    select escritorio_id, cliente_id, lead_id, pessoa_id, ${e.setor}, ${responsavel_id}, 'nova', tarefa_id, canal_resposta_atual, ${etiquetas}, resumo, id, now(), ${destino?.id ?? null}, identidade_id, assunto, ${trocou ? null : c.fio_externo}, 'pessoa', cliente_inferido, case when extras ? 'de_integrante' then jsonb_build_object('de_integrante', true) end from conversa where id = ${c.id} returning *`
   const nova = n as unknown as Conversa
   await d.eventos.gravar(tx, ctx, { ...daConversa(c, 'transferir', `Conversa transferida ao setor ${nome}${quem ? `, com ${quem.nome}` : ''}`, { para: e.setor, conversa_nova_id: nova.id, trocou_numero: trocou, avisou_cliente: avisa, motivo: e.motivo ?? null }), ferramenta: 'conversa.transferir', nivel: 'executar', resultado: 'ok' })
   if (responsavel_id) await avisar(tx, c.escritorio_id, [responsavel_id], { categoria: 'conversa', prioridade: 'alta', titulo: 'Conversa transferida para você', cliente_id: c.cliente_id, setor_id: e.setor, acao: { tela: 'crm.conversa', conversa_id: nova.id } })
@@ -260,13 +262,15 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.criar',
-      descricao: 'Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa.',
-      entrada: z.object({ setor: Setor, identidade_id: Id, canal_id: Id.optional(), assunto: z.string().trim().max(200).optional() }),
+      descricao: 'Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa. O assunto do e-mail, só uma pessoa escreve aqui: do integrante, ele vem do modelo ou vai no cartão de email.enviar.',
+      entrada: z.object({ setor: Setor, identidade_id: Id, canal_id: Id.optional(), assunto: Assunto.optional() }),
       carregar: async (tx, e) => {
         const contato = await contatoDaIdentidade(tx, e.identidade_id)
         return { alvo: { setor_id: e.setor, cliente_id: contato.cliente_id }, s: contato }
       },
       executar: async ({ tx, ctx, e, s: k, evento }) => {
+        // O assunto chega ao cliente em toda mensagem da conversa: escrito aqui, sairia sem ninguém ter lido.
+        if (e.assunto && ctx.ator.tipo !== 'pessoa') throw new ErroRegra('ASSUNTO_DE_INTEGRANTE', 'O assunto do e-mail é escrito por uma pessoa ou vem do modelo. Abra a conversa sem ele.', 'assunto')
         const [i] = await tx`select tipo from identidade where id = ${e.identidade_id}`
         const email = i!.tipo === 'email'
         if (!email && i!.tipo !== 'telefone' && i!.tipo !== 'whatsapp_id') throw new ErroRegra('IDENTIDADE_SEM_CANAL', 'Escolha um telefone ou e-mail do contato.', 'identidade_id')
@@ -278,7 +282,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (ja) return { conversa_id: ja.id, nova: false }
         const p = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil : null
         const dono = p && (await atendeSetor(tx, p.usuario_id, e.setor)) ? p.usuario_id : null
-        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: dono ? 'em_atendimento' : 'nova', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto ?? null })
+        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: dono ? 'em_atendimento' : 'nova', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto ?? null, de_integrante: ctx.ator.tipo !== 'pessoa' })
         await evento(daConversa(c, 'criar', 'Conversa aberta pelo escritório'))
         return { conversa_id: c.id, nova: true }
       },
@@ -633,25 +637,25 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       },
       resumo: async (e, c, tx) => {
         const q = await quemEOque(tx, c, e.documento_ids, e.texto)
-        return `Enviar a ${q.para}: “${cortar(e.texto, 200)}”${q.anexos}`
+        const assunto = await assuntoDaConversa(tx, c)
+        const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
+        return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${cortar(citada.corpo, 80)}”` : ''}: “${cortar(e.texto, 200)}”${q.anexos}`
       },
+      congelar: async (e, c, tx) => ({ assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids) }),
       pedido: 'enviar uma mensagem ao cliente',
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
-      executar: async ({ tx, ctx, e, s: c, aprovada_por, evento }) => {
+      executar: async ({ tx, ctx, e, s: c, aprovada_por, congelado, evento }) => {
         aberta(c)
         conferirTexto(e.texto)
         const canal = await canalParaResponder(tx, c)
         const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
-        let citada: string | null = null
-        if (e.responde_a) {
-          const [m] = await tx`select id_externo from mensagem where id = ${e.responde_a} and conversa_id = ${c.id} and direcao = 'entrada'`
-          if (!m) throw new ErroRegra('MENSAGEM_INVALIDA', 'Só se cita uma mensagem do cliente nesta conversa.', 'responde_a')
-          citada = (m.id_externo as string | null) ?? null
-        }
+        const assunto = await assuntoDaConversa(tx, c)
+        conferirCongelado(congelado, { assunto, anexos })
+        const citada = e.responde_a ? (await mensagemCitada(tx, c, e.responde_a)).id_externo : null
         await interromperFluxo(tx, c.id)
         const { quem, autor } = quemFala(ctx, c.setor_id)
-        const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { natureza, ...(citada ? { responde_a: citada } : {}), ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
+        const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { natureza, ...(assunto ? { assunto } : {}), ...(citada ? { responde_a: citada } : {}), ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
         // Responder é atender: conversa sem dono passa a ser de quem respondeu.
         if (ctx.ator.tipo === 'pessoa' && (!c.responsavel_id || c.status === 'nova')) await assumir(tx, c, c.responsavel_id ?? ctx.ator.perfil.usuario_id)
         else if (c.status === 'aguardando_cliente' || c.status === 'aguardando_interno') await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : c.status} where id = ${c.id}`
@@ -688,6 +692,13 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       },
     }),
   ]
+}
+
+/** Só se cita o que o próprio cliente escreveu, nesta conversa. */
+async function mensagemCitada(tx: Tx, c: Conversa, id: string): Promise<{ id_externo: string | null; corpo: string }> {
+  const [m] = await tx`select id_externo, coalesce(corpo, '') as corpo from mensagem where id = ${id} and conversa_id = ${c.id} and direcao = 'entrada'`
+  if (!m) throw new ErroRegra('MENSAGEM_INVALIDA', 'Só se cita uma mensagem do cliente nesta conversa.', 'responde_a')
+  return m as unknown as { id_externo: string | null; corpo: string }
 }
 
 const autorDaNota = (ctx: ContextoExec) => ({ autor_tipo: ctx.ator.tipo === 'integrante' ? ('integrante' as const) : ctx.ator.tipo === 'pessoa' ? ('usuario' as const) : ('sistema' as const), autor_id: idDoAtor(ctx.ator) })

@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { formatarCnpj } from '@heild/dominio'
 import { comEscritorio, contextoDeIntegrante, definirContrato, definirProcedimento, definirValidador, ErroHeild, ErroRegra, integranteDoSetor, type Estado, type Ferramenta, type Procedimento } from '@heild/processos'
 import { NOME_DO_SETOR, resolverCom, SETORES_DE_DESTINO, setoresPorPalavras } from '@heild/integrantes'
-import { responsavelDaCarteira, semProva } from './conversa.ts'
+import { CLIENTE_ARQUIVADO, clienteArquivado, lerConversa, responsavelDaCarteira, semProva } from './conversa.ts'
+import { avisarDeArquivado } from './entrada.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { cortar } from './texto.ts'
 
@@ -110,10 +111,11 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
         nome: 'ler_email',
         executar: async (s, { tx }): Promise<Lido> => {
           const [m] = await tx`
-            select m.corpo, m.criado_em, m.direcao, m.canal, m.extras, c.id as conversa_id, c.cliente_id, c.cliente_inferido, c.extras->'cliente_sugerido'->>'cnpj' as cnpj_citado, c.tarefa_id, c.assunto, k.modo, k.setores_atendidos
+            select m.corpo, m.criado_em, m.direcao, m.canal, m.extras, c.id as conversa_id, c.cliente_id, c.pessoa_id, c.cliente_inferido, c.extras->'cliente_sugerido'->>'cnpj' as cnpj_citado, c.tarefa_id, c.assunto, k.modo, k.setores_atendidos
             from mensagem m join conversa c on c.id = m.conversa_id left join canal k on k.id = m.canal_id where m.id = ${s.entrada.mensagem_id}`
           if (!m) throw new ErroRegra('EMAIL_INEXISTENTE', 'E-mail não encontrado.', 'mensagem_id')
           if (m.canal !== 'email' || m.direcao !== 'entrada') throw new ErroRegra('NAO_E_EMAIL_DE_ENTRADA', 'Só se tria e-mail que chegou.', 'mensagem_id')
+          if (await clienteArquivado(tx, { cliente_id: m.cliente_id as string | null, pessoa_id: m.pessoa_id as string | null })) throw new ErroRegra('CLIENTE_ARQUIVADO', CLIENTE_ARQUIVADO, 'mensagem_id')
           const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown; remetente_motivo?: string }
           const sem_prova = semProva(extras)
           if (extras.triagem_email) throw new ErroRegra('JA_TRIADO', 'Este e-mail já foi triado.')
@@ -199,7 +201,10 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
 /** O que chegou à caixa vai ao integrante de Atendimento. Sem integrante, o e-mail fica na caixa do setor, à vista. */
 export async function triarEmail(d: DepsCrm, j: { escritorio_id: string; mensagem_id: string }) {
   const ctx = await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
-    const [m] = await tx`select m.extras ? 'triagem_email' as feita from mensagem m where m.id = ${j.mensagem_id}`
+    const [m] = await tx`select m.extras ? 'triagem_email' as feita, m.conversa_id, m.extras->>'assunto' as assunto from mensagem m where m.id = ${j.mensagem_id}`
+    // Arquivado enquanto o e-mail esperava a vez: não é triado, e quem cuida da conversa fica sabendo.
+    const c = m && !m.feita ? await lerConversa(tx, String(m.conversa_id)) : null
+    if (c && (await clienteArquivado(tx, c))) return void (await avisarDeArquivado(tx, c, (m!.assunto as string | null) ?? undefined))
     const integrante = m && !m.feita ? await integranteDoSetor(tx, 'gestao_atendimento') : null
     return integrante ? contextoDeIntegrante(tx, j.escritorio_id, integrante, 'evento') : null
   })

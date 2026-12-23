@@ -345,6 +345,10 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
   return em > new Date(Date.now() - prazo * 3_600_000) && ultima.motivo_resolucao !== 'spam' ? { conversa: ultima, duvida: false, anterior: null } : { ...nada, anterior: ultima.id }
 }
 
+const esperaTriagem = (canal: Canal, c: Conversa) => canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
+/** Ninguém automático leva a mensagem de cliente arquivado adiante: o dono da conversa, se ainda trabalha aqui, ou quem gere o setor. */
+export const avisarDeArquivado = async (tx: Tx, c: Conversa, texto?: string) => avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c.setor_id), 'Mensagem de cliente arquivado', texto)
+
 async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem): Promise<string | null> {
   const [ja] = await tx`select 1 from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
   if (ja) return 'mensagem repetida'
@@ -398,29 +402,29 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
       return null
     }
   }
+  // Com o cliente arquivado, quem responde é gente, e alguém tem de saber: nem fluxo, nem triagem (que viraria
+  // tarefa, ou arquivaria a mensagem calada), nem o aviso de fora do horário.
+  if (await clienteArquivado(tx, c)) {
+    await interromperFluxo(tx, c.id)
+    const contexto = !email && esperaTriagem(canal, c) && (await triagemDo(tx, canal)) !== 'manual' ? await setorPeloContexto(tx, contato, canal) : null
+    if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
+    await avisarDeArquivado(tx, c, email ? m.email?.assunto : m.texto)
+    return null
+  }
   if (email) {
     await avisarResponsavel(tx, c, 'E-mail novo na conversa', m.email?.assunto)
     await enfileirar(d.boss, tx, FILA_EMAIL_TRIAR, { escritorio_id: canal.escritorio_id, mensagem_id: id }, { singleton: id, depois: m.midias.length ? 20 : 2 })
     return null
   }
 
-  // Com o cliente arquivado, quem responde é gente: nem fluxo, nem triagem, nem o aviso de fora do horário.
-  const arquivado = await clienteArquivado(tx, c.cliente_id)
-  if (arquivado) await interromperFluxo(tx, c.id)
-  else if (c.no_fluxo && (await avancarFluxo(d, tx, c, canal, { tipo: 'mensagem', texto: m.texto }))) return null
-  const esperaTriagem = canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
-  if (esperaTriagem) {
+  if (c.no_fluxo && (await avancarFluxo(d, tx, c, canal, { tipo: 'mensagem', texto: m.texto }))) return null
+  if (esperaTriagem(canal, c)) {
     const forma = await triagemDo(tx, canal)
-    if (arquivado) {
-      const contexto = forma === 'manual' ? null : await setorPeloContexto(tx, contato, canal)
-      if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
-      // Sem o menu nem a triagem, ninguém levaria a conversa ao setor certo: quem gere a entrada fica sabendo.
-      else if (forma !== 'manual') await avisarDaConversa(tx, c, await gestores(tx, [c.setor_id]), 'Mensagem de cliente arquivado', m.texto)
-    } else if (forma === 'integrante') {
+    if (forma === 'integrante') {
       await enfileirar(d.boss, tx, FILA_TRIAR, { escritorio_id: canal.escritorio_id, conversa_id: c.id }, { depois: Math.max(1, d.config.juntar_mensagens_s) })
       return null
     }
-    else if (forma === 'menu') {
+    if (forma === 'menu') {
       const contexto = canal.quem_passa_pelo_menu === 'por_contexto' ? await setorPeloContexto(tx, contato, canal) : null
       if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
       else if (canal.quem_passa_pelo_menu === 'desconhecidos' && contato.conhecido) await tx`update conversa set etiquetas = array_append(etiquetas, 'triada') where id = ${c.id}`
@@ -431,7 +435,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
       }
     }
   }
-  if (!arquivado) await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
+  await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
   await avisarResponsavel(tx, c, nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', m.texto)
   return null
 }

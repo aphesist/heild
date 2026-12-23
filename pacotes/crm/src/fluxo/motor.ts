@@ -1,5 +1,5 @@
 import { preencherTexto } from '@heild/integrantes'
-import { cnpjCerto, normal } from '../texto.ts'
+import { cnpjCerto, normal, problemaDoTexto, textoOu } from '../texto.ts'
 import { MAX_AUTOMATICAS, PALAVRAS_PESSOA, PALAVRAS_VOLTAR, type Bloco, type DefinicaoFluxo } from './definicao.ts'
 
 /**
@@ -44,10 +44,13 @@ export interface AmbienteFluxo {
 export const LEMBRETE = 'Ainda está aí? Responda com o número da opção.'
 export const NAO_ENTENDI = 'Não entendi; responda com o número da opção.'
 /** A mensagem de fora do horário (modelo `fora_de_horario`, 4.5), sem IA: o texto próprio do escritório ou o fixo. */
-export const foraDoHorario = (a: AmbienteFluxo) =>
-  a.mensagem_fora ? preencher(a.mensagem_fora, a) : (a.horario ? `Nosso horário de atendimento é ${a.horario}. Sua mensagem já está com a equipe e respondemos assim que abrirmos.` : 'Agora estamos fora do horário de atendimento. Sua mensagem já está com a equipe e respondemos assim que abrirmos.')
+export const foraDoHorario = (a: AmbienteFluxo) => {
+  const fixo = a.horario ? `Nosso horário de atendimento é ${a.horario}. Sua mensagem já está com a equipe e respondemos assim que abrirmos.` : 'Agora estamos fora do horário de atendimento. Sua mensagem já está com a equipe e respondemos assim que abrirmos.'
+  return a.mensagem_fora ? textoOu(preencher(a.mensagem_fora, a), fixo) : fixo
+}
 
 const preencher = (texto: string, a: AmbienteFluxo) => preencherTexto(texto, a)
+const CHAMAR = 'Certo! Vou chamar alguém da equipe para falar com você por aqui.'
 
 const textoDoMenu = (b: Extract<Bloco, { tipo: 'menu' }>, a: AmbienteFluxo, raiz: boolean) => [preencher(b.texto, a), ...b.opcoes.map((o) => `${o.numero}. ${o.rotulo}`), ...(raiz ? [] : ['0. Voltar'])].join('\n')
 
@@ -77,7 +80,8 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
   const e = s.estado
   const falar = (texto: string, atraso_s = 0) => {
     // O validador já garante o limite; aqui ele é a segunda barreira (versão antiga, lembrete).
-    if (e.automaticas >= MAX_AUTOMATICAS) return
+    // Também não sai o que ficou sem texto depois de preenchido: `validarFluxo` já o recusa.
+    if (e.automaticas >= MAX_AUTOMATICAS || problemaDoTexto(texto)) return
     e.automaticas++
     s.enviar.push({ texto, atraso_s })
   }
@@ -115,7 +119,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
           if (b.texto) falar(preencher(b.texto, a))
           return encerrar('roteado', { setor: b.setor, etiquetas: b.etiqueta ? [b.etiqueta] : [], responsavel: b.responsavel })
         case 'pessoa':
-          falar(preencher(b.texto, a))
+          falar(textoOu(preencher(b.texto, a), CHAMAR))
           return encerrar('pediu_pessoa', { etiquetas: ['pediu_pessoa'] })
         case 'fim':
           falar(preencher(b.texto, a))
@@ -142,7 +146,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
   const atual = f.blocos[e.bloco]
   if (pedePessoa(entrada.texto)) {
     const pessoa = Object.values(f.blocos).find((b) => b.tipo === 'pessoa') as Extract<Bloco, { tipo: 'pessoa' }> | undefined
-    falar(pessoa ? preencher(pessoa.texto, a) : 'Certo! Vou chamar alguém da equipe para falar com você por aqui.')
+    falar(pessoa ? textoOu(preencher(pessoa.texto, a), CHAMAR) : CHAMAR)
     encerrar('pediu_pessoa', { etiquetas: ['pediu_pessoa'] })
     return s
   }

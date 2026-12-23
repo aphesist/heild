@@ -94,7 +94,7 @@ export function montarMime(de: string, s: Saida): string {
   const divisa = `heild-${randomUUID()}`
   const cab = [
     `From: ${limpo(de)}`,
-    `To: ${endereco(s.email?.para_nome ?? null, s.chat_id)}`,
+    `To: ${endereco(null, s.chat_id)}`,
     `Subject: ${palavra(limpo(s.email?.assunto ?? ''))}`,
     'MIME-Version: 1.0',
     `${CABECALHO_HEILD}: ${limpo(s.mensagem_id)}`,

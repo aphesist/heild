@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "254ebfa5060eb34c",
+  "catalogo_hash": "0eeda0a6706f57de",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -989,6 +989,52 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "base_perguntas_guardar_variante",
+      "nome": "base_perguntas.guardar_variante",
+      "description": "Guarda outra redação de uma pergunta frequente, para a próxima mensagem escrita assim ter a mesma resposta sem cartão. Diga o texto, ou o documento da mensagem que o cliente mandou (o do cartão). De quem gere o setor, ou do Administrador, já sai aprovada; dos outros, espera a aprovação de quem gere, com esta mesma ferramenta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "base_perguntas_listar",
       "nome": "base_perguntas.listar",
       "description": "As perguntas frequentes do escritório, com a situação de cada uma (rascunho ou aprovada, por quem e quando), e os exemplos que ele pode adotar.",
@@ -1078,6 +1124,48 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_tirar_variante",
+      "nome": "base_perguntas.tirar_variante",
+      "description": "Tira uma das outras redações de uma pergunta frequente. Quem escrever assim volta a esperar o cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "texto"
         ],
         "additionalProperties": false
       },
@@ -4072,7 +4160,7 @@
     {
       "name": "conversa_criar",
       "nome": "conversa.criar",
-      "description": "Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa.",
+      "description": "Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa. O assunto do e-mail, só uma pessoa escreve aqui: do integrante, ele vem do modelo ou vai no cartão de email.enviar.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6255,9 +6343,7 @@
           },
           "assunto": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 200,
-            "pattern": "^[^\\r\\n{}]*$"
+            "maxLength": 200
           },
           "texto": {
             "type": "string",

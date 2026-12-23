@@ -2,15 +2,14 @@ import { z } from 'zod'
 import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, temTexto, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
-import { ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
+import { ehEmail, type Canal } from '../canal.ts'
+import { alvoDa, assuntoDaConversa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type Carregado, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { lerDoRegistro, pedePessoa, type DoRegistro } from '../registro.ts'
 import { abertaDoAviso, conversaDoAviso } from '../saida-integrantes.ts'
-import { assuntoDe } from '../saida.ts'
-import { chaveTelefone, cortar, normal } from '../texto.ts'
-import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, conversaPorNascer, quemEOque, Setor, Texto, umaConversa } from './conversas.ts'
+import { ASSUNTO_PADRAO, assuntoDe, chaveTelefone, conferirTexto, cortar, normal, problemaDoAssunto } from '../texto.ts'
+import { anexosNoCartao, Assunto, canalParaResponder, conferirAnexos, conferirCongelado, conferirEnvio, mandar, conversaPorNascer, quemEOque, Setor, Texto, umaConversa } from './conversas.ts'
 
 const Variavel = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)
 /** O valor não pode virar o texto: uma linha curta, para a mensagem padronizada continuar padronizada. */
@@ -30,12 +29,9 @@ const ASSUNTO_DA_CATEGORIA: Record<CategoriaEnvio, string> = {
   guia_emitida: 'Guia disponível', resposta_factual: 'Resposta do escritório', documento_faltando: 'Falta um documento', prazo_chegando: 'Aviso de prazo', tarefa_concluida: 'Serviço concluído', admissao_feita: 'Admissão concluída',
   resposta_guia: 'Sobre a sua guia', resposta_prazo: 'Sobre o vencimento', resposta_documento: 'Documento recebido', resposta_andamento: 'Andamento do serviço',
 }
-const assuntoDo = (m: Modelo) => m.assunto ?? ASSUNTO_DA_CATEGORIA[m.categoria as CategoriaEnvio] ?? 'Mensagem do seu escritório de contabilidade'
+const assuntoDo = (m: Modelo) => m.assunto ?? ASSUNTO_DA_CATEGORIA[m.categoria as CategoriaEnvio] ?? ASSUNTO_PADRAO
 
-/** O cliente que responde enquanto o cartão espera faz do assunto um "Re:": é o mesmo assunto. */
-const semRe = (a = '') => a.replace(/^re: /i, '')
-
-interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null; registro: DoRegistro | null; redacao: string; /** O assunto do e-mail que sai: o da conversa em que ele entra ou, na que nasce, o do modelo. Vazio no WhatsApp. */ assunto: string }
+interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null; registro: DoRegistro | null; redacao: string; /** O assunto do e-mail que sai: o da conversa em que ele entra ou, na que nasce, o do modelo. Vazio no WhatsApp. */ assunto: string; /** O assunto é de uma conversa que um integrante abriu: sem cartão, ninguém o leu. */ assunto_de_integrante: boolean }
 type Modelo = { id: string; nome: string; assunto: string | null; setor_id: string; textos: string[]; variaveis: string[]; nome_externo: string | null; categoria: string | null; idioma: string }
 
 export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
@@ -61,34 +57,34 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           if (sobrepoe) throw new ErroRegra('VARIAVEL_DO_SISTEMA', `{${sobrepoe}} vem do registro do cliente: não a escreva.`, 'variaveis')
           return r
         }
-        const assuntoQueSai = async (c: Conversa | null, identidade_id: string | null, setor_id: string) => {
-          const k = c?.canal_id && c.status !== 'resolvida' ? { id: c.id, email: ehEmail(await lerCanal(tx, c.canal_id)), assunto: c.assunto } : identidade_id ? await abertaDoAviso(tx, identidade_id, setor_id) : null
-          if (!k?.email) return ''
-          const [entrou] = await tx`select 1 from mensagem where conversa_id = ${k.id} and direcao = 'entrada' and id_externo is not null limit 1`
-          return assuntoDe(k.assunto ?? assuntoDo(modelo), Boolean(entrou))
+        const oAssunto = async (c: Conversa | null, identidade_id: string | null, setor_id: string) => {
+          const aberta = c?.canal_id && c.status !== 'resolvida' ? null : identidade_id ? await abertaDoAviso(tx, identidade_id, setor_id) : null
+          const k = aberta ? (aberta.id ? await lerConversa(tx, aberta.id) : null) : c
+          const assunto = k ? await assuntoDaConversa(tx, k, assuntoDo(modelo)) : aberta?.email ? assuntoDe(assuntoDo(modelo), false) : ''
+          return { assunto, assunto_de_integrante: Boolean(assunto && k?.assunto && k.extras?.de_integrante) }
         }
         if (e.conversa_id) {
           const c = await lerConversa(tx, e.conversa_id)
           if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
           const registro = await doRegistro(c.cliente_id, clienteCerto(c))
-          return { alvo: alvoDa(c), certo: clienteCerto(c), dados: registro?.valores, s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo, registro, redacao, assunto: await assuntoQueSai(c, c.identidade_id, c.setor_id) } }
+          return { alvo: alvoDa(c), certo: clienteCerto(c), dados: registro?.valores, s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo, registro, redacao, ...(await oAssunto(c, c.identidade_id, c.setor_id)) } }
         }
         if (!e.identidade_id) throw new ErroRegra('FALTA_CAMPO', 'Diga a conversa ou o contato.', 'conversa_id')
         const k = await contatoDaIdentidade(tx, e.identidade_id)
         const setor_id = e.setor ?? modelo.setor_id
         const certo = k.cliente_id !== null && !k.cliente_inferido
         const registro = await doRegistro(k.cliente_id, certo)
-        return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao, assunto: await assuntoQueSai(null, k.identidade_id, setor_id) } }
+        return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao, ...(await oAssunto(null, k.identidade_id, setor_id)) } }
       },
       resumo: async (e, s, tx) => {
         const texto = preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores })
         const q = await quemEOque(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids, texto)
-        return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(texto, 200)}”${q.anexos}`
+        return `Enviar a ${q.para} o modelo “${s.modelo.nome}”${s.assunto ? `, no e-mail “${s.assunto}”` : ''}: “${cortar(texto, 200)}”${q.anexos}`
       },
       pedido: 'enviar um modelo de mensagem ao cliente',
       // Quem escolhe o registro não digita as variáveis: antes de enviar, lê o texto com o dado do cliente dentro.
       previa: (r) => ({ texto: r.texto, assunto: r.assunto }),
-      congelar: (e, s) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, assunto: s.assunto, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
+      congelar: async (e, s, tx) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, assunto: s.assunto, anexos: await anexosNoCartao(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids), texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
       dispensa_cartao: async (tx, e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
@@ -98,15 +94,13 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         // Pergunta frequente sai sozinha só da base aprovada, pela trava dela: um modelo com texto livre a contornaria.
         if (modo !== 'automatico' || c.data === 'resposta_factual') return false
         // O que o integrante escreve ou escolhe passa por uma pessoa: sozinho, só o texto do escritório com o dado do registro.
-        if (modeloPedePessoa(c.data, s.modelo)) return false
+        if (modeloPedePessoa(c.data, s.modelo) || s.assunto_de_integrante) return false
         return !(await pedePessoa(tx, { registro: s.registro, documento_ids: e.documento_ids, pessoa_id: (s.conversa ?? s.contato)!.pessoa_id, cliente_id: s.cliente_id }))
       },
       executar: async ({ tx, ctx, e, s, aprovada_por, congelado, evento }) => {
         const redacao = congelado?.redacao ?? s.redacao
         const trocado = congelado && (congelado.nome_externo !== (s.modelo.nome_externo ?? '') || congelado.idioma !== s.modelo.idioma)
         if (trocado || !s.modelo.textos.includes(redacao)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
-        // Quem aprova leu o assunto: o modelo mudou, ou a mensagem entraria em outra conversa.
-        if (congelado && semRe(congelado.assunto) !== semRe(s.assunto)) throw new ErroRegra('ASSUNTO_MUDOU', 'O assunto do e-mail mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
         const variaveis = { ...e.variaveis, ...s.registro?.valores }
         const texto = preencher(s.modelo, redacao, variaveis)
         conferirTexto(texto)
@@ -128,6 +122,8 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           if (!i?.opt_in_em || i.opt_out_em) throw new ErroRegra('SEM_OPT_IN', 'O contato não autorizou receber avisos em lote.', 'identidade_id')
         }
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        // O assunto muda com o modelo, ou se a mensagem entraria em outra conversa.
+        conferirCongelado(congelado, { assunto: s.assunto, anexos })
         const quando = e.quando ? new Date(e.quando) : null
         if (quando && quando.getTime() > d.agora().getTime() + 90 * 86_400_000) throw new ErroRegra('DATA_INVALIDA', 'Agende para no máximo 90 dias.', 'quando')
         const agendada = quando !== null && quando > d.agora()
@@ -159,7 +155,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       nome: 'modelo_mensagem.salvar',
       descricao: 'Cria ou muda uma mensagem padronizada do setor. O nome é da equipe; o `assunto` é o que o cliente lê no e-mail (sem ele, vai o da categoria). Só quem gere o setor.',
       meta: { nivel: 'executar', gestao: true },
-      entrada: z.object({ modelo_id: Id.optional(), setor: Setor, nome: z.string().trim().min(3).max(80), assunto: z.string().trim().min(3).max(120).refine((v) => temTexto(v) && !/[{}\n\r]/.test(v), 'O assunto é uma linha só, sem variável.').nullable().default(null), textos: z.array(z.string().trim().min(5).max(1024).refine(temTexto, 'A redação não pode ficar em branco.')).min(1).max(5), nome_externo: z.string().regex(/^[a-z0-9_]{1,512}$/).nullable().default(null), categoria: CategoriaEnvio.nullable().default(null), idioma: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default('pt_BR'), arquivar: z.boolean().default(false) }),
+      entrada: z.object({ modelo_id: Id.optional(), setor: Setor, nome: z.string().trim().min(3).max(80), assunto: z.string().trim().min(3).max(120).refine((v) => !problemaDoAssunto(v), 'O assunto é uma linha só, com texto, sem variável e sem link que não seja https.').nullable().default(null), textos: z.array(z.string().trim().min(5).max(1024).refine(temTexto, 'A redação não pode ficar em branco.')).min(1).max(5), nome_externo: z.string().regex(/^[a-z0-9_]{1,512}$/).nullable().default(null), categoria: CategoriaEnvio.nullable().default(null), idioma: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default('pt_BR'), arquivar: z.boolean().default(false) }),
       carregar: async (tx, e, ctx) => {
         if (e.modelo_id) {
           const [m] = await tx`select setor_id from modelo_mensagem where id = ${e.modelo_id} for update`
@@ -186,7 +182,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const ruimSozinho = e.categoria && !e.arquivar ? modeloPedePessoa(e.categoria, { textos: e.textos, variaveis, assunto: e.assunto }) : null
         if (ruimSozinho && (await modosDeEnvio(tx))[e.categoria!] === 'automatico')
           throw new ErroRegra(ruimSozinho.codigo, `A categoria está em envio automático, e ${ruimSozinho.motivo}.`, 'textos', `Use só ${VARIAVEIS_DO_SISTEMA[e.categoria!].variaveis.map((v) => `{${v}}`).join(', ')}, ou volte a categoria para o cartão.`)
-        for (const t of [...e.textos, ...(e.assunto ? [e.assunto] : [])]) conferirTexto(t, true)
+        for (const t of e.textos) conferirTexto(t, true)
         const [m] = e.modelo_id
           ? await tx`update modelo_mensagem set nome = ${e.nome}, assunto = ${e.assunto}, setor_id = ${e.setor}, textos = ${e.textos}, variaveis = ${variaveis}, nome_externo = ${e.nome_externo}, categoria = ${e.categoria}, idioma = ${e.idioma}, arquivado_em = ${e.arquivar ? d.agora() : null} where id = ${e.modelo_id} returning id`
           : await tx`insert into modelo_mensagem (escritorio_id, nome, assunto, setor_id, textos, variaveis, nome_externo, categoria, idioma) values (${ctx.escritorio_id}, ${e.nome}, ${e.assunto}, ${e.setor}, ${e.textos}, ${variaveis}, ${e.nome_externo}, ${e.categoria}, ${e.idioma}) returning id`
@@ -268,7 +264,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       nome: 'email.enviar',
       descricao: 'Escreve um e-mail novo a um contato, pela caixa do setor. Para responder um e-mail recebido, use conversa.responder. Do integrante, vira cartão.',
       meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
-      entrada: z.object({ setor: Setor, identidade_id: Id, assunto: z.string().trim().min(3).max(200).regex(/^[^\r\n{}]*$/, 'O assunto é uma linha só, sem chaves.').refine(temTexto, 'O assunto não pode ficar em branco.'), texto: Texto, documento_ids: z.array(Id).max(5).default([]) }),
+      entrada: z.object({ setor: Setor, identidade_id: Id, assunto: Assunto.refine((v) => v.length >= 3, 'Escreva o assunto.'), texto: Texto, documento_ids: z.array(Id).max(5).default([]) }),
       carregar: async (tx, e) => {
         const k = await contatoDaIdentidade(tx, e.identidade_id)
         return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, certo: k.cliente_id !== null && !k.cliente_inferido, s: k }
@@ -277,18 +273,20 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const q = await quemEOque(tx, conversaPorNascer(k), e.documento_ids, e.texto)
         return `Enviar a ${q.para} o e-mail “${e.assunto}”: “${cortar(e.texto, 160)}”${q.anexos}`
       },
+      congelar: async (e, k, tx) => ({ assunto: e.assunto, anexos: await anexosNoCartao(tx, conversaPorNascer(k), e.documento_ids) }),
       pedido: 'enviar um e-mail novo',
       quem_aprova: () => ({ responsavel_id: null, setor_id: null }),
-      executar: async ({ tx, ctx, e, s: k, aprovada_por, evento }) => {
+      executar: async ({ tx, ctx, e, s: k, aprovada_por, congelado, evento }) => {
         conferirTexto(e.texto)
         const [i] = await tx`select tipo from identidade where id = ${e.identidade_id}`
         if (i!.tipo !== 'email') throw new ErroRegra('IDENTIDADE_SEM_CANAL', 'Escolha um e-mail do contato.', 'identidade_id')
         const canal = await canalDoSetor(tx, e.setor, true)
         if (!canal || !ehEmail(canal)) throw new ErroRegra('SEM_CANAL', 'O setor não tem caixa de e-mail ligada.')
         const dono = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : await responsavelDaCarteira(tx, k.cliente_id, e.setor)
-        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto })
+        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto, de_integrante: ctx.ator.tipo !== 'pessoa' })
         const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        conferirCongelado(congelado, { assunto: e.assunto, anexos })
         const { quem, autor } = quemFala(ctx, e.setor)
         const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { assunto: e.assunto, natureza, ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
         await evento({ nome: 'mensagem.enviar', texto: `${nomeDoAtor(ctx.ator)} escreveu um e-mail: ${e.assunto}`, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, natureza, aprovada_por: aprovada_por?.usuario_id ?? null } })

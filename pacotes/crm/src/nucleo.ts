@@ -107,6 +107,8 @@ export interface DepsCrm {
   transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string>
   agora: () => Date
   config: ConfigCrm
+  /** As ferramentas do CRM, para a saída que vira cartão. Preenchido por `extensaoCrm`. */
+  ferramentas?: Map<string, FerramentaCrm>
 }
 
 /** O que só a porta HTTP sabe. A rota embrulha a chamada; a ferramenta lê daqui (aceite, idempotência). */
@@ -178,7 +180,7 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
   dispensa_cartao?: (tx: Tx, e: z.output<E>, s: S) => Promise<boolean>
   /** O que o sistema escolheu e o cartão mostrou: fica nele, dentro da assinatura, e é isso que sai. */
-  congelar?: (e: z.output<E>, s: S) => Record<string, string>
+  congelar?: (e: z.output<E>, s: S, tx: Tx) => Record<string, string> | Promise<Record<string, string>>
   quem_aprova?: (s: S) => { responsavel_id: string | null; setor_id: string | null }
   fora?: (e: z.output<E>, ctx: ContextoExec, s: S) => Promise<R>
   executar: (a: Acao<z.output<E>, S, R>) => Promise<unknown>
@@ -199,6 +201,8 @@ export interface FerramentaCrm {
   meta: Ferramenta
   /** Como o cartão desta ferramenta aparece na trilha, quando o resumo dele traz o texto da mensagem. */
   pedido: string | null
+  /** Pede o cartão desta ação, dentro da transação de quem chama, mesmo que o integrante pudesse agir sem ele. */
+  pedir: (tx: Tx, ctx: ContextoExec, entrada: unknown) => Promise<Envelope>
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
   aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
@@ -247,6 +251,11 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     evento: (ev) => d.eventos.gravar(tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, resultado: 'ok', cliente_id: alvo.cliente_id ?? null, setor: alvo.setor_id ?? null, aprovacao_id: cartao_id, ...ev }),
   })
 
+  const cartaoDe = async (tx: Tx, ctx: ContextoExec, e: z.output<E>, { alvo, s, certo, dados }: Carregado<S>) => {
+    const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
+    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, ...quem })
+  }
+
   const executar = async (bruta: Record<string, unknown>, ctx: ContextoExec): Promise<Envelope> => {
     const { validar_apenas, chave_idempotencia, ...resto } = bruta
     const e = resto as z.output<E>
@@ -282,12 +291,12 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       }
       return await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
         await reservar(tx)
-        const { alvo, s, certo, dados: lidos } = await carregar(tx, e, ctx)
+        const lido = await carregar(tx, e, ctx)
+        const { alvo, s } = lido
         const cartao = autorizar(ctx, e, alvo, s) && !(await o.dispensa_cartao?.(tx, e, s))
         if (cartao) {
           if (validar_apenas) return { resultado: 'ok', dados: { validado: true, exige_aprovacao: true } }
-          const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: lidos ?? null, ...(o.congelar ? { texto: o.congelar(e, s) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, ...quem }))
+          return guardar(tx, await cartaoDe(tx, ctx, e, lido))
         }
         const dados = await o.executar(acao(tx, ctx, e, s, r, alvo, null, null))
         // `validar_apenas` percorre tudo e desfaz: a regra conferida é exatamente a que vale.
@@ -308,6 +317,12 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     meta,
     pedido: o.pedido ?? null,
     definicao: definirFerramenta({ nome: o.nome, versao: o.versao ?? 1, descricao_modelo: o.descricao, entrada: entrada as z.ZodObject, meta, exposta_mcp: o.mcp ?? false, recorte: o.recorte ?? 'geral', executar: (e, ctx) => executar(e as Record<string, unknown>, ctx) }),
+    pedir: async (tx, ctx, bruta) => {
+      const e = o.entrada.strict().parse(bruta) as z.output<E>
+      const lido = await carregar(tx, e, ctx)
+      autorizar(ctx, e, lido.alvo, lido.s)
+      return cartaoDe(tx, ctx, e, lido)
+    },
     aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))

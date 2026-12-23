@@ -94,7 +94,7 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
           if (i!.tipo === 'cliente') throw new ErroRegra('JA_E_CLIENTE', 'Este contato já é de um cliente do escritório.', 'telefone')
           if (i!.tipo === 'terceiro') await tx`update pessoa set tipo = 'lead' where id = ${pessoa_id}`
         } else {
-          const [p] = await tx`insert into pessoa (escritorio_id, nome, tipo) values (${ctx.escritorio_id}, ${e.nome}, 'lead') returning id`
+          const [p] = await tx`insert into pessoa (escritorio_id, nome, tipo, extras) values (${ctx.escritorio_id}, ${e.nome}, 'lead', ${ctx.ator.tipo === 'pessoa' ? null : tx.json({ nome_de_integrante: e.nome })}::jsonb) returning id`
           pessoa_id = String(p!.id)
           if (e.telefone) await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'telefone', ${`+${normalizarEndereco('whatsapp_web', e.telefone)}`}, true, true)`
           if (e.email) await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'email', ${e.email.toLowerCase()}, ${!e.telefone}, true)`

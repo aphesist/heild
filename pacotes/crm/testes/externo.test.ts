@@ -100,7 +100,7 @@ describe('texto e formatos', () => {
     expect(restricaoDo('erro 4630')).toBeNull()
   })
   it('cabeçalho de e-mail não aceita quebra de linha', () => {
-    const m = montarMime('a@x.test', { mensagem_id: 'm1', id_proprio: 'i', chat_id: 'b@y.test\r\nBcc: z@z.test', texto: 'Olá', modelo: null, responde_a: null, anexos: [], email: { assunto: 'Oi\r\nBcc: mal@z.test', fio: null, para_nome: null, rfc_id: null } })
+    const m = montarMime('a@x.test', { mensagem_id: 'm1', id_proprio: 'i', chat_id: 'b@y.test\r\nBcc: z@z.test', texto: 'Olá', modelo: null, responde_a: null, anexos: [], email: { assunto: 'Oi\r\nBcc: mal@z.test', fio: null, rfc_id: null } })
     expect(m.split('\r\n\r\n')[0]).not.toMatch(/^Bcc:/im)
   })
 })
