@@ -1,6 +1,7 @@
 // WF-QA-B · Financeiro e BPO em todos os estados: o que a passada de interface prometeu, conferido sobre
-// o banco. Seis contextos em paralelo, cada um com o seu banco (cerca de um minuto):
+// o banco. Sete contextos em paralelo, cada um com o seu banco (cerca de um minuto):
 //   vazio     escritório de cenário sem itens: toda aba explica o vazio, sem "NaN", "undefined" nem data inválida;
+//   novo      escritório sem contrato: o Fluxo de caixa explica a projeção vazia;
 //   volume    200 itens: a página tem teto (listas rolam por dentro), "Mostrar mais" anda de 12 em 12;
 //   parado    50 itens e ninguém mexendo: cada trabalho simulado termina uma vez, sem gravar para sempre;
 //   edição    contrato entre escritórios, alçadas e paralelo editados no lugar, gravados e recusados com motivo;
@@ -35,7 +36,7 @@ function naoGuardarCenario() {
 /** `--so=resposta,volume` roda só esses contextos. */
 const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
 
-async function contexto(b, nome, { viewport = { width: 1440, height: 900 }, toque = false, cenario } = {}, roteiro) {
+async function contexto(b, nome, { viewport = { width: 1440, height: 900 }, toque = false, cenario, conta } = {}, roteiro) {
   if (so.length && !so.includes(nome)) return
   const ctx = await b.newContext({ viewport, ...(toque ? { hasTouch: true, isMobile: true } : {}) })
   const p = await ctx.newPage()
@@ -45,7 +46,7 @@ async function contexto(b, nome, { viewport = { width: 1440, height: 900 }, toqu
   p.on('pageerror', (e) => erros.push(e.message))
   try {
     if (cenario) await p.addInitScript(naoGuardarCenario)
-    await entrar(p, base, cenario ? { escritorio: `esc-cenario:${cenario}`, pessoa: /Fernanda ?Lima/ } : {})
+    await entrar(p, base, cenario ? { escritorio: `esc-cenario:${cenario}`, pessoa: /Fernanda ?Lima/ } : conta ?? {})
     await roteiro(p)
   } catch (e) {
     ok(false, `${nome}: o roteiro parou`, String(e).slice(0, 300))
@@ -79,6 +80,15 @@ async function vazio(p) {
   }
   await ir(p, '#/financeiro/conciliacao')
   ok(await p.getByText(/Nenhuma regra ainda/).count(), 'vazio: Regras de categorização explicam de onde vem a primeira')
+}
+
+/** Escritório novo, sem contrato nem histórico: a projeção se explica, em vez de um gráfico só com os meses. */
+async function novo(p) {
+  await ir(p, '#/financeiro/caixa')
+  ok(await p.getByText('Ainda sem o que projetar').count(), 'novo: o Fluxo de caixa explica a projeção vazia')
+  await p.getByRole('button', { name: 'Do meu jeito' }).or(p.getByRole('radio', { name: 'Do meu jeito' })).first().click()
+  await p.getByLabel(/Entradas/).fill('5')
+  ok(await ate(async () => (await p.getByText('Ainda sem o que projetar').count()) === 0), 'novo: com um valor simulado, o gráfico aparece')
 }
 
 async function volume(p) {
@@ -195,8 +205,10 @@ async function resposta(p) {
   const b = await chromium.launch()
   await Promise.all([
     contexto(b, 'vazio', { cenario: 'i0' }, vazio),
+    contexto(b, 'novo', { conta: { escritorio: 'esc-horizonte', pessoa: /Helena ?Duarte/ } }, novo),
     contexto(b, 'volume', { cenario: 'i200' }, volume),
     contexto(b, 'parado', { cenario: 'i50' }, parado),
+    contexto(b, 'parado', { cenario: 'i15.ts.oa' }, parado),
     contexto(b, 'edicao', {}, edicao),
     contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, async (p) => {
       await celular(p)

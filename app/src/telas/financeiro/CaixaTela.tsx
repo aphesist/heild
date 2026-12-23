@@ -1,11 +1,11 @@
-import { BankIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
+import { BankIcon, ChartBarIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
-import { useAcao, useConfirmar } from '@/components/kit'
+import { EstadoVazio, useAcao, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, Segmentado } from '@/components/ui/formulario'
 import { repos } from '@/nucleo/repositorios'
-import { brl, comSinal, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta } from './comum'
+import { brl, comSinal, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, PaginaFin, Pergunta } from './comum'
 import { ConectarConta } from './configuracao'
 import { projecaoCaixa, useFin, usePodeFin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
@@ -39,6 +39,8 @@ export function CaixaTela() {
   const p = presets.find((x) => x.valor === preset)!
   const aj = preset === 'livre' ? { e: Number(livre.e.replace(',', '.')) || 0, s: Number(livre.s.replace(',', '.')) || 0 } : { e: p.e, s: p.s }
   const d = projecaoCaixa(fin, aj.e, aj.s)
+  // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
+  const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)
   const sobra = d.entradas.reduce((s, v, i) => s + (i >= d.inicio ? v - d.saidas[i] : 0), 0)
   const aPagar30 = fin.contasPagar.filter((x) => x.situacao !== 'paga' && x.situacao !== 'cancelada' && diasEntre(HOJE, x.vencimento) <= 30).reduce((s, x) => s + x.valor, 0)
   const bancos = fin.contasBancarias.map((b) => ({ id: b.id, nome: b.nome, saldo: b.saldo, atualizado: b.situacao === 'consentimento_vencido' ? `parado desde ${dataCurta(b.saldo_em.slice(0, 10))} (consentimento vencido)` : b.saldo_em.slice(0, 10) === HOJE ? `hoje ${b.saldo_em.slice(11, 16)}` : dataCurta(b.saldo_em.slice(0, 10)), via: b.origem === 'open_finance' ? 'Open Finance' : b.origem === 'api_banco' ? 'API do banco' : b.origem === 'ofx' ? 'OFX' : 'manual', fatura: b.fatura_fecha ?? undefined }))
@@ -68,7 +70,11 @@ export function CaixaTela() {
         </Caixa>
         <Caixa>
           <Pergunta descricao={d.completo ? 'Realizado de junho a outubro; projetado (listrado) de novembro em diante.' : 'Tudo projetado (listrado) a partir dos contratos.'}>Vai sobrar dinheiro nos próximos meses?</Pergunta>
-          <FluxoMensal d={d} />
+          {temFluxo ? (
+            <FluxoMensal d={d} />
+          ) : (
+            <EstadoVazio compacto icone={ChartBarIcon} titulo="Ainda sem o que projetar" descricao="A projeção nasce dos contratos e das contas recorrentes. Traga o financeiro atual em Configurar ou crie o primeiro contrato." />
+          )}
         </Caixa>
       </div>
 
@@ -137,7 +143,6 @@ export function CaixaTela() {
             </ul>
           </ListaRolavel>
         )}
-        {!fin.contratos.length && <Nota>Sem contratos, a projeção fica zerada: traga o financeiro atual em Configurar.</Nota>}
       </Caixa>
 
       {modal && <ConectarConta onFechar={() => setModal(false)} />}

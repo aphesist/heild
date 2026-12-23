@@ -197,9 +197,6 @@ function clonar<T>(item: T, k: number): T {
   if (!item || typeof item !== 'object') return item
   const c: Record<string, unknown> = { ...(item as Record<string, unknown>) }
   for (const chave of ['id', 'codigo', 'chave']) if (typeof c[chave] === 'string') c[chave] = `${c[chave]}~${k}`
-  // O trabalho em andamento guarda o próprio id dentro da linha: sem acompanhar o clone, ele "termina" para sempre (a cada 400 ms).
-  const extras = c.extras as { trabalho?: { uid?: string } } | undefined
-  if (extras?.trabalho?.uid && typeof c.id === 'string') c.extras = { ...extras, trabalho: { ...extras.trabalho, uid: c.id } }
   return c as T
 }
 
@@ -288,6 +285,9 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
       for (const [campo, valores] of dom.valores) if (MISTURA.test(campo) && campo in r && c.itens !== undefined && c.itens > 1 && !ESTRUTURA.has(tabela) && tabela !== 'cliente') r[campo] = valores[i % valores.length]
       if (c.opcionais === 'ausentes') for (const campo of dom.opcionais) if (campo !== 'extras' && campo !== 'arquivado_em' && campo !== 'ordem') delete r[campo]
       r = tabela === 'registro_tela' ? { ...r, valor: transformar(r.valor, c, 'valor') } : transformar(r, c, '', i, 2)
+      // O trabalho em andamento guarda o próprio id dentro da linha. Se o clone ou o eixo de texto os separa, ele "termina" para sempre (a cada 400 ms).
+      const extras = r.extras as { trabalho?: { uid?: string } } | null | undefined
+      if (tabela === 'item_fila' && extras?.trabalho?.uid) r.extras = { ...extras, trabalho: { ...extras.trabalho, uid: r.id } }
       return r
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
