@@ -4,7 +4,7 @@ import { setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, outroNumero, restringir, triagemDo, type Canal } from './canal.ts'
-import { criarConversa, gravarMensagem, interromperFluxo, lerConversa, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { criarConversa, gravarMensagem, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { cortar, ehOptOut } from './texto.ts'
@@ -298,6 +298,13 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   await guardarMidias(d, tx, canal.escritorio_id, id, m)
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 
+  if (!c.cliente_id || c.cliente_inferido) {
+    const r = await reconhecerPeloCnpj(d, tx, c, contato.pessoa_id, [m.email?.assunto, m.texto], id)
+    if (r?.ligado) {
+      Object.assign(contato, { cliente_id: r.cliente_id, cliente_inferido: false, lead_id: null })
+      c = await lerConversa(tx, c.id)
+    }
+  }
   if (!email && ehOptOut(m.texto)) {
     await tx`update identidade set opt_out_em = greatest(opt_out_em, ${m.em}::timestamptz), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
     if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })

@@ -18,6 +18,7 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 | WhatsApp não oficial | Adaptador do WAHA: sessão por QR, saúde, ritmo, opt-out e webhook com HMAC. Sem aceite do Administrador não há QR. Compose em `pacotes/crm/compose/wa-gateway`. |
 | WhatsApp oficial | Adaptador da Cloud API: assinatura, desafio, envio, modelos e janela de 24 h. |
 | E-mail | Adaptadores Gmail, Microsoft Graph e caixa local. `email.triar` transforma o e-mail em tarefa e pede a uma pessoa quando há dúvida. |
+| Cliente pelo CNPJ | O contato escreve o CNPJ, com ou sem letras: se já fala por aquele cliente, a conversa se liga a ele. Se não fala, vira sugestão (`cliente_sugerido` em `conversa.obter`) para uma pessoa confirmar. `identidade.resolver` também busca por CNPJ. |
 | Mesmo número em dois lugares | O número só fica no ar para quem provou primeiro, em qualquer escritório ou provedor. Se o celular que leu o QR for de outro número, o canal não liga e nada entra por ele. |
 
 ## Como rodar
@@ -56,7 +57,7 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 109 de 109, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 116 de 116, em três rodadas completas seguidas |
 | API (`npm test`) | 165 de 165, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
 | Integrantes (`test:b3`) | 78 de 78 |
@@ -70,7 +71,7 @@ Os simuladores (`pacotes/crm/testes/simuladores.ts`) respondem no formato da doc
 
 ## O que o adaptador `api` da tela precisa chamar
 
-Conferido com o branch `wf-crm-numero-unico` em `1ddd917`. Leitura sem chave; escrita com `Idempotency-Key`.
+Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis das ferramentas, em `a26d9cc`. Leitura sem chave; escrita com `Idempotency-Key`.
 
 | Na tela | Ferramenta |
 | --- | --- |
@@ -79,6 +80,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`. Leitura sem chave; es
 | Responder, nota, rascunho | `conversa.responder`, `conversa.nota_interna`, `conversa.rascunhar_resposta` |
 | Assumir, repassar a alguém, transferir de setor | `conversa.assumir`, `conversa.repassar`, `conversa.transferir` |
 | Aguardando, resolver, etiquetas, lembrete | `conversa.marcar_aguardando`, `conversa.resolver`, `conversa.etiquetar`, `conversa.agendar_lembrete` |
+| Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -102,6 +104,8 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`. Leitura sem chave; es
 | Categorias de envio | Nove | Seis (B3). Faltam `resposta_guia`, `resposta_prazo`, `resposta_documento` e `resposta_andamento`; o backend tem uma só, `resposta_factual` | Decidir, na B3 |
 | Bloco Horário no fluxo | Um caminho | Dois (`dentro`, `fora`). O da tela vira os dois iguais | Nada |
 | Limite de 3 mensagens seguidas | Não conta o aviso de fora do horário | Conta | Nada: a API devolve o problema em `problemas` |
+| Clientes-piloto | O automático vale só para eles | Não existe: automático vale para todo cliente. A triagem já vale para todos, como decidido | Decidir, na B3. Até lá, manter as categorias em cartão, que é o padrão |
+| Operação de triagem | `atendimento.triar_numero_compartilhado` (A.7) | `atendimento.conversa.triar_e_repassar` (B3). A tela não a chama: ela roda sozinha | Decidir, na B3 |
 | Quem assina a automática | Nome do número (proposta da tela) | Nome do escritório | Decidir |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
@@ -117,7 +121,8 @@ Segui com estas decisões para não parar:
 5. **WhatsApp:** um arquivo por mensagem, o primeiro com o texto. No e-mail vão todos juntos.
 6. **E-mail de desconhecido** cria uma pessoa do tipo `terceiro`, sem lead. A tarefa sai com origem `conversa`, porque `email` não existe na lista de origens.
 7. **Dado pedido no fluxo:** depois de duas tentativas erradas, o fluxo segue sem ele.
-8. **Nomes que o plano não tem:** `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
+8. **CNPJ de cliente escrito por desconhecido** não liga a conversa sozinho, porque o CNPJ é público.
+9. **Nomes que o plano não tem:** `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
 
 ## O que falta
 

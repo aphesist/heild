@@ -70,7 +70,7 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
     ferramentaCrm(d, {
       nome: 'fluxo.simular',
       descricao: 'Percorre o fluxo como se fosse o cliente, com o mesmo motor do envio, sem mandar nada.',
-      meta: meta('ler'),
+      meta: { nivel: 'ler', setor: 'geral' },
       entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), tela: FluxoTela.optional(), estado: Estado.nullable().default(null), mensagem: z.string().max(1000).optional(), relogio: z.enum(['lembrar', 'expirar']).optional(), nome: z.string().max(60).nullable().default(null), dentro_do_horario: z.boolean().default(true) }),
       carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
       conferir: soPessoa,

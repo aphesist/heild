@@ -1,8 +1,9 @@
 import { z } from 'zod'
+import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modosDeEnvio } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
-import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, lerConversa, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
+import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, lerConversa, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { chaveTelefone, cortar, normal } from '../texto.ts'
@@ -222,23 +223,24 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'identidade.resolver',
-      descricao: 'De um número, e-mail, CPF ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.',
+      descricao: 'De um número, e-mail, CPF, CNPJ do cliente ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.',
       meta: { nivel: 'ler', setor: 'geral' },
       mcp: true,
       entrada: z.object({ busca: z.string().trim().min(3).max(120) }),
       executar: async ({ tx, ctx, e }) => {
         const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
-        const so_digitos = e.busca.replace(/\D/g, '')
+        const cnpj = normalizarCnpj(e.busca)
+        const so_digitos = cnpj ? '' : e.busca.replace(/\D/g, '')
         const cpf = so_digitos.length === 11 ? so_digitos : null
         const chave = e.busca.includes('@') ? e.busca.toLowerCase() : so_digitos.length >= 8 ? chaveTelefone(e.busca) : null
         const nome = !chave && normal(e.busca).length >= 3 ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
-        const l = await tx`
-          select p.id as pessoa_id, p.nome, p.tipo from pessoa p where p.arquivado_em is null and p.tipo <> 'equipe' and (
-            ${chave ? tx`p.id in (select pessoa_id from identidade where identidade_chave(tipo, valor) = ${chave} and ativa and arquivado_em is null)` : tx`false`} or ${cpf ? tx`regexp_replace(coalesce(p.cpf, ''), '\\D', '', 'g') = ${cpf}` : tx`false`} or ${nome ? tx`p.nome ilike ${nome}` : tx`false`})
-          order by p.nome, p.id limit 10`
-        const ids = l.map((x) => String(x.pessoa_id))
         // Pessoa que só fala por cliente fora da carteira de quem busca não aparece.
         const visivelCliente = v.livres.length ? tx`true` : tx`cc.cliente_id = any(${v.carteira})`
+        const l = await tx`
+          select p.id as pessoa_id, p.nome, p.tipo from pessoa p where p.arquivado_em is null and p.tipo <> 'equipe' and (
+            ${chave ? tx`p.id in (select pessoa_id from identidade where identidade_chave(tipo, valor) = ${chave} and ativa and arquivado_em is null)` : tx`false`} or ${cnpj ? tx`p.id in (select cc.pessoa_id from contato_cliente cc join cliente cl on cl.escritorio_id = cc.escritorio_id and cl.id = cc.cliente_id where ${documentoLimpo(tx, 'cl.documento')} = ${cnpj} and cc.arquivado_em is null and ${visivelCliente})` : tx`false`} or ${cpf ? tx`regexp_replace(coalesce(p.cpf, ''), '\\D', '', 'g') = ${cpf}` : tx`false`} or ${nome ? tx`p.nome ilike ${nome}` : tx`false`})
+          order by p.nome, p.id limit 10`
+        const ids = l.map((x) => String(x.pessoa_id))
         const clientes = await tx`select cc.pessoa_id, cl.id, cl.nome, ${visivelCliente} as visivel from contato_cliente cc join cliente cl on cl.escritorio_id = cc.escritorio_id and cl.id = cc.cliente_id where cc.pessoa_id = any(${ids}) and cc.arquivado_em is null order by cl.nome limit 100`
         const identidades = await tx`select id, pessoa_id, tipo, valor, opt_in_em, opt_out_em, bloqueada_em from identidade where pessoa_id = any(${ids}) and tipo in ('telefone', 'whatsapp_id', 'email') and ativa and arquivado_em is null order by principal desc limit 100`
         const conversas = await tx`select c.id, c.pessoa_id, c.setor_id, c.status from conversa c where c.pessoa_id = any(${ids}) and c.status <> 'resolvida' and c.arquivado_em is null and (c.setor_id = any(${v.livres}) or (c.setor_id = any(${v.restritos}) and (c.cliente_id is null or c.cliente_id = any(${v.carteira})))) order by c.ultima_mensagem_em desc limit 50`

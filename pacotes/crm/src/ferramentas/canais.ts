@@ -286,7 +286,7 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
     ferramentaCrm(d, {
       nome: 'whatsapp_web.sessao_saude',
       descricao: 'Confere agora a sessão de um número no gateway e devolve a situação atualizada.',
-      meta: { nivel: 'executar', setor: 'gestao_atendimento' },
+      meta: { nivel: 'ler', setor: 'geral' },
       entrada: z.object({ canal_id: Id }),
       carregar: async (tx, e) => ({ alvo: {}, s: await lerCanal(tx, e.canal_id) }),
       fora: async (_e, ctx, s) => {

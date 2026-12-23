@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "02aa5030ac54d95d",
+    "version": "7d829202f79e819d",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -59240,7 +59240,7 @@
           }
         },
         "x-heild-nivel": "ler",
-        "x-heild-setor": "gestao_atendimento",
+        "x-heild-setor": "geral",
         "x-heild-modulo": "crm",
         "x-heild-aprovacao": "nunca",
         "x-heild-idempotencia": "natural",
@@ -62484,7 +62484,7 @@
     "/v1/ferramentas/identidade.resolver": {
       "post": {
         "operationId": "identidade_resolver",
-        "summary": "De um número, e-mail, CPF ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.",
+        "summary": "De um número, e-mail, CPF, CNPJ do cliente ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.",
         "tags": [
           "crm"
         ],
@@ -115114,14 +115114,6 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
-                  },
-                  "validar_apenas": {
-                    "type": "boolean"
-                  },
-                  "chave_idempotencia": {
-                    "type": "string",
-                    "minLength": 8,
-                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -115142,9 +115134,6 @@
                 }
               }
             }
-          },
-          "202": {
-            "description": "em_execucao ou aguardando_aprovacao (envelope do motor, AGENTICO 8)"
           },
           "400": {
             "description": "Entrada inválida",
@@ -115787,11 +115776,11 @@
             }
           }
         },
-        "x-heild-nivel": "executar",
-        "x-heild-setor": "gestao_atendimento",
+        "x-heild-nivel": "ler",
+        "x-heild-setor": "geral",
         "x-heild-modulo": "crm",
         "x-heild-aprovacao": "nunca",
-        "x-heild-idempotencia": "pelo_motor",
+        "x-heild-idempotencia": "natural",
         "x-heild-versao": 1,
         "x-heild-exposta-mcp": false,
         "x-heild-erros": [],

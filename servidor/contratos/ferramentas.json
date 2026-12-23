@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "02aa5030ac54d95d",
+  "catalogo_hash": "7d829202f79e819d",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -6059,7 +6059,7 @@
         "openWorldHint": false
       },
       "x-heild-nivel": "ler",
-      "x-heild-setor": "gestao_atendimento",
+      "x-heild-setor": "geral",
       "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",
@@ -6362,7 +6362,7 @@
     {
       "name": "identidade_resolver",
       "nome": "identidade.resolver",
-      "description": "De um número, e-mail, CPF ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.",
+      "description": "De um número, e-mail, CPF, CNPJ do cliente ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11095,14 +11095,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
-          },
-          "validar_apenas": {
-            "type": "boolean"
-          },
-          "chave_idempotencia": {
-            "type": "string",
-            "minLength": 8,
-            "maxLength": 200
           }
         },
         "required": [
@@ -11111,16 +11103,16 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": false,
+        "readOnlyHint": true,
         "idempotentHint": true,
         "destructiveHint": false,
         "openWorldHint": false
       },
-      "x-heild-nivel": "executar",
-      "x-heild-setor": "gestao_atendimento",
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
       "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
-      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [],

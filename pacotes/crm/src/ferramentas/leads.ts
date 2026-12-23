@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { autorizarFerramenta, ErroPermissao, ErroRegra, hashDe, metadadosDoCatalogo, type Tx } from '@heild/processos'
-import { acharIdentidade, atendeSetor } from '../conversa.ts'
+import { acharIdentidade, atendeSetor, documentoLimpo } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { cnpjCerto, ehTelefone } from '../texto.ts'
 import { normalizarEndereco } from './canais.ts'
@@ -163,12 +163,13 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
         const dec = autorizarFerramenta(ctx, metadadosDoCatalogo('cliente.criar')!, {})
         if (!dec.permitido) throw new ErroPermissao('cliente.criar', dec.motivo)
         const p = e.perfil_inicial
-        const digitos = p.documento.replace(/\D/g, '')
+        // CPF só tem algarismos: um CNPJ com letras nunca é lido como CPF.
+        const digitos = p.documento.replace(/[.\s-]/g, '')
         const documento = p.tipo === 'pf' || p.tipo === 'produtor_rural' ? (cpfValido(digitos) ? digitos : cnpjCerto(p.documento)) : cnpjCerto(p.documento)
         if (!documento) throw new ErroRegra('DOCUMENTO_INVALIDO', 'O CPF ou CNPJ não confere.', 'perfil_inicial.documento')
         // O código é sequencial por escritório: a trava evita dois iguais.
         await tx`select pg_advisory_xact_lock(hashtextextended(${`cliente_codigo:${ctx.escritorio_id}`}, 0))`
-        const [ja] = await tx`select id, nome from cliente where regexp_replace(upper(documento), '[^0-9A-Z]', '', 'g') = ${documento} and arquivado_em is null and fundido_em is null limit 1`
+        const [ja] = await tx`select id, nome from cliente where ${documentoLimpo(tx)} = ${documento} and arquivado_em is null and fundido_em is null limit 1`
         if (ja) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} já é cliente com esse documento. Junte o lead a ele.`, 'perfil_inicial.documento', 'Use lead.fundir_com_cliente.')
         const [n] = await tx`select coalesce(max(codigo::bigint), 0) + 1 as codigo from cliente where codigo ~ '^[0-9]{1,9}$'`
         const de = p.vigente_de ?? d.agora().toISOString().slice(0, 10)

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatarCnpj } from '@heild/dominio'
 import { comEscritorio, contextoDeIntegrante, definirContrato, definirProcedimento, definirValidador, ErroHeild, ErroRegra, integranteDoSetor, type Estado, type Ferramenta, type Procedimento } from '@heild/processos'
 import { NOME_DO_SETOR, resolverCom, SETORES_DE_DESTINO, setoresPorPalavras } from '@heild/integrantes'
 import { responsavelDaCarteira } from './conversa.ts'
@@ -74,6 +75,8 @@ interface Lido {
   palavras: string[]
   tarefa_aberta: string | null
   em: string
+  /** CNPJ de um cliente que o e-mail cita sem o remetente falar por ele. */
+  cnpj_citado?: string | null
 }
 const lido = (s: Estado) => s.saidas.ler_email as Lido
 interface Decisao { origem: z.infer<typeof Origem>; acao: 'tarefa' | 'arquivar' | 'juntar'; setor: Setor | null; titulo: string | null; urgente: boolean; confianca: number | null }
@@ -103,7 +106,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
         nome: 'ler_email',
         executar: async (s, { tx }): Promise<Lido> => {
           const [m] = await tx`
-            select m.corpo, m.criado_em, m.direcao, m.canal, m.extras, c.id as conversa_id, c.cliente_id, c.cliente_inferido, c.tarefa_id, c.assunto, k.modo, k.setores_atendidos
+            select m.corpo, m.criado_em, m.direcao, m.canal, m.extras, c.id as conversa_id, c.cliente_id, c.cliente_inferido, c.extras->'cliente_sugerido'->>'cnpj' as cnpj_citado, c.tarefa_id, c.assunto, k.modo, k.setores_atendidos
             from mensagem m join conversa c on c.id = m.conversa_id left join canal k on k.id = m.canal_id where m.id = ${s.entrada.mensagem_id}`
           if (!m) throw new ErroRegra('EMAIL_INEXISTENTE', 'E-mail não encontrado.', 'mensagem_id')
           if (m.canal !== 'email' || m.direcao !== 'entrada') throw new ErroRegra('NAO_E_EMAIL_DE_ENTRADA', 'Só se tria e-mail que chegou.', 'mensagem_id')
@@ -123,6 +126,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             palavras: setoresPorPalavras(`${assunto}\n${String(m.corpo ?? '')}`) as string[],
             tarefa_aberta: t ? String(t.id) : null,
             em: new Date(m.criado_em).toISOString(),
+            cnpj_citado: m.cnpj_citado as string | null,
           }
         },
       },
@@ -159,7 +163,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             const titulo = cortar(d.titulo ?? (l.assunto || 'Ver e-mail recebido'), 120)
             const [t] = await tx`
               insert into tarefa (escritorio_id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, origem_ref, responsavel_tipo, responsavel_id, quem_conclui, status, status_desde, prioridade, conversa_id)
-              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}`}, 'conversa', ${s.entrada.mensagem_id},
+              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}${l.cnpj_citado ? `\n\nO e-mail cita o CNPJ ${formatarCnpj(l.cnpj_citado)}, de um cliente do escritório. Confirme quem escreveu antes de ligar a conversa a ele.` : ''}`}, 'conversa', ${s.entrada.mensagem_id},
                 ${responsavel ? 'usuario' : null}, ${responsavel}, 'pessoa', 'a_fazer', now(), ${d.urgente ? 'alta' : 'normal'}, ${l.conversa_id}) returning id`
             tarefa_id = String(t!.id)
             await tx`update conversa set tarefa_id = ${tarefa_id}, setor_id = ${setor}, responsavel_id = ${responsavel}, origem_roteamento = coalesce(origem_roteamento, ${d.origem === 'pessoa' ? 'pessoa' : 'integrante'}), etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id}`

@@ -103,6 +103,17 @@ export async function canalParaResponder(tx: Tx, c: Conversa): Promise<Canal> {
 
 /* ---------- Leitura ---------- */
 
+/** O cliente do CNPJ que o contato escreveu, só para quem pode ver esse cliente (carteira). */
+async function sugestaoVisivel(tx: Tx, ctx: ContextoExec, c: Conversa, cadeia: string[]) {
+  const [s] = await tx`
+    select cl.id as cliente_id, cl.nome, x.extras->'cliente_sugerido'->>'cnpj' as cnpj, x.extras->'cliente_sugerido'->>'mensagem_id' as mensagem_id
+    from conversa x join cliente cl on cl.escritorio_id = x.escritorio_id and cl.id = x.extras->'cliente_sugerido'->>'cliente_id'
+    where x.id = any(${cadeia}) and cl.arquivado_em is null and cl.fundido_em is null order by x.criado_em desc limit 1`
+  if (!s) return null
+  const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
+  return v.livres.includes(c.setor_id) || v.carteira.includes(String(s.cliente_id)) ? s : null
+}
+
 /** O corte de quem vê: setor inteiro, ou a carteira e as sem cliente. Vale em toda leitura do CRM. */
 export const visivel = (tx: Tx, v: Visiveis) => tx`(c.setor_id = any(${v.livres}) or (c.setor_id = any(${v.restritos}) and (c.cliente_id is null or c.cliente_id = any(${v.carteira}))))`
 
@@ -200,7 +211,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const c = await lerConversa(tx, e.conversa_id, false)
         return { alvo: alvoDa(c), s: c }
       },
-      executar: async ({ tx, e, s: c }) => {
+      executar: async ({ tx, ctx, e, s: c }) => {
         const cadeia = await cadeiaDe(tx, c.id)
         const [ficha] = await tx`
           select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, i.opt_out_em, i.bloqueada_em, cl.nome as cliente, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa,
@@ -211,7 +222,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         requisicaoAtual()?.leu?.({ ferramenta: 'conversa.obter', tabela: 'conversa', ids: cadeia, quantidade: mensagens.linhas.length })
         const { extras, escritorio_id: _e, ...resto } = c as Conversa & Record<string, unknown>
         const { versao_linha: _v, ordem: _o, ...limpa } = resto as Record<string, unknown>
-        return { ...limpa, ...ficha, rascunho: extras?.rascunho ?? null, conversas: cadeia, mensagens: mensagens.linhas, proximo_cursor: mensagens.proximo_cursor }
+        return { ...limpa, ...ficha, cliente_sugerido: !c.cliente_id || c.cliente_inferido ? await sugestaoVisivel(tx, ctx, c, cadeia) : null, rascunho: extras?.rascunho ?? null, conversas: cadeia, mensagens: mensagens.linhas, proximo_cursor: mensagens.proximo_cursor }
       },
     }),
     ferramentaCrm(d, {
@@ -423,7 +434,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const [cl] = await tx`select nome from cliente where id = ${e.cliente_id} and arquivado_em is null and fundido_em is null`
         if (!cl) throw new ErroRegra('CLIENTE_INEXISTENTE', 'Cliente não encontrado.', 'cliente_id')
         if (ctx.ator.tipo === 'integrante' && !(await clienteDaPessoa(tx, c.pessoa_id ?? '')).quantos) throw new ErroPermissao('conversa.ligar_cliente', 'Contato sem cadastro só é ligado a cliente por uma pessoa.')
-        await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null where id = ${c.id}`
+        await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null, extras = extras - 'cliente_sugerido' where id = ${c.id}`
         if (c.pessoa_id) {
           await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
           await tx`update pessoa set tipo = 'cliente' where id = ${c.pessoa_id} and tipo in ('terceiro', 'lead')`

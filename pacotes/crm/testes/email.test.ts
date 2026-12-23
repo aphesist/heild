@@ -157,6 +157,14 @@ describe('caixa local e e-mail que vira tarefa', () => {
     expect(await tarefas(c.esc)).toHaveLength(1)
     expect(await entregasDe(sql, c.esc)).toHaveLength(0)
   })
+  it('o CNPJ de um cliente citado por um desconhecido vai na tarefa como aviso, sem ligar o cliente', async () => {
+    const c = await caixa(w, 'email_local')
+    await sql`update cliente set documento = '12.ABC.345/01DE-35' where escritorio_id = ${c.esc} and id = 'c-1'`
+    await chega(c, { id: 'e9', de: 'novo@outra.test', assunto: 'Guia', texto: 'Falo pela empresa 12.abc.345/01de-35, preciso da guia' })
+    const [t] = await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    expect(t).toMatchObject({ cliente_id: null })
+    expect(t!.descricao).toContain('O e-mail cita o CNPJ 12.ABC.345/01DE-35')
+  })
   it('propaganda é arquivada sem tarefa; na dúvida pede a uma pessoa e nada é criado', async () => {
     const c = await caixa(w, 'email_local')
     await chega(c, { id: 'n1', de: 'news@loja.test', assunto: 'Newsletter', texto: 'newsletter da semana' })

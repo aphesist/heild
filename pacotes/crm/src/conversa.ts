@@ -1,3 +1,4 @@
+import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
 import { ehEmail, lerCanal, type Canal } from './canal.ts'
@@ -168,6 +169,30 @@ export async function clienteDaPessoa(tx: Tx, pessoa_id: string): Promise<{ clie
   const hist = await tx`select cliente_id, max(ultima_mensagem_em) as em from conversa where pessoa_id = ${pessoa_id} and cliente_id is not null and not cliente_inferido ${ids.length ? tx`and cliente_id = any(${ids})` : tx``} group by cliente_id order by em desc limit 2`
   if (!hist.length) return { cliente_id: null, inferido: false, quantos: ids.length }
   return { cliente_id: String(hist[0]!.cliente_id), inferido: ids.length > 1 || hist.length > 1, quantos: Math.max(ids.length, hist.length) }
+}
+
+/** O documento do cadastro sem pontuação e em maiúsculas, com as letras do CNPJ. */
+export const documentoLimpo = (tx: Tx, coluna: 'documento' | 'cl.documento' = 'documento') => tx`regexp_replace(upper(${tx(coluna)}), '[^0-9A-Z]', '', 'g')`
+
+/**
+ * O cliente cujo CNPJ aparece no texto. Quem já fala por esse cliente tem a conversa ligada a ele.
+ * Os outros só geram uma sugestão, para uma pessoa confirmar em `conversa.ligar_cliente`: CNPJ é dado
+ * público, e escrever um não prova que a pessoa é da empresa. Dois clientes no mesmo texto: nada.
+ */
+export async function reconhecerPeloCnpj(d: DepsCrm, tx: Tx, c: Conversa, pessoa_id: string, textos: (string | null | undefined)[], mensagem_id: string): Promise<{ cliente_id: string; ligado: boolean } | null> {
+  const cnpjs = [...new Set(textos.flatMap((t) => [...acharCnpjs(t), ...[normalizarCnpj(t)].filter((x) => x !== null)]))].slice(0, 20)
+  if (!cnpjs.length) return null
+  const l = await tx`select id, ${documentoLimpo(tx)} as cnpj from cliente where ${documentoLimpo(tx)} = any(${cnpjs}) and arquivado_em is null and fundido_em is null limit 2`
+  if (l.length !== 1) return null
+  const cliente_id = String(l[0]!.id)
+  const [fala] = await tx`select 1 from contato_cliente where pessoa_id = ${pessoa_id} and cliente_id = ${cliente_id} and arquivado_em is null`
+  if (!fala) {
+    await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ cliente_sugerido: { cliente_id, cnpj: l[0]!.cnpj, mensagem_id } } as never)} where id = ${c.id}`
+    return { cliente_id, ligado: false }
+  }
+  await tx`update conversa set cliente_id = ${cliente_id}, cliente_inferido = false, lead_id = null where id = ${c.id}`
+  await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: 'conversa.ligar_cliente', ferramenta: 'conversa.ligar_cliente', nivel: 'executar', resultado: 'ok', texto: 'Conversa ligada ao cliente pelo CNPJ que o contato escreveu', cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, de: c.cliente_id, para: cliente_id } })
+  return { cliente_id, ligado: true }
 }
 
 export async function contatoDaIdentidade(tx: Tx, identidade_id: string): Promise<Contato> {
