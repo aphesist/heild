@@ -15,7 +15,7 @@ import {
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
 import { config, exigirSegredos } from './config.ts'
-import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
+import { gravarNoEscritorio, noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
@@ -415,7 +415,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   app.post('/v1/demonstracao/restaurar', async (req) => {
     if (!config.demonstracao) throw new ErroApi('DEMONSTRACAO_DESLIGADA')
     const s = await sessao(req)
-    return noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
+    return gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
       const r = await semearEscritorio(tx, s.claims.escritorio_id)
       return { ...r, ...(await sincronizar(tx, s)) }
     })

@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { repetirNoImpasse } from '../src/banco/pg.ts'
-import { banco } from './ajuda.ts'
+import { api, banco, entrar } from './ajuda.ts'
 
 /** A semente com a API no ar: o impasse no banco repete a transação; outro erro continua derrubando. */
 describe('a semente diante de um impasse', () => {
@@ -37,5 +37,36 @@ describe('a semente diante de um impasse', () => {
     }
     expect(await vezes('23503')).toBe(1)
     expect(await vezes('40P01')).toBe(5)
+  })
+})
+
+describe('restaurar a demonstração com gente gravando', () => {
+  const ESC = 'esc-horizonte'
+  const app = api()
+  afterAll(() => app.close())
+
+  it('espera quem começou antes, sem impasse, e o que ele gravou entra inteiro', async () => {
+    const avisos = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const token = await entrar(app, { escritorio_id: ESC })
+    const [pessoa] = await banco()`select id from usuario where escritorio_id = ${ESC} limit 1`
+    const [cliente] = await banco()`select id from cliente where escritorio_id = ${ESC} limit 1`
+    let restaurando: ReturnType<typeof app.inject> | undefined
+    let acabou = false
+    await banco().begin(async (tx) => {
+      // Como o Timesheet: primeiro uma linha que a cascata vai apagar, e só no fim o que a restauração trava logo.
+      await tx`update cliente set nome = nome where escritorio_id = ${ESC} and id = ${cliente.id}`
+      restaurando = app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })
+      void restaurando.then(() => (acabou = true))
+      await new Promise((r) => setTimeout(r, 600))
+      expect(acabou).toBe(false)
+      await tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, ${pessoa.id}, '2026-01-05') on conflict do nothing`
+      // A mesma trava de quem grava um evento (toda escrita grava um).
+      await tx`lock table evento in row exclusive mode`
+    })
+    const r = await restaurando!
+    expect(r.statusCode, r.body.slice(0, 300)).toBe(200)
+    expect(avisos.mock.calls.flat().filter((m) => String(m).includes('40P01'))).toEqual([])
+    avisos.mockRestore()
+    expect(await banco()`select 1 from derivacao_pendente where escritorio_id = ${ESC} and dia = '2026-01-05'`).toHaveLength(0)
   })
 })
