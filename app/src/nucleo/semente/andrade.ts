@@ -16,6 +16,7 @@ import { sementeS03 } from './s03'
 import { sementeS08 } from './s08'
 import { sementeS08b } from './s08b'
 import { sementeS07Andrade } from './s07'
+import { sementeContasDeExemplo } from './equipe-demo'
 
 export const ID_ANDRADE = 'esc-andrade'
 
@@ -121,6 +122,7 @@ export function sementeAndrade(): Fotografia {
   sementeS08(foto, add) // S08: o BPO como entidades (empresas, contas, lotes, fila, contratantes)
   sementeS07Andrade(foto, add) // S07: Financeiro do escritório
   sementeS08b(foto, add) // S08b: documentos chegando, baixas do modo arquivo e itens novos da fila do BPO
+  sementeContasDeExemplo(add) // WF-EQUIPE: por último, para não ganharem canal nem tempo de trabalho
   return foto
 }
 

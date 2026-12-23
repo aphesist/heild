@@ -1586,3 +1586,47 @@ Formato de cada registro:
 - **Impacto no plano:** a lista das dez vai ao 04 (A.11).
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** lista aprovada pela coordenação, fechada com a BE-E6.
+
+#### 2026-12-22 · WF-EQUIPE · Conta criada só com o e-mail, com código de acesso
+
+- **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. A validade é uma data ("Vale até 20/11/2026 às 15h"), sem contagem regressiva; fechar a janela do código por Esc ou pelo X pede confirmação. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Revogar código" mantém a conta aguardando, sem código; "Cancelar" desativa a conta pendente. Os dois têm desfazer. Reativar uma conta cancelada devolve à espera do primeiro acesso, nunca direto a "ativa". O link de convite só vale para conta com convite por e-mail vigente. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas, com os códigos da API: `CODIGO_INVALIDO` (errado, trocado por um mais novo ou revogado: a resposta não distingue, exista a conta ou não), `CODIGO_VENCIDO` e `CODIGO_JA_USADO` (só quando o código confere) e, no excesso de tentativas, `LIMITE_TAXA`.
+- **Validades:** convite (7 dias), código (48 horas) e toda data mostrada ou guardada da conta usam o relógio da demonstração (18/11/2026, com a hora do relógio). A semente traz um código vencido (julia.ramos@, `VENC-2345-6789`), um já usado (lucas@, `USAD-2345-6789`) e um convite vencido (tiago.moraes@), para os estados existirem sem depender do calendário.
+- **Regras no núcleo:** ativar só pelo primeiro acesso ou pelo convite vigente; segunda etapa exigida onde a política obriga; o último Administrador ativo não pode ser rebaixado, bloqueado nem desativado; desativar repassa tarefas, conversas e o lugar de responsável padrão numa gravação só, só a quem atende o setor (o que não tem destino fica sem responsável, e a conversa volta como nova). Na entrada, sem sessão, a verificação só se liga numa conta ativa que ainda não a tem; trocar é em Minha conta.
+- **Por quê:** adendo de 15/11/2026 do 01 (contas da equipe). O número de tentativas e o bloqueio não estão no plano.
+- **Telas e ações:** Configurações › Equipe, entrada (link "Primeiro acesso com código"); `conta.codigo_acesso.gerar`, `.usar`, `.revogar`, `conta.convite.aceitar`.
+- **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`; passa a usar os nomes do plano e os três códigos (alinhamento com a coordenação).
+- **Dados:** sem migração. O código é uma linha de `convite` com `extras.forma = 'codigo'`; os dados da conta ficam em `usuario.extras`.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (11 ferramentas `conta.*`), `ambiente/conta.tsx`, `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`; novo `nucleo/repositorios/equipe.ts`.
+- **Situação:** aprovada pela coordenação (nomes de evento e códigos de recusa); cinco tentativas e 15 minutos de bloqueio, proposta aceita.
+
+#### 2026-12-22 · WF-EQUIPE · Verificação em duas etapas
+
+- **Decisão:** obrigatória para Administrador e Gestor (e para todos, se o escritório exigir). Aplicativo autenticador com QR e chave simulados e oito códigos de recuperação, cada um de uso único, mostrados uma vez. Na demonstração vale qualquer sequência de seis números, menos 000000. Quem precisa e não tem configura antes de entrar. Em Minha conta: ligar, trocar o aplicativo, gerar códigos novos e desligar (só quando o papel não obriga). O Administrador só redefine a de outra pessoa, na ficha, com desfazer; nunca vê chave nem códigos. Cinco erros na entrada travam por 15 minutos.
+- **Por quê:** decisão do dono de 15/11/2026. Substitui o interruptor de demonstração que havia em Minha conta.
+- **Telas e ações:** entrada, primeiro acesso, aceite do convite, Minha conta, ficha da pessoa; `conta.segundo_fator.ligar`, `.trocar`, `.desligar`, `.gerar_codigos`, `.usar_codigo`, `.redefinir`.
+- **Impacto no plano:** nenhum: o adendo de 23/12 do 01 (2.5 e P12) já diz Administrador e Gestor. O rótulo em Configurações › Escritório também.
+- **Arquivos compartilhados:** `ambiente/conta.tsx`, `telas/config/EscritorioTela.tsx` (só o texto do segundo fator).
+- **Situação:** aprovada.
+
+#### 2026-12-23 · WF-EQUIPE · A espera por tentativas demais usa o relógio de verdade
+
+- **Decisão:** os 15 minutos de bloqueio (código de acesso e segunda etapa) contam no relógio da máquina, não no da demonstração. A espera fica gravada (na conta, no código ou, para e-mail sem conta, no banco), então recarregar a página não a zera, e a tela libera sozinha no fim.
+- **Por quê:** é um contador de minutos, criado e consumido na mesma sessão. No relógio da demonstração (dia fixo), um bloqueio às 23h50 prenderia a conta por quase 24 horas.
+- **Situação:** decidida pela coordenação (revisão do PR #70).
+
+#### 2026-12-23 · WF-EQUIPE · Recuperação do único Administrador
+
+- **Decisão (proposta):** quando o único Administrador ativo perde o aplicativo autenticador e os códigos de recuperação, a tela manda falar com o suporte da Heild, que confere a identidade. Com outro Administrador ativo, é ele quem redefine.
+- **Por quê:** não há no escritório quem redefina; mandar pedir a outro Administrador apontava para ninguém.
+- **Telas e ações:** segunda etapa da entrada (bloqueio e código de recuperação).
+- **Impacto no plano:** o backend precisa do procedimento de suporte (conferência de identidade e redefinição).
+- **Situação:** proposta da coordenação, a confirmar com o dono.
+
+#### 2026-12-22 · WF-EQUIPE · Diretório da equipe
+
+- **Decisão:** aba "Diretório" em Comunicação interna (todos os papéis), com atalho no rodapé do Chat › Equipe e na busca. Cartão com foto, nome, cargo, papel, setores, e-mail e telefone de trabalho (copiar) e "Mensagem"; busca sem acento e filtro por setor (o Administrador aparece em todos); acima de 60, "Mostrar mais". Só contas ativas. A lista é montada campo a campo, então custo-hora, salário, horas, avaliações, exceções e carteira não têm como sair. Cada pessoa cuida da própria foto e telefone em Minha conta; o Administrador edita cargo e telefone na ficha.
+- **Por quê:** adendo de 15/11/2026 do 01 (lista da equipe visível a todos, como o diretório do Teams). O plano não fixa o lugar; a comunicação interna é onde todos já procuram colegas.
+- **Telas e ações:** `#/interna/diretorio`, Chat › Equipe, Minha conta; `conta.perfil.atualizar`.
+- **Impacto no plano:** 01, 4.1 pode registrar o lugar.
+- **Arquivos compartilhados:** `telas/modulos.ts`, `telas/Plataforma.tsx`, `telas/interna/AbaEquipe.tsx` (trilha WF-QA-A: um botão no rodapé), `scripts/lib/rotas-qa.cjs`; novos `telas/equipe/*`.
+- **Situação:** aprovada pela coordenação (lugar do diretório).

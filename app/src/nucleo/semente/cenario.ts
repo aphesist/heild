@@ -2,6 +2,7 @@ import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
 import { cenarioBpo } from './cenarios/bpo'
 import { cenarioCrm } from './cenarios/crm'
+import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
 
 /**
@@ -33,6 +34,7 @@ export interface Cenario {
 
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
 export const PREFIXO_CENARIO = 'esc-cenario:'
+export * from './cenarios/equipe'
 const HOJE = '2026-11-18'
 
 /* ---------- Identidade do cenário (vai no endereço e no id do escritório) ---------- */
@@ -250,6 +252,7 @@ const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
   cenarioCrm,
+  cenarioEquipe, // por último: ajusta a equipe depois de quem usa quem já está nela
 ]
 
 /** Tabelas que são a estrutura do escritório: não mudam de tamanho (as listas, sim). */

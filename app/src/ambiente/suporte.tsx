@@ -60,8 +60,8 @@ interface Chamado {
 const base: { re: RegExp; texto: string; ir?: MsgAjuda['ir'] }[] = [
   {
     re: /libera|exce[çc]|permiss|acesso|aba/i,
-    texto: 'Em Configurações › Usuários, abra a pessoa e, em Exceções, escolha a tela e o nível (ler, preparar, executar). Uma exceção libera ou bloqueia a aba inteira; fica registrada com o motivo.',
-    ir: { rotulo: 'Abrir Usuários', destino: { modulo: 'config', aba: 'usuarios' } },
+    texto: 'Em Configurações › Equipe, abra a pessoa e, em Exceções, escolha a tela e o nível (ler, preparar, executar). Uma exceção libera ou bloqueia a aba inteira; fica registrada com o motivo.',
+    ir: { rotulo: 'Abrir Equipe', destino: { modulo: 'config', aba: 'usuarios' } },
   },
   {
     re: /drive|armazen|nuvem|pasta|arquivo/i,
@@ -101,7 +101,7 @@ const sintoma = /n[ãa]o (recebo|chega|vejo|aparece|funciona|consigo)|sumiu|erro
 const casos: { re: RegExp; lendo: string[]; achados: string[]; correcao?: { texto: string; feito: string } }[] = [
   {
     re: /aviso|notifica|sino/i,
-    lendo: ['Minha conta › Preferências de aviso', 'Configurações › Usuários (seus setores)', 'Regras de aviso do CRM'],
+    lendo: ['Minha conta › Preferências de aviso', 'Configurações › Equipe (seus setores)', 'Regras de aviso do CRM'],
     achados: ['Os avisos de “Conversas” estão desligados nas suas preferências desde 03/11.', 'Seus setores e as regras do CRM estão certos: o aviso é gerado, só não chega a você.'],
     correcao: { texto: 'Religar os avisos de Conversas nas suas preferências', feito: 'Avisos de Conversas religados nas suas preferências' },
   },
@@ -119,7 +119,7 @@ const faq: { modulo: string; p: string; r: string }[] = [
   { modulo: 'Início', p: 'Qual a diferença entre o Assistente e o Time?', r: 'O Assistente é o chat geral, por cliente. O Time tem um integrante por setor, com fila, cartões de aprovação e estado.' },
   { modulo: 'Início', p: 'O que acontece quando aprovo um cartão?', r: 'A ação sai em seu nome, com registro de quem aprovou e quando. Editar e aprovar muda só aquele cartão.' },
   { modulo: 'Painel', p: 'Como reorganizo os widgets de uma aba?', r: 'Arraste pelo topo do widget, mude o tamanho pelo menu dele ou esconda. “Restaurar padrão” volta ao arranjo do escritório.' },
-  { modulo: 'Painel', p: 'Por que não vejo uma aba do Painel?', r: 'Cada aba aparece para quem tem o setor. O Administrador libera exceções em Configurações › Usuários.' },
+  { modulo: 'Painel', p: 'Por que não vejo uma aba do Painel?', r: 'Cada aba aparece para quem tem o setor. O Administrador libera exceções em Configurações › Equipe.' },
   { modulo: 'CRM', p: 'Como passo uma conversa para outra pessoa?', r: 'Na conversa, use Atribuir. O prazo de resposta continua contando e a pessoa recebe o aviso.' },
   { modulo: 'CRM', p: 'Onde crio respostas rápidas?', r: 'CRM › Números › Configurar › Respostas rápidas. Elas valem para todos os números do escritório.' },
   { modulo: 'Timesheet', p: 'Por que uma sessão ficou como estimada?', r: 'O sistema não teve evento suficiente naquele intervalo e estimou pelo que veio antes e depois. Confirme ou corrija em Meu tempo.' },
@@ -128,7 +128,7 @@ const faq: { modulo: string; p: string; r: string }[] = [
   { modulo: 'Financeiro', p: 'Quem aprova uma conta a pagar?', r: 'Depende da alçada: até R$ 5 mil, o Gestor com o setor; acima, o Administrador. A liberação final é sempre no banco.' },
   { modulo: 'BPO', p: 'Por que não consigo conferir esta conta?', r: 'Quem digitou não confere, e quem alterou a alçada da empresa também não. No BPO de uma pessoa, confere a Gestora do escritório ou o cliente.' },
   { modulo: 'BPO', p: 'O sistema paga sozinho se o cliente não responder?', r: 'Nunca. O lote escalona: lembrete, substituto, alerta na véspera e, vencido, só alerta. Pagar sempre depende de uma aprovação registrada.' },
-  { modulo: 'Configurações', p: 'Como libero uma tela para um colaborador?', r: 'Configurações › Usuários › a pessoa › Exceções: escolha a tela e o nível. Fica registrado com o motivo.' },
+  { modulo: 'Configurações', p: 'Como libero uma tela para um colaborador?', r: 'Configurações › Equipe › a pessoa › Exceções: escolha a tela e o nível. Fica registrado com o motivo.' },
   { modulo: 'Configurações', p: 'Como mudo as cores e o logotipo?', r: 'Configurações › Tema. A prévia mostra o recorte antes de publicar; o app do cliente usa o mesmo tema.' },
   { modulo: 'Minha conta', p: 'Como troco a senha ou o segundo fator?', r: 'No menu do seu nome, no pé da barra lateral › Minha conta.' },
   // S09: módulos e telas novas.
