@@ -10,7 +10,6 @@ import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/co
 import { statusAberto } from '@/components/compostos/rotulos'
 import { LinkWidget, Medidor } from '@/components/compostos/widgets'
 import { useConfirmar } from '@/components/kit/confirmar'
-import { useMedia } from '@/hooks/useMedia'
 import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import { GrupoOrbs } from '@/components/ui/orb'
@@ -134,8 +133,6 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const [quem, setQuem] = usePersistente<'eu' | 'equipe' | 'integrante' | 'todos'>(`s01:visao:calendario:quem:${usuario.id}`, papel === 'colaborador' ? 'eu' : 'equipe')
   const [setorCal, setSetorCal] = useState<SetorIntegrante | 'todos'>('todos')
   const [soAtrasadas, setSoAtrasadas] = useState(false)
-  // Abaixo disso, sete colunas partem as palavras dos cartões: o calendário abre no dia.
-  const semanaCabe = useMedia('(min-width: 1024px)')
   const doCalendario = useMemo(
     () => tarefas.filter((t) => (quem === 'eu' ? t.responsavel?.nome === usuario.nome : quem === 'integrante' ? t.responsavel?.tipo === 'integrante' : quem === 'equipe' ? t.responsavel?.tipo === 'pessoa' : true)),
     [tarefas, quem, usuario.nome],
@@ -215,7 +212,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
       larguraMinima: 66,
       linhasMaximas: 3,
       acao: <LinkWidget destino={{ modulo: 'painel', aba: 'obrigacoes' }}>Abrir</LinkWidget>,
-      conteudo: (t) => (
+      conteudo: () => (
         <div className="flex h-full min-h-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2.5 text-xs">
             <div role="radiogroup" aria-label="Responsável" className="bg-sunken flex rounded-full p-0.5">
@@ -252,8 +249,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             {doCalendario.length === 0 ? (
               <EstadoVazio compacto icone={CalendarBlankIcon} titulo="Nenhuma tarefa nesta semana" descricao="Gere o calendário de dezembro em Painel › Obrigações." />
             ) : (
-              // A chave recomeça o calendário quando o widget muda de largura (no celular e no tablet, abre no dia).
-              <Calendario key={semanaCabe && cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} tarefas={doCalendario} filtros={filtros} semFiltros visao={semanaCabe && cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
+              <Calendario tarefas={doCalendario} filtros={filtros} semFiltros onReprogramar={reprogramar} />
             )}
           </AreaRolagem>
         </div>
