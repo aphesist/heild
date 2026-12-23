@@ -216,6 +216,8 @@ class Linha:
         # `sem_data`: a data dela é a de uma linha de cima.
         # `turva`: o saldo dela não vale, e o trecho em que está não prova nada.
         self.perdida, self.rodape, self.nome, self.turva, self.n, self.sem_data = x is None and saldo is None, False, None, False, 0, False
+        # Rodapé com a data do último lançamento: com as linhas do dia no outro sentido, ele fica no meio da conta.
+        self.fim = False
         self.data_incerta, self.dia = data_incerta, dia if x is None else x["data"]
 
 
@@ -352,12 +354,13 @@ def _ordens(linhas: list):
         ultimo = dia
     abre_antes = lambda d: [y for y in d if y.abre] + [y for y in d if not y.abre]
     direto, reverso = linhas, linhas[::-1]
+    cruzada = lambda ds: [_lacuna(y.dia, True) if y.fim else y for d in ds for y in abre_antes(d)]
     # Num dia só de lançamentos, a data das linhas de saldo ainda diz o sentido.
     datadas = xs if xs and xs[0].dia != xs[-1].dia else [y for y in linhas if y.dia]
     if datadas and datadas[0].dia != datadas[-1].dia:
         if datadas[0].dia < datadas[-1].dia:
-            return [direto, [y for d in dias for y in abre_antes(d[::-1])]]
-        return [reverso, [y for d in dias[::-1] for y in abre_antes(d)]]
+            return [direto, cruzada(d[::-1] for d in dias)]
+        return [reverso, cruzada(dias[::-1])]
     abre = [i for i, y in enumerate(linhas) if y.abre]
     com = [i for i, y in enumerate(linhas) if y.x]
     if abre and com and (abre[-1] < com[0] or abre[0] > com[-1]):
@@ -525,6 +528,7 @@ def _assentar(linhas: list, fora) -> list:
         if y.x:
             fora.linha("resumo", y.n)
         # Fica só a data, que ajuda a saber em que sentido o arquivo vai.
+        y.fim = bool(y.perdida and y.dia and corpo and y.dia == linhas[ate].dia)
         y.x, y.perdida = None, False
     return linhas[de:]
 

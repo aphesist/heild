@@ -119,6 +119,21 @@ describe('o que o leitor acha vale contra o tipo dito', () => {
   })
 })
 
+it('holerite dito guia não sai por link: nem o link novo, nem o que já existia', async () => {
+  const { token } = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Sol Fictícia', email: 'sol.pes@exemplo.test', papel: 'socio' })
+  const guia = await subir(await readFile(path.join(m.exemplos, 'das-10-2026.pdf')), { tipo: 'guia', pasta: 'Entregáveis' })
+  const compartilhar = (documento_id: string) => ferramenta(m.app, token, 'documento.compartilhar', { documento_ids: [documento_id], destinatario_nome: 'Banco Fictício' })
+  const l = await compartilhar(guia.id)
+  expect(l.status, JSON.stringify(l.corpo)).toBe(200)
+  const abrir = async () => (await m.app.inject({ method: 'POST', url: '/v1/links/abrir', payload: { token: String(l.corpo.dados.url).split('#')[1] } })).body
+  expect(await abrir()).toContain(guia.nome_arquivo)
+  await ferramenta(m.app, adm, 'documento.classificar', { documento_id: guia.id, tipo: 'holerite' }, INTEGRANTE)
+  expect(await abrir()).not.toContain(guia.nome_arquivo)
+  // Quem tem a área de folha vê o documento, mas não o manda para fora.
+  expect((await ferramenta(m.app, token, 'documento.obter', { documento_id: guia.id }, { chave: null })).status).toBe(200)
+  expect((await compartilhar(guia.id)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: 'Holerite não se compartilha por link.' })
+})
+
 describe('só o DP diz que não é', () => {
   it('quem não é do DP não tira a suspeita; o DP tira, e a leitura do mesmo arquivo não a põe de volta', async () => {
     const d = await subir(foto, { tipo: 'guia' })

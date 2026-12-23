@@ -161,7 +161,7 @@ function sugerir(tx: Transacao, c: ChamadaEscrita, d: Linha, s: { tipo?: string;
   }
   // Folha ou holerite: quem não é do DP deixa de ver na hora, e o DP precisa saber que há um para olhar.
   const dePessoal = s.tipo !== undefined && !regraDoDocumento(d) ? setorDoDocumento({ tipo: s.tipo }) : null
-  if (dePessoal) avisarSetor(tx, d, dePessoal, 'Documento pode ser de pessoal', 'Um integrante sugeriu que um documento é de folha ou holerite. Só quem é do Departamento Pessoal o vê até alguém de lá dizer se é, em Documentos.')
+  if (dePessoal) avisarSetor(tx, d, dePessoal, 'Documento pode ser de pessoal', 'Um documento foi sugerido como folha ou holerite. Só quem é do Departamento Pessoal o vê até alguém de lá dizer se é, em Documentos.')
   const visivel = suspeita ? false : (d.visivel_ao_cliente as boolean)
   gravar(tx, 'documento', { ...comSugestao(d, { ...m, por: c.quem, em: agora() }), visivel_ao_cliente: visivel, ...(competencia !== undefined ? { competencia } : {}) })
   return { documento_id: d.id as string, visivel_ao_cliente: visivel, ...(s.tipo !== undefined ? { triar: true, tipo_sugerido: s.tipo } : {}), ...(s.pasta !== undefined ? { pasta_sugerida: s.pasta } : {}), ...(s.cliente_id !== undefined ? { cliente_sugerido: s.cliente_id } : {}) }
@@ -600,7 +600,7 @@ definirEscrita({
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const ds = [...new Set(e.documento_ids)].map((id) => c.documento(id))
-    if (ds.some((d) => d.tipo === 'holerite')) throw erro('REGRA_DE_NEGOCIO', 'Holerite não se compartilha por link.')
+    if (ds.some((d) => d.tipo === 'holerite' || d.extras?.tipo_sugerido === 'holerite')) throw erro('REGRA_DE_NEGOCIO', 'Holerite não se compartilha por link.')
     if (ds.some((d) => regraDoDocumento(d)) && !temArea(c.cliente!, 'folha')) throw erro('REGRA_DE_NEGOCIO', 'Documento de pessoal só sai por link de quem cuida da folha.')
     if (ds.some((d) => !/^[0-9a-f]{64}$/.test(d.hash_sha256))) throw erro('REGRA_DE_NEGOCIO', 'Um dos documentos ainda está em conferência.')
     const id = novoIdPadrao('lk')

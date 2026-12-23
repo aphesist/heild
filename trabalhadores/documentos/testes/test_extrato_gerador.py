@@ -498,6 +498,21 @@ def test_saldo_que_nunca_traz_sinal_so_sai_com_um_lancamento_certo():
     conferir(e, ls, ruido=ruido)
 
 
+def test_o_total_no_fim_do_arquivo_pode_estar_no_meio_da_conta():
+    # Os dias vêm do mais novo ao mais velho, e as linhas do dia, na ordem: a última do arquivo é do meio.
+    e = ler_csv("""Data;Histórico;Valor;Saldo
+03/10/2026;DEBITOS;100,00;50,00 C
+03/10/2026;LIMITE LIBERADO CONTA;100,00;150,00 C
+02/10/2026;PROXIMO MES CREDITO;50,00;150,00 C
+01/10/2026;CREDITOS;50,00;200,00 C
+01/10/2026;SALDO + LIMITE;100,00;100,00 C
+""")
+    assert ("2026-10-02", -5000, None) not in _ls(e) and [x["conferir"] for x in e["lancamentos"] if x["data"] == "2026-10-02"] != [None]
+    # O rodapé de sempre não tira a prova de ninguém.
+    e = ler_csv("Data;Histórico;Valor;Saldo\n01/10/2026;SALDO ANTERIOR;;100,00 C\n02/10/2026;TARIFA;10,00;90,00 C\n02/10/2026;PIX;40,00;130,00 C\n03/10/2026;PIX;20,00;150,00 C\n03/10/2026;PIX;50,00;100,00 C\n03/10/2026;TOTAL DE DEBITOS;60,00;\n")
+    assert [x["conferir"] for x in e["lancamentos"]] == [None] * 4 and e["saldo_final_centavos"] == 10000
+
+
 def test_relatorio_da_maquininha_nao_diz_o_lado():
     e = ler_csv("Data;Descrição;Bandeira;Tipo;Valor\n02/10/2026;VENDA;VISA;Débito;100,00\n")
     assert _ls(e) == [("2026-10-02", 10000, "sem_sinal")]

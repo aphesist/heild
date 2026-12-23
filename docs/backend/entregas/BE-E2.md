@@ -376,11 +376,13 @@ Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.
 | 9 | Qualquer Gestor lia holerite | Só o DP e o Administrador, até o dono decidir |
 | 10 | O teste que enumera deixava caminhos de fora | Lista abaixo |
 | — | Achado no sorteio: extrato que nunca imprime o sinal do saldo dava o saldo final positivo numa conta negativa, com `saldo_sem_sinal` | O saldo final só sai se há um lançamento certo que diga de que lado ele está e nenhuma linha ficou de fora |
+| — | Achado no sorteio, também anterior a esta rodada: total com data na última linha, num extrato com os dias de trás para a frente e as linhas do dia na ordem normal, deixava sair uma linha com o lado trocado | Nessa ordem a última linha do arquivo fica no meio da conta, e agora abre lacuna |
 
 **Dado de pessoal gruda** (regra da coordenação, 23/12):
 
 - O leitor devolve `pessoal` (`folha`, `holerite` ou nada) e `sinal_de_pessoal`, à parte do `tipo`. Contam: folha ou holerite reconhecidos, nome com salário, matrícula com nome, contrato de trabalho e as palavras da folha, em qualquer página. Não contam: o total da folha numa linha de extrato comum, sem nome de ninguém; o contrato ou a nota que só cita o serviço de folha; a matrícula de imóvel.
 - Se o tipo dito não é de pessoal, ele fica como está e o achado vai para `extras.tipo_sugerido`, que já fecha a leitura. Vale para integrante, pessoa, captura e leitor.
+- Holerite dito outra coisa também não sai por link compartilhado: nem no link novo, nem no que já existia.
 - Arquivo com nome de holerite registrado como outra coisa já nasce fechado, antes da leitura.
 - Só quem tem o setor do DP, ou o Administrador, tira a suspeita: `documento.classificar` com o tipo certo, ou `documento.confirmar_origem` com `tipo`. Quem não é do DP nem encontra o documento. Fica anotado em `extras.nao_e_pessoal`, e uma releitura do mesmo arquivo não o fecha de novo; uma suspeita nova, sim.
 - A versão nova herda a suspeita, a não ser que alguém do DP diga o tipo no registro.
