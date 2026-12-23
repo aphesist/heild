@@ -39,15 +39,27 @@ export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx
  * Ciência e ato irreversível só com o cartão aprovado por uma pessoa, desta ferramenta e com esta
  * mesma entrada, conferido no banco (C7). O cofre confere de novo antes de usar o certificado.
  */
-async function exigirCartao(tx: Tx, cap: Capacidade, p: PedidoChamada) {
-  if (!cap.cartao || (await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada }))) return
+async function exigirCartao(d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) {
+  if (!cap.cartao || (await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chave_do_selo: d.chave_do_selo }))) return
   throw new ErroConector('DA_CIENCIA', cap.da_ciencia ? 'Esta consulta conta como ciência no órgão e precisa da aprovação de uma pessoa, para estes mesmos dados.' : 'Este envio não tem volta e precisa da aprovação de uma pessoa, para estes mesmos dados.')
+}
+
+/**
+ * A reserva do motor ainda é desta execução? O job expirado na fila põe a execução em `falhou` com o worker
+ * ainda vivo, e uma pessoa pode desistir dela nesse meio tempo. A linha fica presa até a posse gravar
+ * `pode_ter_saido`: quem desiste (`desistirDaExecucaoParada`) prende a mesma linha antes de ler a marca.
+ */
+async function exigirReserva(tx: Tx, p: PedidoChamada, chave: string) {
+  if (!p.reserva) return
+  if (p.reserva.chave !== chave) throw new ErroConector('ENTRADA_INVALIDA', 'A chave do passo não é a deste envio.')
+  const [f] = await tx`select 1 from efeito_externo where chave = ${chave} and execucao_id = ${p.reserva.execucao_id} and estado = 'reservado' for update`
+  if (!f) throw new ErroConector('ENTRADA_INVALIDA', 'Este envio não está mais reservado para esta execução: alguém desistiu dele ou pediu outro. Nada saiu.')
 }
 
 const motivoDe = (p: PedidoChamada) => p.acima_do_teto?.motivo ?? p.forcar?.motivo ?? null
 
 async function preparar(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Consulta | Envio, conexao: Linha, p: PedidoChamada, execucao: { id: string; tentativa: number }): Promise<Preparo> {
-  await exigirCartao(tx, cap, p)
+  await exigirCartao(d, tx, cap, p)
   const cliente = await lerCliente(tx, p.cliente_id ?? null)
   const credencial = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
   const custo = await reservarCusto(d, tx, def, cap, conexao, cliente?.id ?? null, Boolean(p.acima_do_teto))
@@ -261,6 +273,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       on conflict (escritorio_id, conexao_id, capacidade, chave) where chave is not null do nothing`
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
+    await exigirReserva(tx, p, chave)
     if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora) } }
     // Uma pessoa conferiu no portal que entrou. Sem a quem perguntar, conclui com o protocolo dela; havendo,
     // o órgão é perguntado, e só ele conclui. De um jeito ou de outro, não sai de novo.

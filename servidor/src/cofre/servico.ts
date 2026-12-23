@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify'
-import { chaveDoSelo, Cofre, redeDoAmbiente } from '@heild/cofre'
+import { Cofre, redeDoAmbiente } from '@heild/cofre'
 import { confirmadosDoAmbiente, politicasDoCofre } from '@heild/conectores'
 import { conectoresDeNotas } from '@heild/notas'
-import { comPapel, conectar, PAPEL_DEPOSITO, PortaEventos } from '@heild/processos'
+import { comPapel, conectar, exigirChaveDoSelo, PAPEL_DEPOSITO, PortaEventos } from '@heild/processos'
 import { config } from '../config.ts'
 import { comTls, conectar as conectarDaApi } from '../banco/pg.ts'
 import { criarCofreInterno, criarCofrePublico } from './app.ts'
-import { autoridadesDoCofre, conferirBancoFechado, conferirDemonstracao, guardaDoAmbiente, papelDoAmbiente } from './ambiente.ts'
+import { autoridadesDoCofre, conferirBancoFechado, conferirDemonstracao, desenvolvimento, guardaDoAmbiente, papelDoAmbiente } from './ambiente.ts'
 
 /**
  * Sobe o cofre: npm run cofre -w @heild/servidor (os dois papéis, só no desenvolvimento), ou
@@ -36,7 +36,8 @@ const cofre = new Cofre({
   rede: redeDoAmbiente(env),
   // Conector sem ensaio não usa credencial nem que o worker peça: a mesma lista vale nos dois processos.
   confirmados: new Set(confirmadosDoAmbiente(env)),
-  chave_do_selo: chaveDoSelo(env),
+  // Quem só recebe arquivo não confere cartão nenhum.
+  chave_do_selo: exigirChaveDoSelo({ desenvolvimento: papel === 'deposito' || desenvolvimento(env, url), quem: 'cofre' }, env),
   aoPerderTrilha: (d) => console.error('[cofre] desfecho de uso sem gravar', d),
 })
 // A sessão de quem envia é a da API (datas em texto), com o login e o papel do depósito.

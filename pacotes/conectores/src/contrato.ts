@@ -395,6 +395,8 @@ export interface PedidoChamada {
   acima_do_teto?: { usuario_id: string; motivo: string }
   /** Cartão aprovado, exigido por capacidade que dá ciência ou é irreversível: da ferramenta dela e com esta mesma entrada. */
   cartao_id?: string | null
+  /** Envio que o motor reservou: na posse, o conector confere que a reserva ainda é desta execução. */
+  reserva?: { chave: string; execucao_id: string }
 }
 
 export interface RespostaChamada<S = unknown> {

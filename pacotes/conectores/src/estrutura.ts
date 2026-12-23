@@ -1,5 +1,6 @@
+import type { KeyObject } from 'node:crypto'
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { ErroRegra, papelDe, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { chaveDoSelo, ErroRegra, papelDe, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido } from './chamada.ts'
@@ -20,6 +21,8 @@ export interface OpcoesEstrutura {
   registrar?: (d: Record<string, unknown>) => void
   /** Conectores `a_confirmar` já ensaiados contra o serviço real. Padrão: nenhum. `todos` é para os testes. */
   confirmados?: Iterable<string> | 'todos'
+  /** Pública, para conferir a decisão dos cartões. Padrão: `HEILD_CARTAO_CHAVE_PUBLICA`. */
+  chave_do_selo?: KeyObject | null
 }
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
@@ -32,7 +35,7 @@ export class Conectores {
       conectores.set(c.id, c)
     }
     const agora = o.agora ?? (() => new Date())
-    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
+    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), chave_do_selo: o.chave_do_selo === undefined ? chaveDoSelo() : o.chave_do_selo, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
   }
 
   get credenciais() {
@@ -123,7 +126,7 @@ export class Conectores {
   /** Grava o catálogo no banco: é do passo de publicação, com o dono do esquema. */
   async publicar() {
     for (const c of this.d.conectores.values()) {
-      const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
+      const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), ferramenta: k.cartao?.ferramenta ?? null, da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
       const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, escopo: c.escopo ?? 'escritorio', webhook: c.webhook?.capacidade ?? null, nasce_ligado: conexoes.nasceSozinha(c), capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }
       await this.d.sql`insert into conector ${this.d.sql(linha as never)} on conflict (id) do update set ${this.d.sql(linha as never)}`
     }
@@ -144,9 +147,11 @@ export class Conectores {
       executar: async (metodo, argumentos, o) => {
         const { cliente_id, ...entrada } = argumentos as { cliente_id?: string } & Record<string, unknown>
         try {
-          // O motor reservou o efeito com o cartão que conferiu (mesmos argumentos): é ele que vale.
-          const cartao_id = await comEscritorio(this.d.sql, o.escritorio_id, async (tx) => ((await tx`select cartao_id from efeito_externo where chave = ${o.chave}`)[0]?.cartao_id as string | undefined) ?? null)
-          const r = await this.chamar<Record<string, unknown>>({ escritorio_id: o.escritorio_id, conector, capacidade: metodo, entrada, cliente_id: cliente_id ?? null, cartao_id })
+          // O motor reservou o efeito com o cartão que conferiu (mesmos argumentos): é ele que vale. A
+          // reserva é conferida de novo na posse do envio, presa: alguém pode ter desistido no meio.
+          const reserva = { chave: o.chave, execucao_id: o.execucao_id }
+          const cartao_id = await comEscritorio(this.d.sql, o.escritorio_id, async (tx) => ((await tx`select cartao_id from efeito_externo where chave = ${o.chave} and execucao_id = ${o.execucao_id} and estado = 'reservado'`)[0]?.cartao_id as string | undefined) ?? null)
+          const r = await this.chamar<Record<string, unknown>>({ escritorio_id: o.escritorio_id, conector, capacidade: metodo, entrada, cliente_id: cliente_id ?? null, cartao_id, reserva })
           return { ...r.dados, repetido: r.repetido }
         } catch (e) {
           return traduzir(e)

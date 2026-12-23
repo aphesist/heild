@@ -12,9 +12,12 @@ import { ctbCompetenciaDoc, ctbCompetenciaDocV2 } from './procedimentos/contabil
 import { ctbEcd, ctbEcdV2 } from './procedimentos/contabil/ecd.ts'
 export * from './procedimentos/revisor.ts'
 import { iniciarPedidosDaApi } from './ligacao-api.ts'
+import { seloDoAmbiente, type Selo } from './selo.ts'
 
 export * from './banco.ts'
 export * from './cartao.ts'
+export * from './selo.ts'
+export * from './desistir.ts'
 export * from './contexto.ts'
 export * from './dominio.ts'
 export * from './eventos.ts'
@@ -45,6 +48,8 @@ export interface OpcoesProcessos {
   modelos?: ConfigModelos
   conectores?: Record<string, Conector>
   limites?: Partial<LimitesPadrao>
+  /** Chaves do selo da decisão dos cartões. Padrão: as do ambiente (a API assina; o worker confere). */
+  selo?: Selo
   filas?: OpcoesFila
   procedimentos?: Procedimento[]
   /** Quanto a operação de processo espera para responder direto (AGENTICO 4.2: ~5 s). */
@@ -118,6 +123,7 @@ export async function criarProcessos(o: OpcoesProcessos) {
     modelos: o.modelos ?? configDemonstracao,
     conectores: o.conectores,
     limites: o.limites,
+    selo: o.selo ?? seloDoAmbiente(),
     resolverFerramenta: (nome) => registro.definicao(nome)?.meta ?? metasExtras.get(nome) ?? registro.meta(nome),
   })
   registro = new RegistroFerramentas(sql, eventos)

@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { AMBIENTE_DE_TESTE } from '../processos/scripts/banco-de-teste.ts'
 
-// Os testes rodam contra o Postgres local, num banco à parte recriado a cada rodada. Nenhum chama a
+// Os testes rodam contra o Postgres local, num banco só da rodada, com nome sorteado. Nenhum chama a
 // rede de fora: o KMS, o depósito e os fornecedores são servidores locais com certificado de teste.
 export default defineConfig({
   resolve: {
@@ -13,8 +14,8 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: 'postgres://postgres@127.0.0.1:54329/heild_e4a_cofre_teste' },
-    globalSetup: ['./testes/preparar.ts'],
+    env: AMBIENTE_DE_TESTE,
+    globalSetup: ['../processos/scripts/banco-de-teste.ts'],
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 120_000,

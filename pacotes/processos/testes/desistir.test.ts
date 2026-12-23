@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { comEscritorio, comPapel, desistirDaExecucaoParada, PAPEL_WORKER, PortaEventos, type ContextoExec } from '../src/index.ts'
+import { integrante, montar, pessoa, semear, sqlAdmin, type Semente } from './ambiente.ts'
+
+/**
+ * `desistirDaExecucaoParada`: solta o envio que uma execução parada segurava, e só quando a marca do
+ * conector diz que nada saiu. A posse do envio de verdade, do lado do conector, está em
+ * `pacotes/conectores/testes/chamada.test.ts`.
+ */
+const admin = sqlAdmin()
+let h: Awaited<ReturnType<typeof montar>>
+let s: Semente
+let gestora: ContextoExec
+const FERRAMENTA = 'contabil.ecd_ecf.transmitir'
+
+beforeAll(async () => {
+  h = await montar({ workers: false })
+  await admin`insert into conector ${admin({ id: 'envio-de-teste', nome: 'x', familia: 'x', perfil: 'x', setor: 'contabil', versao_adaptador: '1', versao_api_externa: '1', risco_mudanca: 'x', modo_teste: 'x', credenciais_aceitas: [], capacidades: admin.json([{ nome: 'enviar', ferramenta: FERRAMENTA }]) } as never)} on conflict (id) do nothing`
+})
+afterAll(async () => {
+  await h.parar()
+  await admin.end()
+})
+beforeEach(async () => {
+  s = await semear(admin)
+  gestora = await pessoa(admin, s.esc, 'u-gestora', 'tela')
+})
+
+/** Uma execução parada com o envio reservado e, se pedido, o que o conector registrou dele. */
+async function parada(o: { estado?: string; ferramenta?: string; envio?: { situacao: string; pode_ter_saido: boolean }; efeito?: string; cartao?: boolean } = {}) {
+  const id = `ex-${randomUUID().slice(0, 8)}`
+  const chave = `${id}:envio`
+  const [c] = o.cartao ? await admin`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo) values (${s.esc}, 'execucao.orcamento', '{}', 'x', 'x', 'usuario', 'u-ana', '{u-admin}', 'pendente', ${id}, 'orcamento') returning id` : []
+  await admin`insert into execucao (escritorio_id, id, procedimento_id, versao, setor, cliente_id, entrada, hash_entrada, estado, ator_tipo, origem, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia, cartao_id)
+    values (${s.esc}, ${id}, 'CTB-ECD-TRANSMITIR', 1, 'contabil', ${s.cliente}, '{}', 'x', ${o.estado ?? 'falhou'}, 'pessoa', 'tela', 1, 'bolsa_setor', 0, 0, ${id}, ${c?.id ?? null})`
+  await admin`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, argumentos_hash, estado) values (${s.esc}, ${chave}, ${id}, ${o.ferramenta ?? FERRAMENTA}, 'x', ${o.efeito ?? 'reservado'})`
+  if (o.envio) {
+    await admin`insert into conexao (escritorio_id, id, conector_id) values (${s.esc}, 'cx', 'envio-de-teste') on conflict do nothing`
+    await admin`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, versao_adaptador, chave, situacao, pode_ter_saido) values (${s.esc}, 'cx', 'envio-de-teste', 'enviar', 'envio', '1', ${chave}, ${o.envio.situacao}, ${o.envio.pode_ter_saido})`
+  }
+  return { id, chave, cartao_id: c?.id as string | undefined }
+}
+const desistir = (execucao_id: string, ctx: ContextoExec = gestora, motivo = 'a justificativa saiu errada') => comEscritorio(admin, s.esc, (tx) => desistirDaExecucaoParada(tx, new PortaEventos(h.boss), ctx, { execucao_id, motivo }))
+const como = async (x: { id: string; chave: string }) => {
+  const [r] = await admin`select e.estado, e.erro ->> 'codigo' as codigo, f.estado as efeito from execucao e join efeito_externo f on f.escritorio_id = e.escritorio_id and f.execucao_id = e.id where e.id = ${x.id}`
+  return { ...r }
+}
+const INTACTA = { estado: 'falhou', codigo: null, efeito: 'reservado' }
+
+describe('desistir da execução parada', () => {
+  it('sem ter saído, solta o envio, cancela o cartão pendente e deixa o evento; ela não se retoma', async () => {
+    for (const envio of [undefined, { situacao: 'falhou', pode_ter_saido: false }, { situacao: 'morta', pode_ter_saido: false }]) {
+      const x = await parada({ envio, cartao: true })
+      const { evento_id } = await desistir(x.id)
+      expect(await como(x)).toEqual({ estado: 'cancelada', codigo: 'DESISTIU', efeito: 'falhou' })
+      expect((await admin`select status, comentario, decidido_por from cartao_aprovacao where id = ${x.cartao_id!}`)[0]).toEqual({ status: 'cancelado', comentario: 'a justificativa saiu errada', decidido_por: null })
+      expect((await admin`select nome, ferramenta, setor_id, cliente_id, ator_id, execucao_id, texto from evento where id = ${evento_id}`)[0]).toMatchObject({ nome: 'execucao.desistir', ferramenta: FERRAMENTA, setor_id: 'contabil', cliente_id: s.cliente, ator_id: 'u-gestora', execucao_id: x.id, texto: expect.stringContaining('a justificativa saiu errada') })
+      await expect(h.motor.retomar(gestora, x.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_RETOMAVEL' })
+      await expect(desistir(x.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_PARADA' })
+    }
+  })
+
+  it('se pode ter saído, está saindo ou não se sabe, recusa e manda retomar', async () => {
+    for (const o of [
+      { envio: { situacao: 'falhou', pode_ter_saido: true } },
+      { envio: { situacao: 'morta', pode_ter_saido: true } },
+      { envio: { situacao: 'em_duvida', pode_ter_saido: true } },
+      { envio: { situacao: 'em_andamento', pode_ter_saido: true } },
+      { envio: { situacao: 'na_fila', pode_ter_saido: false } },
+      { envio: { situacao: 'ok', pode_ter_saido: false } },
+      // Um conector que não passa pela estrutura não deixa marca nenhuma.
+      { ferramenta: 'sem.marca' },
+    ]) {
+      const x = await parada(o)
+      await expect(desistir(x.id), JSON.stringify(o)).rejects.toMatchObject({ codigo: 'PODE_TER_SAIDO', acao_sugerida: { ferramenta: 'execucao.retomar', argumentos: { execucao_id: x.id } } })
+      expect(await como(x), JSON.stringify(o)).toEqual(INTACTA)
+    }
+  })
+
+  it('só o que parou, só o que segura um envio, só uma pessoa do setor e só com motivo', async () => {
+    for (const estado of ['aguardando_externo', 'executando', 'aguardando_cartao', 'concluida']) await expect(desistir((await parada({ estado })).id), estado).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_PARADA' })
+    for (const efeito of ['confirmado', 'falhou']) await expect(desistir((await parada({ efeito })).id), efeito).rejects.toMatchObject({ codigo: 'NADA_RESERVADO' })
+    const x = await parada()
+    await expect(desistir(x.id, await integrante(admin, s.esc, 'u-gestora'))).rejects.toMatchObject({ codigo: 'SO_PESSOA' })
+    await expect(desistir(x.id, await pessoa(admin, s.esc, 'u-fiscal', 'tela'))).rejects.toMatchObject({ codigo: 'NEGADO' })
+    await expect(desistir(x.id, gestora, '  ')).rejects.toMatchObject({ codigo: 'MOTIVO_OBRIGATORIO' })
+    await expect(desistir('outra')).rejects.toMatchObject({ codigo: 'EXECUCAO_INEXISTENTE' })
+    // A de outro escritório não existe para este.
+    const daqui = s
+    s = await semear(admin)
+    const la = await parada()
+    s = daqui
+    await expect(desistir(la.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_INEXISTENTE' })
+    expect(await como(x)).toEqual(INTACTA)
+  })
+
+  it('o worker que ainda está vivo gravou a marca no mesmo instante: quem desiste espera por ele, e vê', async () => {
+    const x = await parada({ envio: { situacao: 'falhou', pode_ter_saido: false } })
+    let soltar!: () => void
+    const segurar = new Promise<void>((r) => (soltar = r))
+    let presa!: () => void
+    const pronta = new Promise<void>((r) => (presa = r))
+    // A posse do envio: prende o efeito, grava a marca e confirma.
+    const worker = comEscritorio(comPapel(admin, PAPEL_WORKER), s.esc, async (tx) => {
+      await tx`select 1 from efeito_externo where chave = ${x.chave} and execucao_id = ${x.id} and estado = 'reservado' for update`
+      await tx`update conexao_execucao set situacao = 'em_andamento', pode_ter_saido = true where chave = ${x.chave}`
+      presa()
+      await segurar
+    })
+    await pronta
+    let acabou = false
+    const pessoaDesiste = desistir(x.id).then(() => 'desistiu', (e: { codigo: string }) => e.codigo).finally(() => (acabou = true))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(acabou).toBe(false)
+    soltar()
+    await worker
+    expect(await pessoaDesiste).toBe('PODE_TER_SAIDO')
+    expect(await como(x)).toEqual(INTACTA)
+  })
+})

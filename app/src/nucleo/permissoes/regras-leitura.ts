@@ -195,6 +195,23 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   extensao_token_morto: 'extensão: tokens trocados (só o hash)',
   extensao_ciencia: 'extensão: ciência da captura de downloads',
   extensao_busca: 'extensão: contagem das buscas de cliente (limite de uso)',
+  // Cofre, conectores e notas (BE-E4A)
+  credencial: 'cofre: certificados e tokens, sem o segredo; lida por credencial.listar',
+  credencial_uso: 'cofre: trilha de cada uso, lida por credencial.usar',
+  conector: 'conectores: catálogo publicado',
+  conexao: 'conectores: o que está ligado, lida por conector.ver',
+  conexao_cursor: 'conectores: até onde cada captura leu',
+  conexao_lacuna: 'conectores: o que falta buscar',
+  conexao_execucao: 'conectores: fila e histórico das chamadas',
+  conexao_item: 'conectores: documento capturado, antes de virar nota',
+  conexao_cache: 'conectores: resposta guardada de consulta',
+  conector_cache_global: 'conectores: resposta guardada que não é de um escritório',
+  conector_ritmo_global: 'conectores: ritmo dividido entre os escritórios',
+  conexao_ritmo: 'conectores: ritmo e pausa de cada conexão',
+  conexao_consumo: 'conectores: gasto do mês por conector',
+  conector_teto: 'conectores: teto do mês por conector',
+  nota: 'notas: lida por nota.listar_entradas, nota.listar_saidas e nota.obter',
+  nota_evento: 'notas: eventos de cada nota, lidos por nota.obter',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
   // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`

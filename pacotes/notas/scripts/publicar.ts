@@ -8,6 +8,7 @@
  * fica no ar com o login `app_worker`, que não é dono de nada.
  */
 import { extensaoConectores } from '@heild/conectores'
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { extensaoIntegrantes } from '@heild/integrantes'
 import { comTls, criarProcessos, FornecedorDemonstracao } from '@heild/processos'
 import { conectoresDeNotas, extensaoNotas } from '../src/index.ts'
@@ -15,6 +16,6 @@ import { procedimentosDoWorker } from './procedimentos.ts'
 
 const url = comTls(process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild')
 const conectores = extensaoConectores({ conectores: conectoresDeNotas() })
-const p = await criarProcessos({ url, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDoWorker, extensoes: [extensaoIntegrantes(), conectores, extensaoNotas({ conectores: () => conectores.conectores })], conectores: conectores.paraOMotor })
+const p = await criarProcessos({ url, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDoWorker, extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores })], conectores: conectores.paraOMotor })
 await p.parar({ graceful: true })
 console.log(`Publicado em ${new URL(url).pathname.slice(1)}: ${procedimentosDoWorker.length} procedimentos, filas e catálogo de conectores.`)

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ErroRegra, type ContextoExec } from '@heild/processos'
+import { comEscritorio, ErroRegra, type ContextoExec } from '@heild/processos'
 import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
 import { cartao, comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
@@ -27,6 +27,14 @@ beforeEach(async () => {
   m.estado.responder = (p) => respostaJson({ nome: p.caminho })
 })
 
+/** O que o motor faz antes de chamar o conector: reserva o efeito para a execução. */
+async function reservar(chave: string) {
+  const execucao_id = `ex-${chave}-${s.esc}`
+  await a.sql`insert into execucao (escritorio_id, id, procedimento_id, versao, setor, entrada, hash_entrada, estado, ator_tipo, origem, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia)
+    values (${s.esc}, ${execucao_id}, 'x', 1, 'contabil', '{}', 'x', 'executando', 'pessoa', 'tela', 1, 'bolsa_setor', 0, 0, ${execucao_id})`
+  await a.sql`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, argumentos_hash, estado) values (${s.esc}, ${chave}, ${execucao_id}, 'teste', 'x', 'reservado')`
+  return execucao_id
+}
 const codigo = (p: Promise<unknown>) => p.then(() => 'passou', (e) => (e as ErroConector).codigo)
 const consultar = (doc: string, o: Partial<PedidoChamada> = {}) => a.c.chamar<{ nome: string }>({ escritorio_id: s.esc, conector: 'pago', capacidade: 'consultar', entrada: { doc }, ...o }, admin)
 const gasto = async () => Number((await a.sql`select coalesce(sum(centavos), 0) as n from conexao_consumo where escritorio_id = ${s.esc}`)[0]!.n)
@@ -249,12 +257,54 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
   it('na forma do motor: erro definitivo não repete, passageiro repete, repetido não duplica', async () => {
     const f = caixa()
     const c = a.c.paraOMotor('pago')
-    const o = { chave: 'k', escritorio_id: s.esc }
-    expect(await c.executar('enviar', { id: 'm1' }, o)).toMatchObject({ recibo: 'r-m1', repetido: false })
-    expect(await c.executar('enviar', { id: 'm1' }, o)).toMatchObject({ repetido: true })
-    await expect(c.executar('transmitir', { id: 't' }, o)).rejects.toBeInstanceOf(ErroRegra)
+    const o = async (chave: string) => ({ chave, escritorio_id: s.esc, execucao_id: await reservar(chave) })
+    const m1 = await o('m1')
+    expect(await c.executar('enviar', { id: 'm1' }, m1)).toMatchObject({ recibo: 'r-m1', repetido: false })
+    expect(await c.executar('enviar', { id: 'm1' }, m1)).toMatchObject({ repetido: true })
+    await expect(c.executar('transmitir', { id: 't' }, await o('t'))).rejects.toBeInstanceOf(ErroRegra)
     f.cair('depois')
-    await expect(c.executar('enviar', { id: 'm3' }, o)).rejects.toMatchObject({ name: 'ErroConector', codigo: 'INDISPONIVEL' })
+    await expect(c.executar('enviar', { id: 'm3' }, await o('m3'))).rejects.toMatchObject({ name: 'ErroConector', codigo: 'INDISPONIVEL' })
+  })
+
+  it('na forma do motor, só sai o que ainda está reservado para esta execução, com a chave deste envio', async () => {
+    const f = caixa()
+    const c = a.c.paraOMotor('pago')
+    const enviarComo = (id: string, chave: string, execucao_id: string) => c.executar('enviar', { id }, { chave, escritorio_id: s.esc, execucao_id }).then(() => 'saiu', (e: { codigo: string }) => e.codigo)
+    const dona = await reservar('r1')
+    // Reservado para outra, com a chave de outro envio, ou sem reserva nenhuma.
+    expect(await enviarComo('r1', 'r1', 'outra')).toBe('ENTRADA_INVALIDA')
+    expect(await enviarComo('r2', 'r1', dona)).toBe('ENTRADA_INVALIDA')
+    expect(await enviarComo('r3', 'r3', dona)).toBe('ENTRADA_INVALIDA')
+    // Alguém desistiu: o worker que voltou não manda.
+    await a.sql`update efeito_externo set estado = 'falhou' where escritorio_id = ${s.esc} and chave = 'r1'`
+    expect(await enviarComo('r1', 'r1', dona)).toBe('ENTRADA_INVALIDA')
+    expect(f.recebidos.size).toBe(0)
+    expect(await a.sql`select 1 from conexao_execucao where escritorio_id = ${s.esc} and tipo = 'envio' and pode_ter_saido`).toHaveLength(0)
+  })
+
+  it('desistir e enviar ao mesmo tempo: quem prende a reserva primeiro ganha, e o outro vê', async () => {
+    const f = caixa()
+    const c = a.c.paraOMotor('pago')
+    const execucao_id = await reservar('d1')
+    let soltar!: () => void
+    const segurar = new Promise<void>((r) => (soltar = r))
+    let presa!: () => void
+    const pronta = new Promise<void>((r) => (presa = r))
+    const desistencia = comEscritorio(a.sql, s.esc, async (tx) => {
+      await tx`select 1 from efeito_externo where chave = 'd1' and estado = 'reservado' for update`
+      presa()
+      await segurar
+      await tx`update efeito_externo set estado = 'falhou' where chave = 'd1'`
+    })
+    await pronta
+    let acabou = false
+    const worker = c.executar('enviar', { id: 'd1' }, { chave: 'd1', escritorio_id: s.esc, execucao_id }).then(() => 'saiu', (e: { codigo: string }) => e.codigo).finally(() => (acabou = true))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(acabou).toBe(false)
+    soltar()
+    await desistencia
+    expect(await worker).toBe('ENTRADA_INVALIDA')
+    expect(f.recebidos.size).toBe(0)
   })
 })
 

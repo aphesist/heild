@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { definirProcedimento, definirValidador, ErroRegra, type ContextoExec, type Procedimento, type Tx } from '@heild/processos'
+import { definirProcedimento, definirValidador, desistirDaExecucaoParada, ErroRegra, type ContextoExec, type PortaEventos, type Procedimento, type Tx } from '@heild/processos'
 import { Chave, Justificativa, RegistroManifestacao } from './conectores/nfe.ts'
 import { conclusivaAte, dataBr, diaEmBrasilia, EM_DUVIDA, enviosSemProva, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
 
@@ -86,24 +86,19 @@ async function exigirEfeitoLivre(tx: Tx, chave: string, execucao_id: string, jus
 
 /**
  * Desistir do que foi aprovado e parou antes de sair, para pedir outra coisa. Só depois de conferido que
- * nenhum envio desta nota saiu nem está na fila (`carregar` confere, com a nota presa): o conector marca o
- * envio antes de mandar, então sem a marca nada foi. A desistida não se retoma, e a SEFAZ é perguntada de
- * novo antes de sair qualquer outra.
+ * nenhum envio desta nota saiu nem está na fila (`carregar` confere, com a nota presa), e quem solta a
+ * parada é a operação do motor, que confere de novo com o envio preso. A desistida não se retoma, e a SEFAZ
+ * é perguntada antes de sair qualquer outra.
  */
-async function desistirDaParada(tx: Tx, ctx: ContextoExec, chave: string, execucao_id: string) {
+async function desistirDaParada(tx: Tx, eventos: PortaEventos, ctx: ContextoExec, chave: string, execucao_id: string) {
   const paradas = await tx`
-    select e.id, f.chave, f.atualizado_em, e.sombra from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id
-    where f.chave = any(${Evento.options.map((o) => `${chave}:${o}`)}) and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial') for update of f, e`
+    select e.id, f.chave, f.atualizado_em from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id
+    where f.chave = any(${Evento.options.map((o) => `${chave}:${o}`)}) and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial')`
   if (!paradas.length) return []
   if (ctx.ator.tipo !== 'pessoa') throw new ErroRegra('SO_PESSOA', 'Desistir de uma manifestação que já foi aprovada só uma pessoa faz.', 'desistir_da_parada')
   // Na sombra nada muda de verdade: diz o que faria.
   const [eu] = await tx`select sombra from execucao where id = ${execucao_id}`
-  const erro = { codigo: 'DESISTIU', mensagem: `${ctx.ator.perfil.nome} desistiu desta manifestação antes de ela sair, e pediu outra.` }
-  if (!eu?.sombra)
-    for (const p of paradas) {
-      await tx`update efeito_externo set estado = 'falhou', resultado = ${tx.json(erro)} where chave = ${p.chave}`
-      await tx`update execucao set estado = 'cancelada', concluida_em = now(), erro = ${tx.json(erro)} where id = ${p.id}`
-    }
+  if (!eu?.sombra) for (const p of paradas) await desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id: p.id as string, motivo: 'pediu outra manifestação desta nota no lugar.' })
   return paradas.map((p) => ({ evento: String(p.chave).split(':')[1]!, em: dataBr(new Date(p.atualizado_em as string)) }))
 }
 
@@ -127,7 +122,7 @@ export const manifestar = definirProcedimento({
     {
       tipo: 'deterministico',
       nome: 'carregar',
-      executar: async (s, { tx, ctx }) => {
+      executar: async (s, { tx, ctx, eventos }) => {
         const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.conclusiva_ate, ${EM_DUVIDA(tx)} as aguardando, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id} for update of n`
         if (!n) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         // Quem pode mexer num cliente não alcança a nota de outro trocando o id.
@@ -147,7 +142,7 @@ export const manifestar = definirProcedimento({
           throw new ErroRegra('CREDENCIAL', `O termo do certificado deste cliente não autoriza a manifestação conclusiva. ${app ? 'Foi o cliente que aceitou o termo pelo app, e só ele amplia: peça que abra Certificado no app e autorize a manifestação conclusiva' : 'Inclua este serviço em Configurações, Conectores, no certificado do cliente'}. O prazo é ${diaEmBrasilia(limite).split('-').reverse().join('/')}.`)
         }
         // Por último: só desiste da anterior quem já pode pedir a nova.
-        const desistiu = s.entrada.desistir_da_parada ? await desistirDaParada(tx, ctx, n.chave as string, s.execucao.id) : []
+        const desistiu = s.entrada.desistir_da_parada ? await desistirDaParada(tx, eventos!, ctx, n.chave as string, s.execucao.id) : []
         if (!desistiu.length) await exigirEfeitoLivre(tx, `${n.chave as string}:${s.entrada.evento}`, s.execucao.id, s.entrada.justificativa ?? null)
         const sem_prova = (await enviosSemProva(tx, n.cliente_id as string, n.chave as string)).map((p) => ({ ...p, contrario: p.evento !== s.entrada.evento }))
         return { desistiu, sem_prova, evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null, nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: diaEmBrasilia(new Date(n.emitida_em as string)), prazo_ate: diaEmBrasilia(limite) }

@@ -3,7 +3,7 @@ import { comEscritorio, hashDe, type ContextoExec, type Envelope } from '@heild/
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { avisarPrazos, conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
-import { cartao } from '../../cofre/testes/ambiente.ts'
+import { adulterarCartao, cartao } from '../../cofre/testes/ambiente.ts'
 import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, nfse, procCTe, procEventoNFe, procNFe, resNFe } from './documentos.ts'
 import { errosDoEsquema } from './esquema.ts'
@@ -698,10 +698,11 @@ describe('manifestação conclusiva', () => {
     const cartao_id = (await x.ver()).cartao_id as string
     const [c] = await a.sql`select argumentos from cartao_aprovacao where id = ${cartao_id}`
     const trocado = { ...(c!.argumentos as object), evento: 'desconhecida' }
-    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: trocado } as never)).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
-    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: { ...(c!.argumentos as object), justificativa: 'Uma justificativa que ninguém pediu' } } as never)).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
-    await a.sql`update cartao_aprovacao set argumentos = ${a.sql.json(trocado as never)}, argumentos_hash = ${hashDe(trocado)} where id = ${cartao_id}`
-    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'ATO_DIFERENTE_DO_PEDIDO' })
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: trocado } as never)).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL' })
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'editar', argumentos_editados: { ...(c!.argumentos as object), justificativa: 'Uma justificativa que ninguém pediu' } } as never)).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL' })
+    await expect(a.sql`update cartao_aprovacao set argumentos = ${a.sql.json(trocado as never)}, argumentos_hash = ${hashDe(trocado)} where id = ${cartao_id}`).rejects.toThrow()
+    await adulterarCartao(a.sql, s.esc, cartao_id, { argumentos: a.sql.json(trocado as never), argumentos_hash: hashDe(trocado) })
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'CARTAO_ALTERADO' })
     expect((await a.sql`select status from cartao_aprovacao where id = ${cartao_id}`)[0]).toEqual({ status: 'pendente' })
     expect(m.eventos.size).toBe(0)
   })

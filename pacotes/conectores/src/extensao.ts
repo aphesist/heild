@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto'
 import { cofreDoAmbiente, redeDoAmbiente, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
 import { bossNaTransacao, type BaseExtensao, type Conector as ConectorDoMotor, type ExtensaoProcessos, type ObservadorEvento, type Sql } from '@heild/processos'
 import { FILAS_CONECTORES, type Enfileirar } from './base.ts'
@@ -18,6 +19,8 @@ export interface OpcoesExtensaoConectores {
   registrar?: (d: Record<string, unknown>) => void
   /** Conectores já ensaiados contra o serviço real. Padrão: `HEILD_CONECTORES_CONFIRMADOS` (ids separados por vírgula). */
   confirmados?: Iterable<string> | 'todos'
+  /** Padrão: `HEILD_CARTAO_CHAVE_PUBLICA`. */
+  chave_do_selo?: KeyObject | null
   /** Testes: sem o relógio do pg-boss, quem agenda é o teste. */
   sem_agenda?: boolean
 }
@@ -55,7 +58,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     // `short`: um pedido igual já esperando na fila basta. O grupo divide os workers entre escritórios.
     const enfileirar: Enfileirar = (tx, fila, dados, x) =>
       b.boss.send(fila, dados, { db: bossNaTransacao(tx), group: { id: (dados as { escritorio_id: string }).escritorio_id }, ...(x?.singleton ? { singletonKey: x.singleton } : {}), ...(x?.depois ? { startAfter: x.depois } : {}) })
-    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeOuPadrao(), agora: o.agora, registrar: o.registrar, confirmados: o.confirmados ?? confirmadosDoAmbiente(), enfileirar })
+    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeOuPadrao(), agora: o.agora, registrar: o.registrar, confirmados: o.confirmados ?? confirmadosDoAmbiente(), chave_do_selo: o.chave_do_selo, enfileirar })
   }
   const reagir = (evento: string, f: (c: Conectores, escritorio_id: string, credencial_id: string) => Promise<unknown>): ObservadorEvento => ({
     evento,

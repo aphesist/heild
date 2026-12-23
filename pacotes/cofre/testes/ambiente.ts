@@ -1,4 +1,5 @@
-import { comPapel, conectar, hashDe, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, type ContextoExec, type Sql } from '@heild/processos'
+import type { KeyObject } from 'node:crypto'
+import { comPapel, conectar, hashDe, naDecisaoDoCartao, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, selarCartao, type ContextoExec, type Sql } from '@heild/processos'
 import { pessoa, semear as semearEscritorio, type Semente } from '../../processos/testes/ambiente.ts'
 import { CHAMADORES, Cofre, Credenciais, GuardaMemoria, KmsLocal, type Autenticacao, type OpcoesCofre, type PoliticaCapacidade, type PedidoUso, type PoliticaConector, type TipoCredencial, type UsoCofre } from '../src/index.ts'
 import { AC_TESTE_PEM } from './a1.ts'
@@ -51,17 +52,31 @@ export async function semear(sql: Sql, o: Parameters<typeof semearEscritorio>[1]
 }
 
 /** Um cartão como o motor deixa: de uma execução, com o hash dos argumentos, quem podia decidir e quem decidiu. */
-export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null }): Promise<string> {
-  const status = o.status ?? 'aprovado'
-  const decidido = status === 'pendente' ? null : o.decidido_por === undefined ? 'u-admin' : o.decidido_por
+export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null; editados?: Record<string, unknown>; selar?: KeyObject }): Promise<string> {
+  const status = o.status ?? (o.editados ? 'editado_e_aprovado' : 'aprovado')
   const [ex] = o.execucao === null ? [] : await sql`
     insert into execucao (escritorio_id, procedimento_id, versao, setor, entrada, hash_entrada, estado, ator_tipo, origem, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia)
     values (${esc}, 'teste', 1, 'fiscal', '{}', 'x', ${o.execucao ?? 'aguardando_externo'}, 'pessoa', 'tela', 1, 'bolsa_setor', 0, 0, gen_random_uuid()::text) returning id`
-  const [c] = await sql`
-    insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, decidido_por, decidido_em, expira_em, execucao_id, tipo)
-    values (${esc}, ${o.ferramenta}, ${sql.json(o.argumentos as never)}, ${o.hash ?? hashDe(o.argumentos)}, 'x', 'integrante', 'i-contabil', ${o.pode_aprovar ?? ['u-admin', 'u-gestora']}, ${status}, ${decidido}, ${status === 'pendente' ? null : new Date()}, ${o.expira_em ?? new Date(Date.now() + 48 * 3_600_000)}, ${ex?.id ?? null}, ${o.tipo ?? 'aprovacao'}) returning id`
-  return c!.id as string
+  return sql.begin(async (tx) => {
+    const [c] = await tx`
+      insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, expira_em, execucao_id, tipo)
+      values (${esc}, ${o.ferramenta}, ${tx.json(o.argumentos as never)}, ${o.hash ?? hashDe(o.argumentos)}, 'x', 'integrante', 'i-contabil', ${o.pode_aprovar ?? ['u-admin', 'u-gestora']}, 'pendente', ${o.expira_em ?? new Date(Date.now() + 48 * 3_600_000)}, ${ex?.id ?? null}, ${o.tipo ?? 'aprovacao'}) returning id`
+    const id = c!.id as string
+    // Nasce pendente e só muda pela decisão, como o banco exige de qualquer um.
+    if (status !== 'pendente') {
+      await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${o.decidido_por === undefined ? 'u-admin' : o.decidido_por}, decidido_em = ${new Date()}, argumentos_editados = ${o.editados ? tx.json(o.editados as never) : null} where escritorio_id = ${esc} and id = ${id}`)
+      await selarCartao(tx, id, o.selar)
+    }
+    return id
+  }) as Promise<string>
 }
+
+/** Quem tomou o banco como dono e desligou os gatilhos: escreve no cartão o que quiser. */
+export const adulterarCartao = (sql: Sql, esc: string, id: string, campos: Record<string, unknown>) =>
+  sql.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`update cartao_aprovacao set ${tx(campos as never)} where escritorio_id = ${esc} and id = ${id}`
+  })
 
 export function montarCofre(sql: Sql, o: Partial<OpcoesCofre> = {}) {
   // Sem fila neste pacote: os eventos do cofre que acordam alguém são conferidos na estrutura de conectores.

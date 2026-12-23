@@ -14,7 +14,7 @@ import {
   type DefinicaoFerramenta,
   type Processos,
 } from '@heild/processos'
-import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
+import { extensaoConectoresAbertos, portaCnpjAberto } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoConectores, type Conectores } from '@heild/conectores'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
@@ -68,7 +68,7 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     procedimentos,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
     // E4A: conexao.*, credencial.*, captura.* e nota.*.
-    extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores })],
+    extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
     conectores: conectores.paraOMotor,
   }).catch(async (e) => {
     await sqlConectores.end({ timeout: 5 })

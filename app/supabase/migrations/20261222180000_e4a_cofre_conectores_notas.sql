@@ -549,8 +549,24 @@ grant select (escritorio_id, id, conector_id, ambiente, situacao) on public.cone
 grant select (escritorio_id, id, nome, documento) on public.cliente to cofre_executor;
 grant select on public.cartao_aprovacao to cofre_executor;
 grant select (escritorio_id, id, estado) on public.execucao to cofre_executor;
--- Quem decidiu o cartão tem de existir no escritório.
-grant select (escritorio_id, id) on public.usuario to cofre_executor;
+-- Quem decidiu o cartão tem de existir no escritório, e poder: pela conta, pelo papel ou por gerir o setor.
+grant select (escritorio_id, id, papel) on public.usuario to cofre_executor;
+grant select (escritorio_id, usuario_id, setor_id, modo, arquivado_em, vigente_de, vigente_ate) on public.vinculo_setor to cofre_executor;
+grant select (escritorio_id, id, codigo) on public.setor to cofre_executor;
+
+-- O selo da decisão: a API assina (Ed25519) o que a pessoa decidiu, e o worker e o cofre conferem com a
+-- chave pública. Como a decisão, só entra na escrita marcada; e entra uma vez.
+alter table public.cartao_aprovacao add column selo_decisao text;
+create or replace function public.cartao_selo_uma_vez() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.selo_decisao is not distinct from old.selo_decisao then return new; end if;
+    if old.selo_decisao is not null then raise exception 'O selo do cartão % não muda', old.id using errcode = '42501'; end if;
+  end if;
+  if new.selo_decisao is not null and coalesce(current_setting('heild.cartao', true), '') <> 'decisao' then raise exception 'O selo do cartão % só entra pela decisão', new.id using errcode = '42501'; end if;
+  return new;
+end $$;
+create trigger selo_uma_vez before insert or update of selo_decisao on public.cartao_aprovacao for each row execute function public.cartao_selo_uma_vez();
 
 grant insert on public.credencial to deposito_executor;
 grant select (escritorio_id, id, nome, documento) on public.cliente to deposito_executor;
@@ -562,6 +578,22 @@ grant insert on public.evento to cofre_executor, deposito_executor;
 grant usage on sequence public.versao_linha to cofre_executor, deposito_executor;
 grant select, insert on public.mudanca to cofre_executor, deposito_executor;
 grant select, insert, update on public.cadeia_evento to cofre_executor, deposito_executor;
+-- O gatilho do Timesheet em `evento` marca o dia de quem agiu numa fila que é dele. Roda como o dono: o cofre
+-- grava o próprio evento sem ganhar direito nenhum na fila nem no cadastro do escritório.
+alter function public.marcar_timesheet_pendente() security definer set search_path = '';
+-- E as travas do Timesheet (mês fechado não muda; o dia mexido volta à derivação) valem para quem escreve
+-- pela API. O worker, que antes entrava com o papel dela, agora tem o próprio: valem para ele também.
+do $$
+declare
+  f regprocedure;
+  corpo text;
+begin
+  foreach f in array array['public.marcar_dia_da_sessao()', 'public.recusar_competencia_fechada()']::regprocedure[] loop
+    corpo := pg_get_functiondef(f);
+    if position('current_user <> ''api_executor''' in corpo) = 0 then raise exception 'A trava % do Timesheet mudou: confira se ela alcança o worker.', f; end if;
+    execute replace(corpo, 'current_user <> ''api_executor''', 'current_user not in (''api_executor'', ''worker_executor'')');
+  end loop;
+end $$;
 create policy evento_do_cofre on public.evento as restrictive for insert to cofre_executor with check (nome = 'credencial.usar');
 create policy evento_do_deposito on public.evento as restrictive for insert to deposito_executor with check (nome = 'credencial.receber');
 

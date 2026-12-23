@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -34,6 +35,8 @@ const TOKENS = { worker: 'token-do-worker-no-teste-com-mais-de-32-caracteres', a
 /** Tudo o que os três processos HTTP escreveriam no log, no nível mais falante. */
 const registros: string[] = []
 const logs = { write: (linha: string) => void registros.push(linha) }
+/** O par do selo: a privada só na API, a pública no worker e no cofre. */
+const par = generateKeyPairSync('ed25519')
 const adm = sqlAdmin()
 let m: Simulador
 let worker: Processos
@@ -60,13 +63,13 @@ beforeAll(async () => {
   sqlCofre = conectar(config.pgCofre, 4)
   sqlDeposito = conectar(config.pgDeposito, 2)
   sessoes = conectarDaApi(config.pgDeposito, 'heild-deposito-teste', 2)
-  const cofre = new Cofre({ sql: sqlCofre, sql_deposito: sqlDeposito, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede })
+  const cofre = new Cofre({ sql: sqlCofre, sql_deposito: sqlDeposito, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede, chave_do_selo: par.publicKey })
   publico = criarCofrePublico({ cofre, sql: comPapel(sessoes, PAPEL_DEPOSITO), logs })
   interno = criarCofreInterno({ cofre, tokens: TOKENS, logs })
   await interno.listen({ port: 0, host: '127.0.0.1' })
   const remoto = new CofreRemoto({ url: `http://127.0.0.1:${(interno.server.address() as AddressInfo).port}`, token: TOKENS.worker })
-  const montar = () => extensaoConectores({ conectores, confirmados: 'todos', cofre: remoto, rede: m.rede, sem_agenda: true })
-  const subir = (url: string, publicado: boolean, ext = montar()) => criarProcessos({ url, publicado, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas], extensoes: [extensaoIntegrantes(), ext, extensaoNotas({ conectores: () => ext.conectores })], conectores: ext.paraOMotor, filas: { esperaInicialSegundos: 1 } })
+  const montar = () => extensaoConectores({ conectores, confirmados: 'todos', cofre: remoto, rede: m.rede, sem_agenda: true, chave_do_selo: par.publicKey })
+  const subir = (url: string, publicado: boolean, ext = montar()) => criarProcessos({ url, publicado, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas], extensoes: [extensaoIntegrantes(), ext, extensaoNotas({ conectores: () => ext.conectores })], conectores: ext.paraOMotor, selo: { publica: par.publicKey }, filas: { esperaInicialSegundos: 1 } })
   // O passo de publicação, com o dono; o worker que fica no ar não é dono de nada.
   await (await subir(config.pgAdmin, false)).parar()
   const ext = montar()
@@ -74,7 +77,12 @@ beforeAll(async () => {
   await worker.iniciarWorkers({ intervalo: 0.5 })
   // Sem o relógio do pg-boss: o teste faz o papel do minuto que passa.
   agendar = () => ext.conectores.agendar()
-  doApi = await ligarProcessos(sqlApi())
+  process.env.HEILD_CARTAO_CHAVE_PRIVADA = par.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+  try {
+    doApi = await ligarProcessos(sqlApi())
+  } finally {
+    delete process.env.HEILD_CARTAO_CHAVE_PRIVADA
+  }
   app = criarApp({ logs, processos: doApi, relogios: false })
   token = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   cnpj = normalizarCnpj((await adm`select documento from cliente where escritorio_id = ${ESC} and id = ${CLIENTE}`)[0]!.documento as string)!
@@ -151,6 +159,24 @@ describe('E4A pela API', () => {
     const assinado = await pedir('usar', TOKENS.worker, pedido)
     expect(assinado.statusCode, assinado.body).toBe(200)
     expect(assinado.body).toContain('<tpEvento>210210</tpEvento>')
+  })
+
+  it('a manifestação aprovada na API sai: o selo que ela assina é o que o worker e o cofre conferem', async () => {
+    await adm`update credencial set servicos_autorizados = '{captura,manifestacao_ciencia,manifestacao_conclusiva}' where escritorio_id = ${ESC} and tipo = 'a1_cliente' and situacao = 'ativa'`
+    const [nota] = (await ler('nota.listar_entradas', { cliente_id: CLIENTE })).notas
+    const r = await ferramenta(app, token, 'notas.manifestar', { cliente_id: CLIENTE, nota_id: nota.id, evento: 'confirmada' })
+    const execucao_id = r.corpo.execucao_id as string
+    expect(execucao_id, JSON.stringify(r.corpo)).toBeTruthy()
+    // A API põe o pedido na fila; a linha da execução nasce quando o worker o pega.
+    const ver = async () => (await adm`select estado, cartao_id, erro from execucao where id = ${execucao_id}`)[0] ?? { estado: null, cartao_id: null, erro: null }
+    await esperar(async () => ['aguardando_cartao', 'falhou'].includes((await ver()).estado as string))
+    const { cartao_id, erro } = await ver()
+    expect(erro).toBe(null)
+    expect((await ferramenta(app, token, 'aprovacao.decidir', { cartao_id, decisao: 'aprovar' })).status).toBe(200)
+    await esperar(async () => ['concluida', 'falhou'].includes((await ver()).estado as string))
+    expect(await ver()).toMatchObject({ estado: 'concluida', erro: null })
+    expect(m.eventos.size).toBe(1)
+    expect((await adm`select selo_decisao from cartao_aprovacao where id = ${cartao_id}`)[0]!.selo_decisao).toMatch(/^[A-Za-z0-9+/]{86}==$/)
   })
 
   it('a porta pública do cofre só recebe, e recusa sem expor o que veio', async () => {

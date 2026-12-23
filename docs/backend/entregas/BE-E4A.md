@@ -4,7 +4,7 @@ O cofre de credenciais, a estrutura de conectores e a captura automática de not
 
 Para o cliente, o caminho é enviar o A1, aceitar o termo e responder uma pergunta: outro sistema já busca as notas deste CNPJ? Com "não", a captura liga sozinha. Até o ensaio real confirmar os formatos, só a NF-e chama o órgão; CT-e, NFS-e e Consulta CNPJ paga nascem desligados.
 
-As quatro revisões de segurança independentes do PR #65 estão respondidas achado por achado, de "Revisão de segurança" a "Quarta revisão". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
+As sete revisões de segurança independentes do PR #65 estão respondidas achado por achado, de "Revisão de segurança" a "Sétima revisão". O que a junção com o #58 mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
 
 ## O que foi feito
 
@@ -59,8 +59,18 @@ O worker entra no banco com o login `app_worker`, que não é dono de nada. Por 
 | `HEILD_PG_URL_WORKER`, `HEILD_PG_URL_COFRE`, `HEILD_PG_URL_DEPOSITO` | A conexão de cada processo, com o login dele. A da API continua `HEILD_PG_URL_API`. Fora da máquina, todas usam TLS, também a da publicação |
 | `HEILD_PG_SENHA_WORKER`, `HEILD_PG_SENHA_COFRE`, `HEILD_PG_SENHA_DEPOSITO` | Só ao aplicar as migrações num projeto novo: criam os logins do worker e das duas metades do cofre |
 | `HEILD_DEMONSTRACAO` | `0` fora da demonstração. O depósito com o KMS de verdade não sobe com ela ligada |
-| `HEILD_CARTAO_CHAVE_PUBLICA` | No cofre, quando a API passar a selar a decisão do cartão (abaixo). Vazia, o selo não é exigido, por enquanto |
+| `HEILD_CARTAO_CHAVE_PRIVADA` | Só na API: assina a decisão de cada cartão. Obrigatória nos mesmos casos do `HEILD_SEGREDO_CARTAO` (fora da demonstração, e na demonstração fora da máquina local): sem ela a API não sobe |
+| `HEILD_CARTAO_CHAVE_PUBLICA` | No worker e no cofre de uso: confere a assinatura. Fora da máquina de desenvolvimento, sem ela eles não sobem, e também não sobem com a privada no ambiente |
 | `HEILD_LIMITE_DEPOSITO`, `HEILD_LIMITE_WEBHOOK` | Por minuto (10 e 600) |
+
+O par do selo se sorteia uma vez por ambiente. A primeira linha é o segredo da API; a segunda vai ao worker e ao cofre:
+
+```bash
+PRIVADA=$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)                                  # HEILD_CARTAO_CHAVE_PRIVADA
+PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outform DER | base64 -w0)      # HEILD_CARTAO_CHAVE_PUBLICA
+```
+
+Trocar o par invalida os cartões já aprovados que ainda não saíram: eles param com `CARTAO_SEM_SELO` e precisam de um pedido novo. Trocar com a fila vazia.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
@@ -70,14 +80,16 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 74 |
-| Conectores | 84 |
+| Cofre | 79 |
+| Conectores | 86 |
 | Notas | 108 |
-| API (com 13 novos, 12 deles de ponta a ponta) | 169, mais 2 que só rodam na nuvem |
-| Motor (B2), com 4 novos | 42 |
-| Integrantes (B3), sem mudança | 78 |
+| API, com a ponta a ponta da E4A (13) | 453, mais 2 que só rodam na nuvem |
+| Motor (B2), com os do selo e da desistência | 53 |
+| Integrantes (B3), sem mudança | 79 |
 
-As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo.
+As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170, três vezes; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
+
+A suíte da tela no modo `api` deu 16 de 18 roteiros inteiros. As falhas são do Timesheet, `s06` (4) e `s06b` (2), e são as mesmas do `backend` em `b4ad4c5`, rodado à parte num banco limpo. Em algumas rodadas do `s06`, o Postgres desfez uma trava cruzada (409, "tente de novo"): `sessoes.decidirContestacao`, pela operação genérica, grava a sessão sem a trava da pessoa que a derivação pega. Isso já existia, foi reproduzido só com as migrações do `backend` e fica para a E7A.
 
 A ponta a ponta sobe API, worker e cofre com o login de cada um. `notas/testes/queda.test.ts` mata de verdade (SIGKILL) o processo do worker depois que a SEFAZ registrou uma conclusiva e antes da resposta: outro worker retoma e consulta o protocolo antes de qualquer coisa. São três casos: a UF já tem o evento (não envia de novo), a UF está atrasada (repete o mesmo evento, que volta como duplicado) e a consulta está fora do ar (espera, sem dar o ato como feito nem perdido).
 
@@ -234,15 +246,14 @@ O código foi aprovado, com cinco ajustes.
 
 | Processo | Token do cofre | Papel no banco | O que um atacante com o ambiente dele consegue |
 | --- | --- | --- | --- |
-| API | Pode: chamada HTTPS com credencial de API e conferir webhook, só no que a capacidade declara. Não pode: usar certificado, assinar, confirmar credencial | `api_executor` | Ler o que a API lê, de qualquer escritório. Mudar o termo de uma credencial. Devolver à fila um envio que já parou, ou dizer que ele saiu com um protocolo falso, que só aparece como informado e não conclui. Revogar credenciais, ou desfazer uma revogação dentro dos sete dias. Pôr documento falso na caixa de entrada de um webhook, só do conector que tem um (hoje, nenhum). Mudar os cursores da captura. Criar e apagar trabalhos da fila (`pgboss`). Escrever nas tabelas comuns de cache e ritmo. Gravar eventos na trilha geral. Apagar um escritório inteiro, enquanto `restaurar_demonstracao()` não mudar (N5). Iniciar um procedimento em nome de qualquer pessoa. **Fabricar um cartão aprovado**, enquanto a trava da BE-SYNC não estiver no banco. Não lê segredo, não cria envio e não escreve em `credencial_uso`, a trilha do uso das credenciais |
-| Worker | Pode: tudo o que as capacidades declaram, dentro do termo; conclusiva, só com cartão. Não pode: pedir endereço, cabeçalho ou XML livre | `worker_executor` (herda o da API) | O mesmo que na API, mais usar os certificados dentro do termo e do que cada capacidade faz: consultar notas e registrar ciência. Gravar nota falsa. Não lê segredo |
+| API | Pode: chamada HTTPS com credencial de API e conferir webhook, só no que a capacidade declara. Não pode: usar certificado, assinar, confirmar credencial | `api_executor` | Ler o que a API lê, de qualquer escritório. Mudar o termo de uma credencial. Devolver à fila um envio que já parou, ou dizer que ele saiu com um protocolo falso, que só aparece como informado e não conclui. Revogar credenciais, ou desfazer uma revogação dentro dos sete dias. Pôr documento falso na caixa de entrada de um webhook, só do conector que tem um (hoje, nenhum). Mudar os cursores da captura. Criar e apagar trabalhos da fila (`pgboss`). Escrever nas tabelas comuns de cache e ritmo. Gravar eventos na trilha geral. Apagar um escritório inteiro, enquanto `restaurar_demonstracao()` não mudar (N5). Iniciar um procedimento em nome de qualquer pessoa. **Aprovar um cartão no lugar de uma pessoa**, porque é a API que assina a decisão. Não lê segredo, não cria envio e não escreve em `credencial_uso`, a trilha do uso das credenciais |
+| Worker | Pode: tudo o que as capacidades declaram, dentro do termo; conclusiva, só com cartão. Não pode: pedir endereço, cabeçalho ou XML livre | `worker_executor` (herda o da API) | O mesmo que na API, menos aprovar cartão (só tem a chave pública), mais usar os certificados dentro do termo e do que cada capacidade faz: consultar notas e registrar ciência. Gravar nota falsa. Não lê segredo |
 | Cofre de uso | Não se aplica | `cofre_executor` | **Abrir qualquer credencial.** É o processo a proteger: sem porta pública, sem outro serviço junto. Não inclui credencial nem aceita termo |
 | Cofre de depósito | Não se aplica | `deposito_executor` | Ver os certificados enviados enquanto durar o ataque, e enviar outros, que ficam sem termo e só podem apontar para o próprio arquivo. Ler nome, documento e perfil de quem acessa. Não abre, não lê, não muda e não substitui os que já estão guardados |
 | Publicação | Não se aplica | O dono do banco | Tudo o que o banco permite. Roda uma vez por versão e termina: a senha do dono não fica em processo que atende alguém |
 
 **Resíduos declarados:**
 
-- Sem o selo, quem escreve em `cartao_aprovacao` e refaz o hash passa pelas conferências do banco. O que ainda o segura no motor é a conferência com o que a execução preparou, que na manifestação inclui a nota, o evento e a justificativa. A regra geral (cartão `aprovado` só vale com o hash do que a execução preparou) vai no #58.
 - O selo não protege de quem toma a própria API, porque é ela que assina. Protege de quem só alcança o banco ou o worker.
 - O papel da API precisa mudar o termo, porque é nela que se aceita. O teto do cliente é regra de código, e não do banco.
 - As duas metades do cofre também gravam na cadeia de eventos do escritório, cada uma só o evento dela (`credencial.usar` e `credencial.receber`).
@@ -254,13 +265,14 @@ O código foi aprovado, com cinco ajustes.
 - O encerramento com 217 não é prova. Se a confirmação entrou no Ambiente Nacional e a UF não a mostra, alguém pode aprovar o desconhecimento, e a SEFAZ fica com os dois; vale o último. O cartão avisa na primeira linha e pede para conferir no portal nacional, mas não impede.
 - Quem toma o depósito pode desistir de uma credencial que chegou há menos de uma hora e ainda não tem termo (G14).
 
-**Selo da decisão, combinado com a BE-MCP.** Um HMAC obrigaria o cofre a guardar o segredo de quem aprova. A assinatura é Ed25519: a API assina a decisão com a chave privada (`HEILD_CARTAO_CHAVE_PRIVADA`) na coluna `selo_decisao`, e o cofre confere só com a pública. A conferência no cofre está pronta e testada (`pacotes/cofre/src/selo.ts`), desligada até a API assinar. O resto entra neste PR depois do #58, que ainda muda os dois pontos em que a decisão é gravada:
+**Selo da decisão, combinado com a BE-MCP.** Um HMAC obrigaria o cofre a guardar o segredo de quem aprova. A assinatura é Ed25519 (`pacotes/processos/src/selo.ts`): a API assina a decisão com a chave privada na coluna `selo_decisao`, e o worker e o cofre conferem só com a pública.
 
-1. A coluna, e a assinatura no executor (`gravarDecisao`) e no motor (`decidir`).
-2. No selo, o hash do que será executado: o `editado_e_aprovado` vai guardar a edição à parte.
-3. O horário da decisão gerado no servidor, em milissegundos. Com o `now()` do Postgres o selo não confere ao reler.
-4. O hash do cartão do executor é um HMAC: entra no selo, mas só o do motor se compara com os argumentos.
-5. Fora da demonstração, sem a chave o processo não sobe.
+1. Quem assina: o executor, ao responder a decisão, e o motor, em `decidir`. É a última escrita da decisão. O banco só aceita o selo pela marca de decisão, e uma vez.
+2. O que cobre: escritório, cartão, execução, tipo, ferramenta, `argumentos_hash`, o pedido original, o que de fato será executado (a edição, num `editado_e_aprovado`), a decisão, quem decidiu, quando e até quando vale.
+3. O horário da decisão é o do servidor, em milissegundos.
+4. O `argumentos_hash` do cartão do executor é um HMAC: entra no selo como está. Só o do motor se compara com os argumentos.
+5. Quem confere: o motor, antes de o efeito sair (`CARTAO_SEM_SELO`); os conectores, na posse do envio; e o cofre, antes de assinar com o certificado.
+6. Sem selo ficam as decisões que não levam a envio: o cartão comum decidido pela tela (`cartoes.decidir`), a recusa de quem revogou a conexão e o cartão de "não consegui" encerrado pelo worker dos integrantes.
 
 ### Papéis na nuvem
 
@@ -271,6 +283,30 @@ O código foi aprovado, com cinco ajustes.
 | Administração, por uma pessoa, na saída do escritório | `DescribeKey`, `ScheduleKeyDeletion` | nenhum |
 
 **A política do bucket precisa exigir `If-None-Match` de quem usa o papel do depósito**, ou o bucket precisa guardar versões. O código já manda o cabeçalho, mas quem tomar o depósito pode não mandar, e aí substituiria o arquivo de um certificado bom. A gravação única está testada na memória e na pasta; no S3, só o ensaio prova.
+
+## Junção com o backend
+
+O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03de4`. O que foi resolvido ou escrito à mão:
+
+| Item | O que ficou |
+| --- | --- |
+| `motor.ts` | A conferência do pedido e a edição fechada do #58. Por cima, na decisão e antes de sair: o esquema, os validadores do cartão (`revalidar`), quem podia decidir e o selo. Na manifestação nada é editável, e mudar qualquer campo é `CAMPO_NAO_EDITAVEL` |
+| Selo da decisão | Ligado: coluna, assinatura na API, conferência no motor, nos conectores e no cofre (acima) |
+| `cartaoAutoriza`, no cofre | Aceita `administrador` e `gestor:<setor>` em `pode_aprovar`, por quem a pessoa é na hora de usar. Compara com o que será executado, também no cartão editado. O cofre passou a ler o papel da conta, o vínculo com o setor e o código do setor |
+| Segredos | A API não sobe sem `HEILD_CARTAO_CHAVE_PRIVADA` (`exigirSegredos`). O worker e o cofre de uso exigem a pública e recusam a privada. **O worker não recebe `HEILD_SEGREDO_CARTAO`:** nada nele assina nem confere cartão do executor, e um segredo a mais ali daria a quem o tomasse o poder de forjar um pedido. `publicar.ts` não decide nem envia, e não pede nenhum dos dois |
+| `desistirDaExecucaoParada` | Operação do motor, em `pacotes/processos/src/desistir.ts` (abaixo) |
+| Extensões | `extensaoConectoresAbertos` no worker e na publicação. `fonte_aberta` ligada no worker e na API: a consulta de CNPJ passa pela base aberta do #59 antes da fonte paga |
+| `regras-leitura.ts` | As 16 tabelas em `TABELAS_DO_SERVIDOR`: só saem por ferramenta |
+| Migração | `20261222180000`, depois das que já entraram. Dois ajustes no Timesheet (E7A), abaixo |
+| Testes | Cartão aprovado só pela marca de decisão. Cofre, conectores e notas num banco de nome sorteado, criado e apagado pela rodada (`pacotes/processos/scripts/banco-de-teste.ts`) |
+
+**Avisos e cartões.** O aviso ao cliente já saía com `destinatario_tipo: 'pessoa'` e o `cliente_id`. Estes pacotes não criam cartão: todo cartão deles nasce no motor, com setor e cliente.
+
+**Timesheet.** O gatilho da E7A em `evento` marca o dia de quem agiu em `derivacao_pendente`. O cofre grava os próprios eventos e não tem direito nessa tabela: sem ajuste, nenhum depósito nem uso em nome de uma pessoa passaria. A função `marcar_timesheet_pendente` agora roda como o dono, e o cofre continua sem ler a fila nem o cadastro do escritório. As outras duas travas (mês fechado não muda; o dia mexido volta à derivação) só valiam para `api_executor`, e o worker agora entra com `worker_executor`: a migração as estende a ele, e para se o texto delas tiver mudado.
+
+**Desistir da execução parada.** `desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id, motivo })` cancela a execução, solta o envio reservado, cancela o cartão que ainda esperava e deixa o evento `execucao.desistir` com setor, cliente e ferramenta. Só uma pessoa, só o que parou e só quando a marca do conector diz que nada saiu. Se pode ter saído, ou se a ferramenta não passa pela estrutura de conectores e por isso não deixa marca, recusa (`PODE_TER_SAIDO`), e o caminho é retomar.
+
+A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Quem desiste prende a linha do envio reservado antes de ler a marca. O conector prende a mesma linha, e confere que ela ainda é desta execução, na transação que grava a marca. Um dos dois chega primeiro, e o outro vê: ou o worker não manda, ou a desistência é recusada.
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 
@@ -387,13 +423,18 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 - `servidor/src/app.ts`: uma rota, `POST /v1/webhooks/{conector}/{chave}` (em `webhooks.ts`), e a chave dela fora do log. O 404 responde o mesmo corpo de antes.
 - `servidor/src/servidor.ts` e `servidor/src/banco/data-api.ts` (novo): na partida, a API confere que a Data API está desligada. Só com projeto e chave de serviço configurados e fora da demonstração; se ela não responder, ou o banco do projeto estiver fora, avisa e segue.
 - `servidor/src/banco/pg.ts` (o papel de escrita de cada conexão) e `servidor/src/limites.ts` (dois limites).
+- `servidor/src/config.ts` (`exigirSegredos`) e `servidor/src/executor/aprovacao.ts`: a chave privada do selo e a assinatura da decisão.
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as 16 tabelas.
 - `servidor/src/config.ts`, `servidor/src/banco/migrar.ts` e `aplicar-projeto.ts`: os logins do worker, do cofre e do depósito (`logins.ts`, novo). O da API não muda.
 - `pacotes/processos/src/banco.ts`, `fila.ts` e `index.ts`: papel de escrita por conexão, `comTls` e worker com o login dele (`publicado`). Sem a opção, o worker sobe como antes.
-- `pacotes/processos/src/motor/motor.ts`: a conferência do cartão na hora de executar (A1), os dados que os validadores do cartão recebem, a conferência deles também ao aprovar (N2), a conferência das versões publicadas e o texto de envio em andamento.
+- `pacotes/processos/src/motor/motor.ts`: a conferência do cartão na hora de executar (A1), os dados que os validadores do cartão recebem, a conferência deles também ao aprovar (N2), a conferência das versões publicadas, o texto de envio em andamento e o selo. O conector recebe também a `execucao_id`, e o erro definitivo só solta o envio que ainda é da própria execução, e prende a execução antes do envio, na mesma ordem de quem desiste. `motor/definicao.ts`: o passo determinístico recebe `eventos`.
+- `pacotes/processos/src/selo.ts` e `desistir.ts`, novos.
+- Funções do Timesheet redefinidas na migração: `marcar_timesheet_pendente`, `marcar_dia_da_sessao` e `recusar_competencia_fechada` (em "Junção com o backend").
 - Função `public.escritorio_atual()`, redefinida na migração: mesma regra e mesmo resultado, sem passar pelo esquema `auth`. Sem isso o cofre teria de herdar de `authenticated`, que lê todas as tabelas.
 - `pacotes/processos/src/eventos.ts`: `visivel` e `despachar`, opcionais. O padrão não muda.
 - `pacotes/processos/src/ferramentas.ts` e `index.ts`: o erro de ferramenta repetida diz quais são os dois pacotes. `servidor/src/b2.ts` faz a mesma conferência nas definições da API.
-- `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`.
+- `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`. `backend-nuvem.yml`: sorteia a chave privada do selo a cada rodada.
+- Testes: `servidor/test/cartao-assinatura.test.ts` e `config.test.ts` (a chave privada na partida); no motor, `selo.test.ts` e `desistir.test.ts`, novos; no MCP, `ponta-a-ponta.test.ts` (a chave do selo).
 - `servidor/contratos/*`: gerado. 31 ferramentas novas, nenhuma das 89 anteriores mudou.
 
 ## Encaixe com as outras frentes
@@ -402,14 +443,14 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 - **Tela de conectores:** ao repetir um envio recusado, mostrar o texto da recusa e mandar o `codigo_externo` dela em `recusa_vista`.
 - **App do cliente:** ao revogar, dizer o que mais saiu (`tambem_revogadas`). E mostrar o aceite da manifestação conclusiva em separado, com o texto de `credencial.listar_minhas`.
 - **Conectores novos:** definir com `definirConector`, sempre com `a_confirmar`, e somar à lista de `extensaoConectores` no worker, em `b2.ts` e em `servidor/src/cofre/servico.ts` (a lista de hosts do cofre sai dali).
-- **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga. `cadastro.consultar_cnpj` fica aqui, por decisão da coordenação, e o `consultarBase` do #59 entra em `fonte_aberta`. Se dois pacotes registrarem o mesmo nome, a API não sobe e o CI falha, dizendo quais são.
+- **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga, com `portaCnpjAberto` ligada na API e no worker. `cadastro.consultar_cnpj` fica aqui, por decisão da coordenação. Se dois pacotes registrarem o mesmo nome, a API não sobe e o CI falha, dizendo quais são.
 - **Eventos para reagir:** `captura.documento.receber` (um por lote) e `nota.cancelar`.
 
 ## Ensaio real (o critério de pronto da F4)
 
 **Antes de usar um A1 verdadeiro:**
 
-- Selo da decisão do cartão ligado e obrigatório em produção (depende do #58).
+- O par do selo sorteado: a chave privada só na API, a pública no worker e no cofre.
 - TLS nas conexões do worker e da publicação, com o banco fora da máquina.
 - `HEILD_DEMONSTRACAO=0`, Data API desligada e a política do bucket exigindo `If-None-Match`.
 - O ensaio nesta ordem: só a captura; depois a ciência; a conclusiva por último, numa nota que o cliente de fato queira manifestar.
@@ -443,9 +484,6 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 - A lacuna que passar dos 90 dias que a SEFAZ guarda é encerrada como perdida. `captura.saude` diz a data e a completude acusa os meses atingidos; falta uma importação de XML para completá-los.
 - Trocar os XSD da distribuição do CT-e e da NFS-e de produção quando saírem com letra no CNPJ.
 - Baixar as autoridades da ICP-Brasil do repositório oficial para `HEILD_ICP_CADEIA`, e definir quem atualiza o arquivo. A revogação (LCR/OCSP) não é conferida no depósito; o órgão a confere no uso.
-- Declarar as 16 tabelas em `regras-leitura.ts` quando o `be-sync` entrar no `backend`.
 - Do catálogo de Notas, não entraram: emissão de NFS-e, registro de NFS-e municipal, pacote de guarda, conferência de entrada e envio ao sistema contábil.
 - Conferir no site do CONFAZ o texto do Ajuste SINIEF 14/26, se o prazo se estende em feriado, e levantar os estados com prazo menor de manifestação.
-- Quando a BE-SYNC entrar, passar os gatilhos deste PR a reconhecer a restauração por `heild.em_restauracao()`. Hoje nenhum deles abre exceção para ela.
-- Depois do #58, ligar o selo da decisão do cartão (os cinco pontos acima).
 - Infra (CDK) do cofre: os papéis da tabela acima, bucket e grupo de segurança. A porta interna precisa de TLS se sair da rede privada.

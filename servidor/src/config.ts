@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { segredoProprio } from '@heild/dominio'
+import { chavePrivadaDoSelo } from '@heild/processos'
 
 /**
  * Configuração do servidor, toda por variável de ambiente (nada de segredo no código
@@ -106,6 +107,11 @@ export const config = {
    * cartão que executa. O mesmo em todas as instâncias. Trocar invalida os cartões pendentes (duram 48 h).
    */
   segredoCartao: env.HEILD_SEGREDO_CARTAO || SEGREDO_CARTAO_LOCAL,
+  /**
+   * Chave privada que assina a decisão do cartão (`pacotes/processos/src/selo.ts`), só neste processo: o
+   * worker e o cofre conferem com a pública. Vazia só no desenvolvimento, e aí nada é selado.
+   */
+  chaveDoCartao: chavePrivadaDoSelo(env),
   foraDoLocal: foraDoLocal(env),
   /**
    * Autenticação de produção: o JWT do Supabase Auth (ES256/RS256), verificado pelo JWKS do
@@ -156,7 +162,8 @@ export type Config = typeof config
  * Chamado na partida: a API não sobe com o segredo de desenvolvimento nem com um curto, fora da demonstração
  * e também na demonstração fora do ambiente local, a mesma regra do segredo do token.
  */
-export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao'> = config): void {
+export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao' | 'chaveDoCartao'> = config): void {
   if (c.demonstracao && !c.foraDoLocal) return
   if (!segredoProprio(c.segredoCartao)) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+  if (!c.chaveDoCartao) throw new Error('Defina HEILD_CARTAO_CHAVE_PRIVADA (Ed25519 em base64, DER PKCS8; docs/backend/entregas/BE-E4A.md diz como sortear o par): sem ela o worker e o cofre recusam todo cartão, porque ninguém assina a decisão.')
 }

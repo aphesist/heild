@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre, soDocumento } from '@heild/cofre'
 import type { TipoCredencial } from '@heild/cofre/contrato'
@@ -33,6 +34,8 @@ export interface Dependencias {
   rede: OpcoesRede
   /** Conectores `a_confirmar` que já passaram pelo ensaio. */
   confirmados: ReadonlySet<string> | 'todos'
+  /** Confere o selo da decisão dos cartões. Nula só no desenvolvimento. */
+  chave_do_selo: KeyObject | null
   /** Diagnóstico sem conteúdo: conector, capacidade e o nome do erro. */
   registrar: (d: Record<string, unknown>) => void
 }

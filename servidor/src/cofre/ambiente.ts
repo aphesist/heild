@@ -7,7 +7,7 @@ import { autoridadesDoAmbiente, GuardaPasta, GuardaS3, KmsAws, KmsLocal, type Gu
 export type PapelCofre = 'deposito' | 'uso' | 'os_dois'
 
 /** A máquina de desenvolvimento, dita com todas as letras: sem `HEILD_COFRE_LOCAL=1` nada cai na chave local. */
-const local = (env: NodeJS.ProcessEnv, urlBanco: string) =>
+export const desenvolvimento = (env: NodeJS.ProcessEnv, urlBanco: string) =>
   env.HEILD_COFRE_LOCAL === '1' && env.NODE_ENV !== 'production' && !env.HEILD_AMBIENTE && !env.HEILD_COFRE_BUCKET && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(urlBanco).hostname)
 
 /**
@@ -21,7 +21,7 @@ export function guardaDoAmbiente(env: NodeJS.ProcessEnv, urlBanco: string): { km
     const regiao = env.HEILD_COFRE_REGIAO ?? 'sa-east-1'
     return { kms: new KmsAws({ ambiente: env.HEILD_AMBIENTE, regiao }), guarda: new GuardaS3({ bucket: env.HEILD_COFRE_BUCKET, regiao }) }
   }
-  if (!local(env, urlBanco)) throw new Error('O cofre só sobe com o KMS e o bucket (HEILD_COFRE_BUCKET e HEILD_AMBIENTE). Na máquina de desenvolvimento, com o banco local, use HEILD_COFRE_LOCAL=1.')
+  if (!desenvolvimento(env, urlBanco)) throw new Error('O cofre só sobe com o KMS e o bucket (HEILD_COFRE_BUCKET e HEILD_AMBIENTE). Na máquina de desenvolvimento, com o banco local, use HEILD_COFRE_LOCAL=1.')
   const pasta = env.HEILD_COFRE_PASTA ?? path.resolve(import.meta.dirname, '../../.cofre-local')
   const chave = path.join(pasta, 'mestra-de-desenvolvimento')
   if (!existsSync(chave)) {
@@ -39,7 +39,7 @@ export function papelDoAmbiente(env: NodeJS.ProcessEnv, urlBanco: string): Papel
   const papel = env.HEILD_COFRE_PAPEL
   if (papel === 'deposito' || papel === 'uso') return papel
   if (papel) throw new Error('HEILD_COFRE_PAPEL é deposito ou uso.')
-  if (!local(env, urlBanco)) throw new Error('Defina HEILD_COFRE_PAPEL (deposito ou uso): fora do desenvolvimento são dois processos, com permissões diferentes.')
+  if (!desenvolvimento(env, urlBanco)) throw new Error('Defina HEILD_COFRE_PAPEL (deposito ou uso): fora do desenvolvimento são dois processos, com permissões diferentes.')
   return 'os_dois'
 }
 
@@ -71,6 +71,6 @@ export function autoridadesDoCofre(env: NodeJS.ProcessEnv, urlBanco: string, pap
   const lista = autoridadesDoAmbiente(env)
   if (lista) return lista
   // Quem só usa não recebe certificado: não tem o que conferir.
-  if (papel === 'uso' || local(env, urlBanco)) return 'dispensada'
+  if (papel === 'uso' || desenvolvimento(env, urlBanco)) return 'dispensada'
   throw new Error('Defina HEILD_ICP_CADEIA (arquivo PEM com as autoridades da ICP-Brasil): sem ela o cofre aceitaria certificado de qualquer um.')
 }
