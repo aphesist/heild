@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { captura, definirConector, envio, ErroConector, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
+import { captura, definirConector, envio, ErroConector, quemCuida, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
 import { avisar, CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { anunciarLote, avisarContrario, avisarDeOutro, conclusivasContrarias, NOME_CONCLUSIVA, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, digestDe, foraDoFormato, lerXml, texto, type No } from '../xml.ts'
@@ -118,10 +118,10 @@ async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados
   // A SEFAZ já tinha esta manifestação, de antes: a ordem de passar por cima não registrou nada, e a
   // contrária que a pessoa viu pode ser a mais nova. Quem mandou precisa saber que não teve efeito.
   if (!r.dados.repetido) return
-  if (!r.por_cima_de) return avisarDeOutro({ chave: r.chave, tipo, cliente_id: r.cliente_id, envio: r.envio ?? null, registrada: r.dados.justificativa, pedido: { cartao_id: r.cartao_id ?? null, justificativa: r.justificativa ?? null } }, f)
+  if (!r.por_cima_de) return avisarDeOutro({ chave: r.chave, tipo, cliente_id: r.cliente_id, envio: r.envio ?? null, registrada: r.dados.justificativa, pedido: { cartao_id: r.cartao_id ?? null, justificativa: r.justificativa ?? null }, pessoa_id: r.pessoa_id ?? null }, f)
   const [n] = await f.tx`select n.numero, c.nome from cliente c left join nota n on n.escritorio_id = c.escritorio_id and n.cliente_id = c.id and n.chave = ${r.chave} where c.id = ${r.cliente_id}`
   await avisar(f.tx, {
-    chave: `manifestacao-sem-efeito:${r.chave}:${tipo}`, prioridade: 'urgente', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null,
+    chave: `manifestacao-sem-efeito:${r.chave}:${tipo}`, prioridade: 'urgente', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null, para: await quemCuida(f.tx, { setor: 'notas', cartao_id: r.cartao_id, pessoa_id: r.pessoa_id }),
     titulo: `A ordem de repetir não teve efeito: ${(n?.nome as string | undefined) ?? 'cliente'}`,
     corpo: `NF-e ${(n?.numero as string | null) ?? r.chave}: a SEFAZ já tinha a ${NOME_CONCLUSIVA[tipo]}, e não registrou outra. Continua lá também: ${r.por_cima_de.split(',').map((t) => NOME_CONCLUSIVA[t] ?? t).join(' e ')}. Vale a que foi registrada por último: confira as datas no portal e, se não for a certa, procure a SEFAZ do estado.`,
   })

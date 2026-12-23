@@ -236,6 +236,33 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect(f.recebidos.get('m1')).toBe(1)
   })
 
+  it('o "não chegou" de antes do reenvio não serve depois dele, nem se o processo morrer com o reenvio na rua', async () => {
+    const f = caixa()
+    const perguntas = () => m.pedidos().filter((p) => p.metodo === 'GET').length
+    const porta = () => a.c.paraOMotor('pago').consultar!('enviar', 'm1', { escritorio_id: s.esc })
+    f.cair('depois')
+    expect(await codigo(enviar('m1'))).toBe('INDISPONIVEL')
+    f.recebidos.delete('m1')
+    f.cair(null)
+    expect([await porta(), await porta(), perguntas()]).toEqual([null, null, 1])
+    // O reenvio aproveita a resposta. Com ele na rua, a linha é copiada: é como fica se o processo morrer ali.
+    const responder = m.estado.responder
+    let naRua: Promise<Record<string, unknown>> | null = null
+    m.estado.responder = (p) => {
+      if (p.metodo !== 'GET') naRua = linha('m1')
+      const r = responder(p)
+      return p.metodo === 'GET' ? r : { ...r, atraso_ms: 400 }
+    }
+    await enviar('m1')
+    expect(perguntas()).toBe(1)
+    const l = (await naRua!) as { id: string; situacao: string; pode_ter_saido: boolean; em_execucao_ate: Date; ultima_resposta: unknown }
+    expect(l).toMatchObject({ situacao: 'em_andamento', pode_ter_saido: true, ultima_resposta: null })
+    await a.sql`update conexao_execucao set situacao = l.situacao, pode_ter_saido = l.pode_ter_saido, em_execucao_ate = l.em_execucao_ate, ultima_resposta = null, resposta = null, terminado_em = null from (select ${l.situacao}::text as situacao, ${l.pode_ter_saido}::boolean as pode_ter_saido, ${l.em_execucao_ate}::timestamptz as em_execucao_ate) l where id = ${l.id}`
+    a.relogio.passar(120)
+    expect(await porta()).toMatchObject({ recibo: 'r-m1' })
+    expect([perguntas(), f.recebidos.get('m1')]).toEqual([2, 1])
+  })
+
   it('irreversível só com o cartão certo: aprovado, deste escritório, desta ferramenta e com estes dados', async () => {
     const f = caixa()
     const ferramenta = 'teste.transmitir'

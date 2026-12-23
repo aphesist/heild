@@ -4,7 +4,7 @@ O cofre de credenciais, a estrutura de conectores e a captura automática de not
 
 Para o cliente, o caminho é enviar o A1, aceitar o termo e responder uma pergunta: outro sistema já busca as notas deste CNPJ? Com "não", a captura liga sozinha. Até o ensaio real confirmar os formatos, só a NF-e chama o órgão; CT-e, NFS-e e Consulta CNPJ paga nascem desligados.
 
-As oito revisões independentes do PR #65 e a do #85 estão respondidas achado por achado, de "Revisão de segurança" a "Nona revisão". O que a junção com o #58 e com a leva 2 da BE-SYNC (#84) mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
+As oito revisões independentes do PR #65 e as duas do #85 estão respondidas achado por achado, de "Revisão de segurança" a "Releitura do #85". O que a junção com o #58 e com a leva 2 da BE-SYNC (#84) mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
 
 ## O que foi feito
 
@@ -88,8 +88,8 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | Suíte | Testes |
 | --- | --- |
 | Cofre | 84 |
-| Conectores | 89 |
-| Notas | 145 |
+| Conectores | 90 |
+| Notas | 154 |
 | API, com a ponta a ponta da E4A (13) | 552, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo e da desistência | 55 |
 | Integrantes (B3), sem mudança | 79 |
@@ -275,7 +275,7 @@ Leitura do `4e8444b` (#85). Nenhum caminho inseguro; os achados são de aviso e 
 | 1 | Uma dúvida podia acabar sem envio e sem aviso, e a pergunta automática podia usar uma resposta antiga da pessoa | Todo encerramento sem envio avisa quem pediu, quem aprovou e a gestão do setor. O "não saiu" vale só para a ordem que o trouxe. Ordem que estava na fila volta para lá depois da pergunta automática, mesmo se o processo cair | `notas/testes/duvida.test.ts` |
 | 2 | A recusa por ato contrário ficava escondida atrás de "ainda não confirmou" | Aviso urgente com o que consta na SEFAZ e a data, uma vez por resposta. Os avisos de 24 horas e de prazo dizem o mesmo. Uma pergunta que falha não apaga a recusa conhecida | `notas/testes/duvida.test.ts` |
 | 3 | O nosso chegou e depois veio um contrário: a nota ficava com o nosso | Conclui, grava todos em `nota_evento`, recalcula a nota e avisa. Também quando o contrário só chega pela captura | `notas/testes/duvida.test.ts` |
-| 4 | A mesma retomada perguntava duas ou três vezes | A resposta fica guardada e vale por dez minutos, em todos os caminhos. Pergunta sem resposta não conta | `notas/testes/duvida.test.ts`, `ferramentas.test.ts` |
+| 4 | A mesma retomada perguntava duas ou três vezes | A resposta fica guardada e vale por dez minutos (para enviar, um minuto: ver a releitura). Pergunta sem resposta não conta | `notas/testes/duvida.test.ts`, `ferramentas.test.ts` |
 | 5 | Dois eventos do mesmo tipo: valia o mais novo, que podia ser de fora | Vale o que tem a assinatura de um envio nosso | `notas/testes/duvida.test.ts` |
 | 6 | O envio anterior à migração era dado como de fora | Sem a marca, o resultado sai sem `envio` | `notas/testes/duvida.test.ts` |
 | 7 | Com o resumo do evento chegando antes do inteiro, o recibo não era corrigido | É corrigido quando o inteiro chega | `notas/testes/duvida.test.ts` |
@@ -285,7 +285,29 @@ Leitura do `4e8444b` (#85). Nenhum caminho inseguro; os achados são de aviso e 
 | 12 | `MANIFESTACAO_EM_DUVIDA` prometia uma pergunta que podia não sair | Diz se está perguntando agora, ou quando perguntou e a partir de quando pergunta de novo | `notas/testes/duvida.test.ts` |
 | 13 | De 30 a 11 dias do prazo a dúvida não avisava | Semanal até o 11º dia, diário a partir do 10º | `notas/testes/duvida.test.ts` |
 
+A resposta guardada nunca é de antes do último envio: ela sai da linha enquanto se tenta e só volta se nada saiu, de modo que um processo que caia no meio não deixa um "não chegou" falso (`conectores/testes/chamada.test.ts`).
+
 A exceção à regra dos dez minutos: a pessoa que manda passar por cima de uma recusa sempre faz perguntar, porque outro registro pode ter entrado depois da lista que ela viu.
+
+### Releitura do #85
+
+Leitura do `c89d6b5`, por execução. O primeiro impedia a integração.
+
+| # | Achado | O que mudou |
+| --- | --- | --- |
+| 1 | Um "não aparece" de até dez minutos autorizava o reenvio, por cima de um contrário registrado por fora nesse intervalo | Para enviar, ele só vale por um minuto, que é a mesma retomada. Mais velho, a SEFAZ é perguntada antes. Para só perguntar, os dez minutos ficam |
+| 2 | A segunda dúvida do mesmo ato não avisava: a chave do aviso era a linha | A chave leva a hora do último envio, no aviso de 24 horas e no do contrário |
+| 3 | A dúvida encerrada por um evento de fora avisava só o Administrador | Avisa também quem aprovou e a gestão. O mesmo no aviso da ordem que não teve efeito |
+| 4 | A manifestação concluída antes desta migração virava "de fora" quando o evento chegava | Sem registro do que saiu, o resultado fica sem `envio` |
+| 5 | `MANIFESTACAO_EM_DUVIDA` dizia "ainda não confirmou" com o contrário já conhecido | Diz o que o órgão respondeu |
+| 6 | O pedido com entrada inválida parava calado | Avisa, com dúvida ou sem |
+| 7 | O texto de encerramento escondia o contrário, e o do reenvio recusado dizia que nada saiu | Diz o que consta lá, com a hora certa, e que o órgão recusou |
+
+Os testes estão em `notas/testes/duvida.test.ts`, "releitura do c89d6b5"; cada um falha sem a correção dele.
+
+**Fica para depois:** aprovar mais de umas 120 manifestações quase juntas pode esgotar as tentativas do motor, por causa do limite de 60 por minuto. As que sobram param em `FALHA_TECNICA` e podem ser retomadas. A solução é o motor respeitar `tentar_de_novo_em`, com a BE-MCP.
+
+**Resíduos aceitos:** um worker tomado pode gravar ele mesmo uma dúvida e, com isso, fazer uma pergunta sem cartão; assinar e enviar continuam pedindo o cartão. E um contrário registrado por fora no minuto entre a pergunta e o envio só aparece depois, na captura.
 
 ### O que cada processo pode, e o que resta
 
@@ -469,7 +491,7 @@ PR seguinte ao #65. Antes, se a aprovação deixasse de valer (prazo do cartão,
 - A ronda, todo dia.
 - O motor, por `consultar(metodo, chave, { escritorio_id })`: o resultado, `null` ("perguntei, e lá não aparece" ou "nada saiu"), ou erro quando não conseguiu perguntar.
 
-A resposta da SEFAZ vale por dez minutos, para o motor, a ronda, a retomada e as pessoas: consulta repetida é consumo indevido. Quem pede nesse intervalo recebe a mesma resposta, com a hora dela. A pergunta que ficou sem resposta não conta. Enquanto a pergunta automática está na fila, o envio continua na lista de parados e aceita a resposta da pessoa. No instante em que ela está sendo feita, `rotina.reprocessar` responde `PERGUNTANDO`.
+A resposta da SEFAZ vale por dez minutos para quem só pergunta: consulta repetida é consumo indevido. Para enviar de novo, o "não aparece" só vale por um minuto. Quem pede nesse intervalo recebe a mesma resposta, com a hora dela. A pergunta que ficou sem resposta não conta. Enquanto a pergunta automática está na fila, o envio continua na lista de parados e aceita a resposta da pessoa. No instante em que ela está sendo feita, `rotina.reprocessar` responde `PERGUNTANDO`.
 
 **De quem é o recibo.** Cada envio grava, antes de sair, o digest da assinatura do evento, o cartão e a justificativa (`conexao_execucao.saidas`). A SEFAZ devolve o evento com a mesma assinatura, na consulta e na distribuição, e é por ela que se sabe qual envio chegou. O resultado de `executar` e de `consultar` traz:
 
