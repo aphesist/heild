@@ -268,6 +268,18 @@ export const ferramentas: Ferramenta[] = [
   f('bpo.conta.capturar', 'bpo', 'executar', 'bpo_financeiro'),
   f('bpo.conta.cancelar', 'bpo', 'executar', 'bpo_financeiro', { exige_aprovacao: 'se_integrante' }),
   f('bpo.conciliacao.confirmar', 'bpo', 'executar', 'bpo_financeiro'),
+  // CRM com número único (04, adendo de 15/11/2026, A.7; WHATSAPP.md 4.1 e 5).
+  f('canal.configurar', 'crm', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('canal.saude', 'crm', 'ler', 'geral'),
+  f('whatsapp_web.aceitar_risco', 'crm', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('whatsapp_web.sessao_saude', 'crm', 'ler', 'geral'),
+  f('fluxo.editar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
+  f('fluxo.simular', 'crm', 'ler', 'geral'),
+  f('fluxo.publicar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
+  f('atendimento.conversa.triar_e_repassar', 'crm', 'executar', 'gestao_atendimento'),
+  f('conversa.rotear', 'crm', 'executar', 'alvo'),
+  f('conversa.rascunhar_resposta', 'crm', 'rascunhar', 'alvo'),
+  f('mensagem.enviar_modelo', 'crm', 'executar', 'alvo', { exige_aprovacao: 'se_integrante' }),
 ]
 
 const indice = new Map(ferramentas.map((x) => [x.nome, x]))
