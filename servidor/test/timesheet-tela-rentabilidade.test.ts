@@ -27,6 +27,15 @@ describe('rentabilidade da tela contra o custo-hora vigente', () => {
     expect(linha(ts([foto('contabil', 300)]), '2026-10', 320, true).custo).toBe(8 * 300 + 100)
   })
 
+  it('mês aberto: mostra o custo do pacote que entrou na conta, e nenhum quando junta dois diferentes', () => {
+    const bpo = { ...sessao, id: 'ss-2', pacote: 'bpo' }
+    const aberto = (sessoes: unknown[], custoBpo: number) => rentabilidadeDe({ ...ts([]), sessoes } as Ts, '2026-11', 'todos', false, 300, custoBpo)[0]!.custoHora
+    expect(aberto([sessao], 85)).toBe(300)
+    expect(aberto([bpo], 85)).toBe(85)
+    expect(aberto([sessao, bpo], 85)).toBeUndefined()
+    expect(aberto([sessao, bpo], 300)).toBe(300)
+  })
+
   it('cada pacote com o seu custo fotografado, sem um custo-hora único para mostrar', () => {
     const r = linha(ts([foto('contabil', 300), foto('bpo', 85)]), '2026-10', 320)
     expect([r.custo, r.custoHora]).toEqual([10 * 300 + 10 * 85 + 200, undefined])
