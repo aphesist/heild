@@ -748,3 +748,20 @@ Fonte: branch `wireframe`, `docs/wireframe/DECISOES.md` (S07) e `app/supabase/mi
 - **Alçada em três degraus (novo; completa 6.1).** A política financeira do wireframe tem `limite_gestor` (R$ 5 mil) e `limite_dois_aprovadores` (R$ 10 mil): acima do segundo, a conta só é agendada com a aprovação de um segundo sócio ("1 de 2"). Recomendação: aceitar como parâmetro da política, editável pelo Administrador.
 - **Regras.** Reajuste em dois cartões (cartas com aditivo "comunicado"; depois a aplicação na data-base); comanda de serviço extra (C2-25) vira serviço avulso com proposta ao cliente por cartão, e sem aceite não fatura; certificado como serviço (C2-23) é item de avulsos, fase 3; ausências e "não era esta" não mexem em fatura, só no custo-hora; vencimento do contrato entre os dias 1 e 28; encerrar contrato é da trilha de saída.
 - **Modelo (diferenças de 3.1).** "Plano de contas gerencial" virou `categoria_gerencial`; Orçamento, Regra de remuneração e Apuração ainda não existem; entra `cenario_caixa`; a conta a pagar guarda `fornecedor` como texto (o plano pede `fornecedor_id`, Pessoa `terceiro`); `conta_bancaria`, `lancamento` e `conta_pagar` já têm `titular_tipo` e `titular_cliente_id`, como pede o 10, 3.12; nunca apagar em 17 das 20 tabelas.
+
+## Adendo: pagamento em dobro, desconto acumulado e 13º (23/12/2026)
+
+Regras fixadas pela coordenação depois de três revisões independentes do Financeiro no servidor, que rodaram as contas com um provedor simulado. Seguem como proposta até a confirmação do Enzo ([`PENDENCIAS_DO_DONO.md`](../PENDENCIAS_DO_DONO.md), seção 0.2); completam as seções de cobrança, conciliação e alçada.
+
+- **A baixa manual diz por onde o dinheiro entrou.** "Pelo provedor" (o boleto ou o Pix da própria cobrança, visto no repasse antes de o aviso chegar): o aviso que chegar depois para a mesma emissão é o mesmo dinheiro, e vale o valor bruto do aviso com a tarifa. "Fora do provedor" (TED, Pix direto na conta, dinheiro, cheque), ou baixa já conciliada com um lançamento do extrato: um aviso do provedor é outro pagamento; os dois contam no caixa, e o segundo vira crédito do cliente, para devolver ou abater, com aviso de prioridade alta à gestão do Financeiro. Sem essa informação, nada se junta sozinho: uma pessoa responde se é o mesmo dinheiro ou se são dois. Não há janela de dias que junte pagamentos por conta própria.
+- **Estornar um pagamento não reabre a cobrança se outro pagamento dela continua de pé.** A régua nunca volta a cobrar quem pagou.
+- **Parcela de acordo.** A baixa manual de acordo exige a parcela; com recebimento de mesmo valor em data próxima, pede confirmação.
+- **Conciliação.** Recebimento que veio por aviso do provedor só casa com o repasse do próprio provedor no extrato; crédito em nome do cliente é outro dinheiro.
+- **Boleto no provedor.** Enquanto não se sabe se um pedido de emissão saiu, a via não é dada como encerrada nem emitida de novo. Cancelamento que o provedor não confirma é avisado à gestão, e título vivo sem cobrança correspondente é sempre avisado.
+- **Lote de cobranças.** O aviso de honorário já cobrado à mão aparece no resumo que a pessoa aprova, não só na preparação.
+- **Limite de desconto pelo acumulado.** O limite de alçada compara o desconto somado do cliente em 12 meses (aditivos e acordos); encargo dispensado num acordo conta como desconto; aditivo que reduz o valor mensal exige outra pessoa e entra na soma.
+- **O total do cartão é o que se executa.** Juros, multa e total de um acordo ficam congelados no cartão; mudança de política depois do pedido não altera o que foi aprovado. Em cartão pedido pelo sistema (régua), o alvo não se edita.
+- **Cartão da régua que vence.** O passo volta para a fila e a gestão é avisada; o aviso formal não se perde em silêncio.
+- **13º honorário.** O padrão de todo contrato continua integral; o proporcional por avos, para quem entrou no meio do ano, é opção do contrato, e na renovação a contagem parte do primeiro contrato do cliente. A escolha do padrão fica com o Enzo.
+- **Fracionamento de contas a pagar.** A soma para a alçada considera 15 dias e o mesmo fornecedor pela raiz do CNPJ ou pelo nome.
+
