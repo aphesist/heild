@@ -15,7 +15,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
 
-São 53 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
+São 54 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
 ## 2. Falhas que já existiam e foram fechadas
 
@@ -125,21 +125,35 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 | Ambiente | O preparo podia apagar um banco que não era dele | O banco da rodada tem nome sorteado, é criado sem apagar nada antes e some no fim. Se o nome já existe, a rodada para. A rodada interrompida à força deixa o banco dela para trás: apague à mão |
 | Plausível | O DNS da VPC não passa pelo grupo de segurança | Anotado no `nuvem.yaml` e na seção 8: falta um DNS Firewall antes de ligar |
 
-**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso). Vale desde a quarta leitura: um lançamento só sai sem marca quando o arquivo **prova** o lado dele, com o sinal escrito, D ou C, coluna própria de crédito e de débito, ou a conta do saldo corrente fechando. A descrição nunca prova; só levanta dúvida.
+**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso). Um lançamento só sai sem marca quando o arquivo **prova** o lado dele, com o sinal escrito, D ou C, coluna própria de crédito e de débito, ou a conta do saldo corrente fechando. A descrição nunca prova o lado de um lançamento; só levanta dúvida.
 
 | Situação no arquivo | Marca |
 | --- | --- |
 | Nada diz o lado desta linha, e o saldo corrente não resolve | `sem_sinal` |
 | O `TRNTYPE` do OFX é neutro e o valor vem sem sinal | `sem_sinal` |
+| Há um traço solto entre a descrição e o valor (`JOAO DA SILVA - 150,00`): pode ser só separador | `sem_sinal` |
 | O arquivo parece fatura de cartão, em que o negativo é o pagamento: o sinal não prova nada | `sem_sinal` ou `sinal_contraditorio` |
 | Valor e coluna D/C discordam; o `TRNTYPE` do OFX discorda do valor; a descrição diz o contrário do valor | `sinal_contraditorio` |
 | A coluna de débito tem valores com e sem o menos: um deles pode ser estorno | `sinal_contraditorio` em todos os débitos |
 | Os lançamentos entre dois saldos não explicam a diferença | `saldo_nao_fecha` |
 | O valor está em outra moeda | `outra_moeda` |
 | Crédito e débito na mesma linha | `credito_e_debito` |
-| Mais de um número na célula (`10,00 20,00`) | `mais_de_um_valor`, com o primeiro |
+| Mais de um número na célula (`10,00 20,00`), ou três valores na linha do PDF | `mais_de_um_valor`, com o primeiro |
+| A descrição fala de saldo, mas pode ser lançamento (`PAGTO SALDO DEVEDOR`) | `parece_saldo` |
+| A linha do PDF não tem data e herdou a de cima; ou o CSV em inglês só tem dias até 12, e não se sabe o que é dia e o que é mês | `data_incerta` |
 
-O preço é a conferência: no extrato que só escreve o negativo e não traz saldo, todo crédito vai para uma pessoa.
+**O saldo sem sinal.** Muito banco imprime o saldo negativo em vermelho, sem o menos, e a conta de uma conta negativa fecha ao contrário. Por isso o saldo sem sinal só prova quando:
+
+- todos os grupos do arquivo fecham, e nenhuma linha provada por ele contradiz a própria descrição. Se algum contradiz, ele deixa de provar no arquivo inteiro;
+- alguma linha confirma que ele é positivo: a descrição (`PIX ENVIADO` que baixou o saldo) ou um lançamento com o lado escrito. Vale por trecho entre dois saldos zerados. **É mais do que a revisão pediu:** sem contradição e sem confirmação, a conta podia ser negativa do mesmo jeito.
+
+Se nenhum saldo do arquivo tem sinal, D ou C, o extrato traz `saldo_sem_sinal: true` e um aviso. Quando o saldo sem sinal não prova, `saldo_final_centavos` vem nulo.
+
+O preço é a conferência: no extrato que só escreve o negativo e não traz saldo, todo crédito vai para uma pessoa; no de conta negativa com o saldo sem sinal, tudo vai.
+
+**Nada some calado.** Toda linha do PDF com dinheiro que não virou lançamento aparece em `descartadas`, com o motivo e o número das primeiras vinte, e o aviso diz quantas ficaram de fora. Linha com mais de 400 caracteres não é lida, mas é contada.
+
+**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada e nada é inventado. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha, com ou sem sinal, sai sem nenhuma marca.
 
 Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
 
@@ -154,10 +168,10 @@ Com `HEILD_DEMONSTRACAO=0`, o BPO aceita só o que está nesta lista. O resto re
 | `bpo.contas.cancelar` | Antes de ir ao cliente |
 | `bpo.contas.atualizar` | Categoria e alerta. Valor, vencimento, contraparte e fornecedor, só antes da primeira conferência |
 | `bpo.perfis.atualizar` | Responsável, analista, onboarding, SLA, volume, honorário e horas |
-| `bpo.fila.*`, `filaOperacao.*`, `bpo.rotinas.*` | Sem limite novo |
+| `bpo.fila.*`, `filaOperacao.*`, `bpo.rotinas.*` | Só as colunas listadas em `servidor/src/executor/bpo.ts`. Cliente e valor do pedido não mudam depois de aberto; cliente da rotina, também não |
 | `documentosBpo.receber`, `.registrarLeitura`, `.anexar`, `.descartar` | Não viram conta |
 
-A recusa vem duas vezes (`servidor/src/executor/bpo.ts`): antes de rodar, pelo comando, sem gerar cartão, e antes de gravar, pelo que mudou na linha. Tabela `bpo_*` não se grava direto por `linhas`. A alçada de cada contato na ficha do cliente (`alcadaPagamento` e `reforcada`) também não muda, por porta nenhuma. O teste está em `servidor/test/e2-producao.test.ts`.
+A recusa vem duas vezes (`servidor/src/executor/bpo.ts`): antes de rodar, pelo comando, sem gerar cartão, e antes de gravar, pelo que mudou na linha. Tabela `bpo_*` não se grava direto por `linhas`. A alçada de cada contato na ficha do cliente (`alcadaPagamento` e `reforcada`) também não muda, por porta nenhuma, nem entre dois contatos de mesmo nome. O teste está em `servidor/test/e2-producao.test.ts`.
 
 Um integrante que mude a alçada pela ficha ainda pode gerar um cartão, porque a mudança só se conhece com a ficha carregada; aprovado, o cartão é recusado e nada muda.
 
@@ -221,9 +235,26 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts`, salvo onde se diz
 
 ### Encaixes novos com a BE-E6
 
-- **Documento do escritório.** `documento.metadados.do_escritorio = true` diz que o documento é do próprio escritório e pode ser anexado à conversa de qualquer cliente. Só uma pessoa, na tela, põe a marca: `documento.mover {cliente_id: null}` ou `documento.confirmar_origem {cliente_id: null}`. O documento tem de estar em `_escritorio`, sem cliente e sem mensagem de origem. Estar na pasta não basta, porque lá também cai o que chegou sem dono. A marca sai quando ele ganha cliente ou muda de pasta, e versão nova não a herda.
-- **Conversa que muda de cliente.** `soltarDocumentosDaConversa(b, tx, ctx, { conversa_id, cliente_id })`, exportada de `@heild/arquivos`, roda na transação de quem religa e devolve os ids. Os documentos daquela conversa que já estavam em outro cliente somem da vista dos dois e esperam `documento.confirmar_origem`. O cliente deles não muda ali. Fica de fora o que o próprio cliente enviou pelo app.
+- **Documento do escritório.** `documento.metadados.do_escritorio = true` diz que o documento é do próprio escritório e pode ser anexado à conversa de qualquer cliente. Só uma pessoa, na tela, põe a marca, em `documento.marcar_do_escritorio {documento_id, do_escritorio: true}` (Gestor ou Administrador). Tirar o cliente de um documento não marca: diz que ele não é daquele cliente, e não que serve a todos. Documento de pessoal não recebe a marca. O documento tem de estar em `_escritorio`, sem cliente e sem mensagem de origem. Estar na pasta não basta, porque lá também cai o que chegou sem dono. A marca sai quando ele ganha cliente ou muda de pasta, e versão nova não a herda.
+- **Conversa que muda de cliente.** `soltarDocumentosDaConversa(b, tx, ctx, { conversa_id, cliente_id })`, exportada de `@heild/arquivos`, roda na transação de quem religa e devolve os ids. Os documentos daquela conversa que já estavam em outro cliente somem da vista dos dois e esperam `documento.confirmar_origem`. O cliente deles não muda ali. Se algum estava à vista do cliente anterior, ou já tinha sido aberto, o evento diz (`estava_visivel`, `ja_aberto`) e Administradores e Gestores recebem um aviso. **A função não confere permissão, nem se a conversa existe ou é daquele cliente: quem chama confere antes.** Fica de fora o que o próprio cliente enviou pelo app.
 - **Envio.** Toda saída de documento da BE-E6 precisa recusar o que tem `dono_confirmado = false` ou `conferencia` pendente em `documento_arquivo`.
+
+## 2.6. Quinta leitura: achado → o que foi feito
+
+Os testes estão em `servidor/test/e2-quarta-revisao.test.ts`, `servidor/test/e2-producao.test.ts` e `trabalhadores/documentos/testes/test_extrato_gerador.py`.
+
+| Achado | O que foi feito |
+| --- | --- |
+| Integrante publicava ao cliente se chegasse antes da conferência do arquivo | O que conta agora é o que o cliente veria **depois** da conferência. O que passaria a aparecer pela mão de integrante, MCP ou automação vira sugestão, é recusado ou fica preso (`visibilidade_por = 'sistema'`) até uma pessoa soltar. O recálculo das pastas também não solta |
+| Saldo negativo impresso sem sinal invertia o mês inteiro | Regra do saldo sem sinal, na seção 2.3 |
+| A porta genérica mostrava documento escondido | Em qualquer documento, `mensagem_id` e `extras.enviado_por_login` não mudam por ela. No índice, também não mudam `arquivado_em`, `extras.area`, `extras.tipo_sugerido` nem o tipo de pessoal para outro. Quem não é pessoa na tela não mostra ao cliente, não troca o cliente nem mexe na área, seja qual for o `backend_id`. A tela que regrava `extras` sem essas chaves não as apaga |
+| Saldo abreviado, fatura `data,lançamento,valor`, traço separador, ordem trocada dentro do dia e data em inglês | Cada um com a sua regra e o seu teste (seção 2.3) |
+| Lançamento do PDF sumia sem aviso | A linha sem data herda a de cima, com marca; o resto é contado |
+| `do_escritorio` tinha dois sentidos | Ação própria: `documento.marcar_do_escritorio` |
+| A troca em lote não dizia se o cliente errado já tinha visto | O evento diz, e a equipe recebe um aviso |
+| `pasta.definir_visibilidade` dependia só da porta | Recusa por dentro mostrar uma pasta fora de pessoa na tela |
+| Fila e rotina do BPO passavam inteiras; homônimos na ficha | Colunas listadas; cada contato da ficha é conferido com o seu par de antes |
+| Três testes passavam sem provar | Dois mandavam um campo que a ferramenta não tem; o "pelo MCP" engolia "ferramenta não existe" e nunca rodou nada. Agora conferem o código e a mensagem, e a chamada passa pelo executor |
 
 ## 3. Como rodar
 
@@ -311,7 +342,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura`. Sem texto, `leitura_erro` diz o motivo; com `leitura_indisponivel`, a leitura volta sozinha e não há o que a pessoa fazer |
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida` |
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
-| Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
+| Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.marcar_do_escritorio`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
 | Entregas | `documento.enviar_cliente`, `.registrar_entrega`, `.listar_entregas`, `.assinar_ciencia` |
 | Configurações › Armazenamento | `armazenamento.configurar`, `armazenamento.obter`, `raiox.rodar`, `raiox.obter`, `raiox.ver_nomes`, `raiox.decidir`, `documento.confirmar_origem`, `documento.resolver_conflito` |
 | Acesso do cliente | `conta_cliente.convidar`, `.listar`, `.reenviar_convite`, `.revogar` |
@@ -322,7 +353,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. `pasta_sugerida` também vem de integrante: aceitar é `documento.mover` por uma pessoa |
 | Cliente trocado por integrante ou por conversa religada | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
-| Dizer que o documento é do escritório | `documento.mover {cliente_id: null}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
+| Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
 | Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
 | Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha` |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
