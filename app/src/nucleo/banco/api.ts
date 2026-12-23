@@ -249,10 +249,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return { status: r.status, json: json as Record<string, unknown> }
   }
 
-  /** A primeira leitura sai antes de a tela saber quem é a pessoa: vale a da sessão guardada, se ela é deste escritório. */
-  const pessoaGuardada = () => {
+  /**
+   * A primeira leitura sai antes de a tela saber quem é a pessoa: vale a da sessão guardada. Só no escritório
+   * dela: depois de trocar de escritório, a guardada ainda é a do anterior, e o servidor a recusaria.
+   */
+  const pessoaGuardada = (escritorio: Id) => {
     try {
-      return window.sessionStorage.getItem('heild:sessao')
+      return window.sessionStorage.getItem('heild:sessao-escritorio') === escritorio ? window.sessionStorage.getItem('heild:sessao') : null
     } catch {
       return null
     }
@@ -269,8 +272,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             ? { escritorio_id: escritorio, cliente_id: ator.cliente_id, ...(ator.nome ? { nome: ator.nome } : {}) }
             : ator.tipo !== 'pessoa_cliente' && ultimaPessoa.get(escritorio)
               ? { escritorio_id: escritorio, usuario_id: ultimaPessoa.get(escritorio)! }
-              : pessoaGuardada() && !semConta.has(`${escritorio}|${pessoaGuardada()}`)
-                ? { escritorio_id: escritorio, usuario_id: pessoaGuardada()! }
+              : pessoaGuardada(escritorio) && !semConta.has(`${escritorio}|${pessoaGuardada(escritorio)}`)
+                ? { escritorio_id: escritorio, usuario_id: pessoaGuardada(escritorio)! }
                 : { escritorio_id: escritorio, papel: 'administrador' }
     const k = JSON.stringify(pedido)
     let t = tokens.get(k)

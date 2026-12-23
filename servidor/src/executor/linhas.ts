@@ -66,6 +66,8 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       // A mensagem do CRM só entra por linha na demonstração, pelo motor simulado, que atende todo setor na sessão de quem estiver na tela.
       autorizarCom(ferramenta, linha, g.tabela === 'mensagem' ? {} : (r.alvo?.(linha as never) ?? {}))
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
+      const dePessoa = antes ? repo.motivoDaPessoa(ctx, antes as never, linha as never) : null
+      if (dePessoa) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: g.tabela, mensagem: `${dePessoa} Use ${ferramenta}, que abre o cartão.` })
       let erro: string | null | undefined
       try {
         erro = r.validar?.(linha as never)

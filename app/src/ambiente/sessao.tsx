@@ -65,6 +65,8 @@ interface Sessao {
 
 const Ctx = createContext<Sessao | null>(null)
 const CHAVE = 'heild:sessao'
+/** De que escritório é a conta guardada: ao trocar, a primeira leitura do outro não tenta com ela (`api.ts`). */
+const CHAVE_ESCRITORIO = 'heild:sessao-escritorio'
 
 /**
  * `contextoExterno`: quem age quando a tela não é do escritório (o app do
@@ -123,8 +125,10 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     const perfil = usuario ? perfilDe(usuario, extra) : null
     const lembrar = (v: string | null) => {
       try {
-        if (v) window.sessionStorage.setItem(CHAVE, v)
-        else window.sessionStorage.removeItem(CHAVE)
+        if (v) {
+          window.sessionStorage.setItem(CHAVE, v)
+          window.sessionStorage.setItem(CHAVE_ESCRITORIO, banco.escritorioId ?? '')
+        } else window.sessionStorage.removeItem(CHAVE)
       } catch {
         /* sem armazenamento */
       }

@@ -457,7 +457,7 @@ As conversas de cliente ficaram fora do resumo: mudariam a cada conversa nova. A
 
 - **Troca de conta:** o leitor só é marcado depois de tudo aplicado, a resposta pedida por outra pessoa é descartada, e a troca que caiu na rede é tentada de novo.
 - **Conta desativada com a tela aberta:** ao ouvir `CONTA_INATIVA`, a tela esvazia o cache, a pessoa sai e a entrada diz o motivo.
-- **Primeira leitura depois de recarregar,** na demonstração: sai com a sessão guardada, não mais como Administradora.
+- **Primeira leitura depois de recarregar,** na demonstração: sai com a sessão guardada, não mais como Administradora. A sessão guarda também o escritório: depois de trocar, a leitura do outro não tenta com a pessoa do anterior.
 - **Último Administrador ativo** não se desativa nem muda de papel. A regra é do repositório, e o servidor confere de novo com trava: de dois que saem ao mesmo tempo, um fica.
 - **Vínculo com fim marcado** vale até o dia, na tela, na API e na lista de pessoas do motor.
 
@@ -480,6 +480,10 @@ A tela só simula quando o servidor diz `simulacao: true`, o que ele não faz co
 - **A recusa que fala de quem pediu** agora diz isso ("Quem pediu não tem mais acesso a isto").
 - **O item da fila** leva o setor e o cliente da execução ou do cartão. O que quem escreve diz só vale quando o trabalho não diz.
 - `mensagem_integrante` com `sessao_chave` que não é texto responde 400.
+
+### CNPJ do cadastro (achado da leitura do #68)
+
+O CNPJ ou CPF do cliente decide se a guia capturada aparece sozinha ao cliente. Mudado por integrante, agora vira cartão para o dono dele, em `cliente.atualizar` e em `/v1/operacoes`. Pela porta de linhas é recusado. Trocar só a pontuação não conta, a pessoa muda como antes, e o resto do cadastro o integrante continua mudando direto. A regra é do repositório (`pedePessoa`). O cadastro novo criado por integrante não pede cartão. Teste: `servidor/test/cadastro-do-integrante.test.ts`.
 
 ### Órgão fora do ar (pedido da BE-E4A)
 
@@ -566,6 +570,7 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
   - `servidor/src/executor/sincronizar.ts`, `app.ts`, `fluxo.ts` e `auth/cache-perfil.ts`: `acesso`, `simulacao` e a virada do dia.
   - `servidor/src/executor/executor.ts` e `aprovacao.ts`: o último Administrador, a conversa que não é texto e quem recusa.
   - `servidor/src/banco/aplicar-projeto.ts`: a marca de demonstração.
+  - `servidor/src/executor/linhas.ts` e `servidor/test/cadastro-do-integrante.test.ts` (novo): o CNPJ mudado por integrante.
   - `pacotes/processos` (da B2): `motor/motor.ts` (prazo do vínculo e a espera do órgão), `motor/definicao.ts` (`esperar_ate`), e casos em `testes/ecd.test.ts`, `competencia.test.ts` e `ambiente.ts`.
   - `pacotes/dominio/src/index.ts`: exporta a frase do último Administrador.
   - Testes: `servidor/test/impasse.test.ts` (novo), `semear`, `fronteiras`, `fluxo`, `alcada`, `cartao-e-aviso` e `aplicar-projeto`; `app/scripts/api-simulacao.cjs` (novo), `api-tela-ligada.cjs` e `identidade-da-sessao.cjs`.

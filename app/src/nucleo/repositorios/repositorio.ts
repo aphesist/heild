@@ -49,6 +49,11 @@ export interface RegrasEntidade<K extends NomeTabela> {
   validar?: (r: Tabelas[K]) => string | null
   /** Ajusta ou recusa uma atualização (lança ErroRegra). Ex.: mensagem interna guarda a versão anterior. */
   antesDeAtualizar?: (antes: Tabelas[K], depois: Tabelas[K], ctx: Contexto) => Tabelas[K]
+  /**
+   * A mudança que o integrante não faz sozinho, mesmo com a ferramenta liberada: devolve o motivo do cartão,
+   * ou `null`. Ex.: o CNPJ do cadastro.
+   */
+  pedePessoa?: (antes: Tabelas[K], depois: Tabelas[K]) => string | null
   /** Eventos desta entidade aparecem na linha do tempo (padrão: sim). */
   linhaDoTempo?: boolean
   /** Não registra evento (estado de tela, que muda a cada clique). */
@@ -110,6 +115,7 @@ export class Repositorio<K extends NomeTabela> {
     let depois = { ...antes, ...patch, id: antes.id, escritorio_id: antes.escritorio_id, criado_em: antes.criado_em, atualizado_em: agora() } as Tabelas[K]
     if (this.regras.antesDeAtualizar) depois = this.regras.antesDeAtualizar(antes, depois, ctx)
     this.validar(depois)
+    this.conferirPessoa(ctx, ferramenta, antes, depois, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
       this.evento(tx, ctx, acaoDe(ferramenta, 'atualizar'), ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} atualizou ${this.regras.artigo} ${this.regras.rotulo(depois)}`, camposMudados(antes, patch))
@@ -125,6 +131,7 @@ export class Repositorio<K extends NomeTabela> {
     const linha = this.exigir(id)
     const ferramenta = op.ferramenta ?? this.regras.ferramentas.mover ?? this.regras.ferramentas.atualizar
     const ctx = this.autorizar(ferramenta, { ...linha, [campo]: valor }, op)
+    this.conferirPessoa(ctx, ferramenta, linha, { ...linha, [campo]: valor }, op)
     const coluna = this.listar((r) => r[campo] === valor && r.id !== id)
     const destino = Math.max(0, Math.min(posicao ?? coluna.length, coluna.length))
     const ordem = [...coluna.slice(0, destino), linha, ...coluna.slice(destino)]
@@ -193,6 +200,8 @@ export class Repositorio<K extends NomeTabela> {
   /** Desfazer: volta a linha ao que era (ou a recoloca, se foi excluída). O evento registra o desfazer. */
   reverter(anterior: Tabelas[K], op: OpcoesEscrita = {}): void {
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, op)
+    const atual = this.obter(anterior.id)
+    if (atual) this.conferirPessoa(ctx, op.ferramenta ?? this.regras.ferramentas.atualizar, atual, anterior, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, { ...anterior, atualizado_em: agora() })
       this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança em ${this.regras.artigo} ${this.regras.rotulo(anterior)}`)
@@ -237,6 +246,17 @@ export class Repositorio<K extends NomeTabela> {
     // No navegador do wireframe a demonstração segue como sempre seguiu.
     if (d.aprovacao && exigirAprovacao && !aprovadas.has(ferramenta)) throw new ErroAprovacao(ferramenta, d.motivo, this.regras.alvo?.(linha) ?? {}, { tabela: this.tabela, id: (linha as { id?: string }).id })
     return ctx
+  }
+
+  /** O motivo do cartão, se quem age é integrante e a mudança pede uma pessoa. */
+  motivoDaPessoa(ctx: Contexto, antes: Tabelas[K], depois: Tabelas[K]): string | null {
+    return ctx.ator.tipo === 'integrante' ? (this.regras.pedePessoa?.(antes, depois) ?? null) : null
+  }
+
+  private conferirPessoa(ctx: Contexto, ferramenta: string, antes: Tabelas[K], depois: Tabelas[K], op: OpcoesEscrita) {
+    if (op.semAutorizar || !exigirAprovacao || aprovadas.has(ferramenta)) return
+    const motivo = this.motivoDaPessoa(ctx, antes, depois)
+    if (motivo) throw new ErroAprovacao(ferramenta, motivo, this.regras.alvo?.(depois) ?? {}, { tabela: this.tabela, id: antes.id })
   }
 
   protected evento(tx: Transacao, ctx: Contexto, acao: string, ferramenta: string, linha: Tabelas[K], texto: string, argumentos?: Record<string, unknown>) {
