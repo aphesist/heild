@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Campo, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { telasSistema, type Papel, type UsuarioCfg, type Vinculo } from '@/dados/configuracoes'
 import { modelosPapel } from '@/dados/implantacao'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
@@ -102,7 +103,7 @@ export function UsuariosTela() {
 
   const reenviar = (c: Convite) => {
     try {
-      repos.convites.atualizar(c.id, { expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString() }, { texto: `Reenviou o convite para ${c.destino}` })
+      repos.convites.atualizar(c.id, { expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86_400_000).toISOString() }, { texto: `Reenviou o convite para ${c.destino}` })
       loja.toast(`Convite reenviado para ${c.destino}; vale por mais 7 dias.`)
     } catch (e) {
       avisar(e)
@@ -140,7 +141,7 @@ export function UsuariosTela() {
     if (convite)
       return (
         <div className="bg-raised shadow-contorno flex min-w-0 flex-col gap-2 rounded-lg p-4 text-sm">
-          <p className="text-pretty">Convite por e-mail {new Date(convite.expira_em).getTime() < Date.now() ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
+          <p className="text-pretty">Convite por e-mail {new Date(convite.expira_em).getTime() < Date.parse(agoraDemo()) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => reenviar(convite)}>
               Reenviar convite
@@ -203,8 +204,8 @@ export function UsuariosTela() {
                 )
               })}
               {convites.map((c) => {
-                const vencido = new Date(c.expira_em).getTime() < Date.now()
-                const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.now()) / 86_400_000))
+                const vencido = new Date(c.expira_em).getTime() < Date.parse(agoraDemo())
+                const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.parse(agoraDemo())) / 86_400_000))
                 const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
                 const setores = (c.setores_propostos ?? []).map((x) => nomeSetor(x as SetorIntegrante)).join(', ')
                 return (
@@ -300,7 +301,7 @@ export function UsuariosTela() {
           onConvidar={(u) => {
             try {
               salvarContas([u])
-              repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString(), enviado_por: usuario.id }, { texto: `Convidou ${u.email}` })
+              repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86_400_000).toISOString(), enviado_por: usuario.id }, { texto: `Convidou ${u.email}` })
               loja.toast(`Convite enviado para ${u.email}. Vale 7 dias.`)
             } catch (e) {
               avisar(e)

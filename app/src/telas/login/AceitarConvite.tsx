@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, Passos } from '@/components/ui/formulario'
 import type { UsuarioCfg } from '@/dados/configuracoes'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { exigeSegundoFator } from '@/nucleo/repositorios/equipe'
@@ -23,7 +24,7 @@ export function AceitarConvite({ conta, convite, escritorio, politica, onVoltar,
   const [codigos, setCodigos] = useState<string[] | null>(null)
   const [termo, setTermo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const expirado = convite ? new Date(convite.expira_em).getTime() < Date.now() : false
+  const expirado = convite ? new Date(convite.expira_em).getTime() < Date.parse(agoraDemo()) : false
   const obrigatoria = exigeSegundoFator(conta.papel, politica)
   const passos = ['Você', 'Senha', 'Segurança', 'Termo']
 

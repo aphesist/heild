@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, Interruptor, Segmentado } from '@/components/ui/formulario'
 import type { UsuarioCfg } from '@/dados/configuracoes'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { CHAVE_IMPLANTACAO, estadoImplantacaoInicial, modelosPapel, passosImplantacao, previaImportacao, type EstadoImplantacao, type IdPasso } from '@/dados/implantacao'
 import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox'
@@ -209,7 +210,7 @@ function PassoEquipe({ onFeito }: { onFeito: () => void }) {
     }
     try {
       salvarContas([...contas, u])
-      repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString(), enviado_por: usuario.id })
+      repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86_400_000).toISOString(), enviado_por: usuario.id })
       loja.toast(`Convite enviado para ${u.email} (${m.nome}). Vale 7 dias.`)
       setNome('')
       setEmail('')
