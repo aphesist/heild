@@ -605,8 +605,6 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * `lido`: quem chama já vai trocar, ou acabou de trocar, a tela inteira.
    */
   const colherRecusas = async (escritorio: Id, lido = false): Promise<{ pessoas: { pessoa: string; oque?: string }[]; tecnica: string } | null> => {
-    // Sem tela para mostrar (ainda abrindo, ou abriu em erro), fica guardada: `aoTerOuvinte` volta aqui.
-    if (!banco?.temOuvinte) return null
     const reler = aReler.delete(escritorio)
     const lista = lerFila(escritorio).filter((x) => x.recusa && !mostrando.has(x.chave) && !deOutraPessoa(x))
     const chaves = lista.map((x) => x.chave)
@@ -623,10 +621,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (!lista.length) return null
     // Só sai depois de um tempo na tela: a página que está recarregando chega até aqui (a leitura dela é abortada), e
     // o aviso dela ninguém vê.
-    setTimeout(() => {
+    const tirar = () => {
+      // Quem gravou já sabe, mas não há tela para a pessoa ler: continua guardada até haver.
+      if (!banco?.temOuvinte) return void setTimeout(tirar, NA_TELA_MS)
       tirarDaFila(escritorio, chaves)
       chaves.forEach((k) => mostrando.delete(k))
-    }, NA_TELA_MS)
+    }
+    setTimeout(tirar, NA_TELA_MS)
     return {
       pessoas: lista.map((x) => ({ pessoa: x.recusa!.pessoa, oque: x.oque })),
       tecnica: `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.recusa!.tecnica).join(' | ')}`,
@@ -637,6 +638,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * pode já estar em outra coisa: o aviso diz também qual era a escrita.
    */
   const resolverRecusas = async (escritorio: Id, lido = false) => {
+    // Sem tela para mostrar (ainda abrindo, ou abriu em erro), fica guardada: `aoTerOuvinte` volta aqui.
+    if (!banco?.temOuvinte) return
     const r = await colherRecusas(escritorio, lido)
     if (!r) return
     console.error('[heild]', r.tecnica)
