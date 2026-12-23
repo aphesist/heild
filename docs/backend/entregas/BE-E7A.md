@@ -13,7 +13,7 @@
 - **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão e os domínios de cada portal em lista (`portais[].dominios`).
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
-Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql`. Nada foi aplicado na nuvem.
+Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` e `20261222140000_e7a_vigencia_custo_hora.sql`. Nada foi aplicado na nuvem.
 
 ## Como rodar
 
@@ -272,19 +272,21 @@ As consultas do módulo que listam a equipe de um setor passaram a ignorar o ví
 
 **Fora do módulo, a ver com a dona:** o perfil da conta (`contaParaTela`, em `app/src/nucleo/mapeadores`) e `pacotes/processos/src/contexto.ts` também não olham `arquivado_em`. Sessão e item têm setor próprio e usam os vínculos desse perfil: um Gestor cujo vínculo de gestão foi arquivado sem data de fim continuaria lendo por ali.
 
+### Custo-hora com vigência em mês fechado
+
+Decisão da coordenação: `custo_hora.definir` aceita. A fotografia do mês (`fechamento_timesheet`) guarda o custo-hora que usou, e relatório de mês fechado lê só a fotografia; muda o que está aberto. O evento diz quem definiu e desde que mês vale ("…definiu o custo-hora do escritório, com vigência desde 2026-09"), sem o valor. A migração `20261222140000_e7a_vigencia_custo_hora.sql` tira a inclusão do gatilho `competencia_fechada` de `custo_hora`; alterar ou apagar a definição de um mês fechado segue recusado. Prova em `timesheet-tela.test.ts`: rentabilidade e fotografia iguais antes e depois de duas definições novas.
+
 ### Roteiros `s06` e `s06b` no modo `api`
 
-Rodados com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração) e também com a porta aberta. **Não passam inteiros.** O que sobra do Timesheet é o mesmo nos dois:
+No modo local passam inteiros. No modo `api` com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração), **todas as checagens do Timesheet passam; a "sem erros no console" falha** nos dois, pela recusa de `item_fila` e `mensagem_integrante`. Quem grava é o motor simulado do app (`app/src/ambiente/loja.tsx`), já ao abrir: não é do Timesheet, e não filtrei a checagem.
 
-| Checagem | Por quê |
-| --- | --- |
-| `s06` custo-hora (nova versão, e depois de recarregar) | A tela grava com vigência no mês anterior, que na semente está fechado: `COMPETENCIA_FECHADA` |
-| `s06b` "lançar de novo o de ontem" | O lançamento repetido cairia sobre outro já confirmado: o servidor não conta a hora duas vezes |
-| `s06b` "cronômetro conta" | A tela usa o dia fixo da demonstração (18/11) e o servidor, a data real: o contador fica em zero. Só se resolve com a tela fora da data fixa |
+As três que falhavam antes:
 
-Com a porta fechada, há ainda a recusa de `item_fila` (motor de processos) e `mensagem_integrante` (chat), de outros módulos; ela aparece já no `s01`. Ela derruba a checagem "sem erros no console".
-
-**Proposta, a decidir pela coordenação:** `custo_hora.definir` aceitar vigência em mês fechado. A fotografia do mês (`fechamento_timesheet`) guarda o custo-hora que usou, então o número fechado não mudaria; só os meses abertos passariam a usar o novo. Hoje, depois de fechar o mês anterior, a tela não consegue definir custo-hora. Pede migração nova (o gatilho `competencia_fechada`); não mudei.
+| Checagem | O que era | Ajuste |
+| --- | --- | --- |
+| `s06` custo-hora | vigência em mês fechado | servidor (acima) |
+| `s06b` "lançar de novo o de ontem" | o roteiro copiava um lançamento para ontem e repetia por cima do original; o servidor não conta a hora duas vezes | **roteiro** (proposta): a cópia vai para um horário livre antes de repetir |
+| `s06b` "cronômetro conta" | a tela media do dia fixo da demonstração um início com a data real, e o intervalo de um segundo recomeçava a cada render | **tela** (proposta): só o cálculo e a dependência do efeito, em `lancamento.tsx` |
 
 A sessão "ao vivo" que a tela abre é só dela: ao servidor vai o sinal de presença, e a sessão de verdade sai da derivação. Até recarregar, as duas podem aparecer juntas.
 
@@ -356,6 +358,8 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `pacotes/dominio/src/index.ts` | exporta `novoId` |
 | `app/src/telas/timesheet/{dados.ts, acoes.tsx, MeuTempoTela.tsx}` e `modelo/entidades.ts` | o texto do ajuste depois da recusa (`contestacao.ajuste` e `.volta`) |
 | `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo" |
+| `app/scripts/s06b-lancamento-manual.cjs` | a cópia de ontem vai para um horário livre antes de repetir |
+| `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro |
 
 ## Desvios do desenho e propostas
 
@@ -381,7 +385,8 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 - **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado. **Resíduo ligado a isso (pendência do dono):** a sessão contestada que cruza a virada e fica fora do fechamento deixa o trecho dela no mês aberto sem como lançar (desvio 15).
 
-- **Tela:** as três checagens dos roteiros que não passam no modo `api` (tabela acima). A página `extensao/vincular` veio com o #81, da extensão.
+- **O "hoje" fixo das telas:** elas usam 18/11/2026 também fora da demonstração (em todos os módulos). No Timesheet, o cronômetro parado cai na data real e não aparece em "hoje". Pede uma decisão da fundação.
+- **Padrão de tela da BE-SYNC:** quando a leva 2 entrar, o tradutor passa para `app/src/nucleo/banco/traducao/timesheet.ts`, com uma linha em `MODULOS`.
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.

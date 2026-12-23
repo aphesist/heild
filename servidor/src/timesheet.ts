@@ -123,7 +123,9 @@ export function sanearEventos(eventos: Registro[], ctx: Contexto): void {
     if (e.resultado === 'negado' || e.resultado === 'erro' || e.nome === 'sessao_trabalho.ajustar') continue
     const frase = FRASES.find(([r]) => r.test(String(e.ferramenta)))?.[1]
     if (!frase) continue
-    e.texto = `${nomeDoAtor(ctx.ator)} ${frase}`
+    // Do custo-hora, a equipe sabe quem definiu e desde que mês vale, nunca o valor.
+    const vigencia = e.ferramenta === 'custo_hora.definir' ? /\b20\d{2}-(0[1-9]|1[0-2])\b/.exec(String(e.texto))?.[0] : undefined
+    e.texto = `${nomeDoAtor(ctx.ator)} ${frase}${vigencia ? `, com vigência desde ${vigencia}` : ''}`
     e.argumentos_resumo = null
   }
 }

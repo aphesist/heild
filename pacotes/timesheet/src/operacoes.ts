@@ -1272,15 +1272,12 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     nome: 'definir_custo_hora',
     preparar: async (p) => {
       p.bs.carregarTabela('custo_hora', [])
-      const a = arg<{ competencia: string }>(p)
-      preparado.set(a, await competenciasFechadas(p.tx))
     },
     executar: (a: { competencia: string; modo: 'gastos' | 'direto'; gastos?: { nome: string; valor: number }[]; horas_produtivas?: number; valor?: number; por_cargo?: boolean; fatores_cargo?: { cargo: string; fator: number }[]; por_pacote?: boolean; valor_bpo?: number }) => {
-      const fechadas = preparado.get(a) as Set<string>
       const ctx = exigir('custo_hora.definir')
       const quem = exigirPessoa(ctx, 'definir o custo-hora')
+      // A vigência pode ser de um mês fechado: a fotografia dele guarda o custo-hora que usou.
       const competencia = competenciaIso(a.competencia)
-      if (fechadas.has(competencia)) throw new ErroRegra(`A competência ${competencia} está fechada: o que foi fechado não muda.`, 'COMPETENCIA_FECHADA')
       let valor = a.valor
       if (a.modo === 'gastos') {
         if (!a.gastos?.length || !a.horas_produtivas) throw new ErroRegra('Informe os gastos do mês e as horas produtivas.')

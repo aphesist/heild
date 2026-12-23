@@ -126,8 +126,9 @@ describe('derivação', () => {
     const lancamento = await ferramenta(app, bruna, 'timesheet.lancar', { cliente_id: 'c3', inicio: '2026-10-06T14:00:00-03:00', fim: '2026-10-06T15:00:00-03:00' })
     expect(lancamento.status).toBe(422)
     expect(lancamento.corpo.codigo).toBe('COMPETENCIA_FECHADA')
+    // O custo-hora é a exceção: a vigência pode ser de mês fechado (a fotografia guarda o que usou).
     const custo = await ferramenta(app, adm, 'custo_hora.definir', { competencia: '2026-10', modo: 'direto', valor: 200 })
-    expect(custo.corpo.codigo).toBe('COMPETENCIA_FECHADA')
+    expect(custo.status, JSON.stringify(custo.corpo)).toBe(200)
   })
 
   it('o evento da API deixa o dia pendente e o relógio deriva', async () => {

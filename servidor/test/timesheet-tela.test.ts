@@ -5,6 +5,7 @@ import { ferramentaTipada, traduzirOperacao } from '@heild/dominio'
 import { ferramentaDireta } from '@heild/timesheet'
 import { setorDaPessoa } from '../../pacotes/timesheet/src/base.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
+import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 
 /**
  * A tela do Timesheet no modo `api` (BE-E7A): cada chamada de repositório que ela faz vira
@@ -225,6 +226,38 @@ describe('o que a tela pede ao servidor', () => {
     const ausencia = await ferramenta(app, gestor, 'ausencia.registrar', { usuario_id: 'u7', tipo: 'folga', inicio: '2027-02-01', fim: '2027-02-01' })
     expect(ausencia.status, JSON.stringify(ausencia.corpo)).toBeGreaterThanOrEqual(400)
     expect(await setorDaPessoa(banco() as never, 'u7')).not.toBe('bpo_financeiro')
+  })
+
+  it('custo-hora com vigência em mês fechado: nada do mês fechado muda, o aberto passa a usar, e o evento diz quem e desde quando', async () => {
+    const helena = await entrar(app, { escritorio_id: 'esc-horizonte', usuario_id: 'h-u1' })
+    const definir = async (competencia: string, valor: number) => ok(await ferramenta(app, helena, 'custo_hora.definir', { competencia, modo: 'direto', valor }))
+    const rent = async (competencia: string) => {
+      const r = await ferramenta(app, helena, 'timesheet.relatorio.rentabilidade', { competencia, limite: 100 })
+      ok(r)
+      return r.corpo.dados
+    }
+    const fotografia = () => banco()`select * from fechamento_timesheet where escritorio_id = 'esc-horizonte' and competencia = '2026-11' order by id`
+    await definir('2026-11', 150)
+    ok(await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: '2026-11', sem_estimadas: true }))
+    const antes = { rent: await rent('2026-11'), foto: await fotografia() }
+
+    await definir('2026-11', 999)
+    await definir('2026-09', 888)
+    expect(await rent('2026-11')).toEqual(antes.rent)
+    expect(await fotografia()).toEqual(antes.foto)
+    expect(antes.rent.custo_hora).toBe(150)
+    expect((await rent('2026-12')).custo_hora).toBe(999)
+
+    const eventos = await banco()`select texto, ator_id, argumentos_resumo from evento where escritorio_id = 'esc-horizonte' and ferramenta = 'custo_hora.definir' and resultado = 'ok' order by seq desc limit 2`
+    expect(eventos.map((e) => e.texto)).toEqual([expect.stringMatching(/ definiu o custo-hora do escritório, com vigência desde 2026-09$/), expect.stringMatching(/, com vigência desde 2026-11$/)])
+    expect(eventos.map((e) => e.ator_id)).toEqual(['h-u1', 'h-u1'])
+    expect(JSON.stringify(eventos)).not.toMatch(/999|888/)
+
+    // O que já foi definido para o mês fechado não se altera nem se apaga pela API.
+    const [linha] = await banco()`select id from custo_hora where escritorio_id = 'esc-horizonte' and competencia = '2026-11' limit 1`
+    const sessaoApi = { sub: 'h-u1', escritorio_id: 'esc-horizonte' }
+    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`update custo_hora set valor = 1 where id = ${linha.id}`)).rejects.toThrow(/está fechada/)
+    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`delete from custo_hora where id = ${linha.id}`)).rejects.toThrow(/está fechada|permission denied/)
   })
 
   it('a tarefa do core pode ficar como não medida', async () => {
