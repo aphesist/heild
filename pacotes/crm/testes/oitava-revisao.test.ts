@@ -3,8 +3,10 @@ import { comEscritorio } from '@heild/processos'
 import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
 import { lerExecucao, pessoa } from '../../integrantes/testes/ambiente.ts'
 import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
+import { enderecoEmUso, lerCanal, mudarSituacao } from '../src/canal.ts'
 import { avisarFalha, confirmarEntrega } from '../src/entrada.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, esperar, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregar, entregasDe, escreve, esperar, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { estadoWaha } from './simuladores.ts'
 
 /** A quinta leitura do delta: o que ainda chegava errado ao cliente e o que a equipe não ficava sabendo. Cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -315,5 +317,37 @@ describe('a mensagem que o banco não deixa conferir', () => {
     expect(textos(de)).toEqual([expect.stringContaining('segunda')])
     expect((await avisos(c, 'u-gestora')).filter((x) => x.titulo === 'Uma mensagem não pôde ser conferida')).toHaveLength(1)
     expect((await avisos(c, 'u-ana')).filter((x) => x.titulo === 'Mensagem não entregue')).toHaveLength(1)
+  })
+})
+
+describe('o canal que muda por dois lados ao mesmo tempo', () => {
+  /** Segura a linha do canal, espera o outro lado parar numa trava e só então prova o número, como a conferência de saúde. */
+  async function aoMesmoTempo(outro: (c: C) => Promise<unknown>) {
+    const c = await cenario()
+    await sql`update canal set situacao = 'conectando', conectado_em = null where escritorio_id = ${c.esc} and id = ${c.id}`
+    const antes = await conectou(c)
+    let doOutro!: Promise<unknown>
+    await comEscritorio(m.d.sql, c.esc, async (tx) => {
+      const canal = await lerCanal(tx, c.id, true)
+      const [eu] = await tx`select pg_backend_pid() as pid`
+      doOutro = outro(c).catch((e: Error) => e)
+      await esperar(async () => (await sql`select count(*)::int as n from pg_stat_activity where ${eu!.pid} = any(pg_blocking_pids(pid))`)[0]!.n as number, (n) => n > 0)
+      await mudarSituacao(m.d, tx, canal, 'conectado', null)
+    })
+    expect(await doOutro).not.toBeInstanceOf(Error)
+    const [k] = await sql`select situacao from canal where escritorio_id = ${c.esc} and id = ${c.id}`
+    return { situacao: k!.situacao, vezes: (await conectou(c)) - antes }
+  }
+  const conectou = async (c: C) => (await sql`select count(*)::int as n from evento where escritorio_id = ${c.esc} and nome = 'canal.conectar'`)[0]!.n as number
+
+  it('o aviso da sessão espera a conferência de saúde, e a trilha diz uma vez que conectou', async () => {
+    expect(await aoMesmoTempo((c) => entregar(m, estadoWaha(c.sessao, 'WORKING')))).toEqual({ situacao: 'conectado', vezes: 1 })
+  })
+  it('quem reserva o número (canal.conectar) trava o canal antes do número: um não espera o outro', async () => {
+    const reservar = (c: C) => comEscritorio(m.d.sql, c.esc, async (tx) => {
+      expect(await enderecoEmUso(tx, await lerCanal(tx, c.id))).toBe(false)
+      await tx`update canal set situacao_motivo = null where id = ${c.id}`
+    })
+    expect((await aoMesmoTempo(reservar)).situacao).toBe('conectado')
   })
 })

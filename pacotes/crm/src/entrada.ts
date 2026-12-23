@@ -122,7 +122,8 @@ async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: str
       await tx`select pg_advisory_xact_lock(hashtextextended(${`crm|${escritorio_id}|${canal_id}|${ev?.tipo === 'mensagem' ? `chat:${ev.chat_id}` : chave}`}, 0))`
       const [atual] = await primeira(tx, canal_id, chave)
       if (atual?.id !== l.id) return false
-      motivo = ev ? await aplicar(d, tx, await lerCanal(tx, canal_id), ev, l.tentativas) : 'sem conteúdo para o CRM'
+      // O aviso da sessão muda o canal: lê com a trava, para decidir sobre o que está gravado agora.
+      motivo = ev ? await aplicar(d, tx, await lerCanal(tx, canal_id, ev.tipo === 'sessao'), ev, l.tentativas) : 'sem conteúdo para o CRM'
       await tx`update webhook_recebido set situacao = ${motivo ? 'ignorado' : 'processado'}, motivo = ${motivo}, processado_em = now(), tentativas = tentativas + 1 where id = ${l.id}`
       return true
     })

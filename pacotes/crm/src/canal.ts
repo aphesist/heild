@@ -164,8 +164,13 @@ export async function mudarSituacao(d: DepsCrm, tx: Tx, c: Canal, situacao: Cana
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: `canal.${situacao === 'conectado' ? 'conectar' : situacao === 'caido' ? 'cair' : 'mudar_situacao'}`, ferramenta: 'canal.saude', nivel: 'executar', resultado: 'ok', texto: `${c.nome}: ${TEXTO_SITUACAO[situacao]}${motivo ? ` (${motivo})` : ''}`, setor: c.setor_entrada_id, resultado_ref: c.id, argumentos_resumo: { canal_id: c.id, de: c.situacao, para: situacao } })
 }
 export const NUMERO_EM_USO = 'Este número ou caixa já está ligado em outro lugar da Heild.'
-/** A trava por número deixa dois escritórios que provam o mesmo ao mesmo tempo um depois do outro. */
+/**
+ * A trava por número deixa dois escritórios que provam o mesmo ao mesmo tempo um depois do outro.
+ * A linha do canal vem antes, sempre: o aviso da sessão e a conferência de saúde chegam juntos, e em
+ * ordem trocada um esperaria o outro.
+ */
 export async function enderecoEmUso(tx: Tx, c: Canal): Promise<boolean> {
+  await tx`select 1 from canal where id = ${c.id} for update`
   await tx`select pg_advisory_xact_lock(hashtextextended(${`canal:${c.endereco}`}, 0))`
   const [r] = await tx`select heild_interno.crm_endereco_em_uso(${c.endereco}, ${c.id}) as em_uso`
   return Boolean(r!.em_uso)

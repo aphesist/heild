@@ -296,6 +296,19 @@ describe('sigilo: o que cada conta recebe do CRM', () => {
     const dela = await sincronizar(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))
     expect(JSON.stringify(dela)).not.toContain(SEGREDO)
   })
+  it('quem não tem o setor da conversa não escreve nela pela gravação da tela, nem pelo integrante; quem tem, escreve', async () => {
+    const bpo = await entrar(app, { escritorio_id: ESC, usuario_id: 'u8' })
+    const gravar = (token: string, id: string, mais = {}) =>
+      operacao(app, token, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { id, conversa_id: 'cv2', direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo: 'Escrita da tela', origem_externa: false } }], remover: [] }, mais)
+    expect((await adm`select setor_id, canal_id from conversa where escritorio_id = ${ESC} and id = 'cv2'`)[0]).toEqual({ setor_id: 'dp', canal_id: null })
+    for (const mais of [{}, { integrante: 'i-bpo' }]) {
+      const r = await gravar(bpo, 'zz-m-sem-setor', mais)
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'SEM_SETOR'])
+    }
+    const r = await gravar(dp, 'zz-m-do-dp')
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await adm`select id from mensagem where escritorio_id = ${ESC} and id in ('zz-m-sem-setor', 'zz-m-do-dp')`).map((x) => x.id)).toEqual(['zz-m-do-dp'])
+  })
   it('religada a outro cliente, a conta dele não recebe o resumo, o assunto nem os avisos da conversa de origem', async () => {
     const DO_C1 = ['Distrato do sócio Bruno', 'Bruno saiu devendo ao caixa', 'Combinar por fora com o Bruno']
     const [p] = await adm`select id from pessoa where escritorio_id = ${ESC} and nome = 'Contato do DP'`
