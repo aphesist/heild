@@ -808,10 +808,10 @@ function Auditoria() {
         classeLista="flex flex-col gap-1 text-xs"
         vazio={<p className="text-muted-foreground text-xs">{ator || ferr || negado ? 'Nenhum evento com estes filtros.' : 'Nenhum evento registrado ainda.'}</p>}
         render={(e) => (
-          <div className="truncate" title={`${e.ator_nome ?? ''} · ${e.texto}`}>
+          <TextoLinha title={`${e.ator_nome ?? ''} · ${e.texto}`}>
             <span className="text-muted-foreground tabular-nums">{new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> · <span className="font-mono">{e.ferramenta}</span> · {e.texto}
             {e.resultado === 'negado' && <Badge variant="erro">negado</Badge>}
-          </div>
+          </TextoLinha>
         )}
       />
       <span className="text-muted-foreground text-xs">

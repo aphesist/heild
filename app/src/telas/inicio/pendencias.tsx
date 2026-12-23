@@ -67,9 +67,9 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
               const cobrancas = cobrancasDe(loja, t)
               return (
                 <li key={t.id} className="flex items-center gap-2">
-                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer truncate text-left text-xs underline-offset-2 hover:underline">
-                    {t.codigo} · {t.titulo}
-                    {cobrancas > 0 && ` · ${cobrancas} ${cobrancas === 1 ? 'cobrança' : 'cobranças'}`}
+                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer text-left text-xs underline-offset-2 hover:underline">
+                    <TextoLinha>{t.codigo} · {t.titulo}
+                    {cobrancas > 0 && ` · ${cobrancas} ${cobrancas === 1 ? 'cobrança' : 'cobranças'}`}</TextoLinha>
                   </button>
                   {!compacta && (
                     <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => receber(t)} aria-label={`Marcar recebida: ${t.titulo}`}>

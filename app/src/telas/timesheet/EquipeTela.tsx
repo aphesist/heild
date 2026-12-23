@@ -504,9 +504,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   return (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                       <span className="min-w-0 grow basis-40">
-                        <span className="line-clamp-4 text-sm text-pretty">
+                        <TextoLinha className="text-sm">
                           {ts.nomeUsuario(s.usuario_dono_id)} · {rotuloMotivoContestacao(c.motivo)} → {c.correcao}
-                        </span>
+                        </TextoLinha>
                         <TextoLinha className="text-muted-foreground text-xs">
                           {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} · {ts.nomeCliente(s.cliente_id)}
                           {c.status === 'recusada' && c.motivo_recusa && ` · motivo: ${c.motivo_recusa}`}
@@ -538,9 +538,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   render={(s) => (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                     <span className="min-w-0 grow basis-40">
-                      <span className="line-clamp-4 text-sm text-pretty">
+                      <TextoLinha className="text-sm">
                         {ts.nomeUsuario(s.usuario_dono_id)} · {s.anomalia!.texto}
-                      </span>
+                      </TextoLinha>
                       <TextoLinha className="text-muted-foreground text-xs">
                         {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
                       </TextoLinha>

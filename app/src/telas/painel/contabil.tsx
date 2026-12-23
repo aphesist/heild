@@ -25,7 +25,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { TextoLinha } from '@/components/compostos/texto-linha'
+import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { Confianca } from '@/components/compostos/painel-aba'
 import { Carregando, EstadoErro, Quadro, SeloDemonstracao, useConfirmar, usePode, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -780,7 +780,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
               Imobilizado: {i.item} · {brl0(i.valor)} · depreciação {i.depreciacao}
             </li>
           ))}
-          <li>Inventário: {perfilS03(cliente).atividade === 'comercio' || perfilS03(cliente).atividade === 'industria' ? 'contagem de 31/12 agendada (CTB-046)' : 'não se aplica'}</li>
+          <li>Inventário: {perfilS03(cliente).atividade === 'comercio' || perfilS03(cliente).atividade === 'industria' ? semQuebrarCodigo('contagem de 31/12 agendada (CTB-046)') : 'não se aplica'}</li>
         </ul>
       )}
       {pend && <CartaoPendente id={pend} />}

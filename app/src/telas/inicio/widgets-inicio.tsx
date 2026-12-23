@@ -4,7 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { TextoLinha } from '@/components/compostos/texto-linha'
+import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { AvisoIntegrante } from '@/components/compostos/aviso-integrante'
 import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
 import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/components/compostos/calendario'
@@ -318,7 +318,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               <li key={e.id} className="flex gap-2.5 text-sm">
                 <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', e.tipo === 'integrante' ? 'bg-highlight' : e.tipo === 'sistema' ? 'bg-muted-foreground' : 'bg-foreground')} aria-hidden />
                 <span className="min-w-0">
-                  <span className="block leading-snug">{e.texto}</span>
+                  <span className="block leading-snug">{semQuebrarCodigo(e.texto)}</span>
                   <span className="text-muted-foreground block text-xs">
                     {e.quando} · {e.ator}
                   </span>
