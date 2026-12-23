@@ -196,7 +196,8 @@ export function UsuariosTela() {
           titulo="Equipe"
           sub={`${ativos} ${ativos === 1 ? 'ativo' : 'ativos'}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
           acao={
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {limite > 0 && ativos > limite && <Badge variant="destaque">{ativos - limite} acima do plano</Badge>}
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => setCriando(true)}>
                 <KeyIcon /> Criar com código
               </Button>
@@ -216,7 +217,7 @@ export function UsuariosTela() {
                 const prazo = a.codigo ? (venceu(a.codigo.expira_em) ? `venceu em ${quandoCompleto(a.codigo.expira_em)}` : `vale até ${quandoCompleto(a.codigo.expira_em)}`) : 'não gerado'
                 return (
                   <li key={u.id} data-codigo={u.email} data-estado={a.estado} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 first:pt-0 last:pb-0">
-                    <Pessoa nome={u.email} detalhe={`${rotuloPapel[u.papel]} · ${textoDosSetores(u)} · código ${prazo}`} onAbrir={() => setFicha(u.id)} />
+                    <Pessoa nome={u.email} detalhe={`${rotuloPapel[u.papel]} · ${textoDosSetores(u)}`} quando={`código ${prazo}`} onAbrir={() => setFicha(u.id)} />
                     <SeloAcesso estado={a.estado} />
                     <span className="flex flex-wrap gap-1">
                       <Button size="sm" variant="ghost" className="rounded-full" disabled={gerando} onClick={() => void gerarOutro(u, a.estado)}>
@@ -240,7 +241,7 @@ export function UsuariosTela() {
                 const setores = (c.setores_propostos ?? []).map((x) => nomeSetor(x as SetorIntegrante)).join(', ')
                 return (
                   <li key={c.id} data-convite={c.destino} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 first:pt-0 last:pb-0">
-                    <Pessoa nome={c.destino} detalhe={`${c.papel_proposto ? rotuloPapel[c.papel_proposto] : 'Membro'} · ${setores || (c.papel_proposto === 'administrador' ? 'todos os setores' : 'sem setor')} · convite por e-mail ${vencido ? 'vencido' : `vale até ${quandoCompleto(c.expira_em)}`}`} onAbrir={u ? () => setFicha(u.id) : undefined} />
+                    <Pessoa nome={c.destino} detalhe={`${c.papel_proposto ? rotuloPapel[c.papel_proposto] : 'Membro'} · ${setores || (c.papel_proposto === 'administrador' ? 'todos os setores' : 'sem setor')}`} quando={`convite por e-mail ${vencido ? 'vencido' : `vale até ${quandoCompleto(c.expira_em)}`}`} onAbrir={u ? () => setFicha(u.id) : undefined} />
                     {vencido ? <Badge variant="erro">Convite vencido</Badge> : <Badge variant="destaque">Aguardando primeiro acesso</Badge>}
                     <span className="flex flex-wrap gap-1">
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => reenviar(c)}>
@@ -288,7 +289,8 @@ export function UsuariosTela() {
                   <Pessoa
                     nome={nomeDe(u)}
                     foto={extras(u).foto}
-                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${u.excecoes.length} ${u.excecoes.length === 1 ? 'exceção' : 'exceções'}` : '', u.ultimoAcesso].filter(Boolean).join(' · ')}
+                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${u.excecoes.length} ${u.excecoes.length === 1 ? 'exceção' : 'exceções'}` : ''].filter(Boolean).join(' · ')}
+                    quando={u.ultimoAcesso}
                     onAbrir={() => setFicha(u.id)}
                     selos={
                       <>
@@ -358,11 +360,11 @@ export function UsuariosTela() {
 }
 
 /** A pessoa na linha: avatar, nome, selos e detalhe; a área toda abre a ficha. */
-function Pessoa({ nome, foto, detalhe, selos, onAbrir }: { nome: string; foto?: string; detalhe: string; selos?: React.ReactNode; onAbrir?: () => void }) {
+function Pessoa({ nome, foto, detalhe, quando, selos, onAbrir }: { nome: string; foto?: string; detalhe: string; /** Validade ou último acesso: nunca se corta. */ quando?: string; selos?: React.ReactNode; onAbrir?: () => void }) {
   return (
     <span className="relative flex min-w-0 grow basis-56 items-center gap-3 pointer-coarse:min-h-11">
       <Avatar nome={nome} foto={foto} />
-      <span className="min-w-0 flex-1">
+      <span className="@container min-w-0 flex-1">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           {onAbrir ? (
             // O botão cobre o bloco inteiro (after), sem aninhar os selos dentro dele. No toque ele segue
@@ -377,8 +379,12 @@ function Pessoa({ nome, foto, detalhe, selos, onAbrir }: { nome: string; foto?: 
           )}
           {selos}
         </span>
-        <span className="text-muted-foreground block truncate text-xs" title={detalhe}>
-          {detalhe}
+        {/* Estreito, são duas linhas; largo, uma. Só o que vem antes da data pode ser cortado. */}
+        <span className="text-muted-foreground flex min-w-0 flex-col text-xs @md:flex-row @md:gap-x-1">
+          <span className="min-w-0 truncate" title={detalhe}>
+            {detalhe}
+          </span>
+          {quando && <span className="@md:shrink-0 @md:before:mr-1 @md:before:content-['·']">{quando}</span>}
         </span>
       </span>
     </span>
