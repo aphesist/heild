@@ -1,7 +1,7 @@
 /**
  * O formato das chamadas entre a extensão e a API da Heild: tudo num módulo só.
  *
- * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 5c62fc0:
+ * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 8adfdaf:
  * `servidor/src/timesheet.ts` e `pacotes/timesheet/src/{diretas,extensao}.ts`), como manda o
  * adendo do EXTENSAO.md. O que ainda não foi publicado lá está marcado como PENDENTE.
  */
@@ -12,7 +12,7 @@ z.config({ jitless: true })
 
 export const CABECALHO_VERSAO = 'X-Heild-Extensao-Versao'
 
-/** Pulsos numa chamada. PENDENTE: a coordenação decidiu 120; o servidor publicado aceita 60. */
+/** Pulsos numa chamada: o máximo do servidor. */
 export const LOTE_MAXIMO = 60
 
 const Id = z.string().min(1).max(120)
@@ -37,15 +37,12 @@ export const SaidaVincular = z.object({
 
 /** `POST /v1/extensao/token`. */
 export const EntradaRenovar = z.object({ renovacao: z.string().min(1), versao_extensao: Versao }).strict()
-/**
- * PENDENTE: o giro do token. Quando vier `renovacao`, ela substitui a guardada; o anterior vale
- * no servidor enquanto o sucessor nunca foi usado.
- */
+/** Sempre gira. O anterior vale no servidor enquanto o sucessor nunca foi usado. */
 export const SaidaRenovar = z.object({
   token: z.string().min(1),
   expira_em: Instante,
-  renovacao: z.string().min(1).optional(),
-  renovacao_expira_em: Instante.optional(),
+  renovacao: z.string().min(1),
+  renovacao_expira_em: Instante,
 })
 
 /**
@@ -73,7 +70,7 @@ export const Portal = z.object({
 })
 export type Portal = z.infer<typeof Portal>
 
-/** PENDENTE: o servidor publicado não manda este campo; sem ele a captura fica desligada. */
+/** Desligada por padrão: o Administrador liga e cada pessoa dá a ciência na plataforma. */
 export const CapturaDownloads = z.object({
   ligada: z.boolean(),
   termo_versao: z.string().min(1),
@@ -104,6 +101,7 @@ export const Pulso = z
     em: Instante,
     portal: z.string().min(1).max(80),
     cnpj_detectado: Cnpj.optional(),
+    inscricao_detectada: z.string().regex(/^\d{8,14}$/).optional(),
     metodo_deteccao: MetodoDeteccao,
   })
   .strict()
@@ -118,8 +116,8 @@ export const AteDaPausa = z.enum(['30min', 'fim_do_dia', 'religar', 'retomar'])
 export type AteDaPausa = z.infer<typeof AteDaPausa>
 export const EntradaPausar = z.object({ ate: AteDaPausa, versao_extensao: Versao }).strict()
 
-/** O "sair": o dispositivo desliga a si mesmo. PENDENTE: `extensao.desvincular`. */
-export const EntradaRevogar = z.object({ dispositivo_id: Id, versao_extensao: Versao }).strict()
+/** O "sair": o dispositivo desliga a si mesmo. */
+export const EntradaDesvincular = z.object({ versao_extensao: Versao }).strict()
 
 export const EntradaContexto = z.object({ versao_extensao: Versao }).strict()
 export const SaidaContexto = z.object({
@@ -127,7 +125,7 @@ export const SaidaContexto = z.object({
   cliente: z.object({ id: Id, nome: z.string(), documento: z.string().nullable() }).nullable(),
 })
 
-/* PENDENTE (BE-E2): as duas ferramentas de documento não existem para o token do dispositivo. */
+/* PENDENTE (BE-E2): as duas ferramentas de documento ainda recusam o token do dispositivo. */
 export const EntradaPrepararEnvio = z
   .object({
     cliente_id: Id,

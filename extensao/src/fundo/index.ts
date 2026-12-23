@@ -37,7 +37,7 @@ async function desvincular() {
   const { vinculo, revogada } = await ler('vinculo', 'revogada')
   // Avisa o servidor, se der. A limpeza local acontece de qualquer jeito.
   if (vinculo && !revogada)
-    await chamar('extensao.revogar', { dispositivo_id: vinculo.dispositivo_id }, `desvincular:${vinculo.dispositivo_id}`).catch(() => {})
+    await chamar('extensao.desvincular', {}, `desvincular:${vinculo.dispositivo_id}`).catch(() => {})
   esquecerAcesso()
   await apagarChave()
   await chrome.storage.local.clear()

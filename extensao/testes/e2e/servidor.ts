@@ -60,12 +60,12 @@ export async function subirServidor(apiReal?: string) {
     reais: [] as { caminho: string; entrada: Record<string, unknown>; status: number; resposta: { resultado: string; dados?: Record<string, unknown>; codigo?: string; mensagem?: string } }[],
   }
   /** Sessão de demonstração de uma pessoa da equipe, como a plataforma teria. */
-  const sessaoReal = async () => {
-    const r = await fetch(`${apiReal}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: 'esc-andrade', usuario_id: 'u7' }) })
+  const sessaoReal = async (usuario = 'u7') => {
+    const r = await fetch(`${apiReal}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: 'esc-andrade', usuario_id: usuario }) })
     return ((await r.json()) as { token: string }).token
   }
-  const comSessao = async (caminho: string, corpo: unknown) => {
-    const r = await fetch(`${apiReal}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await sessaoReal()}`, 'idempotency-key': `teste-${randomBytes(8).toString('hex')}` }, body: JSON.stringify(corpo) })
+  const comSessao = async (caminho: string, corpo: unknown, usuario?: string) => {
+    const r = await fetch(`${apiReal}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await sessaoReal(usuario)}`, 'idempotency-key': `teste-${randomBytes(8).toString('hex')}` }, body: JSON.stringify(corpo) })
     return (await r.json()) as { resultado: string; dados: Record<string, unknown> }
   }
   const codigoReal = async () => String((await comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-12', navegador: 'chrome' })).dados.codigo)
@@ -117,7 +117,7 @@ export async function subirServidor(apiReal?: string) {
     if (estado.revogado || (t !== atual && t !== anterior)) return falha(401, 'SESSAO_INVALIDA')
     // Usar o sucessor mata o anterior. Repetir o anterior gera outro sucessor e mata o não usado.
     anterior = t
-    return ok({ ...acesso(), ...renovacaoNova() })
+    return ok({ dispositivo_id: 'dsp-1', ...acesso(), ...renovacaoNova() })
   }
 
   const cliente = { id: 'c1', nome: 'Padaria Pão Quente', documento: '11.222.333/0001-81' }
@@ -152,7 +152,7 @@ export async function subirServidor(apiReal?: string) {
       'extensao.configuracao': z.object({ versao_extensao: z.string() }).strict(),
       'extensao.pulso': z.union([c.EntradaPulso, c.EntradaLote]),
       'extensao.pausar': c.EntradaPausar,
-      'extensao.revogar': c.EntradaRevogar,
+      'extensao.desvincular': c.EntradaDesvincular,
       'timesheet.contexto_atual': c.EntradaContexto,
       'documento.preparar_envio': c.EntradaPrepararEnvio,
       'documento.registrar': c.EntradaRegistrar,
@@ -170,12 +170,15 @@ export async function subirServidor(apiReal?: string) {
       case 'extensao.configuracao':
         return ok(configuracao())
       case 'extensao.pulso':
-        return ok({ recebidos: Array.isArray(entrada.pulsos) ? entrada.pulsos.length : 1, descartados: {}, pausada_ate: estado.pausadaAte })
+        {
+        const n = Array.isArray(entrada.pulsos) ? entrada.pulsos.length : 1
+        return ok({ recebidos: n, descartados: {}, itens: Array.from({ length: n }, (_, indice) => ({ indice, resultado: 'aceito' })), pausada_ate: estado.pausadaAte })
+      }
       case 'extensao.pausar':
         return ok({ id: 've-1' })
-      case 'extensao.revogar':
+      case 'extensao.desvincular':
         estado.revogado = true
-        return ok({ id: entrada.dispositivo_id })
+        return ok({ dispositivo_id: 'dsp-1' })
       case 'timesheet.contexto_atual':
         return ok({ tarefa: null, cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
       case 'documento.preparar_envio': {

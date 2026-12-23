@@ -7,7 +7,7 @@
 - **Manifest V3** em TypeScript, um código para Chrome e Edge. Service worker sem estado próprio (só o token de acesso em memória); nenhum código remoto.
 - **Vínculo:** o botão "Vincular" abre `painel…/extensao/vincular?extensao=<id>`; a página manda o código de uso único por `externally_connectable`. A extensão só aceita nos 10 minutos depois do clique.
 - **Ciência:** é dada na página de vínculo; o servidor só gera o código com o termo aceito (`termo_versao` obrigatório), e sem código a extensão fica parada. A captura de downloads tem chave e ciência próprias, desligada por padrão.
-- **Pulso:** aba ativa de portal da lista, janela em foco, tecla ou clique nos últimos 60 s, no máximo 1 por minuto. Vai o id do portal, o método e o CNPJ; nunca URL, título ou conteúdo.
+- **Pulso:** aba ativa de portal da lista, janela em foco, tecla ou clique nos últimos 60 s, no máximo 1 por minuto. Vai o id do portal, o método e o CNPJ ou a inscrição; nunca URL, título ou conteúdo.
 - **Pausa** a um clique (30 min, até o fim do dia, até religar); também desliga os downloads.
 - **Fila local** com reenvio, 24 h e 1.500 itens no máximo. O pulso do minuto vai sozinho; o atraso vai em lote (um por minuto, até 60); em erro, a espera cresce (1, 2, 4, 8, 15 min). Lote recusado em definitivo é dividido até sobrar o item ruim, que sai.
 - **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado.
@@ -20,9 +20,9 @@
 
 `npm run typecheck`, `npm test` (32 de unidade) e `npm run test:e2e` (20 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
 
-**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 5c62fc0 e 7a189be, em demonstração, com Postgres local): 7 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação do token, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
+**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 8adfdaf, em demonstração, com Postgres local): 8 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação com giro do token, captura ligada pelo Administrador e com ciência chegando na configuração, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
 
-**Só contra o simulado** (o servidor publicado ainda não tem): giro do token (o anterior vale enquanto o sucessor não foi usado; token morto reapresentado revoga), incluindo a resposta perdida com o service worker encerrado; captura de downloads.
+**Só contra o simulado:** resposta de renovação perdida com o service worker encerrado, reapresentação de token morto e o envio de arquivos (o servidor ainda recusa o token do dispositivo em `documento.*`).
 
 **Não testado:**
 
@@ -35,14 +35,11 @@
 
 | # | Falta | Hoje, na extensão | Trilha |
 | --- | --- | --- | --- |
-| 1 | `documento.preparar_envio` e `documento.registrar` para o token do dispositivo (o publicado recusa) e o campo `captura_downloads` na configuração | A captura fica **desligada** contra o servidor atual | BE-E2 e BE-E7A |
-| 2 | Lote de 120 pulsos com resultado por item | Lote de 60, o máximo publicado; é a constante `LOTE_MAXIMO` | BE-E7A |
-| 3 | Giro do token: o anterior vale enquanto o sucessor nunca foi usado; token morto reapresentado revoga e grava evento | Já aceita `renovacao` nova na resposta; sem ela, mantém a atual | BE-E7A |
-| 4 | `extensao.desvincular` | Usa `extensao.revogar` com o próprio `dispositivo_id` | BE-E7A |
-| 5 | CORS do PUT de upload para `chrome-extension://<id>` do Chrome e do Edge, por configuração | O domínio do armazenamento **não** está nas permissões | BE-E2 |
-| 6 | CNPJ alfanumérico: o servidor tira as letras e exige 14 dígitos (correção pedida, com a regra de `be-dominio-cnpj`) | Envia como leu; a regra da extensão é a do domínio, com os casos dele nos testes | BE-E7A |
-| 7 | Inscrição estadual no pulso | Não é enviada (o esquema não tem o campo) | BE-E7A |
-| 8 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
+| 1 | `documento.preparar_envio` e `documento.registrar` aceitarem o token do dispositivo (`sessaoDaExtensao`); o escopo da BE-E7A já os lista | O aviso aparece e o envio falha com erro na tela | BE-E2 |
+| 2 | CORS do PUT de upload para `chrome-extension://<id>` do Chrome e do Edge, por configuração | O domínio do armazenamento **não** está nas permissões | BE-E2 |
+| 3 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
+
+O lote fica em 60 pulsos por chamada, o máximo do servidor (a coordenação tinha pedido 120). O servidor responde o resultado por item; como todo item recusado é definitivo, a extensão tira o lote inteiro da fila.
 
 ## Permissões e justificativas
 
@@ -65,7 +62,7 @@ Não pede `tabs`, `history`, `cookies`, `webRequest`, `<all_urls>`, `clipboardRe
 ## A credencial: o que protege e o que não protege
 
 - O token de renovação fica cifrado (AES-GCM) com chave **não extraível** no IndexedDB; o de acesso, só na memória; os scripts dos portais não leem o armazenamento.
-- **Protege** contra leitura do token por página, por outra extensão e por quem copia só o `chrome.storage`; com o giro no servidor (falta, item 3 acima), o reuso de um token já girado revoga o dispositivo.
+- **Protege** contra leitura do token por página, por outra extensão e por quem copia só o `chrome.storage`; o token de renovação gira a cada uso, o anterior vale enquanto o sucessor nunca foi usado, e um token morto reapresentado revoga o dispositivo.
 - **Não protege** contra quem tem acesso ao perfil do navegador em disco ou à máquina destravada: pode copiar o perfil inteiro, chave junto, e usá-lo até a revogação.
 
 ## Desvios do desenho
@@ -118,6 +115,6 @@ O formato das chamadas segue o servidor da BE-E7A, como manda o adendo do EXTENS
 
 **Finalidade única:** registrar o trabalho feito para cada cliente do escritório nos portais do governo, incluindo guardar os documentos baixados neles.
 
-**Dados coletados (formulário de privacidade):** informação de identificação do cliente do escritório (CNPJ); atividade da pessoa (houve entrada, sim ou não, por minuto e por portal); conteúdo de site (só o arquivo que a pessoa confirma enviar e o identificador do cliente). Não vende nem transfere dados a terceiros, não usa para outra finalidade e não usa para crédito. **Código remoto:** não.
+**Dados coletados (formulário de privacidade):** informação de identificação do cliente do escritório (CNPJ ou inscrição); atividade da pessoa (houve entrada, sim ou não, por minuto e por portal); conteúdo de site (só o arquivo que a pessoa confirma enviar e o identificador do cliente). Não vende nem transfere dados a terceiros, não usa para outra finalidade e não usa para crédito. **Código remoto:** não.
 
 **Política de privacidade:** ainda não existe. Publicar em `https://painel.heild.com.br/privacidade/extensao` (endereço proposto), com o mesmo texto do termo de ciência (subplano 05, 10.1): finalidade, o que é coletado, o que nunca é, quem vê, retenção (pulsos brutos 90 dias; fila local 24 h), pausa, contestação e contato do escritório como controlador.

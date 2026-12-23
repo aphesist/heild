@@ -82,7 +82,7 @@ export const renovar = () =>
       const atual = await decifrar(renovacao)
       const t = SaidaRenovar.parse(await post('/v1/extensao/token', { renovacao: atual }, {}))
       // O token novo vai para o disco antes de qualquer uso; o antigo só sai nessa gravação.
-      await guardarTokens({ token: t.token, expira_em: t.expira_em, renovacao: t.renovacao ?? atual, renovacao_expira_em: t.renovacao_expira_em ?? renovacao.expira_em })
+      await guardarTokens({ token: t.token, expira_em: t.expira_em, renovacao: t.renovacao, renovacao_expira_em: t.renovacao_expira_em })
       return t.token
     } catch (e) {
       if (e instanceof FalhaApi && (e.status === 401 || e.status === 403)) await revogar()

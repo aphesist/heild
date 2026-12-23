@@ -86,7 +86,8 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
     expect(lote.resposta.dados).toMatchObject({ recebidos: 3 })
     const renovacao = para('/v1/extensao/token').at(-1)!
     expect(renovacao.status, JSON.stringify(renovacao.resposta)).toBe(200)
-    expect(SaidaRenovar.safeParse(renovacao.resposta.dados).success).toBe(true)
+    const nova = SaidaRenovar.parse(renovacao.resposta.dados)
+    expect(nova.renovacao).not.toBe(renovacao.entrada.renovacao)
   })
 
   it('pausa e volta', async () => {
@@ -98,6 +99,16 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
     await popup.waitForSelector('[data-estado="capturando"]')
     await ateQue(() => para('extensao.pausar').length === 2, 'religar')
     expect(para('extensao.pausar').map((r) => r.status)).toEqual([200, 200])
+  })
+
+  it('captura ligada pelo Administrador e com a ciência chega à extensão', async () => {
+    const config = async () => (await armazem()).configuracao as { captura_downloads: { ligada: boolean; ciencia_aceita_em: string | null } }
+    expect((await config()).captura_downloads).toMatchObject({ ligada: false, ciencia_aceita_em: null })
+    expect((await a.servidor.comSessao('/v1/ferramentas/timesheet.configurar', { captura_downloads: true }, 'u1')).resultado).toBe('ok')
+    expect((await a.servidor.comSessao('/v1/ferramentas/extensao.captura.consentir', { termo_versao: '1', aceita: true })).resultado).toBe('ok')
+    await pedir({ tipo: 'atualizar' })
+    await ateQue(async () => (await config()).captura_downloads.ciencia_aceita_em, 'ciência na configuração')
+    expect((await config()).captura_downloads.ligada).toBe(true)
   })
 
   it('o vínculo e o contexto atual vêm no formato do contrato', async () => {
@@ -114,7 +125,7 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
   it('desvincular revoga o dispositivo no servidor', async () => {
     await estado()
     await pedir({ tipo: 'desvincular' })
-    const [r] = para('extensao.revogar')
+    const [r] = para('extensao.desvincular')
     expect(r!.status, JSON.stringify(r!.resposta)).toBe(200)
     expect(await estado()).toBe('desvinculada')
   })

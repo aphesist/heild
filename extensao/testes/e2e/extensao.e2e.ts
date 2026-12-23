@@ -339,9 +339,9 @@ describe('extensão', () => {
     for (const foraDoAr of [false, true]) {
       await vincular()
       a.servidor.estado.foraDoAr = foraDoAr
-      const antes = chamadas('extensao.revogar').length
+      const antes = chamadas('extensao.desvincular').length
       await pedir({ tipo: 'desvincular' })
-      expect(chamadas('extensao.revogar').length).toBe(antes + (foraDoAr ? 0 : 1))
+      expect(chamadas('extensao.desvincular').length).toBe(antes + (foraDoAr ? 0 : 1))
       const disco = await armazem()
       expect([disco.vinculo, disco.renovacao, disco.fila]).toEqual([undefined, undefined, undefined])
       expect(await abrirPopup()).toBe('desvinculada')

@@ -58,11 +58,12 @@ export async function tique(sender: chrome.runtime.MessageSender, i: Identificac
       agora,
     }
     if (!devePulsar(condicoes)) return false
-    // O servidor não recebe inscrição estadual: sem CNPJ, o pulso vai sem identificador.
+    const inscricao = /^\d{8,14}$/.test(i.inscricao_detectada ?? '') ? i.inscricao_detectada : undefined
     const entrada = Pulso.parse({
       portal: portal.id,
-      metodo_deteccao: cnpj.success ? metodo : 'nenhum',
+      metodo_deteccao: cnpj.success || inscricao ? metodo : 'nenhum',
       ...(cnpj.success ? { cnpj_detectado: cnpj.data } : {}),
+      ...(inscricao ? { inscricao_detectada: inscricao } : {}),
       em: new Date(agora).toISOString(),
     })
     await colocarNaFila({ ferramenta: 'extensao.pulso', entrada, chave: `pulso:${tudo.vinculo!.dispositivo_id}:${minutoDe(agora)}`, criado_em: agora })

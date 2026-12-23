@@ -23,7 +23,7 @@ async function desenhar() {
     if (!c?.ligada) return [h('p', { class: 'suave' }, 'Desligada. Quem liga é o Administrador do escritório.')]
     const texto = h('p', {}, 'Quando você baixa um arquivo num portal da lista, a extensão pergunta se é para guardá-lo no Arquivos do cliente. Nada sobe sem o seu clique.')
     if (!c.ciencia_aceita_em)
-      return [texto, h('p', { class: 'atencao' }, 'Falta a sua ciência para esta função.'), h('div', { class: 'linha' }, botao('Dar ciência na Heild', () => pedir({ tipo: 'vincular_abrir' }), true))]
+      return [texto, h('p', { class: 'atencao' }, 'Falta a sua ciência para esta função. Ela é dada na Heild; depois, vale aqui em até 15 minutos.')]
     if (!temDownloads)
       return [texto, h('p', { class: 'atencao' }, 'Falta a permissão do navegador para ver os downloads.'), h('div', { class: 'linha' }, botao('Permitir', permitirDownloads, true))]
     return [texto, h('p', { class: 'sucesso' }, '✓ Ligada neste navegador.')]
@@ -34,7 +34,7 @@ async function desenhar() {
     secao('O que é registrado',
       lista([
         'Um sinal por minuto, só com a aba de um portal da lista à frente e se houve tecla ou clique no último minuto (sim ou não).',
-        'O portal da lista e o CNPJ do cliente. A página é lida aqui no navegador só para achar esse identificador.',
+        'O portal da lista e o CNPJ ou a inscrição do cliente. A página é lida aqui no navegador só para achar esse identificador.',
         'As pausas, que aparecem só no seu Meu tempo.',
       ])),
     secao('O que nunca é registrado',
