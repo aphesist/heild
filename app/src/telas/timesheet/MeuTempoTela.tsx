@@ -9,7 +9,7 @@ import { Segmentado } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
 import { limitesIa } from '@/dados/timesheet'
 import { rotuloAtividade } from '@/dados/timesheet-catalogo'
-import { agoraDemo, competenciaDe, diaDe, duracaoMin, fmtH, fmtHoras, HOJE_TS, hm, rotuloCompetencia, rotuloDia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
+import { agoraDemo, competenciaDe, diaDe, duracaoMin, fmtH, fmtHoras, fmtMaquina, HOJE_TS, hm, rotuloCompetencia, rotuloDia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import { useAparencia } from '@/hooks/useAparencia'
 import { repos, rotuloMotivoContestacao } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
@@ -108,8 +108,8 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
       {extrasMes.length > 0 && <p className="text-muted-foreground border-t pt-1.5 text-xs">Total: {fmtHoras(extrasMes.reduce((t, s) => t + duracaoMin(s), 0))}. Vão para a comanda do Financeiro, que cobra o extra (fase 3).</p>}
     </Caixa>
   )
-  // No mês a coluna larga é curta: a lista de contestações vai para lá em vez de esticar só a lateral.
-  const contestacoesLargas = vista === 'mes'
+  // No mês, e no dia com poucas linhas, a coluna larga é curta: a lista de contestações vai para lá em vez de esticar só a lateral.
+  const contestacoesLargas = vista === 'mes' || (vista === 'dia' && visiveis.length < 6 && contestacoes.length > 2)
   const minhasContestacoes = (
     <Caixa>
       <Pergunta>Minhas contestações</Pergunta>
@@ -380,7 +380,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
             <Caixa>
               <Pergunta>O que os meus integrantes fizeram {dia === HOJE_TS ? 'hoje' : 'no dia'}?</Pergunta>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <Numero valor={`${Math.round(maquina)} min`} rotulo="de máquina" />
+                <Numero valor={fmtMaquina(maquina)} rotulo="de máquina" />
                 <Numero valor={fmtHoras(poupadas)} rotulo="poupadas (estim.)" />
                 <Numero valor={`${limitesIa.cincoHoras}%`} rotulo="do limite de 5 h" />
                 <Numero valor={`${limitesIa.seteDias}%`} rotulo="do limite de 7 dias" />
@@ -400,7 +400,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                       <span className="min-w-0 flex-1 wrap-anywhere">
                         {t.nome}: {a.rotulo}
                         <span className="text-muted-foreground block text-xs tabular-nums">
-                          {hm(a.inicio)} · {Math.round((a.custo?.maquina_seg ?? 0) / 60)} min de máquina
+                          {hm(a.inicio)} · {fmtMaquina((a.custo?.maquina_seg ?? 0) / 60)} de máquina
                         </span>
                       </span>
                       <Button size="icon-sm" variant="ghost" className="shrink-0 rounded-full" aria-label={`Abrir o chat de ${t.nome}`} onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: a.ator_id })}>

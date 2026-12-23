@@ -18,7 +18,8 @@ for (const a of abas.painel) {
 }
 for (const a of abas.crm) rotas.push({ grupo: 'CRM e interna', rota: `#/crm/${a}` })
 for (const a of abas.interna) rotas.push({ grupo: 'CRM e interna', rota: `#/interna/${a}` })
-for (const a of abas.timesheet) rotas.push({ grupo: 'Timesheet', rota: `#/timesheet/${a}` })
+// Com o cliente no endereço: sem ele, a tela herda o da rota anterior e o que se mede depende da ordem.
+for (const a of abas.timesheet) for (const c of ['todos', 'c1']) rotas.push({ grupo: 'Timesheet', rota: `#/timesheet/${a}?cliente=${c}` })
 for (const a of abas.financeiro) rotas.push({ grupo: 'Financeiro', rota: `#/financeiro/${a}` })
 for (const a of abas.bpo) {
   rotas.push({ grupo: 'BPO', rota: `#/bpo/${a}?cliente=todos` })
@@ -37,11 +38,11 @@ const rotasDetalhe = [
   detalhe('Tarefas e trilhas', '#/painel/fiscal?cliente=todos&tarefa=t1', 'ficha-tarefa-aguardar', ['Aguardar órgão']),
   detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&ficha=c2', 'ficha-cliente'),
   detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&trilha=c2', 'trilha'),
-  detalhe('Timesheet', '#/timesheet/meu', 'semana', ['Semana']),
-  detalhe('Timesheet', '#/timesheet/meu', 'mes', ['Mês']),
-  detalhe('Timesheet', '#/timesheet/meu', 'lancar', ['Lançar tempo']),
-  detalhe('Timesheet', '#/timesheet/meu', 'portais', ['Ver portais']),
-  detalhe('Timesheet', '#/timesheet/equipe', 'ausencia', ['Ausência']),
+  detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'semana', ['Semana']),
+  detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'mes', ['Mês']),
+  detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'lancar', ['Lançar tempo']),
+  detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'portais', ['Ver portais']),
+  detalhe('Timesheet', '#/timesheet/equipe?cliente=todos', 'ausencia', ['Ausência']),
   detalhe('CRM e interna', '#/interna/conversas?conversaInterna=ci-s05-grupo-fechamento', 'grupo'),
 ]
 module.exports = { abas, rotas, rotasApp, rotasContratantes, rotasDetalhe }
