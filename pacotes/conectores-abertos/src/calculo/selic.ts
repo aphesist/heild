@@ -26,7 +26,25 @@ export async function mensais(fonte: Fonte, indice: 'selic_mensal' | 'ipca' | 'i
       throw new ErroFonte('INDISPONIVEL', `A Selic de ${nomeDoMes(c)} que tenho foi lida antes de o mês fechar.`, fonte.nome)
     meses.push({ competencia: c, taxa })
   }
-  return { meses, procedencias: r.procedencias }
+  const procedencias = [...r.procedencias]
+  if (indice === 'selic_mensal') for (const m of meses) procedencias.push(...(await conferirComADiaria(fonte, m)))
+  return { meses, procedencias }
+}
+
+/** Por quanto tempo depois de encerrado o mês publicado ainda é conferido contra a série diária. */
+const CONFERIR_ATE_MS = 40 * 86_400_000
+
+/**
+ * O relógio não basta: logo depois da virada a fonte ainda pode ter o mês pela metade. O mensal
+ * recém-fechado tem de ser a composição das diárias (nos 371 meses de 1996 a 11/2026, é).
+ */
+async function conferirComADiaria(fonte: Fonte, m: { competencia: string; taxa: string }) {
+  if (fonte.agora().getTime() - fimDoMes(m.competencia) >= CONFERIR_ATE_MS) return []
+  const r = await fatorDiario(fonte, `${m.competencia}-01`, `${somarMeses(m.competencia, 1)}-01`)
+  const composta = r.fator.menos(Decimal.um).vezes(Decimal.de(100)).fixo(2)
+  if (composta !== Decimal.de(m.taxa).fixo(2))
+    throw new ErroFonte('DADO_NAO_PUBLICADO', `A Selic de ${nomeDoMes(m.competencia)} publicada (${m.taxa}%) não bate com a das diárias (${composta}%): o mês ainda não está fechado na fonte.`, fonte.nome)
+  return r.procedencias
 }
 
 /**

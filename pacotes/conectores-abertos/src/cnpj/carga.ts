@@ -55,20 +55,25 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
   const nomes = o.arquivos.map((a) => basename(a))
   const faltam = ARQUIVOS_DO_MES.filter((n) => !nomes.includes(n))
   const [versao] = await sql`select mes, amostra from fontes.cnpj_versao`
-  if (versao && versao.mes === o.mes && !versao.amostra) {
+  // `recomecar` refaz um mês já publicado; e um preparo em andamento (refazer interrompido) continua.
+  const [emPreparo] = await sql`select 1 from pg_tables where schemaname = 'fontes_carga' and tablename = 'cnpj_empresa'`
+  if (versao && versao.mes === o.mes && !versao.amostra && !o.recomecar && !emPreparo) {
     dizer(`O mês ${o.mes} já está publicado.`)
     return { arquivos: [], indices_ms: 0, publicada: true, duplicadas: 0 }
   }
   // Arquivo republicado ou trocado não pode emendar no que já entrou: o mês recomeça.
   const identidades = new Map<string, { bytes: number; crc: number | null }>()
   for (const a of o.arquivos) identidades.set(basename(a), { bytes: statSync(a).size, crc: o.amostra ? null : await crcDoZip(a) })
-  const anteriores = await sql`select arquivo, bytes, crc from fontes.cnpj_carga where mes = ${o.mes}`
+  const anteriores = await sql`select arquivo, bytes, crc, amostra from fontes.cnpj_carga where mes = ${o.mes}`
+  // Linha de amostra não vale para a carga completa, nem o contrário (nem amostra de outro tamanho).
+  const outroModo = anteriores.some((p) => (p.amostra === null ? null : Number(p.amostra)) !== (o.amostra ?? null))
+  if (outroModo) dizer(`O preparo de ${o.mes} era de outro modo (amostra ou completa): recomeça do zero.`)
   const trocado = anteriores.find((p) => {
     const i = identidades.get(p.arquivo as string)
     return i !== undefined && (Number(p.bytes) !== i.bytes || (p.crc !== null && i.crc !== null && Number(p.crc) !== i.crc))
   })
   if (trocado) dizer(`${trocado.arquivo} mudou desde a última rodada: o preparo de ${o.mes} recomeça do zero.`)
-  await preparar(sql, o.mes, Boolean(trocado) || Boolean(o.recomecar))
+  await preparar(sql, o.mes, outroModo || Boolean(trocado) || Boolean(o.recomecar))
 
   const ordenados = [...o.arquivos].sort((a, b) => ARQUIVOS_DO_MES.indexOf(basename(a)) - ARQUIVOS_DO_MES.indexOf(basename(b)))
   const medidas: MedidaArquivo[] = []
@@ -79,6 +84,10 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
     const [p] = await sql`select linhas, descartadas, concluido_em from fontes.cnpj_carga where mes = ${o.mes} and arquivo = ${nome}`
     if (p?.concluido_em) continue
     const inicio = Date.now()
+    // O CRC do arquivo INTEIRO é conferido antes do primeiro lote: linha de arquivo corrompido
+    // nunca chega ao preparo (e não fica lá quando o arquivo é baixado de novo). Custa uma
+    // descompressão a mais por arquivo.
+    if (!o.amostra) await conferirArquivo(caminho)
     const m = await carregarArquivo(sql, o, caminho, destino.tabela, destino.extra, { linhas: Number(p?.linhas ?? 0), descartadas: Number(p?.descartadas ?? 0), ...identidades.get(nome)! }, lote)
     medidas.push({ arquivo: nome, tabela: destino.tabela.nome, ...m, ms: Date.now() - inicio, bytes: statSync(caminho).size })
     dizer(`${nome}: ${m.linhas} linhas (${m.descartadas} descartadas) em ${Date.now() - inicio} ms`)
@@ -91,6 +100,11 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
   const inicio = Date.now()
   const duplicadas = await publicar(sql, o.mes, Boolean(o.amostra) || faltam.length > 0, dizer)
   return { arquivos: medidas, indices_ms: Date.now() - inicio, publicada: true, duplicadas }
+}
+
+async function conferirArquivo(caminho: string) {
+  const fluxo = conteudoDoZip(caminho)
+  while (!(await fluxo.next()).done);
 }
 
 /** Tabelas de preparo do mês. Preparo de outro mês é descartado. */
@@ -123,7 +137,7 @@ async function carregarArquivo(sql: Sql, o: OpcoesCarga, caminho: string, t: Tab
         fluxo.end()
         await finished(fluxo)
       }
-      await tx`insert into fontes.cnpj_carga (mes, arquivo, linhas, descartadas, bytes, crc, concluido_em) values (${o.mes}, ${nome}, ${total}, ${descartadas}, ${ja.bytes}, ${ja.crc}, ${fim ? tx`now()` : null})
+      await tx`insert into fontes.cnpj_carga (mes, arquivo, linhas, descartadas, bytes, crc, amostra, concluido_em) values (${o.mes}, ${nome}, ${total}, ${descartadas}, ${ja.bytes}, ${ja.crc}, ${o.amostra ?? null}, ${fim ? tx`now()` : null})
         on conflict (mes, arquivo) do update set linhas = excluded.linhas, descartadas = excluded.descartadas, concluido_em = excluded.concluido_em`
     })
     buffer = []
@@ -150,26 +164,35 @@ async function carregarArquivo(sql: Sql, o: OpcoesCarga, caminho: string, t: Tab
 }
 
 /**
- * Cria a chave; se o arquivo da Receita trouxer chave repetida, remove as sobras (poucas) e
- * cria de novo, sem perder as horas de carga. Muitas repetidas é arquivo errado: para.
+ * Cria a chave; se o arquivo da Receita trouxer linha repetida IDÊNTICA, remove as sobras
+ * (poucas) e cria de novo, sem perder as horas de carga. Muitas é arquivo errado, e a mesma
+ * chave com dados diferentes não se escolhe no escuro: nos dois casos para.
  */
 async function criarChave(sql: Sql, t: Tabela, dizer: (m: string) => void): Promise<number> {
   const alvo = `fontes_carga.${t.nome}`
   const chave = t.chave.join(', ')
   const criar = () => sql.unsafe(`alter table ${alvo} add constraint ${t.nome}_pkey primary key (${chave})`)
+  const repetida = (e: unknown) => (e as { code?: string }).code === '23505'
   try {
     await criar()
     return 0
   } catch (e) {
-    if ((e as { code?: string }).code !== '23505') throw e
+    if (!repetida(e)) throw e
   }
-  const sobras = `select ctid from (select ctid, row_number() over (partition by ${chave}) as n from ${alvo}) x where n > 1`
+  const chaves = `select ${chave} from ${alvo} group by ${chave} having count(*) > 1`
+  const sobras = `select ctid from (select ctid, row_number() over (partition by x::text) as n from ${alvo} x where (${chave}) in (${chaves})) y where n > 1`
   const [c] = await sql.unsafe(`select (select count(*) from (${sobras}) s)::bigint as repetidas, (select count(*) from ${alvo})::bigint as total`)
   const repetidas = Number(c!.repetidas)
   if (repetidas > 5 && repetidas > Number(c!.total) / 1000) throw new Error(`${t.nome}: ${repetidas} linhas com chave repetida. Confira os arquivos do mês (--recomecar descarta o preparo).`)
   await sql.unsafe(`delete from ${alvo} where ctid in (${sobras})`)
-  dizer(`${t.nome}: ${repetidas} linha(s) com chave repetida removida(s).`)
-  await criar()
+  try {
+    await criar()
+  } catch (e) {
+    if (!repetida(e)) throw e
+    const quais = (await sql.unsafe(`${chaves} order by ${chave} limit 5`)).map((l) => Object.values(l).join('/'))
+    throw new Error(`${t.nome}: chave repetida com dados diferentes (${quais.join(', ')}). Confira os arquivos do mês (--recomecar descarta o preparo).`)
+  }
+  dizer(`${t.nome}: ${repetidas} linha(s) idêntica(s) repetida(s) removida(s).`)
   return repetidas
 }
 

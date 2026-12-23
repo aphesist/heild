@@ -35,6 +35,8 @@ create table fontes.cnpj_carga (
   descartadas bigint not null default 0,
   bytes bigint not null,
   crc bigint,
+  -- Linhas por arquivo quando é amostra; nulo na carga completa.
+  amostra integer,
   concluido_em timestamptz,
   primary key (mes, arquivo)
 );

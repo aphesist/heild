@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "f0f87766e06ae670",
+    "version": "cefba57dd7c679b3",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -10102,7 +10102,7 @@
     "/v1/ferramentas/calculo.cambio": {
       "post": {
         "operationId": "calculo_cambio",
-        "summary": "Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Sem boletim no dia, usa o anterior e diz qual.",
+        "summary": "Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Em dia não útil, usa o anterior e diz qual; dia útil ainda sem fechamento é erro.",
         "tags": [
           "plataforma"
         ],
@@ -13016,7 +13016,7 @@
     "/v1/ferramentas/calculo.multa_juros": {
       "post": {
         "operationId": "calculo_multa_juros",
-        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal. `regra_vencimento` é da obrigação: o que acontece quando o vencimento cai em dia sem expediente bancário (`antecipa`, `prorroga`) ou `ja_ajustado` se a data informada já é a efetiva.",
+        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS e FGTS são recusados. Em `irpj` e `csll` informe `quota` (`unica` para quota única ou estimativa); a 2ª e a 3ª quotas ainda não são calculadas. `iof`: informe a data da guia (dia útil).",
         "tags": [
           "plataforma"
         ],
@@ -13029,6 +13029,35 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "tributo": {
+                    "type": "string",
+                    "enum": [
+                      "inss_dctfweb",
+                      "contribuinte_individual",
+                      "pis_cofins",
+                      "ipi",
+                      "irpj",
+                      "csll",
+                      "irrf",
+                      "retencoes_pis_cofins_csll",
+                      "iof",
+                      "das",
+                      "empregador_domestico",
+                      "dae_mei_empregado",
+                      "iss",
+                      "icms",
+                      "fgts"
+                    ]
+                  },
+                  "quota": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "2",
+                      "3",
+                      "unica"
+                    ]
+                  },
                   "valor_centavos": {
                     "type": "integer",
                     "minimum": 0,
@@ -13036,14 +13065,6 @@
                   },
                   "vencimento": {
                     "type": "string"
-                  },
-                  "regra_vencimento": {
-                    "type": "string",
-                    "enum": [
-                      "antecipa",
-                      "prorroga",
-                      "ja_ajustado"
-                    ]
                   },
                   "pagamento": {
                     "type": "string"
@@ -13057,9 +13078,9 @@
                   }
                 },
                 "required": [
+                  "tributo",
                   "valor_centavos",
                   "vencimento",
-                  "regra_vencimento",
                   "pagamento"
                 ],
                 "additionalProperties": false
@@ -13744,7 +13765,7 @@
     "/v1/ferramentas/calendario.feriados": {
       "post": {
         "operationId": "calendario_feriados",
-        "summary": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. 31/12 não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
+        "summary": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. O último dia útil do ano não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
         "tags": [
           "plataforma"
         ],

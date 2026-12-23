@@ -8,10 +8,10 @@ import type { Procedencia } from '../nucleo/fonte.ts'
  * cálculo depende de fonte fora do ar). Conferido contra os 7.777 dias publicados na série 11
  * do SGS de 1996 a 22/12/2026. Três calendários:
  *
- *  - `bancario` (vencimento e pagamento): sem Carnaval, Corpus Christi e 31/12, quando não há
- *    expediente bancário ao público;
+ *  - `bancario` (vencimento e pagamento): sem Carnaval, Corpus Christi e o último dia útil do
+ *    ano, quando não há atendimento bancário ao público (Resolução CMN 4.880/2020, art. 3º);
  *  - `nacional`: só os feriados de lei;
- *  - `selic`: os dias em que há Selic diária (31/12 tem).
+ *  - `selic`: os dias em que há Selic diária e PTAX (o último dia útil do ano tem).
  *
  * Estadual e municipal entram por quem chama.
  */
@@ -33,7 +33,11 @@ export class Calendario {
     if (!m) {
       const lista = calculados(ano).filter((f) => this.tipo !== 'nacional' || !SO_BANCARIO.has(f.nome))
       m = new Map(lista.map((f) => [f.data, f.nome]))
-      if (this.tipo === 'bancario') m.set(`${ano}-12-31`, 'Sem expediente bancário ao público')
+      if (this.tipo === 'bancario') {
+        let ultimo = `${ano}-12-31`
+        while (diaDaSemana(ultimo) % 6 === 0 || m.has(ultimo)) ultimo = somarDias(ultimo, -1)
+        m.set(ultimo, 'Sem expediente bancário ao público (último dia útil do ano)')
+      }
       this.anos.set(ano, m)
     }
     return m

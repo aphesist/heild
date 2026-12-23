@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Calendario } from '../calculo/calendario.ts'
 import { hojeEmBrasilia, mesDe, somarDias, somarMeses } from '../nucleo/datas.ts'
 import { jsonComNumerosEmTexto } from '../nucleo/decimal.ts'
 import { ErroFonte } from '../nucleo/erro.ts'
@@ -80,7 +81,17 @@ export interface CotacaoFechamento {
   venda: string
 }
 
-/** A PTAX de fechamento mais recente em `data` ou antes (fim de semana e feriado não têm boletim). */
+/** Não há dia útil depois de `cotacao` até `data`: só assim a cotação anterior vale para `data`. */
+function cobre(cotacao: string, data: string) {
+  const calendario = new Calendario('selic')
+  for (let d = somarDias(cotacao, 1); d <= data; d = somarDias(d, 1)) if (calendario.util(d)) return false
+  return true
+}
+
+/**
+ * A PTAX de fechamento de `data`, ou a anterior quando `data` não é dia útil. Dia útil ainda sem
+ * fechamento é erro, nunca a cotação da véspera.
+ */
 export async function ptax(fonte: Fonte, moeda: string, data: string): Promise<{ cotacao: CotacaoFechamento; procedencia: Procedencia }> {
   const hoje = hojeEmBrasilia(fonte.agora())
   if (data > hoje) throw new ErroFonte('DADO_NAO_PUBLICADO', 'Não há cotação para data futura.', fonte.nome)
@@ -96,10 +107,12 @@ export async function ptax(fonte: Fonte, moeda: string, data: string): Promise<{
       return { value: v.value.filter((c) => c.tipoBoletim.startsWith('Fechamento')) }
     },
     esquema: Ptax,
-    // Dia passado não muda; o de hoje muda quando sai o fechamento.
-    validadeMs: (v) => (data < hoje || v.value.some((c) => c.dataHoraCotacao.slice(0, 10) === data) ? 30 * DIA : HORA / 6),
+    // Cotação que cobre a data não muda; a que ainda falta é buscada de novo em minutos.
+    validadeMs: (v) => (v.value.some((c) => cobre(c.dataHoraCotacao.slice(0, 10), data)) ? 30 * DIA : HORA / 6),
   })
   const ultima = [...r.valor.value].sort((a, b) => a.dataHoraCotacao.localeCompare(b.dataHoraCotacao)).at(-1)
   if (!ultima) throw new ErroFonte('NAO_ENCONTRADO', `O Banco Central não tem cotação de ${moeda} perto dessa data.`, fonte.nome)
+  if (!cobre(ultima.dataHoraCotacao.slice(0, 10), data))
+    throw new ErroFonte('DADO_NAO_PUBLICADO', `O fechamento de ${moeda} de ${data.split('-').reverse().join('/')} ainda não foi publicado.`, fonte.nome)
   return { cotacao: { data_da_cotacao: ultima.dataHoraCotacao.slice(0, 10), compra: ultima.cotacaoCompra, venda: ultima.cotacaoVenda }, procedencia: r.procedencia }
 }

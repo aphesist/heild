@@ -10,14 +10,38 @@ import { feriados } from './fontes/feriados.ts'
 import { normas } from './fontes/senado.ts'
 import { cnaes, municipios, ncm, simples } from './fontes/tabelas.ts'
 import type { Fontes } from './fontes/todas.ts'
-import { CompetenciaIso, existe, hojeEmBrasilia, mesDe, somarMeses } from './nucleo/datas.ts'
+import { CompetenciaIso, diasEntre, existe, hojeEmBrasilia, mesDe, somarMeses } from './nucleo/datas.ts'
 import { Decimal } from './nucleo/decimal.ts'
 import { ErroFonte } from './nucleo/erro.ts'
 import type { Procedencia } from './nucleo/fonte.ts'
 
 /** A regra usada nas parcelas de multa e juros. Não há fonte oficial que diga a do Sicalc. */
 const ARREDONDAMENTO = { regra: 'centavo_mais_proximo_por_parcela', conferido_com_sicalc: false }
-const NOTA_DO_ARREDONDAMENTO = 'Cada parcela arredondada ao centavo mais próximo. Não conferido contra o Sicalc: a guia pode diferir em 1 centavo por parcela.'
+const NOTA_DO_ARREDONDAMENTO = 'Cada parcela arredondada ao centavo mais próximo. Não conferido contra o Sicalc: confira o valor na guia antes de pagar.'
+
+/**
+ * O que acontece com o vencimento em dia sem expediente bancário, por tributo (o chamador não
+ * escolhe). `null`: fora desta ferramenta. `dia_util`: o prazo já é definido em dias úteis.
+ */
+const TRIBUTOS = {
+  inss_dctfweb: 'antecipa',
+  contribuinte_individual: 'prorroga',
+  pis_cofins: 'antecipa',
+  ipi: 'antecipa',
+  irpj: 'antecipa',
+  csll: 'antecipa',
+  irrf: 'antecipa',
+  retencoes_pis_cofins_csll: 'antecipa',
+  iof: 'dia_util',
+  das: 'prorroga',
+  empregador_domestico: 'antecipa',
+  dae_mei_empregado: 'antecipa',
+  iss: null,
+  icms: null,
+  fgts: null,
+} as const
+type Tributo = keyof typeof TRIBUTOS
+const FORA: Partial<Record<Tributo, string>> = { iss: 'é municipal', icms: 'é estadual', fgts: 'não segue a Lei 9.430/1996 (use o FGTS Digital)' }
 
 export interface OpcoesFerramentas {
   fontes: () => Fontes
@@ -129,7 +153,7 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
       },
     ),
 
-    ferramenta('calendario.feriados', 'Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. 31/12 não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).', z.object({ ano: z.number().int().min(2000).max(2100), calendario: Calendarios.default('bancario') }).strict(), async (e) => {
+    ferramenta('calendario.feriados', 'Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. O último dia útil do ano não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).', z.object({ ano: z.number().int().min(2000).max(2100), calendario: Calendarios.default('bancario') }).strict(), async (e) => {
       const r = await feriados(f().brasilapi_feriados, e.ano)
       const lista = e.calendario === 'bancario' ? r.feriados : r.feriados.filter((x) => x.nome !== 'Carnaval' && x.nome !== 'Corpus Christi')
       return { ano: e.ano, calendario: e.calendario, feriados: lista, fontes: [r.procedencia] }
@@ -166,13 +190,13 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
           const motivo = cal.motivoDeNaoSerUtil(e.data)
           resultado = { ...base, util: motivo === null, motivo, resultado: cal.ajustar(e.data, e.sentido === 'proximo' ? 1 : -1) }
         }
-        return calculado('calculo.dias_uteis', e, resultado, ['Sábado, domingo e feriado nacional (calculado pela lei) não contam.', ...(e.calendario === 'bancario' ? ['No calendário bancário, Carnaval, Corpus Christi e 31/12 também não.'] : [])], [doCalendario()])
+        return calculado('calculo.dias_uteis', e, resultado, ['Sábado, domingo e feriado nacional (calculado pela lei) não contam.', ...(e.calendario === 'bancario' ? ['No calendário bancário, Carnaval, Corpus Christi e o último dia útil do ano também não.'] : [])], [doCalendario()])
       },
     ),
 
     ferramenta(
       'calculo.cambio',
-      'Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Sem boletim no dia, usa o anterior e diz qual.',
+      'Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Em dia não útil, usa o anterior e diz qual; dia útil ainda sem fechamento é erro.',
       z.object({ moeda: z.enum(['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'DKK', 'NOK', 'SEK']), data: Data.optional(), lado: z.enum(['compra', 'venda']).default('venda'), valor_centavos: Centavos.optional() }).strict(),
       async (e) => {
         const data = e.data ?? hojeEmBrasilia(f().bcb_ptax.agora())
@@ -182,7 +206,7 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
         const convertido = e.valor_centavos === undefined ? null : Decimal.de(e.valor_centavos).vezes(Decimal.de(cotacao)).inteiro()
         const resultado = { moeda: e.moeda, data_pedida: data, data_da_cotacao: r.cotacao.data_da_cotacao, lado: e.lado, cotacao, valor_centavos: e.valor_centavos ?? null, reais_centavos: convertido }
         const memoria = [`PTAX de fechamento de ${e.moeda}, ${e.lado}, de ${r.cotacao.data_da_cotacao}: R$ ${cotacao}.`]
-        if (r.cotacao.data_da_cotacao !== data) memoria.push(`Não há fechamento em ${data}: usei o último anterior.`)
+        if (r.cotacao.data_da_cotacao !== data) memoria.push(`${data} não é dia útil: usei o último fechamento anterior.`)
         if (convertido !== null) memoria.push('Valor em reais arredondado ao centavo mais próximo.')
         return calculado('calculo.cambio', e, resultado, memoria, [r.procedencia])
       },
@@ -210,28 +234,54 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
 
     ferramenta(
       'calculo.multa_juros',
-      'Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal. `regra_vencimento` é da obrigação: o que acontece quando o vencimento cai em dia sem expediente bancário (`antecipa`, `prorroga`) ou `ja_ajustado` se a data informada já é a efetiva.',
-      z.object({ valor_centavos: Centavos, vencimento: Data, regra_vencimento: z.enum(['antecipa', 'prorroga', 'ja_ajustado']), pagamento: Data, feriados_adicionais: Feriados }).strict(),
+      'Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS e FGTS são recusados. Em `irpj` e `csll` informe `quota` (`unica` para quota única ou estimativa); a 2ª e a 3ª quotas ainda não são calculadas. `iof`: informe a data da guia (dia útil).',
+      z
+        .object({
+          tributo: z.enum(Object.keys(TRIBUTOS) as [Tributo, ...Tributo[]]),
+          quota: z.enum(['unica', '1', '2', '3']).optional(),
+          valor_centavos: Centavos,
+          vencimento: Data,
+          pagamento: Data,
+          feriados_adicionais: Feriados,
+        })
+        .strict(),
       async (e) => {
+        const invalida = (mensagem: string) => new ErroFonte('ENTRADA_INVALIDA', mensagem, 'calendario')
+        const regra = TRIBUTOS[e.tributo]
+        if (regra === null) throw invalida(`Esta conta não vale para ${e.tributo.toUpperCase()}: ${FORA[e.tributo]}.`)
+        const temQuota = e.tributo === 'irpj' || e.tributo === 'csll'
+        if (temQuota && !e.quota) throw invalida('Informe a `quota` (`unica` para quota única ou estimativa mensal).')
+        if (!temQuota && e.quota) throw invalida('`quota` só vale para IRPJ e CSLL.')
+        if (e.quota === '2' || e.quota === '3') throw invalida('A 2ª e a 3ª quotas têm juros mesmo pagas em dia (Lei 9.430/1996, art. 5º, §3º): esta ferramenta ainda não as calcula. Use o Sicalc.')
         const cal = new Calendario('bancario', e.feriados_adicionais)
-        if (e.regra_vencimento === 'ja_ajustado' && !cal.util(e.vencimento))
-          throw new ErroFonte('ENTRADA_INVALIDA', `O vencimento informado como já ajustado cai em dia sem expediente bancário (${cal.motivoDeNaoSerUtil(e.vencimento)}). Informe \`antecipa\` ou \`prorroga\`.`, 'calendario')
-        const vencimento_util = e.regra_vencimento === 'ja_ajustado' ? e.vencimento : cal.ajustar(e.vencimento, e.regra_vencimento === 'antecipa' ? -1 : 1)
-        const atrasado = e.pagamento > vencimento_util
-        const dias = atrasado ? Math.round((Date.parse(e.pagamento) - Date.parse(vencimento_util)) / 86_400_000) : 0
+        if (regra === 'dia_util' && !cal.util(e.vencimento)) throw invalida(`O vencimento do ${e.tributo.toUpperCase()} é contado em dias úteis, e a data informada não é (${cal.motivoDeNaoSerUtil(e.vencimento)}). Confira a data da guia.`)
+        const vencimento_util = regra === 'dia_util' ? e.vencimento : cal.ajustar(e.vencimento, regra === 'antecipa' ? -1 : 1)
+        // Pago em dia sem expediente, a arrecadação é do dia útil seguinte (Sicalc, "data de arrecadação").
+        const pagamento_considerado = cal.ajustar(e.pagamento, 1)
+        const atrasado = pagamento_considerado > vencimento_util
+        // A guia conta a multa do primeiro dia útil após o vencimento; a letra da lei, do dia seguinte.
+        const dias = atrasado ? diasEntre(cal.somar(vencimento_util, 1), pagamento_considerado) + 1 : 0
+        const diasNaLei = atrasado ? diasEntre(vencimento_util, pagamento_considerado) : 0
         const valor = Decimal.de(e.valor_centavos)
-        const pctMulta = Decimal.de('0.33').vezes(Decimal.de(dias)).minimo(Decimal.de(20))
-        const j = atrasado ? await jurosDeMora(f().bcb_sgs, vencimento_util, e.pagamento) : await jurosDeMora(f().bcb_sgs, vencimento_util, vencimento_util)
-        const multa = valor.vezes(pctMulta).dividido(Decimal.de(100)).inteiro()
+        const multaDe = (n: number) => {
+          const pct = Decimal.de('0.33').vezes(Decimal.de(n)).minimo(Decimal.de(20))
+          return { pct, centavos: valor.vezes(pct).dividido(Decimal.de(100)).inteiro() }
+        }
+        const { pct: pctMulta, centavos: multa } = multaDe(dias)
+        const literal = diasNaLei !== dias ? multaDe(diasNaLei) : null
+        const j = await jurosDeMora(f().bcb_sgs, vencimento_util, atrasado ? pagamento_considerado : vencimento_util)
         const juros = valor.vezes(j.percentual).dividido(Decimal.de(100)).inteiro()
         const resultado = {
-          valor_centavos: e.valor_centavos, vencimento: e.vencimento, regra_vencimento: e.regra_vencimento, vencimento_util, pagamento: e.pagamento, dias_de_atraso: dias,
+          tributo: e.tributo, valor_centavos: e.valor_centavos, vencimento: e.vencimento, regra_vencimento: regra, vencimento_util, pagamento: e.pagamento, pagamento_considerado, dias_de_atraso: dias,
           multa_percentual: pctMulta.fixo(2), multa_centavos: multa, juros_percentual: percentual(j.percentual), juros_centavos: juros, total_centavos: e.valor_centavos + multa + juros,
+          contagem_literal_da_lei: literal && { dias_de_atraso: diasNaLei, multa_percentual: literal.pct.fixo(2), multa_centavos: literal.centavos, total_centavos: e.valor_centavos + literal.centavos + juros },
           arredondamento: ARREDONDAMENTO,
         }
         const memoria = [
-          ...(vencimento_util !== e.vencimento ? [`O vencimento cai em dia sem expediente bancário e a regra informada é ${e.regra_vencimento === 'antecipa' ? 'antecipar' : 'prorrogar'}: o efetivo é ${vencimento_util}.`] : []),
-          atrasado ? `Multa de 0,33% por dia corrido (${dias}), limitada a 20%.` : 'Pago no prazo: sem multa e sem juros.',
+          ...(vencimento_util !== e.vencimento ? [`O vencimento cai em dia sem expediente bancário e, para ${e.tributo}, ${regra === 'antecipa' ? 'antecipa' : 'prorroga'}: o efetivo é ${vencimento_util}.`] : []),
+          ...(pagamento_considerado !== e.pagamento ? [`Pagamento em dia sem expediente bancário conta no dia útil seguinte: ${pagamento_considerado}.`] : []),
+          atrasado ? `Multa de 0,33% por dia corrido (${dias}), a partir do primeiro dia útil após o vencimento (regra do Sicalc), limitada a 20%.` : 'Pago no prazo: sem multa e sem juros.',
+          ...(literal ? [`A Lei 9.430/1996, art. 61, §1º, fala em primeiro dia subsequente ao vencimento: por essa leitura seriam ${diasNaLei} dias (${literal.pct.fixo(2)}%).`] : []),
           ...(atrasado ? memoriaDosJuros(j) : []),
           NOTA_DO_ARREDONDAMENTO,
         ]
@@ -251,8 +301,9 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
         const resultado = {
           indice: e.indice, competencia_inicial: e.competencia_inicial, competencia_final: e.competencia_final, meses: r.meses.length,
           fator: fator.fixo(12), acumulado_percentual: fator.menos(Decimal.um).vezes(Decimal.de(100)).fixo(6), valor_centavos: e.valor_centavos ?? null, reajustado_centavos: reajustado,
+          arredondamento: 'centavo_mais_proximo',
         }
-        return calculado('calculo.indice_acumulado', e, resultado, r.meses.map((m) => `${m.competencia}: ${m.taxa}%`).slice(-36), r.procedencias)
+        return calculado('calculo.indice_acumulado', e, resultado, ['Índices compostos mês a mês; valor reajustado arredondado ao centavo mais próximo.', ...r.meses.map((m) => `${m.competencia}: ${m.taxa}%`)], r.procedencias)
       },
     ),
 

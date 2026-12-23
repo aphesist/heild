@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -254,6 +254,68 @@ describe('carga com arquivo ruim', () => {
       expect(r).toMatchObject({ publicada: true, duplicadas: 1 })
     })
     expect((await sql`select count(*)::int as n from fontes.cnpj_empresa`)[0]!.n).toBe(2)
+  })
+})
+
+describe('carga: o que ficou no preparo não contamina a publicação', () => {
+  const nomes = (n: string) => Array.from({ length: 10 }, (_, i) => [`5000000${i}`, `EMPRESA ${n === 'ruim' && i === 3 ? '0' : i}`, '2062', '49', '0,00', '01', ''])
+  const pasta2 = () => mkdtempSync(path.join(tmpdir(), 'cnpj4-'))
+  const conjunto = (dir: string, empresas: string[][]) => ARQUIVOS_DO_MES.map((n) => escrever(n, n === 'Empresas0.zip' ? empresas : (MES[n] ?? []), dir))
+  const razoes = async () => (await sql`select razao_social from fontes.cnpj_empresa order by cnpj_basico`).map((l) => l.razao_social as string)
+
+  it('linha de arquivo corrompido não sobrevive ao arquivo baixado de novo', async () => {
+    const dir = pasta2()
+    try {
+      const arquivos = conjunto(dir, nomes('bom'))
+      const alvo = path.join(dir, 'Empresas0.zip')
+      const tamanho = statSync(alvo).size
+      // Um byte trocado: o mesmo tamanho e o mesmo CRC no diretório central.
+      writeFileSync(alvo, zip(csv(nomes('ruim')), { crc: crc32(csv(nomes('bom'))) }))
+      expect(statSync(alvo).size).toBe(tamanho)
+      await expect(carregar(sql, { mes: '2028-01', arquivos, lote: 4 })).rejects.toThrow('CRC')
+      escrever('Empresas0.zip', nomes('bom'), dir)
+      expect((await carregar(sql, { mes: '2028-01', arquivos, lote: 4 })).publicada).toBe(true)
+      expect(await razoes()).toContain('EMPRESA 3')
+      expect((await razoes()).filter((r) => r === 'EMPRESA 0')).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('amostra não publicada não vira base completa, e `--recomecar` refaz mês publicado', async () => {
+    const dir = pasta2()
+    try {
+      const arquivos = conjunto(dir, nomes('bom'))
+      const parcial = arquivos.filter((a) => a.endsWith('Empresas0.zip'))
+      // Sem publicar: o preparo de amostra (3 linhas, arquivo dado por concluído) fica para trás.
+      await sql`delete from fontes.cnpj_carga`
+      const n = ARQUIVOS_DO_MES.length
+      expect(n).toBeGreaterThan(parcial.length)
+      await carregar(sql, { mes: '2028-02', arquivos: parcial, amostra: 3, publicarParcial: false }).then((r) => expect(r.publicada).toBe(true)).catch(() => {})
+      await sql`delete from fontes.cnpj_versao`
+      const [antes] = await sql`select amostra from fontes.cnpj_carga where mes = '2028-02' and arquivo = 'Empresas0.zip'`
+      expect(Number(antes!.amostra)).toBe(3)
+      await carregar(sql, { mes: '2028-02', arquivos })
+      expect(await razoes()).toHaveLength(10)
+
+      escrever('Empresas0.zip', nomes('ruim'), dir)
+      expect((await carregar(sql, { mes: '2028-02', arquivos })).arquivos).toEqual([])
+      await carregar(sql, { mes: '2028-02', arquivos, recomecar: true })
+      expect((await razoes()).filter((r) => r === 'EMPRESA 0')).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a mesma chave com dados diferentes para a carga e diz qual', async () => {
+    const dir = pasta2()
+    try {
+      const arquivos = conjunto(dir, [...nomes('bom'), ['50000003', 'OUTRA RAZÃO', '2062', '49', '0,00', '01', '']])
+      await expect(carregar(sql, { mes: '2028-03', arquivos })).rejects.toThrow('dados diferentes (50000003)')
+      expect((await sql`select mes from fontes.cnpj_versao`)[0]!.mes).toBe('2028-02')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 
