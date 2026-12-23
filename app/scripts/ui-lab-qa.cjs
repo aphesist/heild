@@ -222,6 +222,7 @@ async function fotografar(p, arquivo, largura, medir) {
     if (medir) {
       await p.setViewportSize({ width: largura, height: Math.min(h + alto, 9000) })
       await espera(p, 500)
+      await assentar(p)
       await medir()
     }
     if (!medir || h + alto > 4000) {
