@@ -255,7 +255,7 @@ async function frenteLab(navegador) {
         const hash = `#/lab/ui/${c.ficha}?${q}`
         erros.length = 0
         await p.evaluate((h) => (window.location.hash = h), hash)
-        await p.waitForFunction(() => window.__labDesenhado === window.location.hash, null, { timeout: 30000 }).catch(() => {})
+        const quebra = await desenhou(p, await p.evaluate(() => window.location.hash))
         await espera(p, c.ficha === 'widgets-reais' ? 600 : 250)
         if (c.estado === 'hover') {
           const alvo = p.locator('[data-qa-raiz] :is(button, a[href], [role=row], tr, [role=tab])').first()
@@ -270,6 +270,7 @@ async function frenteLab(navegador) {
         } catch (e) {
           achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
         }
+        if (quebra) achados.push(quebra)
         const nome = `${c.estado}__${c.itens ?? 'na'}__${c.texto ?? 'na'}__${c.tamanho ?? 'na'}__${tema}-${modo}${c.densidade === 'grande' ? '-grande' : ''}__${largura}${c.variante ? `__${c.variante.replace(/:/g, '-')}` : ''}.png`
         const arquivo = path.join(pasta, c.ficha, nome)
         await fotografar(p, arquivo, largura)
@@ -291,6 +292,24 @@ function naoGuardarCenario() {
   Storage.prototype.setItem = function (k, v) {
     if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
   }
+}
+
+/**
+ * O Lab diz quando desenhou o endereço pedido. Se não disser, a página quebrou (um erro derruba tudo até recarregar):
+ * recarrega, para os casos seguintes não saírem em branco contando como certos, e devolve o achado.
+ */
+async function desenhou(p, hash) {
+  const pronto = () => p.waitForFunction((h) => window.__labDesenhado === h && window.location.hash === h, hash, { timeout: 15000 })
+  try {
+    await pronto()
+    return null
+  } catch (e) {
+    if (/crash|closed|Target|has been disconnected/i.test(String(e))) throw e
+  }
+  await p.goto('about:blank')
+  await p.goto(base + hash)
+  const voltou = await pronto().then(() => true, () => false)
+  return { regra: 'erro', detalhe: voltou ? 'a tela quebrou ao trocar para este caso (desenhou depois de recarregar)' : 'a tela não desenhou, nem recarregando' }
 }
 
 async function frenteTelas(navegador) {
@@ -439,9 +458,7 @@ async function frenteWidgets(navegador) {
     await p.evaluate((h) => (window.location.hash = h), `#/lab/ui/widget?${q}`)
     // Espera o Lab dizer que desenhou ESTE endereço (window.__labDesenhado), nunca o caso anterior;
     // depois, um respiro para os observadores do widget (transbordo, esmaecido) assentarem.
-    await p.waitForFunction(() => window.__labDesenhado === window.location.hash, null, { timeout: 30000 }).catch((e) => {
-      if (caiu(e)) throw e
-    })
+    const quebra = await desenhou(p, await p.evaluate(() => window.location.hash))
     await espera(p, 250)
     let achados
     try {
@@ -452,6 +469,7 @@ async function frenteWidgets(navegador) {
       achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
     }
     if (s.erros.length) achados.push(...[...new Set(s.erros)].slice(0, 3).map((e) => ({ regra: 'erro', detalhe: `erro de página: ${e.slice(0, 160)}` })))
+    if (quebra) achados.push(quebra)
     const nomeCaso = `${cenario || 'base'}${c.estado !== 'padrao' ? `.${c.estado}` : ''}`
     const arquivo = path.join(pasta, 'widgets', `${c.w.aba}.${c.w.id}`, c.w.versao, `${nomeCaso}__${c.tamanho}__${tema}-${modo}${c.densidade === 'grande' ? '-grande' : ''}__${largura}.png`)
     fs.mkdirSync(path.dirname(arquivo), { recursive: true })
