@@ -6,7 +6,7 @@ import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../filas.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_CAPTURA, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
+import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_CAPTURA, ESPERA_DONO, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, notificar, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres, type Lido } from './leitor.ts'
@@ -18,12 +18,13 @@ const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
 /** Troca a anterior quando a versão nova assume (`versaoAssume`). A nova que caiu antes disso devolve o lugar. */
 export async function trocarAnterior(tx: Tx, id: string) {
   const [nova] = await tx`select * from documento where id = ${id}`
+  const espera = Boolean(nova?.versao_de) && ESPERA_DONO.includes(String((await tx`select conferencia from documento_arquivo where id = ${id}`)[0]?.conferencia))
   let de = nova?.versao_de
   while (de) {
     const [a] = await tx`select * from documento where id = ${de} for update`
     if (!a || a.arquivado_em) return
     if (nova!.arquivado_em && !nova!.extras?.substituido_por) return void (await tx`update documento set extras = extras - 'versao_nova' where id = ${a.id}`)
-    if (!nova!.arquivado_em && !versaoAssume(nova!, a)) return
+    if (!nova!.arquivado_em && !versaoAssume(nova!, a, espera)) return
     await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = ${tx.json(substituida(a.extras, nova!.extras?.substituido_por ?? id))} where id = ${a.id}`
     de = a.versao_de
   }
@@ -200,9 +201,9 @@ export async function ler(b: Base, j: JobDocumento) {
     // Na versão nova, o de pessoal fica como suspeita, e não como tipo: a anterior só sai quando o DP disser.
     const soSuspeita = Boolean(r.doc.versao_de) && regraDoDocumento({ tipo: l?.tipo }) && !regraDoDocumento(r.doc)
     const lidoComo = l?.tipo && deduzido && l.confianca >= 0.8 && !soSuspeita ? l.tipo : r.doc.tipo
-    // No documento que o cliente já vê, o tipo que mudaria a área (que logins veem) espera uma pessoa, a não
-    // ser o de pessoal, que fecha o acesso.
-    const outraArea = Boolean(r.doc.visivel_ao_cliente) && lidoComo !== r.doc.tipo && !regraDoDocumento({ tipo: lidoComo }) && posicao({ ...r.doc, tipo: lidoComo }, r.arq, await carregarMarcas(tx, [{ pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])).area !== (r.doc.extras?.area ?? null)
+    // No documento que o cliente já via, o tipo que mudaria a área (que logins veem) espera uma pessoa, a não
+    // ser o de pessoal, que fecha o acesso. Na primeira leitura ninguém o via ainda, e vale o que o leitor reconheceu.
+    const outraArea = r.doc.extras?.leitura !== 'pendente' && Boolean(r.doc.visivel_ao_cliente) && lidoComo !== r.doc.tipo && !regraDoDocumento({ tipo: lidoComo }) && posicao({ ...r.doc, tipo: lidoComo }, r.arq, await carregarMarcas(tx, [{ pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])).area !== (r.doc.extras?.area ?? null)
     const tipo = outraArea ? r.doc.tipo : lidoComo
     const competencia = r.doc.competencia ?? (l && l.confianca >= 0.8 ? competenciaDaTela(competenciaIso(l.campos.competencia)) : null)
     // Gravado ou não: a ordem em que a leitura e a gravação terminam não muda o que se sugere.
@@ -217,6 +218,9 @@ export async function ler(b: Base, j: JobDocumento) {
     // Dado de pessoal gruda: o que o leitor achou vale contra o tipo que qualquer um disse, e a suspeita que já
     // havia não sai pela leitura. Quem a tira é uma pessoa do DP (`documento.classificar`).
     const talvezPessoal = regraDoDocumento({ tipo }) ? null : ((r.doc.extras?.nao_e_pessoal ? null : l?.pessoal) ?? suspeitaDePessoal({ ...r.doc, tipo }))
+    // O tipo vale para o acesso parcial do cliente se o leitor o reconheceu no arquivo, ou se uma pessoa o disse depois de uma leitura.
+    const reconheceu = Boolean(l && !talvezPessoal && l.tipo === tipo && l.confianca >= 0.8)
+    const tipo_confirmado = reconheceu ? 'leitor' : r.doc.extras?.tipo_confirmado === 'pessoa' && tipo === r.doc.tipo ? 'pessoa' : null
     // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
     const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
@@ -233,7 +237,7 @@ export async function ler(b: Base, j: JobDocumento) {
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     if (confirmada) await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null, visibilidade_forcada = null, visibilidade_motivo = null, visibilidade_por = null where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = (coalesce(metadados, '{}'::jsonb) - ${setor ? ['texto_extraido', 'valor_centavos'] : []}::text[]) || ${tx.json((campos ?? {}) as never)},
-      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: indisponivel ? 'pendente' : falha ? 'falhou' : 'lida', ...(falha && !indisponivel && visivel ? { triar: true } : {}), ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
+      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: indisponivel ? 'pendente' : falha ? 'falhou' : 'lida', tipo_confirmado, ...((falha && !indisponivel && visivel) || (!falha && !tipo_confirmado) ? { triar: true } : {}), ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await trocarAnterior(tx, String(doc.id))
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
@@ -369,13 +373,15 @@ export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null
     const c = await conectorDaRaiz(b, j.escritorio_id, arq.raiz_id)
     if (!c) throw new ErroConector('ORIGEM_INDISPONIVEL', 'A conexão com o armazenamento está pausada.')
     const destino = await b.objetos.assinarPut({ chave, tipo_conteudo: doc.mime, uma_vez: true, validade_s: VALIDADE.url_s })
-    await comPrazo(PRAZO, (s) => c.conector.obter({ raiz_id: arq.raiz_id, id_externo: arq.id_externo, caminho: arq.caminho_origem, destino, tamanho_maximo: TAMANHO_MAXIMO }, s))
+    const veio = await comPrazo(PRAZO, (s) => c.conector.obter({ raiz_id: arq.raiz_id, id_externo: arq.id_externo, caminho: arq.caminho_origem, destino, tamanho_maximo: TAMANHO_MAXIMO }, s))
     // O hash é sobre o que chegou; o que o conector diz não vale como prova.
     const bytes = await b.objetos.ler(chave, TAMANHO_MAXIMO)
     if (!bytes) throw new ErroConector('TRANSFERENCIA_FALHOU', 'A cópia não chegou.')
     const hash = sha(bytes)
     const conhecido = /^[0-9a-f]{64}$/.test(doc.hash_sha256)
-    if (conhecido && hash !== doc.hash_sha256) {
+    // Sem o hash de quando a pessoa respondeu pelo arquivo, a versão que a varredura anotou diz se ele ainda é o mesmo.
+    const trocado = !conhecido && !naoLido(doc) && Boolean(veio.versao_externa && arq.versao_externa) && veio.versao_externa !== arq.versao_externa
+    if ((conhecido && hash !== doc.hash_sha256) || trocado) {
       // Mudou na origem desde a última varredura: vira versão nova pelo índice, nunca troca calada.
       await em(b, j.escritorio_id, (tx) => pedir(b, tx, F.varrer, { escritorio_id: j.escritorio_id, raiz_id: arq.raiz_id }, { singleton: `${j.escritorio_id}:${arq.raiz_id}` }))
       throw new ErroConector('CONTEUDO_DIVERGENTE', 'O arquivo mudou no armazenamento do escritório.')

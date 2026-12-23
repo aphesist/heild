@@ -18,7 +18,7 @@ import { ESPERA_DONO } from './regras.ts'
 type L = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const NO_DOCUMENTO = ['tipo', 'cliente_id', 'origem', 'visivel_ao_cliente', 'versao', 'versao_de', 'mensagem_id', 'arquivado_em', 'backend_id'] as const
-const NOS_EXTRAS = ['area', 'enviado_por_login', 'nao_e_pessoal', 'leitura', 'versao_nova', 'sugestoes_recusadas'] as const
+const NOS_EXTRAS = ['area', 'enviado_por_login', 'nao_e_pessoal', 'leitura', 'tipo_confirmado', 'versao_nova', 'sugestoes_recusadas'] as const
 const NO_ARQUIVO = ['cliente_id', 'pasta', 'pasta_fixada', 'visibilidade_forcada', 'visibilidade_por', 'dono_confirmado', 'estado', 'suspeita_mensagem_id'] as const
 
 const igual = (a: unknown, b: unknown) => canonizar(a ?? null) === canonizar(b ?? null)
@@ -43,7 +43,7 @@ export function mudouOAcesso(tabela: string, antes: L | undefined, depois: L | n
     if (espera(antes) !== espera(depois)) return 'conferencia'
     return igual(antes.conferencia_detalhe?.identificacao, depois.conferencia_detalhe?.identificacao) ? null : 'identificacao'
   }
-  if (!antes) return depois.visivel_ao_cliente ? 'visivel_ao_cliente' : depois.versao_de ? 'versao_de' : depois.origem === 'upload_cliente_app' ? 'origem' : depois.metadados?.do_escritorio ? 'metadados.do_escritorio' : null
+  if (!antes) return depois.visivel_ao_cliente ? 'visivel_ao_cliente' : depois.versao_de ? 'versao_de' : depois.origem === 'upload_cliente_app' ? 'origem' : depois.extras?.tipo_confirmado ? 'extras.tipo_confirmado' : depois.metadados?.do_escritorio ? 'metadados.do_escritorio' : null
   const campo = NO_DOCUMENTO.find((k) => !igual(antes[k], depois[k]))
   if (campo) return campo
   const extra = NOS_EXTRAS.find((k) => !igual(antes.extras?.[k], depois.extras?.[k]))

@@ -98,8 +98,8 @@ function fecharEvento(bs: BancoServidor, evento: Linha) {
 
 const escritasDaE2 = new Set(nomesDasEscritas())
 const PROTEGIDOS = ['tipo', 'visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem', 'arquivado_em'] as const
-/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê), quem disse que não é, o de outro cliente se o leitor já leu e a versão nova que espera. */
-const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'nao_e_pessoal', 'cliente_sugerido', 'leitura', 'versao_nova', 'sugestoes_recusadas'] as const
+/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê), quem disse que não é, o de outro cliente, se o leitor já leu, quem confirmou o tipo e a versão nova que espera. */
+const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'nao_e_pessoal', 'cliente_sugerido', 'leitura', 'tipo_confirmado', 'versao_nova', 'sugestoes_recusadas'] as const
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null, p: Pedido) {
   if (!linha) return

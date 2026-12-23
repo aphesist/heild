@@ -299,7 +299,9 @@ it('planilha não é lida: vale o tipo que uma pessoa da equipe disse; de integr
     const { cartao_id } = (await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: id }, INTEGRANTE)).corpo
     expect((await ferramenta(m.app, adm, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })).corpo.codigo, f).toBe('REGRA_DE_NEGOCIO')
     expect((await ferramenta(m.app, adm, f, { documento_id: id, ...e })).status, f).toBe(200)
-    expect((await doc(id)).extras, f).toMatchObject({ leitura: 'conferida', triar: false })
+    // Mostrar não diz o tipo: a triagem continua, e o acesso parcial espera (`e2-tipo`).
+    expect((await doc(id)).extras, f).toMatchObject({ leitura: 'conferida', triar: true })
+    expect((await doc(id)).extras.tipo_confirmado ?? null, f).toBeNull()
     expect(await ve(socio.token, id), f).toBe(true)
   }
   // A do cliente aparece a quem enviou; aos outros logins, depois de alguém da equipe olhar.

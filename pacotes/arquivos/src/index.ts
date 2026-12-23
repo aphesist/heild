@@ -21,7 +21,7 @@ export { emailLocal, emailSes, type EnvioEmail, type Mensagem } from './email/en
 export { isolamentoDaMaquina, LeitorForaDoAr, LeitorOcupado, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type Leitor, type Lido } from './trabalhador/leitor.ts'
 export { avisarGravacoesParadas, avisarLeiturasParadas, limpar, retomarLeituras, registrarFilasDeArquivos, relogio } from './trabalhador/index.ts'
 export { varrer } from './trabalhador/indice.ts'
-export { conferir as conferirDocumento, copiaValida, ler as lerDocumento, recalcular } from './trabalhador/documentos.ts'
+export { buscarOrigem, conferir as conferirDocumento, copiaValida, ler as lerDocumento, recalcular } from './trabalhador/documentos.ts'
 export { VALIDADE } from './trabalhador/comum.ts'
 export { atorCliente, clienteVeDocumento, clienteVeSetor, temArea, type AtorCliente } from './nucleo.ts'
 export { alcadaDe } from './ferramentas/bpo.ts'

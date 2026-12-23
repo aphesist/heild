@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -106,4 +106,10 @@ export async function lerLote(m: Mundo, token: string, lote_id: string, tirar: s
 /** Um PDF com estas linhas em cada página; `null` é uma página digitalizada em que não se lê nada. */
 export const pdfCom = (...paginas: (string[] | null)[]): Buffer =>
   execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import exemplos as ex; sys.stdout.buffer.write(ex.pdf_em_paginas(json.load(sys.stdin)))', path.join(raiz, 'trabalhadores/documentos/testes')], { input: JSON.stringify(paginas), maxBuffer: 64 * 1024 * 1024 })
+const PAPEIS: Record<string, string[]> = {
+  guia: ['DOCUMENTO DE ARRECADACAO DE RECEITAS FEDERAIS', 'DARF', 'Data de vencimento 20/11/2026', 'Valor total 100,00'],
+  contrato: ['CONTRATO SOCIAL', 'Clausula primeira: a sociedade tem sede em Sao Paulo'],
+}
+/** Um papel que o leitor reconhece como o tipo dito, único a cada chamada. Dos outros tipos, `undefined`. */
+export const papelDe = (tipo: unknown): Buffer | undefined => (PAPEIS[String(tipo)] ? pdfCom([...PAPEIS[String(tipo)]!, `Ref ${randomUUID()}`]) : undefined)
 export { entrar, ferramenta }

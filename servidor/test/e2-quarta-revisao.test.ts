@@ -7,7 +7,7 @@ import { comEscritorio, contextoDePessoa } from '@heild/processos'
 import { executar } from '../src/executor/executor.ts'
 import { sqlApi } from '../src/banco/pg.ts'
 import { banco, operacao } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, sha, type Mundo } from './e2-ajuda.ts'
 
 /** Os achados da quarta e da quinta leituras da E2 (docs/backend/entregas/BE-E2.md, seções 2.5 e 2.6), e da sexta (2.7). */
 const ESC = 'esc-andrade'
@@ -23,7 +23,8 @@ const ok = (r: { status: number; corpo: any }) => {
   return r.corpo.dados
 }
 async function subir(e: Record<string, unknown> = {}, o: { cliente_id?: string | null; bytes?: Uint8Array; nome?: string } = {}) {
-  const x = await enviar(m, adm, o.nome ?? 'extrato.csv', { ...(o.cliente_id === null ? {} : { cliente_id: o.cliente_id ?? 'c2' }), ...(o.nome ? {} : { bytes: o.bytes ?? csv() }) })
+  const papel = o.nome || o.bytes ? undefined : papelDe(e.tipo)
+  const x = await enviar(m, adm, o.nome ?? (papel ? 'papel.pdf' : 'extrato.csv'), { ...(o.cliente_id === null ? {} : { cliente_id: o.cliente_id ?? 'c2' }), ...(o.nome ? {} : { bytes: o.bytes ?? papel ?? csv() }) })
   return pronto(ok(await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, ...e })).documento_id)
 }
 const mover = (id: string, e: Record<string, unknown>, o: { integrante?: string } = {}) => ferramenta(m.app, adm, 'documento.mover', { documento_id: id, ...e }, o)

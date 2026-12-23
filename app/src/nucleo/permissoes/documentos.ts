@@ -41,6 +41,18 @@ export const NAO_LIDO = ['pendente', 'falhou', 'a_confirmar'] as const
  */
 export const naoLido = (d: DocumentoParaLer): boolean => (NAO_LIDO as readonly string[]).includes(String((d.extras as { leitura?: unknown } | null | undefined)?.leitura))
 
+/**
+ * Ninguém confirmou o tipo: o leitor não reconheceu o que está escrito no documento, ou não reconheceu o tipo que
+ * alguém disse antes de ele ler. Pode ser um papel de pessoal que ele não conhece, e por isso, no cliente, só vê
+ * quem pode ver folha, até uma pessoa da equipe dizer o tipo com o arquivo já lido (`extras.tipo_confirmado`:
+ * `leitor` ou `pessoa`). O que nunca passa pelo leitor (sem `extras.leitura`) vale pelo tipo, menos o `outro`.
+ */
+export const tipoIncerto = (d: DocumentoParaLer): boolean => {
+  const x = (d.extras ?? {}) as { leitura?: unknown; tipo_confirmado?: unknown }
+  if (x.tipo_confirmado === 'leitor' || x.tipo_confirmado === 'pessoa') return false
+  return (x.leitura ?? null) !== null || !d.tipo || d.tipo === 'outro'
+}
+
 /** O setor dono do documento sensível, para o evento dele não aparecer aos outros setores. */
 export const setorDoDocumento = (d: DocumentoParaLer): SetorIntegrante | null => regraDoDocumento(d)?.setor ?? null
 

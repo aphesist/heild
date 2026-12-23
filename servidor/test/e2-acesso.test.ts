@@ -11,7 +11,7 @@ import { executar } from '../src/executor/executor.ts'
 import { LIMITES } from '../src/limites.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
 import { banco, operacao } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
 
 /**
  * Quem vê um documento só muda pela mão de uma pessoa (`pacotes/arquivos/src/acesso.ts`). Este teste enumera
@@ -47,7 +47,8 @@ async function acesso(id: string) {
 }
 
 async function subir(e: L = {}, cliente_id: string | null = 'c2') {
-  const x = await enviar(m, adm, 'extrato.csv', { ...(cliente_id ? { cliente_id } : {}), bytes: Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
+  const papel = papelDe(e.tipo)
+  const x = await enviar(m, adm, papel ? 'papel.pdf' : 'extrato.csv', { ...(cliente_id ? { cliente_id } : {}), bytes: papel ?? Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
   const r = await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, ...e })
   expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   await esperar(() => doc(r.corpo.dados.documento_id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado !== 'aguardando_conferencia')
@@ -343,7 +344,7 @@ describe('integrante suspeita que o documento é de outro cliente', () => {
     expect((await ferramenta(m.app, guias, 'documento.obter', { documento_id: id }, { chave: null })).status).toBe(404)
     expect((await ferramenta(m.app, adm, 'documento.obter', { documento_id: id }, { chave: null })).corpo.dados).toMatchObject({ conferencia: 'cliente_mudou', sugestao_motivo: 'O CNPJ da guia é o de outra empresa' })
     const [a] = await banco()`select * from notificacao where escritorio_id = ${ESC} and titulo = 'Documento pode estar no cliente errado' order by criado_em desc limit 1`
-    expect(a!.corpo).not.toContain('extrato.csv')
+    expect(a!.corpo).not.toContain('papel.pdf')
     const doFiscal = (await banco()`select v.usuario_id as u from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id join usuario u on u.escritorio_id = v.escritorio_id and u.id = v.usuario_id where v.escritorio_id = ${ESC} and s.codigo = 'fiscal' and u.situacao = 'ativo'`).map((l) => l.u)
     expect(doFiscal.length).toBeGreaterThan(0)
     expect(new Set(a!.destinatario_ids)).toEqual(new Set(doFiscal))

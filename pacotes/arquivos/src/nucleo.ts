@@ -5,6 +5,7 @@ import {
   ErroRegra,
   nomeDoAtor,
   naoLido,
+  tipoIncerto,
   podeLerDocumento,
   registrarEvento,
   regraDoDocumento,
@@ -61,14 +62,15 @@ export const dispositivoDe = (ctx: object): string | null => (ctx as { dispositi
 /**
  * O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. Folha
  * e holerite pedem a área de folha, diga a pasta o que disser, e a suspeita conta como certeza até
- * alguém classificar. O que o leitor ainda não leu só aparece a quem o enviou.
+ * alguém classificar. O documento de tipo que ninguém confirmou também (`tipoIncerto`): o acesso parcial, só de
+ * guias ou só do financeiro, não o vê. O que o leitor ainda não leu só aparece a quem o enviou.
  */
 export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
   if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
   if (a.login_id && d.extras?.enviado_por_login === a.login_id) return true
   if (naoLido(d)) return false
   if (!d.visivel_ao_cliente && d.origem !== 'upload_cliente_app') return false
-  if (regraDoDocumento(d)) return temArea(a, 'folha')
+  if (regraDoDocumento(d) || tipoIncerto(d)) return temArea(a, 'folha')
   return temArea(a, (d.extras?.area as Area | undefined) ?? areaDoTipo(d.tipo))
 }
 
@@ -76,12 +78,16 @@ export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): bool
  * A versão nova já tomou o lugar da anterior? A anterior continua à vista enquanto a nova espera o leitor, ou
  * quem diga que ela não é de pessoal. Se a nova não apareceria ao cliente (pasta interna, escondida por uma
  * pessoa) ou uma pessoa disse que ela é de pessoal, a anterior sai na hora: é decisão, não fila.
+ * A nova que espera alguém dizer de quem é (`esperaDono`), ou que é de outro cliente, não tira nada de ninguém.
  */
-export function versaoAssume(nova: Record<string, any>, anterior: Record<string, any>): boolean {
+export function versaoAssume(nova: Record<string, any>, anterior: Record<string, any>, esperaDono: boolean): boolean {
+  if (esperaDono || deOutroCliente(nova, anterior)) return false
   if (nova.hash_sha256 === 'em_conferencia') return false
   if (!nova.visivel_ao_cliente || (regraDoDocumento({ tipo: nova.tipo }) && !regraDoDocumento(anterior))) return true
   return !naoLido(nova) && (!regraDoDocumento(nova) || Boolean(regraDoDocumento(anterior)))
 }
+/** A anterior sem cliente é o mesmo arquivo, que ganhou dono na versão nova. */
+export const deOutroCliente = (nova: Record<string, any>, anterior: Record<string, any>) => Boolean(anterior.cliente_id) && (nova.cliente_id ?? null) !== anterior.cliente_id
 /** A anterior de uma versão que assumiu: sai da lista e diz quem ficou no lugar. */
 export const substituida = (extras: Record<string, any> | null | undefined, por: string) => {
   const { versao_nova: _v, ...resto } = extras ?? {}

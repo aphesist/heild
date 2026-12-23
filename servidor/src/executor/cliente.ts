@@ -90,6 +90,8 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
       if (por.linhas) Object.assign(linha, devolver(antes, visto, linha))
       else if ('extras' in antes) (linha as Linha).extras = devolver(antes.extras, visto.extras, (linha as Linha).extras) as Linha['extras']
     }
+    // O aviso que a ferramenta da E2 dá à equipe (o arquivo enviado pelo app tem nome de holerite) não é de cliente nenhum.
+    if (por.daE2 && tabela === 'notificacao' && !antes && (linha as Linha | null)?.destinatario_tipo === 'usuario' && (linha as Linha).publicada_por_tipo === 'sistema') continue
     const doCliente = (l: Linha | null | undefined) => (l ? alvoDaLinha(tabela, l).cliente_id : null)
     let dele = false
     for (const l of [antes, linha as Linha | null]) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type AtorCliente, clienteVeDocumento } from '../src/nucleo.ts'
-import { type Area, caminhoNaArvore, chaveDoDocumento, idDaMarca, lerCaminho, type Marca, posicao } from '../src/regras.ts'
+import { type Area, caminhoNaArvore, chaveDoDocumento, idDaMarca, lerCaminho, type Marca, pessoalNoNome, posicao, tipoPeloNome } from '../src/regras.ts'
 
 describe('CNPJ nas pastas do escritório', () => {
   it('com letras, sem letras, com e sem pontuação, e CPF', () => {
@@ -29,5 +29,19 @@ describe('a área do documento no app', () => {
     const doc = { cliente_id: 'c1', visivel_ao_cliente: true, origem: 'manual', tipo: 'outro', extras: { area: 'documentos', tipo_sugerido: 'holerite' } }
     const ve = (areas: Area[], d: object = doc) => clienteVeDocumento({ tipo: 'pessoa_cliente', nome: 'x', cliente_id: 'c1', login_id: 'l1', areas } as AtorCliente, d)
     expect([ve(['documentos', 'guias']), ve(['folha']), ve(['documentos'], { ...doc, extras: { ...doc.extras, enviado_por_login: 'l1' } })]).toEqual([false, true, true])
+  })
+})
+
+describe('o nome do arquivo', () => {
+  it('o papel de uma pessoa fecha, grude o que grudar e mesmo ao lado de uma guia', () => {
+    for (const nome of ['TRCT_joao.pdf', 'FGTS joao rescisao.pdf', 'contra cheque joao.pdf', 'contra-cheque.joao.pdf', 'informe de rendimentos joao.pdf', 'Férias_Maria.pdf', 'fe\u0301rias maria.pdf', 'aviso_previo.pdf', 'atestado-joao.jpg', 'GRRF joao.pdf', 'recibo_salario_10.pdf']) {
+      expect(tipoPeloNome(nome), nome).toMatch(/^(folha|holerite)$/)
+      expect(pessoalNoNome(nome), nome).not.toBeNull()
+    }
+    for (const nome of ['liquidos.xlsx', '13o salario.xlsx', 'lista de funcionarios.xlsx', 'DARF e folha 10-2026.xlsx', 'PLR 2026.xlsx']) expect(pessoalNoNome(nome), nome).not.toBeNull()
+  })
+  it('a guia, a nota, o contrato e o informe do banco seguem o tipo deles', () => {
+    const esperado = { 'DAS_10-2026.pdf': 'guia', 'darf folha 10-2026.pdf': 'guia', 'fgts.10.2026.pdf': 'guia', 'NFS-e 123.xml': 'nfse', 'Balanço 2025.pdf': 'balancete', 'Cartão CNPJ.pdf': 'cadastro', 'contrato_social.pdf': 'contrato', 'extrato.ofx': 'extrato', 'nota.xml': 'xml', 'informe de rendimentos financeiros banco x.pdf': 'outro' }
+    expect(Object.fromEntries(Object.keys(esperado).map((n) => [n, tipoPeloNome(n)]))).toEqual(esperado)
   })
 })

@@ -189,23 +189,27 @@ export function lerCaminho(caminho: string): { pasta_cliente: string | null; doc
   return { pasta_cliente, documento: chaveDoDocumento(pasta_cliente?.split(' - ')[0]), competencia, pasta: normalizarPasta(meio.join('/')), nome }
 }
 
-const HOLERITE = /holerite|contra-?cheque/
+/** O nome sem acento, em minúsculas, e com espaço no lugar do que gruda as palavras (`TRCT_joao.pdf`). A extensão fica. */
+const nomeSimples = (nome: string) => nome.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[_\-()[\]+,]+|\.(?=.*\.)/g, ' ').replace(/ +/g, ' ')
+const HOLERITE = /holerite|contra ?cheque|recibo (?:de )?(?:pagamento (?:de )?)?salario/
+// O papel de uma pessoa, mesmo numa guia ou ao lado do nome de uma: `FGTS joao rescisao.pdf`. O informe do banco não é.
+const DE_ALGUEM = /\btrct\b|\bgrrf\b|rescis|\bferias\b|aviso previo|\bctps\b|atestado|\baso\b|informe (?:de )?rendimentos?(?!.*(?:financeir|aplicac|banco|bancari|fundo))|seguro desemprego/
 // Na dúvida, é de pessoal: o tipo decide quem lê (permissoes/documentos.ts).
-const FOLHA = /folha|ponto|admiss|experiência|rescis|\btrct\b|\bctps\b|f[ée]rias|atestado|aviso pr[ée]vio|d[ée]cimo terceiro|pr[óo][ -]?labore|sal[áa]rio/
+const FOLHA = /folha|ponto|admiss|demiss|experiencia|decimo terceiro|\b13o? ?sal|pro ?labore|salari|\bfopag\b|empregad|funcionari|\bplr\b|\bliquidos?\b|adiantamento quinzenal|vale (?:transporte|refeicao|alimentacao)/
 /** O sinal de pessoal no nome, mesmo ao lado de outra palavra: no formato que o leitor não lê, é o único que há. */
 export const pessoalNoNome = (nome: string): 'holerite' | 'folha' | null => {
-  const n = nome.toLowerCase().replace(/_/g, ' ')
-  return HOLERITE.test(n) ? 'holerite' : FOLHA.test(n) ? 'folha' : null
+  const n = nomeSimples(nome)
+  return HOLERITE.test(n) ? 'holerite' : DE_ALGUEM.test(n) || FOLHA.test(n) ? 'folha' : null
 }
 
 /** Tipo pelo nome (os mesmos padrões da tela); o conteúdo lido pelo worker pode mudar depois. */
 export function tipoPeloNome(nome: string): TipoDocumento {
-  const n = nome.toLowerCase()
+  const n = nomeSimples(nome)
   const regras: [RegExp, TipoDocumento][] = [
-    [/nfs-?e/, 'nfse'], [/\b(das|darf|fgts|pis|cofins|iss|inss|icms|gps|dae)\b/, 'guia'], [HOLERITE, 'holerite'],
+    [HOLERITE, 'holerite'], [DE_ALGUEM, 'folha'], [/nfs ?e/, 'nfse'], [/\b(das|darf|fgts|pis|cofins|iss|inss|icms|gps|dae)\b/, 'guia'],
     [FOLHA, 'folha'],
-    [/balancete|\bdre\b|balanço|sped|\becd\b/, 'balancete'], [/contrato/, 'contrato'], [/procura/, 'procuracao'], [/certid|\bcnd\b|\bcrf\b|cndt/, 'certidao'],
-    [/cartão cnpj|cadastro/, 'cadastro'], [/extrato|\.ofx$/, 'extrato'], [/recibo/, 'recibo'], [/\.xml$/, 'xml'], [/intima/, 'intimacao'], [/parecer/, 'parecer'], [/relat/, 'relatorio'],
+    [/balancete|\bdre\b|balanco|sped|\becd\b/, 'balancete'], [/contrato/, 'contrato'], [/procura/, 'procuracao'], [/certid|\bcnd\b|\bcrf\b|cndt/, 'certidao'],
+    [/cartao cnpj|cadastro/, 'cadastro'], [/extrato|\.ofx$/, 'extrato'], [/recibo/, 'recibo'], [/\.xml$/, 'xml'], [/intima/, 'intimacao'], [/parecer/, 'parecer'], [/relat/, 'relatorio'],
   ]
   return regras.find(([r]) => r.test(n))?.[1] ?? 'outro'
 }

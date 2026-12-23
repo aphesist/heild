@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
-import { NAO_LIDO, naoLido, nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento } from '@heild/dominio'
+import { NAO_LIDO, naoLido, nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento, tipoIncerto } from '@heild/dominio'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
@@ -56,6 +56,9 @@ const dePessoal = (tx: Tx) => tx`(d.tipo = any(${Object.keys(QUEM_LE_DOCUMENTO)}
 /** `naoLido` em SQL. */
 const lidoOuSemLeitor = (tx: Tx) => tx`not (coalesce(d.extras->>'leitura', '') = any(${[...NAO_LIDO]}))`
 
+/** `tipoIncerto` em SQL. */
+const semTipoCerto = (tx: Tx) => tx`(coalesce(d.extras->>'tipo_confirmado', '') not in ('leitor', 'pessoa') and (d.extras->>'leitura' is not null or d.tipo = 'outro'))`
+
 /** O recorte do cliente em SQL: a mesma regra de `clienteVeDocumento`, para a página vir certa. */
 function recorteDoCliente(tx: Tx, a: AtorCliente) {
   if (!a.cliente_id) return tx`and false`
@@ -67,7 +70,7 @@ function recorteDoCliente(tx: Tx, a: AtorCliente) {
   const semArea = a.areas.includes('documentos') ? tx`or not (d.tipo = any(${Object.keys(AREA_POR_TIPO)}))` : tx``
   const naArea = tx`(d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))`
   return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
-    and case when ${dePessoal(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end))`
+    and case when ${dePessoal(tx)} or ${semTipoCerto(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end))`
 }
 /** O recorte da equipe: a carteira e, para folha e holerite, a tabela de quem lê (`podeLerDocumento`). */
 function recorteDaEquipe(tx: Tx, ctx: ContextoExec) {
@@ -270,7 +273,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   const compacto = (d: L, arq: L | null, a: AtorCliente | null) => ({
     id: d.id, cliente_id: d.cliente_id, tipo: d.tipo, competencia: d.competencia, nome_arquivo: d.nome_arquivo, mime: d.mime, tamanho_bytes: Number(d.tamanho_bytes), versao: d.versao, criado_em: iso(d.criado_em), area: d.extras?.area ?? null, tarefa_id: d.tarefa_id,
     estado: arq?.estado ?? 'disponivel', sem_arquivo_desde: iso(arq?.bytes_ausentes_desde), pagamento_informado: d.extras?.pagamento_informado ?? null, enviado_pelo_cliente: d.origem === 'upload_cliente_app', sendo_atualizado: Boolean(arq && sendoAtualizado(d, arq)),
-    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, nao_lido: naoLido(d), versao_nova: d.extras?.versao_nova ?? null, tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, ...(d.extras && 'cliente_sugerido' in d.extras ? { cliente_sugerido: d.extras.cliente_sugerido, sugestao_motivo: d.extras.sugestao_motivo ?? null } : {}), sugerido_por: d.extras?.sugerido_por ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
+    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, nao_lido: naoLido(d), tipo_a_confirmar: !naoLido(d) && tipoIncerto(d), versao_nova: d.extras?.versao_nova ?? null, tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, ...(d.extras && 'cliente_sugerido' in d.extras ? { cliente_sugerido: d.extras.cliente_sugerido, sugestao_motivo: d.extras.sugestao_motivo ?? null } : {}), sugerido_por: d.extras?.sugerido_por ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
   })
 
   const Filtros = z.object({ tipo: TipoDocumentoEsquema.optional(), competencia: Competencia.optional(), busca: z.string().trim().min(2).max(200).optional(), tarefa_id: Id.optional(), cursor: Cursor, limite: Limite })
