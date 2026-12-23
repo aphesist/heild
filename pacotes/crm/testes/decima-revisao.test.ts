@@ -306,6 +306,21 @@ describe('2. o assunto e o texto preenchido passam pela régua do corpo', () => 
     await drenarTudo(c)
     expect(pedidos.slice(n)).toMatchObject([{ email: { assunto: 'Re: Mensagem do seu escritório de contabilidade' } }])
   })
+  it('no cartão, o assunto do cliente que não passa na regra já aparece trocado pelo padrão, igual ao que sai', async () => {
+    const c = await caixa()
+    const PADRAO = 'Re: Mensagem do seu escritório de contabilidade'
+    for (const assunto of ['Olá {nome}', '\u200b\u200b']) {
+      const cv = await c.chega({ assunto })
+      const id = (await integrante(c, 'conversa.responder', { conversa_id: cv.id, texto: 'Já vemos.' })).cartao_id as string
+      const k = await cartao(id)
+      expect(k.resumo_humano).toContain(`no e-mail “${PADRAO}”`)
+      expect(k.resumo_humano).not.toContain('{nome}')
+      expect((await aprovar(c, id)).resultado).toBe('ok')
+      const n = pedidos.length
+      await drenarTudo(c)
+      expect(pedidos.slice(n)).toMatchObject([{ email: { assunto: PADRAO } }])
+    }
+  })
   it('chaves de qualquer jeito também não saem no corpo', async () => {
     const c = await cenario()
     const { cv } = await conversa(c)
@@ -577,5 +592,52 @@ describe('9. mensagem de conversa que não existe', () => {
   it.each(['nota_interna', 'saida', 'entrada'])('%s é recusada', async (direcao) => {
     const c = await cenario()
     await expect(sql`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, corpo) values (${c.esc}, 'nao-existe', ${direcao}, 'chat_app', 'usuario', 'x')`).rejects.toMatchObject({ code: '23001' })
+  })
+})
+
+describe('o integrante e o cliente da conversa', () => {
+  const pedir = async (c: C, conversa_id: string, cliente_id: string) => (await m.registro.chamar(await comoIntegrante(m, c.esc), 'conversa.ligar_cliente', { conversa_id, cliente_id })) as any
+  const deQuem = async (id: string) => (await sql`select cliente_id from documento where id = ${id}`)[0]!.cliente_id
+  const anexar = async (c: C, mensagem_id: string) => {
+    const doc = await arquivo(m, sql, c)
+    await sql`update documento set mensagem_id = ${mensagem_id}, cliente_id = null where id = ${doc}`
+    return doc
+  }
+  const ver = async (c: C, conversa_id: string) => ok(m, c.esc, 'u-gestora', 'conversa.obter', { conversa_id })
+  /** A conversa como chega: sem cliente, ou com um palpite, e um documento sem dono. */
+  const comDocumento = async (clientes: string[], palpite: string | null, depois?: string) => {
+    const c = await cenario()
+    const v = await conversa(c, 'oi', clientes)
+    if (depois) await escreve(m, c.sessao, { de: v.de, texto: depois })
+    await sql`update conversa set cliente_id = ${palpite}, cliente_inferido = ${palpite !== null} where id = ${v.cv.id}`
+    return { c, cv: v.cv, doc: await anexar(c, v.entrada.id) }
+  }
+  it.each([['outro cliente', 'c-2', ['c-1', 'c-2']], ['o mesmo do palpite', 'c-1', ['c-1', 'c-2']], ['o único por quem o contato fala', 'c-2', ['c-2']]])('cliente só inferido: sugere %s, e uma pessoa liga', async (_n, alvo, clientes) => {
+    const { c, cv, doc } = await comDocumento(clientes, 'c-1')
+    expect(await pedir(c, cv.id, alvo)).toMatchObject({ resultado: 'ok', dados: { sugerido: true, cliente_id: 'c-1' } })
+    expect((await conversasDe(sql, c.esc))[0]).toMatchObject({ cliente_id: 'c-1', cliente_inferido: true })
+    expect((await ver(c, cv.id)).cliente_sugerido).toMatchObject({ cliente_id: alvo, motivo: 'integrante', cnpj: null })
+    expect(await deQuem(doc)).toBeNull()
+    await ok(m, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id: alvo })
+    expect((await conversasDe(sql, c.esc))[0]).toMatchObject({ cliente_id: alvo, cliente_inferido: false })
+  })
+  it('sem cliente e contato de dois: só sugere', async () => {
+    const { c, cv, doc } = await comDocumento(['c-1', 'c-2'], null)
+    expect(await pedir(c, cv.id, 'c-2')).toMatchObject({ resultado: 'ok', dados: { sugerido: true, cliente_id: null } })
+    expect((await conversasDe(sql, c.esc))[0].cliente_id).toBeNull()
+    expect((await ver(c, cv.id)).cliente_sugerido).toMatchObject({ cliente_id: 'c-2' })
+    expect(await deQuem(doc)).toBeNull()
+  })
+  it('sem cliente e contato de um só: liga, e o documento espera uma pessoa', async () => {
+    const { c, cv, doc } = await comDocumento(['c-1'], null, 'segue o áudio')
+    // O áudio, sozinho na mensagem dele, não pede confirmação, e o integrante também não diz de quem é.
+    const audio = await anexar(c, (await mensagensDe(sql, c.esc, cv.id)).find((x) => x.corpo === 'segue o áudio').id)
+    await sql`update documento set mime = 'audio/ogg' where id = ${audio}`
+    expect(await pedir(c, cv.id, 'c-1')).toMatchObject({ resultado: 'ok', dados: { sugerido: false, cliente_id: 'c-1', documentos_a_confirmar: [doc] } })
+    expect((await conversasDe(sql, c.esc))[0]).toMatchObject({ cliente_id: 'c-1', cliente_inferido: false })
+    expect([await deQuem(doc), await deQuem(audio)]).toEqual([null, null])
+    expect((await ver(c, cv.id)).documentos_a_confirmar).toBe(1)
+    expect(await ok(m, c.esc, 'u-gestora', 'conversa.confirmar_documento', { conversa_id: cv.id, documento_id: doc, cliente_id: 'c-1' })).toMatchObject({ documentos_a_confirmar: 0 })
+    expect(await deQuem(doc)).toBe('c-1')
   })
 })

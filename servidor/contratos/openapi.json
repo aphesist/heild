@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "7c61e22538139910",
+    "version": "8454c886a72eae8a",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -57928,7 +57928,7 @@
     "/v1/ferramentas/conversa.ligar_cliente": {
       "post": {
         "operationId": "conversa_ligar_cliente",
-        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente ou com cliente por confirmar. Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
+        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente, e quando a pessoa fala por um cliente só; se há dúvida entre clientes, fica a sugestão (`sugerido`) e uma pessoa liga. Os documentos que já chegaram esperam uma pessoa (conversa.confirmar_documento). Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
         "tags": [
           "crm"
         ],

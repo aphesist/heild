@@ -418,12 +418,12 @@ describe('9 e 10. o cartão do modelo', () => {
 })
 
 describe('11. o integrante e a conversa certa', () => {
-  it('não troca o cliente de uma conversa certa; liga a que está por confirmar', async () => {
+  it('não troca o cliente de uma conversa certa', async () => {
     const c = await cenario()
     const { cv, de } = await conversa(c, ['c-1', 'c-2'])
     const i = await comoIntegrante(m, c.esc)
     const pelo = (cliente_id: string) => m.registro.chamar(i, 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id })
-    expect(await pelo('c-1')).toMatchObject({ resultado: 'ok' })
+    await ok(m, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id: 'c-1' })
     const doc = await arquivo(m, sql, c)
     await sql`update documento set mensagem_id = ${(await mensagensDe(sql, c.esc, cv.id))[0].id} where id = ${doc}`
     expect(await pelo('c-2')).toMatchObject({ resultado: 'negado' })

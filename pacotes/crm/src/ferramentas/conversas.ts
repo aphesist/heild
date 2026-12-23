@@ -124,7 +124,7 @@ export async function canalParaResponder(tx: Tx, c: Conversa): Promise<Canal> {
 /** O cliente do CNPJ que o contato escreveu, só para quem pode ver esse cliente (carteira). */
 async function sugestaoVisivel(tx: Tx, ctx: ContextoExec, c: Conversa, cadeia: string[]) {
   const [s] = await tx`
-    select cl.id as cliente_id, cl.nome, x.extras->'cliente_sugerido'->>'cnpj' as cnpj, x.extras->'cliente_sugerido'->>'mensagem_id' as mensagem_id
+    select cl.id as cliente_id, cl.nome, x.extras->'cliente_sugerido'->>'cnpj' as cnpj, x.extras->'cliente_sugerido'->>'mensagem_id' as mensagem_id, x.extras->'cliente_sugerido'->>'motivo' as motivo
     from conversa x join cliente cl on cl.escritorio_id = x.escritorio_id and cl.id = x.extras->'cliente_sugerido'->>'cliente_id'
     where x.id = any(${cadeia}) and cl.arquivado_em is null and cl.fundido_em is null order by x.criado_em desc limit 1`
   if (!s) return null
@@ -447,7 +447,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.ligar_cliente',
-      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente ou com cliente por confirmar. Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).',
+      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente, e quando a pessoa fala por um cliente só; se há dúvida entre clientes, fica a sugestão (`sugerido`) e uma pessoa liga. Os documentos que já chegaram esperam uma pessoa (conversa.confirmar_documento). Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).',
       meta: { nivel: 'executar' },
       entrada: z.object({ conversa_id: Id, cliente_id: Id }),
       carregar: umaConversa,
@@ -464,6 +464,16 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (ctx.ator.tipo === 'integrante' && clienteCerto(c) && c.cliente_id !== e.cliente_id) throw new ErroPermissao('conversa.ligar_cliente', 'Esta conversa já está ligada, com certeza, a outro cliente: só uma pessoa a troca.')
         const [falso] = ctx.ator.tipo === 'integrante' ? await tx`select 1 from mensagem where conversa_id = ${c.id} and extras ? 'remetente_nao_confirmado' limit 1` : []
         if (falso) throw new ErroPermissao('conversa.ligar_cliente', 'O remetente deste e-mail não foi confirmado: só uma pessoa liga a conversa ao cliente.')
+        const pessoa = ctx.ator.tipo !== 'integrante'
+        if (!pessoa && !clienteCerto(c)) {
+          // Entre dois clientes, a escolha errada põe a conversa de um no cadastro do outro: o integrante só sugere.
+          const [n] = await tx`select count(*)::int as n from contato_cliente where pessoa_id = ${c.pessoa_id} and arquivado_em is null`
+          if (c.cliente_id || n!.n !== 1) {
+            await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ cliente_sugerido: { cliente_id: e.cliente_id, cnpj: null, mensagem_id: null, motivo: 'integrante' } } as never)} where id = ${c.id}`
+            await evento({ ...daConversa(c, 'sugerir_cliente', `Sugeriu o cliente ${cl.nome} para a conversa`, { de: c.cliente_id, para: e.cliente_id }), cliente_id: e.cliente_id })
+            return { conversa_id: c.id, cliente_id: c.cliente_id, sugerido: true, contato_cadastrado: true, segue_contato_do_anterior: null, fila_do_anterior: [], fila_do_anterior_oculta: 0, documentos_a_confirmar: [], documentos_de_outro_cliente: [] }
+          }
+        }
         const cadeia = await cadeiaDe(tx, c.id)
         await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null, extras = extras - 'cliente_sugerido' where id = ${c.id}`
         await levarCadeia(tx, c.id, e.cliente_id)
@@ -477,15 +487,19 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         }
         // Religada a outro cliente, não se sabe de quem é cada arquivo que chegou por aqui: saem dos dois até uma pessoa
         // dizer, um a um. O que ainda está descendo também. Na dúvida, esconde.
+        // Ligada pelo integrante, também: os que estão sem dono esperam uma pessoa.
         const anterior = c.cliente_id && c.cliente_id !== e.cliente_id ? c.cliente_id : null
-        const incertas = anterior ? await tx`
-          select m.id from mensagem m where m.conversa_id = any(${cadeia}) and (exists (select 1 from documento x where x.mensagem_id = m.id and x.cliente_id = ${anterior}) or m.extras->'midias' @> '[{"estado": "baixando"}]'::jsonb) order by m.id` : []
+        const incertas = anterior || !pessoa ? await tx`
+          select m.id, m.extras ? 'conversa_em_duvida' as ja from mensagem m where m.conversa_id = any(${cadeia}) and (exists (select 1 from documento x where x.mensagem_id = m.id and ${anterior ? tx`x.cliente_id = ${anterior}` : tx`x.cliente_id is null and x.arquivado_em is null and coalesce(x.mime, '') not like 'audio/%'`}) or m.extras->'midias' @> '[{"estado": "baixando"}]'::jsonb) order by m.id` : []
         for (const m of incertas) {
+          if (!anterior && m.ja) continue
           await liberarMudanca(tx, String(m.id))
-          await tx`update mensagem set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ conversa_em_duvida: true, cliente_anterior_id: anterior } as never)} where id = ${m.id}`
+          await tx`update mensagem set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ conversa_em_duvida: true, ...(anterior ? { cliente_anterior_id: anterior } : {}) } as never)} where id = ${m.id}`
         }
-        const soltos = incertas.length ? await tx`update documento set cliente_id = null where cliente_id = ${anterior} and mensagem_id = any(${incertas.map((m) => String(m.id))}) returning id` : []
-        await tx`update documento set cliente_id = ${e.cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where conversa_id = any(${cadeia}) and not coalesce(extras ? 'conversa_em_duvida', false) and not (extras ? 'remetente_nao_confirmado' and not extras ? 'remetente_confirmado'))`
+        const duvidosas = incertas.map((m) => String(m.id))
+        const soltos = !incertas.length ? [] : anterior ? await tx`update documento set cliente_id = null where cliente_id = ${anterior} and mensagem_id = any(${duvidosas}) returning id`
+          : await tx`select id from documento where cliente_id is null and arquivado_em is null and coalesce(mime, '') not like 'audio/%' and mensagem_id = any(${duvidosas})`
+        if (pessoa) await tx`update documento set cliente_id = ${e.cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where conversa_id = any(${cadeia}) and not coalesce(extras ? 'conversa_em_duvida', false) and not (extras ? 'remetente_nao_confirmado' and not extras ? 'remetente_confirmado'))`
         // O que já estava num terceiro cliente não muda sozinho: pode ser mesmo dele. Quem ligou decide.
         const outros = await tx`select id from documento where cliente_id <> ${e.cliente_id} and arquivado_em is null and mensagem_id in (select id from mensagem where conversa_id = any(${cadeia})) order by criado_em limit 50`
         await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id, contato, documentos_a_confirmar: soltos.map((x) => x.id) }), cliente_id: e.cliente_id })
@@ -497,7 +511,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const daPessoa = tx`from entrega_mensagem e join conversa c on c.id = e.conversa_id where e.estado = 'na_fila' and c.pessoa_id = ${c.pessoa_id} and c.cliente_id = ${anterior}`
         const fila = anterior ? await tx`select e.mensagem_id, e.conversa_id, e.sair_em ${daPessoa} and ${visivel(tx, v)} order by e.sair_em, e.mensagem_id limit 50` : []
         const [oculta] = anterior ? await tx`select count(*)::int as n ${daPessoa} and not ${visivel(tx, v)}` : []
-        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, fila_do_anterior: fila.map((x) => ({ mensagem_id: String(x.mensagem_id), conversa_id: String(x.conversa_id), sair_em: new Date(x.sair_em).toISOString() })), fila_do_anterior_oculta: Number(oculta?.n ?? 0), documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
+        return { conversa_id: c.id, cliente_id: e.cliente_id, sugerido: false, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, fila_do_anterior: fila.map((x) => ({ mensagem_id: String(x.mensagem_id), conversa_id: String(x.conversa_id), sair_em: new Date(x.sair_em).toISOString() })), fila_do_anterior_oculta: Number(oculta?.n ?? 0), documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
       },
     }),
     ferramentaCrm(d, {

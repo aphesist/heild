@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "7c61e22538139910",
+  "catalogo_hash": "8454c886a72eae8a",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4280,7 +4280,7 @@
     {
       "name": "conversa_ligar_cliente",
       "nome": "conversa.ligar_cliente",
-      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente ou com cliente por confirmar. Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente, e quando a pessoa fala por um cliente só; se há dúvida entre clientes, fica a sugestão (`sugerido`) e uma pessoa liga. Os documentos que já chegaram esperam uma pessoa (conversa.confirmar_documento). Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

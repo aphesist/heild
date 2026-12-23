@@ -512,6 +512,8 @@ begin
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
   end loop;
 end $$;
+-- As sequências também: nem todo banco chega aqui com o padrão do Supabase já desligado.
+revoke all on sequence public.webhook_recebido_id_seq, public.mensagem_versao_id_seq from anon, authenticated;
 
 -- 6. O que atravessa escritórios ----------------------------------------------------------
 -- O webhook chega sem sessão e o worker cuida de todos os escritórios: estas funções devolvem só
