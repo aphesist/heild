@@ -15,7 +15,7 @@ import {
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
 import { config, exigirSegredos } from './config.ts'
-import { gravarNoEscritorio, noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
+import { comPrazoDoPedido, gravarNoEscritorio, noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
@@ -100,6 +100,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     rep.header('Cache-Control', 'no-store')
     rep.header('X-Request-Id', req.id)
   })
+
+  // A transação desiste antes de o servidor cortar o pedido (`banco/pg.ts`). Depois do corpo lido, que é quando o
+  // contexto do pedido vale para tudo o que vem.
+  app.addHook('preHandler', (req, rep, feito) => comPrazoDoPedido({ inicio: Date.now() - rep.elapsedTime, livre: () => rep.raw.headersSent || req.raw.socket?.timeout === 0 }, feito))
 
   // A tela junta `heild_tela` ao corpo de toda ferramenta. Sai aqui, para toda rota de ferramenta, a
   // genérica e a do módulo: nenhum esquema precisa saber dele.

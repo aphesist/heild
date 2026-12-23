@@ -630,6 +630,8 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
     // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
     if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // A consulta passou do teto do banco: a transação voltou inteira.
+    if (pg.code === '57014') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Isto demorou mais do que o servidor espera, e nada foi gravado: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.

@@ -149,6 +149,53 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     ok((await ate(() => fotos.at(-1)?.includes('"u7"'))) && segurou > 0, 'a leitura que ainda era da Ana chega tarde e não fica: a última é a do Rafael')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+    // Uma leitura completa a caminho não tira da tela o que a pessoa acabou de criar: nem o que já foi confirmado
+    // depois dela, nem o que ainda está na fila.
+    await p.goto(process.env.URL_APP + '#/interna/conversas?conversaInterna=ci-geral')
+    await p.getByRole('button', { name: 'Entendi' }).click()
+    let ultimaLeitura = 0
+    p.on('request', (q) => /\/v1\/sincronizar/.test(q.url()) && (ultimaLeitura = Date.now()))
+    for (const [caso, seguraEscrita] of [['já confirmado', false], ['ainda na fila', true]]) {
+      // O caso começa com a tela em dia: a leitura do anterior já traria a mudança deste.
+      for (let desde = Date.now(); Date.now() - Math.max(desde, ultimaLeitura) < 1500; ) await p.waitForTimeout(100)
+      let fotosSeguradas = 0
+      let liberada = false
+      await p.route(/\/v1\/sincronizar\?classes=1,2$/, async (rota) => {
+        const resposta = await rota.fetch()
+        fotosSeguradas++
+        await new Promise((r) => setTimeout(r, 4000))
+        await rota.fulfill({ response: resposta })
+        liberada = true
+      })
+      if (seguraEscrita)
+        await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+          if (rota.request().headers()['idempotency-key']) while (!liberada) await new Promise((r) => setTimeout(r, 100))
+          await new Promise((r) => setTimeout(r, liberada && seguraEscrita ? 300 : 0))
+          await rota.fallback()
+        })
+      // O acesso dele muda: o servidor manda reler tudo.
+      await sql`update vinculo_setor set atualizado_em = now() where escritorio_id = 'esc-andrade' and usuario_id = 'u7'`
+      await ate(() => fotosSeguradas > 0)
+      const grupo = `Grupo ${caso}`
+      await p.getByRole('button', { name: 'Nova conversa' }).filter({ visible: true }).first().click()
+      await p.getByRole('menuitem', { name: 'Novo grupo' }).click()
+      await p.getByLabel('Nome do grupo').fill(grupo)
+      await p.getByRole('dialog').getByRole('button', { name: /Ana Souza/ }).click()
+      await p.getByRole('dialog').getByRole('button', { name: /Criar grupo/ }).click()
+      const titulo = p.getByRole('heading', { name: new RegExp(grupo) })
+      await titulo.waitFor({ state: 'visible' })
+      const antesDaFoto = !liberada
+      let sumiu = 0
+      for (const fim = Date.now() + 15000; Date.now() < fim && !liberada; ) await p.waitForTimeout(50)
+      for (const fim = Date.now() + 3000; Date.now() < fim; ) {
+        if (!(await titulo.isVisible())) sumiu++
+        await p.waitForTimeout(50)
+      }
+      ok(antesDaFoto && liberada && sumiu === 0, `a leitura completa chega com um grupo novo ${caso}: ele continua aberto na tela (sumiu ${sumiu} vezes; criado antes da foto: ${antesDaFoto}; fotos: ${fotosSeguradas}; chegou: ${liberada})`)
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      ok((await sql`select 1 from conversa_interna where escritorio_id = 'esc-andrade' and nome = ${grupo}`.then((l) => l.length === 1)), `e o grupo ${caso} está no banco`)
+    }
+
     // O Administrador desativa a conta com a tela dela aberta.
     try {
       await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`

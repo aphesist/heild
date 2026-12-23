@@ -315,14 +315,21 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** Conta arquivada ou desativada com a tela aberta: o que ela tinha lido sai do navegador, e ela sai. */
   const ouvintesConta = new Set<() => void>()
   const conferirConta = <R extends { status: number; json: Record<string, unknown> }>(escritorio: Id, ator: AtorComando, r: R): R => {
-    if (r.json?.codigo !== 'CONTA_INATIVA' || ator.tipo !== 'pessoa') return r
-    if (ultimaPessoa.get(escritorio) === ator.usuario_id) ultimaPessoa.delete(escritorio)
-    const naTela = atorLeitor()
-    if (naTela.tipo !== 'pessoa' || naTela.usuario_id !== ator.usuario_id || banco?.escritorioId !== escritorio) return r
+    if (r.json?.codigo !== 'CONTA_INATIVA') return r
+    // Uma leitura que cruzou com a desativação já tirou a pessoa da tela: quem lê agora é o sistema, ainda com a
+    // credencial dela. Sem largar essa credencial, toda leitura seguinte seria recusada.
+    const pessoa = ator.tipo === 'pessoa' ? ator.usuario_id : ator.tipo === 'sistema' ? (ultimaPessoa.get(escritorio) ?? pessoaGuardada(escritorio)) : null
+    if (!pessoa) return r
+    if (ultimaPessoa.get(escritorio) === pessoa) ultimaPessoa.delete(escritorio)
+    const quem = atorLeitor()
+    const daTela = quem.tipo === 'pessoa' ? quem.usuario_id : quem.tipo === 'sistema' ? pessoaGuardada(escritorio) : null
+    if (daTela !== pessoa || banco?.escritorioId !== escritorio) return r
     esquecerPendencias()
     acessos.delete(escritorio)
     banco.recarregarDe(paraFotografia({ escritorio: banco.ler('escritorio') as Registro[], assinatura: banco.ler('assinatura') as Registro[] }))
     ouvintesConta.forEach((o) => o())
+    // A tela ficou vazia: o `relogioLeitor` relê para a entrada, mesmo que o sistema já tivesse lido com a credencial dela.
+    leitorSincronizado = ''
     return r
   }
   /** Só o que venceu: outro pedido pode já ter trocado. */
@@ -517,6 +524,36 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     pedirDelta(escritorio)
   }
 
+  /** A tela já mostra este escritório? Enquanto ele abre, o cache ainda é o do anterior. */
+  const naTela = (escritorio: Id) => banco?.escritorioId === escritorio && banco.estado === 'pronto'
+
+  /**
+   * O que a pessoa fez enquanto a foto vinha não pode sumir da tela com a troca: a conversa que ela acabou de
+   * criar fecharia na cara dela. Fica o que ainda está na fila e, se quem lê é a mesma pessoa, o que o servidor
+   * confirmou depois da foto.
+   */
+  const manterOQueEDaTela = (escritorio: Id, tabelas: Partial<Record<NomeTabela, Registro[]>>, versaoDaFoto: number, mesmaPessoa: boolean) => {
+    if (!naTela(escritorio)) return
+    const quem = atorLeitor()
+    const daqui = new Map<string, Registro | undefined>()
+    if (mesmaPessoa)
+      for (const t of Object.keys(tabelas) as NomeTabela[]) for (const l of banco!.ler(t) as Registro[]) if (versaoDa(l) > versaoDaFoto) daqui.set(chaveLinha(t, l.id), l)
+    for (const x of lerFila(escritorio)) {
+      if (!mesmaPessoa && !(x.ator.tipo === 'pessoa' && quem.tipo === 'pessoa' && x.ator.usuario_id === quem.usuario_id)) continue
+      for (const k of x.toca ?? []) {
+        const [t, id] = [k.slice(0, k.indexOf(' ')) as NomeTabela, k.slice(k.indexOf(' ') + 1)]
+        daqui.set(k, banco!.obter(t, id) as Registro | undefined)
+      }
+    }
+    for (const [k, l] of daqui) {
+      const [t, id] = [k.slice(0, k.indexOf(' ')) as NomeTabela, k.slice(k.indexOf(' ') + 1)]
+      const lista = tabelas[t]
+      if (!lista) continue
+      const i = lista.findIndex((x) => x.id === id)
+      tabelas[t] = l ? (i >= 0 ? lista.map((x, j) => (j === i ? l : x)) : [...lista, l]) : lista.filter((x) => x.id !== id)
+    }
+  }
+
   /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
   const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
     const quem = chaveDoLeitor()
@@ -533,12 +570,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
-      const antes = !limpo && banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
+      const antes = !limpo && naTela(escritorio) ? (banco!.ler(t) as Registro[]) : []
       const porId = new Map(antes.map((l) => [l.id, l]))
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
     if (chaveDoLeitor() !== quem) return sincronizar(escritorio, true)
+    manterOQueEDaTela(escritorio, tabelas, versaoDaFoto, leitorSincronizado === quem)
     // Só agora, com tudo na mão: se a rede cair antes, a troca de pessoa continua por fazer.
     leitorSincronizado = quem
     garantirFluxo(escritorio)
@@ -558,8 +596,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (deltaDeNovo) clearTimeout(deltaDeNovo)
     deltaDeNovo = setTimeout(() => ((deltaDeNovo = null), pedirDelta(escritorio)), espera * 1000)
   }
+  /** O escritório que está sendo relido inteiro: até acabar, o delta só pediria outra leitura inteira. */
+  let relendoTudo: Id | null = null
   const pedirDelta = (escritorio: Id) => {
-    if (deltaMarcado) return
+    if (deltaMarcado || relendoTudo === escritorio) return
     deltaMarcado = setTimeout(() => {
       deltaMarcado = null
       void (async () => {
@@ -575,10 +615,19 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         deltasPerdidos = 0
         if (r.json.completa) {
-          // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
-          await emSerie(() => enviarFila(escritorio))
-          const foto = await sincronizar(escritorio, true)
-          if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
+          // Outro delta pode ter chegado à mesma conclusão antes.
+          if (relendoTudo === escritorio) return
+          relendoTudo = escritorio
+          try {
+            // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
+            await emSerie(() => enviarFila(escritorio))
+            const foto = await sincronizar(escritorio, true)
+            if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
+          } finally {
+            relendoTudo = null
+          }
+          // O que mudou enquanto ela vinha.
+          pedirDelta(escritorio)
           return
         }
         const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string; versao: number }[])

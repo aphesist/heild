@@ -179,13 +179,8 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     o.desde != null
       ? (await tx`with recursive h as (select id, conversa_anterior_id from conversa where versao_linha > ${o.desde} union select a.id, a.conversa_anterior_id from h join conversa a on a.id = h.conversa_anterior_id) select id from h`).map((c) => String(c.id))
       : []
-  for (const t of nomesTabelas as NomeTabela[]) {
-    if (!colunas.has(t) || !classes.includes(classeDaTabela(t, demonstracao))) continue
-    // O que a pessoa do cliente nunca lê nem se busca: assim o delta não cita os ids.
-    if (cliente && REGRAS_DE_LEITURA[t].cliente === 'nunca') {
-      tabelas[t] = []
-      continue
-    }
+  /** O que se busca de uma tabela. */
+  const buscar = (t: NomeTabela) => {
     const proprio = soDoProprio(tx, t, sessao.ctx)
     const dias = classeDaTabela(t, demonstracao) === 2 ? JANELA_DIAS[t] : undefined
     const limite = dias ? new Date(Date.now() - dias * 86_400_000).toISOString() : null
@@ -200,10 +195,23 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
             : janelaForaDaDemo(tx, t)
     // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
-    const linhas =
-      o.desde != null
-        ? await tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
-        : await tx`select * from ${tx(t)} where true ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+    return o.desde != null
+      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+      : tx`select * from ${tx(t)} where true ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+  }
+  // Todas de uma vez: a conexão manda as consultas em fila, sem esperar uma ida e volta por tabela. A que leva a
+  // data da janela vai por último: na primeira vez de cada conexão, um parâmetro novo faz a fila atrás dele esperar.
+  const daVez = (nomesTabelas as NomeTabela[]).filter((t) => colunas.has(t) && classes.includes(classeDaTabela(t, demonstracao)))
+  const lidas = new Map(
+    await Promise.all(
+      [...daVez]
+        .sort((a, b) => Number(a in JANELA_DIAS) - Number(b in JANELA_DIAS))
+        // O que a pessoa do cliente nunca lê nem se busca: assim o delta não cita os ids.
+        .map(async (t) => [t, cliente && REGRAS_DE_LEITURA[t].cliente === 'nunca' ? [] : await buscar(t)] as const),
+    ),
+  )
+  for (const t of daVez) {
+    const linhas = lidas.get(t)!
     const visiveis: Record<string, unknown>[] = []
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
