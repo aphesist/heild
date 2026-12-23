@@ -509,7 +509,7 @@ function detectar(opcoes) {
     if (!cobre || cobre === el || cobre.contains(el) || el.contains(cobre) || cobre.closest('label')?.contains(el)) continue
     if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [data-radix-popper-content-wrapper]')) continue
     let rola = false
-    for (let a = el.parentElement; a && !rola; a = a.parentElement) rola = /auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1
+    for (let a = el.parentElement; a && !rola; a = a.parentElement) rola = (/auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1) || (/auto|scroll/.test(cs(a).overflowX) && a.scrollWidth > a.clientWidth + 1)
     if (!rola) add('sobreposicao', `controle coberto: ${desc(cobre)} sobre ${desc(el)}`, el)
   }
   return achados
