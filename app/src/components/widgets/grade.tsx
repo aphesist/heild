@@ -61,6 +61,8 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       const corpo = el.querySelector<HTMLElement>('[data-corpo-widget]')
       return { id: el.dataset.itemGrade!, art, corpo }
     })
+    // Com o corpo solto nada transborda, e o navegador zera a rolagem de dentro: guarda e devolve.
+    const roladas = [...grade.querySelectorAll<HTMLElement>('.area-rolagem, .area-rolagem-dupla, .area-rolagem-ambos, .esmaecer-lados')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => ({ e, topo: e.scrollTop, lado: e.scrollLeft }))
     for (const { corpo } of partes) {
       if (!corpo) continue
       corpo.style.flex = 'none'
@@ -81,6 +83,7 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       corpo.style.removeProperty('height')
       corpo.style.removeProperty('overflow')
     }
+    for (const { e, topo, lado } of roladas) e.scrollTo({ top: topo, left: lado, behavior: 'instant' })
     setAlturas((ant) => (ant.size === novo.size && [...novo].every(([k, v]) => ant.get(k) === v) ? ant : novo))
   }
   // A cada render (itens, tamanhos, colunas): atualiza a medida e mede antes de pintar.
