@@ -75,7 +75,7 @@ describe('toda tabela tem leitura, escrita e classe declaradas', () => {
       .sort()
     expect(passa).toEqual([
       'bpo.configuracao.atualizar',
-      ...['cancelar', 'clienteConfere', 'conferir', 'marcarPaga', 'porNoProximoLote'].map((m) => `bpo.contas.${m}`),
+      ...['cancelar', 'conferir', 'marcarPaga', 'porNoProximoLote'].map((m) => `bpo.contas.${m}`),
       ...['completar', 'passarBola', 'reabrir', 'reatribuir', 'resolver'].map((m) => `bpo.fila.${m}`),
       ...['atualizar', 'criar', 'excluir', 'reordenar'].map((m) => `bpo.rotinas.${m}`),
       'bpo.subinquilinos.atualizar',
@@ -83,8 +83,6 @@ describe('toda tabela tem leitura, escrita e classe declaradas', () => {
       ...['anexar', 'descartar', 'lancar', 'registrarLeitura', 'vincularComprovante'].map((m) => `documentosBpo.${m}`),
       ...['aprovarRascunho', 'executar', 'reabrir'].map((m) => `fechamentoOperacao.${m}`),
       ...['cobrar', 'comentar', 'reabrir', 'resolver'].map((m) => `filaOperacao.${m}`),
-      ...['confirmar', 'confirmarLote', 'descartar', 'marcar'].map((m) => `itensConfirmacao.${m}`),
-      ...['confirmar', 'contestar', 'corrigir', 'decidirContestacao', 'duplicarManual', 'lancarManual', 'pararCronometro'].map((m) => `sessoes.${m}`),
     ])
   })
 })

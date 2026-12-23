@@ -20,6 +20,20 @@ export function modoDemonstracao(e: Record<string, string | undefined>): boolean
   return true
 }
 
+/**
+ * O segredo do token de demonstração. O valor padrão está no repositório, então qualquer um assinaria um
+ * token com ele: fora do ambiente local (banco em outra máquina, projeto Supabase ou `NODE_ENV=production`)
+ * o servidor não sobe sem um segredo próprio, de 32 caracteres ou mais.
+ */
+export const SEGREDO_LOCAL = 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui'
+export function segredoDoToken(e: Record<string, string | undefined>): string {
+  const foraDaMaquina = [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].some((u) => u && !['localhost', '127.0.0.1', '[::1]', ''].includes(URL.parse(u)?.hostname ?? '?'))
+  const s = e.HEILD_SEGREDO_TOKEN || SEGREDO_LOCAL
+  if ((foraDaMaquina || e.HEILD_SUPABASE_URL || e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production') && (s === SEGREDO_LOCAL || s.length < 32))
+    throw new Error('Defina HEILD_SEGREDO_TOKEN (32 caracteres ou mais, sorteado): fora do ambiente local o servidor não usa o segredo padrão, que está no repositório.')
+  return s
+}
+
 export const config = {
   porta: Number(env.HEILD_API_PORTA ?? 8787),
   host: env.HEILD_API_HOST ?? '127.0.0.1',
@@ -29,7 +43,7 @@ export const config = {
   pgApi: env.HEILD_PG_URL_API ?? `postgres://app_api:app_api_local@127.0.0.1:${porta}/${nomeBanco}`,
   nomeBanco,
   /** Segredo do token de demonstração (HS256). Em produção o token é o JWT do Supabase Auth (ES256, JWKS). */
-  segredoToken: env.HEILD_SEGREDO_TOKEN ?? 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui',
+  segredoToken: segredoDoToken(env),
   /**
    * Autenticação de produção: o JWT do Supabase Auth (ES256/RS256), verificado pelo JWKS do
    * projeto. `HEILD_SUPABASE_URL` é a URL do projeto (https://<ref>.supabase.co, ou a stack

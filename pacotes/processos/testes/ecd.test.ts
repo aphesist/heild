@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, type Envelope } from '../src/index.ts'
+import { comEscritorio, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -122,7 +122,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
       const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
-      await admin`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`
+      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`))
       const argumentos = fraude === 'argumento_trocado' ? { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) } : c!.argumentos
       await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: 'aprovado', argumentos, decidido_por } as never)}
                   where execucao_id = ${execucao_id} and ordem = 5 and estado = 'aguardando'`

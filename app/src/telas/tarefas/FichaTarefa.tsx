@@ -145,6 +145,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const sessoes = sessoesDia.filter((s) => s.cliente === cliente && s.atividade === t.atividade_id)
   const fatura = faturas.find((f) => f.cliente === cliente && f.situacao !== 'paga')
   const integranteId = repos.integrantes.listar((i) => i.setor === setor && i.tipo !== 'criado_pelo_usuario')[0]?.id ?? `i-${setor}`
+  const argumentosDoPreparado = { Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }
   const cartaoPendenteLegado = !!t.extras?.cartao_pendente && !cartoes.some((c) => c.status === 'pendente')
   const ir = (d: Destino) => {
     onFechar()
@@ -422,14 +423,14 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             <CartaoNaTarefa
               id={`s04-legado-${t.id}`}
               resumo={`${tom.nome} preparou ${t.titulo.toLowerCase()} de ${cliente}`}
-              argumentos={{ Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }}
+              argumentos={argumentosDoPreparado}
               pedidoPor={`integrante ${tom.nome}`}
               pode={gere || podeConcluir}
               podeNomes={[]}
-              onDecidir={(d, comentario) => {
+              onDecidir={(d, comentario, editados) => {
                 acoesFeitas.current++
                 try {
-                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
+                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, ...(d === 'editar_e_aprovar' ? { argumentos_editados: editados } : {}), criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, argumentos: argumentosDoPreparado, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
                   repos.tarefas.atualizar(t.id, { extras: { ...t.extras, cartao_pendente: false } }, { ferramenta: 'tarefa.atualizar', texto: '' })
                   loja.toast(d === 'recusar' ? 'Recusado: a tarefa volta para uma pessoa.' : 'Aprovado. O integrante segue com o trabalho.')
                 } catch (e) {

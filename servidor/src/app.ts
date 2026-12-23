@@ -265,13 +265,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
+    // O cartão de execução ou de memória só o motor decide: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria') && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const decisao = ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao
+          const editou = !!corpo.argumentos_editados && Object.keys(corpo.argumentos_editados).length > 0
+          const decisao = corpo.decisao === 'aprovado' && editou ? 'editar' : (({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao)
           return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {

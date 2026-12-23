@@ -26,15 +26,17 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
   if (!perfil) return { ctx: sessao.ctx }
-  const [part, canais, conversas] = await Promise.all([
+  const [part, canais, conversas, integrantes] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
     tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
+    tx`select id, setor from integrante`,
   ])
   return {
     ctx: sessao.ctx,
     participacoes: new Set(part.map((p) => String(p.conversa_interna_id))),
     canais: new Set(canais.map((c) => String(c.id))),
+    integrantes: new Map(integrantes.map((i) => [String(i.id), String(i.setor)])),
     conversas: comHistorico(conversas as unknown as LinhaConversa[], (c) => podeLerLinha({ ctx: sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)),
   }
 }

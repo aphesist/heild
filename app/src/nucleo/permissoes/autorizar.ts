@@ -60,6 +60,8 @@ export function autorizar(ctx: Contexto, nomeFerramenta: string, alvo: Alvo = {}
   if (a.tipo === 'pessoa_cliente') {
     // 3. Cliente: só ferramentas expostas ao cliente, só nos clientes das contas dele.
     if (!f.exposta_ao_cliente) return { permitido: false, motivo: 'Isso não está disponível no app do cliente.' }
+    // O registro de outro cliente. Sem o cliente na sessão (tela local), a regra fica com o executor.
+    if (a.cliente_id && alvo.cliente_id && alvo.cliente_id !== a.cliente_id) return { permitido: false, motivo: 'Este registro não é da sua empresa.' }
     return { permitido: true, nivel: f.nivel }
   }
   if (a.tipo === 'integrante') {

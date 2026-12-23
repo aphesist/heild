@@ -2,6 +2,7 @@ import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
 import { comEscritorio, hashDe, travarEfeito } from '../banco.ts'
+import { naDecisaoDoCartao } from '../cartao.ts'
 import {
   ErroEntrada,
   ErroPassageiro,
@@ -762,9 +763,17 @@ export class Motor {
   async decidirCartao(ctx: ContextoExec, d: DecisaoCartao) {
     if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('aprovacao.decidir', 'Só uma pessoa decide um cartão de aprovação.')
     const pessoa = ctx.ator.perfil
+    // A correção nunca se perde em silêncio: editar pede o que mudou, e o que mudou pede editar.
+    const editou = Object.keys(d.argumentos_editados ?? {}).length > 0
+    const recusarEdicao = (mensagem: string): never => {
+      throw new ErroEntrada([{ campo: 'argumentos_editados', mensagem }])
+    }
+    if (d.decisao === 'editar' && !editou) recusarEdicao('Editar e aprovar exige o que mudou.')
+    if (d.decisao !== 'editar' && editou) recusarEdicao('A correção só vale com a decisão de editar e aprovar.')
     return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
       const [c] = await tx`select * from cartao_aprovacao where id = ${d.cartao_id} for update`
       if (!c) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
+      if (editou && (c.tipo === 'orcamento' || c.tipo === 'escolha_responsavel')) recusarEdicao('Este cartão não tem campos para corrigir.')
       if (c.status !== 'pendente') throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)
       if (c.expira_em && new Date(c.expira_em) < new Date()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
       if (!(c.pode_aprovar as string[]).includes(pessoa.usuario_id)) {
@@ -776,8 +785,10 @@ export class Motor {
       const p = this.versao(ex.procedimento_id, ex.versao)
       const s = await this.estado(tx, ex, p)
       const decidir = async (status: string, argumentos?: unknown) => {
-        await tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${d.comentario ?? null} where id = ${c.id}`
-        if (argumentos !== undefined) await tx`update cartao_aprovacao set argumentos = ${tx.json(argumentos as never)}, argumentos_hash = ${hashDe(argumentos)} where id = ${c.id}`
+        await naDecisaoDoCartao(tx, async () => {
+          await tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${d.comentario ?? null} where id = ${c.id}`
+          if (argumentos !== undefined) await tx`update cartao_aprovacao set argumentos = ${tx.json(argumentos as never)}, argumentos_hash = ${hashDe(argumentos)} where id = ${c.id}`
+        })
         return this.d.eventos.gravar(tx, ctx, {
           nome: 'aprovacao.decidir', ferramenta: c.ferramenta, nivel: 'executar', resultado: status === 'recusado' || status === 'expirado' ? 'recusado' : 'aprovado',
           texto: `${pessoa.nome} ${status === 'recusado' ? 'recusou' : 'aprovou'}: ${c.resumo_humano}`, cliente_id: ex.cliente_id, setor: ex.setor,
@@ -875,7 +886,7 @@ export class Motor {
       const [c] = await tx`select * from cartao_aprovacao where id = ${job.cartao_id} for update`
       if (!c || c.status !== 'pendente') return
       if (c.expira_em && new Date(c.expira_em) > new Date()) return
-      await tx`update cartao_aprovacao set status = 'expirado' where id = ${c.id}`
+      await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'expirado' where id = ${c.id}`)
       const ex = c.execucao_id ? await this.travar(tx, c.execucao_id) : null
       if (!ex || TERMINAIS.includes(ex.estado)) return
       const p = this.versao(ex.procedimento_id, ex.versao)
@@ -1034,7 +1045,7 @@ export class Motor {
       const ehDono = ctx.ator.tipo === 'pessoa' && [ex.solicitante_id, ex.responsavel_id].includes(ctx.ator.perfil.usuario_id)
       const dec = autorizarFerramenta(ctx, ehDono ? f : { ...f, gestao: true }, { setor_id: ex.setor, cliente_id: ex.cliente_id })
       if (!dec.permitido || dec.aprovacao) throw new ErroPermissao('execucao.retomar', dec.permitido ? 'Retomar exige uma pessoa.' : dec.motivo)
-      if (ex.cartao_id) await tx`update cartao_aprovacao set status = 'cancelado' where id = ${ex.cartao_id} and status = 'pendente'`
+      if (ex.cartao_id) await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado' where id = ${ex.cartao_id} and status = 'pendente'`)
       await tx`update execucao set cartao_id = null, concluida_em = null where id = ${ex.id}`
       await this.d.eventos.gravar(tx, ctx, { nome: 'execucao.retomar', ferramenta: 'execucao.retomar', nivel: 'executar', resultado: 'ok', texto: `Retomou do passo ${ex.passo_atual}`, execucao_id: ex.id, cliente_id: ex.cliente_id, setor: ex.setor })
       await this.irPara(tx, ex, ex.passo_atual)

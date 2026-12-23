@@ -101,7 +101,7 @@ export class RepositorioMensagensInternas extends Repositorio<'mensagem_interna'
 /* ---------- Cartão de aprovação: decisão humana, sempre com autor e data ---------- */
 
 export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
-  decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
+  decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; argumentos_editados?: Record<string, unknown>; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
     const ctx = op.ctx ?? contextoAtual()
     if (ctx.ator.tipo === 'integrante' || ctx.ator.tipo === 'sistema') throw new ErroRegra('Aprovar é decisão de uma pessoa: o integrante prepara, quem decide é você.')
     // No servidor, toda decisão confere quem pode decidir. O cartão simulado que só existe na tela (sem setor) ela registra.
@@ -111,8 +111,14 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
       const motivo = c && (this.obter(id) || alvo?.setor_id || alvo?.cliente_id) ? motivoParaNaoDecidir(ctx, c) : null
       if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
     }
+    // A correção vai com a decisão e fica à parte: o que foi pedido continua como estava.
+    const editados = op.argumentos_editados && Object.keys(op.argumentos_editados).length ? op.argumentos_editados : null
+    if (editados && status !== 'editado_e_aprovado') throw new ErroRegra('A correção só vale com a decisão de editar e aprovar.', 'ENTRADA_INVALIDA')
+    const pedido = this.obter(id)?.argumentos
+    const estranho = editados && pedido && Object.keys(editados).find((k) => !(k in pedido))
+    if (estranho) throw new ErroRegra(`O pedido não tem o campo ${estranho}: só se corrige o que o cartão mostra.`, 'ENTRADA_INVALIDA')
     const quando = agora()
-    const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), decidido_por_nome: nomeDoAtor(ctx.ator) } }
+    const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), ...(editados ? { argumentos_editados: editados } : {}), decidido_por_nome: nomeDoAtor(ctx.ator) } }
     const texto = `${nomeDoAtor(ctx.ator)} ${status === 'recusado' ? 'recusou' : 'aprovou'} ${this.obter(id)?.resumo_humano ?? op.criarSeFaltar?.resumo_humano ?? 'o cartão'}`
     if (!this.obter(id)) {
       // Só o cartão que a tela simula nasce na decisão, e ela diz qual é; id desconhecido não vira cartão.
@@ -121,6 +127,7 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
       return this.criar(base, { ...op, ferramenta: 'aprovacao.decidir', texto })
     }
     const atual = this.obter(id)!
+    if (atual.status !== 'pendente' && !atual.decidido_em && noServidor()) throw new ErroRegra(`Este cartão já está ${atual.status}: não se decide mais.`, 'JA_DECIDIDO')
     if (atual.status !== 'pendente' && atual.decidido_em) throw new ErroRegra(`Este cartão já foi decidido por ${String(atual.extras?.decidido_por_nome ?? atual.decidido_por)}.`)
     return this.atualizar(id, decisao, { ...op, ferramenta: 'aprovacao.decidir', texto })
   }
@@ -175,9 +182,9 @@ function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao
   const c = antes as CartaoComAcaoGuardada
   if (mudou(antes.argumentos, depois.argumentos) && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) throw new ErroRegra('Este cartão guarda a ação exata que foi pedida: a correção vai junto com a decisão.')
   if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.status !== 'pendente') throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
-  // No servidor, corrigir ou comentar é de quem decide, de quem decidiu ou de quem pediu.
-  if (noServidor() && ctx.ator.tipo === 'pessoa') {
-    const eu = ctx.ator.perfil.usuario_id
+  // No servidor, corrigir ou comentar é de quem decide, de quem decidiu ou de quem pediu, seja quem for a sessão.
+  if (noServidor() && ctx.ator.tipo !== 'sistema') {
+    const eu = idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator)
     const motivo = [antes.decidido_por, antes.usuario_dono_id, antes.pedido_por_id].includes(eu) ? null : motivoParaNaoDecidir(ctx, antes)
     if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
   }
