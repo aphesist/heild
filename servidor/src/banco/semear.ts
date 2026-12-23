@@ -3,7 +3,7 @@ import { travarPessoas } from '@heild/timesheet'
 import { colunasDe, prepararLinha } from '../executor/colunas.ts'
 import { gravarEventos } from '../executor/cadeia.ts'
 import { config } from '../config.ts'
-import { noEscritorio, repetirNoImpasse, sqlApi, type Sql, type Tx } from './pg.ts'
+import { desfeitaPeloBanco, noEscritorio, repetirNoImpasse, sqlApi, type Sql, type Tx } from './pg.ts'
 
 /**
  * Semente da demonstração: os mesmos escritórios de exemplo do app (Andrade completo,
@@ -76,10 +76,13 @@ export async function semearEscritorio(tx: Tx, escritorioId: string, foto?: Foto
   return { linhas, eventos: eventos.length }
 }
 
+/** A semente também repete quando não conseguiu as travas: ela não espera por quem grava, desiste e volta (55P03). */
+export const REPETIR_A_SEMENTE = { quando: (e: unknown) => desfeitaPeloBanco(e) || (e as { code?: string } | null)?.code === '55P03' }
+
 export async function semearTodos(sql: Sql = sqlApi(), ids = escritoriosDeExemplo.map((e) => e.id)) {
   for (const id of ids) {
     // Com a API no ar, o relógio do Timesheet pode estar derivando enquanto a semente apaga o escritório.
-    const r = await repetirNoImpasse(() => noEscritorio(sql, { sub: 'semente', escritorio_id: id }, (tx) => semearEscritorio(tx, id)), { vezes: 5, espera: 200, dizer: console.log })
+    const r = await repetirNoImpasse(() => noEscritorio(sql, { sub: 'semente', escritorio_id: id }, (tx) => semearEscritorio(tx, id)), { ...REPETIR_A_SEMENTE, vezes: 5, espera: 200, dizer: console.log })
     console.log(`${id}: ${r.linhas} linhas e ${r.eventos} eventos na cadeia.`)
   }
 }

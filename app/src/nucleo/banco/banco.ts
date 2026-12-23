@@ -210,8 +210,16 @@ export class Banco {
     this.ouvintesErro.add(ouvinte)
     // O que aconteceu enquanto o escritório abria, antes de haver tela.
     for (const x of this.semOuvinte.splice(0)) ouvinte(x)
+    this.aoTerOuvinte?.()
     return () => this.ouvintesErro.delete(ouvinte)
   }
+
+  /** Há tela para mostrar o aviso? O adaptador `api` só solta uma recusa guardada quando há. */
+  get temOuvinte(): boolean {
+    return this.ouvintesErro.size > 0
+  }
+  /** A tela que mostra os avisos acabou de aparecer. */
+  aoTerOuvinte: (() => void) | null = null
 
   /** Diz à pessoa o que não deu certo fora de uma gravação dela (a fila que saiu ao abrir, por exemplo). */
   avisarErro(mensagem: string): void {

@@ -71,6 +71,57 @@ describe('restaurar a demonstração com gente gravando', () => {
   })
 })
 
+describe('restaurar com gente gravando sem parar', () => {
+  const ESC = 'esc-horizonte'
+  const app = api()
+  afterAll(() => app.close())
+
+  it('só a equipe do escritório restaura', async () => {
+    const [c] = await banco()`select id from cliente where escritorio_id = ${ESC} order by id limit 1`
+    const token = await entrar(app, { escritorio_id: ESC, cliente_id: c.id, nome: 'Dono do cliente' })
+    const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })
+    expect([r.statusCode, r.json().codigo], r.body.slice(0, 300)).toEqual([403, 'FORA_DO_APP_CLIENTE'])
+  })
+
+  it('sem as travas desiste com 503 e nada muda; quem grava nunca é desfeito', async () => {
+    const avisos = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const token = await entrar(app, { escritorio_id: ESC })
+    const [{ id }] = await banco()`select id from cliente where escritorio_id = ${ESC} order by id limit 1`
+    const [{ usuario }] = await banco()`select id as usuario from usuario where escritorio_id = ${ESC} order by id limit 1`
+    let acabou = false
+    const erros: string[] = []
+    // Como o Timesheet: primeiro a linha que a cascata apaga, depois a tabela que a restauração trava. Sem pausa entre uma e outra.
+    const gravando = Array.from({ length: 3 }, async () => {
+      while (!acabou)
+        await banco()
+          .begin(async (tx) => {
+            await tx`update cliente set nome = nome where escritorio_id = ${ESC} and id = ${id}`
+            await tx`select pg_sleep(0.03)`
+            await tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, ${usuario}, '2026-01-06') on conflict do nothing`
+            await tx`lock table evento in row exclusive mode`
+          })
+          .catch((e: { code?: string }) => void erros.push(String(e.code)))
+    })
+    try {
+      const respostas: number[] = []
+      for (let i = 0; i < 2; i++) {
+        const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })
+        respostas.push(r.statusCode)
+        if (r.statusCode !== 200) expect([r.statusCode, r.json().codigo], r.body.slice(0, 300)).toEqual([503, 'SERVICO_INDISPONIVEL'])
+      }
+      expect(respostas).toHaveLength(2)
+    } finally {
+      acabou = true
+      await Promise.all(gravando)
+    }
+    expect(erros).toEqual([])
+    expect(avisos.mock.calls.flat().filter((m) => String(m).includes('40P01'))).toEqual([])
+    avisos.mockRestore()
+    // Parou a escrita: restaura.
+    expect((await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })).statusCode).toBe(200)
+  }, 60_000)
+})
+
 describe('a demonstração restaurada', () => {
   const app = api()
   afterAll(() => app.close())

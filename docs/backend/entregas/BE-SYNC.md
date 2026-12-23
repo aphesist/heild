@@ -470,7 +470,9 @@ As conversas de cliente ficaram fora do resumo: mudariam a cada conversa nova. A
 - **Token vencido:** no 401 a tela troca o token e repete uma vez, com a mesma chave, na escrita, na leitura e no SSE.
 - **Delta que falha** é pedido de novo, com espera crescente.
 - **Impasse no banco (`40P01`):** o servidor repete sozinho a escrita desfeita, no executor, na decisão, na proposta, no Timesheet e na semente.
-- **`restaurar_demonstracao()`** não entra mais em impasse. Ela pede a trava de todas as tabelas de uma vez, sem esperar segurando nada: se uma está em uso, solta tudo e tenta de novo, por até 2 segundos.
+- **Outra gravação ao mesmo tempo (`40P01` que não passou, `55P03`)** responde 503 `SERVICO_INDISPONIVEL`, e não mais 409. A fila da tela repete o 503 e descartava o 409.
+- **`restaurar_demonstracao()`** pede a trava de todas as tabelas de uma vez, sem esperar segurando nada: se uma está em uso, solta tudo e tenta de novo, por até 2 segundos. Sem as travas ela desiste (`55P03`) sem ter mudado nada. A rota tenta três vezes e então responde 503. Quem está gravando nunca é desfeito por ela. **Com gente gravando sem pausa, restaurar pode não conseguir:** é preciso tentar de novo quando a escrita parar. Até a segunda leitura, passados os 2 segundos ela seguia sem as travas, e o impasse voltava.
+- **Só a equipe do escritório restaura.** O app do cliente recebe 403.
 
 ### O trabalho simulado
 
@@ -490,9 +492,10 @@ O CNPJ ou CPF do cliente decide se a guia capturada aparece sozinha ao cliente. 
 
 A leitura achou a volta por fora: arquivar o cliente e criar outro com o mesmo CNPJ. Fechada assim:
 
-- **O documento é um só no escritório,** com qualquer pontuação e contando os arquivados. É um índice do banco. "CNPJ a confirmar" e outros textos que não são documento podem se repetir.
+- **O documento é um só no escritório,** com qualquer pontuação e contando os arquivados. É um índice do banco. O código é `DOCUMENTO_REPETIDO`, e a pessoa lê o motivo. "CNPJ a confirmar" e outros textos que não são documento podem se repetir.
 - **Arquivar, desarquivar e desfazer a criação** por integrante também viram cartão.
 - **O cartão mostra a troca:** "de A para B".
+- **Fundir diz que funde:** "fundir o cliente X (documento) em Y (documento) e arquivar X". O cartão dizia só "arquivar o cliente X".
 - Cadastro novo, com documento que ainda não existe, o integrante cria direto.
 
 Teste: `servidor/test/cadastro-do-integrante.test.ts`.
@@ -526,6 +529,7 @@ O servidor corta a conexão em `HEILD_TEMPO_PEDIDO_MS` (15 s), mas a transação
 - **O convite da equipe,** cortado no meio, diz que a conta foi criada e o que falta. Repetir com a mesma chave completa, sem criar outra conta.
 - **Vale também para as escritas de pessoa que passam pelos pacotes:** motor (iniciar, decidir, retomar), memória, pedido ao Assistente, conectores, cofre e notas. Elas usam `comEscritorioNoPrazo`, no lugar de `comEscritorio`. No worker e no relógio não há pedido, e nada muda.
 - **O registro do que já saiu para fora não é cortado:** perder esse registro seria pior que demorar.
+- **`conector.testar` é desse tipo.** O fornecedor tem até 30 segundos, e o pedido é cortado em 15. Quando ele demora, quem chamou perde a conexão, o teste continua, e o resultado e o evento ficam gravados. A situação certa vem em `conector.ver`. A tela de Conectores ainda simula o teste. Quem a ligar precisa ler a situação depois de um teste sem resposta, e não tratar como falha.
 
 O módulo é `pacotes/processos/src/prazo.ts`. O teste, `servidor/test/prazo-no-meio.test.ts`, percorre as rotas e ferramentas com mais de uma transação e acaba o tempo depois de cada gravação.
 
@@ -542,6 +546,18 @@ No mesmo teste apareceu outro defeito. Quando a leitura cruzava com a desativaç
 
 ### A fila de escritas da tela
 
+**A mesma chave nunca recebe recusa enquanto a primeira tentativa não terminou.** A pessoa recarregava, ou a rede caía, com a gravação ainda andando no servidor. A fila repetia com a mesma chave, esperava 3 segundos por ela e recebia 409: a pessoa lia "Não foi gravado", repetia à mão e ficavam duas. Agora a resposta é 409 `PEDIDO_EM_ANDAMENTO`. A fila guarda a escrita e repete, sem contar como falha, até receber a resposta da primeira.
+
+**A recusa fica guardada junto da fila até ser mostrada.** Ela só existia na memória da página, e recarregar a calava.
+
+- Só sai do navegador depois de 2 segundos na tela. Se a página fecha antes, a próxima a mostra.
+- Aparece mesmo com a escrita seguinte presa, e diz as duas coisas: o que não foi gravado e que o resto está guardado.
+- Se o escritório não abre, ela espera a tela abrir.
+- É de quem escreveu: outra pessoa no mesmo navegador não a lê.
+- Sessão que o servidor não reconhece: o aviso diz qual escrita se perdeu.
+
+**Recusa sem código não é da Heild.** Um 404 do endereço fora do ar virava "Não foi gravado", com o HTML na tela. Agora a escrita espera, como no 5xx. A exceção é 413, 414 e 431: um pedido grande demais nunca passaria.
+
 Uma escrita que o servidor nunca conseguia gravar ficava na frente das outras para sempre.
 
 - **A fila tenta de novo sozinha,** em 2, 5, 15, 30 e 60 segundos, sem esperar a pessoa gravar outra coisa.
@@ -554,6 +570,8 @@ Uma escrita que o servidor nunca conseguia gravar ficava na frente das outras pa
 - **O efeito do trabalho simulado do BPO** é aplicado só pela aba que pediu.
 
 O teste é `app/scripts/fila-da-tela.cjs`. Cada caso foi rodado também contra a tela de antes, e falha nela.
+
+**Fica para depois:** com o banco só para leitura, a fila descarta as escritas uma a uma, com aviso, em vez de esperar.
 
 ### A mudança que confirma fora de ordem
 
@@ -571,7 +589,7 @@ Cada evento da semente marcava o dia da pessoa para o relógio do Timesheet deri
 
 `20261223140000`, `20261223140001` e `20261223140002`, depois das do Timesheet (#83). Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6).
 
-**A `20261223140002` recusa o banco que já tem o mesmo CNPJ ou CPF em dois clientes do mesmo escritório,** contando os arquivados. Ela para antes de mudar qualquer coisa e diz os ids. Para conferir antes, só leitura:
+**A `20261223140002` recusa o banco que já tem o mesmo CNPJ ou CPF em dois clientes do mesmo escritório,** contando os arquivados. A conferência é a primeira coisa do arquivo: ela para antes de mudar qualquer coisa e diz os ids. Para conferir antes, só leitura:
 
 ```sql
 select escritorio_id, string_agg(id, ', ' order by id) as clientes
@@ -600,7 +618,7 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, depois de juntar o #83 e os dois commits do Timesheet (948a364f e 3472f8f0). A rodada foi sobre o 78bdef20. Dali em diante só mudaram dois roteiros de tela e este documento:
+Contra o Postgres local, depois de juntar o #83 e os dois commits do Timesheet (948a364f e 3472f8f0). A rodada foi sobre o 78bdef20. **Os ajustes da terceira leitura vieram depois dela, e a rodada completa com eles ainda está em curso.** Os números abaixo são os da rodada anterior:
 
 | Conjunto | Resultado |
 | --- | --- |
@@ -668,5 +686,11 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
   - `pacotes/processos/src/prazo.ts` (novo) e `banco.ts`; `memoria.ts`, `motor/motor.ts`, `motor/definicao.ts` e `ligacao-api.ts`.
   - **Uma troca de chamada por função, em pacotes de outras trilhas:** `pacotes/integrantes/src/assistente.ts`, `pacotes/conectores/src/{base,conexoes,fila-morta}.ts`, `pacotes/cofre/src/credenciais.ts` e `pacotes/notas/src/ferramentas.ts`.
   - `servidor/src/auth/contas.ts` (o convite que se completa), `mcp-aberto.ts`, `fluxo.ts`, `banco/semear.ts` e `executor/sincronizar.ts`.
+- **Na terceira leitura:**
+  - `pacotes/dominio/src/erros.ts` e `ferramentas.ts`: os códigos `PEDIDO_EM_ANDAMENTO` e `DOCUMENTO_REPETIDO`.
+  - `servidor/src/executor/executor.ts`, `app.ts`, `banco/pg.ts` e `banco/semear.ts`: a chave em andamento, o 503 e a restauração que desiste.
+  - `servidor/src/timesheet.ts`: a troca do código de vínculo da extensão respondia "código inválido" quando o servidor só não tinha conseguido. Agora repassa o 503 ou o `PEDIDO_EM_ANDAMENTO`.
+  - `pacotes/integrantes/src/extensao.ts` e `pacotes/notas/src/ferramentas.ts`: `envio_cliente.configurar`, `notas.capturar_agora` e `notas.forcar_captura` dentro do prazo do pedido.
+  - `servidor/test/timesheet-horas.test.ts` e `timesheet-travas-relogio.test.ts` (da BE-E7A): esperavam o 409 e agora esperam o 503. O caso "a restauração começa primeiro" dependia de ela seguir sem as travas, e passou a pausá-la depois de tê-las.
   - `docs/backend/IMPLEMENTACAO.md`: o comando do worker com `HEILD_WORKER_LOCAL=1`, autorizado no #86.
   - Testes: `prazo-no-meio.test.ts` (novo), `cadastro-do-integrante`, `sincronizar`, `semear` e `testes/ecd.test.ts`; `app/scripts/fila-da-tela.cjs` (novo) e `suite-tela.cjs`.

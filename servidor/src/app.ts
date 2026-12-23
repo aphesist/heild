@@ -15,8 +15,8 @@ import {
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
 import { config, exigirSegredos } from './config.ts'
-import { comPrazoDoPedido, desfeitaPeloBanco, gravarNoEscritorio, noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
-import { semearEscritorio } from './banco/semear.ts'
+import { comPrazoDoPedido, desfeitaPeloBanco, noEscritorio, repetirNoImpasse, sqlApi, type Sql } from './banco/pg.ts'
+import { REPETIR_A_SEMENTE, semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
@@ -438,11 +438,14 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   app.post('/v1/demonstracao/restaurar', async (req) => {
     if (!config.demonstracao) throw new ErroApi('DEMONSTRACAO_DESLIGADA')
     const s = await sessao(req)
-    return gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
-      const r = await semearEscritorio(tx, s.claims.escritorio_id)
-      return { ...r, ...(await sincronizar(tx, s)) }
-    }).catch((e: { code?: string }) => {
-      // A função já insistiu: alguém segura uma das tabelas.
+    if (s.claims.tipo !== 'equipe') throw new ErroApi('FORA_DO_APP_CLIENTE', { mensagem: 'Só a equipe do escritório restaura a demonstração.' })
+    const restaurar = () =>
+      noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
+        const r = await semearEscritorio(tx, s.claims.escritorio_id)
+        return { ...r, ...(await sincronizar(tx, s)) }
+      })
+    return repetirNoImpasse(restaurar, REPETIR_A_SEMENTE).catch((e: { code?: string }) => {
+      // Já insistiu: alguém segura uma das tabelas o tempo todo.
       if (e.code === '55P03' || desfeitaPeloBanco(e)) throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'A demonstração está em uso neste instante, e nada mudou: tente restaurar de novo.' })
       throw e
     })

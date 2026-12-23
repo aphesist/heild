@@ -207,7 +207,15 @@ const soDocumento = (d: string) => d.replace(/[^0-9a-z]/gi, '').toUpperCase()
 function identidadeDoCliente(antes: Tabelas['cliente'], depois: Tabelas['cliente']): { motivo: string; acao: string } | null {
   const partes: string[] = []
   if (soDocumento(antes.documento) !== soDocumento(depois.documento)) partes.push(`mudar o CNPJ ou CPF de ${antes.nome}, de ${antes.documento} para ${depois.documento}`)
-  if (!antes.arquivado_em !== !depois.arquivado_em) partes.push(`${depois.arquivado_em ? 'arquivar' : 'tirar do arquivo'} o cliente ${antes.nome} (${antes.documento})`)
+  // Fundir também arquiva: a pessoa aprova a fusão, com os dois nomes, e não um arquivamento.
+  const [era, vai] = [antes.fundido_em ?? null, depois.fundido_em ?? null]
+  const nomeado = (id: Id) => {
+    const c = b().obter('cliente', id)
+    return c ? `${c.nome} (${c.documento})` : `um cliente que não está no cadastro (${id})`
+  }
+  if (vai && vai !== era) partes.push(`fundir o cliente ${antes.nome} (${antes.documento}) em ${nomeado(vai)}${!antes.arquivado_em && depois.arquivado_em ? ` e arquivar ${antes.nome}` : ''}`)
+  else if (era && !vai) partes.push(`desfazer a fusão de ${antes.nome} (${antes.documento}) em ${nomeado(era)}`)
+  if (!antes.arquivado_em !== !depois.arquivado_em && !(vai && vai !== era && depois.arquivado_em)) partes.push(`${depois.arquivado_em ? 'arquivar' : 'tirar do arquivo'} o cliente ${antes.nome} (${antes.documento})`)
   if (!partes.length) return null
   if (antes.nome !== depois.nome) partes.push(`mudar o nome para ${depois.nome}`)
   return { motivo: 'O CNPJ ou CPF do cadastro decide que documentos aparecem ao cliente: uma pessoa confere antes de mudar.', acao: partes.join('; ') }

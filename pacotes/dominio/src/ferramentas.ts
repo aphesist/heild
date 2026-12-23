@@ -296,7 +296,7 @@ export const ferramentasTipadas: FerramentaTipada[] = [
         extras: z.record(z.string(), z.unknown()).nullable().optional(),
       })
       .strict(),
-    erros: ['CAMPO_OBRIGATORIO', 'RESTRICAO_DO_BANCO'],
+    erros: ['CAMPO_OBRIGATORIO', 'DOCUMENTO_REPETIDO', 'RESTRICAO_DO_BANCO'],
     chamada: (e, t) => ({ operacao: 'clientes.criar', argumentos: [{ ...e, estado_ciclo_desde: e.estado_ciclo_desde ?? hojeIso() }, t?.texto ? { texto: t.texto } : {}] }),
   }),
   escrita({
@@ -321,7 +321,7 @@ export const ferramentasTipadas: FerramentaTipada[] = [
           .refine((c) => Object.keys(c).length > 0, 'Informe ao menos um campo.'),
       })
       .strict(),
-    erros: ['NAO_ENCONTRADO', 'CAMPO_OBRIGATORIO', 'RESTRICAO_DO_BANCO'],
+    erros: ['NAO_ENCONTRADO', 'CAMPO_OBRIGATORIO', 'DOCUMENTO_REPETIDO', 'RESTRICAO_DO_BANCO'],
     chamada: (e, t) => ({ operacao: 'clientes.atualizar', argumentos: [e.cliente_id, e.campos, t?.texto !== undefined ? { texto: t.texto } : {}] }),
   }),
   escrita({

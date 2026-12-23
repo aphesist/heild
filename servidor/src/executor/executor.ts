@@ -101,7 +101,11 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
     const r = await gravarNoEscritorio(sql, claims, async (tx): Promise<Resultado> => {
       if (p.chave && !p.validarApenas) {
         const novo = await tx`insert into idempotencia (escritorio_id, chave, ferramenta, hash_argumentos, usuario_id)
-          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`
+          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`.catch((e: { code?: string }) => {
+          // A primeira tentativa ainda não terminou, e pode gravar: quem repete não pode ler uma recusa.
+          if (e.code === '55P03') throw new ErroApi('PEDIDO_EM_ANDAMENTO')
+          throw e
+        })
         if (!novo.length) {
           // Já existe: a outra transação terminou (o insert esperou por ela). Mesmo pedido devolve a mesma resposta.
           const [antes] = await tx`select ferramenta, hash_argumentos, status_http, resposta from idempotencia where escritorio_id = ${esc} and chave = ${p.chave}`
@@ -629,13 +633,13 @@ export function traduzir(e: unknown): ErroApi {
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)
-    if (pg.constraint_name === 'cliente_documento_unico') return new ErroApi('RESTRICAO_DO_BANCO', { campo: 'documento', mensagem: 'Este CNPJ ou CPF já está no cadastro, talvez em um cliente arquivado. O cadastro é um só: use o que existe.' })
+    if (pg.constraint_name === 'cliente_documento_unico') return new ErroApi('DOCUMENTO_REPETIDO', { campo: 'documento', mensagem: 'Este CNPJ ou CPF já está no cadastro, talvez em um cliente arquivado. O cadastro é um só: use o que existe.' })
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
-    // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
-    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // Impasse ou trava que não veio a tempo: passa sozinho. É 503, e não 409, para a fila da tela repetir em vez de descartar.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.

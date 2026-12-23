@@ -82,13 +82,26 @@ describe('CNPJ do cadastro mudado por integrante', () => {
       if (arquivado) expect((await ferramenta(app, adm, 'cliente.arquivar', { cliente_id: 'c2', motivo: 'Teste.' })).status).toBe(200)
       for (const quem of [EU, {}]) {
         const r = await novo(semPontos, quem)
-        expect([r.status, r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual([422, 'RESTRICAO_DO_BANCO', 'documento'])
+        expect([r.status, r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual([422, 'DOCUMENTO_REPETIDO', 'documento'])
         expect(r.corpo.mensagem).toMatch(/já está no cadastro/)
       }
     }
     // Tirar do arquivo também é da pessoa.
     expect((await op('clientes.desarquivar', 'c2')).status).not.toBe(200)
     expect((await cliente('c2')).arquivado_em).not.toBeNull()
+  })
+
+  it('fundir vira um cartão que diz fundir, com os dois nomes, e não "arquivar"', async () => {
+    const [sai, fica] = [await cliente('c3'), await cliente('c4')]
+    const r = await ferramenta(app, adm, 'cliente.fundir', { cliente_id: 'c3', destino_id: 'c4' }, EU)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+    expect(r.corpo.resumo_humano).toMatch(/quer fundir o cliente /)
+    expect(r.corpo.resumo_humano).toContain(`fundir o cliente ${sai.nome} (${sai.documento}) em ${fica.nome} (${fica.documento}) e arquivar ${sai.nome}`)
+    expect(r.corpo.resumo_humano).not.toMatch(/quer arquivar/)
+    expect(await cliente('c3')).toEqual(sai)
+    const d = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })
+    expect(d.status, JSON.stringify(d.corpo)).toBe(200)
+    expect(await cliente('c3')).toMatchObject({ fundido_em: 'c4', arquivado_em: expect.anything() })
   })
 
   it('dois clientes ainda sem CNPJ cabem no cadastro', async () => {

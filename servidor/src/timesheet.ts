@@ -374,6 +374,8 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
       const argumentos = { codigo_hash: codigoHash, dispositivo_id: dispositivo.dispositivo_id, refresh_hash: hashDoSegredo(renovacao), nome: b.data.nome, versao_extensao: b.data.versao_extensao }
       const comando: ComandoValidado = { tipo: 'operacao', operacao: 'ts.vincular_dispositivo', argumentos: [argumentos], ids: [] }
       const r = await executar(sql, { sessao: s, comando, chave: `vinculo:${codigoHash.slice(0, 40)}`, validarApenas: false, rotulo: 'extensao.vincular', confiavel: true, entradaOriginal: { codigo_hash: codigoHash } })
+      // O código ainda pode valer: a primeira troca não terminou, ou o servidor não conseguiu agora.
+      if (r.status >= 500 || (r.corpo as { codigo?: string }).codigo === 'PEDIDO_EM_ANDAMENTO') return rep.code(r.status).send(r.corpo)
       // Repetição não devolve token: o segredo de renovação só existe na primeira resposta.
       if (r.status !== 200 || r.repetida) throw invalido()
       const acesso = await assinarAcesso(dispositivo, segredo)

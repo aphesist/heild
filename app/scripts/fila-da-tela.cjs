@@ -81,7 +81,7 @@ const { randomUUID } = require('crypto')
     ok(await mostra(p, /Não foi gravado: o servidor tentou várias vezes e não conseguiu gravar .*Confira e faça de novo/), 'e a pessoa lê o que não foi gravado')
     await p.screenshot({ path: `${out}/fila-desistiu.png` })
     ok(await ate(async () => (await naConversa(p, presa)) === 0), 'o que não entrou saiu da tela')
-    ok((await guardadas(p)).length === 0, 'a fila ficou vazia')
+    ok(await ate(async () => (await guardadas(p)).length === 0), 'a fila ficou vazia')
     await p.context().close()
   }
 
@@ -270,6 +270,147 @@ const { randomUUID } = require('crypto')
     ok(escritas.dono.length > 0 && escritas.colega.length === 0, `só a tela de quem pediu gravou (quem pediu ${escritas.dono.length}, colega ${escritas.colega.length})${escritas.colega.length ? `: ${escritas.colega.slice(0, 3).join(' | ')}` : ''}`)
     await dono.context().close()
     await colega.context().close()
+  }
+
+  /** A primeira gravação desta mensagem leva 8 s no servidor: mais do que a repetição espera pela chave. */
+  const demorando = async (texto, fazer) => {
+    await sql.unsafe(`create or replace function teste_demora() returns trigger language plpgsql as $$ begin
+        if tg_table_name = 'mensagem_interna' and to_jsonb(new) ->> 'corpo' = '${texto}' then perform set_config('teste.demora', 'sim', true); perform pg_sleep(4);
+        elsif tg_table_name = 'evento' and current_setting('teste.demora', true) = 'sim' then perform set_config('teste.demora', '', true); perform pg_sleep(4); end if;
+        return new; end $$;
+      create or replace trigger teste_demora before insert on mensagem_interna for each row execute function teste_demora();
+      create or replace trigger teste_demora before insert on evento for each row execute function teste_demora()`)
+    try {
+      await fazer()
+    } finally {
+      await sql.unsafe('drop function teste_demora() cascade')
+    }
+  }
+  const quantas = async (texto) => (await sql`select 1 from mensagem_interna where corpo = ${texto}`).length
+  /** Tudo o que a tela avisou desde que abriu, mesmo o que já sumiu. */
+  const anotarAvisos = (p) =>
+    p.evaluate(() => {
+      window.avisos = []
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => /Não foi gravado/.test(n.textContent ?? '') && window.avisos.push(n.textContent.slice(0, 200))))).observe(document.body, { childList: true, subtree: true })
+    })
+  const recusado = (motivo) => ({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: motivo }) })
+  const comChave = (rota, texto) => !!rota.request().headers()['idempotency-key'] && (rota.request().postData() ?? '').includes(texto)
+
+  /* ---------- 9. Recarregou com a primeira ainda gravando ---------- */
+  for (const [n, como] of [[9, 'recarregar'], [10, 'a rede cair']])
+    if (caso(n)) {
+      const p = await abrir(/Ana Souza/)
+      const texto = `Demora a gravar ${marca()}`
+      const respostas = []
+      p.on('response', async (r) => {
+        if (r.request().headers()['idempotency-key'] && (r.request().postData() ?? '').includes(texto)) respostas.push(`${r.status()} ${(await r.json().catch(() => ({}))).codigo ?? ''}`.trim())
+      })
+      await demorando(texto, async () => {
+        if (n === 10) {
+          let caiu = false
+          await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+            if (caiu || !comChave(rota, texto)) return rota.fallback()
+            caiu = true
+            // O pedido chegou ao servidor, e a resposta não volta.
+            const q = rota.request()
+            void fetch(q.url(), { method: 'POST', headers: q.headers(), body: q.postData() }).catch(() => undefined)
+            await new Promise((r) => setTimeout(r, 300))
+            await rota.abort()
+          })
+          await anotarAvisos(p)
+          await dizer(p, texto)
+        } else {
+          await dizer(p, texto)
+          await p.waitForTimeout(700)
+          await p.reload()
+          await pronto(p)
+          await anotarAvisos(p)
+        }
+        ok(await ate(() => gravou(texto), 20000), `${como}: a mensagem foi gravada`)
+        ok(await ate(async () => (await guardadas(p)).length === 0, 40000), `${como}: e a fila esvaziou`)
+      })
+      ok(respostas.some((x) => /^409/.test(x)), `${como}: a repetição chegou com a primeira ainda em andamento (${respostas.join(', ')})`)
+      const avisos = await p.evaluate(() => window.avisos)
+      ok(avisos.length === 0, `${como}: ninguém leu "não foi gravado" do que foi (${avisos.join(' | ') || 'nenhum aviso'})`)
+      ok((await quantas(texto)) === 1 && (await naConversa(p, texto)) === 1, `${como}: uma vez só, no banco e na conversa`)
+      await p.screenshot({ path: `${out}/fila-em-andamento-${n}.png` })
+      await p.context().close()
+    }
+
+  /* ---------- 11. A primeira é recusada, a segunda fica presa, e a pessoa recarrega ---------- */
+  if (caso(11)) {
+    const motivo = 'Este canal foi fechado para você'
+    for (const leu of [true, false]) {
+      const p = await abrir(/Ana Souza/)
+      const [recusada, presa] = [`Recusada ${marca()}`, `Presa ${marca()}`]
+      let solta = false
+      await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+        if (comChave(rota, recusada)) {
+          await new Promise((r) => setTimeout(r, 1500))
+          return rota.fulfill(recusado(motivo))
+        }
+        return !solta && comChave(rota, presa) ? rota.abort() : rota.fallback()
+      })
+      // Sem a releitura, o aviso ainda não apareceu quando a pessoa recarrega.
+      if (!leu) await p.route(/\/v1\/sincronizar/, (rota) => (solta ? rota.fallback() : undefined))
+      await dizer(p, recusada)
+      await dizer(p, presa)
+      if (leu) {
+        ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}.*O resto está guardado neste navegador`)), 'a pessoa lê a recusa da primeira mesmo com a segunda presa')
+        ok((await ate(async () => (await naConversa(p, recusada)) === 0)) && (await naConversa(p, presa)) === 1, 'a recusada sai da conversa, e a presa fica')
+        await p.screenshot({ path: `${out}/fila-recusa-e-presa.png` })
+        solta = true
+      } else {
+        await p.waitForTimeout(3000)
+        solta = true
+        await p.reload()
+        ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}`), 30000), 'recarregou antes de ler: o aviso da primeira aparece depois')
+        ok((await naConversa(p, recusada)) === 0, 'e ela não está na conversa')
+      }
+      ok(await ate(() => gravou(presa), 40000), 'a segunda é gravada')
+      ok(await ate(async () => (await guardadas(p)).length === 0), 'e nada sobra guardado')
+      await p.context().close()
+    }
+  }
+
+  /* ---------- 12. A recusa chega ao abrir, e o escritório não abre ---------- */
+  if (caso(12)) {
+    const motivo = 'Você saiu deste canal'
+    const p = await abrir(/Ana Souza/)
+    const texto = `Recusada ao abrir ${marca()}`
+    let etapa = 'presa'
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (!comChave(rota, texto) ? rota.fallback() : etapa === 'presa' ? rota.abort() : rota.fulfill(recusado(motivo))))
+    await p.route(/\/v1\/sincronizar/, (rota) => (etapa === 'recusa' ? rota.abort() : rota.fallback()))
+    await dizer(p, texto)
+    await p.waitForTimeout(800)
+    // Espera a trava da página anterior soltar, para a fila ser desta já na abertura.
+    await p.goto('about:blank')
+    await p.waitForTimeout(1500)
+    etapa = 'recusa'
+    await p.goto(GERAL)
+    ok(await mostra(p, 'Não foi possível abrir os dados do escritório', 60000), 'o escritório não abriu')
+    ok((await guardadas(p)).length === 1, 'e a recusa continua guardada')
+    etapa = 'abre'
+    await p.reload()
+    ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}`), 30000), 'recarregou: a pessoa lê o que foi recusado')
+    await p.screenshot({ path: `${out}/fila-recusa-ao-abrir.png` })
+    ok(await ate(async () => (await guardadas(p)).length === 0), 'e, lida, ela sai do navegador')
+    await p.context().close()
+  }
+
+  /* ---------- 13. O caminho até o servidor responde no lugar dele ---------- */
+  if (caso(13)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Endereço fora do ar ${marca()}`
+    let fora = 3
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (comChave(rota, texto) && fora-- > 0 ? rota.fulfill({ status: 404, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' }, body: '<html><body>Application not found</body></html>' }) : rota.fallback()))
+    await anotarAvisos(p)
+    await dizer(p, texto)
+    ok(await mostra(p, /O servidor não respondeu\. O que você fez está guardado/), 'um 404 que não é da Heild não é recusa: a escrita espera')
+    ok(await ate(() => gravou(texto), 60000), 'e entra quando o servidor volta')
+    const avisos = await p.evaluate(() => window.avisos)
+    ok(avisos.length === 0 && !(await p.getByText(/Application not found/).count()), `sem "não foi gravado" e sem HTML na tela (${avisos.join(' | ') || 'nenhum aviso'})`)
+    await p.context().close()
   }
 
   await b.close()

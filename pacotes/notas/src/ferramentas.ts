@@ -40,7 +40,7 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
   const capturarAgora = (nome: string) => async (e: z.infer<typeof Capturar>, ctx: ContextoExec): Promise<Envelope> => {
     const c = d().conectores()
     const agora = c.d.agora()
-    return noBanco(ctx, async (tx) => {
+    return mudar(ctx, async (tx) => {
       const [cliente] = await tx`select nome from cliente where id = ${e.cliente_id}`
       if (!cliente) throw new ErroHeild('NAO_ENCONTRADO', 'Cliente não encontrado.', 'cliente_id')
       const caps = (e.documento ? [DOCUMENTOS[e.documento]] : Object.values(DOCUMENTOS)).map((x) => x.capacidade as string)

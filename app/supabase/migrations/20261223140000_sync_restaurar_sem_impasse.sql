@@ -5,7 +5,7 @@
 -- Agora pega todas as tabelas de uma vez, antes de tocar em qualquer uma, e nunca espera segurando:
 -- se falta uma, solta as que pegou e tenta de novo. A ordem de quem escreve deixa de importar. Ler continua podendo.
 
-create or replace function heild_interno.travar_para_restaurar() returns boolean
+create or replace function heild_interno.travar_para_restaurar() returns void
 language plpgsql set search_path = public, pg_temp as $travar$
 declare
   tabelas text := (
@@ -15,18 +15,19 @@ declare
       and (c.relname = 'escritorio' or exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'escritorio_id' and not a.attisdropped))
   );
 begin
-  -- Até 2 s (a consulta inteira tem 5 s). Depois disso segue como antes: o banco resolve, e quem chama repete se for desfeito.
+  -- Até 2 s (a consulta inteira tem 5 s). Depois disso desiste sem ter tocado em nada: seguir sem as travas traria o
+  -- impasse de volta, e quem pagaria seria a pessoa que está gravando.
   for i in 1..40 loop
     begin
       execute format('lock table %s in exclusive mode nowait', tabelas);
-      return true;
+      return;
     exception when lock_not_available then
       -- Sair do bloco já soltou as travas desta tentativa.
       null;
     end;
     perform pg_sleep(0.05);
   end loop;
-  return false;
+  raise exception 'O escritório está em uso: a restauração não conseguiu as travas, e nada foi mudado' using errcode = '55P03';
 end $travar$;
 revoke all on function heild_interno.travar_para_restaurar() from public;
 

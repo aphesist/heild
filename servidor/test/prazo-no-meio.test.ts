@@ -200,6 +200,20 @@ describe('o tempo acaba dentro da transação', () => {
     expect(await lidos()).toBe('aprovado')
   })
 
+  it('mudar o modo de envio ao cliente também desiste e não grava depois', async () => {
+    const eventos = async () => (await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'envio_cliente.configurar'`)[0]!.n
+    const mudar = () => ferramenta(app, adm, 'envio_cliente.configurar', { categoria: 'prazo_chegando', modo: 'desligado' })
+    const era = await eventos()
+    await dormindo(1_300, `create trigger teste_lento before insert on evento for each row when (new.nome = 'envio_cliente.configurar') execute function teste_dormir()`, async () => {
+      const r = await mudar()
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([503, 'SERVICO_INDISPONIVEL'])
+      await new Promise((ok) => setTimeout(ok, 1_000))
+      expect(await eventos()).toBe(era)
+    })
+    expect((await mudar()).status).toBe(200)
+    expect(await eventos()).toBe(era + 1)
+  })
+
   it('quem engole a desistência não confirma o resto', async () => {
     const claims = { sub: 'u1', escritorio_id: ESC }
     const era = await nome()

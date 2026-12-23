@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, desistirDaExecucaoParada, hashDe, PortaEventos, type ContextoExec, type Envelope } from '@heild/processos'
+import { comEscritorio, comPrazoDoPedido, desistirDaExecucaoParada, hashDe, PortaEventos, type ContextoExec, type Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { avisarPrazos, conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
@@ -64,6 +64,12 @@ describe('captura pelo worker', () => {
     expect(r).toMatchObject({ resultado: 'erro', codigo: 'LIMITE_EXTERNO', acao_sugerida: { tentar_de_novo_em: expect.any(String) } })
     const antes = m.pedidos('nfe').length
     a.relogio.passar(3700)
+    // O tempo do pedido acabou: desiste antes de gravar, em vez de mandar a captura depois de responder o erro.
+    for (const nome of ['notas.capturar_agora', 'notas.forcar_captura']) {
+      const tarde = await new Promise((ok) => comPrazoDoPedido({ ate: 0, consulta_ms: 0, livre: () => false }, () => void chamar(nome, { cliente_id: s.cliente }).then(ok, ok)))
+      expect(tarde).toMatchObject({ codigo: 'SERVICO_INDISPONIVEL' })
+    }
+    expect(m.pedidos('nfe')).toHaveLength(antes)
     expect(await dados(chamar('notas.forcar_captura', { cliente_id: s.cliente, documento: 'nfe' }))).toEqual({ capturas: [{ capacidade: 'nfe.distribuir', situacao: 'na_fila', tentar_de_novo_em: null }] })
     await esperar(() => Promise.resolve(m.pedidos('nfe').length === antes + 1))
     expect(await dados(chamar('notas.configurar_captura', { cliente_id: s.cliente, documento: 'nfe', ativa: false }))).toMatchObject({ mudou: true })

@@ -89,13 +89,13 @@ export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx:
 export const desfeitaPeloBanco = (e: unknown) => ['40P01', '40001'].includes(String((e as { code?: string } | null)?.code))
 
 /** Repete a transação que o banco desfez por impasse. Só serve à que não deixa nada fora do banco. */
-export async function repetirNoImpasse<T>(transacao: () => Promise<T>, o: { vezes?: number; espera?: number; dizer?: (m: string) => void } = {}): Promise<T> {
-  const { vezes = 3, espera = 40, dizer = console.warn } = o
+export async function repetirNoImpasse<T>(transacao: () => Promise<T>, o: { vezes?: number; espera?: number; dizer?: (m: string) => void; quando?: (e: unknown) => boolean } = {}): Promise<T> {
+  const { vezes = 3, espera = 40, dizer = console.warn, quando = desfeitaPeloBanco } = o
   for (let vez = 1; ; vez++) {
     try {
       return await transacao()
     } catch (e) {
-      if (!desfeitaPeloBanco(e) || vez >= vezes) throw e
+      if (!quando(e) || vez >= vezes) throw e
       dizer(`O banco desfez a transação (${(e as { code: string }).code}); tentando de novo, ${vez + 1} de ${vezes}.`)
       // Com sorteio, para as duas que se travaram não voltarem juntas.
       await new Promise((ok) => setTimeout(ok, espera * vez * (0.5 + Math.random())))
