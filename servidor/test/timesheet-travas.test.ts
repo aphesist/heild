@@ -5,6 +5,7 @@ import { api, banco, entrar, ferramenta, operacao, type Chamada } from './ajuda.
 import { abrirSessao } from '../src/auth/sessao.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 import { executar } from '../src/executor/executor.ts'
+import { operacoes } from '../src/executor/operacoes.ts'
 
 /**
  * A ordem das travas do Timesheet (BE-E7A): a derivação pega a pessoa, a marca do dia e só
@@ -68,6 +69,12 @@ async function comADerivacaoNoMeio(usuarioId: string, linhas: (tx: Tx) => Promis
 }
 
 describe('a operação genérica e a gravação por linhas travam a pessoa antes das linhas', () => {
+  it('toda genérica de sessão e de item tem a preparação que trava', () => {
+    const genericas = [...operacoes].filter(([nome]) => /^(sessoes|itensConfirmacao)\./.test(nome))
+    expect(genericas.length).toBeGreaterThan(30)
+    expect(genericas.filter(([, op]) => !op.preparar).map(([nome]) => nome)).toEqual([])
+  })
+
   it('sessoes.decidirContestacao no meio de uma derivação', async () => {
     const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', setor_id: 'contabil', inicio: h('09:00'), fim: h('10:00') })
     ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: s.id, motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('09:30') } }))

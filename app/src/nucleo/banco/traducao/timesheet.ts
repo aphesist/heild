@@ -1,6 +1,7 @@
-import type { NomeTabela, Registro } from '../modelo/entidades'
-import { ErroRegra } from '../permissoes/autorizar'
-import type { Obter, Traducao } from './traducao'
+import type { NomeTabela, Registro } from '../../modelo/entidades'
+import { ErroRegra } from '../../permissoes/autorizar'
+import type { Obter, Traducao } from '../traducao'
+import type { OperacaoDoModulo, TraducaoDoModulo } from './modulos'
 
 /**
  * As chamadas que as telas do Timesheet fazem nos repositórios (BE-E7A), cada uma como a
@@ -26,7 +27,6 @@ import type { Obter, Traducao } from './traducao'
  * conflito) não tem entrada: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
  */
 
-type Args = unknown[]
 type Dados = Record<string, unknown>
 
 const objeto = (v: unknown): Dados => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Dados) : {})
@@ -100,6 +100,14 @@ function pulso(sessao: Dados): Traducao[] {
 
 /* ---------- o mapa ---------- */
 
+/** Uma operação: o exemplo de uma chamada como a tela faz e a tradução dela. */
+const op = (exemplo: unknown[], traduzir: OperacaoDoModulo['traduzir'], mais: Pick<OperacaoDoModulo, 'semEnvio' | 'semLinha' | 'cache'> = {}): OperacaoDoModulo => ({ exemplo, traduzir, ...mais })
+
+/* Valores dos exemplos: o teste comum traduz cada um e confere no esquema da ferramenta. */
+const DE = '2026-12-10T09:00:00-03:00'
+const ATE = '2026-12-10T10:00:00-03:00'
+const TEMPO = { cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', setor_id: 'fiscal', inicio: DE, fim: ATE }
+
 function custoHora(d: Dados): Traducao[] {
   const gastos = (Array.isArray(d.gastos) ? d.gastos : []).map((g) => escolher(objeto(g), 'nome', 'valor'))
   return chamada('custo_hora.definir', {
@@ -131,75 +139,75 @@ function vinculo(patch: Dados): Traducao[] | null {
   return chamada('extensao.pausar', { ate })
 }
 
-export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Traducao[] | null> = {
-  'sessoes.confirmar': (a, obter) => {
+export const timesheet: TraducaoDoModulo = {
+  'sessoes.confirmar': op(['ss-1'], (a, obter) => {
     exigirDoServidor(obter, a[0])
     return chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' })
-  },
-  'sessoes.corrigir': (a, obter) => {
+  }),
+  'sessoes.corrigir': op(['ss-1', [TEMPO]], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const partes = (Array.isArray(a[1]) ? a[1] : []).map(objeto)
     return chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: partes.map(parte), sobreposicao: 'manter' })
-  },
-  'sessoes.descartar': (a, obter) => {
+  }),
+  'sessoes.descartar': op(['ss-1', { motivo: 'não era trabalho' }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
-  },
-  'sessoes.contestar': (a, obter) => {
+  }),
+  'sessoes.contestar': op(['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: DE, fim: ATE } }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const c = objeto(a[1])
     const dados = objeto(c.correcao_dados)
     return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
-  },
-  'sessoes.decidirContestacao': (a) => chamada('timesheet.decidir_contestacao', { sessao_id: String(a[0]), aceita: !!a[1], ...(a[1] ? {} : semNulos({ motivo_recusa: texto(a[2]) })) }),
-  'sessoes.revisarAnomalia': (a, obter) => {
+  }),
+  'sessoes.decidirContestacao': op(['ss-1', false, 'o horário bate com os eventos'], (a) => chamada('timesheet.decidir_contestacao', { sessao_id: String(a[0]), aceita: !!a[1], ...(a[1] ? {} : semNulos({ motivo_recusa: texto(a[2]) })) })),
+  'sessoes.revisarAnomalia': op(['ss-1', 'mantida'], (a, obter) => {
     // Descartar o tempo de outra pessoa exige o motivo, e ela o lê: é a própria anomalia.
     const anomalia = objeto(linha(obter, 'sessao_trabalho', a[0])?.anomalia)
     return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
-  },
+  }),
   // Intervalo sem sessão, classificado pela pessoa: é hora declarada, um lançamento. Outra origem
   // nenhuma tela cria por aqui (só o laboratório da extensão, na demonstração): `null`.
-  'sessoes.criar': (a) => {
+  'sessoes.criar': op([{ origem: 'confirmacao', ...TEMPO }], (a) => {
     const d = objeto(a[0])
     return d.origem === 'confirmacao' ? [declarado(d)] : null
-  },
-  'sessoes.lancarManual': (a) => {
+  }),
+  'sessoes.lancarManual': op([TEMPO, {}], (a) => {
     const d = objeto(a[0])
-    const op = objeto(a[1])
+    const escolha = objeto(a[1])
     // Do cronômetro, o início é o do servidor.
     // Substituindo, vão os ids do que a tela mostrou: outra hora confirmada no horário o servidor não apaga.
-    const sobreposicao = sobreposicaoDaTela(op.sobreposicao)
-    const vistas = sobreposicao === 'substituir_capturada' && Array.isArray(op.vistas) ? { capturas_vistas: op.vistas } : {}
-    return chamada('timesheet.lancar', { ...lancamento(d), ...(op.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), sobreposicao, ...vistas }) })
-  },
-  'sessoes.editarManual': (a, obter) => {
+    const sobreposicao = sobreposicaoDaTela(escolha.sobreposicao)
+    const vistas = sobreposicao === 'substituir_capturada' && Array.isArray(escolha.vistas) ? { capturas_vistas: escolha.vistas } : {}
+    return chamada('timesheet.lancar', { ...lancamento(d), ...(escolha.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), sobreposicao, ...vistas }) })
+  }),
+  'sessoes.editarManual': op(['ss-1', TEMPO], (a, obter) => {
     const atual = linha(obter, 'sessao_trabalho', a[0])
     // A tela manda o formulário inteiro: só o que mudou vai.
     const mudou = Object.fromEntries(Object.entries(lancamentoEHoras(objeto(a[1]))).filter(([k, v]) => !atual || !igual(k, v, atual[k])))
     return Object.keys(mudou).length ? chamada('timesheet.lancamento.editar', { sessao_id: String(a[0]), ...mudou, sobreposicao: 'manter' }) : []
-  },
-  'sessoes.duplicarManual': (a) => chamada('timesheet.lancamento.duplicar', { sessao_id: String(a[0]), dia: a[1], sobreposicao: sobreposicaoDaTela(objeto(a[2]).sobreposicao) }),
-  'sessoes.pararCronometro': (a) => chamada('timesheet.cronometro.parar', { sessao_id: String(a[0]), sobreposicao: 'manter' }),
-  'sessoes.reconstruir': (a) => chamada('timesheet.reconstruir', { de: a[0], ate: a[1] }),
+  }, { semEnvio: 'o formulário salvo sem mudança não grava nada' }),
+  'sessoes.duplicarManual': op(['ss-1', '2026-12-11', {}], (a) => chamada('timesheet.lancamento.duplicar', { sessao_id: String(a[0]), dia: a[1], sobreposicao: sobreposicaoDaTela(objeto(a[2]).sobreposicao) })),
+  'sessoes.pararCronometro': op(['ss-1', ATE, {}], (a) => chamada('timesheet.cronometro.parar', { sessao_id: String(a[0]), sobreposicao: 'manter' })),
+  'sessoes.reconstruir': op(['2026-12-01', '2026-12-10'], (a) => chamada('timesheet.reconstruir', { de: a[0], ate: a[1] })),
   // Captura da demonstração (captura.tsx): no servidor, as sessões saem dos eventos e dos sinais.
-  'sessoes.abrirAoVivo': (a) => pulso(objeto(a[0])),
-  'sessoes.estender': (a, obter) => {
+  'sessoes.abrirAoVivo': op([{ usuario_dono_id: 'exemplo-abrir', cliente_id: 'c3' }], (a) => pulso(objeto(a[0])), { semEnvio: 'vai no máximo um sinal por minuto: as sessões saem dos sinais, no servidor' }),
+  'sessoes.estender': op(['ss-1', ATE], (a, obter) => {
     // A mesma condição do repositório: sem ação nova não há o que enviar, e o minuto não se gasta.
     const l = linha(obter, 'sessao_trabalho', a[0])
     return l?.ao_vivo && Date.parse(String(a[1])) > Date.parse(String(l.fim)) ? pulso(l) : []
-  },
-  'sessoes.fecharAoVivo': () => [],
-  'itensConfirmacao.confirmar': (a) =>
-    chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), sobreposicao: 'manter' }),
-  'itensConfirmacao.confirmarLote': (a) => {
+  }, { semEnvio: 'sem ação nova, ou com o sinal do minuto já mandado, não há o que enviar', cache: { 'sessao_trabalho ss-1': { id: 'ss-1', usuario_dono_id: 'exemplo-estender', ao_vivo: true, fim: DE } } }),
+  'sessoes.fecharAoVivo': op(['ss-1', ATE, 'saiu'], () => [], { semEnvio: 'a sessão ao vivo só existe na tela: o servidor fecha a dele pelos sinais' }),
+  'itensConfirmacao.confirmar': op(['ic-1', 'sugestao'], (a) =>
+    chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), sobreposicao: 'manter' })),
+  'itensConfirmacao.confirmarLote': op([['ic-1', 'ic-2']], (a) => {
     const ids = (Array.isArray(a[0]) ? a[0] : []).map(String)
     // A ferramenta leva até 50 por chamada.
     return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => chamada('timesheet.confirmar_lote', { item_ids: ids.slice(i * 50, (i + 1) * 50), sobreposicao: 'manter' })[0])
-  },
-  'itensConfirmacao.marcar': (a) => chamada('timesheet.marcar', { item_id: String(a[0]), marcado: !!a[1] }),
-  'itensConfirmacao.descartar': (a) => chamada('timesheet.descartar', { item_id: String(a[0]) }),
-  'itensConfirmacao.atribuir': (a) => chamada('timesheet.atribuir_artefato', { item_id: String(a[0]), usuario_id: String(a[1]) }),
-  'itensConfirmacao.criar': (a, obter) => {
+  }, { semEnvio: 'lote vazio não tem o que mandar' }),
+  'itensConfirmacao.marcar': op(['ic-1', true], (a) => chamada('timesheet.marcar', { item_id: String(a[0]), marcado: !!a[1] })),
+  'itensConfirmacao.descartar': op(['ic-1'], (a) => chamada('timesheet.descartar', { item_id: String(a[0]) })),
+  'itensConfirmacao.atribuir': op(['ic-1', 'u7'], (a) => chamada('timesheet.atribuir_artefato', { item_id: String(a[0]), usuario_id: String(a[1]) })),
+  'itensConfirmacao.criar': op([{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-1', inicio: DE, fim: ATE }], (a, obter) => {
     const d = objeto(a[0])
     // Portal e conflito só o laboratório da extensão cria (demonstração): seguem por `/v1/operacoes`.
     if (d.tipo === 'portal' || d.tipo === 'conflito') return null
@@ -214,41 +222,45 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
       ...(Object.keys(sugestao).length ? { sugestao } : {}),
       ...semNulos({ origem_tela: texto(objeto(d.extras).s04) }),
     })
-  },
+  }, {
+    semEnvio: 'a espera da captura é criada pelo servidor, ao derivar as sessões',
+    semLinha: true,
+    cache: { 'sessao_trabalho ss-1': { id: 'ss-1', versao_linha: 1 } },
+  }),
 
-  'ausencias.criar': (a) => chamada('ausencia.registrar', semNulos(escolher(objeto(a[0]), 'usuario_id', 'tipo', 'inicio', 'fim', 'substituto_id', 'observacao'))),
-  'ausencias.arquivar': (a) => chamada('ausencia.cancelar', { ausencia_id: String(a[0]) }),
+  'ausencias.criar': op([{ usuario_id: 'u7', tipo: 'ferias', inicio: '2027-01-04', fim: '2027-01-08' }, {}], (a) => chamada('ausencia.registrar', semNulos(escolher(objeto(a[0]), 'usuario_id', 'tipo', 'inicio', 'fim', 'substituto_id', 'observacao')))),
+  'ausencias.arquivar': op(['au-1', { motivo: 'cancelada' }], (a) => chamada('ausencia.cancelar', { ausencia_id: String(a[0]) })),
   // Desfazer o cancelamento é registrar de novo (a cancelada fica no histórico).
-  'ausencias.desarquivar': (a, obter) => {
+  'ausencias.desarquivar': op(['au-1'], (a, obter) => {
     const d = linha(obter, 'ausencia', a[0])
     return d ? chamada('ausencia.registrar', semNulos(escolher(d, 'usuario_id', 'tipo', 'inicio', 'fim', 'substituto_id', 'observacao')), { reler: true }) : null
-  },
+  }, { cache: { 'ausencia au-1': { id: 'au-1', usuario_id: 'u7', tipo: 'folga', inicio: '2027-01-04', fim: '2027-01-05' } } }),
 
-  'custosHora.criar': (a) => custoHora(objeto(a[0])),
-  'duracoesPadrao.atualizar': (a, obter) => {
+  'custosHora.criar': op([{ competencia: '2026-12', modo: 'direto', valor: 320 }, {}], (a) => custoHora(objeto(a[0]))),
+  'duracoesPadrao.atualizar': op(['dp-1', { adotada_min: 12 }, {}], (a, obter) => {
     const patch = objeto(a[1])
     const atual = linha(obter, 'duracao_padrao', a[0])
     return atual && 'adotada_min' in patch ? chamada('timesheet.configurar', { duracoes: [{ atividade_id: atual.atividade_id, adotada_min: patch.adotada_min }] }) : null
-  },
-  'equivalencias.atualizar': (a) => {
+  }, { cache: { 'duracao_padrao dp-1': { id: 'dp-1', atividade_id: 'FIS-010' } } }),
+  'equivalencias.atualizar': op(['eq-1', { atividade_id: 'FIS-010', situacao: 'equivalente' }], (a) => {
     const patch = objeto(a[1])
     return chamada('core.equivalencia', { equivalencia_id: String(a[0]), atividade_id: patch.atividade_id ?? null, ...(patch.situacao === 'nao_medido' ? { nao_medido: true } : {}) })
-  },
-  'conectoresCore.criar': (a) => conexao(objeto(a[0])),
-  'conectoresCore.atualizar': (a, obter) => {
+  }),
+  'conectoresCore.criar': op([{ core: 'Domínio', modo: 'relatório importado' }], (a) => conexao(objeto(a[0]))),
+  'conectoresCore.atualizar': op(['co-1', { mapa_departamento: [{ core: 'Fiscal', setor_id: 'fiscal' }] }], (a, obter) => {
     const patch = objeto(a[1])
     const atual = linha(obter, 'conector_core', a[0])
     if (!('modo' in patch || 'mapa_departamento' in patch || 'mapa_responsavel' in patch)) throw new ErroRegra('A leitura do core é feita pelo conector no servidor e não se dispara por aqui. Nada foi gravado.')
     if (!atual) return null
     return conexao({ core: atual.core, modo: patch.modo ?? atual.modo, mapa_departamento: patch.mapa_departamento, mapa_responsavel: patch.mapa_responsavel })
-  },
-  'portaisExtensao.criar': (a) => {
+  }, { cache: { 'conector_core co-1': { id: 'co-1', core: 'Alterdata', modo: 'API ePlugin' } } }),
+  'portaisExtensao.criar': op([{ portal: 'Junta', dominio: 'www.jucesponline.sp.gov.br' }], (a) => {
     const d = objeto(a[0])
     return chamada('extensao.portal.pedir', { portal: d.portal, dominio: d.dominio, motivo: texto(d.motivo) ?? 'sem motivo informado' })
-  },
-  'portaisExtensao.atualizar': (a) => chamada('extensao.portal.configurar', { portal_id: String(a[0]), ...semNulos(escolher(objeto(a[1]), 'situacao', 'dominio', 'leitura', 'atividade_sugerida')) }),
-  'vinculosExtensao.criar': (a) => vinculo(objeto(a[0])),
-  'vinculosExtensao.atualizar': (a) => vinculo(objeto(a[1])),
+  }),
+  'portaisExtensao.atualizar': op(['pt-1', { situacao: 'desligado' }, {}], (a) => chamada('extensao.portal.configurar', { portal_id: String(a[0]), ...semNulos(escolher(objeto(a[1]), 'situacao', 'dominio', 'leitura', 'atividade_sugerida')) })),
+  'vinculosExtensao.criar': op([{ termo_versao: '2026-11-07', termo_aceito_em: DE }, {}], (a) => vinculo(objeto(a[0]))),
+  'vinculosExtensao.atualizar': op(['ve-u7', { pausada_ate: ATE, pausa_rotulo: 'por 30 min' }, {}], (a) => vinculo(objeto(a[1]))),
 }
 
 /** As horas se comparam pelo instante (o servidor devolve em UTC; a tela manda no fuso dela). */
@@ -260,6 +272,3 @@ function igual(campo: string, a: unknown, b: unknown): boolean {
 function lancamentoEHoras(d: Dados): Dados {
   return { ...lancamento(d), ...escolher(d, 'inicio', 'fim') }
 }
-
-/** O que a tela cria e o servidor não vai criar: sai do cache na hora, sem chamada. */
-export const SEM_LINHA_NO_SERVIDOR = new Set(['itensConfirmacao.criar'])

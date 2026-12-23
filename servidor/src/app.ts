@@ -14,7 +14,7 @@ import {
   traduzirOperacao,
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
-import { config } from './config.ts'
+import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
@@ -32,6 +32,7 @@ import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
+import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
 import { iniciarRelogioDoTimesheet, registrarRotasDoTimesheet } from './timesheet.ts'
 import { ferramentasDiretas } from '@heild/timesheet'
 import { ligarAgente, mostrarCodigo } from './agente.ts'
@@ -47,6 +48,8 @@ import { ligarAgente, mostrarCodigo } from './agente.ts'
 declare module 'fastify' {
   interface FastifyRequest {
     sessao?: Sessao
+    /** Os ids e a frase que a tela mandou no envelope (`heild_tela`), já fora do corpo. */
+    tela?: { ids: { p: string; id: string }[]; texto?: string }
   }
   interface FastifyInstance {
     /** O fluxo de mudanças (SSE) e o registro de leituras desta instância. */
@@ -56,7 +59,9 @@ declare module 'fastify' {
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+  exigirSegredos()
+  const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
   const fluxo = new Fluxo(sql)
@@ -70,6 +75,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   const app = Fastify({
     logger: opcoes.logs === false ? false : { level: config.logs, redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'] },
     bodyLimit: 2 * 1024 * 1024,
+    // Sem proxy declarado, o endereço é o da conexão e o `X-Forwarded-For` não vale nada.
+    trustProxy: proxies.length ? proxies : false,
     requestTimeout: config.tempoPedidoMs,
     connectionTimeout: config.tempoPedidoMs,
     keepAliveTimeout: 72_000,
@@ -92,6 +99,18 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     rep.header('X-Content-Type-Options', 'nosniff')
     rep.header('Cache-Control', 'no-store')
     rep.header('X-Request-Id', req.id)
+  })
+
+  // A tela junta `heild_tela` ao corpo de toda ferramenta. Sai aqui, para toda rota de ferramenta, a
+  // genérica e a do módulo: nenhum esquema precisa saber dele.
+  app.addHook('preHandler', async (req) => {
+    const corpo = req.body as Record<string, unknown> | null | undefined
+    if (!req.routeOptions.url?.startsWith('/v1/ferramentas/') || !corpo || typeof corpo !== 'object' || !('heild_tela' in corpo)) return
+    const { heild_tela: bruta, ...resto } = corpo
+    const tela = EnvelopeTela.safeParse(bruta ?? {})
+    if (!tela.success) throw erroDeEntrada(tela.error.issues, 'heild_tela')
+    req.tela = tela.data
+    req.body = resto
   })
 
   // CORS só para as origens do app local (o navegador fala com a API).
@@ -268,8 +287,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const cartaoId = typeof corpo.cartao_id === 'string' ? corpo.cartao_id : ''
       ;[cartao] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select execucao_id, tipo, argumentos_hash, argumentos from cartao_aprovacao where id = ${cartaoId}`)
       if (cartao && cartaoDoExecutor(cartao)) {
-        const { heild_tela: _tela, ...resto } = corpo
-        const e = ferramentaTipada('aprovacao.decidir')!.entrada.safeParse(resto)
+        const e = ferramentaTipada('aprovacao.decidir')!.entrada.safeParse(corpo)
         if (!e.success) throw erroDeEntrada(e.error.issues)
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
@@ -293,12 +311,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     const f = ferramentaTipada(nome)
     if (!f) throw new ErroApi('FERRAMENTA_DESCONHECIDA', { campo: 'nome', mensagem: `Não existe a ferramenta ${nome}.` })
     const bruto = (req.body ?? {}) as Record<string, unknown>
-    // Envelope (fora do esquema da ferramenta): `validar_apenas` e, da tela, os ids que ela
-    // gerou e a frase do evento (`heild_tela`).
-    const { validar_apenas: validarApenas, heild_tela: telaBruta, ...entradaBruta } = bruto
+    // Fora do esquema da ferramenta: `validar_apenas` e o envelope da tela (`req.tela`).
+    const { validar_apenas: validarApenas, ...entradaBruta } = bruto
     if (validarApenas !== undefined && typeof validarApenas !== 'boolean') throw new ErroApi('ENTRADA_INVALIDA', { campo: 'validar_apenas' })
-    const tela = EnvelopeTela.safeParse(telaBruta ?? {})
-    if (!tela.success) throw erroDeEntrada(tela.error.issues, 'heild_tela')
+    const tela = req.tela
     const entrada = f.entrada.safeParse(entradaBruta)
     if (!entrada.success) throw erroDeEntrada(entrada.error.issues)
     if (f.tipo === 'leitura') {
@@ -312,9 +328,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       }
       return responder(rep, r)
     }
-    const chamada = f.chamada(entrada.data as never, { texto: tela.data.texto })
-    const comando: ComandoValidado = { tipo: 'operacao', operacao: chamada.operacao, argumentos: chamada.argumentos, ids: tela.data.ids }
-    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!validarApenas, rotulo: f.nome, confiavel: true, entradaOriginal: entradaBruta, texto: tela.data.texto })
+    const chamada = f.chamada(entrada.data as never, { texto: tela?.texto })
+    const comando: ComandoValidado = { tipo: 'operacao', operacao: chamada.operacao, argumentos: chamada.argumentos, ids: tela?.ids ?? [] }
+    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!validarApenas, rotulo: f.nome, confiavel: true, entradaOriginal: entradaBruta, texto: tela?.texto })
     // Operação de processo: o efeito foi pedir o job; a execução segue no worker (202, AGENTICO 8).
     if (operacoesDeProcesso.has(f.nome) && r.status === 200) {
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
@@ -350,6 +366,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         usuario_id: z.string().min(1).max(80).optional(),
         papel: z.enum(['administrador', 'gestor', 'colaborador']).optional(),
         cliente_id: z.string().min(1).max(80).optional(),
+        /** A pessoa da empresa que entra (com `cliente_id`). */
+        pessoa_id: z.string().min(1).max(80).optional(),
         nome: z.string().min(1).max(120).optional(),
       })
       .strict()
@@ -360,7 +378,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       if (b.cliente_id) {
         const [c] = await tx`select id, nome from cliente where id = ${b.cliente_id}`
         if (!c) throw new ErroApi('NAO_ENCONTRADO', { campo: 'cliente_id' })
-        const t = await emitirToken({ sub: `cliente:${c.id}`, escritorio_id: b.escritorio_id, tipo: 'cliente', cliente_id: String(c.id), nome: b.nome ?? `Contato de ${c.nome}` })
+        const t = await emitirToken({ sub: `cliente:${c.id}`, escritorio_id: b.escritorio_id, tipo: 'cliente', cliente_id: String(c.id), pessoa_id: b.pessoa_id, nome: b.nome ?? `Contato de ${c.nome}` })
         return { ...t, tipo: 'cliente', cliente_id: c.id }
       }
       const [u] = b.usuario_id
@@ -402,6 +420,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       return { ...r, ...(await sincronizar(tx, s)) }
     })
   })
+
+  // MCP aberto a assistentes de IA (E8): rotas próprias, desligado por escritório.
+  ligarMcpAberto(app, sql, leituras, opcoes.mcpAberto)
 
   return app
 }

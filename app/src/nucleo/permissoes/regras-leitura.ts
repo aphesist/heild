@@ -80,7 +80,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   evento: r('linha_ou_equipe'), // o das ferramentas do Financeiro segue a aba (`leitura.ts`)
   cartao_aprovacao: r('linha'), // quem decide, pediu ou responde por ele, ou tem o setor ou cliente do cartão (`leitura.ts`)
   notificacao: r('linha_ou_equipe', 'dele'), // a de uma pessoa, só ela
-  item_fila: r('equipe'), // sem o `resumo`, que repete o cartão (`projetarLinha`)
+  item_fila: r('linha_ou_equipe'), // sem o `resumo`, que repete o cartão (`projetarLinha`)
   mensagem_integrante: r('linha'), // a do Assistente, só quem escreveu; a do time, o setor do integrante (`leitura.ts`)
   // Conversas
   lead: r(por('lead.listar')), // só Gestão e Atendimento (04, 10.1)
@@ -179,6 +179,14 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // MCP aberto (BE-MCP)
+  mcp_escritorio: 'MCP aberto: configuração do escritório, lida pela gestão dele',
+  mcp_conector: 'MCP aberto: conectores cadastrados, lidos pela gestão dele',
+  mcp_cliente: 'MCP aberto: aplicativos registrados',
+  mcp_conexao: 'MCP aberto: autorizações, lidas pela gestão dele',
+  mcp_codigo: 'MCP aberto: resumo dos códigos de autorização',
+  mcp_token: 'MCP aberto: resumo dos tokens',
+  mcp_chamada: 'MCP aberto: trilha das chamadas, lida pela gestão dele',
   // Timesheet (BE-E7A)
   atividade_pulso: 'timesheet: sinais crus de presença; só a derivação lê',
   derivacao_pendente: 'timesheet: fila da derivação',
@@ -189,6 +197,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   extensao_busca: 'extensão: contagem das buscas de cliente (limite de uso)',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
+  'heild_interno.ambiente': 'se o banco é de demonstração (só o dono do banco grava)',
   // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`
   'fontes.cache': 'fontes: resposta guardada de consulta pública',
   'fontes.cnpj_versao': 'fontes: versão da base do CNPJ em uso',

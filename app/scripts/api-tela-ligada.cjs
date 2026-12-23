@@ -133,8 +133,10 @@ let pagina = null
     values (${ESC}, ${daTarefa}, 'aprovacao.decidir', ${sql.json({ Competência: '10/2026' })}, 'Usar a competência no lançamento', 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${sql.json({ setor: 'fiscal', integrante: 'Fiscal', tarefa_id: tf.id })})`
   const ficha = await ctx.newPage()
   ficha.setDefaultTimeout(12000)
-  const pedidos = []
-  ficha.on('request', (r) => /\/v1\/ferramentas\/(cartao\.atualizar|aprovacao\.decidir)$/.test(r.url()) && pedidos.push({ nome: r.url().split('/').at(-1), entrada: r.postDataJSON() }))
+  // A fila de escrita é do navegador, não da aba: a outra aba pode mandar por esta, e as duas a mesma chave.
+  const pedidos = new Map()
+  const anotar = (r) => /\/v1\/ferramentas\/(cartao\.atualizar|aprovacao\.decidir)$/.test(r.url()) && r.postDataJSON().cartao_id === daTarefa && pedidos.set(r.headers()['idempotency-key'], r.url().split('/').at(-1))
+  ctx.on('request', anotar)
   // A sessão mora no sessionStorage da aba: a nova começa com a mesma conta.
   await ficha.addInitScript((g) => Object.entries(g).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })))
   await ficha.goto(`${base}#/painel/fiscal?tarefa=${tf.id}`)
@@ -147,7 +149,8 @@ let pagina = null
   await naFicha.getByRole('button', { name: 'Aprovar com a correção' }).click()
   const cFicha = await ate(() => cartao(daTarefa), (c) => c.status !== 'pendente')
   ok(cFicha.status === 'editado_e_aprovado' && cFicha.decidido_por === 'u1' && cFicha.extras.argumentos_editados?.Competência === '11/2026', 'na tarefa, aprovar com a correção guarda a edição junto da decisão')
-  ok(cFicha.argumentos.Competência === '10/2026' && pedidos.length === 1 && pedidos[0].nome === 'aprovacao.decidir', `o pedido original fica e foi uma chamada só (${pedidos.map((x) => x.nome).join(', ')})`)
+  ok(cFicha.argumentos.Competência === '10/2026' && [...pedidos.values()].join() === 'aprovacao.decidir', `o pedido original fica e foi uma chamada só (${[...pedidos.values()].join(', ')})`)
+  ctx.off('request', anotar)
   await ficha.close()
 
   /* ---------- 2. O registro mudou (409) ---------- */
@@ -182,6 +185,27 @@ let pagina = null
     ok(fim.tipo === 'concluido', 'aprovar retomou a execução até o fim')
     ok((await cartao(doMotor)).decidido_por === 'u1', 'quem decidiu fica no cartão')
   }
+
+  /* ---------- 3b. A edição é fechada por padrão: só vira campo o que o servidor declarou no cartão ---------- */
+  const daTriagem = `ca-triagem-${vez}`
+  const [umaExecucao] = await sql`select id from execucao where escritorio_id = ${ESC} order by criado_em desc limit 1`
+  await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo, extras)
+    values (${ESC}, ${daTriagem}, 'conversa.rotear', ${sql.json({ conversa_id: conversa.id, setor: 'fiscal', resumo: 'Cliente pergunta da guia.', valor: 120.5, prazo: '2026-12-20', titulo: 'Guia do DAS' })}, 'Rotear a conversa ao Fiscal', 'integrante', 'i-atendimento', ${['u1']}, 'pendente', ${umaExecucao.id}, 'aprovacao',
+    ${sql.json({ edicao: { editaveis: ['setor', 'resumo'], opcoes: { setor: ['contabil', 'fiscal', 'dp'] } } })})`
+  const triagem = naCentral(daTriagem)
+  ok(await visivel(triagem), 'o cartão da triagem aparece na central')
+  const campos = await triagem.getByRole('button').allInnerTexts()
+  const temCampo = async (nome) => (await triagem.getByRole('button', { name: new RegExp(`^${nome}`) }).count()) > 0
+  ok((await temCampo('Setor')) && (await temCampo('Resumo')), `setor e resumo, declarados, se corrigem (${campos.join(' | ')})`)
+  ok(!(await temCampo('Valor')) && !(await temCampo('Prazo')) && !(await temCampo('Título')) && /120,5/.test(await triagem.innerText()), 'valor, data e título, não declarados, só se leem')
+  await triagem.getByRole('button', { name: /^Setor/ }).click()
+  ok((await p.getByRole('option').count()) === 3, 'o setor oferece só as opções que o servidor aceita')
+  await p.getByRole('option', { name: 'DP' }).click()
+  ok(await visivel(triagem.getByRole('button', { name: 'Aprovar com a correção' })), 'trocar o setor vira correção')
+  await sql.begin(async (tx) => {
+    await tx`select set_config('heild.cartao', 'decisao', true)`
+    await tx`update cartao_aprovacao set status = 'cancelado' where escritorio_id = ${ESC} and id = ${daTriagem}`
+  })
   await p.keyboard.press('Escape')
   await espera(400)
 
@@ -275,6 +299,9 @@ let pagina = null
   ok((await bolhaFiscal.innerText()).toLowerCase().includes(fiscal.resposta.texto.split(/\[[^\]]+\]/)[0].trim().toLowerCase()), 'a resposta dele aparece como veio')
   await shot('chat-integrante')
 
+  // Pausar e religar vão pela ferramenta do módulo (ou pela operação genérica, em quem não a tem ligada).
+  const ehDaPausa = (q) => /\/ferramentas\/extensao\.pausar$/.test(q.url()) || /vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')
+
   /* ---------- 7. Leitura atrasada não desfaz o que a pessoa acabou de fazer ---------- */
   // O delta pedido depois do "Pausar" fica preso no caminho e só chega depois da resposta do "Religar".
   let soltar
@@ -298,7 +325,7 @@ let pagina = null
   await p.getByRole('dialog').getByRole('button', { name: 'Pausar' }).click()
   await ate(async () => presos, (n) => n > 0, 5000)
   await espera(500)
-  const religou = p.waitForResponse((r) => r.request().method() === 'POST' && /vinculosExtensao|vinculo_extensao/.test(r.request().postData() ?? ''))
+  const religou = p.waitForResponse((r) => r.request().method() === 'POST' && ehDaPausa(r.request()))
   await p.getByRole('button', { name: 'Religar' }).click()
   await religou
   await espera(200)
@@ -308,11 +335,123 @@ let pagina = null
   ok((await p.getByText('ativa', { exact: true }).count()) > 0, `uma leitura velha que chega atrasada não desfaz a edição (${presos} presas)`)
   await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+  /* ---------- 7b. Apagar e desfazer, com a leitura de antes chegando depois ---------- */
+  const email = `volta-${vez}@exemplo.com.br`
+  const convite = p.locator(`[data-convite="${email}"]`)
+  const noBanco = (n) => ate(async () => (await sql`select 1 from convite where destino = ${email}`).length, (x) => x === n)
+  /** Prende a primeira leitura que serve até `soltar`; as outras, que já trazem a verdade, só chegam depois da conferência. */
+  const prender = async (serve) => {
+    let abrir
+    const aberto = new Promise((r) => (abrir = r))
+    const c = { presas: 0, entregues: 0 }
+    await p.route(/\/v1\/sincronizar\?.*desde=/, async (rota) => {
+      const r = await rota.fetch().catch(() => null)
+      if (!r) return
+      if (serve(await r.json()) && ++c.presas === 1) await aberto
+      else await new Promise((ok) => setTimeout(ok, 6000))
+      await rota.fulfill({ response: r }).catch(() => {})
+      c.entregues++
+    })
+    return {
+      c,
+      presa: () => ate(async () => c.presas, (n) => n > 0, 8000),
+      soltar: async () => {
+        abrir()
+        await ate(async () => c.entregues, (n) => n > 0, 5000)
+        await espera(400)
+        await p.unrouteAll({ behavior: 'ignoreErrors' })
+      },
+    }
+  }
+  const cancelar = async () => {
+    await convite.getByRole('button', { name: 'Cancelar' }).click()
+    await p.getByRole('dialog').last().getByRole('button', { name: 'Cancelar convite', exact: true }).click()
+  }
+  await p.goto(`${base}#/config/usuarios`)
+  await espera(1500)
+  const daCriacao = await prender((f) => (f.tabelas.convite ?? []).some((x) => x.destino === email))
+  await p.getByRole('button', { name: 'Convidar' }).first().click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Recepção' }).click()
+  await p.getByRole('dialog').getByLabel('Nome').fill('Vera Volta')
+  await p.getByRole('dialog').getByLabel('E-mail').fill(email)
+  await p.getByRole('dialog').getByRole('button', { name: 'Enviar convite' }).click()
+  await noBanco(1)
+  await daCriacao.presa()
+  await cancelar()
+  await noBanco(0)
+  await espera(500)
+  await daCriacao.soltar()
+  ok(daCriacao.c.presas > 0 && (await convite.count()) === 0, 'a leitura de antes da exclusão não traz de volta o que a pessoa apagou')
+  await p.getByRole('button', { name: 'Desfazer' }).first().click()
+  await noBanco(1)
+  await espera(1500)
+  const daSaida = await prender((f) => f.removidas.some((x) => x.tabela === 'convite'))
+  await cancelar()
+  await daSaida.presa()
+  await p.getByRole('button', { name: 'Desfazer' }).first().click()
+  await noBanco(1)
+  await espera(500)
+  await daSaida.soltar()
+  ok(daSaida.c.presas > 0 && (await convite.count()) === 1, 'a exclusão que chega atrasada não apaga o que o desfazer trouxe de volta')
+
+  /* ---------- 7c. A recusa do servidor chega à pessoa, em palavras dela ---------- */
+  const recusar = async (codigo, mensagem) => {
+    // Só as duas escritas do cancelar: o motor simulado também grava por conta própria, e não é dele que se fala.
+    await p.route(/\/v1\/ferramentas\/(convite\.excluir|usuario\.atualizar)$/, async (rota) => {
+      if (rota.request().method() !== 'POST' || !rota.request().headers()['idempotency-key']) return rota.continue()
+      const origem = rota.request().headers().origin
+      await rota.fulfill({ status: 422, headers: { 'access-control-allow-origin': origem, 'content-type': 'application/json' }, body: JSON.stringify({ resultado: 'erro', codigo, campo: null, mensagem, acao_sugerida: null }) })
+    })
+    await cancelar()
+    await visivel(p.getByText(/^Não foi gravado:/).first(), 8000)
+    const aviso = await p.getByText(/^Não foi gravado:/).allInnerTexts()
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await visivel(convite, 8000)
+    return aviso.join(' | ')
+  }
+  ok(/Não foi gravado: Este convite não pode sair\./.test(await recusar('REGRA_DE_NEGOCIO', 'Este convite não pode sair.')) && (await convite.count()) === 1, 'recusa por regra: a tela diz o motivo e o convite volta')
+  await espera(6500)
+  const deSistema = await recusar('USE_FERRAMENTA_TIPADA', 'convite.situacao não se grava pela porta genérica')
+  ok(/ainda não funciona por esta tela/.test(deSistema) && !/porta genérica|convite\./.test(deSistema), 'recusa de sistema: a pessoa lê uma frase comum, sem nome de tabela')
+  // As duas recusas provocadas também vão ao console, com o texto técnico: não são defeito desta tela.
+  const provocadas = erros.filter((e) => /Este convite não pode sair|convite\.situacao/.test(e))
+  ok(provocadas.length === 2, 'o texto técnico das duas recusas fica no console')
+  for (const e of provocadas) erros.splice(erros.indexOf(e), 1)
+
+  /* ---------- 7d. O que chega durante uma leitura completa não some quando ela termina ---------- */
+  // A recusa relê o escritório: a foto vem, e o histórico (evento.listar) fica preso enquanto nasce um cartão.
+  let soltarLeitura
+  const presa = new Promise((r) => (soltarLeitura = r))
+  let naEspera = 0
+  await espera(6500)
+  await p.route(/\/v1\/ferramentas\/evento\.listar$/, async (rota) => {
+    naEspera++
+    await presa
+    await rota.continue().catch(() => {})
+  })
+  await p.route(/\/v1\/ferramentas\/(convite\.excluir|usuario\.atualizar)$/, (rota) =>
+    rota.fulfill({ status: 422, headers: { 'access-control-allow-origin': rota.request().headers().origin, 'content-type': 'application/json' }, body: JSON.stringify({ resultado: 'erro', codigo: 'REGRA_DE_NEGOCIO', campo: null, mensagem: 'Este convite não pode sair.', acao_sugerida: null }) }),
+  )
+  await cancelar()
+  await ate(async () => naEspera, (n) => n > 0, 8000)
+  const noMeio = await mensagem(`Chegou no meio da leitura (${vez}).`)
+  await abrirCentral()
+  const apareceu = await visivel(naCentral(noMeio))
+  soltarLeitura()
+  await visivel(p.getByText(/^Não foi gravado:/).first(), 8000)
+  await espera(2500)
+  ok(naEspera > 0 && apareceu && (await naCentral(noMeio).count()) === 1, 'o cartão que chega durante uma leitura completa continua na central')
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+  await p.keyboard.press('Escape')
+  for (const e of erros.filter((x) => /Este convite não pode sair/.test(x))) erros.splice(erros.indexOf(e), 1)
+  await p.goto(`${base}#/timesheet/meu`)
+  await visivel(p.getByRole('button', { name: 'Pausar' }), 10000)
+
   /* ---------- 8. Limite de taxa não perde a escrita ---------- */
   const chaves = []
   await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
     const q = rota.request()
-    if (!/vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')) return rota.fallback()
+    if (!ehDaPausa(q)) return rota.fallback()
     chaves.push(q.headers()['idempotency-key'])
     if (chaves.length > 1) return rota.fallback()
     const detalhes = { tentar_de_novo_em: new Date(Date.now() + 1500).toISOString() }
@@ -331,7 +470,7 @@ let pagina = null
 
   /* ---------- 9. Sigilo: cada conta recebe só o que pode ler, e a tela dela abre inteira ---------- */
   const FIN = ['contrato_honorarios', 'item_contrato', 'cobranca', 'parcela', 'recebimento', 'conta_pagar', 'lancamento', 'conta_bancaria', 'fechamento_financeiro']
-  const comoConta = async (nome, modulos) => {
+  const comoConta = async (nome, modulos, depois) => {
     const c2 = await b.newContext({ viewport: { width: 1440, height: 900 } })
     const q = await c2.newPage()
     const errosDela = []
@@ -366,8 +505,9 @@ let pagina = null
       textos[m] = await q.locator('main').first().innerText()
     }
     await q.screenshot({ path: `${out}/api-sigilo-${nome.source.toLowerCase()}.png` })
+    const resultado = depois ? await depois(q) : undefined
     await c2.close()
-    return { errosDela, recebidas: [...recebidas].sort(), temFinanceiro, textos }
+    return { depois: resultado, errosDela, recebidas: [...recebidas].sort(), temFinanceiro, textos }
   }
   const rafael = await comoConta(/Rafael/, ['Painel', 'Timesheet'])
   ok(rafael.recebidas.length === 0 && !rafael.temFinanceiro, `o Colaborador do Fiscal não recebe nada do Financeiro (${rafael.recebidas.join(', ') || 'nenhuma tabela'})`)
@@ -375,6 +515,22 @@ let pagina = null
   const joao = await comoConta(/João/, ['Financeiro', 'Timesheet'])
   ok(joao.recebidas.join() === 'contrato_honorarios,item_contrato', `quem tem a exceção dos honorários recebe só os contratos (${joao.recebidas.join(', ')})`)
   ok(/R\$/.test(joao.textos.Financeiro) && joao.errosDela.length === 0, `e a aba Contratos abre com os valores${joao.errosDela.length ? `: ${joao.errosDela[0]}` : ''}`)
+
+  /* ---------- 8. Quem perde o acesso com a página aberta ---------- */
+  await sql`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values (${ESC}, 'vs-tela-perde', 'u7', 'dp', 'execucao', '2026-01-01') on conflict do nothing`
+  const [tarefaDp] = await sql`select titulo from tarefa where escritorio_id = ${ESC} and setor_id = 'dp' and status not in ('concluida', 'cancelada') and arquivado_em is null order by id limit 1`
+  const perdeu = await comoConta(/Rafael/, ['Painel'], async (q) => {
+    const noNavegador = () => q.evaluate((t) => Object.values(window.localStorage).some((v) => v.includes(t)) || document.body.innerText.includes(t), tarefaDp.titulo)
+    const releu = q.waitForResponse(async (r) => /\/v1\/sincronizar.*desde=/.test(r.url()) && r.ok() && (await r.json()).completa === true, { timeout: 20000 })
+    await sql`delete from vinculo_setor where escritorio_id = ${ESC} and id = 'vs-tela-perde'`
+    await sql`insert into remocao (escritorio_id, tabela, id) values (${ESC}, 'vinculo_setor', 'vs-tela-perde')`
+    await sql`update usuario set nome = nome where escritorio_id = ${ESC} and id = 'u7'`
+    const r = await (await releu).json()
+    await q.waitForTimeout(1500)
+    return { doDp: r.tabelas.tarefa.filter((t) => t.setor_id === 'dp').length, resta: await noNavegador() }
+  })
+  ok(perdeu.depois.doDp === 0 && !perdeu.depois.resta, 'tirado do DP com a página aberta: a tela relê tudo e o que era do DP sai dela')
+  ok(perdeu.errosDela.length === 0, `e a página continua sem erro${perdeu.errosDela.length ? `: ${perdeu.errosDela[0]}` : ''}`)
 
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)

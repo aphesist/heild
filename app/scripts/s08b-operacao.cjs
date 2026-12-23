@@ -258,6 +258,8 @@ async function aprovarCartoesPelaApi(escritorio, ferramenta) {
   await lab()
   await p.getByRole('dialog').getByRole('button', { name: /Serviços externos/ }).click()
   await fecharLab()
+  // O painel falha metade das vezes: aqui, sempre (uma rodada em 64 passava pelas seis tentativas sem erro).
+  await p.evaluate(() => window.__demonstracao.instabilidade(1))
   let viuErro = false
   for (let i = 0; i < 6 && !viuErro; i++) {
     await p.getByRole('button', { name: /Buscar o extrato agora/ }).click()

@@ -1,6 +1,6 @@
 import type { NomeTabela, Registro } from '../modelo/entidades'
 import { ENTIDADES_F1, entidadePorRepo, type Entidade } from '../permissoes/ferramentas-entidade'
-import { TRADUCOES_TIMESHEET } from './traducao-timesheet'
+import { operacaoDoModulo } from './traducao/modulos'
 
 /**
  * O caminho de volta (B5; ARQUITETURA 6.2): a chamada que a tela fez num repositório do
@@ -27,13 +27,19 @@ export interface Traducao {
   texto?: string
   /** O que a tela criou e o servidor não devolveu sai do cache (os ids dele podem ser outros). */
   provisorias?: boolean
-  /** Sinal automático: a recusa não vira erro na tela. */
+  /** Sinal automático: a recusa não vira aviso na tela (vai ao console). */
   silenciosa?: boolean
   /** A resposta não basta para a tela ficar igual ao servidor: relê o escritório. */
   reler?: boolean
   /** Sinal de "agora" (presença): quanto tempo vale na fila; depois disso não é enviado. */
   vale_ms?: number
 }
+
+/** O corpo que o adaptador `api` manda para a ferramenta: a entrada e o envelope da tela. A bancada dos módulos usa o mesmo. */
+export const corpoDaFerramenta = (c: { entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }) => ({
+  ...c.entrada,
+  heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) },
+})
 
 /** Métodos genéricos do `Repositorio`: nas tabelas da F1, só por ferramenta tipada. */
 export const METODOS_GENERICOS = new Set(['criar', 'atualizar', 'arquivar', 'desarquivar', 'excluir', 'reordenar', 'mover', 'reverter', 'desfazerCriacao'])
@@ -180,7 +186,7 @@ function generico(e: Entidade, metodo: string, a: Args, obter?: Obter): Traducao
 }
 
 /** Os métodos específicos da F1 que têm ferramenta tipada. */
-const ESPECIFICOS: Record<string, (a: Args, obter?: Obter) => Traducao[] | null> = {
+const ESPECIFICOS: Record<string, (a: Args) => Traducao[] | null> = {
   'tarefas.mudarStatus': (a) => {
     const t = transicaoDeTarefa(String(a[0]), String(a[1]), typeof objeto(a[2]).motivo === 'string' ? String(objeto(a[2]).motivo) : undefined)
     return t ? [t] : null
@@ -216,8 +222,10 @@ const ESPECIFICOS: Record<string, (a: Args, obter?: Obter) => Traducao[] | null>
  * `obter` lê a linha atual no cache do navegador (para o desfazer saber o que mudou).
  */
 export function traduzirOperacao(operacao: string, argumentos: unknown[], obter?: Obter): Traducao[] | null {
-  const especifico = ESPECIFICOS[operacao] ?? TRADUCOES_TIMESHEET[operacao]
-  if (especifico) return especifico(argumentos, obter)
+  const especifico = ESPECIFICOS[operacao]
+  if (especifico) return especifico(argumentos)
+  const doModulo = operacaoDoModulo(operacao)
+  if (doModulo) return doModulo.traduzir(argumentos, obter)
   const ponto = operacao.lastIndexOf('.')
   const repo = operacao.slice(0, ponto)
   const metodo = operacao.slice(ponto + 1)

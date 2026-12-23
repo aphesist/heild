@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { adaptadorApi, instalarCapturaApi } from '../../app/src/nucleo/banco/api'
-import { TRADUCOES_TIMESHEET } from '../../app/src/nucleo/banco/traducao-timesheet'
+import { timesheet } from '../../app/src/nucleo/banco/traducao/timesheet'
 import { soltarSeParou } from '../../app/src/telas/timesheet/captura-linha'
 import { config } from '../src/config.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
@@ -60,7 +60,7 @@ const feitas = new Set<string>()
 
 type Repo = Record<string, (...a: unknown[]) => unknown>
 const repos: Record<string, Repo> = {}
-for (const operacao of Object.keys(TRADUCOES_TIMESHEET)) {
+for (const operacao of Object.keys(timesheet)) {
   const [nome, metodo] = operacao.split('.')
   repos[nome] ??= Object.assign(Object.create({}), { regras: {}, listar: () => [] })
   Object.getPrototypeOf(repos[nome])[metodo] = (...a: unknown[]) => {
@@ -514,11 +514,14 @@ describe('ausência, custo-hora, configuração e extensão', () => {
     const id = String((await vinculo()).id)
     await tela('u9', 'vinculosExtensao.atualizar', id, { pausada_ate: h(0, '23:00'), pausa_rotulo: 'por 30 min', pausas: [] })
     expect((await vinculo()).pausada_ate).toBeTruthy()
+    // O rótulo gravado é o que a tela escreve: senão, na releitura, "pausada por 30 min" muda de texto.
+    expect((await vinculo()).pausa_rotulo).toBe('por 30 min')
     await tela('u9', 'vinculosExtensao.atualizar', id, { pausada_ate: null, pausa_rotulo: null })
     expect((await vinculo()).pausada_ate).toBeNull()
 
     await tela('u9', 'vinculosExtensao.atualizar', id, { pausada_ate: '2999-12-31T00:00:00-03:00', pausa_rotulo: 'até eu religar', pausas: [] })
     expect(new Date(String((await vinculo()).pausada_ate)).getUTCFullYear()).toBe(9999)
+    expect((await vinculo()).pausa_rotulo).toBe('até eu religar')
 
     // Aceitar de novo a mesma versão guarda a data do primeiro aceite, e a repetição fica no histórico.
     const primeiro = hora((await vinculo()).termo_aceito_em)
@@ -531,6 +534,6 @@ describe('ausência, custo-hora, configuração e extensão', () => {
   })
 
   it('não sobrou chamada do tradutor sem envio', () => {
-    expect(Object.keys(TRADUCOES_TIMESHEET).filter((o) => !feitas.has(o))).toEqual([])
+    expect(Object.keys(timesheet).filter((o) => !feitas.has(o))).toEqual([])
   })
 })

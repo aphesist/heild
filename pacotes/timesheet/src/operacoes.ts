@@ -1680,7 +1680,8 @@ const operacoesDeIntegracao: OperacaoTimesheet[] = [
             : a.ate === 'fim_do_dia'
               ? new Date(instante(somarDias(diaLocal(agora, e.fuso), 1), '00:00', e.fuso)).toISOString()
               : '9999-01-01T00:00:00.000Z'
-      const rotulo = { '30min': '30 minutos', fim_do_dia: 'até o fim do dia', religar: 'até religar', retomar: null }[a.ate]
+      // Os mesmos rótulos da tela, que escreve "pausada {rótulo}".
+      const rotulo = { '30min': 'por 30 min', fim_do_dia: 'até o fim do dia', religar: 'até eu religar', retomar: null }[a.ate]
       // Sem evento: pausar é direito, não é dado de desempenho. Do passado fica só o que ainda
       // barra pulso atrasado (o prazo em que a fila da extensão é aceita).
       const recentes = (v.pausas ?? [])

@@ -193,13 +193,25 @@ const { chromium } = require('playwright')
   await ir('timesheet/meu')
   const aoVivo = p.getByTestId('ts-lista-dia').locator('li', { hasText: 'contando agora' })
   ok((await aoVivo.count()) || (await p.getByTestId('ts-lista-dia').getByText(/tarefa aberta/).count()), 'captura: abrir a tarefa abre a sessão no Timesheet (ao vivo)')
-  const sessaoTarefa = p.getByTestId('ts-lista-dia').locator('li', { hasText: /contando agora|tarefa aberta/ }).last()
-  await sessaoTarefa.locator('button').first().click()
-  await espera(300)
-  if (await dialogo().getByText(/Não era esta tarefa/).count()) {
-    await dialogo().getByText(/Não era esta tarefa/).click()
-    await espera(500)
-  } else await p.keyboard.press('Escape')
+  const daTarefa = p.getByTestId('ts-lista-dia').locator('li', { hasText: /contando agora|tarefa aberta/ })
+  const naoEra = async (sessao) => {
+    await sessao.locator('button').first().click()
+    await espera(300)
+    if (await dialogo().getByText(/Não era esta tarefa/).count()) {
+      await dialogo().getByText(/Não era esta tarefa/).click()
+      await espera(500)
+    } else await p.keyboard.press('Escape')
+  }
+  await naoEra(daTarefa.last())
+  // Com o servidor, a sessão que a captura acabou de abrir só existe na tela: o pedido sobre ela é
+  // recusado com o porquê, não vira item, e vale sobre a sessão que o servidor conhece.
+  if (process.env.URL_API && (await p.getByText(/ainda está sendo medida/).count())) {
+    await p.keyboard.press('Escape')
+    await ir('timesheet/confirmacoes')
+    ok(!(await p.getByText('não era esta', { exact: true }).count()), '"não era esta" da sessão que só existe na tela é recusado com o porquê, sem virar item')
+    await ir('timesheet/meu')
+    await naoEra(daTarefa.nth((await daTarefa.count()) - 2))
+  }
   await ir('timesheet/confirmacoes')
   ok(await p.getByText('não era esta').count(), 'S06-A22 "não era esta" vira item de correção em Confirmações')
   // O mesmo pela ficha da tarefa (S04-A52, contrato s04:timesheet:nao-era-esta)
