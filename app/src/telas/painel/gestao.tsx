@@ -399,7 +399,8 @@ function Ia({ t }: { t: TamanhoWidget }) {
           <p className="text-muted-foreground text-xs">
             {pct(aprovados)}% aprovados · {pct(editados)}% editados · {pct(recusados)}% recusados · 318 ações feitas sozinhas · tempo humano médio de aprovação 2 min
           </p>
-          <div className={cn('grid items-start gap-3', t === 'XL' && '@3xl:grid-cols-2')}>
+          {/* Lado a lado só quando os pedidos (cartões altos) não passam muito da lista de uma linha. */}
+          <div className={cn('grid items-start gap-3', t === 'XL' && g.promocoes.length * 2 <= g.sozinho.length + 2 && '@3xl:grid-cols-2')}>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">Faz sozinho (o Administrador só tira)</span>
               <TetoDeFilhos classeLista="flex flex-col gap-0.5 text-xs" vazio={<p className="text-muted-foreground text-xs">Nada faz sozinho ainda.</p>}>
