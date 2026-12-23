@@ -19,7 +19,6 @@ const gravada = (nome: string) => readFileSync(path.resolve(import.meta.dirname,
 let fora = false
 const chamadas: string[] = []
 const rotas: [RegExp, string][] = [
-  [/feriados\/v1\/2026$/, 'feriados-2026.json'],
   [/bcdata\.sgs\.4390\//, 'sgs-4390-2026.json'],
   [/CotacaoMoedaPeriodo/, 'ptax-usd-2026-12-18.json'],
 ]
@@ -61,7 +60,7 @@ const chamar = (nome: string, entrada: Record<string, unknown>, t = token) => fe
 
 describe('fontes públicas pela API', () => {
   it('calcula, guarda o cache no banco e, com a fonte fora, continua respondendo', async () => {
-    const entrada = { valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-11-10' }
+    const entrada = { valor_centavos: 100_000, vencimento: '2026-09-20', regra_vencimento: 'prorroga', pagamento: '2026-11-10' }
     const r = await chamar('calculo.multa_juros', entrada)
     expect(r.status).toBe(200)
     expect(r.corpo.dados.total_centavos).toBe(118_570)

@@ -3,7 +3,7 @@ import { finished } from 'node:stream/promises'
 import { basename } from 'node:path'
 import { statSync } from 'node:fs'
 import type { Sql } from 'postgres'
-import { conteudoDoZip, registros } from './arquivo.ts'
+import { conteudoDoZip, crcDoZip, registros } from './arquivo.ts'
 import { ARQUIVOS_DO_MES, TABELAS, tabelaDoArquivo, type Tabela } from './leiaute.ts'
 
 /**
@@ -22,6 +22,8 @@ export interface OpcoesCarga {
   amostra?: number
   /** Publica mesmo sem os 37 arquivos do mês (ensaio e amostra). */
   publicarParcial?: boolean
+  /** Descarta o que já foi preparado do mês e começa de novo. */
+  recomecar?: boolean
   dizer?: (m: string) => void
   /** Só para testar a retomada: chamado depois de cada lote confirmado. */
   aposLote?: (arquivo: string, linhas: number) => void
@@ -40,6 +42,8 @@ export interface ResumoCarga {
   arquivos: MedidaArquivo[]
   indices_ms: number
   publicada: boolean
+  /** Linhas com chave repetida, removidas antes de criar as chaves. */
+  duplicadas: number
 }
 
 const escapar = (v: unknown) => (v === null ? '\\N' : typeof v === 'boolean' ? (v ? 't' : 'f') : String(v).replace(/\0/g, '').replace(/\\/g, '\\\\').replace(/\t/g, '\\t').replace(/\n/g, '\\n').replace(/\r/g, '\\r'))
@@ -53,9 +57,18 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
   const [versao] = await sql`select mes, amostra from fontes.cnpj_versao`
   if (versao && versao.mes === o.mes && !versao.amostra) {
     dizer(`O mês ${o.mes} já está publicado.`)
-    return { arquivos: [], indices_ms: 0, publicada: true }
+    return { arquivos: [], indices_ms: 0, publicada: true, duplicadas: 0 }
   }
-  await preparar(sql, o.mes)
+  // Arquivo republicado ou trocado não pode emendar no que já entrou: o mês recomeça.
+  const identidades = new Map<string, { bytes: number; crc: number | null }>()
+  for (const a of o.arquivos) identidades.set(basename(a), { bytes: statSync(a).size, crc: o.amostra ? null : await crcDoZip(a) })
+  const anteriores = await sql`select arquivo, bytes, crc from fontes.cnpj_carga where mes = ${o.mes}`
+  const trocado = anteriores.find((p) => {
+    const i = identidades.get(p.arquivo as string)
+    return i !== undefined && (Number(p.bytes) !== i.bytes || (p.crc !== null && i.crc !== null && Number(p.crc) !== i.crc))
+  })
+  if (trocado) dizer(`${trocado.arquivo} mudou desde a última rodada: o preparo de ${o.mes} recomeça do zero.`)
+  await preparar(sql, o.mes, Boolean(trocado) || Boolean(o.recomecar))
 
   const ordenados = [...o.arquivos].sort((a, b) => ARQUIVOS_DO_MES.indexOf(basename(a)) - ARQUIVOS_DO_MES.indexOf(basename(b)))
   const medidas: MedidaArquivo[] = []
@@ -63,30 +76,30 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
     const nome = basename(caminho)
     const destino = tabelaDoArquivo(nome)
     if (!destino) throw new Error(`Arquivo que não é da carga do CNPJ: ${nome}`)
-    const [p] = await sql`select linhas, concluido_em from fontes.cnpj_carga where mes = ${o.mes} and arquivo = ${nome}`
+    const [p] = await sql`select linhas, descartadas, concluido_em from fontes.cnpj_carga where mes = ${o.mes} and arquivo = ${nome}`
     if (p?.concluido_em) continue
     const inicio = Date.now()
-    const m = await carregarArquivo(sql, o, caminho, destino.tabela, destino.extra, Number(p?.linhas ?? 0), lote)
+    const m = await carregarArquivo(sql, o, caminho, destino.tabela, destino.extra, { linhas: Number(p?.linhas ?? 0), descartadas: Number(p?.descartadas ?? 0), ...identidades.get(nome)! }, lote)
     medidas.push({ arquivo: nome, tabela: destino.tabela.nome, ...m, ms: Date.now() - inicio, bytes: statSync(caminho).size })
     dizer(`${nome}: ${m.linhas} linhas (${m.descartadas} descartadas) em ${Date.now() - inicio} ms`)
   }
 
   if (faltam.length && !o.publicarParcial) {
     dizer(`Faltam ${faltam.length} arquivos do mês; nada foi publicado.`)
-    return { arquivos: medidas, indices_ms: 0, publicada: false }
+    return { arquivos: medidas, indices_ms: 0, publicada: false, duplicadas: 0 }
   }
   const inicio = Date.now()
-  await publicar(sql, o.mes, Boolean(o.amostra) || faltam.length > 0)
-  return { arquivos: medidas, indices_ms: Date.now() - inicio, publicada: true }
+  const duplicadas = await publicar(sql, o.mes, Boolean(o.amostra) || faltam.length > 0, dizer)
+  return { arquivos: medidas, indices_ms: Date.now() - inicio, publicada: true, duplicadas }
 }
 
 /** Tabelas de preparo do mês. Preparo de outro mês é descartado. */
-async function preparar(sql: Sql, mes: string) {
+async function preparar(sql: Sql, mes: string, doZero: boolean) {
   await sql.begin(async (tx) => {
     const [outro] = await tx`select 1 from fontes.cnpj_carga where mes <> ${mes} and concluido_em is null limit 1`
     const [existe] = await tx`select 1 from pg_tables where schemaname = 'fontes_carga' and tablename = 'cnpj_empresa'`
     const [deste] = await tx`select 1 from fontes.cnpj_carga where mes = ${mes} limit 1`
-    if (existe && deste && !outro) return
+    if (existe && deste && !outro && !doZero) return
     await tx`drop schema if exists fontes_carga cascade`
     await tx`create schema fontes_carga`
     for (const t of TABELAS) await tx.unsafe(`create table fontes_carga.${t.nome} (like fontes.${t.nome} including defaults)`)
@@ -94,11 +107,11 @@ async function preparar(sql: Sql, mes: string) {
   })
 }
 
-async function carregarArquivo(sql: Sql, o: OpcoesCarga, caminho: string, t: Tabela, extra: string, jaEntraram: number, lote: number) {
+async function carregarArquivo(sql: Sql, o: OpcoesCarga, caminho: string, t: Tabela, extra: string, ja: { linhas: number; descartadas: number; bytes: number; crc: number | null }, lote: number) {
   const nome = basename(caminho)
   let lidas = 0
-  let linhas = jaEntraram
-  let descartadas = 0
+  // Os descartes das rodadas anteriores contam: retomar não zera a conta.
+  let descartadas = ja.descartadas
   let buffer: string[] = []
 
   const gravar = async (fim: boolean) => {
@@ -110,36 +123,64 @@ async function carregarArquivo(sql: Sql, o: OpcoesCarga, caminho: string, t: Tab
         fluxo.end()
         await finished(fluxo)
       }
-      await tx`insert into fontes.cnpj_carga (mes, arquivo, linhas, concluido_em) values (${o.mes}, ${nome}, ${total}, ${fim ? tx`now()` : null})
-        on conflict (mes, arquivo) do update set linhas = excluded.linhas, concluido_em = excluded.concluido_em`
+      await tx`insert into fontes.cnpj_carga (mes, arquivo, linhas, descartadas, bytes, crc, concluido_em) values (${o.mes}, ${nome}, ${total}, ${descartadas}, ${ja.bytes}, ${ja.crc}, ${fim ? tx`now()` : null})
+        on conflict (mes, arquivo) do update set linhas = excluded.linhas, descartadas = excluded.descartadas, concluido_em = excluded.concluido_em`
     })
-    linhas = total
     buffer = []
-    o.aposLote?.(nome, linhas)
+    o.aposLote?.(nome, total)
   }
 
   const cortado = Boolean(o.amostra)
   for await (const r of registros(conteudoDoZip(caminho, { cortado }), !cortado)) {
     if (o.amostra && lidas >= o.amostra) break
     lidas++
-    if (lidas <= jaEntraram) continue
+    if (lidas <= ja.linhas) continue
     if (r.length !== t.campos) descartadas++
     else buffer.push(t.converter(r, extra).map(escapar).join('\t') + '\n')
     if (buffer.length >= lote) await gravar(false)
   }
+  // Mais que 0,1% fora do leiaute é leiaute mudado, não sujeira. A conferência vem ANTES de
+  // concluir: arquivo reprovado fica em aberto e reprova de novo na próxima rodada.
+  if (descartadas > 5 && descartadas > lidas / 1000) {
+    await gravar(false)
+    throw new Error(`${nome}: ${descartadas} linhas fora do leiaute. Confira se a Receita mudou o arquivo (--recomecar descarta o preparo).`)
+  }
   await gravar(true)
-  // Mais que 0,1% fora do leiaute é leiaute mudado, não sujeira: para antes de publicar.
-  if (descartadas > 5 && descartadas > lidas / 1000) throw new Error(`${nome}: ${descartadas} linhas fora do leiaute. Confira se a Receita mudou o arquivo.`)
   return { linhas: lidas, descartadas }
 }
 
+/**
+ * Cria a chave; se o arquivo da Receita trouxer chave repetida, remove as sobras (poucas) e
+ * cria de novo, sem perder as horas de carga. Muitas repetidas é arquivo errado: para.
+ */
+async function criarChave(sql: Sql, t: Tabela, dizer: (m: string) => void): Promise<number> {
+  const alvo = `fontes_carga.${t.nome}`
+  const chave = t.chave.join(', ')
+  const criar = () => sql.unsafe(`alter table ${alvo} add constraint ${t.nome}_pkey primary key (${chave})`)
+  try {
+    await criar()
+    return 0
+  } catch (e) {
+    if ((e as { code?: string }).code !== '23505') throw e
+  }
+  const sobras = `select ctid from (select ctid, row_number() over (partition by ${chave}) as n from ${alvo}) x where n > 1`
+  const [c] = await sql.unsafe(`select (select count(*) from (${sobras}) s)::bigint as repetidas, (select count(*) from ${alvo})::bigint as total`)
+  const repetidas = Number(c!.repetidas)
+  if (repetidas > 5 && repetidas > Number(c!.total) / 1000) throw new Error(`${t.nome}: ${repetidas} linhas com chave repetida. Confira os arquivos do mês (--recomecar descarta o preparo).`)
+  await sql.unsafe(`delete from ${alvo} where ctid in (${sobras})`)
+  dizer(`${t.nome}: ${repetidas} linha(s) com chave repetida removida(s).`)
+  await criar()
+  return repetidas
+}
+
 /** Índices no preparo e troca numa transação. */
-async function publicar(sql: Sql, mes: string, amostra: boolean) {
+async function publicar(sql: Sql, mes: string, amostra: boolean, dizer: (m: string) => void) {
+  let duplicadas = 0
   for (const t of TABELAS) {
     const alvo = `fontes_carga.${t.nome}`
     const [temIndice] = await sql`select 1 from pg_indexes where schemaname = 'fontes_carga' and tablename = ${t.nome}`
     if (!temIndice) {
-      if (t.chave.length) await sql.unsafe(`alter table ${alvo} add constraint ${t.nome}_pkey primary key (${t.chave.join(', ')})`)
+      if (t.chave.length) duplicadas += await criarChave(sql, t, dizer)
       else await sql.unsafe(`create index ${t.nome}_raiz on ${alvo} (cnpj_basico)`)
     }
     await sql.unsafe(`analyze ${alvo}`)
@@ -155,4 +196,5 @@ async function publicar(sql: Sql, mes: string, amostra: boolean) {
     await tx`insert into fontes.cnpj_versao (unica, mes, amostra, publicada_em) values (true, ${mes}, ${amostra}, now())
       on conflict (unica) do update set mes = excluded.mes, amostra = excluded.amostra, publicada_em = excluded.publicada_em`
   })
+  return duplicadas
 }

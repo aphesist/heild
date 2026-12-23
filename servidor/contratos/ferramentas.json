@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "45aff6b081f406ad",
+  "catalogo_hash": "ecc5d32e00ff7719",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -1075,7 +1075,7 @@
     {
       "name": "calculo_multa_juros",
       "nome": "calculo.multa_juros",
-      "description": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal.",
+      "description": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal. `regra_vencimento` é da obrigação: o que acontece quando o vencimento cai em dia sem expediente bancário (`antecipa`, `prorroga`) ou `ja_ajustado` se a data informada já é a efetiva.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1087,6 +1087,14 @@
           },
           "vencimento": {
             "type": "string"
+          },
+          "regra_vencimento": {
+            "type": "string",
+            "enum": [
+              "antecipa",
+              "prorroga",
+              "ja_ajustado"
+            ]
           },
           "pagamento": {
             "type": "string"
@@ -1102,6 +1110,7 @@
         "required": [
           "valor_centavos",
           "vencimento",
+          "regra_vencimento",
           "pagamento"
         ],
         "additionalProperties": false
@@ -1126,7 +1135,7 @@
     {
       "name": "calendario_feriados",
       "nome": "calendario.feriados",
-      "description": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais.",
+      "description": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. 31/12 não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

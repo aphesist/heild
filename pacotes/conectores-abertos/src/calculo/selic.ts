@@ -1,9 +1,10 @@
-import { serie } from '../fontes/bcb.ts'
+import { fimDoMes, serie } from '../fontes/bcb.ts'
 import { diasEntre, hojeEmBrasilia, mesDe, somarDias, somarMeses } from '../nucleo/datas.ts'
 import { Decimal } from '../nucleo/decimal.ts'
 import { ErroFonte } from '../nucleo/erro.ts'
 import type { Fonte, Procedencia } from '../nucleo/fonte.ts'
-import type { Calendario } from './calendario.ts'
+import { Calendario } from './calendario.ts'
+import { exigirAtual } from './procedencia.ts'
 
 const nomeDoMes = (c: string) => `${c.slice(5)}/${c.slice(0, 4)}`
 
@@ -14,31 +15,37 @@ export async function mensais(fonte: Fonte, indice: 'selic_mensal' | 'ipca' | 'i
   if (indice === 'selic_mensal' && ate >= mesDe(hojeEmBrasilia(fonte.agora())))
     throw new ErroFonte('DADO_NAO_PUBLICADO', `A Selic de ${nomeDoMes(ate)} ainda não fechou.`, fonte.nome)
   const r = await serie(fonte, indice, `${de}-01`, `${ate}-01`)
+  exigirAtual(r.procedencias)
   const por = new Map(r.pontos.map((p) => [p.data.slice(0, 7), p.valor]))
   const meses: { competencia: string; taxa: string }[] = []
   for (let c = de; c <= ate; c = somarMeses(c, 1)) {
     const taxa = por.get(c)
     if (taxa === undefined) throw new ErroFonte('DADO_NAO_PUBLICADO', `O índice de ${nomeDoMes(c)} ainda não foi publicado.`, fonte.nome)
+    // Segunda trava contra o parcial: a leitura tem de ser posterior ao fim da competência.
+    if (indice === 'selic_mensal' && Date.parse(r.lidoEm.get(Number(c.slice(0, 4)))!) < fimDoMes(c))
+      throw new ErroFonte('INDISPONIVEL', `A Selic de ${nomeDoMes(c)} que tenho foi lida antes de o mês fechar.`, fonte.nome)
     meses.push({ competencia: c, taxa })
   }
   return { meses, procedencias: r.procedencias }
 }
 
-/** Selic diária composta, de `de` (inclusive) a `ate` (exclusive), como a Calculadora do Cidadão. */
-export async function fatorDiario(fonte: Fonte, calendario: Calendario, de: string, ate: string) {
+/**
+ * Selic diária composta, de `de` (inclusive) a `ate` (exclusive), como a Calculadora do Cidadão.
+ * Todo dia útil do período tem de estar na série: buraco é erro, nunca um fator menor.
+ */
+export async function fatorDiario(fonte: Fonte, de: string, ate: string) {
   if (ate < de) throw new ErroFonte('ENTRADA_INVALIDA', 'A data final vem antes da inicial.', fonte.nome)
+  if (de < '1996-01-01') throw new ErroFonte('ENTRADA_INVALIDA', 'A Selic diária é calculada a partir de 1996.', fonte.nome)
   if (diasEntre(de, ate) === 0) return { fator: Decimal.um, dias: 0, procedencias: [] as Procedencia[] }
-  const r = await serie(fonte, 'selic_diaria', de, somarDias(ate, 10))
-  const usados = r.pontos.filter((p) => p.data < ate)
-  const ultimoUtil = await calendario.ajustar(somarDias(ate, -1), -1)
-  const passou = r.pontos.some((p) => p.data >= ate)
-  if (!passou && ultimoUtil >= de && (usados.at(-1)?.data ?? '') < ultimoUtil) {
-    const ate_quando = usados.at(-1)?.data
-    throw new ErroFonte('DADO_NAO_PUBLICADO', `A Selic diária ${ate_quando ? `só está publicada até ${ate_quando}` : 'do período ainda não foi publicada'}.`, fonte.nome)
-  }
+  const r = await serie(fonte, 'selic_diaria', de, somarDias(ate, -1))
+  exigirAtual(r.procedencias)
+  const publicados = new Set(r.pontos.map((p) => p.data))
+  const calendario = new Calendario('selic')
+  for (let d = de; d < ate; d = somarDias(d, 1))
+    if (calendario.util(d) && !publicados.has(d)) throw new ErroFonte('DADO_NAO_PUBLICADO', `Falta a Selic diária de ${d.split('-').reverse().join('/')}; não calculo com o período incompleto.`, fonte.nome)
   let fator = Decimal.um
-  for (const p of usados) fator = fator.vezes(Decimal.de(p.valor).comoFator())
-  return { fator, dias: usados.length, procedencias: r.procedencias }
+  for (const p of r.pontos) fator = fator.vezes(Decimal.de(p.valor).comoFator())
+  return { fator, dias: r.pontos.length, procedencias: r.procedencias }
 }
 
 /**

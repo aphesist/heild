@@ -27,11 +27,14 @@ create table fontes.cnpj_versao (
 );
 grant select on fontes.cnpj_versao to api_executor;
 
--- Quanto de cada arquivo já entrou (retomada). Só a carga usa.
+-- Quanto de cada arquivo já entrou (retomada) e qual era o arquivo (tamanho e CRC). Só a carga usa.
 create table fontes.cnpj_carga (
   mes text not null,
   arquivo text not null,
   linhas bigint not null,
+  descartadas bigint not null default 0,
+  bytes bigint not null,
+  crc bigint,
   concluido_em timestamptz,
   primary key (mes, arquivo)
 );

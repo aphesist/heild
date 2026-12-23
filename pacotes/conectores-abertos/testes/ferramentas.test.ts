@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { caiu, ferramentas, gravada, json, rotasGravadas } from './ajuda.ts'
+import { Calendario } from '../src/calculo/calendario.ts'
+import { mensais } from '../src/calculo/selic.ts'
+import { criarFontes } from '../src/fontes/todas.ts'
+import { CacheMemoria } from '../src/nucleo/cache.ts'
+import { ambiente, caiu, ferramentas, gravada, json, rotasGravadas, type Rota } from './ajuda.ts'
 
 describe('definições', () => {
   it('são todas de leitura, estritas e sem acesso pelo app do cliente', () => {
@@ -15,24 +19,52 @@ describe('definições', () => {
 })
 
 describe('calculo.*', () => {
-  it('multa e juros federais, com vencimento em domingo', async () => {
-    const { chamar } = ferramentas()
-    const r = await chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-11-10' })
+  const multa = (vencimento: string, pagamento: string, regra_vencimento: string, valor_centavos = 1_000_000) =>
+    ferramentas().chamar('calculo.multa_juros', { valor_centavos, vencimento, pagamento, regra_vencimento })
+
+  it('vencimento em domingo: antecipando há multa, prorrogando não', async () => {
+    // INSS de R$ 10.000,00 com dia 20/12/2026 (domingo), pago na segunda: Lei 8.212, art. 30, §2º.
+    expect(await multa('2026-12-20', '2026-12-21', 'antecipa')).toMatchObject({ vencimento_util: '2026-12-18', regra_vencimento: 'antecipa', dias_de_atraso: 3, multa_percentual: '0.99', multa_centavos: 9_900, juros_centavos: 0, total_centavos: 1_009_900 })
+    expect(await multa('2026-12-20', '2026-12-21', 'prorroga')).toMatchObject({ vencimento_util: '2026-12-21', dias_de_atraso: 0, multa_centavos: 0, total_centavos: 1_000_000 })
+  })
+
+  it('vencimento em sábado no fim do mês: a regra muda a multa e o juro', async () => {
+    expect(await multa('2026-10-31', '2026-11-20', 'antecipa')).toMatchObject({ vencimento_util: '2026-10-30', dias_de_atraso: 21, multa_percentual: '6.93', juros_percentual: '1.000000' })
+    expect(await multa('2026-10-31', '2026-11-20', 'prorroga')).toMatchObject({ vencimento_util: '2026-11-03', dias_de_atraso: 17, multa_percentual: '5.61', juros_percentual: '0.000000' })
+  })
+
+  it('soma a Selic dos meses cheios e 1% no mês do pagamento', async () => {
+    const r = await multa('2026-09-20', '2026-11-10', 'prorroga', 100_000)
     // 50 dias corridos × 0,33% = 16,5%; juros: Selic de outubro (1,07%) + 1% em novembro.
     expect(r).toMatchObject({ vencimento_util: '2026-09-21', dias_de_atraso: 50, multa_percentual: '16.50', multa_centavos: 16_500, juros_percentual: '2.070000', juros_centavos: 2_070, total_centavos: 118_570 })
     expect(r.marca).toMatch(/^k-[0-9a-f]{12}$/)
     expect(r.memoria.join(' ')).toContain('2026-10 1.07%')
-    expect(r.fontes.map((f: { fonte: string }) => f.fonte).sort()).toEqual(['bcb_sgs', 'brasilapi_feriados'])
+    expect(r.fontes.map((f: { fonte: string }) => f.fonte).sort()).toEqual(['bcb_sgs', 'calendario_calculado'])
   })
 
-  it('pago no dia útil seguinte ao vencimento em domingo não tem multa', async () => {
-    const r = await ferramentas().chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-09-21' })
-    expect(r).toMatchObject({ dias_de_atraso: 0, multa_centavos: 0, juros_centavos: 0, total_centavos: 100_000 })
+  it('31/12 não tem expediente bancário para vencimento, mas tem Selic', async () => {
+    expect(await multa('2026-12-31', '2026-12-31', 'antecipa')).toMatchObject({ vencimento_util: '2026-12-30', dias_de_atraso: 1 })
+    expect((await ferramentas().chamar('calculo.dias_uteis', { operacao: 'ajustar', data: '2026-12-31' }))).toMatchObject({ util: false, resultado: '2027-01-04' })
+    expect(new Calendario('selic').util('2026-12-31')).toBe(true)
+  })
+
+  it('a regra do vencimento é obrigatória, e `ja_ajustado` não aceita dia sem expediente', async () => {
+    const { defs } = ferramentas()
+    expect(defs.find((d) => d.nome === 'calculo.multa_juros')!.entrada.safeParse({ valor_centavos: 1, vencimento: '2026-09-21', pagamento: '2026-09-22' }).success).toBe(false)
+    await expect(multa('2026-12-20', '2026-12-21', 'ja_ajustado')).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
+    expect(await multa('2026-12-18', '2026-12-21', 'ja_ajustado')).toMatchObject({ vencimento_util: '2026-12-18', dias_de_atraso: 3 })
+  })
+
+  it('declara o arredondamento, onde truncar daria um centavo a menos', async () => {
+    // 10.070 centavos × 0,99% = 99,693: ao centavo mais próximo é 100; truncando seria 99.
+    const r = await multa('2026-12-18', '2026-12-21', 'ja_ajustado', 10_070)
+    expect(r.multa_centavos).toBe(100)
+    expect(r.arredondamento).toEqual({ regra: 'centavo_mais_proximo_por_parcela', conferido_com_sicalc: false })
+    expect(r.memoria.join(' ')).toContain('Não conferido contra o Sicalc')
   })
 
   it('a multa para em 20%', async () => {
-    const r = await ferramentas().chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-02-20', pagamento: '2026-12-10' })
-    expect(r.multa_percentual).toBe('20.00')
+    expect((await multa('2026-02-20', '2026-12-10', 'antecipa', 100_000)).multa_percentual).toBe('20.00')
   })
 
   it('a marca é a mesma para o mesmo cálculo e muda com a entrada', async () => {
@@ -54,7 +86,7 @@ describe('calculo.*', () => {
     const { chamar } = ferramentas()
     await expect(chamar('calculo.correcao_selic', { valor_centavos: 100, data_inicial: '2026-12-01', data_final: '2027-03-01' })).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
     // Dezembro está em curso: o SGS publica parcial, que não vale.
-    await expect(chamar('calculo.multa_juros', { valor_centavos: 100, vencimento: '2026-11-20', pagamento: '2027-01-15' })).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
+    await expect(chamar('calculo.multa_juros', { valor_centavos: 100, vencimento: '2026-11-20', regra_vencimento: 'antecipa', pagamento: '2027-01-15' })).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
   })
 
   it('acumula o IPCA e reajusta', async () => {
@@ -82,11 +114,77 @@ describe('calculo.*', () => {
     expect((await chamar('calculo.dias_uteis', { operacao: 'ajustar', data: '2026-12-28', feriados_adicionais: ['2026-12-28'], sentido: 'anterior' })).resultado).toBe('2026-12-24')
   })
 
-  it('com a fonte de feriados fora, calcula o calendário e avisa', async () => {
+  it('o calendário dos cálculos não depende de fonte: funciona com a de feriados fora', async () => {
     const t = ferramentas([[/feriados/, caiu() as never], ...rotasGravadas()])
     const r = await t.chamar('calculo.dias_uteis', { operacao: 'ajustar', data: '2026-12-25' })
     expect(r.resultado).toBe('2026-12-28')
-    expect(r.fontes[0]).toMatchObject({ fonte: 'calendario_calculado', degradado: { codigo: 'INDISPONIVEL' } })
+    expect(r.fontes).toMatchObject([{ fonte: 'calendario_calculado', degradado: null }])
+    expect(t.chamadas).toHaveLength(0)
+  })
+})
+
+/**
+ * O achado da revisão: dado lido antes e servido depois (virada de mês, buraco no período,
+ * fonte fora) nunca vira número.
+ */
+describe('cache velho não entra em conta', () => {
+  const selic = (ate: string, valor: string) => json(JSON.stringify(ate.split(' ').map((d, i, l) => ({ data: d, valor: i === l.length - 1 ? valor : '1.00' }))))
+  const meses = Array.from({ length: 11 }, (_, i) => `01/${String(i + 1).padStart(2, '0')}/2026`).join(' ')
+  for (const [nome, antes, depois] of [
+    ['de mês', '2026-11-30T22:00:00-03:00', '2026-12-01T09:00:00-03:00'],
+    ['de ano', '2026-12-31T22:00:00-03:00', '2027-01-04T09:00:00-03:00'],
+  ] as const)
+    it(`na virada ${nome}, a Selic parcial guardada vence e a fechada é buscada de novo`, async () => {
+      const ano = nome === 'de ano'
+      const lista = ano ? `${meses} 01/12/2026` : meses
+      let publicado = selic(lista, '0.90')
+      const a = ambiente([[/bcdata\.sgs\.4390\/.*2026$/, () => publicado()], ...rotasGravadas()], antes)
+      const fontes = criarFontes(new CacheMemoria(), a.amb)
+      const serie = () => mensais(fontes.bcb_sgs, 'selic_mensal', ano ? '2026-11' : '2026-10', ano ? '2026-11' : '2026-10')
+      await serie()
+      publicado = selic(lista, '1.00')
+      a.passar(Date.parse(depois) - Date.parse(antes))
+      const r = await mensais(fontes.bcb_sgs, 'selic_mensal', ano ? '2026-12' : '2026-11', ano ? '2026-12' : '2026-11')
+      expect(r.meses.map((m) => m.taxa)).toEqual(['1.00'])
+    })
+
+  it('na virada com a fonte fora, é erro e não a Selic parcial', async () => {
+    let fora = false
+    const a = ambiente([[/bcdata\.sgs\.4390\/.*2026$/, () => (fora ? caiu()() : selic(meses, '0.90')())], ...rotasGravadas()], '2026-11-30T22:00:00-03:00')
+    const fontes = criarFontes(new CacheMemoria(), a.amb)
+    await mensais(fontes.bcb_sgs, 'selic_mensal', '2026-10', '2026-10')
+    fora = true
+    a.passar(11 * 3_600_000)
+    await expect(mensais(fontes.bcb_sgs, 'selic_mensal', '2026-11', '2026-11')).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+  })
+
+  it('a série marca como parcial o mês que ainda corria', async () => {
+    const r = await ferramentas().chamar('bcb.serie', { indice: 'selic_mensal', de: '2026-11-01', ate: '2026-12-31' })
+    expect(r.pontos).toEqual([{ data: '2026-11-01', valor: '0.97' }, { data: '2026-12-01', valor: '0.82', parcial: true }])
+  })
+
+  it('buraco no meio da Selic diária é erro, não um fator menor', async () => {
+    const com = (JSON.parse(gravada('sgs-11-2026.json')) as { data: string }[]).filter((p) => p.data !== '16/12/2026')
+    const t = ferramentas([[/bcdata\.sgs\.11\//, json(JSON.stringify(com))], ...rotasGravadas()])
+    await expect(t.chamar('calculo.correcao_selic', { valor_centavos: 100, data_inicial: '2026-12-14', data_final: '2026-12-18' })).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO', message: expect.stringContaining('16/12/2026') })
+  })
+
+  it('ano passado sem resposta do SGS é falha, não lista vazia', async () => {
+    await expect(ferramentas().chamar('calculo.correcao_selic', { valor_centavos: 100, data_inicial: '2025-06-02', data_final: '2026-03-02' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+  })
+
+  it('câmbio e índice com dado vencido não calculam', async () => {
+    let fora = false
+    const rotas = rotasGravadas().map(([r, f]): Rota => [r, () => (fora ? caiu()() : f())])
+    const t = ferramentas(rotas)
+    const cambio = { moeda: 'USD', data: '2026-12-18' }
+    const indice = { indice: 'ipca', competencia_inicial: '2026-09', competencia_final: '2026-11' }
+    await t.chamar('calculo.cambio', cambio)
+    await t.chamar('calculo.indice_acumulado', indice)
+    fora = true
+    t.passar(40 * 86_400_000)
+    await expect(t.chamar('calculo.cambio', cambio)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    await expect(t.chamar('calculo.indice_acumulado', indice)).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
   })
 })
 
@@ -179,6 +277,6 @@ describe('cadastro, tabelas, reforma e legislação', () => {
 
   it('com a fonte fora e sem cache, o cálculo não devolve número: erro que manda tentar de novo', async () => {
     const t = ferramentas([[/bcdata/, caiu() as never], ...rotasGravadas()])
-    await expect(t.chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-11-10' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
+    await expect(t.chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-09-20', regra_vencimento: 'prorroga', pagamento: '2026-11-10' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
   })
 })

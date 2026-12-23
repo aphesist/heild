@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -15,18 +15,29 @@ import { URL_ADMIN } from './preparar.ts'
 // Dados inventados, no leiaute da Receita. Nenhuma empresa nem pessoa de verdade.
 const csv = (linhas: string[][]) => Buffer.from(linhas.map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(';')).join('\n') + '\n', 'latin1')
 
-function zip(conteudo: Buffer, crc = crc32(conteudo)) {
+/** Zip de uma entrada, com diretório central. `descritor`: CRC e tamanhos zerados no cabeçalho local. */
+function zip(conteudo: Buffer, o: { crc?: number; descritor?: boolean } = {}) {
   const nome = Buffer.from('DADOS')
   const dados = deflateRawSync(conteudo)
+  const crc = (o.crc ?? crc32(conteudo)) >>> 0
   const cab = Buffer.alloc(30)
   cab.writeUInt32LE(0x04034b50, 0)
+  cab.writeUInt16LE(o.descritor ? 8 : 0, 6)
   cab.writeUInt16LE(8, 8)
-  cab.writeUInt32LE(crc >>> 0, 14)
-  cab.writeUInt32LE(dados.length, 18)
-  cab.writeUInt32LE(conteudo.length, 22)
+  if (!o.descritor) {
+    cab.writeUInt32LE(crc, 14)
+    cab.writeUInt32LE(dados.length, 18)
+    cab.writeUInt32LE(conteudo.length, 22)
+  }
   cab.writeUInt16LE(nome.length, 26)
-  // O rabo (diretório central) não pode atrapalhar o leitor.
-  return Buffer.concat([cab, nome, dados, Buffer.from('PK\u0001\u0002 diretorio central')])
+  const entrada = Buffer.alloc(46)
+  entrada.writeUInt32LE(0x02014b50, 0)
+  entrada.writeUInt32LE(crc, 16)
+  entrada.writeUInt16LE(nome.length, 28)
+  const fim = Buffer.alloc(22)
+  fim.writeUInt32LE(0x06054b50, 0)
+  fim.writeUInt32LE(30 + nome.length + dados.length, 16)
+  return Buffer.concat([cab, nome, dados, entrada, nome, fim])
 }
 
 const estab = (basico: string, ordem: string, dv: string, o: Partial<Record<'fantasia' | 'situacao' | 'email' | 'logradouro', string>> = {}) => [
@@ -87,8 +98,17 @@ describe('leitura do arquivo', () => {
   })
   it('recusa zip com CRC errado', async () => {
     const p = path.join(pasta, 'ruim.zip')
-    writeFileSync(p, zip(csv([['1', '2']]), 123))
+    writeFileSync(p, zip(csv([['1', '2']]), { crc: 123 }))
     await expect(tudo(registros(conteudoDoZip(p)))).rejects.toThrow('CRC')
+  })
+  it('com descritor de dados (bit 3), o CRC vem do diretório central e também é conferido', async () => {
+    const p = path.join(pasta, 'descritor.zip')
+    writeFileSync(p, zip(csv([['1', '2']]), { descritor: true }))
+    expect(await tudo(registros(conteudoDoZip(p)))).toEqual([['1', '2']])
+    writeFileSync(p, zip(csv([['1', '2']]), { descritor: true, crc: 123 }))
+    await expect(tudo(registros(conteudoDoZip(p)))).rejects.toThrow('CRC')
+    writeFileSync(p, zip(csv([['1', '2']])).subarray(0, 40))
+    await expect(tudo(registros(conteudoDoZip(p)))).rejects.toThrow('incompleto')
   })
 })
 
@@ -191,6 +211,52 @@ describe('carga e consulta', () => {
   })
 })
 
+describe('carga com arquivo ruim', () => {
+  const comArquivos = async (troca: Record<string, string[][]>, f: (arquivos: string[], dir: string) => Promise<void>) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cnpj3-'))
+    try {
+      await f(ARQUIVOS_DO_MES.map((n) => escrever(n, troca[n] ?? MES[n] ?? [], dir)), dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const tortas = Array.from({ length: 6 }, () => ['linha', 'torta'])
+  const versao = async () => (await sql`select mes from fontes.cnpj_versao`)[0]!.mes
+
+  it('arquivo reprovado pelo leiaute reprova de novo na segunda rodada e não é publicado', async () => {
+    await comArquivos({ 'Estabelecimentos0.zip': [estab('11222333', '0001', '81'), ...tortas] }, async (arquivos) => {
+      for (const rodada of [1, 2]) await expect(carregar(sql, { mes: '2027-02', arquivos, lote: 2 }), `rodada ${rodada}`).rejects.toThrow('fora do leiaute')
+    })
+    const [p] = await sql`select concluido_em, descartadas from fontes.cnpj_carga where mes = '2027-02' and arquivo = 'Estabelecimentos0.zip'`
+    expect(p).toMatchObject({ concluido_em: null })
+    expect(Number(p!.descartadas)).toBe(6)
+    expect(await versao()).toBe('2027-01')
+  })
+
+  it('arquivo trocado no mesmo mês recomeça o preparo em vez de emendar', async () => {
+    await comArquivos({}, async (arquivos) => {
+      const ditos: string[] = []
+      const r = await carregar(sql, { mes: '2027-02', arquivos, dizer: (m) => ditos.push(m) })
+      expect(r.publicada).toBe(true)
+      expect(ditos[0]).toContain('recomeça do zero')
+      expect((await sql`select count(*)::int as n from fontes.cnpj_estabelecimento`)[0]!.n).toBe(3)
+    })
+  })
+
+  it('poucas chaves repetidas são removidas na publicação; muitas param a carga', async () => {
+    const empresa = MES['Empresas0.zip']![0]!
+    await comArquivos({ 'Empresas0.zip': Array.from({ length: 8 }, () => empresa) }, async (arquivos) => {
+      await expect(carregar(sql, { mes: '2027-03', arquivos })).rejects.toThrow('chave repetida')
+    })
+    expect(await versao()).toBe('2027-02')
+    await comArquivos({ 'Empresas0.zip': [...MES['Empresas0.zip']!, empresa] }, async (arquivos) => {
+      const r = await carregar(sql, { mes: '2027-03', arquivos, recomecar: true })
+      expect(r).toMatchObject({ publicada: true, duplicadas: 1 })
+    })
+    expect((await sql`select count(*)::int as n from fontes.cnpj_empresa`)[0]!.n).toBe(2)
+  })
+})
+
 describe('download', () => {
   const xml = `<d:multistatus><d:response><d:href>/dav/x/2026-12/Cnaes.zip</d:href><d:propstat><d:prop><d:getcontentlength>10</d:getcontentlength><d:getetag>&quot;abc&quot;</d:getetag></d:prop></d:propstat></d:response></d:multistatus>`
   it('lê a listagem e retoma o arquivo de onde parou', async () => {
@@ -206,7 +272,12 @@ describe('download', () => {
       }) as typeof fetch
       const destino = await baixar('2026-12', a!, dir, f)
       expect(cabecalhos).toMatchObject({ range: 'bytes=5-', 'if-range': '"abc"' })
-      expect((await import('node:fs')).readFileSync(destino, 'utf8')).toBe('0123456789')
+      expect(readFileSync(destino, 'utf8')).toBe('0123456789')
+      cabecalhos = {}
+      await baixar('2026-12', a!, dir, f)
+      expect(cabecalhos).toEqual({})
+      const republicado = (async () => new Response('abcdefghij')) as typeof fetch
+      expect(readFileSync(await baixar('2026-12', { ...a!, etag: 'def' }, dir, republicado), 'utf8')).toBe('abcdefghij')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { hojeEmBrasilia, somarDias } from '../nucleo/datas.ts'
+import { hojeEmBrasilia, mesDe, somarDias, somarMeses } from '../nucleo/datas.ts'
 import { jsonComNumerosEmTexto } from '../nucleo/decimal.ts'
 import { ErroFonte } from '../nucleo/erro.ts'
 import { DIA, HORA, type Fonte, type Procedencia } from '../nucleo/fonte.ts'
@@ -22,7 +22,13 @@ export type Ponto = { data: string; valor: string }
 
 const isoDe = (br: string) => `${br.slice(6)}-${br.slice(3, 5)}-${br.slice(0, 2)}`
 
-/** O SGS responde "sem valores no período" como erro 404: é lista vazia, não falha. */
+/** O instante em que o mês `competencia` (AAAA-MM) termina em Brasília. */
+export const fimDoMes = (competencia: string) => Date.parse(`${somarMeses(competencia, 1)}-01T00:00:00-03:00`)
+
+/**
+ * O SGS responde "sem valores no período" como erro 404. No ano corrente (ou futuro) é lista
+ * vazia; num ano passado é falha da fonte, porque há valor para ele.
+ */
 async function ano(fonte: Fonte, indice: Indice, ano: number): Promise<{ pontos: Ponto[]; procedencia: Procedencia }> {
   const { codigo } = SERIES[indice]
   const hoje = hojeEmBrasilia(fonte.agora())
@@ -34,28 +40,35 @@ async function ano(fonte: Fonte, indice: Indice, ano: number): Promise<{ pontos:
       pedido: { url: `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${codigo}/dados?formato=json&dataInicial=01/01/${ano}&dataFinal=31/12/${ano}` },
       interpretar: (corpo) => z.array(PontoBruto).parse(JSON.parse(corpo)).map((p) => ({ data: isoDe(p.data), valor: p.valor })),
       esquema: Pontos,
-      validadeMs: () => (fechado ? 30 * DIA : SERIES[indice].diaria ? 3 * HORA : 12 * HORA),
+      validadeMs: () => {
+        const base = fechado ? 30 * DIA : SERIES[indice].diaria ? 3 * HORA : 12 * HORA
+        // A Selic do mês corrente vem parcial: o que foi lido neste mês vence quando ele acaba.
+        return indice === 'selic_mensal' ? Math.min(base, fimDoMes(mesDe(hojeEmBrasilia(fonte.agora()))) - fonte.agora().getTime()) : base
+      },
     })
     return { pontos: r.valor, procedencia: r.procedencia }
   } catch (e) {
-    if (e instanceof ErroFonte && e.codigo === 'NAO_ENCONTRADO') return { pontos: [], procedencia: { fonte: fonte.nome, obtido_em: fonte.agora().toISOString(), degradado: null } }
-    throw e
+    if (!(e instanceof ErroFonte) || e.codigo !== 'NAO_ENCONTRADO') throw e
+    if (ano >= Number(hoje.slice(0, 4))) return { pontos: [], procedencia: { fonte: fonte.nome, obtido_em: fonte.agora().toISOString(), degradado: null } }
+    throw new ErroFonte('INDISPONIVEL', `O Banco Central não devolveu os dados de ${ano}.`, fonte.nome)
   }
 }
 
 /** Pontos da série entre `de` e `ate` (inclusive). Nas mensais, a data é o primeiro dia do mês. */
-export async function serie(fonte: Fonte, indice: Indice, de: string, ate: string): Promise<{ pontos: Ponto[]; procedencias: Procedencia[] }> {
+export async function serie(fonte: Fonte, indice: Indice, de: string, ate: string): Promise<{ pontos: Ponto[]; procedencias: Procedencia[]; lidoEm: Map<number, string> }> {
   const primeiro = Number(de.slice(0, 4))
   const ultimo = Number(ate.slice(0, 4))
   if (ultimo - primeiro > 30 || primeiro < 1980) throw new ErroFonte('ENTRADA_INVALIDA', 'Período grande demais para a série (até 30 anos, a partir de 1980).', fonte.nome)
   const pontos: Ponto[] = []
   const procedencias: Procedencia[] = []
+  const lidoEm = new Map<number, string>()
   for (let a = primeiro; a <= ultimo; a++) {
     const r = await ano(fonte, indice, a)
     pontos.push(...r.pontos.filter((p) => p.data >= de && p.data <= ate))
     procedencias.push(r.procedencia)
+    lidoEm.set(a, r.procedencia.obtido_em)
   }
-  return { pontos, procedencias }
+  return { pontos, procedencias, lidoEm }
 }
 
 const Cotacao = z.object({ cotacaoCompra: z.string(), cotacaoVenda: z.string(), dataHoraCotacao: z.string().min(10), tipoBoletim: z.string() })

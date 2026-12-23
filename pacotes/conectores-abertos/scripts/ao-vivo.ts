@@ -22,7 +22,7 @@ const CONFERENCIAS: [string, Record<string, unknown>][] = [
   ['calendario.feriados', { ano: hoje.getUTCFullYear() }],
   ['calculo.dias_uteis', { operacao: 'somar', data: dia(0), dias: 5 }],
   ['calculo.correcao_selic', { valor_centavos: 100_000, data_inicial: dia(90), data_final: dia(5) }],
-  ['calculo.multa_juros', { valor_centavos: 100_000, vencimento: `${mes(3)}-20`, pagamento: `${mes(1)}-10` }],
+  ['calculo.multa_juros', { valor_centavos: 100_000, vencimento: `${mes(3)}-20`, regra_vencimento: 'antecipa', pagamento: `${mes(1)}-10` }],
   ['cadastro.buscar_municipio', { codigo_ibge: '4314902' }],
   ['cadastro.consultar_cnae', { codigo: '6920601' }],
   ['fiscal.consultar_ncm', { codigo: '48202000' }],

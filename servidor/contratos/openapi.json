@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "45aff6b081f406ad",
+    "version": "ecc5d32e00ff7719",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -13553,7 +13553,7 @@
     "/v1/ferramentas/calculo.multa_juros": {
       "post": {
         "operationId": "calculo_multa_juros",
-        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal.",
+        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). Não vale para tributo estadual ou municipal. `regra_vencimento` é da obrigação: o que acontece quando o vencimento cai em dia sem expediente bancário (`antecipa`, `prorroga`) ou `ja_ajustado` se a data informada já é a efetiva.",
         "tags": [
           "plataforma"
         ],
@@ -13574,6 +13574,14 @@
                   "vencimento": {
                     "type": "string"
                   },
+                  "regra_vencimento": {
+                    "type": "string",
+                    "enum": [
+                      "antecipa",
+                      "prorroga",
+                      "ja_ajustado"
+                    ]
+                  },
                   "pagamento": {
                     "type": "string"
                   },
@@ -13588,6 +13596,7 @@
                 "required": [
                   "valor_centavos",
                   "vencimento",
+                  "regra_vencimento",
                   "pagamento"
                 ],
                 "additionalProperties": false
@@ -14262,7 +14271,7 @@
     "/v1/ferramentas/calendario.feriados": {
       "post": {
         "operationId": "calendario_feriados",
-        "summary": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais.",
+        "summary": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. 31/12 não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
         "tags": [
           "plataforma"
         ],

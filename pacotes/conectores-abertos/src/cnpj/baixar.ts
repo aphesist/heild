@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, renameSync, statSync, rmSync } from 'node:fs'
+import { createWriteStream, existsSync, readFileSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
@@ -33,7 +33,9 @@ export function lerListagem(xml: string): ArquivoRemoto[] {
 
 export async function baixar(mes: string, a: ArquivoRemoto, pasta: string, f: typeof fetch = fetch): Promise<string> {
   const destino = path.join(pasta, a.nome)
-  if (existsSync(destino) && statSync(destino).size === a.bytes) return destino
+  // Só reaproveita o arquivo pronto se for a mesma publicação: o mesmo tamanho não basta.
+  const marca = `${destino}.etag`
+  if (existsSync(destino) && statSync(destino).size === a.bytes && existsSync(marca) && readFileSync(marca, 'utf8') === a.etag) return destino
   const parcial = `${destino}.${a.etag || 'sem-etag'}.parcial`
   for (let tentativa = 0; tentativa < 5; tentativa++) {
     const ja = existsSync(parcial) ? statSync(parcial).size : 0
@@ -50,5 +52,6 @@ export async function baixar(mes: string, a: ArquivoRemoto, pasta: string, f: ty
   }
   if (statSync(parcial).size !== a.bytes) throw new Error(`${a.nome}: tamanho diferente do publicado.`)
   renameSync(parcial, destino)
+  writeFileSync(marca, a.etag)
   return destino
 }

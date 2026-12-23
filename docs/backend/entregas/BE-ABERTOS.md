@@ -19,7 +19,7 @@ Teto de tempo: 6 s por tentativa e 12 s no total (menores onde indicado); 3 tent
 | IBGE | municípios e CNAE | 30 d | 500 ms | cache vencido, marcado |
 | Portal Único Siscomex | tabela NCM | 1 d | 2 s (9 s por tentativa) | cache vencido, marcado |
 | BrasilAPI CEP, depois ViaCEP | endereço do CEP | 30 d | 500 ms (2 tentativas; 7 s e 5 s) | tenta o ViaCEP; depois cache vencido |
-| BrasilAPI feriados | feriados nacionais do ano | 7 d | 500 ms (2 tentativas; 6 s) | cache vencido; sem cache, calendário calculado e marcado |
+| BrasilAPI feriados | feriados nacionais do ano | 7 d | 500 ms (2 tentativas; 6 s) | cache vencido; sem cache, calendário calculado e marcado (os cálculos não dependem dela) |
 | Dados abertos do CNPJ (base própria) | cadastro, sócios, Simples e MEI | foto mensal | não se aplica | a base carregada não depende da Receita |
 | BrasilAPI CNPJ | reserva da consulta de CNPJ | 30 d | 1 s | cache vencido; sem cache, `INDISPONIVEL` |
 | Calculadora de Tributos RFB (piloto) | simulação de CBS, IBS e IS | versão 3 h; cálculo 1 d por versão da base | 300 ms | cache vencido, marcado |
@@ -58,11 +58,48 @@ Roteiro ao vivo de 22/12/2026, cada ferramenta com o cache vazio (uma medida; do
 
 Nenhuma passou de 3 s. O pior caso do CEP é maior: se a BrasilAPI demorar, ela tem até 7 s e o ViaCEP mais 5 s.
 
-O teto da ferramenta é 13 s. Ao estourar, ou com a fonte fora e sem cache, o retorno é o erro `INDISPONIVEL` (ou `LIMITE_EXTERNO`) com "Tente de novo em instantes", nunca número parcial. Com cache vencido, o resultado é completo e vem marcado em `fontes[].degradado`, com a data do dado.
+O teto da ferramenta é 13 s. Ao estourar, ou com a fonte fora e sem cache, o retorno é o erro `INDISPONIVEL` (ou `LIMITE_EXTERNO`) com "Tente de novo em instantes", nunca número parcial. Com cache vencido, as consultas (cadastro, tabelas, `bcb.serie`) respondem marcadas em `fontes[].degradado`, com a data do dado; os cálculos (`calculo.*` e `reforma.simular`) dão erro.
 
 ### Reserva de CNPJ pela BrasilAPI
 
 Ligada por padrão, como o plano prevê; `HEILD_ABERTOS_BRASILAPI=0` desliga. É um serviço comunitário, sem contrato nem SLA. Só o CNPJ consultado sai: nenhum dado do escritório, do usuário ou do cliente.
+
+## Revisão independente do PR #59: achado → o que foi feito
+
+| Achado | O que foi feito |
+|---|---|
+| 1. Multa sempre prorrogava o vencimento em dia não útil | `regra_vencimento` (`antecipa`, `prorroga`, `ja_ajustado`) obrigatória, sem padrão; a resposta traz o vencimento efetivo e a regra. `ja_ajustado` em dia sem expediente é recusado |
+| 1. 31/12 no vencimento e na Selic | calendários separados: `bancario` sem 31/12; `selic` com 31/12 |
+| 2. Selic mensal parcial virava mês fechado | o cache do mês corrente vence à 0h de Brasília do dia 1º; a competência só vale se lida depois de encerrada; `bcb.serie` marca o ponto `parcial` |
+| 3. Buraco na Selic diária dava fator menor | todo dia útil do período tem de estar na série (`DADO_NAO_PUBLICADO` diz o dia que falta); 404 de ano passado é falha; nenhum dado vencido entra em cálculo |
+| 4. Arquivo reprovado por leiaute era publicado depois | os descartes são guardados por arquivo e conferidos antes de concluir; `--recomecar` descarta o preparo |
+| 5. CRC não conferido com descritor de dados | o CRC vem do diretório central; zip sem ele é recusado |
+| 6. Retomada e download só olhavam contagem e tamanho | a carga guarda tamanho e CRC (arquivo trocado recomeça o mês); o download guarda o etag; uma pasta por mês |
+| 7. Chave repetida só aparecia no fim | a publicação remove as poucas repetidas, informa quantas e segue; muitas (mais de 5 e de 0,1%) param a carga sem perder o preparo |
+| Arredondamento | **não confirmado** (abaixo) |
+
+### Calendário dos cálculos
+
+Os cálculos não dependem mais da BrasilAPI: usam os feriados nacionais calculados pela lei. Comparados com os 7.777 dias publicados na série 11 do SGS (1996 a 22/12/2026), erram só em cinco (quintas-feiras santas de 1996 a 1999 e 03/10/1996), que estão no código. Feriado nacional novo exige atualizar o código; enquanto isso a Selic diária falha em vez de errar. `calendario.feriados` continua vindo da BrasilAPI.
+
+### Arredondamento
+
+Cada parcela (multa, juros, valor corrigido, conversão) vai ao centavo mais próximo, meio para cima. Não achei fonte oficial que diga se o Sicalc arredonda ou trunca, e não o operei. `calculo.multa_juros` e a mora de `calculo.correcao_selic` devolvem `arredondamento.conferido_com_sicalc: false` e dizem isso na memória; a diferença possível é de 1 centavo por parcela. **Pendente:** conferir no Sicalc um caso como 10.070 centavos com 0,99% (100 arredondando, 99 truncando).
+
+### Regra de vencimento por tributo (para o cadastro de obrigações)
+
+Quando o dia do vencimento não tem expediente bancário. Trechos lidos no planalto.gov.br em 23/12/2026; confirmar a redação vigente antes de cadastrar.
+
+| Tributo | Regra | Base |
+|---|---|---|
+| INSS da empresa e retenções (DCTFWeb) | antecipa | Lei 8.212/1991, art. 30, § 2º |
+| INSS do contribuinte individual recolhido por ele (art. 30, II) | prorroga | Lei 8.212/1991, art. 30, § 2º |
+| PIS e Cofins | antecipa | MP 2.158-35/2001, art. 18, parágrafo único; Lei 11.933/2009, arts. 1º a 3º |
+| IPI | antecipa | Lei 11.933/2009, art. 4º |
+| IRRF | já vem em dia útil (`ja_ajustado`, informando a data efetiva) | Lei 11.196/2005, art. 70 |
+| IRPJ (quota trimestral e estimativa) | já vem em dia útil (`ja_ajustado`) | Lei 9.430/1996, arts. 5º e 6º |
+| DAS do Simples Nacional | prorroga (**não conferido**) | Resolução CGSN 140/2018, art. 40: o texto não abriu |
+| FGTS | **não conferido**; não é tributo e tem encargos próprios: não usar `calculo.multa_juros` | Lei 8.036/1990, art. 15 (não trata de dia não útil) |
 
 ## Como rodar
 
@@ -82,7 +119,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as 14 ferramentas e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
-Resultado em 22/12/2026: `npm test` com 159 aprovados e 2 pulados e `test:abertos` com 48 aprovados (3 rodadas); `test:b2` com 38. Em `test:b3`, 77 passam e falha `triagem.test.ts` › "horário ligado", que também falha no `backend` sem estas mudanças: o teste usa a data fixa 23/11/2026, já passada, e a fila executa o job na hora. Não é desta trilha e não foi alterado.
+Resultado das três rodadas depois das correções da revisão: a registrar.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
@@ -117,7 +154,7 @@ Os primeiros 25 MB de `Simples`, `Empresas1`, `Estabelecimentos1` e `Socios1`, m
 
 ## Encaixe na estrutura de conectores (BE-E4A)
 
-A BE-E4A publicou o contrato (`pacotes/conectores/src/contrato.ts`); o motor que o executa ainda não existe, então cada fonte fica atrás do adaptador `Fonte.obter`. Para encaixar:
+A BE-E4A publicou o contrato (`pacotes/conectores/src/contrato.ts`) e, no PR #65, a opção `fonte_aberta` em `extensaoNotas`, por onde a consulta gratuita entra quando os dois estiverem no `backend`; o motor que o executa ainda não existe, então cada fonte fica atrás do adaptador `Fonte.obter`. Para encaixar:
 
 - cada fonte vira uma `DefinicaoConector` com capacidades `consulta`, `credencial: null`, os `hosts` de hoje e `cache_segundos` com a validade da tabela;
 - os códigos de erro já coincidem (`INDISPONIVEL`, `LIMITE_EXTERNO`, `ESQUEMA_EXTERNO`, `RECUSADO`, `ENTRADA_INVALIDA`); `NAO_ENCONTRADO` e `DADO_NAO_PUBLICADO` não existem lá e precisam virar resposta ou código novo;
@@ -140,5 +177,4 @@ A gratuita (base local e BrasilAPI) é desta trilha; o SERPRO pago é da BE-E4A,
 ## Pontos a confirmar (propostas)
 
 - Arredondamento de multa e juros: conferir com o Sicalc antes de usar em guia.
-- 31/12 é tratado como dia útil no calendário bancário; para pagamento de tributo federal costuma não haver expediente bancário.
 - Limites e termos da Calculadora, do Senado e da BrasilAPI não são publicados.
