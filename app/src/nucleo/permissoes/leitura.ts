@@ -222,7 +222,6 @@ const INTERNOS: Partial<Record<NomeTabela, string[]>> = {
   bpo_perfil: ['horas_mes'],
   nota_servico_escritorio: ['motivo'],
   documento: ['caminho', 'backend_id'],
-  escritorio: ['configuracao'],
 }
 
 /**
@@ -233,6 +232,8 @@ function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
   const campos = CAMPOS_DO_CLIENTE[t]
   const r: Record<string, unknown> = campos ? Object.fromEntries(campos.filter((c) => c in l).map((c) => [c, l[c]])) : { ...l }
   for (const c of INTERNOS[t] ?? []) if (c in r) r[c] = null
+  // Vazia, e não nula: a tela lê o cenário de dentro dela.
+  if (t === 'escritorio') r.configuracao = {}
   if ('extras' in r) r.extras = null
   if (t === 'tarefa') {
     const tipo = (l.extras as { pedido?: { tipo?: unknown } } | null | undefined)?.pedido?.tipo

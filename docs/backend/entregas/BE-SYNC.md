@@ -1,6 +1,6 @@
 # BE-SYNC: o wireframe no backend e a tela ligada à API
 
-Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até d33be03 (#60 e #61). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
+Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 229ca67 (#60, #61 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
 
 ## 1. O merge
 
@@ -21,7 +21,7 @@ Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até d33be03
 
 ### Migração que veio junto
 
-`20261115180000_s06b_lancamento_manual.sql` é anterior às que já estão no HEILD-BACKEND (B1 a B5). No banco local entra na ordem. **Na nuvem não foi aplicada**; quem aplicar precisa conferir que a ferramenta aceita uma migração com data anterior à última. Não há migração própria da BE-SYNC.
+`20261115180000_s06b_lancamento_manual.sql` é anterior às que já estão no HEILD-BACKEND (B1 a B5). No banco local entra na ordem. **Na nuvem não foi aplicada**; quem aplicar precisa conferir que a ferramenta aceita uma migração com data anterior à última. A migração própria é uma, `20261222090000_sync_cartao.sql` (seção 6), que também **não foi aplicada na nuvem**.
 
 ## 2. A tela ligada à API (modo `api`)
 
@@ -109,7 +109,8 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 - `tarefa`: só o pedido dele e o que se espera dele, com título, situação, prazos e o que falta. A descrição interna, o responsável, o risco e o checklist não saem.
 - `conversa`: sem resumo, etiquetas nem responsável. `bpo_item_fila`: só a compartilhada. `notificacao`: só a dirigida à pessoa.
 - `extras` nunca sai (é onde a tela guarda anotação e ficha), nem a régua e o histórico da cobrança, nem as horas do BPO.
-- Fica para decidir: `escritorio.configuracao`, `integrante` (instruções) e `nota_servico_escritorio.motivo` ainda vão ao cliente; `documento.visivel_ao_cliente` é da BE-E2.
+- Também não vão: o cadastro do integrante, a configuração do escritório, o motivo interno da nota e onde o arquivo mora (`caminho`, `backend_id`). A tarefa parada num órgão não aparece como pendência dele.
+- `documento.visivel_ao_cliente` é da BE-E2.
 
 **Campos** que somem da linha (vêm nulos): `bpo_perfil.honorario`, `bpo_volume.extra_valor`, `subinquilino.honorario_mes` e o crédito do SLA fechado, para quem não gere o BPO; `subinquilino.margem`, para quem não é Administrador (09, R8; 10, 5.4). Vale no `sincronizar` e na resposta da escrita.
 
@@ -205,6 +206,20 @@ Os objetos de operação do BPO (S08b) seguem a mesma regra: `filaOperacao` inte
 
 As **16 transações diretas** (comando `linhas`) também param fora da demonstração: 8 em `ambiente/loja.tsx`, 6 no BPO, 1 no Financeiro e 1 no Timesheet. Quase todas são o motor da demonstração. A exceção é `loja.registrar`, a "atividade registrada" da tela, que precisa de ferramenta ou some: o evento já vem da ferramenta que fez a mudança.
 
+### Cartão e aviso: a mesma regra em toda porta
+
+As revisões do #58 e a BE-MCP mostraram, pela API, que o comando `linhas` reescrevia qualquer cartão: quem decide, o hash, o estado e o nome de quem decidiu. Dava até para criar um cartão já com comando e hash e mandar executar. Isso está fechado também na demonstração, em `servidor/src/executor/cartao.ts`, que roda no ponto de gravação:
+
+- Quem pediu, a ferramenta, o dono, o hash, a execução, o tipo e a lista de quem decide não mudam depois de criado. Exceção: a lista do lote do BPO, à qual a tela junta o substituto do cliente (S08c).
+- O estado e o nome de quem decidiu só mudam pela decisão, e o nome é o da sessão.
+- O cartão que guarda uma ação só nasce no servidor, e nada do que a pessoa lê nele muda, nem `extras`. Nenhum cartão se apaga.
+- Fora da demonstração, todo cartão nasce no servidor e, sem decisão, só o comentário muda.
+- No banco, a migração `20261222090000_sync_cartao.sql` (gatilho `so_pela_decisao`) repete a parte que vale para qualquer caminho. **Ela precisa ser aplicada na nuvem pela coordenação**, como as outras.
+
+O aviso só é lido pela pessoa da sessão, e só se for dela. Ninguém apaga o de outra pessoa, o de várias, nem o de categoria `sistema` (segurança).
+
+Testes: `servidor/test/cartao-e-aviso.test.ts`, 8 casos, que conferem o código da recusa e não só o status.
+
 ### Classe na sincronização
 
 Toda tabela declara a classe em `CLASSE_DESENHO` (sem ela o typecheck falha). Fora da demonstração vale a do desenho: `mensagem`, `pulso_portal`, `documento`, `lancamento` e as outras da classe 3 não vão na sincronização, e `conversa`, `sessao_trabalho`, `item_confirmacao`, `notificacao` e `mensagem_integrante` vão com o que está aberto e os últimos 60 dias (proposta). Na demonstração, as que a tela ainda não consulta por página seguem inteiras: quando a tela trocar, a tabela entra em `TABELAS_F1`.
@@ -217,7 +232,9 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 
 ### O que fica
 
-- `cartao.criar` (F1) ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama. O cartão criado assim não executa nada, porque o que executa leva o hash que só o executor grava. Proposta: fora da demonstração, o servidor preencher os dois.
+- Na demonstração, `cartao.criar` ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama: são os cartões simulados da tela, que não guardam ação. Fora dela é recusado.
+- Na demonstração, `notificacao.criar` publica aviso para qualquer pessoa (é assim que a tela avisa). A ferramenta é tipada, mas não confere quem publica.
+- `motor.ts` não confere `ex.cartao_id = c.id` ao decidir `orcamento` e `escolha_responsavel`. Com `execucao_id` imutável não há como desviar, mas a conferência cabe à trilha do motor.
 - `HEILD_DEMONSTRACAO` vale `1` quando não está definida. Proposta: quando houver `HEILD_SUPABASE_URL`, exigir o valor escrito.
 
 ## 7. Desvios e propostas (para a coordenação)
@@ -236,9 +253,10 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
 - `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta; a porta genérica confere a declaração.
 - `servidor/src/executor/porta-generica.ts` (novo), `linhas.ts` e `config.ts`: a porta fechada.
+- `servidor/src/executor/cartao.ts` (novo): a regra única do cartão, chamada por `aplicar`.
 - `servidor/src/executor/executor.ts`: só liga a conversa anterior quem a lê.
 - `servidor/src/fluxo.ts`: conversa nova ou transferida refaz o escopo de quem está conectado.
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
-- `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts` e `porta-generica.test.ts`: os testes das seções 5 e 6.
+- `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts`, `porta-generica.test.ts` e `cartao-e-aviso.test.ts`: os testes das seções 5 e 6.
 - `package.json` da raiz: os arquivos novos no `lint`.
 

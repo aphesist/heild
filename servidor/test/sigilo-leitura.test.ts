@@ -311,13 +311,16 @@ describe('App do cliente: nada interno do escritório', () => {
   it('da tarefa, só o pedido dele e o que se espera dele, sem descrição, responsável nem anotação', async () => {
     const id = `tk-teste-${Date.now()}`
     const outra = `${id}-interna`
+    const orgao = `${id}-orgao`
     await durante(
-      () => banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, quem_conclui, status, status_desde, prioridade, risco, extras) values
-        (${ESC}, ${id}, 'c1', 'dp', 'DP-027', 'Férias do João', 'SEGREDO: cliente reclama de tudo', 'pedido_cliente', 'pessoa', 'a_fazer', now(), 'normal', false, ${banco().json({ pedido: { tipo: 'ferias', nota: 'SEGREDO' }, responsavel_nome: 'SEGREDO' })}),
-        (${ESC}, ${outra}, 'c1', 'fiscal', 'FIS-009', 'SEGREDO: revisar erro nosso', null, 'pessoa', 'pessoa', 'a_fazer', now(), 'normal', false, null)`,
+      () => banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, quem_conclui, status, status_desde, prioridade, risco, extras, aguardando_detalhe) values
+        (${ESC}, ${id}, 'c1', 'dp', 'DP-027', 'Férias do João', 'SEGREDO: cliente reclama de tudo', 'pedido_cliente', 'pessoa', 'a_fazer', now(), 'normal', false, ${banco().json({ pedido: { tipo: 'ferias', nota: 'SEGREDO' }, responsavel_nome: 'SEGREDO' })}, null),
+        (${ESC}, ${outra}, 'c1', 'fiscal', 'FIS-009', 'SEGREDO: revisar erro nosso', null, 'pessoa', 'pessoa', 'a_fazer', now(), 'normal', false, null, null),
+        (${ESC}, ${orgao}, 'c1', 'fiscal', 'FIS-009', 'SEGREDO: protocolo na Receita', null, 'pessoa', 'pessoa', 'a_fazer', now(), 'normal', false, null, '{"orgao":"Receita"}')`,
       async () => {
         await apagar('tarefa', id)
         await apagar('tarefa', outra)
+        await apagar('tarefa', orgao)
       },
       async () => {
         const token = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
@@ -329,6 +332,7 @@ describe('App do cliente: nada interno do escritório', () => {
           for (const c of ['descricao', 'checklist', 'responsavel_id', 'cancelada_motivo', 'risco', 'prioridade']) expect(t, c).not.toHaveProperty(c)
           expect(f.tabelas.tarefa.some((x) => x.id === outra)).toBe(false)
           expect(f.tabelas.tarefa.every((x) => x.origem === 'pedido_cliente' || x.status === 'aguardando_cliente' || x.aguardando_detalhe)).toBe(true)
+          expect(f.tabelas.tarefa.some((x) => x.id === orgao), 'protocolo de órgão não é pendência dele').toBe(false)
         }
       },
     )
@@ -341,6 +345,10 @@ describe('App do cliente: nada interno do escritório', () => {
     expect(f.tabelas.bpo_item_fila.every((x) => x.visibilidade === 'compartilhada')).toBe(true)
     for (const c of f.tabelas.conversa) for (const k of ['resumo', 'etiquetas', 'responsavel_id']) expect(c).not.toHaveProperty(k)
     for (const c of f.tabelas.cobranca) expect([c.historico, c.regua_etapa]).toEqual([null, null])
+    // Nem como o escritório está configurado, o integrante por dentro ou onde o arquivo mora.
+    for (const e of f.tabelas.escritorio) expect(e.configuracao).toEqual({})
+    expect(f.tabelas.integrante ?? []).toEqual([])
+    for (const d of f.tabelas.documento ?? []) expect([d.caminho, d.backend_id]).toEqual([null, null])
     for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras), t).toEqual([])
   })
 })
