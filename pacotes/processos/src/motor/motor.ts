@@ -165,7 +165,7 @@ const pessoasDoSetor = (tx: Tx, setor: string) => tx`
  * durante a espera, com `CARTAO_DESATUALIZADO`.
  */
 async function revalidar(tx: Tx, passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado, argumentos: Record<string, unknown>, corrigido: boolean) {
-  const falhas = (await rodarValidadores(passo.revalidar ?? [], { ...s.entrada, ...argumentos, ...s.saidas, argumentos }, tx)).filter((x) => !x.ok)
+  const falhas = (await rodarValidadores(passo.revalidar ?? [], { entrada: { ...s.entrada, ...argumentos }, ...s.entrada, ...argumentos, ...s.saidas, argumentos }, tx)).filter((x) => !x.ok)
   if (!falhas.length) return
   const mensagem = falhas.map((x) => x.mensagem).join(' ')
   if (corrigido) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', mensagem)
@@ -437,7 +437,7 @@ export class Motor {
 
   /** Handler da fila `procedimento.passo`. */
   async executarPasso(job: JobPasso) {
-    let externo: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean } | null = null
+    let externo: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean; impedimento: ErroRegra | null } | null = null
     try {
       await comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
         const ex = await this.travar(tx, job.execucao_id)
@@ -522,20 +522,31 @@ export class Motor {
             const ap = s.saidas[passo.aprovacao] as { argumentos?: Record<string, unknown>; cartao_id?: string } | undefined
             const argumentos = ap?.argumentos
             if (!argumentos) throw new ErroRegra('SEM_APROVACAO', `${passo.ferramenta} só sai com cartão aprovado.`)
-            const cartao_id = await this.conferirAprovacao(tx, ex, s, passo.aprovacao, f, argumentos)
-            if (!cartao_id) throw new ErroRegra('SEM_APROVACAO', `${passo.ferramenta} só sai com cartão aprovado.`)
             const chave = passo.chave(s)
+            const args_hash = hashDe(argumentos)
             await travarEfeito(tx, ex.escritorio_id, ex.setor, ex.cliente_id, ex.procedimento_id)
             const [ef] = await tx`select * from efeito_externo where chave = ${chave} for update`
-            const args_hash = hashDe(argumentos)
+            // Reservado por esta execução, com este cartão e estes argumentos: o envio foi conferido e pode ter saído antes da queda.
+            const podeTerSaido = ef?.estado === 'reservado' && ef.execucao_id === ex.id && ef.cartao_id === ap.cartao_id && ef.argumentos_hash === args_hash
+            let cartao_id: string | null
+            let impedimento: ErroRegra | null = null
+            try {
+              cartao_id = await this.conferirAprovacao(tx, ex, s, passo.aprovacao, f, argumentos)
+              if (podeTerSaido) await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao, s)
+            } catch (e) {
+              if (!podeTerSaido || !(e instanceof ErroRegra)) throw e
+              // Não vale mais, mas pode ter chegado: consulta pela chave, registra se chegou e para se não chegou.
+              cartao_id = ef.cartao_id
+              impedimento = e
+            }
+            if (!cartao_id) throw new ErroRegra('SEM_APROVACAO', `${passo.ferramenta} só sai com cartão aprovado.`)
             if (ef?.estado === 'confirmado') {
               // Já saiu (por esta execução antes da queda, ou por outra): não sai de novo.
               await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, { ...ef.resultado, ja_feito: ef.execucao_id !== ex.id, por_execucao: ef.execucao_id })
               return
             }
             if (ef && ef.estado === 'reservado' && ef.execucao_id !== ex.id) throw new ErroPassageiro(`Outra execução (${ef.execucao_id}) está com este envio em andamento.`)
-            // Reservado por esta execução: o envio pode ter saído antes da queda, e a retomada tem de terminar.
-            if (ef?.estado !== 'reservado') await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao, s)
+            if (!podeTerSaido) await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao, s)
             if (!ef) {
               await tx`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, cartao_id, argumentos_hash, estado, tentativas)
                        values (${ex.escritorio_id}, ${chave}, ${ex.id}, ${passo.ferramenta}, ${cartao_id}, ${args_hash}, 'reservado', 1)`
@@ -544,7 +555,7 @@ export class Motor {
                        tentativas = tentativas + 1 where chave = ${chave}`
             }
             await tx`update execucao set estado = 'aguardando_externo' where id = ${ex.id}`
-            externo = { ex, p, passo, argumentos, chave, cartao_id, consultar: Boolean(ef) }
+            externo = { ex, p, passo, argumentos, chave, cartao_id, consultar: Boolean(ef), impedimento }
             return
           }
           case 'concluir': {
@@ -977,12 +988,13 @@ export class Motor {
 
   // ───────────────────────────── externo ─────────────────────────────
 
-  private async executarExterno(job: JobPasso, e: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean }) {
+  private async executarExterno(job: JobPasso, e: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean; impedimento: ErroRegra | null }) {
     const conector = this.d.conectores?.[e.passo.conector]
     let resultado: Record<string, unknown> | null = null
     try {
       if (!conector) throw new ErroRegra('CONECTOR_AUSENTE', `Conector ${e.passo.conector} não configurado.`)
       if (e.consultar) resultado = await conector.consultar(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })
+      if (!resultado && e.impedimento) throw e.impedimento
       if (!resultado) resultado = await conector.executar(e.passo.metodo, e.argumentos, { chave: e.chave, escritorio_id: job.escritorio_id })
       // Resposta de terceiro é dado e passa pelo esquema antes de qualquer uso.
       const v = e.passo.resultado.safeParse(resultado)

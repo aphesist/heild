@@ -335,12 +335,12 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 **Fica declarado:**
 
 - **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. O congelamento de colunas é o gatilho da BE-SYNC, e `extras` não está nele.
-- **Execução antiga com edição hoje proibida e envio já reservado** fica sem saída: o certo é consultar o órgão pela chave antes de recusar.
-- **`propor` e `pedirDeNovo` rodam a ação sem `validarApenas`.** Nenhuma ferramenta exposta hoje grava ao se preparar.
 
-Os dois ficam para o PR seguinte.
+**Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`, que manda recusar e pedir de novo; depois da decisão, a execução para com o mesmo código. O campo que a pessoa acabou de corrigir continua falhando com o código do validador (`COMPETENCIA_FECHADA`). Não se confere outra vez quando um ato do mesmo cartão já saiu.
 
-**Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`, que manda recusar e pedir de novo; depois da decisão, a execução para com o mesmo código. O campo que a pessoa acabou de corrigir continua falhando com o código do validador (`COMPETENCIA_FECHADA`). Não se confere outra vez quando um ato do mesmo cartão já saiu, ou quando o envio ao órgão pode ter saído antes de uma queda: a retomada termina.
+- **ECD:** confere de novo o arquivo e as doze competências. Competência reaberta na espera para a transmissão.
+- **Envio já reservado antes de uma queda:** se o cartão não vale mais, ou se a edição dele deixou de ser permitida, a retomada só consulta o órgão pela chave. Se chegou, registra e conclui; se não chegou, para com o motivo, sem reenviar, e a chave fica livre para um pedido novo.
+- **`propor` e `pedirDeNovo`** conferem com `validarApenas`: a operação não grava nada ao se preparar.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

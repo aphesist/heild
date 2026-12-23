@@ -220,6 +220,15 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(await estado(saiu.s.esc, saiu.execucao_id)).toMatchObject({ estado: 'concluida' })
       expect(h.sped.envios).toBe(saiu.envios + 1)
 
+      // A queda veio antes de o envio chegar: a retomada consulta, não acha e para, sem enviar o que ficou para trás.
+      const naoSaiu = await aprovado()
+      h.sped.falharAntesDeEnviar = 1
+      conferir = () => h.sped.falharAntesDeEnviar > 0
+      expect((await naoSaiu.aprovar()).resultado).toBe('ok')
+      await esperar(() => estado(naoSaiu.s.esc, naoSaiu.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
+      expect(await estado(naoSaiu.s.esc, naoSaiu.execucao_id)).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
+      expect(h.sped.envios).toBe(naoSaiu.envios)
+
       // O órgão recusou, então nada saiu: retomar confere de novo.
       const recusado = await aprovado()
       h.sped.recusar = 'Assinatura do responsável vencida.'
@@ -235,6 +244,56 @@ describe('CTB-ECD-TRANSMITIR', () => {
     } finally {
       passo.revalidar = antes
       h.sped.recusar = null
+    }
+  })
+
+  it('competência do exercício reaberta durante a espera: não transmite, e manda pedir de novo', async () => {
+    const s = await semear(admin)
+    const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+    const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+    const envios = h.sped.envios
+    await admin`update competencia_contabil set situacao = 'aberta' where escritorio_id = ${s.esc} and competencia = '2025-07'`
+    const r = await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' })
+    expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+    expect(JSON.stringify(r)).toContain('2025-07')
+    expect((await estado(s.esc, execucao_id)).estado).toBe('aguardando_cartao')
+    expect(h.sped.envios).toBe(envios)
+  })
+
+  it('edição que deixou de ser permitida com o envio já reservado: consulta o órgão antes de recusar, e nunca reenvia', async () => {
+    const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'aprovar_transmissao') as { revalidar?: string[]; editaveis?: string[] }
+    const antes = { revalidar: passo.revalidar, editaveis: passo.editaveis }
+    try {
+      for (const chegou of [true, false]) {
+        const s = await semear(admin)
+        const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+        const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+        const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+        // A versão que aprovou aceitava editar o exercício; a que retoma, não. A lista muda depois da primeira tentativa de envio.
+        const tentou = () => (chegou ? h.sped.envios > envios : h.sped.falharAntesDeEnviar === 0)
+        const envios = h.sped.envios
+        const consultas = h.sped.consultas
+        h.sped[chegou ? 'falharDepoisDeEnviar' : 'falharAntesDeEnviar'] = 1
+        passo.revalidar = []
+        Object.defineProperty(passo, 'editaveis', { configurable: true, get: () => (tentou() ? undefined : ['exercicio']) })
+        expect(await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, exercicio: '2024' } })).toMatchObject({ resultado: 'ok' })
+        const fim = await esperar(() => estado(s.esc, execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
+        expect(h.sped.consultas).toBe(consultas + 1)
+        expect(h.sped.envios).toBe(envios + (chegou ? 1 : 0))
+        const [ef] = await admin`select estado from efeito_externo where execucao_id = ${execucao_id}`
+        if (chegou) {
+          expect(fim).toMatchObject({ estado: 'concluida' })
+          expect(ef!.estado).toBe('confirmado')
+        } else {
+          expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_ALTERADO' } })
+          // A chave fica livre para um pedido novo.
+          expect(ef!.estado).toBe('falhou')
+        }
+      }
+    } finally {
+      Object.defineProperty(passo, 'editaveis', { configurable: true, writable: true, enumerable: true, value: antes.editaveis })
+      passo.revalidar = antes.revalidar
+      h.sped.falharAntesDeEnviar = h.sped.falharDepoisDeEnviar = 0
     }
   })
 

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
+import { operacoes } from '../src/executor/operacoes.ts'
 
 /**
  * Decisão (a) do Enzo, 15/11/2026: aprovar um cartão do executor EXECUTA a ação guardada
@@ -143,7 +144,14 @@ describe('o que o cartão não deixa passar', () => {
     // O cartão guarda a versão da cobrança que o integrante viu.
     expect((await cartao(id)).argumentos.versoes.cobranca[cb.id]).toBeGreaterThan(0)
     await banco()`update cobranca set atualizado_em = now() where escritorio_id = 'esc-andrade' and id = ${cb.id}`
-    const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
+    // Pedir de novo é só conferir: a operação não grava nada ao se preparar.
+    const op = operacoes.get('cobrancas.cancelar')!
+    const antes = op.preparar
+    const vistos: boolean[] = []
+    op.preparar = async (p) => (vistos.push(p.validarApenas), antes?.(p))
+    const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' }).finally(() => void (op.preparar = antes))
+    expect(vistos.length).toBeGreaterThan(0)
+    expect(vistos.every(Boolean)).toBe(true)
     expect(r.status).toBe(409)
     expect(r.corpo.codigo).toBe('VERSAO_DESATUALIZADA')
     const novo = String(r.corpo.detalhes.cartao_novo)

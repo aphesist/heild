@@ -369,7 +369,7 @@ async function linhasQueMudaram(tx: Tx, versoes: Record<string, Record<string, n
 async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; cartao: CartaoDeFora }): Promise<Resultado> {
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
-    await (deFora ? conferir : rodar)(tx, bs, p)
+    await (deFora ? conferir : rodar)(tx, bs, { ...p, validarApenas: true })
   } catch (e) {
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
     // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
