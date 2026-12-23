@@ -321,7 +321,7 @@ A ordem: **trava de fechar** (só o fechamento e a reconstrução) → **pessoa*
 | Caminho | Ordem que segue |
 | --- | --- |
 | Derivação do relógio, por pessoa (`derivarPendentes`) | pessoa → marcas dela → sessões e itens dela |
-| Derivação de integrante | marcas dele → sessões dele (não há pessoa nem outra trava) |
+| Derivação de integrante | `integrante:<id>` → marcas dele → sessões dele |
 | Limpeza do relógio (`limparTimesheet`) | donos dos itens a vencer → itens |
 | `timesheet.confirmar_lote`, `marcar`, e `confirmar`/`descartar` de item | donos dos itens → itens → sessões dos dias → cadeia → marca |
 | `timesheet.confirmar`/`descartar` de sessão, `contestar`, `decidir_contestacao`, `revisar_anomalia`, `cronometro.parar` | dono da sessão → sessões do dia → cadeia → marca |
@@ -334,7 +334,7 @@ A ordem: **trava de fechar** (só o fechamento e a reconstrução) → **pessoa*
 | Sinal de presença e pulsos da extensão | pessoa → marcas, em ordem de dia |
 | Genéricas `sessoes.*`, `itensConfirmacao.*` e gravação por linhas (só demonstração) | a própria pessoa e os donos citados → linhas → cadeia → marca |
 | Gatilhos de `evento` e `execucao` (qualquer ação) | cadeia → marca, no commit |
-| `restaurar_demonstracao()` (fundação) | **fora desta ordem**: apaga o escritório em cascata. A ordem dela está com a BE-SYNC (leva 3) |
+| Restaurar a demonstração (`semearEscritorio`) | todas as pessoas e integrantes, os que há e os da semente → exclusão em cascata → inserções → cadeia → marca |
 
 | Impasse achado | O que foi feito |
 | --- | --- |
@@ -354,6 +354,10 @@ Custo: enquanto a reconstrução do escritório roda (um pedido), quem grava tem
 - Dois impasses que já existiam continuam (o banco recusa um dos lados, "tente de novo"): ação comum que trava a linha de `escritorio` contra o relógio da mesma pessoa; e o de três no dia 1º (fechamento, relógio e ação da pessoa).
 
 **Teste de outra trilha tocado:** `pacotes/cofre/testes/seguranca.test.ts` (BE-E4A), o caso "com o Timesheet". Ele provava que o mês fechado vale para `api_executor` e `worker_executor` inserindo `custo_hora` no mês fechado, que hoje passa por decisão. Passa a provar com `update` e `delete` de `custo_hora` e com inserção, mudança e exclusão em `sessao_trabalho`, e registra que a definição nova entra.
+
+**Restaurar a demonstração** (arquivos da fundação e da BE-SYNC, a pedido da coordenação): `semearEscritorio` (`servidor/src/banco/semear.ts`) trava as pessoas e os integrantes antes de tudo; a rota `POST /v1/demonstracao/restaurar` (`servidor/src/app.ts`) repete a transação em `40P01` e `40001` e, se não der (inclusive prazo de trava), responde 409 `VERSAO_DESATUALIZADA`.
+
+**Proposta, não feita: a semente não deveria marcar dia.** Depois de restaurar há 55 marcas; o relógio não cria nem muda sessão, mas cria 184 itens de confirmação sobre os 44 da semente. Isso já acontecia antes (a marca era imediata). Proposta: no fim de `semearEscritorio`, `set constraints all immediate` e apagar as marcas do escritório.
 
 **As genéricas e onde cada uma trava.** Nenhuma operação `sessoes.*` ou `itensConfirmacao.*` tinha preparação própria no `backend`; todas recebem a mesma (`travarDonos`, em `servidor/src/timesheet.ts`), chamada pelo executor dentro da transação e **antes de carregar qualquer linha**. Ela trava a própria pessoa e os donos das sessões e dos itens citados nos argumentos; `sessoes.reconstruir` trava todas. São elas:
 
@@ -380,7 +384,6 @@ Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do rel
 - As duas migrações novas passaram a `20261223130000` e `20261223130001`, depois das que o `backend` já aplicou: a ordem é a mesma em banco novo e em banco já migrado. Regra para as próximas: carimbo posterior à última do `backend`.
 - **Marca que falha no commit** (os gatilhos são adiados): a escrita inteira se desfaz e a resposta é 409 `VERSAO_DESATUALIZADA`, "Outra gravação acontecia ao mesmo tempo: tente de novo". Há teste.
 - **Quem lê `derivacao_pendente` na transação em que escreve:** o fechamento do mês lê e apaga as marcas antes de qualquer escrita sua que marque dia, e não relê; a reconstrução insere as marcas direto; o relógio apaga e não relê. Nenhum caminho depende de ver a marca do gatilho antes do commit.
-- A restauração da demonstração ainda pode dar impasse (40P01) com o relógio da derivação e responder 500; é da BE-SYNC (leva 3).
 
 ### Rótulo da pausa da extensão
 
