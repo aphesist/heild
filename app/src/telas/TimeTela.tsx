@@ -14,6 +14,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { ListaMensagens } from './ListaMensagens'
 import { useEnviarAoIntegrante } from './inicio/chat-integrante'
 import { GavetaConfigurar, GavetaHistorico, GavetaJobs, GavetaMemoria } from './inicio/gavetas-integrante'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 interface Props {
@@ -120,6 +121,8 @@ function ChatIntegrante({
   const { enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario)
   const trabalhos = loja.estado.trabalhos.filter((x) => x.situacao === 'rodando' && x.integrante === integrante.id)
   const [gaveta, setGaveta] = useState<'memoria' | 'configurar' | 'jobs' | 'historico' | null>(null)
+  // O botão Chat e os avisos sobem a altura do campo: nada cobre o microfone nem o enviar.
+  const refCampo = useDesvioCampo()
   const pausado = integrante.situacao === 'pausado'
 
   return (
@@ -175,7 +178,7 @@ function ChatIntegrante({
           <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 max-w-3xl ultra:max-w-4xl" />
         ))}
       </AreaRolagem>
-      <div className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
+      <div ref={refCampo} className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
         <FilaIntegrante className="mx-auto w-full max-w-3xl ultra:max-w-4xl" integrante={integrante} />
         <CampoChat className="mx-auto w-full max-w-3xl ultra:max-w-4xl" onEnviar={enviar} suposicoes={{ setor: integrante.setor }} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
       </div>

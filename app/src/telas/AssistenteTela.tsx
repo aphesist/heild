@@ -24,6 +24,7 @@ import { mensagensComTime } from './pedidoAoTime'
 import { useEnviarAoGeral } from './inicio/roteador'
 import { useDemoS01 } from '@/ambiente/demo-s01'
 import type { useHistorico } from './useHistorico'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /** Sugestões da S01: vigiar, pauta, rascunho, cálculo e ajuda do sistema. */
@@ -52,6 +53,8 @@ interface Props {
  */
 export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites, plano, onAbrirIntegrante, onVerAvisos, onVerNaAba, pedidos: soEstes }: Props) {
   const pedidosVisiveis = soEstes ? pedidosAssistente.filter((p) => soEstes.includes(p.texto)) : pedidosAssistente
+  // O botão Chat e os avisos sobem a altura do campo: nada cobre o microfone nem o enviar.
+  const refCampo = useDesvioCampo()
   const [ajuda, setAjuda] = useState(false)
   // Na demonstração os pedidos de fluxo são muitos: começam recolhidos atrás de "Abrir sugestões".
   const [abertas, setAbertas] = useState(false)
@@ -174,7 +177,7 @@ export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites,
           <ListaMensagens className="mx-auto max-w-3xl pt-6 pb-8 ultra:max-w-4xl" mensagens={mensagens} acoes={acoes} />
         )}
       </AreaRolagem>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-4 pb-3 sm:px-5 sm:pb-5 ultra:max-w-4xl">
+      <div ref={refCampo} className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-4 pb-3 sm:px-5 sm:pb-5 ultra:max-w-4xl">
         {limiteAtingido && !semIa && (
           <p role="status" className="bg-sunken flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm">
             <HourglassMediumIcon weight="duotone" className="text-destructive size-5 shrink-0" />
