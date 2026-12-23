@@ -47,7 +47,7 @@ import { aplicarLinhas } from './linhas.ts'
 import { escopoDaSessao } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
-import { guardarTimesheet, sanearEventos } from '../timesheet.ts'
+import { guardarTimesheet, prepararLinhasDoTimesheet, sanearEventos } from '../timesheet.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -173,13 +173,15 @@ export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unkno
 
 /** Operação interna só por ferramenta tipada; a que precisa, carrega o seu recorte antes. */
 async function prepararOperacao(tx: Tx, bs: BancoServidor, p: Pedido) {
-  if (p.comando.tipo !== 'operacao') return
+  const ator = p.sessao.ctx.ator
+  const usuarioId = ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null
+  // A gravação por linhas não tem operação que prepare: o Timesheet trava a pessoa antes das linhas dela.
+  if (p.comando.tipo === 'linhas') return prepararLinhasDoTimesheet(tx, p.comando, usuarioId)
   const op = operacoes.get(p.comando.operacao)
   if (!op) return
   if ((op.interna || (op.soNaDemonstracao && !config.demonstracao)) && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
   if (!op.preparar) return
-  const ator = p.sessao.ctx.ator
-  await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId: ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ctx: p.sessao.ctx, validarApenas: p.validarApenas })
+  await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId, ctx: p.sessao.ctx, validarApenas: p.validarApenas })
 }
 
 /**

@@ -2,13 +2,16 @@
 // A Plataforma monta <CapturaTempo /> uma vez; ela observa o endereço (tarefa aberta, conversa
 // do CRM, Painel com cliente) e o modo de espera, e grava as sessões ao vivo no banco.
 import { useEffect, useRef } from 'react'
+import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { rotuloAtividade, setorDaAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, diaDe, HOJE_TS, hm } from '@/dados/timesheet-tempo'
 import { banco } from '@/nucleo/banco'
+import { ErroRegra } from '@/nucleo/permissoes/autorizar'
 import { useEscritorio, useRegistro } from '@/nucleo/react'
 import { configTimesheet, foraDaJornada, itemNaoEraEsta, repos } from '@/nucleo/repositorios'
 import { hashParaDestino, useHash } from '@/nucleo/rotas'
+import { soltarSeParou } from './captura-linha'
 import { OuvinteExtensaoLab } from './lab'
 import { OuvinteLancamento } from './lancamento'
 
@@ -17,6 +20,7 @@ export const EVENTO_CAPTURA_RAPIDA = 'heild:ts-captura-rapida'
 let limiteSeg = 60
 if (typeof window !== 'undefined') window.addEventListener(EVENTO_CAPTURA_RAPIDA, (e) => (limiteSeg = (e as CustomEvent<boolean>).detail ? 5 : 60))
 export const capturaRapidaLigada = () => limiteSeg < 60
+const recusadosS04 = new Set<string>()
 
 const setorDaAba: Record<string, string> = { societario: 'societario', obrigacoes: 'fiscal', notas: 'notas', fiscal: 'fiscal', dp: 'dp', contabil: 'contabil', consultoria: 'consultor', gestao: 'gestao_atendimento' }
 const nomeAba: Record<string, string> = { societario: 'Societário', obrigacoes: 'Obrigações', notas: 'Notas', fiscal: 'Fiscal', dp: 'DP', contabil: 'Contábil', consultoria: 'Consultoria', gestao: 'Gestão' }
@@ -42,6 +46,7 @@ interface Pendente {
 export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta: boolean; espera: { desde: number } | null; modulo: string; aba: string; clienteId: string | null }) {
   const hash = useHash()
   const { usuario } = useSessao()
+  const loja = useLoja()
   const escritorio = useEscritorio()
   const cfg = configTimesheet(escritorio)
   const atual = useRef<Pendente | null>(null)
@@ -114,6 +119,7 @@ export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta:
       const p = atual.current
       if (!p || emEspera.current) return
       try {
+        if (p.linhaId) soltarSeParou(p, repos.sessoes.obter(p.linhaId))
         if (!p.linhaId && (p.ultima - p.inicio) / 1000 >= limiteSeg - 1 && (Date.now() - p.inicio) / 1000 >= limiteSeg) {
           const ini = agoraDemo(p.inicio)
           const fim = agoraDemo(p.ultima)
@@ -163,8 +169,13 @@ export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta:
         const cliente = certa?.cliente_id ?? banco.ler('cliente').find((c) => c.nome === p.para.clienteNome)?.id ?? null
         const base = s ? itemNaoEraEsta(s) : { usuario_id: usuario.id, setor_id: banco.obter('tarefa', p.de)?.setor_id ?? null, dia: HOJE_TS, inicio: agoraDemo(Date.parse(p.quando) - 5 * 60000), fim: agoraDemo(Date.parse(p.quando)), tipo: 'nao_era_esta' as const, texto: `"Não era esta": ${banco.obter('tarefa', p.de)?.atividade_id ?? ''} aberta por engano`, pista: 'marcado na ficha da tarefa', sugestao: null, sessao_ref_id: null, situacao: 'pendente' as const, expira_em: new Date(Date.now() + 7 * 86400000).toISOString() }
         repos.itensConfirmacao.criar({ ...base, sugestao: certa || cliente ? { atividade_id: certa?.atividade_id ?? base.sugestao?.atividade_id ?? null, rotulo: certa ? rotuloAtividade(certa.atividade_id) : 'corrigido', cliente_id: cliente, minutos: 5, tarefa_id: certa?.id ?? null } : null, situacao: certa || cliente ? 'marcado' : 'pendente', extras: { s04: chaveS04 } }, { ferramenta: 'timesheet.registrar', texto: `"Não era esta" virou item de correção no Timesheet` })
-      } catch {
-        /* sem permissão: ignora */
+      } catch (erro) {
+        // Sem permissão, ignora. A recusa de regra a pessoa lê uma vez (com o servidor, a sessão ao vivo
+        // ainda não se ajusta): a ficha da tarefa já disse que a correção foi para confirmação.
+        if (erro instanceof ErroRegra && !recusadosS04.has(chaveS04)) {
+          recusadosS04.add(chaveS04)
+          loja.toastErro(erro.message)
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
