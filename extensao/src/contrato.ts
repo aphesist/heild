@@ -1,7 +1,7 @@
 /**
  * O formato das chamadas entre a extensão e a API da Heild: tudo num módulo só.
  *
- * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 8adfdaf:
+ * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 91bb928:
  * `servidor/src/timesheet.ts` e `pacotes/timesheet/src/{diretas,extensao}.ts`), como manda o
  * adendo do EXTENSAO.md. O que ainda não foi publicado lá está marcado como PENDENTE.
  */
