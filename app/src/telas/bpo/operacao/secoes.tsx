@@ -13,7 +13,7 @@ import { repos } from '@/nucleo/repositorios'
 import { baixaDe, conciliacaoOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { ErroServico, servicos } from '@/servicos'
 import { PendentesConciliacao } from '../../financeiro/pecas'
-import { BotaoErp, brl, Caixa, Numero, Regra, TituloBloco, useAbrirErp } from '../comum'
+import { BotaoErp, brl, Caixa, Numero, Regra, TituloBloco, useAbrirErp, ListaRolavel } from '../comum'
 import { agoraBpo, contaAberta, dataCurta, dataHora, diasAte, quando, rotuloEtapa, type EmpresaVista } from '../dados'
 import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
@@ -108,42 +108,44 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
         {visiveis.length === 0 ? (
           <EstadoVazio compacto titulo={grupo === 0 ? 'Nada para conferir' : 'Nenhuma conta nesta etapa'} descricao={grupo === 0 ? 'Conta capturada aparece aqui até outra pessoa conferir.' : undefined} />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas a pagar">
-            {visiveis.map((c) => {
-              const voceDigitou = c.digitado_por_nome === usuario.nome
-              return (
-                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
-                  <span className="min-w-0 flex-1 basis-56">
-                    <span className="block">{c.contraparte}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {c.categoria} · {c.origem} · digitou {voceDigitou ? 'você' : c.digitado_por_nome}
-                      {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`}
-                    </span>
-                    {c.alerta && (
-                      <span className="text-warning-text flex items-center gap-1 text-xs">
-                        <WarningIcon weight="fill" className="text-warning-text shrink-0" /> {c.alerta}
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas a pagar">
+              {visiveis.map((c) => {
+                const voceDigitou = c.digitado_por_nome === usuario.nome
+                return (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
+                    <span className="min-w-0 flex-1 basis-56">
+                      <span className="block">{c.contraparte}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {c.categoria} · {c.origem} · digitou {voceDigitou ? 'você' : c.digitado_por_nome}
+                        {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`}
                       </span>
+                      {c.alerta && (
+                        <span className="text-warning-text flex items-center gap-1 text-xs">
+                          <WarningIcon weight="fill" className="text-warning-text shrink-0" /> {c.alerta}
+                        </span>
+                      )}
+                      {c.lancar_no_erp && <span className="text-muted-foreground block text-xs">em “lançar no {e.erp.provedor}”</span>}
+                    </span>
+                    <Badge variant={c.etapa === 'capturada' ? 'destaque' : c.etapa === 'paga' ? 'sucesso' : c.etapa === 'recusada' ? 'erro' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
+                    <span className={cn('w-14 text-right text-xs', contaAberta(c) && diasAte(c.vencimento) < 0 ? 'text-destructive-text' : 'text-muted-foreground')}>{quando(c.vencimento)}</span>
+                    <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
+                    {c.etapa === 'capturada' && (
+                      <Button size="sm" variant="ghost" className="rounded-full" title={voceDigitou ? 'Você digitou: outra pessoa confere' : undefined} onClick={() => onEscolher(e.clienteId, 'aprovacoes')}>
+                        {voceDigitou ? 'Outra pessoa confere' : 'Conferir'} <ArrowRightIcon />
+                      </Button>
                     )}
-                    {c.lancar_no_erp && <span className="text-muted-foreground block text-xs">em “lançar no {e.erp.provedor}”</span>}
-                  </span>
-                  <Badge variant={c.etapa === 'capturada' ? 'destaque' : c.etapa === 'paga' ? 'sucesso' : c.etapa === 'recusada' ? 'erro' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
-                  <span className={cn('w-14 text-right text-xs', contaAberta(c) && diasAte(c.vencimento) < 0 ? 'text-destructive-text' : 'text-muted-foreground')}>{quando(c.vencimento)}</span>
-                  <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
-                  {c.etapa === 'capturada' && (
-                    <Button size="sm" variant="ghost" className="rounded-full" title={voceDigitou ? 'Você digitou: outra pessoa confere' : undefined} onClick={() => onEscolher(e.clienteId, 'aprovacoes')}>
-                      {voceDigitou ? 'Outra pessoa confere' : 'Conferir'} <ArrowRightIcon />
-                    </Button>
-                  )}
-                  {['capturada', 'conferida', 'em_lote', 'recusada'].includes(c.etapa) && (
-                    <SePode ferramenta="conta_pagar.cancelar" alvo={{ cliente_id: e.clienteId }}>
-                      <BotaoAcoes rotulo={`Ações de ${c.contraparte}`} acoes={[{ rotulo: 'Cancelar, com motivo', icone: <ProhibitIcon />, perigo: true, onSelecionar: () => void cancelar(c) }]} />
-                    </SePode>
-                  )}
-                  <BotaoErp e={e} oque={c.contraparte} />
-                </li>
-              )
-            })}
-          </ul>
+                    {['capturada', 'conferida', 'em_lote', 'recusada'].includes(c.etapa) && (
+                      <SePode ferramenta="conta_pagar.cancelar" alvo={{ cliente_id: e.clienteId }}>
+                        <BotaoAcoes rotulo={`Ações de ${c.contraparte}`} acoes={[{ rotulo: 'Cancelar, com motivo', icone: <ProhibitIcon />, perigo: true, onSelecionar: () => void cancelar(c) }]} />
+                      </SePode>
+                    )}
+                    <BotaoErp e={e} oque={c.contraparte} />
+                  </li>
+                )
+              })}
+            </ul>
+          </ListaRolavel>
         )}
         <Regra>Quem digita não confere: a conferência é em Aprovações, por outra pessoa (acima de {brl(e.faixa1)}, analista e Gestor). Nenhum pagamento sai daqui: o lote vai ao cliente, que aprova no app.</Regra>
       </Caixa>
@@ -203,7 +205,7 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
           acao={
             podeEditar && (
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => onEscolher(e.clienteId, 'carteira')}>
-                Editar o escopo na ficha
+                Mudar o escopo na ficha
               </Button>
             )
           }
@@ -254,43 +256,45 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
       {lista.length === 0 ? (
         <EstadoVazio compacto titulo="Nenhum título a receber" descricao={`Os títulos vêm do ${e.erp.provedor} na sincronização.`} />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas a receber">
-          {lista.map((c) => {
-            const t = c.etapa !== 'recebida' ? credito(c) : undefined
-            return (
-              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 basis-56">
-                  <span className="block">{c.contraparte}</span>
-                  <span className="text-muted-foreground block text-xs">
-                    {c.categoria} · vence {dataCurta(c.vencimento)}
-                    {c.etapa === 'atrasada' && ` · ${-diasAte(c.vencimento)} dias de atraso`}
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas a receber">
+            {lista.map((c) => {
+              const t = c.etapa !== 'recebida' ? credito(c) : undefined
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 basis-56">
+                    <span className="block">{c.contraparte}</span>
+                    <span className="text-muted-foreground block text-xs">
+                      {c.categoria} · vence {dataCurta(c.vencimento)}
+                      {c.etapa === 'atrasada' && ` · ${-diasAte(c.vencimento)} dias de atraso`}
+                    </span>
+                    {c.alerta && <span className="text-muted-foreground block text-xs">{c.alerta}</span>}
+                    {t && <span className="text-success-text block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}
                   </span>
-                  {c.alerta && <span className="text-muted-foreground block text-xs">{c.alerta}</span>}
-                  {t && <span className="text-success-text block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}
-                </span>
-                <Badge variant={c.etapa === 'atrasada' ? 'erro' : c.etapa === 'recebida' ? 'sucesso' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
-                <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
-                {c.etapa !== 'recebida' && (
-                  <SePode ferramenta="conta_receber.baixar" alvo={{ cliente_id: e.clienteId }}>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="rounded-full"
-                      onClick={() =>
-                        executar(() => {
-                          if (t) conciliacaoOperacao.conciliar(t.id, c.categoria)
-                          return repos.bpo.contas.marcarPaga(c.id)
-                        }, { sucesso: t ? `Baixa de ${c.contraparte} com o extrato (conciliado)` : `Baixa de ${c.contraparte} registrada` })
-                      }
-                    >
-                      <CheckIcon /> {t ? 'Baixar com o extrato' : 'Dar baixa'}
-                    </Button>
-                  </SePode>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <Badge variant={c.etapa === 'atrasada' ? 'erro' : c.etapa === 'recebida' ? 'sucesso' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
+                  <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
+                  {c.etapa !== 'recebida' && (
+                    <SePode ferramenta="conta_receber.baixar" alvo={{ cliente_id: e.clienteId }}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full"
+                        onClick={() =>
+                          executar(() => {
+                            if (t) conciliacaoOperacao.conciliar(t.id, c.categoria)
+                            return repos.bpo.contas.marcarPaga(c.id)
+                          }, { sucesso: t ? `Baixa de ${c.contraparte} com o extrato (conciliado)` : `Baixa de ${c.contraparte} registrada` })
+                        }
+                      >
+                        <CheckIcon /> {t ? 'Baixar com o extrato' : 'Dar baixa'}
+                      </Button>
+                    </SePode>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       )}
       <Regra>Emitir boleto e Pix pela subconta da empresa é de fase posterior (10, 3.10, B13); até lá, o cliente do cliente é cobrado pelo {e.erp.modo === 'E3' ? 'canal que a empresa já usa' : e.erp.provedor}. A baixa entra na conciliação.</Regra>
     </Caixa>
@@ -350,13 +354,13 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                 <li key={b.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                   <BankIcon className="text-muted-foreground size-5 shrink-0" />
                   <span className="min-w-0 flex-1 basis-48">
-                    <span className="block truncate">{b.nome}</span>
+                    <span className="block truncate" title={b.nome}>{b.nome}</span>
                     <span className="text-muted-foreground block text-xs">
                       {b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : b.via === 'ofx' ? 'arquivo OFX' : 'lançado à mão'} · lido {dataHora(b.saldo_em)}
                       {vence !== null && <span className={cn(vence <= 30 && 'text-warning-text')}> · consentimento até {dataCurta(b.consentimento_ate)}</span>}
                     </span>
                   </span>
-                  <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo)}</span>
+                  <span className={cn('shrink-0 whitespace-nowrap tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo)}</span>
                 </li>
               )
             })}
@@ -407,30 +411,32 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
         {conciliadas.length > 0 && (
           <>
             <span className="text-muted-foreground pt-2 text-xs">Conciliadas por último</span>
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Conciliadas">
-              {conciliadas.map((t) => {
-                const b = baixaDe(t)
-                return (
-                  <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-                    <span className="min-w-0 flex-1 basis-48">
-                      <span className="block truncate font-mono text-xs">{t.descricao}</span>
-                      <span className="text-muted-foreground block text-xs">
-                        {dataCurta(t.data)} · {t.categoria} · {t.conciliada_por}
+            <ListaRolavel>
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Conciliadas">
+                {conciliadas.map((t) => {
+                  const b = baixaDe(t)
+                  return (
+                    <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                      <span className="min-w-0 flex-1 basis-48">
+                        <span className="block truncate font-mono text-xs" title={t.descricao}>{t.descricao}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {dataCurta(t.data)} · {t.categoria} · {t.conciliada_por}
+                        </span>
                       </span>
-                    </span>
-                    <Badge variant={b === 'manual_pendente' ? 'destaque' : 'outline'}>{b === 'erp' ? `baixa no ${e.erp.provedor}` : b === 'manual_pendente' ? 'lançar no ERP' : b === 'manual_feita' ? 'lançada à mão' : 'conciliada'}</Badge>
-                    <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
-                    {b !== 'manual_feita' && (
-                      <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
-                        <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
-                          <ArrowCounterClockwiseIcon />
-                        </Button>
-                      </SePode>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+                      <Badge variant={b === 'manual_pendente' ? 'destaque' : 'outline'}>{b === 'erp' ? `baixa no ${e.erp.provedor}` : b === 'manual_pendente' ? 'lançar no ERP' : b === 'manual_feita' ? 'lançada à mão' : 'conciliada'}</Badge>
+                      <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
+                      {b !== 'manual_feita' && (
+                        <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
+                          <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
+                            <ArrowCounterClockwiseIcon />
+                          </Button>
+                        </SePode>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </ListaRolavel>
           </>
         )}
       </Caixa>
@@ -459,16 +465,18 @@ export function SecaoLancamentos({ e }: { e: EmpresaVista }) {
         {comandos.length === 0 ? (
           <EstadoVazio compacto titulo="Nenhum comando hoje" descricao="Concilie o extrato ou lance uma conta: o comando aparece aqui com quem mandou e quando." />
         ) : (
-          <ol className="border-border/70 flex flex-col gap-2 border-l pl-3" aria-label="Comandos ao ERP">
-            {comandos.map((c) => (
-              <li key={c.id} className="text-sm">
-                <span className="block">{c.texto}</span>
-                <span className="text-muted-foreground text-xs">
-                  {dataHora(noDiaDaDemo(c.criado_em))} · {c.ator_nome ?? c.ator_tipo} · {c.ferramenta}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <ListaRolavel>
+            <ol className="border-border/70 flex flex-col gap-2 border-l pl-3" aria-label="Comandos ao ERP">
+              {comandos.map((c) => (
+                <li key={c.id} className="text-sm">
+                  <span className="block">{c.texto}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {dataHora(noDiaDaDemo(c.criado_em))} · {c.ator_nome ?? c.ator_tipo} · {c.ferramenta}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </ListaRolavel>
         )}
         <SeloDemonstracao fonte={`API do ${e.erp.provedor}`} />
       </Caixa>
@@ -496,40 +504,42 @@ export function SecaoLancamentos({ e }: { e: EmpresaVista }) {
       {total === 0 ? (
         <EstadoVazio compacto icone={CheckIcon} titulo={`Tudo lançado no ${e.erp.provedor}`} descricao="O espelho e o ERP batem até o último arquivo importado." />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label={`Lançar no ${e.erp.provedor}`}>
-          {contas.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-              <span className="min-w-0 flex-1 basis-48">
-                <span className="block">Conta a pagar: {c.contraparte}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {c.categoria} · vence {dataCurta(c.vencimento)} · lançada na plataforma por {c.digitado_por_nome}
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label={`Lançar no ${e.erp.provedor}`}>
+            {contas.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="block">Conta a pagar: {c.contraparte}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {c.categoria} · vence {dataCurta(c.vencimento)} · lançada na plataforma por {c.digitado_por_nome}
+                  </span>
                 </span>
-              </span>
-              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
-              <SePode ferramenta="erp.lancar" alvo={{ cliente_id: e.clienteId }}>
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarContaLancada(c.id), { sucesso: `${c.contraparte} lançada no ${e.erp.provedor}` })}>
-                  <CheckIcon /> Lancei no {e.erp.provedor}
-                </Button>
-              </SePode>
-            </li>
-          ))}
-          {baixas.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-              <span className="min-w-0 flex-1 basis-48">
-                <span className="block font-mono text-xs">Baixa: {t.descricao}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {dataCurta(t.data)} · {t.categoria} · conciliada por {t.conciliada_por}
+                <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
+                <SePode ferramenta="erp.lancar" alvo={{ cliente_id: e.clienteId }}>
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarContaLancada(c.id), { sucesso: `${c.contraparte} lançada no ${e.erp.provedor}` })}>
+                    <CheckIcon /> Lancei no {e.erp.provedor}
+                  </Button>
+                </SePode>
+              </li>
+            ))}
+            {baixas.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="block font-mono text-xs">Baixa: {t.descricao}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {dataCurta(t.data)} · {t.categoria} · conciliada por {t.conciliada_por}
+                  </span>
                 </span>
-              </span>
-              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
-              <SePode ferramenta="erp.baixar" alvo={{ cliente_id: e.clienteId }}>
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarBaixaLancada(t.id), { sucesso: `Baixa lançada no ${e.erp.provedor} (manual)` })}>
-                  <CheckIcon /> Lancei no {e.erp.provedor}
-                </Button>
-              </SePode>
-            </li>
-          ))}
-        </ul>
+                <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
+                <SePode ferramenta="erp.baixar" alvo={{ cliente_id: e.clienteId }}>
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarBaixaLancada(t.id), { sucesso: `Baixa lançada no ${e.erp.provedor} (manual)` })}>
+                    <CheckIcon /> Lancei no {e.erp.provedor}
+                  </Button>
+                </SePode>
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       )}
       {feitas.length > 0 && (
         <>

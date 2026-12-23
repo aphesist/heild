@@ -1,11 +1,11 @@
-import { BankIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
+import { BankIcon, ChartBarIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
-import { useAcao, useConfirmar } from '@/components/kit'
+import { EstadoVazio, useAcao, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, Segmentado } from '@/components/ui/formulario'
 import { repos } from '@/nucleo/repositorios'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, Nota, PaginaFin, Pergunta } from './comum'
+import { brl, comSinal, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, PaginaFin, Pergunta } from './comum'
 import { ConectarConta } from './configuracao'
 import { projecaoCaixa, useFin, usePodeFin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
@@ -39,6 +39,8 @@ export function CaixaTela() {
   const p = presets.find((x) => x.valor === preset)!
   const aj = preset === 'livre' ? { e: Number(livre.e.replace(',', '.')) || 0, s: Number(livre.s.replace(',', '.')) || 0 } : { e: p.e, s: p.s }
   const d = projecaoCaixa(fin, aj.e, aj.s)
+  // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
+  const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)
   const sobra = d.entradas.reduce((s, v, i) => s + (i >= d.inicio ? v - d.saidas[i] : 0), 0)
   const aPagar30 = fin.contasPagar.filter((x) => x.situacao !== 'paga' && x.situacao !== 'cancelada' && diasEntre(HOJE, x.vencimento) <= 30).reduce((s, x) => s + x.valor, 0)
   const bancos = fin.contasBancarias.map((b) => ({ id: b.id, nome: b.nome, saldo: b.saldo, atualizado: b.situacao === 'consentimento_vencido' ? `parado desde ${dataCurta(b.saldo_em.slice(0, 10))} (consentimento vencido)` : b.saldo_em.slice(0, 10) === HOJE ? `hoje ${b.saldo_em.slice(11, 16)}` : dataCurta(b.saldo_em.slice(0, 10)), via: b.origem === 'open_finance' ? 'Open Finance' : b.origem === 'api_banco' ? 'API do banco' : b.origem === 'ofx' ? 'OFX' : 'manual', fatura: b.fatura_fecha ?? undefined }))
@@ -51,8 +53,8 @@ export function CaixaTela() {
 
       <CartoesDaAba fin={fin} aba="caixa" />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-        <Caixa>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+        <Caixa data-pilha>
           <Pergunta descricao="Com a origem de cada saldo.">Quanto temos?</Pergunta>
           <SaldosContas
             bancos={bancos}
@@ -68,7 +70,11 @@ export function CaixaTela() {
         </Caixa>
         <Caixa>
           <Pergunta descricao={d.completo ? 'Realizado de junho a outubro; projetado (listrado) de novembro em diante.' : 'Tudo projetado (listrado) a partir dos contratos.'}>Vai sobrar dinheiro nos próximos meses?</Pergunta>
-          <FluxoMensal d={d} />
+          {temFluxo ? (
+            <FluxoMensal d={d} />
+          ) : (
+            <EstadoVazio compacto icone={ChartBarIcon} titulo="Ainda sem o que projetar" descricao="A projeção nasce dos contratos e das contas recorrentes. Traga o financeiro atual em Configurar ou crie o primeiro contrato." />
+          )}
         </Caixa>
       </div>
 
@@ -102,42 +108,41 @@ export function CaixaTela() {
           </span>
         )}
         {fin.cenarios.length > 0 && (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {fin.cenarios.map((c) => {
-              const x = projecaoCaixa(fin, c.ajuste_entradas, c.ajuste_saidas)
-              const s = x.entradas.reduce((t, v, i) => t + (i >= x.inicio ? v - x.saidas[i] : 0), 0)
-              return (
-                <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                  <span className="min-w-0 grow basis-40">
-                    <span className="block">{c.nome}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      entradas {c.ajuste_entradas >= 0 ? '+' : ''}
-                      {c.ajuste_entradas} mil/mês · saídas {c.ajuste_saidas >= 0 ? '+' : ''}
-                      {c.ajuste_saidas} mil/mês · por {c.autor}
+          <ListaRolavel>
+            <ul className="divide-border/70 flex flex-col divide-y">
+              {fin.cenarios.map((c) => {
+                const x = projecaoCaixa(fin, c.ajuste_entradas, c.ajuste_saidas)
+                const s = x.entradas.reduce((t, v, i) => t + (i >= x.inicio ? v - x.saidas[i] : 0), 0)
+                return (
+                  <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                    <span className="min-w-0 grow basis-40">
+                      <span className="block">{c.nome}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        entradas {comSinal(c.ajuste_entradas)} mil/mês · saídas {comSinal(c.ajuste_saidas)} mil/mês · por {c.autor}
+                      </span>
                     </span>
-                  </span>
-                  <span className="tabular-nums">{brl(s * 1000)}</span>
-                  {pode && (
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      className="rounded-full"
-                      aria-label={`Excluir o cenário ${c.nome}`}
-                      onClick={async () => {
-                        if (!(await confirmar({ titulo: `Excluir o cenário “${c.nome}”?`, acao: 'Excluir', perigo: true }))) return
-                        const antes = executar(() => repos.cenariosCaixa.excluir(c.id))
-                        if (antes) executar(() => undefined, { sucesso: 'Cenário excluído.', desfazer: () => repos.cenariosCaixa.reverter(antes) })
-                      }}
-                    >
-                      <TrashIcon />
-                    </Button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(s * 1000)}</span>
+                    {pode && (
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="rounded-full"
+                        aria-label={`Excluir o cenário ${c.nome}`}
+                        onClick={async () => {
+                          if (!(await confirmar({ titulo: `Excluir o cenário “${c.nome}”?`, acao: 'Excluir', perigo: true }))) return
+                          const antes = executar(() => repos.cenariosCaixa.excluir(c.id))
+                          if (antes) executar(() => undefined, { sucesso: 'Cenário excluído.', desfazer: () => repos.cenariosCaixa.reverter(antes) })
+                        }}
+                      >
+                        <TrashIcon />
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </ListaRolavel>
         )}
-        {!fin.contratos.length && <Nota>Sem contratos, a projeção fica zerada: traga o financeiro atual em Configurar.</Nota>}
       </Caixa>
 
       {modal && <ConectarConta onFechar={() => setModal(false)} />}

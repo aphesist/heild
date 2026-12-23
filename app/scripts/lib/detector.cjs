@@ -2,7 +2,7 @@
 // roda dentro da página (page.evaluate) e devolve os achados por regra:
 //   texto-cortado          texto cortado sem reticências, ou com reticências e sem título
 //   sobreposicao           dois irmãos que se cobrem (inclui o conteúdo que vaza para o vizinho)
-//   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada)
+//   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada, ou esmaecendo o vazio entre duas linhas)
 //   rolagem-lateral        a página rola de lado, ou o conteúdo é mais largo que a área e some
 //   toque                  alvo de toque menor que 44px (só nas larguras com toque)
 //   contraste              texto abaixo do AA (4,5:1; 3:1 no texto grande)
@@ -48,6 +48,9 @@ function detectar(opcoes) {
     if (b.right <= 0 || b.left >= window.innerWidth) return false
     const s = cs(el)
     if (s.visibility === 'hidden' || s.display === 'none' || parseFloat(s.opacity) < 0.05) return false
+    // Conteúdo de <details> fechado tem caixa, mas não aparece: não cobre nem vaza.
+    const fechado = el.closest('details:not([open])')
+    if (fechado && el !== fechado && !el.closest('summary')) return false
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
       const sa = cs(a)
       if (sa.display === 'none' || parseFloat(sa.opacity) < 0.05) return false
@@ -132,8 +135,25 @@ function detectar(opcoes) {
   }
   // Texto espremido: numa linha flex, o texto vira uma coluna estreita (três linhas ou mais em menos de 7em)
   // enquanto os vizinhos ficam inteiros; o certo é os vizinhos descerem de linha.
+  // Em qualquer arranjo (grade ou botão), quatro linhas ou mais em menos de 4em é uma letra ou sílaba por linha.
+  const linhasDe = (el) => {
+    const r = document.createRange()
+    const topos = new Set()
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue
+      r.selectNodeContents(n)
+      for (const q of r.getClientRects()) if (q.width > 1) topos.add(Math.round(q.top))
+    }
+    return topos.size
+  }
   for (const el of comTexto) {
     if (!visivel(el)) continue
+    const n = linhasDe(el)
+    const w = el.getBoundingClientRect().width
+    if (n >= 4 && (w < (parseFloat(cs(el).fontSize) || 14) * 4 || n * 3 > (el.innerText || '').trim().length)) {
+      add('texto-espremido', `${n} linhas em ${Math.round(w)}px: ${desc(el)}`, el)
+      continue
+    }
     const pai = el.closest('div, li, section, article, header, footer, button, label, a')
     const linha = pai && pai.parentElement
     if (!linha) continue
@@ -180,7 +200,7 @@ function detectar(opcoes) {
     if (!corta(el)) {
       for (const f of el.children) {
         const sf = cs(f)
-        if (!fluxo(f) || decorativo(f) || sf.display === 'none' || sf.visibility === 'hidden' || parseFloat(sf.opacity) < 0.05) continue
+        if (!fluxo(f) || decorativo(f) || (el.tagName === 'DETAILS' && !el.open && f.tagName !== 'SUMMARY') || sf.display === 'none' || sf.visibility === 'hidden' || parseFloat(sf.opacity) < 0.05) continue
         const fb = tintaDe(f)
         if (!fb || fb.right - fb.left < 1) continue
         r = r ? { left: Math.min(r.left, fb.left), right: Math.max(r.right, fb.right), top: Math.min(r.top, fb.top), bottom: Math.max(r.bottom, fb.bottom) } : { ...fb }
@@ -242,6 +262,23 @@ function detectar(opcoes) {
         const abaixo = el.scrollHeight - el.clientHeight - el.scrollTop > 4
         const fim = Math.max(px(s.getPropertyValue('--esmaecer-fim')), px(s.getPropertyValue('--esmaecer-js-fim')))
         if (abaixo && fim < 1) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o fim não esmaece: ${desc(el)}`, el)
+        // Lista dentro da página: o esmaecido precisa cair sobre algo que se vê. Se cai no respiro entre duas linhas, nada diz que há mais.
+        // Vale a metade de baixo da faixa: na de cima o texto ainda está quase inteiro e não parece cortado.
+        else if (abaixo && el.tagName !== 'MAIN' && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
+          const b = el.getBoundingClientRect()
+          const naFaixa = (r) => r.width > 2 && Math.min(r.bottom, b.bottom - 4) - Math.max(r.top, b.bottom - fim / 2) >= 4
+          const visto = [...el.querySelectorAll('*')].some((f) => {
+            if (!naFaixa(f.getBoundingClientRect())) return false
+            if (/^(svg|IMG|CANVAS|INPUT|BUTTON)$/.test(f.tagName)) return true
+            return [...f.childNodes].some((t) => {
+              if (t.nodeType !== 3 || !t.data.trim()) return false
+              const faixa = document.createRange()
+              faixa.selectNodeContents(t)
+              return [...faixa.getClientRects()].some(naFaixa)
+            })
+          })
+          if (!visto) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o esmaecido cai no vazio entre as linhas: ${desc(el)}`, el)
+        }
       }
       if (x) {
         const direita = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
@@ -441,7 +478,9 @@ function detectar(opcoes) {
         if (vao > 96) add('vao', `${Math.round(vao)}px vazios sob ${desc(k)}`, k)
       }
       if (kb.height >= 200 && k.tagName !== 'ARTICLE' && g.getAttribute('role') !== 'grid') {
-        const netos = [...k.children].filter(existe)
+        // Invólucro `display: contents` não tem caixa: quem ocupa o espaço são os filhos dele.
+        const abrir = (n) => (cs(n).display === 'contents' ? [...n.children].flatMap(abrir) : [n])
+        const netos = [...k.children].flatMap(abrir).filter(existe)
         if (netos.length) {
           const fimConteudo = Math.max(...netos.map((n) => n.getBoundingClientRect().bottom))
           const vao = kb.bottom - px(cs(k).paddingBottom) - fimConteudo

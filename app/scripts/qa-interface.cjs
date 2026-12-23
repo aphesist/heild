@@ -151,6 +151,9 @@ function medir(toque) {
         const n = (v) => parseFloat(v) || 0
         w = Math.max(w, b.width - n(cs.left) - n(cs.right))
         h = Math.max(h, b.height - n(cs.top) - n(cs.bottom))
+        // Área com tamanho próprio (a do .valor-editavel tem 44px centrados no toque), como no ui-lab-qa.cjs.
+        w = Math.max(w, n(cs.width))
+        h = Math.max(h, n(cs.height))
       }
       // Caixa e rádio nativos: 24px bastam (WCAG 2.5.8) quando não há rótulo maior em volta.
       const minimo = el.type === 'checkbox' || el.type === 'radio' ? 23.5 : 43.5
@@ -207,7 +210,8 @@ function medir(toque) {
     filhos.forEach((k, i) => {
       const kb = rs[i]
       const abaixo = rs.some((o, j) => j !== i && o.top >= kb.bottom - 2 && o.left < kb.right - 4 && o.right > kb.left + 4)
-      if (abaixo) return
+      // Colunas empilhadas (data-pilha) e lateral presa ao topo: o fim da mais curta é o desenho do padrão.
+      if (abaixo || k.hasAttribute('data-pilha') || getComputedStyle(k).position === 'sticky') return
       const vizinhos = rs.filter((o, j) => j !== i && o.top < kb.bottom && o.bottom > kb.top)
       const fundoLinha = Math.max(kb.bottom, ...vizinhos.map((o) => o.bottom))
       const vao = Math.min(fundoLinha, gb.bottom) - kb.bottom

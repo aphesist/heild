@@ -1,14 +1,16 @@
-import { BarcodeIcon, CheckIcon, EnvelopeSimpleIcon, FileArrowUpIcon, GearSixIcon, PlusIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
+import { BarcodeIcon, CheckIcon, EnvelopeSimpleIcon, FileArrowUpIcon, PlusIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
-import { BotaoAcoes, CaixaSelecao, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
+import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { ContaPagarFin } from '@/nucleo/modelo/financeiro'
+import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, ModaisConfig, Nota, PaginaFin, Pergunta } from './comum'
+import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta, plural } from './comum'
+import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
 
@@ -34,7 +36,7 @@ export function ContasPagarTela() {
   const podeAprovarFerr = usePodeFin('conta_pagar.aprovar')
   const podeAprovar = limite > 0 && podeAprovarFerr
   const [filtro, setFiltro] = useState<'aguardando' | 'agendada' | 'paga' | 'todas'>('aguardando')
-  const [modal, setModal] = useState<'capturar' | 'alcadas' | { tipo: 'classificar' | 'conferir' | 'comprovante'; c: ContaPagarFin } | null>(null)
+  const [modal, setModal] = useState<'capturar' | { tipo: 'classificar' | 'conferir' | 'comprovante'; c: ContaPagarFin } | null>(null)
   const naFila = (c: ContaPagarFin) => c.situacao === 'capturada' || c.situacao === 'classificada' || c.situacao === 'aguardando_aprovacao' || c.situacao === 'aprovada'
   const lista = fin.contasPagar.filter((c) => (filtro === 'todas' ? c.situacao !== 'cancelada' : filtro === 'aguardando' ? naFila(c) : c.situacao === filtro))
   const aAprovar = fin.contasPagar.filter((c) => c.situacao === 'aguardando_aprovacao')
@@ -84,7 +86,7 @@ export function ContasPagarTela() {
 
   return (
     <PaginaFin fin={fin}>
-      <CabecalhoFin titulo="Contas a pagar" exportar="pagar" status={`${aAprovar.length} esperam aprovação, ${aAprovar.filter((c) => c.alerta).length} com alerta; capturo do DDA e do e-mail sozinho, pagar é sempre de uma pessoa`} sub={`${aAprovar.length} a aprovar · ${brl(aAprovar.reduce((s, c) => s + c.valor, 0), true)} · aprovar agenda; a liberação final é no banco`}>
+      <CabecalhoFin titulo="Contas a pagar" exportar="pagar" status={`${plural(aAprovar.length, 'espera', 'esperam')} aprovação, ${aAprovar.filter((c) => c.alerta).length} com alerta; capturo do DDA e do e-mail sozinho, pagar é sempre de uma pessoa`} sub={`${aAprovar.length} a aprovar · ${brl(aAprovar.reduce((s, c) => s + c.valor, 0), true)} · aprovar agenda; a liberação final é no banco`}>
         {podeCapturar && (
           <>
             <Button size="sm" className="rounded-full" onClick={() => setModal('capturar')}>
@@ -99,159 +101,153 @@ export function ContasPagarTela() {
 
       <CartoesDaAba fin={fin} aba="pagar" />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Caixa data-pilha>
-          <Pergunta descricao={limite === Infinity ? `Você aprova qualquer valor; acima de ${brl(dois)} também o segundo sócio.` : limite > 0 ? `Você aprova até ${brl(limite)}; acima disso, o cartão vai ao Administrador.` : 'Você vê a fila; aprovar é do Gestor do Financeiro e do Administrador.'}>Fila por estado</Pergunta>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmentado
-              rotulo="Estado das contas"
-              valor={filtro}
-              onMudar={(v) => {
-                setFiltro(v)
-                selecao.limpar()
-              }}
-              opcoes={[
-                { valor: 'aguardando', rotulo: `A aprovar (${fin.contasPagar.filter(naFila).length})` },
-                { valor: 'agendada', rotulo: 'Agendadas' },
-                { valor: 'paga', rotulo: 'Pagas' },
-                { valor: 'todas', rotulo: 'Todas' },
-              ]}
-            />
-            <span className="flex-1" />
-            {podeAprovar && selecao.quantos > 0 ? (
-              <Button size="sm" className="rounded-full" onClick={() => aprovar(selecao.selecionados)}>
-                <CheckIcon /> Aprovar e agendar {selecao.quantos}
-              </Button>
-            ) : (
-              podeAprovar &&
-              aprovaveis.length > 0 && (
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => selecao.alternarTodos()}>
-                  Marcar as {aprovaveis.length} dentro da sua alçada
+      <DuasPilhas
+        lateral
+        esquerda={
+          <Caixa>
+            <Pergunta descricao={limite === Infinity ? `Você aprova qualquer valor; acima de ${brl(dois)} também o segundo sócio.` : limite > 0 ? `Você aprova até ${brl(limite)}; acima disso, o cartão vai ao Administrador.` : 'Você vê a fila; aprovar é do Gestor do Financeiro e do Administrador.'}>Fila por estado</Pergunta>
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmentado
+                rotulo="Estado das contas"
+                valor={filtro}
+                onMudar={(v) => {
+                  setFiltro(v)
+                  selecao.limpar()
+                }}
+                opcoes={[
+                  { valor: 'aguardando', rotulo: `A aprovar (${fin.contasPagar.filter(naFila).length})` },
+                  { valor: 'agendada', rotulo: 'Agendadas' },
+                  { valor: 'paga', rotulo: 'Pagas' },
+                  { valor: 'todas', rotulo: 'Todas' },
+                ]}
+              />
+              <span className="flex-1" />
+              {podeAprovar && selecao.quantos > 0 ? (
+                <Button size="sm" className="rounded-full" onClick={() => aprovar(selecao.selecionados)}>
+                  <CheckIcon /> Aprovar e agendar {selecao.quantos}
                 </Button>
-              )
-            )}
-          </div>
-          {!lista.length ? (
-            <EstadoVazio compacto icone={ReceiptIcon} titulo="Nada neste estado" descricao="As contas chegam sozinhas do DDA e do e-mail, ou você lança à mão." />
-          ) : (
-            <ul className="divide-border/70 flex flex-col divide-y">
-              {lista.map((c) => {
-                const acima = c.valor > limite
-                const centro = fin.centros.find((x) => x.id === c.centro_custo_id)?.nome
-                const marcavel = podeAprovar && aprovaveis.some((x) => x.id === c.id)
-                return (
-                  <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-                    {podeAprovar && <CaixaSelecao marcado={selecao.marcado(c.id)} onMudar={(i) => marcavel && selecao.alternar(c.id, i)} rotulo={`Marcar ${c.fornecedor}`} className={marcavel ? '' : 'pointer-events-none opacity-30'} />}
-                    <span className="min-w-0 flex-1 basis-56">
-                      <span className="block truncate">{c.fornecedor}</span>
-                      <span className="text-muted-foreground block truncate text-xs">
-                        {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {rotuloOrigem[c.origem]}
-                        {c.aprovador_nome && ` · aprovada por ${c.aprovador_nome}`}
-                      </span>
-                      {c.alerta && (
-                        <span className="text-foreground flex items-center gap-1 text-xs">
-                          <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
-                        </span>
-                      )}
-                    </span>
-                    <Badge variant={c.situacao === 'aguardando_aprovacao' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className="hidden sm:inline-flex">
-                      {rotuloSituacao[c.situacao]}
-                    </Badge>
-                    <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
-                    {podeCapturar && c.situacao === 'aguardando_aprovacao' && c.alerta && (
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal({ tipo: 'conferir', c })}>
-                        Conferir
-                      </Button>
-                    )}
-                    {c.situacao === 'aguardando_aprovacao' && !c.alerta && acima && podeCapturar && (
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => pedirAprovacao(c)}>
-                        Pedir aprovação
-                      </Button>
-                    )}
-                    {podeCapturar && (
-                      <BotaoAcoes
-                        rotulo={`Ações de ${c.fornecedor}`}
-                        acoes={[
-                          { rotulo: 'Classificar e ratear', motivo: c.situacao === 'paga' ? 'já paga' : undefined, onSelecionar: () => setModal({ tipo: 'classificar', c }) },
-                          { rotulo: 'Aprovar e agendar', motivo: !podeAprovar ? 'fora da sua alçada' : c.situacao !== 'aguardando_aprovacao' ? 'não está a aprovar' : c.alerta ? 'confira o alerta antes' : acima ? `acima da sua alçada (${brl(limite)})` : c.valor > dois ? `acima de ${brl(dois)}: dois aprovadores (cartão)` : undefined, onSelecionar: () => aprovar([c.id]) },
-                          { rotulo: 'Anexar comprovante (baixa)', motivo: c.situacao !== 'agendada' && c.situacao !== 'aprovada' ? 'só depois de agendada' : undefined, onSelecionar: () => setModal({ tipo: 'comprovante', c }) },
-                          {
-                            rotulo: 'Descartar',
-                            perigo: true,
-                            separar: true,
-                            motivo: c.situacao === 'paga' ? 'já paga' : undefined,
-                            onSelecionar: async () => {
-                              const motivo = await confirmar({ titulo: `Descartar ${c.fornecedor}?`, descricao: 'A conta sai da fila; fica no histórico com o motivo.', acao: 'Descartar', perigo: true, exigirMotivo: true })
-                              if (typeof motivo === 'string') executar(() => repos.contasPagar.cancelar(c.id, motivo), { sucesso: 'Conta descartada.' })
-                            },
-                          },
-                        ]}
-                      />
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </Caixa>
-        <div data-pilha className="flex flex-col gap-4">
-          <Caixa>
-            <Pergunta>Vencem nos próximos 7 dias</Pergunta>
-            {!semana.length && <p className="text-muted-foreground text-sm">Nada vence esta semana.</p>}
-            <ul className="flex flex-col gap-1.5">
-              {semana.map((c) => (
-                <li key={c.id} className="flex items-center gap-2 text-sm">
-                  <span className="text-muted-foreground w-11 shrink-0 text-xs tabular-nums">{dataCurta(c.vencimento)}</span>
-                  <span className="min-w-0 flex-1 truncate">{c.fornecedor}</span>
-                  <span className="tabular-nums">{brl(c.valor, true)}</span>
-                </li>
-              ))}
-            </ul>
-          </Caixa>
-          <Caixa>
-            <Pergunta descricao="O integrante lê, classifica e checa duplicidade; você só aprova.">Chegam sozinhas</Pergunta>
-            <ul className="flex flex-col gap-2 text-sm">
-              {[
-                { icone: <ReceiptIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'DDA do Itaú', detalhe: 'boletos emitidos contra o CNPJ do escritório', n: fin.contasPagar.filter((c) => c.origem === 'dda').length },
-                { icone: <EnvelopeSimpleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'financeiro@ (e-mail)', detalhe: 'boletos e notas que chegam por e-mail', n: fin.contasPagar.filter((c) => c.origem === 'email').length },
-                { icone: <ReceiptIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'Recorrentes', detalhe: 'aluguel, folha, assinaturas (geradas no dia 1)', n: fin.contasPagar.filter((c) => c.origem === 'recorrente').length },
-              ].map((f) => (
-                <li key={f.fonte} className="flex items-start gap-2">
-                  {f.icone}
-                  <span className="min-w-0 flex-1">
-                    <span className="block">{f.fonte}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {f.detalhe} · {f.n} no mês
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <SeloDemonstracao fonte="DDA e caixa de e-mail (simulados)" />
-          </Caixa>
-          <Caixa className="flex-1">
-            <Pergunta
-              acao={
-                usuario.papel === 'administrador' && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('alcadas')}>
-                    <GearSixIcon /> Editar
+              ) : (
+                podeAprovar &&
+                aprovaveis.length > 0 && (
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => selecao.alternarTodos()}>
+                    Marcar as {aprovaveis.length} dentro da sua alçada
                   </Button>
                 )
-              }
-            >
-              Alçadas
-            </Pergunta>
-            <ul className="flex flex-col gap-1.5 text-sm">
-              <li>até {brl(fin.politica?.limite_gestor ?? 5000)}: Gestor com o setor Financeiro</li>
-              <li>até {brl(dois)}: Administrador</li>
-              <li>acima: Administrador + segundo sócio</li>
-            </ul>
+              )}
+            </div>
+            {!lista.length ? (
+              <EstadoVazio compacto icone={ReceiptIcon} titulo="Nada neste estado" descricao="As contas chegam sozinhas do DDA e do e-mail, ou você lança à mão." />
+            ) : (
+              <ListaRolavel principal>
+                <ul className="divide-border/70 flex flex-col divide-y">
+                  {lista.map((c) => {
+                    const acima = c.valor > limite
+                    const centro = fin.centros.find((x) => x.id === c.centro_custo_id)?.nome
+                    const marcavel = podeAprovar && aprovaveis.some((x) => x.id === c.id)
+                    return (
+                      <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+                        {podeAprovar && <CaixaSelecao marcado={selecao.marcado(c.id)} onMudar={(i) => marcavel && selecao.alternar(c.id, i)} rotulo={`Marcar ${c.fornecedor}`} className={marcavel ? '' : 'pointer-events-none opacity-30'} />}
+                        <span className="min-w-0 flex-1 basis-56">
+                          <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
+                          <span className="text-muted-foreground block text-xs">
+                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {rotuloOrigem[c.origem]}
+                            {c.aprovador_nome && ` · aprovada por ${c.aprovador_nome}`}
+                          </span>
+                          {c.alerta && (
+                            <span className="text-foreground flex items-center gap-1 text-xs">
+                              <WarningIcon className="text-warning size-3.5 shrink-0" weight="fill" /> {c.alerta}
+                            </span>
+                          )}
+                        {podeCapturar && c.situacao === 'aguardando_aprovacao' && c.alerta && (
+                          <Button size="sm" variant="ghost" className="-ml-3 rounded-full" onClick={() => setModal({ tipo: 'conferir', c })}>
+                            Conferir
+                          </Button>
+                        )}
+                        {c.situacao === 'aguardando_aprovacao' && !c.alerta && acima && podeCapturar && (
+                          <Button size="sm" variant="ghost" className="-ml-3 rounded-full" onClick={() => pedirAprovacao(c)}>
+                            Pedir aprovação
+                          </Button>
+                        )}
+                        </span>
+                        <Badge variant={c.situacao === 'aguardando_aprovacao' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className={cn(filtro !== 'todas' && 'hidden sm:inline-flex')}>
+                          {rotuloSituacao[c.situacao]}
+                        </Badge>
+                        <span className="ml-auto min-w-28 shrink-0 text-right whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+                        {podeCapturar && (
+                          <BotaoAcoes
+                            rotulo={`Ações de ${c.fornecedor}`}
+                            acoes={[
+                              { rotulo: 'Classificar e ratear', motivo: c.situacao === 'paga' ? 'já paga' : undefined, onSelecionar: () => setModal({ tipo: 'classificar', c }) },
+                              { rotulo: 'Aprovar e agendar', motivo: !podeAprovar ? 'fora da sua alçada' : c.situacao !== 'aguardando_aprovacao' ? 'não está a aprovar' : c.alerta ? 'confira o alerta antes' : acima ? `acima da sua alçada (${brl(limite)})` : c.valor > dois ? `acima de ${brl(dois)}: dois aprovadores (cartão)` : undefined, onSelecionar: () => aprovar([c.id]) },
+                              { rotulo: 'Anexar comprovante (baixa)', motivo: c.situacao !== 'agendada' && c.situacao !== 'aprovada' ? 'só depois de agendada' : undefined, onSelecionar: () => setModal({ tipo: 'comprovante', c }) },
+                              {
+                                rotulo: 'Descartar',
+                                perigo: true,
+                                separar: true,
+                                motivo: c.situacao === 'paga' ? 'já paga' : undefined,
+                                onSelecionar: async () => {
+                                  const motivo = await confirmar({ titulo: `Descartar ${c.fornecedor}?`, descricao: 'A conta sai da fila; fica no histórico com o motivo.', acao: 'Descartar', perigo: true, exigirMotivo: true })
+                                  if (typeof motivo === 'string') executar(() => repos.contasPagar.cancelar(c.id, motivo), { sucesso: 'Conta descartada.' })
+                                },
+                              },
+                            ]}
+                          />
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </ListaRolavel>
+            )}
           </Caixa>
-        </div>
-      </div>
+        }
+        direita={
+          <>
+            <Caixa>
+              <Pergunta>Vencem nos próximos 7 dias</Pergunta>
+              {!semana.length && <p className="text-muted-foreground text-sm">Nada vence esta semana.</p>}
+              <ListaRolavel>
+                <ul className="flex flex-col gap-1.5">
+                  {semana.map((c) => (
+                    <li key={c.id} className="flex items-center gap-2 text-sm">
+                      <span className="text-muted-foreground w-11 shrink-0 text-xs tabular-nums">{dataCurta(c.vencimento)}</span>
+                      <span className="min-w-0 flex-1 truncate" title={c.fornecedor}>{c.fornecedor}</span>
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </ListaRolavel>
+            </Caixa>
+            <Caixa>
+              <Pergunta descricao="O integrante lê, classifica e checa duplicidade; você só aprova.">Chegam sozinhas</Pergunta>
+              <ul className="flex flex-col gap-2 text-sm">
+                {[
+                  { icone: <ReceiptIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'DDA do Itaú', detalhe: 'boletos emitidos contra o CNPJ do escritório', n: fin.contasPagar.filter((c) => c.origem === 'dda').length },
+                  { icone: <EnvelopeSimpleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'financeiro@ (e-mail)', detalhe: 'boletos e notas que chegam por e-mail', n: fin.contasPagar.filter((c) => c.origem === 'email').length },
+                  { icone: <ReceiptIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />, fonte: 'Recorrentes', detalhe: 'aluguel, folha, assinaturas (geradas no dia 1)', n: fin.contasPagar.filter((c) => c.origem === 'recorrente').length },
+                ].map((f) => (
+                  <li key={f.fonte} className="flex items-start gap-2">
+                    {f.icone}
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{f.fonte}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {f.detalhe} · {f.n} no mês
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <SeloDemonstracao fonte="DDA e caixa de e-mail (simulados)" />
+            </Caixa>
+            <Caixa>
+              <Pergunta descricao="Quem aprova cada conta, pelo valor.">Alçadas</Pergunta>
+              <DegrausAlcada editavel={usuario.papel === 'administrador'} />
+            </Caixa>
+          </>
+        }
+      />
 
       {modal === 'capturar' && <CapturarConta fin={fin} onFechar={() => setModal(null)} />}
-      {modal === 'alcadas' && <ModaisConfig aberto="alcadas" onFechar={() => setModal(null)} />}
       {modal && typeof modal === 'object' && modal.tipo === 'classificar' && <Classificar fin={fin} c={modal.c} onFechar={() => setModal(null)} />}
       {modal && typeof modal === 'object' && modal.tipo === 'comprovante' && (
         <GavetaFormulario
@@ -374,6 +370,7 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       <Campo rotulo="Categoria" ajuda="O integrante propõe pela regra do fornecedor; você ajusta.">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa && c.natureza !== 'receita').map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
       {duplicada && <Nota tom="alerta">Parece duplicada: {duplicada.fornecedor}, {brl(duplicada.valor, true)}, vence {dataCurta(duplicada.vencimento)}.</Nota>}
       {novo && !duplicada && <Nota tom="alerta">Fornecedor novo: vai com alerta para conferir o CNPJ antes de aprovar.</Nota>}
+      <Falta itens={[!fornecedor.trim() && 'o fornecedor', numero(valor) <= 0 && 'o valor']} />
     </GavetaFormulario>
   )
 }

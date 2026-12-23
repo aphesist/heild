@@ -3,7 +3,7 @@ import { banco } from '@/nucleo/banco'
 import type { BpoDocumento, BpoItemFila, BpoTransacao, Evento } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import type { RascunhoGerencial } from '@/nucleo/repositorios/s08b-operacao'
-import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, type EmpresaVista } from '../dados'
+import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, hora, type EmpresaVista } from '../dados'
 
 /**
  * S08b · Leitura da operação do BPO para a Fila e as Rotinas: há quanto tempo
@@ -24,17 +24,32 @@ const MS_H = 36e5
 export const horasDesde = (iso?: string | null) => (iso ? Math.max(0, (Date.parse(agoraBpo()) - Date.parse(iso)) / MS_H) : 0)
 export const textoHoras = (h: number) => (h < 1 ? 'menos de 1 h' : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} dias`)
 
+/** O último "passar a bola" de cada item, montado uma vez por lista de eventos (a Fila pergunta por item, várias vezes). */
+const passagens = new WeakMap<Evento[], Map<string, Evento>>()
+function ultimaPassagem(eventos: Evento[]) {
+  let mapa = passagens.get(eventos)
+  if (!mapa) {
+    mapa = new Map()
+    for (const e of eventos) {
+      if (e.ferramenta !== 'fila.passar_bola' || !e.resultado_ref) continue
+      const antes = mapa.get(e.resultado_ref)
+      if (!antes || e.criado_em > antes.criado_em) mapa.set(e.resultado_ref, e)
+    }
+    passagens.set(eventos, mapa)
+  }
+  return mapa
+}
+
 /** Desde quando a bola está onde está: o último "passar a bola", ou a marca da semente, ou o início do SLA. */
 export function bolaDesde(f: BpoItemFila, eventos: Evento[]) {
-  const ultimo = eventos.filter((e) => e.resultado_ref === f.id && e.ferramenta === 'fila.passar_bola').sort((a, b) => b.criado_em.localeCompare(a.criado_em))[0]
+  const ultimo = ultimaPassagem(eventos).get(f.id)
   // O que acontece na demonstração acontece "hoje" (18/11), na hora do relógio.
   return (ultimo ? noDiaDaDemo(ultimo.criado_em) : null) ?? (f.extras?.bola_desde as string | undefined) ?? f.sla_inicio ?? f.criado_em
 }
 
 /** Um instante gravado pelo relógio da máquina, levado ao dia da demonstração (DECISOES, S08: o "hoje" do BPO é 18/11). */
 export function noDiaDaDemo(iso: string) {
-  const h = new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
-  return `${hojeBpo}T${h}:00-03:00`
+  return `${hojeBpo}T${hora(iso)}:00-03:00`
 }
 
 /** A bola fora do BPO há mais de 24 h é "bola parada": o integrante cobra (BPO-010). */

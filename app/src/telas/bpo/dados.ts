@@ -118,14 +118,17 @@ export function quando(data?: string | null) {
   const d = diasAte(data)
   return d === 0 ? 'hoje' : d === 1 ? 'amanhã' : d === -1 ? 'ontem' : dataCurta(data)
 }
-export const hora = (isoData?: string | null) => (isoData ? new Date(isoData).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '')
-export const dataHora = (isoData?: string | null) => (isoData ? `${quando(new Date(isoData).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }))} ${hora(isoData)}` : '')
+// Um formatador só: criar um por chamada pesava na Fila (centenas de itens, cada um com a sua hora).
+const formatoHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+const formatoDia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
+export const hora = (isoData?: string | null) => (isoData ? formatoHora.format(new Date(isoData)) : '')
+export const dataHora = (isoData?: string | null) => (isoData ? `${quando(formatoDia.format(new Date(isoData)))} ${hora(isoData)}` : '')
 /** Data e hora da demonstração para registros novos (o dia é o do BPO; a hora, a do relógio). */
 export function agoraBpo() {
-  const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
-  return `${HOJE_BPO}T${h}:00-03:00`
+  return `${HOJE_BPO}T${formatoHora.format(new Date())}:00-03:00`
 }
-export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 })
+const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
+export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])
 export const contaAberta = (c: BpoConta) => c.tipo === 'pagar' && abertas.has(c.etapa)
@@ -171,6 +174,88 @@ export function calcularAudit(e: Omit<EmpresaVista, 'audit'>, cfg?: BpoConfigura
 
 /* ---------- Hooks ---------- */
 
+type Tabela<K extends Parameters<typeof useTabela>[0]> = ReturnType<typeof useTabela<K>>
+
+/** As linhas de cada cliente, na ordem da tabela. */
+function porCliente<T extends { cliente_id?: string | null }>(linhas: T[]) {
+  const mapa = new Map<string, T[]>()
+  for (const l of linhas) {
+    if (!l.cliente_id) continue
+    const lista = mapa.get(l.cliente_id)
+    if (lista) lista.push(l)
+    else mapa.set(l.cliente_id, [l])
+  }
+  return (id: string) => mapa.get(id) ?? []
+}
+
+function montarBpo(tPerfil: Tabela<'bpo_perfil'>, tErp: Tabela<'bpo_conexao_erp'>, tBanco: Tabela<'bpo_conta_bancaria'>, tConta: Tabela<'bpo_conta'>, tLote: Tabela<'bpo_lote'>, tAlcada: Tabela<'bpo_alcada'>, tFila: Tabela<'bpo_item_fila'>, tRotina: Tabela<'bpo_rotina'>, tTransacao: Tabela<'bpo_transacao'>, tFornecedor: Tabela<'bpo_fornecedor'>, tEntrega: Tabela<'bpo_entrega'>, tVolume: Tabela<'bpo_volume'>, tConfig: Tabela<'bpo_configuracao'>, tCliente: Tabela<'cliente'>, /** O estado dos conectores vem daqui, lido por `estadoConector`: só entra para refazer a conta quando muda. */ _tTela: Tabela<'registro_tela'>) {
+  const cfg = tConfig[0]
+  // Um índice por tabela: com 200 empresas, filtrar tudo de novo para cada uma custava segundos.
+  const clientes = new Map(tCliente.map((c) => [c.id, c]))
+  const erps = porCliente(tErp)
+  const bancosDe = porCliente(tBanco)
+  const contasDe = porCliente(tConta)
+  const lotesDe = porCliente(tLote)
+  const alcadasDe = porCliente(tAlcada)
+  const filaDe = porCliente(tFila)
+  const rotinasDe = porCliente(tRotina)
+  const transacoesDe = porCliente(tTransacao)
+  const fornecedoresDe = porCliente(tFornecedor)
+  const entregasDe = porCliente(tEntrega)
+  const volumesDe = porCliente(tVolume)
+  const empresas: EmpresaVista[] = []
+  for (const perfil of [...tPerfil].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0))) {
+    if (perfil.arquivado_em) continue
+    const id = perfil.cliente_id
+    const cliente = clientes.get(id)
+    const conexao = erps(id)[0]
+    const erp = erpEfetivo(conexao ?? { id: `bx-${perfil.cliente_id}`, escritorio_id: '', criado_em: '', atualizado_em: '', cliente_id: perfil.cliente_id, provedor: 'sem ERP', modo: 'E3', escopo: 'ainda não conectado', situacao: 'desconectada' })
+    const bancos = bancosDe(id).filter((b) => !b.arquivado_em)
+    const todasContas = contasDe(id)
+    const lotes = lotesDe(id).filter((l) => !l.arquivado_em)
+    const vigente = alcadasDe(id).find((a) => a.situacao === 'vigente')
+    const ficha = (cliente?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[perfil.cliente_id] : undefined)
+    const base: Omit<EmpresaVista, 'audit'> = {
+      clienteId: perfil.cliente_id,
+      nome: cliente?.nome ?? perfil.cliente_id,
+      codigo: cliente?.codigo ?? '',
+      contabil: (cliente?.servicos_contratados ?? []).includes('contabil'),
+      perfil,
+      erp,
+      bancos,
+      caixa: bancos.reduce((s, b) => s + b.saldo, 0),
+      contas: todasContas.filter((c) => c.tipo === 'pagar'),
+      receber: todasContas.filter((c) => c.tipo === 'receber'),
+      lotes,
+      lotesAbertos: lotes.filter((l) => l.situacao === 'aguardando' || l.situacao === 'parcial'),
+      alcada: vigente,
+      proposta: alcadasDe(id).find((a) => a.situacao === 'proposta'),
+      faixa1: vigente?.faixa1 ?? 2_000,
+      faixa2: vigente?.faixa2 ?? 20_000,
+      fila: filaDe(id).filter((f) => f.situacao === 'aberto'),
+      rotinas: [...rotinasDe(id)].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)),
+      transacoes: transacoesDe(id).filter((t) => t.situacao === 'pendente'),
+      fornecedores: fornecedoresDe(id),
+      entregas: entregasDe(id),
+      volume: volumesDe(id)[0],
+      ficha,
+    }
+    empresas.push({ ...base, audit: calcularAudit(base, cfg) })
+  }
+  const ativas = empresas.filter((e) => e.perfil.situacao !== 'encerrado')
+  return { empresas: ativas, encerradas: empresas.filter((e) => e.perfil.situacao === 'encerrado'), config: cfg }
+}
+
+/** A última montagem, dividida entre os componentes: as tabelas são imutáveis, então as mesmas entradas dão a mesma carteira. */
+let ultima: { entradas: Parameters<typeof montarBpo>; saida: ReturnType<typeof montarBpo> } | undefined
+function carteiraBpo(...entradas: Parameters<typeof montarBpo>) {
+  if (!ultima || entradas.some((t, i) => t !== ultima!.entradas[i])) ultima = { entradas, saida: montarBpo(...entradas) }
+  return ultima.saida
+}
+
+/** Só os parâmetros do BPO: linha de lista que não precisa da carteira usa este. */
+export const useConfigBpo = (): BpoConfiguracao | undefined => useTabela('bpo_configuracao')[0]
+
 /** As empresas do BPO e os parâmetros, prontos para as telas. */
 export function useBpo() {
   const tPerfil = useTabela('bpo_perfil')
@@ -188,50 +273,7 @@ export function useBpo() {
   const tConfig = useTabela('bpo_configuracao')
   const tCliente = useTabela('cliente')
   const tTela = useTabela('registro_tela')
-  return useMemo(() => {
-    const cfg = tConfig[0]
-    const empresas: EmpresaVista[] = []
-    for (const perfil of [...tPerfil].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0))) {
-      if (perfil.arquivado_em) continue
-      const cliente = tCliente.find((c) => c.id === perfil.cliente_id)
-      const conexao = tErp.find((x) => x.cliente_id === perfil.cliente_id)
-      const erp = erpEfetivo(conexao ?? { id: `bx-${perfil.cliente_id}`, escritorio_id: '', criado_em: '', atualizado_em: '', cliente_id: perfil.cliente_id, provedor: 'sem ERP', modo: 'E3', escopo: 'ainda não conectado', situacao: 'desconectada' })
-      const bancos = tBanco.filter((b) => b.cliente_id === perfil.cliente_id && !b.arquivado_em)
-      const todasContas = tConta.filter((c) => c.cliente_id === perfil.cliente_id)
-      const lotes = tLote.filter((l) => l.cliente_id === perfil.cliente_id && !l.arquivado_em)
-      const vigente = tAlcada.find((a) => a.cliente_id === perfil.cliente_id && a.situacao === 'vigente')
-      const ficha = (cliente?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[perfil.cliente_id] : undefined)
-      const base: Omit<EmpresaVista, 'audit'> = {
-        clienteId: perfil.cliente_id,
-        nome: cliente?.nome ?? perfil.cliente_id,
-        codigo: cliente?.codigo ?? '',
-        contabil: (cliente?.servicos_contratados ?? []).includes('contabil'),
-        perfil,
-        erp,
-        bancos,
-        caixa: bancos.reduce((s, b) => s + b.saldo, 0),
-        contas: todasContas.filter((c) => c.tipo === 'pagar'),
-        receber: todasContas.filter((c) => c.tipo === 'receber'),
-        lotes,
-        lotesAbertos: lotes.filter((l) => l.situacao === 'aguardando' || l.situacao === 'parcial'),
-        alcada: vigente,
-        proposta: tAlcada.find((a) => a.cliente_id === perfil.cliente_id && a.situacao === 'proposta'),
-        faixa1: vigente?.faixa1 ?? 2_000,
-        faixa2: vigente?.faixa2 ?? 20_000,
-        fila: tFila.filter((f) => f.cliente_id === perfil.cliente_id && f.situacao === 'aberto'),
-        rotinas: tRotina.filter((r) => r.cliente_id === perfil.cliente_id).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)),
-        transacoes: tTransacao.filter((t) => t.cliente_id === perfil.cliente_id && t.situacao === 'pendente'),
-        fornecedores: tFornecedor.filter((f) => f.cliente_id === perfil.cliente_id),
-        entregas: tEntrega.filter((x) => x.cliente_id === perfil.cliente_id),
-        volume: tVolume.find((v) => v.cliente_id === perfil.cliente_id),
-        ficha,
-      }
-      empresas.push({ ...base, audit: calcularAudit(base, cfg) })
-    }
-    const ativas = empresas.filter((e) => e.perfil.situacao !== 'encerrado')
-    return { empresas: ativas, encerradas: empresas.filter((e) => e.perfil.situacao === 'encerrado'), config: cfg }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tPerfil, tErp, tBanco, tConta, tLote, tAlcada, tFila, tRotina, tTransacao, tFornecedor, tEntrega, tVolume, tConfig, tCliente, tTela])
+  return carteiraBpo(tPerfil, tErp, tBanco, tConta, tLote, tAlcada, tFila, tRotina, tTransacao, tFornecedor, tEntrega, tVolume, tConfig, tCliente, tTela)
 }
 
 /** Uma empresa (a do seletor), ou nenhuma. */
