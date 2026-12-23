@@ -274,6 +274,27 @@ describe('menu sem IA no número compartilhado', () => {
     expect((await conversasDe(sql, c.esc)).at(-1)).toMatchObject({ setor_id: 'gestao_atendimento', no_fluxo: false })
   })
 
+  it('o fluxo no formato da tela: guarda, publica, atende e volta na mesma ordem', async () => {
+    const c = await cenario({ triagem: 'menu' })
+    const tela = {
+      inicio: 'menu-1', tempos: { lembrete: 10, expiracao: 30 }, texto_pessoa: 'Já chamo alguém.',
+      blocos: [
+        { id: 'menu-1', tipo: 'menu', texto: 'Sobre o que é?', opcoes: [{ id: 'o1', rotulo: 'Impostos', palavras: ['guia'], destino: 'z-aviso' }, { id: 'o2', rotulo: 'Outros', palavras: [], destino: 'fim' }] },
+        { id: 'z-aviso', tipo: 'mensagem', texto: 'Um instante.', seguinte: 'r' },
+        { id: 'r', tipo: 'rotear', setor: 'fiscal', responsavel: 'fila' },
+        { id: 'fim', tipo: 'fim', texto: 'Obrigado!' },
+      ],
+    }
+    const r = await ok(m, c.esc, 'u-gestora', 'fluxo.editar', { canal_id: c.id, tela })
+    expect(r.problemas).toEqual([])
+    expect((await ok(m, c.esc, 'u-gestora', 'fluxo.obter', { canal_id: c.id })).rascunho.tela).toEqual(tela)
+    await ok(m, c.esc, 'u-gestora', 'fluxo.publicar', { canal_id: c.id, versao: r.versao })
+    const de = novoContato()
+    await escreve(m, c.sessao, { de, texto: 'oi' })
+    await escreve(m, c.sessao, { de, texto: 'guia' })
+    expect((await conversasDe(sql, c.esc))[0]).toMatchObject({ setor_id: 'fiscal', no_fluxo: false })
+    expect(await chamar(m, c.esc, 'u-gestora', 'fluxo.editar', { canal_id: c.id, tela, definicao: { inicio: 'a', blocos: { a: { tipo: 'fim', texto: 'x' } } } })).toMatchObject({ resultado: 'erro', codigo: 'ENTRADA_INVALIDA' })
+  })
   it('fluxo com defeito não é publicado; colaborador não edita', async () => {
     const c = await cenario({ triagem: 'menu' })
     const laco = { inicio: 'a', blocos: { a: { tipo: 'mensagem', texto: 'Oi', proximo: 'b' }, b: { tipo: 'mensagem', texto: 'Oi', proximo: 'a' } } }

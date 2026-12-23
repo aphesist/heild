@@ -6,4 +6,5 @@ export { segredosDoAmbiente, type PedidoWebhook, type PortaSegredos } from './ex
 export { armazemLocal, type Armazem } from './armazem.ts'
 export { CONECTORES, type AdaptadorCanal, type Conector } from './adaptadores/contrato.ts'
 export { DefinicaoFluxo, fluxoDePartida, validarFluxo } from './fluxo/definicao.ts'
+export { daTela, FluxoTela, paraTela } from './fluxo/tela.ts'
 export { passoDoFluxo, type EstadoFluxo } from './fluxo/motor.ts'

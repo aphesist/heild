@@ -3,6 +3,7 @@ import { ErroPermissao, ErroRegra, hashDe, idDoAtor, type ContextoExec, type Tx 
 import { ambienteDe, fluxoDoCanal } from '../atendimento.ts'
 import { lerCanal, lerEscritorio, type Canal } from '../canal.ts'
 import { DefinicaoFluxo, validarFluxo } from '../fluxo/definicao.ts'
+import { daTela, FluxoTela, paraTela } from '../fluxo/tela.ts'
 import { passoDoFluxo, type EstadoFluxo } from '../fluxo/motor.ts'
 import { ferramentaCrm, Id, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 
@@ -15,6 +16,11 @@ const canalDoFluxo = async (tx: Tx, id: string) => {
   const c = await lerCanal(tx, id, true)
   if (c.modo !== 'compartilhado' || !c.conector.startsWith('whatsapp')) throw new ErroRegra('SEM_FLUXO', 'Só número compartilhado de WhatsApp tem fluxo de atendimento.', 'canal_id')
   return { alvo: {}, s: c }
+}
+/** O fluxo chega no formato do motor (`definicao`) ou no do construtor da tela (`tela`), nunca nos dois. */
+const definicaoDe = (e: { definicao?: DefinicaoFluxo; tela?: FluxoTela }): DefinicaoFluxo | null => {
+  if (e.definicao && e.tela) throw new ErroRegra('ENTRADA_INVALIDA', 'Mande o fluxo em `definicao` ou em `tela`, não nos dois.', 'tela')
+  return e.tela ? daTela(e.tela) : (e.definicao ?? null)
 }
 const problemas = (f: DefinicaoFluxo, c: Canal) => validarFluxo(f, c.setores_atendidos)
 
@@ -37,37 +43,39 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
         const [r] = await tx`select versao, definicao, atualizado_em, editado_por from fluxo_versao where fluxo_id = ${p.fluxo_id} and estado = 'rascunho'`
         const versoes = await tx`select versao, estado, publicado_em, publicado_por from fluxo_versao where fluxo_id = ${p.fluxo_id} order by versao desc limit 20`
         const rascunho = r ? DefinicaoFluxo.parse(r.definicao) : null
-        return { fluxo_id: p.fluxo_id, publicado: { versao: p.versao, definicao: p.definicao }, rascunho: r ? { versao: r.versao, definicao: rascunho, atualizado_em: r.atualizado_em, editado_por: r.editado_por, problemas: problemas(rascunho!, s) } : null, versoes }
+        return { fluxo_id: p.fluxo_id, publicado: { versao: p.versao, definicao: p.definicao, tela: paraTela(p.definicao) }, rascunho: r ? { versao: r.versao, definicao: rascunho, tela: paraTela(rascunho!), atualizado_em: r.atualizado_em, editado_por: r.editado_por, problemas: problemas(rascunho!, s) } : null, versoes }
       },
     }),
     ferramentaCrm(d, {
       nome: 'fluxo.editar',
       descricao: 'Guarda o rascunho do fluxo. Aceita fluxo com problema e devolve a lista deles; só publica sem nenhum.',
       meta: meta('executar'),
-      entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo, nome: z.string().trim().min(2).max(80).optional() }),
+      entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), tela: FluxoTela.optional(), nome: z.string().trim().min(2).max(80).optional() }),
       carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, ctx, e, s, evento }) => {
+        const f = definicaoDe(e)
+        if (!f) throw new ErroRegra('ENTRADA_INVALIDA', 'Falta o fluxo: mande `tela` ou `definicao`.', 'tela')
         const { fluxo_id } = await fluxoDoCanal(d, tx, s)
-        const hash = hashDe(e.definicao)
+        const hash = hashDe(f)
         const [n] = await tx`select coalesce(max(versao), 0) + 1 as versao from fluxo_versao where fluxo_id = ${fluxo_id}`
         const [v] = await tx`
-          insert into fluxo_versao (escritorio_id, fluxo_id, versao, estado, definicao, hash, editado_por) values (${ctx.escritorio_id}, ${fluxo_id}, ${n!.versao}, 'rascunho', ${tx.json(e.definicao as never)}, ${hash}, ${idDoAtor(ctx.ator)})
+          insert into fluxo_versao (escritorio_id, fluxo_id, versao, estado, definicao, hash, editado_por) values (${ctx.escritorio_id}, ${fluxo_id}, ${n!.versao}, 'rascunho', ${tx.json(f as never)}, ${hash}, ${idDoAtor(ctx.ator)})
           on conflict (escritorio_id, fluxo_id) where estado = 'rascunho' do update set definicao = excluded.definicao, hash = excluded.hash, editado_por = excluded.editado_por returning versao`
         if (e.nome) await tx`update fluxo_atendimento set nome = ${e.nome} where id = ${fluxo_id}`
         await evento({ nome: 'fluxo.editar', texto: `Rascunho do fluxo de ${s.nome} guardado`, setor: s.setor_entrada_id, resultado_ref: fluxo_id, argumentos_resumo: { fluxo_id, versao: v!.versao, hash } })
-        return { fluxo_id, versao: v!.versao, problemas: problemas(e.definicao, s) }
+        return { fluxo_id, versao: v!.versao, problemas: problemas(f, s) }
       },
     }),
     ferramentaCrm(d, {
       nome: 'fluxo.simular',
       descricao: 'Percorre o fluxo como se fosse o cliente, com o mesmo motor do envio, sem mandar nada.',
       meta: meta('ler'),
-      entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), estado: Estado.nullable().default(null), mensagem: z.string().max(1000).optional(), relogio: z.enum(['lembrar', 'expirar']).optional(), nome: z.string().max(60).nullable().default(null), dentro_do_horario: z.boolean().default(true) }),
+      entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), tela: FluxoTela.optional(), estado: Estado.nullable().default(null), mensagem: z.string().max(1000).optional(), relogio: z.enum(['lembrar', 'expirar']).optional(), nome: z.string().max(60).nullable().default(null), dentro_do_horario: z.boolean().default(true) }),
       carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, e, s }) => {
-        let f = e.definicao
+        let f = definicaoDe(e)
         if (!f) {
           const [v] = await tx`select definicao from fluxo_versao where fluxo_id = ${s.fluxo_id} and estado in ('rascunho', 'publicado') order by (estado = 'rascunho') desc limit 1`
           if (!v) throw new ErroRegra('SEM_FLUXO', 'Este número ainda não tem fluxo. Abra o fluxo dele primeiro.', 'canal_id')

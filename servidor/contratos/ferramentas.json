@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ffd502663b33e42f",
+  "catalogo_hash": "02aa5030ac54d95d",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -4882,6 +4882,305 @@
             ],
             "additionalProperties": false
           },
+          "tela": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "minItems": 1,
+                "maxItems": 59,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 1,
+                          "maxItems": 9,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "destino": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9_-]{1,40}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "rotulo",
+                              "palavras",
+                              "destino"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "empresa",
+                            "funcionario"
+                          ]
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "responsavel"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "type": "object",
+                "properties": {
+                  "lembrete": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete",
+                  "expiracao"
+                ],
+                "additionalProperties": false
+              },
+              "texto_pessoa": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos",
+              "tempos",
+              "texto_pessoa"
+            ],
+            "additionalProperties": false
+          },
           "nome": {
             "type": "string",
             "minLength": 2,
@@ -4897,8 +5196,7 @@
           }
         },
         "required": [
-          "canal_id",
-          "definicao"
+          "canal_id"
         ],
         "additionalProperties": false
       },
@@ -5342,6 +5640,305 @@
             "required": [
               "inicio",
               "blocos"
+            ],
+            "additionalProperties": false
+          },
+          "tela": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "minItems": 1,
+                "maxItems": 59,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 1,
+                          "maxItems": 9,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "destino": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9_-]{1,40}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "rotulo",
+                              "palavras",
+                              "destino"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "empresa",
+                            "funcionario"
+                          ]
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "responsavel"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "type": "object",
+                "properties": {
+                  "lembrete": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete",
+                  "expiracao"
+                ],
+                "additionalProperties": false
+              },
+              "texto_pessoa": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos",
+              "tempos",
+              "texto_pessoa"
             ],
             "additionalProperties": false
           },

@@ -50,7 +50,7 @@ function preencher(texto: string, a: AmbienteFluxo) {
     .replace(/\{hor[aá]rio\}/gi, () => a.horario ?? 'a qualquer hora')
 }
 
-const textoDoMenu = (b: Extract<Bloco, { tipo: 'menu' }>, a: AmbienteFluxo) => `${preencher(b.texto, a)}\n${b.opcoes.map((o) => `${o.numero}. ${o.rotulo}`).join('\n')}`
+const textoDoMenu = (b: Extract<Bloco, { tipo: 'menu' }>, a: AmbienteFluxo, raiz: boolean) => [preencher(b.texto, a), ...b.opcoes.map((o) => `${o.numero}. ${o.rotulo}`), ...(raiz ? [] : ['0. Voltar'])].join('\n')
 
 /** A opção que o cliente quis: o número ou uma palavra-chave. Duas opções citadas: nenhuma (o menu repete). */
 export function opcaoEscolhida(b: Extract<Bloco, { tipo: 'menu' }>, texto: string) {
@@ -108,7 +108,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
         case 'menu':
           if (e.pilha.at(-1) !== id) e.pilha.push(id)
           e.tentativas = 0
-          return falar(textoDoMenu(b, a))
+          return falar(textoDoMenu(b, a, e.pilha.length <= 1))
         case 'coletar':
           e.tentativas = 0
           return falar(preencher(b.texto, a))
@@ -161,7 +161,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
       seguir(o.proximo)
     } else if (e.tentativas === 0) {
       e.tentativas = 1
-      falar(`${NAO_ENTENDI}\n\n${textoDoMenu(atual, a)}`)
+      falar(`${NAO_ENTENDI}\n\n${textoDoMenu(atual, a, e.pilha.length <= 1)}`)
     } else encerrar('fora_do_menu', { etiquetas: ['fora_do_menu'] })
     return s
   }

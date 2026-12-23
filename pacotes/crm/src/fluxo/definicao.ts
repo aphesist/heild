@@ -50,7 +50,7 @@ export const PALAVRAS_PESSOA = ['atendente', 'pessoa', 'humano']
 export const PALAVRAS_VOLTAR = ['0', 'menu']
 const VARIAVEIS = new Set(['nome', 'escritorio', 'escritório', 'horario', 'horário'])
 
-const saidas = (b: Bloco): string[] => (b.tipo === 'menu' ? b.opcoes.map((o) => o.proximo) : b.tipo === 'horario' ? [b.dentro, b.fora] : 'proximo' in b ? [b.proximo] : [])
+export const saidas = (b: Bloco): string[] => (b.tipo === 'menu' ? b.opcoes.map((o) => o.proximo) : b.tipo === 'horario' ? [b.dentro, b.fora] : 'proximo' in b ? [b.proximo] : [])
 /** Quantas mensagens o bloco manda ao cliente (o `horario` manda a de fora de horário só por esse lado). */
 const manda = (b: Bloco) => (b.tipo === 'horario' ? 0 : b.tipo === 'rotear' ? (b.texto ? 1 : 0) : 1)
 const espera = (b: Bloco) => b.tipo === 'menu' || b.tipo === 'coletar'

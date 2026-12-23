@@ -277,6 +277,9 @@ create index conversa_recentes on public.conversa (escritorio_id, ultima_mensage
 create index conversa_do_contato on public.conversa (escritorio_id, canal_id, identidade_id, ultima_mensagem_em desc) where canal_id is not null;
 create index conversa_por_fio on public.conversa (escritorio_id, canal_id, fio_externo, ultima_mensagem_em desc) where fio_externo is not null;
 create index conversa_do_responsavel on public.conversa (escritorio_id, responsavel_id, ultima_mensagem_em desc) where responsavel_id is not null and arquivado_em is null;
+create index conversa_seguinte on public.conversa (escritorio_id, conversa_anterior_id) where conversa_anterior_id is not null;
+create index conversa_do_lead on public.conversa (escritorio_id, lead_id) where lead_id is not null;
+create index conversa_da_pessoa on public.conversa (escritorio_id, pessoa_id) where pessoa_id is not null;
 create index conversa_da_tarefa on public.conversa (escritorio_id, tarefa_id) where tarefa_id is not null;
 create index documento_da_mensagem on public.documento (escritorio_id, mensagem_id) where mensagem_id is not null;
 create index conversa_aguardando on public.conversa (aguardando_ate) where aguardando_ate is not null;
@@ -337,6 +340,9 @@ create table public.entrega_mensagem (
   primary key (escritorio_id, mensagem_id)
 );
 create index entrega_na_fila on public.entrega_mensagem (escritorio_id, canal_id, sair_em) where estado = 'na_fila';
+-- A vez de cada conversa: nada passa na frente do que ainda não saiu.
+create index entrega_da_conversa on public.entrega_mensagem (escritorio_id, conversa_id, criado_em) where estado in ('na_fila', 'enviando');
+create index entrega_que_falhou on public.entrega_mensagem (escritorio_id, canal_id, criado_em) where estado = 'falhou';
 create index entrega_presa on public.entrega_mensagem (enviando_desde) where estado in ('enviando', 'em_duvida');
 
 create or replace function public.mensagem_para_a_caixa_de_saida() returns trigger
