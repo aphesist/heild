@@ -291,8 +291,7 @@ describe('carga: o que ficou no preparo não contamina a publicação', () => {
       await sql`delete from fontes.cnpj_carga`
       const n = ARQUIVOS_DO_MES.length
       expect(n).toBeGreaterThan(parcial.length)
-      await carregar(sql, { mes: '2028-02', arquivos: parcial, amostra: 3, publicarParcial: false }).then((r) => expect(r.publicada).toBe(true)).catch(() => {})
-      await sql`delete from fontes.cnpj_versao`
+      expect((await carregar(sql, { mes: '2028-02', arquivos: parcial, amostra: 3 })).publicada).toBe(false)
       const [antes] = await sql`select amostra from fontes.cnpj_carga where mes = '2028-02' and arquivo = 'Empresas0.zip'`
       expect(Number(antes!.amostra)).toBe(3)
       await carregar(sql, { mes: '2028-02', arquivos })
@@ -302,6 +301,39 @@ describe('carga: o que ficou no preparo não contamina a publicação', () => {
       expect((await carregar(sql, { mes: '2028-02', arquivos })).arquivos).toEqual([])
       await carregar(sql, { mes: '2028-02', arquivos, recomecar: true })
       expect((await razoes()).filter((r) => r === 'EMPRESA 0')).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('amostra com os 37 arquivos não substitui a base completa sem pedir', async () => {
+    const dir = pasta2()
+    try {
+      const arquivos = conjunto(dir, nomes('bom'))
+      await carregar(sql, { mes: '2028-02', arquivos, recomecar: true })
+      expect((await carregar(sql, { mes: '2028-03', arquivos, amostra: 3 })).publicada).toBe(false)
+      expect(await razoes()).toHaveLength(10)
+      expect((await carregar(sql, { mes: '2028-03', arquivos, amostra: 3, publicarParcial: true })).publicada).toBe(true)
+      expect(await razoes()).toHaveLength(3)
+      await carregar(sql, { mes: '2028-02', arquivos, recomecar: true })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('recarregar o mês publicado não apaga o preparo de outro mês', async () => {
+    const dir = pasta2()
+    try {
+      const arquivos = conjunto(dir, nomes('bom'))
+      const queda = carregar(sql, { mes: '2028-04', arquivos, lote: 4, aposLote: (a) => { if (a === 'Empresas0.zip') throw new Error('queda') } })
+      await expect(queda).rejects.toThrow('queda')
+      const preparado = async () => (await sql`select count(*)::int as n from fontes.cnpj_carga where mes = '2028-04'`)[0]!.n as number
+      const antes = await preparado()
+      expect(antes).toBeGreaterThan(0)
+      expect((await carregar(sql, { mes: '2028-02', arquivos })).arquivos).toEqual([])
+      expect(await preparado()).toBe(antes)
+      await sql`drop schema fontes_carga cascade`
+      await sql`delete from fontes.cnpj_carga`
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

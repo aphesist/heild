@@ -60,10 +60,10 @@ const chamar = (nome: string, entrada: Record<string, unknown>, t = token) => fe
 
 describe('fontes públicas pela API', () => {
   it('calcula, guarda o cache no banco e, com a fonte fora, continua respondendo', async () => {
-    const entrada = { valor_centavos: 100_000, tributo: 'contribuinte_individual', vencimento: '2026-09-20', pagamento: '2026-11-10' }
+    const entrada = { valor_centavos: 100_000, tributo: 'contribuinte_individual_por_conta_propria', vencimento: '2026-09-15', pagamento: '2026-11-10' }
     const r = await chamar('calculo.multa_juros', entrada)
     expect(r.status).toBe(200)
-    expect(r.corpo.dados.total_centavos).toBe(118_570)
+    expect(r.corpo.dados.total_centavos).toBe(120_550)
     const [n] = await sqlAdmin()`select count(*)::int as n from fontes.cache`
     expect(n!.n).toBeGreaterThanOrEqual(1)
 

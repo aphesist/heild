@@ -80,14 +80,14 @@ Ligada por padrão, como o plano prevê; `HEILD_ABERTOS_BRASILAPI=0` desliga. É
 
 ## Segunda revisão (delta até o a3cbe4f): achado → o que foi feito
 
-Cada linha tem teste que cai quando a correção é retirada (conferido retirando uma de cada vez).
+As correções foram retiradas uma de cada vez para conferir que algum teste cai.
 
 | Achado | O que foi feito |
 |---|---|
 | 1. Linha de arquivo corrompido era publicada depois do novo download | o CRC do arquivo inteiro é conferido antes do primeiro lote (uma descompressão a mais por arquivo; tempo não medido na base inteira) |
 | 2. Amostra não publicada virava base completa; `--recomecar` não valia em mês publicado | o preparo guarda o modo (coluna `amostra`) e recomeça se mudar; `--recomecar` refaz mês publicado |
 | 3. Último dia útil do ano fixo em 31/12 | calculado (30/12/2022, 29/12/2023, 29/12/2028), Resolução CMN 4.880/2020, art. 3º |
-| 4. Quota de IRPJ e CSLL sem os juros | `quota` obrigatória; a 2ª e a 3ª são recusadas |
+| 4. Quota de IRPJ e CSLL sem os juros | `quota` obrigatória (ver a terceira leitura) |
 | 5. Pagamento em dia não útil | vai ao dia útil seguinte; a resposta traz `pagamento_considerado` |
 | 6. Início da contagem da multa | primeiro dia útil após o vencimento; quando difere, vem também `contagem_literal_da_lei` |
 | 7. PTAX da véspera para dia útil sem fechamento | `DADO_NAO_PUBLICADO`, guardado só por 10 min |
@@ -95,6 +95,18 @@ Cada linha tem teste que cai quando a correção é retirada (conferido retirand
 | 9. Ferramenta sem saber o tributo | `tributo` de lista fechada define a regra; `regra_vencimento` deixou de ser entrada; ISS, ICMS e FGTS são recusados |
 | 10. Índice acumulado | declara o arredondamento e a memória não corta meses |
 | Selic recém-fechada conferida só pelo relógio | até 40 dias depois do mês, o mensal tem de bater com a composição das diárias |
+
+## Terceira leitura (577fc1e): achado → o que foi feito
+
+| Achado | O que foi feito |
+|---|---|
+| 1. Ajuste anual de IRPJ e CSLL sem os juros | `quota` separa os pagamentos; ajuste anual e 2ª e 3ª quotas são recusados |
+| 2. DAE (doméstico e MEI) calculado como tributo, com FGTS dentro | recusados, mandando emitir a guia no eSocial |
+| 3. `contribuinte_individual` ambíguo | `contribuinte_individual_por_conta_propria` |
+| 4. Recarregar mês publicado apagava o preparo de outro | só o preparo do próprio mês conta |
+| 5. Amostra com os 37 arquivos substituía a base | amostra só publica com `--publicar-parcial` |
+| 6. IRRF de remessa ao exterior antecipado | `irrf_mensal`, com o aviso na descrição |
+| 7. Memória não dizia qual dia útil | diz o calendário usado e avisa quando nenhum feriado local foi informado |
 
 ### Calendário dos cálculos
 
@@ -104,7 +116,7 @@ Os cálculos usam os feriados nacionais calculados pela lei, sem fonte externa. 
 
 Cada parcela (multa, juros, valor corrigido, conversão) vai ao centavo mais próximo, meio para cima. A multa conta do primeiro dia útil após o vencimento (decisão da coordenação, com base no glossário do Sicalc e nas páginas da Receita citados pela revisão, que eu não reli); a Lei 9.430/1996, art. 61, § 1º, diz "primeiro dia subsequente", e essa conta vem ao lado quando difere. Exemplo: IRPJ vencido em 28/12/2023 e pago em 10/01/2024 dá 9 dias pela regra do Sicalc e 13 pela letra da lei.
 
-**Pendente:** nada disso foi conferido operando o Sicalc (`conferido_com_sicalc: false`). Pedir duas guias de conferência: 10.070 centavos com 0,99% (100 arredondando, 99 truncando) e vencimento em 18/12/2026 pago em 21/12/2026 (1 ou 3 dias).
+**Pendente:** nada disso foi conferido operando o Sicalc (`conferido_com_sicalc: false`). Pedir duas guias de conferência: 10.070 centavos com 0,99% (100 arredondando, 99 truncando) e vencimento em 18/12/2026 pago em 21/12/2026 (1 ou 3 dias). Outras duas: vencimento em 28/12/2023 pago em 10/01/2024 (13 ou 9 dias: o Sicalc conta a partir de 29/12, sem atendimento?) e pagamento em 31/12 (o código leva para o primeiro dia útil de janeiro e cobra o 1% de janeiro; não confirmado).
 
 ### Regra de vencimento por tributo (`tributo` de `calculo.multa_juros`)
 
@@ -112,17 +124,19 @@ O que acontece quando o vencimento cai em dia sem expediente bancário. Confirma
 
 | `tributo` | Regra | Base | Conferência |
 |---|---|---|---|
-| `inss_dctfweb` | antecipa | Lei 8.212/1991, art. 30, § 2º | texto lido no planalto |
-| `contribuinte_individual` | prorroga | Lei 8.212/1991, art. 30, § 2º | texto lido no planalto |
+| `inss_dctfweb` | antecipa | Lei 8.212/1991, art. 30, § 2º; inclui o retido pela empresa de autônomo (Lei 10.666/2003, art. 4º) | texto lido no planalto (8.212) |
+| `contribuinte_individual_por_conta_propria` | prorroga | Lei 8.212/1991, art. 30, II e § 2º, I | texto lido no planalto |
 | `pis_cofins` | antecipa | MP 2.158-35/2001, art. 18; Lei 11.933/2009 | texto lido no planalto |
 | `ipi` | antecipa | Lei 11.933/2009, art. 4º | texto lido no planalto |
 | `irpj`, `csll` | antecipa (vence no último dia útil do mês) | Lei 9.430/1996, arts. 5º e 6º | texto lido no planalto |
-| `irrf` | antecipa (último dia útil do 2º decêndio) | Lei 11.196/2005, art. 70 | texto lido no planalto |
-| `retencoes_pis_cofins_csll` | antecipa | Lei 10.833/2003, art. 35 | indicado pela revisão; não li |
-| `iof` | a data já é dia útil (outra é recusada) | Lei 11.196/2005, art. 70 | indicado pela revisão |
-| `das` | prorroga | Resolução CGSN 140/2018, art. 40, § 3º | confirmado pela revisão; o texto não abriu para mim |
-| `empregador_domestico`, `dae_mei_empregado` | antecipa | indicados pela revisão | não li |
+| `irrf_mensal` | antecipa (último dia útil do 2º decêndio); **não** serve para remessa ao exterior, que vence no fato gerador | Lei 11.196/2005, art. 70 | texto lido no planalto |
+| `retencoes_pis_cofins_csll` | antecipa | Lei 10.833/2003, art. 35 | lido na terceira leitura da revisão |
+| `iof` | a data já é dia útil (outra é recusada) | Lei 11.196/2005, art. 70 | lido na terceira leitura da revisão |
+| `das` | prorroga | Perguntas e Respostas do Simples Nacional, item 6.8 | lido na terceira leitura da revisão (o texto da CGSN 140 não abriu) |
+| `empregador_domestico`, `dae_mei_empregado` | recusados: o DAE inclui FGTS; emitir a guia atualizada no eSocial | LC 150/2015, arts. 34 e 35; Lei 8.036/1990, art. 22 | — |
 | `iss`, `icms`, `fgts` | recusados | municipal, estadual e Lei 8.036/1990 | — |
+
+Em `irpj` e `csll`, `quota` é obrigatória: `trimestral_unica`, `estimativa` e `1` são calculadas; `2`, `3` e `ajuste_anual` são recusadas, porque têm Selic mesmo pagas em dia (Lei 9.430/1996, arts. 5º, § 3º, 6º, § 2º, e 28).
 
 IRRF tem outros prazos além do decêndio: informar a data da obrigação, não um dia fixo.
 
@@ -144,7 +158,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as ferramentas, o CNPJ pela reserva e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
-Resultado em 23/12/2026, três rodadas seguidas depois da segunda revisão: `npm test` com 160 aprovados e 2 pulados, `test:b2` com 38, `test:b3` com 78 e `test:abertos` com 75. Nenhuma falha.
+Resultado das três rodadas depois da terceira leitura: a registrar.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
@@ -209,5 +223,5 @@ A BE-E4A estendeu o contrato de conector no #65 (`escopo: 'global'`, `NAO_ENCONT
 ## Pontos a confirmar (propostas)
 
 - Arredondamento e contagem da multa: conferir com o Sicalc antes de usar em guia.
-- 2ª e 3ª quotas de IRPJ e CSLL: calcular os juros pede o trimestre de origem; fica para quando houver o cadastro da obrigação.
+- 2ª e 3ª quotas e ajuste anual de IRPJ e CSLL: calcular os juros pede o período de origem; fica para quando houver o cadastro da obrigação.
 - Limites e termos da Calculadora, do Senado e da BrasilAPI não são publicados.

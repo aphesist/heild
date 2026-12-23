@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "cefba57dd7c679b3",
+    "version": "5c28c496c1551942",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -13016,7 +13016,7 @@
     "/v1/ferramentas/calculo.multa_juros": {
       "post": {
         "operationId": "calculo_multa_juros",
-        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS e FGTS são recusados. Em `irpj` e `csll` informe `quota` (`unica` para quota única ou estimativa); a 2ª e a 3ª quotas ainda não são calculadas. `iof`: informe a data da guia (dia útil).",
+        "summary": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS, FGTS e as guias do eSocial doméstico e do MEI (DAE, que inclui FGTS) são recusados. INSS retido pela empresa de autônomo é `inss_dctfweb`. `irrf_mensal` é só o de vencimento mensal: não use para remessa ao exterior, que vence no fato gerador. Em `irpj` e `csll` informe `quota`; 2ª e 3ª quotas e ajuste anual têm juros mesmo em dia e ainda não são calculados. `iof`: informe a data da guia (dia útil).",
         "tags": [
           "plataforma"
         ],
@@ -13033,12 +13033,12 @@
                     "type": "string",
                     "enum": [
                       "inss_dctfweb",
-                      "contribuinte_individual",
+                      "contribuinte_individual_por_conta_propria",
                       "pis_cofins",
                       "ipi",
                       "irpj",
                       "csll",
-                      "irrf",
+                      "irrf_mensal",
                       "retencoes_pis_cofins_csll",
                       "iof",
                       "das",
@@ -13055,7 +13055,9 @@
                       "1",
                       "2",
                       "3",
-                      "unica"
+                      "trimestral_unica",
+                      "estimativa",
+                      "ajuste_anual"
                     ]
                   },
                   "valor_centavos": {

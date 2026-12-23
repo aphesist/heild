@@ -34,15 +34,20 @@ describe('calculo.*', () => {
     expect(await multa('das', '2026-12-20', '2026-12-21')).toMatchObject({ vencimento_util: '2026-12-21', regra_vencimento: 'prorroga', dias_de_atraso: 0, multa_centavos: 0, contagem_literal_da_lei: null, total_centavos: 1_000_000 })
   })
 
-  it('a regra de cada tributo da lista', async () => {
-    const regra = async (tributo: string) => (await multa(tributo, '2026-12-20', '2026-12-18', 100, tributo === 'irpj' || tributo === 'csll' ? { quota: 'unica' } : {})).regra_vencimento
-    for (const t of ['inss_dctfweb', 'pis_cofins', 'ipi', 'irpj', 'csll', 'irrf', 'retencoes_pis_cofins_csll', 'empregador_domestico', 'dae_mei_empregado']) expect(await regra(t), t).toBe('antecipa')
-    for (const t of ['das', 'contribuinte_individual']) expect(await regra(t), t).toBe('prorroga')
+  it('a regra de cada tributo muda o vencimento efetivo', async () => {
+    // 20/12/2026 é domingo: quem antecipa vence na sexta 18, quem prorroga na segunda 21.
+    const efetivo = async (tributo: string) => (await multa(tributo, '2026-12-20', '2026-12-18', 100, tributo === 'irpj' || tributo === 'csll' ? { quota: 'estimativa' } : {})).vencimento_util
+    for (const t of ['inss_dctfweb', 'pis_cofins', 'ipi', 'irpj', 'csll', 'irrf_mensal', 'retencoes_pis_cofins_csll']) expect(await efetivo(t), t).toBe('2026-12-18')
+    for (const t of ['das', 'contribuinte_individual_por_conta_propria']) expect(await efetivo(t), t).toBe('2026-12-21')
+    expect(await multa('iof', '2026-12-18', '2026-12-21')).toMatchObject({ regra_vencimento: 'dia_util', vencimento_util: '2026-12-18', dias_de_atraso: 1 })
   })
 
-  it('ISS, ICMS, FGTS, quota com juros e quem não diz o tributo são recusados', async () => {
+  it('o que a conta não cobre é recusado com o motivo: ISS, ICMS, FGTS, DAE, quotas com juros e ajuste anual', async () => {
     for (const t of ['iss', 'icms', 'fgts']) await expect(multa(t, '2026-09-21', '2026-09-22'), t).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
-    for (const quota of ['2', '3']) await expect(multa('irpj', '2026-12-30', '2026-12-30', 1_000_000, { quota })).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA', message: expect.stringContaining('mesmo pagas em dia') })
+    for (const t of ['empregador_domestico', 'dae_mei_empregado']) await expect(multa(t, '2026-09-18', '2026-09-22'), t).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA', message: expect.stringContaining('eSocial') })
+    for (const t of ['irpj', 'csll'])
+      for (const quota of ['2', '3', 'ajuste_anual']) await expect(multa(t, '2026-03-31', '2026-03-31', 1_000_000, { quota }), `${t} ${quota}`).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA', message: expect.stringContaining('mesmo') })
+    for (const quota of ['trimestral_unica', 'estimativa', '1']) expect((await multa('irpj', '2026-12-30', '2026-12-30', 100, { quota })).total_centavos).toBe(100)
     await expect(multa('csll', '2026-09-21', '2026-09-22')).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
     await expect(multa('das', '2026-09-21', '2026-09-22', 100, { quota: '1' })).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
     await expect(multa('iof', '2026-12-20', '2026-12-21')).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
@@ -50,6 +55,15 @@ describe('calculo.*', () => {
     const base = { valor_centavos: 1, vencimento: '2026-09-21', pagamento: '2026-09-22' }
     expect(d.entrada.safeParse(base).success).toBe(false)
     expect(d.entrada.safeParse({ ...base, tributo: 'das', regra_vencimento: 'antecipa' }).success).toBe(false)
+  })
+
+  it('feriado informado muda o vencimento, e a memória diz qual dia útil foi usado', async () => {
+    const sem = await multa('pis_cofins', '2026-09-18', '2026-09-22')
+    const com = await multa('pis_cofins', '2026-09-18', '2026-09-22', 1_000_000, { feriados_adicionais: ['2026-09-18'] })
+    expect([sem.vencimento_util, com.vencimento_util]).toEqual(['2026-09-18', '2026-09-17'])
+    expect(sem.memoria.join(' ')).toContain('Feriado municipal ou estadual não informado')
+    expect(sem.memoria.join(' ')).toContain('calendário bancário nacional')
+    expect(com.memoria.join(' ')).not.toContain('não informado')
   })
 
   it('pagamento em dia sem expediente conta no dia útil seguinte', async () => {
@@ -64,9 +78,9 @@ describe('calculo.*', () => {
   })
 
   it('soma a Selic dos meses cheios e 1% no mês do pagamento', async () => {
-    const r = await multa('contribuinte_individual', '2026-09-20', '2026-11-10', 100_000)
-    // 50 dias corridos × 0,33% = 16,5%; juros: Selic de outubro (1,07%) + 1% em novembro.
-    expect(r).toMatchObject({ vencimento_util: '2026-09-21', dias_de_atraso: 50, multa_percentual: '16.50', multa_centavos: 16_500, juros_percentual: '2.070000', juros_centavos: 2_070, total_centavos: 118_570 })
+    const r = await multa('contribuinte_individual_por_conta_propria', '2026-09-15', '2026-11-10', 100_000)
+    // 56 dias corridos × 0,33% = 18,48%; juros: Selic de outubro (1,07%) + 1% em novembro.
+    expect(r).toMatchObject({ vencimento_util: '2026-09-15', dias_de_atraso: 56, multa_percentual: '18.48', multa_centavos: 18_480, juros_percentual: '2.070000', juros_centavos: 2_070, total_centavos: 120_550 })
     expect(r.marca).toMatch(/^k-[0-9a-f]{12}$/)
     expect(r.memoria.join(' ')).toContain('2026-10 1.07%')
     expect(r.fontes.map((f: { fonte: string }) => f.fonte).sort()).toEqual(['bcb_sgs', 'calendario_calculado'])
@@ -83,7 +97,7 @@ describe('calculo.*', () => {
     expect(await ferramentas().chamar('calculo.dias_uteis', { operacao: 'ajustar', data: '2026-12-31' })).toMatchObject({ util: false, resultado: '2027-01-04' })
     // IRPJ de 31/12/2023 (domingo) vence em 28/12; pago em 10/01/2024.
     const t = ferramentas([[/bcdata\.sgs\.4390\/.*(2023|2024)$/, json('[{"data":"01/01/2024","valor":"0.97"}]')], ...rotasGravadas()])
-    expect(await t.chamar('calculo.multa_juros', { tributo: 'irpj', quota: 'unica', valor_centavos: 1_000_000, vencimento: '2023-12-31', pagamento: '2024-01-10' })).toMatchObject({ vencimento_util: '2023-12-28', dias_de_atraso: 9, contagem_literal_da_lei: { dias_de_atraso: 13, multa_percentual: '4.29' } })
+    expect(await t.chamar('calculo.multa_juros', { tributo: 'irpj', quota: 'trimestral_unica', valor_centavos: 1_000_000, vencimento: '2023-12-31', pagamento: '2024-01-10' })).toMatchObject({ vencimento_util: '2023-12-28', dias_de_atraso: 9, contagem_literal_da_lei: { dias_de_atraso: 13, multa_percentual: '4.29' } })
   })
 
   it('declara o arredondamento, onde truncar daria um centavo a menos', async () => {
@@ -213,6 +227,21 @@ describe('cache velho não entra em conta', () => {
     await expect(mensais(criarFontes(new CacheMemoria(), a.amb).bcb_sgs, 'selic_mensal', '2026-11', '2026-11')).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO', message: expect.stringContaining('não bate') })
   })
 
+  it('a conferência com as diárias ainda vale semanas depois da virada', async () => {
+    const a = ambiente([[/bcdata\.sgs\.4390\/.*2026$/, selic(meses, '0.90')], DIARIAS], '2026-12-31T12:00:00Z')
+    await expect(mensais(criarFontes(new CacheMemoria(), a.amb).bcb_sgs, 'selic_mensal', '2026-11', '2026-11')).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
+  })
+
+  it('o índice acumulado mostra todos os meses na memória, sem cortar', async () => {
+    const ano = (url: string) => Number(url.slice(-4))
+    const cheio = (a: number) => JSON.stringify(Array.from({ length: 12 }, (_, i) => ({ data: `01/${String(i + 1).padStart(2, '0')}/${a}`, valor: '0.10' })))
+    const t = ferramentas([2022, 2023, 2024, 2025].map((a): Rota => [new RegExp(`bcdata\\.sgs\\.433/.*${ano(String(a))}$`), json(cheio(a))]))
+    const r = await t.chamar('calculo.indice_acumulado', { indice: 'ipca', competencia_inicial: '2022-01', competencia_final: '2025-12' })
+    expect(r.meses).toBe(48)
+    expect(r.memoria).toHaveLength(49)
+    expect(r.memoria[1]).toBe('2022-01: 0.10%')
+  })
+
   it('dia útil ainda sem fechamento da PTAX não vira a cotação da véspera', async () => {
     const t = ferramentas()
     await expect(t.chamar('calculo.cambio', { moeda: 'USD', data: '2026-12-21' })).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
@@ -327,6 +356,6 @@ describe('cadastro, tabelas, reforma e legislação', () => {
 
   it('com a fonte fora e sem cache, o cálculo não devolve número: erro que manda tentar de novo', async () => {
     const t = ferramentas([[/bcdata/, caiu() as never], ...rotasGravadas()])
-    await expect(t.chamar('calculo.multa_juros', { tributo: 'contribuinte_individual', valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-11-10' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
+    await expect(t.chamar('calculo.multa_juros', { tributo: 'contribuinte_individual_por_conta_propria', valor_centavos: 100_000, vencimento: '2026-09-15', pagamento: '2026-11-10' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
   })
 })

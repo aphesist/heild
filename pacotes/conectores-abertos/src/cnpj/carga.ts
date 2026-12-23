@@ -55,8 +55,9 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
   const nomes = o.arquivos.map((a) => basename(a))
   const faltam = ARQUIVOS_DO_MES.filter((n) => !nomes.includes(n))
   const [versao] = await sql`select mes, amostra from fontes.cnpj_versao`
-  // `recomecar` refaz um mês já publicado; e um preparo em andamento (refazer interrompido) continua.
-  const [emPreparo] = await sql`select 1 from pg_tables where schemaname = 'fontes_carga' and tablename = 'cnpj_empresa'`
+  // `recomecar` refaz um mês já publicado; e um refazer interrompido DESTE mês continua. O
+  // preparo de outro mês não conta: recarregar o publicado não pode apagá-lo.
+  const [emPreparo] = await sql`select 1 from pg_tables p, fontes.cnpj_carga c where p.schemaname = 'fontes_carga' and p.tablename = 'cnpj_empresa' and c.mes = ${o.mes} limit 1`
   if (versao && versao.mes === o.mes && !versao.amostra && !o.recomecar && !emPreparo) {
     dizer(`O mês ${o.mes} já está publicado.`)
     return { arquivos: [], indices_ms: 0, publicada: true, duplicadas: 0 }
@@ -93,8 +94,9 @@ export async function carregar(sql: Sql, o: OpcoesCarga): Promise<ResumoCarga> {
     dizer(`${nome}: ${m.linhas} linhas (${m.descartadas} descartadas) em ${Date.now() - inicio} ms`)
   }
 
-  if (faltam.length && !o.publicarParcial) {
-    dizer(`Faltam ${faltam.length} arquivos do mês; nada foi publicado.`)
+  // Amostra também só publica a pedido: com os 37 arquivos na pasta, ela trocaria a base completa.
+  if ((faltam.length || o.amostra) && !o.publicarParcial) {
+    dizer(faltam.length ? `Faltam ${faltam.length} arquivos do mês; nada foi publicado.` : 'É uma amostra; nada foi publicado (use --publicar-parcial para publicar).')
     return { arquivos: medidas, indices_ms: 0, publicada: false, duplicadas: 0 }
   }
   const inicio = Date.now()

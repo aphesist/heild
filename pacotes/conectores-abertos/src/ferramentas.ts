@@ -25,23 +25,32 @@ const NOTA_DO_ARREDONDAMENTO = 'Cada parcela arredondada ao centavo mais próxim
  */
 const TRIBUTOS = {
   inss_dctfweb: 'antecipa',
-  contribuinte_individual: 'prorroga',
+  contribuinte_individual_por_conta_propria: 'prorroga',
   pis_cofins: 'antecipa',
   ipi: 'antecipa',
   irpj: 'antecipa',
   csll: 'antecipa',
-  irrf: 'antecipa',
+  irrf_mensal: 'antecipa',
   retencoes_pis_cofins_csll: 'antecipa',
   iof: 'dia_util',
   das: 'prorroga',
-  empregador_domestico: 'antecipa',
-  dae_mei_empregado: 'antecipa',
+  empregador_domestico: null,
+  dae_mei_empregado: null,
   iss: null,
   icms: null,
   fgts: null,
 } as const
 type Tributo = keyof typeof TRIBUTOS
-const FORA: Partial<Record<Tributo, string>> = { iss: 'é municipal', icms: 'é estadual', fgts: 'não segue a Lei 9.430/1996 (use o FGTS Digital)' }
+const DAE = 'o DAE inclui FGTS, que não segue a Lei 9.430/1996: emita a guia atualizada no eSocial'
+const FORA: Partial<Record<Tributo, string>> = { iss: 'é municipal', icms: 'é estadual', fgts: 'não segue a Lei 9.430/1996 (use o FGTS Digital)', empregador_domestico: DAE, dae_mei_empregado: DAE }
+
+/** IRPJ e CSLL: qual pagamento é. Só os três primeiros têm a conta certa aqui. */
+const QUOTAS = ['trimestral_unica', 'estimativa', '1', '2', '3', 'ajuste_anual'] as const
+const COM_JUROS_EM_DIA: Partial<Record<(typeof QUOTAS)[number], string>> = {
+  '2': 'A 2ª quota tem juros mesmo paga em dia (Lei 9.430/1996, art. 5º, §3º)',
+  '3': 'A 3ª quota tem juros mesmo paga em dia (Lei 9.430/1996, art. 5º, §3º)',
+  ajuste_anual: 'O saldo do ajuste anual tem Selic desde 1º de fevereiro, mesmo pago em dia (Lei 9.430/1996, arts. 6º, §2º, e 28)',
+}
 
 export interface OpcoesFerramentas {
   fontes: () => Fontes
@@ -234,11 +243,11 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
 
     ferramenta(
       'calculo.multa_juros',
-      'Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS e FGTS são recusados. Em `irpj` e `csll` informe `quota` (`unica` para quota única ou estimativa); a 2ª e a 3ª quotas ainda não são calculadas. `iof`: informe a data da guia (dia útil).',
+      'Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS, FGTS e as guias do eSocial doméstico e do MEI (DAE, que inclui FGTS) são recusados. INSS retido pela empresa de autônomo é `inss_dctfweb`. `irrf_mensal` é só o de vencimento mensal: não use para remessa ao exterior, que vence no fato gerador. Em `irpj` e `csll` informe `quota`; 2ª e 3ª quotas e ajuste anual têm juros mesmo em dia e ainda não são calculados. `iof`: informe a data da guia (dia útil).',
       z
         .object({
           tributo: z.enum(Object.keys(TRIBUTOS) as [Tributo, ...Tributo[]]),
-          quota: z.enum(['unica', '1', '2', '3']).optional(),
+          quota: z.enum(QUOTAS).optional(),
           valor_centavos: Centavos,
           vencimento: Data,
           pagamento: Data,
@@ -250,9 +259,10 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
         const regra = TRIBUTOS[e.tributo]
         if (regra === null) throw invalida(`Esta conta não vale para ${e.tributo.toUpperCase()}: ${FORA[e.tributo]}.`)
         const temQuota = e.tributo === 'irpj' || e.tributo === 'csll'
-        if (temQuota && !e.quota) throw invalida('Informe a `quota` (`unica` para quota única ou estimativa mensal).')
+        if (temQuota && !e.quota) throw invalida(`Informe a \`quota\`: ${QUOTAS.join(', ')}.`)
         if (!temQuota && e.quota) throw invalida('`quota` só vale para IRPJ e CSLL.')
-        if (e.quota === '2' || e.quota === '3') throw invalida('A 2ª e a 3ª quotas têm juros mesmo pagas em dia (Lei 9.430/1996, art. 5º, §3º): esta ferramenta ainda não as calcula. Use o Sicalc.')
+        const comJuros = e.quota && COM_JUROS_EM_DIA[e.quota]
+        if (comJuros) throw invalida(`${comJuros}: esta ferramenta ainda não calcula. Use o Sicalc.`)
         const cal = new Calendario('bancario', e.feriados_adicionais)
         if (regra === 'dia_util' && !cal.util(e.vencimento)) throw invalida(`O vencimento do ${e.tributo.toUpperCase()} é contado em dias úteis, e a data informada não é (${cal.motivoDeNaoSerUtil(e.vencimento)}). Confira a data da guia.`)
         const vencimento_util = regra === 'dia_util' ? e.vencimento : cal.ajustar(e.vencimento, regra === 'antecipa' ? -1 : 1)
@@ -283,6 +293,8 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
           atrasado ? `Multa de 0,33% por dia corrido (${dias}), a partir do primeiro dia útil após o vencimento (regra do Sicalc), limitada a 20%.` : 'Pago no prazo: sem multa e sem juros.',
           ...(literal ? [`A Lei 9.430/1996, art. 61, §1º, fala em primeiro dia subsequente ao vencimento: por essa leitura seriam ${diasNaLei} dias (${literal.pct.fixo(2)}%).`] : []),
           ...(atrasado ? memoriaDosJuros(j) : []),
+          '"Dia útil" é o do calendário bancário nacional, com os feriados informados e sem o último dia útil do ano.',
+          ...(e.feriados_adicionais?.length ? [] : ['Feriado municipal ou estadual não informado; o Sicalc os considera.']),
           NOTA_DO_ARREDONDAMENTO,
         ]
         return calculado('calculo.multa_juros', e, resultado, memoria, [doCalendario(), ...j.procedencias])
