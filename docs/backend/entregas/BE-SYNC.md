@@ -1,6 +1,6 @@
 # BE-SYNC: o wireframe no backend e a tela ligada à API
 
-Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 52fd194 (#57, #60, #61, #62 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
+Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 6a77dce (#57, #59, #60, #61, #62, #69 e #75). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
 
 ## 1. O merge
 
@@ -17,6 +17,7 @@ Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 52fd194
 - **`nucleo/repositorios/s06-timesheet.ts`:** `lancarManual` (S06b) usava o `banco` do navegador. No servidor o banco é o da requisição: passou a `bancoAtual()`.
 - **`nucleo/semente/cenario.ts`:** o UI Lab lê `entidades.ts` como texto com `?raw`, que só o Vite entende. O worker importa a semente em Node e não subia. Agora é `import.meta.glob`, vazio fora do Vite.
 - **`kit/valor-editavel`:** tipos que o servidor passou a alcançar moravam em arquivo de tela. Foram para `tipos.ts`.
+- **`components/widgets/grade.tsx`:** ao remedir os widgets, a grade zerava a rolagem de dentro deles: a lista que a pessoa rolou voltava ao topo, e um menu aberto saía da tela. No modo `api`, onde dado novo chega o tempo todo, o s02 caía em cerca de uma rodada a cada três sob carga. A rolagem agora é guardada e devolvida, com checagem no s02. **O mesmo defeito está no `wireframe`** (commit "Widget: a rolagem de dentro fica onde estava").
 - **Convite da semente (`cv-carla`) com data fixa, já vencida:** a s09 falhava nos dois modos. A validade passou a ser relativa a hoje. **O mesmo defeito está no `wireframe`** e precisa ser corrigido lá.
 
 ### Migração que veio junto
@@ -291,14 +292,15 @@ Contra o Postgres local, na árvore do PR:
 
 | Conjunto | Resultado | Referência da B5 |
 | --- | --- | --- |
-| Tela, modo `api` | 18 de 18 scripts, 867 checagens, 0 falhas | s01 a s10 inteiros |
-| Tela, modo local | 17 de 17 scripts, 811 checagens, 0 falhas | |
+| Tela, modo `api` | 18 de 18 scripts, 868 checagens, 0 falhas | s01 a s10 inteiros |
+| Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 238 passaram, 2 pulados (precisam da nuvem), duas rodadas | 146 |
+| Servidor | 242 passaram, 2 pulados (precisam da nuvem) | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
+| Fontes públicas (`test:abertos`) | 80 | veio com o #59 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 29, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 55 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 55 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
 
 ### Fora de `app/`
 
