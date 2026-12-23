@@ -1,6 +1,6 @@
 import { ErroAlcada } from '@heild/dominio'
 import { deReais, dia, emReais, hoje, paraReais, agora, somar } from '../dinheiro.ts'
-import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, pessoaResponsavel, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, creditoDoCliente as creditoEmNomeDoCliente, contaDoProvedor, creditoDoProvedor, diaNoProvedor, esperaAviso, mesmoDinheiro, talvezLiquido, normalizar, normalizarDocumento, raizDoDocumento, SETOR } from '../regras.ts'
 import { baixa, creditoDoCliente, exigirDoCliente, partesDe, pessoaOuDecisao, recebimentosDe, semEsteRecebimento, temAberta } from './cobranca.ts'
@@ -95,7 +95,7 @@ export const pagarContas = {
     if (igual && !(e.confirmar_duplicada && pessoaAtual())) recusar(`Parece a mesma conta de ${igual.fornecedor} (${emReais(deReais(igual.valor))}, vence ${dia(igual.vencimento)}). Se for outra, confirme com o motivo.`, 'REGRA_DE_NEGOCIO')
     const c: Reg = {
       id: novoId('cp'), titular_tipo: 'escritorio', fornecedor: e.fornecedor, fornecedor_documento: e.fornecedor_documento ?? null, valor: paraReais(e.valor_centavos), moeda: 'BRL', vencimento: e.vencimento, competencia: e.competencia, origem: e.origem, categoria: e.categoria,
-      centro_custo_id: e.centro_custo_id ?? null, codigo_barras: e.codigo_barras ?? null, situacao: classificada ? 'aguardando_aprovacao' : 'capturada', hash_duplicidade: hash, grupo_alcada: grupoDeAlcada(e), criado_por_id: pessoaAtual(), alerta: igual ? `Duplicidade confirmada: ${e.confirmar_duplicada}` : null,
+      centro_custo_id: e.centro_custo_id ?? null, codigo_barras: e.codigo_barras ?? null, situacao: classificada ? 'aguardando_aprovacao' : 'capturada', hash_duplicidade: hash, grupo_alcada: grupoDeAlcada(e), criado_por_id: pessoaResponsavel(), alerta: igual ? `Duplicidade confirmada: ${e.confirmar_duplicada}` : null,
     }
     gravar([['conta_pagar', c]], { nome: 'conta_pagar.capturar', ferramenta: 'conta_pagar.capturar', ref: c.id, texto: `${quem()} lançou a conta de ${e.fornecedor}: ${emReais(e.valor_centavos)}, vence ${e.vencimento}`, dados: { valor_centavos: e.valor_centavos, ...(igual ? { parecida_com: igual.id } : {}) } })
     return { id: c.id, situacao: c.situacao }

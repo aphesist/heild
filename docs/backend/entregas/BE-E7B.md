@@ -244,7 +244,7 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 63 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 150 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 11 da alçada comum | 411 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 152 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 11 da alçada comum | 413 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
@@ -420,5 +420,17 @@ São 200 roteiros por execução, com semente fixa, em cerca de um minuto e meio
 | `DECIDEM` | Nada a acrescentar: o Financeiro só decide por `aprovacao.decidir` (`cartoes.decidir`) |
 | Cartão com ação pedido por pessoa | As três coisas que faltavam: `pedirAprovacao` grava quem pediu e quem aprova; `decidir` roda com o perfil de agora; recusar não exige quem execute. Cartão de pessoa ou do sistema sem alçada guardada continua sem executar |
 | Quem pediu não decide | Continua sendo a regra. A exceção é a da operação: no cartão que guarda uma ação, se a alçada gravada pelo servidor não põe quem pediu em `fora` e ele está na lista, ele decide (seção 6, decisões 1 e 2). Sem hash, sem alçada ou fora da lista, vale a regra geral |
+| Pedido pelo integrante | Segue a mesma alçada: o dono conta como quem pediu e como quem lançou. A conta a pagar lançada pelo integrante ficava sem autor, e o dono podia aprová-la sozinho; corrigido |
 | Aviso | Todos os do Financeiro são para a equipe (`usuario`, com a lista de quem gere). Ao cliente vai mensagem na conversa, nunca aviso |
 | Partida | O worker faz a mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita. Antes ele assumia demonstração calado, e a conexão de teste e o CNPJ fictício passariam |
+
+**A exceção de `decisao.ts`, caso a caso.** Só muda quem pediu decidir o próprio cartão; o resto da regra é o da fundação.
+
+| Caso | Quem pediu decide? | Teste |
+|---|---|---|
+| Escritório com um aprovador só | sim, e o evento guarda `excecao_segregacao` | `financeiro.test.ts`, "quem pede não aprova o que reduz a dívida" |
+| Operação que só cobra ou registra, com quem pediu na lista | sim | `alcada.test.ts`, "só decide o próprio pedido"; `financeiro.test.ts`, "a exceção não abre" |
+| Dois aprovadores, e quem pediu em `fora` | não | os mesmos, e "com a porta genérica fechada" |
+| Quem pediu fora da lista, ou lista por papel | não | `alcada.test.ts` |
+| Cartão sem ação (sem hash), mesmo com `alcada` escrita nos argumentos | não | `alcada.test.ts`; `financeiro.test.ts`, "a exceção não abre" |
+| Pedido pelo integrante, com o dono em `fora` | não | `financeiro.test.ts`, "pelo integrante" |

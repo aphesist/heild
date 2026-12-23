@@ -620,6 +620,34 @@ describe('régua', () => {
     for (const x of trilha) expect(x).toMatchObject({ setor_id: 'financeiro_escritorio', cliente_id: 'c2', ferramenta: 'cobranca.pausar_regua', ator_tipo: 'sistema' })
     expect(trilha[0]!.texto).not.toContain(c.numero)
   })
+  it('a exceção não abre para cartão sem ação, e abre para quem só cobra', async () => {
+    const e = { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: `Serviço ${chave('x')}`, valor_centavos: 5000 }] }
+    const r = await f(fabia, 'cobranca.criar', e)
+    ok(await f(fabia, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+    // Um cartão sem ação, com a alçada escrita à mão: vale a regra geral.
+    const id = chave('ca')
+    await adm`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status)
+      values (${ESC}, ${id}, 'cobranca.criar', ${adm.json({ alvo: { setor_id: 'financeiro_escritorio' }, alcada: { papel_minimo: 'gestor', fora: [] } })}, 'À mão', 'usuario', 'u-fabia', ${['u-fabia']}, 'pendente')`
+    const x = await f(fabia, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+    expect([x.status, x.corpo.mensagem]).toEqual([403, expect.stringContaining('Quem pediu não decide')])
+    expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${id}`)).status).toBe('pendente')
+  })
+  it('pelo integrante, o cartão segue a mesma alçada: o dono, que é quem pede, fica de fora', async () => {
+    const pelaFabia = { integrante: 'i-financeiro' }
+    const c = await cobrar({ cliente_id: 'c2' })
+    const conta = ok(await f(fabia, 'conta_pagar.capturar', { fornecedor: `Fornecedor ${chave('i')}`, valor_centavos: 100_000, vencimento: '2026-12-05', competencia: '2026-11', categoria: 'Software' }, pelaFabia)).id
+    for (const [nome, e] of [['cobranca.cancelar', { cobranca_id: c.id, motivo: 'Erro no valor' }], ['conta_pagar.aprovar', { conta_id: conta }]] as const) {
+      const r = await f(fabia, nome, e, pelaFabia)
+      expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+      const k = await um(adm`select pode_aprovar, pedido_por_tipo, usuario_dono_id from cartao_aprovacao where escritorio_id = ${ESC} and id = ${r.corpo.cartao_id}`)
+      expect(k, nome).toMatchObject({ pedido_por_tipo: 'integrante', usuario_dono_id: 'u-fabia', pode_aprovar: ['u1'] })
+      expect((await f(fabia, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })).status, nome).toBe(403)
+      ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+    }
+    // A dona aprova direto a conta que o integrante dela lançou? Não: lançar por ele é lançar.
+    const outra = ok(await f(fabia, 'conta_pagar.capturar', { fornecedor: `Fornecedor ${chave('i')}`, valor_centavos: 100_000, vencimento: '2026-12-05', competencia: '2026-11', categoria: 'Software' }, pelaFabia)).id
+    expect((await f(fabia, 'conta_pagar.aprovar', { conta_id: outra })).status).toBe(202)
+  })
   it('com a porta genérica fechada, a pessoa pede, outra decide, e o cartão não se mexe por fora', async () => {
     const era = config.portaGenericaFechada
     config.portaGenericaFechada = true

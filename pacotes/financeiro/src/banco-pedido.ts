@@ -87,7 +87,10 @@ function cartaoEmExecucao(ferramenta: string): Reg | undefined {
 /** Quem pediu: a pessoa, ou o dono do integrante que pediu. Na aprovação, quem está no cartão. */
 function quemPediu(ferramenta: string): string | null {
   const c = cartaoEmExecucao(ferramenta)
-  if (c) return c.usuario_dono_id ?? (c.pedido_por_tipo === 'usuario' ? c.pedido_por_id : null)
+  return c ? (c.usuario_dono_id ?? (c.pedido_por_tipo === 'usuario' ? c.pedido_por_id : null)) : pessoaResponsavel()
+}
+/** A pessoa por trás do pedido: ela mesma, ou o dono do integrante. Pedir ou lançar pelo integrante é pedir ou lançar. */
+export function pessoaResponsavel(): string | null {
   const a = contextoAtual().ator
   return a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? (a.dono?.usuario_id ?? null) : null
 }
