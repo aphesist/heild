@@ -3,8 +3,11 @@
 package sistema
 
 import (
+	"errors"
 	"io/fs"
 	"os"
+	"path"
+	"strings"
 	"syscall"
 )
 
@@ -39,14 +42,21 @@ func herdar(pasta string, uid, gid int, trocar func(*os.Root, string, int, int) 
 	}
 	defer raiz.Close()
 	return fs.WalkDir(raiz.FS(), ".", func(p string, _ fs.DirEntry, err error) error {
+		// O serviço pode estar trabalhando: o que sumiu no meio da caminhada não é erro.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		// A própria pasta não muda de dono, e o config.json é do root: nunca passa, nem por um
-		// instante, para a conta do serviço.
-		if p == "." || p == "config.json" {
+		// instante, para a conta do serviço. Temporário é gravação em andamento de quem o criou.
+		if p == "." || p == "config.json" || strings.HasPrefix(path.Base(p), ".tmp-") {
 			return nil
 		}
-		return trocar(raiz, p, uid, gid)
+		if err := trocar(raiz, p, uid, gid); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
 	})
 }

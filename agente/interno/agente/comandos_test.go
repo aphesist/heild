@@ -225,3 +225,26 @@ func TestGravarMarcaAOrigem(t *testing.T) {
 		t.Error("sobrou temporário", sobras)
 	}
 }
+
+// Onde não há link, o arquivo é copiado: a cópia também precisa da marca.
+func TestCopiaSemMarcaNaoFica(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	escrever(t, filepath.Join(dir, "tmp"), "planilha")
+	antes := marcarDaInternet
+	defer func() { marcarDaInternet = antes }()
+	marcarDaInternet = func(*os.Root, string) error { return errors.New("sem fluxo alternativo") }
+	if err := copiarExclusivo(root, "tmp", "a.xls", 0o600); !errors.Is(err, errSemMarca) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.xls")); err == nil {
+		t.Fatal("a cópia sem marca ficou")
+	}
+	if err := copiarExclusivo(root, "tmp", "a.pdf", 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

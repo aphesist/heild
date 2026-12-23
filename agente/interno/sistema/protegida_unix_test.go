@@ -85,3 +85,45 @@ func TestLerSoDoAdministrador(t *testing.T) {
 	}
 	recusado("um FIFO", eu)
 }
+
+// Só se fecha o que já é do administrador: o que a conta do serviço pôs no lugar não ganha o
+// aval, nem um link leva a mudança para outro arquivo.
+func TestProtegerSoOQueEDoAdministrador(t *testing.T) {
+	d := t.TempDir()
+	c := filepath.Join(d, "config.json")
+	eu, gid := uint32(os.Getuid()), os.Getgid()
+	if err := protegerDoDono(c, eu, gid); err != nil {
+		t.Fatal("sem arquivo não há o que fechar", err)
+	}
+	if err := os.WriteFile(c, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := protegerDoDono(c, eu+1, gid); !errors.Is(err, ErrConfigDeOutro) {
+		t.Fatal("de outro dono:", err)
+	}
+	if info, _ := os.Stat(c); info.Mode().Perm() != 0o600 {
+		t.Fatal("mudou o que recusou", info.Mode())
+	}
+	if err := protegerDoDono(c, eu, gid); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(c); info.Mode().Perm() != 0o640 {
+		t.Fatal(info.Mode())
+	}
+	alvo := filepath.Join(d, "alvo")
+	if err := os.WriteFile(alvo, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(alvo, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := protegerDoDono(c, eu, gid); !errors.Is(err, ErrConfigDeOutro) {
+		t.Fatal("um link:", err)
+	}
+	if info, _ := os.Stat(alvo); info.Mode().Perm() != 0o600 {
+		t.Fatal("seguiu o link", info.Mode())
+	}
+}
