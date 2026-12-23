@@ -262,17 +262,20 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 67 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 171 testes do Financeiro de ponta a ponta, o teste por modelo (104 roteiros, seção 13) e 11 da alçada comum | 437 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
-| `npm run test:b2` | 38 passam, 3 rodadas seguidas |
-| `npm run test:b3` | 78 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 208 testes do Financeiro de ponta a ponta e o teste por modelo (104 roteiros, seção 13) | 689 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:b2` | 43 passam, 3 rodadas seguidas |
+| `npm run test:b3` | 79 passam, 3 rodadas seguidas |
+| `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
+| Tela, modo `local` | 17 de 17 roteiros, 812 checagens |
+| Tela, modo `api` | 17 de 19 roteiros, 883 checagens. O `s07` (Financeiro) passa inteiro, 72. Falham só o `s06` (4) e o `s06b` (2), do Timesheet, conhecidos e tratados no #83 |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | 2.400 roteiros, em quatro sementes de 600 (28 a 31), sem falha no código final. As sementes 11 a 27 acharam os casos raros da seção 14 |
+| Teste por modelo, fora do CI | 5.800 roteiros sem falha no código da entrega: sementes 55, 58 e 60 a 69 (400 cada, antes da junção com o d7025fc) e 70 a 73 (250 cada, depois). As sementes 11 a 27 acharam os casos raros da seção 14; a 46, a 50, a 53, a 55 e a 58, os da seção 16 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-Com o `backend` 6898ab3 (#77 e #78) trazido por merge, as três rodadas foram refeitas. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas foram refeitas com o `backend` d7025fc (#84) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
 
@@ -425,6 +428,8 @@ São 100 roteiros por execução, com semente fixa, em quatro testes de 25, mais
 | O aviso preferia a baixa de valor cheio dita por uma pessoa ao repasse que o banco mostrou | O repasse no líquido certo vem primeiro |
 | Baixa e aviso com datas diferentes: o repasse não achava o par | Guarda a data do provedor (`pago_no_provedor`) |
 
+Na sexta leitura entraram os três avisos da marca em dinheiro em qualquer ordem, respostas sobre a marca antes de ela ser desfeita, a troca da resposta (e a troca de volta) e a devolução pelo escritório depois de um erro. Pelo menos 15% dos roteiros têm erro humano.
+
 **O que ele não cobre:** acordo e parcelas, mês fechado (a virada, sim) no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
 
 ## 14. Quinta leitura: item → o que foi feito
@@ -451,7 +456,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 **Eventos equivalentes nos outros provedores.** Na Efí, `settled` é a confirmação manual, é final e não se desfaz, e não traz valor: o adaptador só baixa com `paid`, então não há o que tratar. No Inter, a documentação pública não foi encontrada: continua sem conferir e travado para produção.
 
-## 15. Encaixe na fundação (`backend` 6898ab3 e b4ad4c5)
+## 15. Encaixe na fundação (`backend` 6898ab3, b4ad4c5 e d7025fc)
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
@@ -483,6 +488,14 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 | Cartão sem ação (sem assinatura), mesmo com `alcada` escrita nos argumentos | não | `alcada.test.ts`; `financeiro.test.ts`, "a exceção não abre" |
 | Pedido pelo integrante, com o dono em `fora` | não | `financeiro.test.ts`, "pelo integrante" |
 
+**Com a segunda leva da BE-SYNC (d7025fc, #84), o que mudou à mão:**
+
+- Os gatilhos do Financeiro que respeitam a restauração perguntam a `heild.em_restauracao()`. Teste: o login da API, com a marca ligada à mão, não mexe em mês fechado nem apaga ("o login da API, com a marca da restauração ligada à mão").
+- `config.ts` ficou o da BE-SYNC (`NODE_ENV` que começa com `prod`), com `foraDoLocal` exportada para o worker.
+- `aprovacao.ts` ficou o da BE-SYNC. `editaveisDoPedido` (`executor.ts`) passou a olhar também os `editaveis` da ferramenta tipada: sem isso, o texto do lembrete deixava de se editar.
+- A recusa de mês fechado agora chega à pessoa. O texto do banco passou a dizer o que fazer: "A competência 2026-10 está fechada. Lance no mês aberto, ou reabra este com motivo."
+- Os nomes repetidos do catálogo ficaram na versão do `backend`. Nenhuma tabela do Financeiro que é nova vai ao app do cliente.
+
 ## 16. Sexta leitura: item → o que foi feito
 
 Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 dos 26 testes falham com o código anterior (c65c390), e os outros quatro são os casos que já davam certo.
@@ -501,3 +514,4 @@ Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 d
 | Crédito e régua | Seção 1 |
 | Conta a pagar de mês já fechado | Antes, `conta_pagar.capturar` só recusava: a conta que o DDA ou o e-mail trazia não ficava em lugar nenhum, e ninguém era avisado. Agora a que uma busca ou um integrante traz entra como pendência no primeiro mês aberto, com o mês de origem em `competencia_fechada`, e a gestão recebe "Chegou conta de mês fechado". O mês fechado não muda. A busca seguinte a reconhece: nem outra conta, nem outro aviso. Só uma pessoa diz em que mês ela fica (`conta_pagar.classificar` com `competencia`: o mês aberto, ou o dela, depois de reaberto). Antes disso ela não se aprova, e o mês aberto não fecha. Quem lança à mão lê a recusa, com o mês aberto indicado |
 | Achado pelo modelo nesta rodada | Trocar a mesma resposta duas vezes falhava com 409: o aviso à gestão repetia o id. Cada ato gera um aviso novo |
+| Achado pelo modelo, sementes 50, 53, 55 e 58 | Desfazer a marca em dinheiro não desfazia tudo o que a resposta sobre ela tinha mudado. Agora voltam: a origem das baixas de que se disse "outro" (sem isso, o boleto pago depois contava duas vezes); o valor da baixa já devolvida, com o crédito que a resposta criou; o valor da baixa que tinha virado crédito; e o da baixa cuja sobra já tinha pago outra cobrança. Quando não dá para voltar (o mês fechou, ou o crédito que nasceu da marca já foi usado), nada muda e o aviso à gestão diz isso |
