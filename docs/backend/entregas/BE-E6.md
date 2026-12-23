@@ -80,15 +80,19 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 367 de 367 (366 em três rodadas seguidas; a última mudança, numa) |
-| API (`npm test`) | 274 de 274, com 2 pulados, em três rodadas completas seguidas |
-| Motor (`test:b2`) | 38 de 38 |
+| CRM (`test:e6`) | 381 de 381, em três rodadas completas seguidas |
+| API (`npm test`) | 465 de 465, com 2 pulados, em três rodadas completas seguidas |
+| Motor (`test:b2`) | 43 de 43 |
 | Integrantes (`test:b3`) | 178 de 178 |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
+| Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 15 dos 18 roteiros sem falha, 861 checagens certas e 7 falhas: 6 do Timesheet (`s06` e `s06b`), já conhecidas, e 1 do `s08-bpo`, explicada em "O que falta". Rodada antes do ajuste da espera cruzada no canal |
 | Typecheck, lint e contratos | sem aviso |
 
-**Junto com a fundação** (`6898ab3`), já neste branch: o que mudou está em "Junção com a fundação".
+**Sobre o `backend` em `b4ad4c5`.** O que mudou está em "Junção com a fundação" e em "Junção com o #58".
+
+Na primeira tentativa, a suíte da tela parou antes do fim: a semente e o worker do Timesheet travaram um ao outro (`restaurar_demonstracao()` e a leitura de `sessao_trabalho`). Na segunda, foi até o fim. É do Timesheet, e volta de vez em quando.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
@@ -468,6 +472,14 @@ O `backend` em `b4ad4c5` traz também o Timesheet (#66) e a extensão (#81). Tes
 | Alçada na mensagem gravada pelo executor | A mensagem agora leva o setor da conversa. Quando uma regra pedir outra pessoa (hoje nenhuma pede), quem aprova é quem gere aquele setor, e não qualquer Gestor. Se não houver outra pessoa assim, a resposta é `SEM_APROVADOR`. `servidor/test/alcada.test.ts` usava uma conversa de setor sem Gestor; passou a usar uma do Contábil. |
 | Aviso de `Motor.falhar` | Continua, sobre a decisão nova. Vai só a quem aprovou, que leu o cartão, mesmo quando outras pessoas também podiam decidir (`oitava-revisao.test.ts`). |
 
+Três pontos saíram das rodadas e da suíte da tela, não do #58:
+
+| Ponto | Como ficou |
+| --- | --- |
+| Espera cruzada no canal | O aviso de sessão e a conferência de saúde, juntos, travavam o mesmo canal em ordem trocada. O banco cancelava um, que era refeito depois. Agora a linha do canal vem sempre antes da trava do número (`oitava-revisao.test.ts`). |
+| "Conectou" duas vezes na trilha | O aviso de sessão lê o canal com a trava, e não o que valia antes de esperar. |
+| Mensagem em conversa de outro setor | Pela gravação da tela, o `backend` aceita que alguém escreva numa conversa de setor que não tem. Com o setor da conversa declarado em `repos.mensagens`, a resposta é `SEM_SETOR` (`servidor/test/crm.test.ts`). **Isso derruba uma checagem da suíte da tela**, no `s08-bpo`: veja "O que falta". |
+
 ### O que o merge `76ef67c` mudou à mão
 
 `git show 76ef67c --remerge-diff` mostra só isto. A edição e a assinatura estão em commits próprios, depois dele (`c9e07fc` e `771d1d1`).
@@ -519,6 +531,7 @@ Segui com estas decisões para não parar:
 - **Arquivos (BE-E2):** a mídia vai para uma pasta local pela porta `Armazem`. Com a API e o worker em máquinas separadas, essa pasta não serve.
 - **Dono do documento (BE-E2), num PR pequeno depois dos dois:** todo envio passa a recusar o documento que em `documento_arquivo` tem `dono_confirmado = false` ou `conferencia` preenchida; religar a conversa e `conversa.confirmar_documento` passam a usar as funções dela (`soltarDocumentosDaConversa` e a que põe o dono de volta) no lugar do `update` direto.
 - **Restauração (BE-SYNC, leva 2):** `heild.em_restauracao()` toma o lugar da `crm_restaurando()` desta migração. Se esta entrar antes, a leva 2 converte os gatilhos daqui, pela ordem dos nomes, e a troca vem na junção seguinte. Se entrar depois, **a troca é condição para entrar**: aplicada sobre a leva 2 como está, ela reabriria a marca antiga.
+- **Demonstração do BPO na tela (`app/`, BE-SYNC):** no modo `api`, o integrante simulado do BPO responde ao cliente na conversa `cv2`, do DP, segundos depois de começar. No `s08-bpo`, a pessoa da tela já é a Gestora do BPO (`u8`), que não tem o DP, e o servidor recusa. É uma falha certa, só na checagem "sem erros no console". Recomendação, como proposta: em `enviarAoCliente` (`app/src/ambiente/loja.tsx`), não gravar a mensagem simulada quando a pessoa da tela não tem o setor da conversa. Não se deve afrouxar a recusa.
 - **Fechar contrato (encaixe):** `lead.fechar_contrato` cria o cliente e o perfil. Faltam o convite ao app (BE-E2) e a trilha de entrada (Painel), que devem reagir ao evento `lead.fechar_contrato`.
 
 **Não entregue**
