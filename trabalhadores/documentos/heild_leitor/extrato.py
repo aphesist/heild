@@ -150,6 +150,13 @@ SOMA = re.compile(
     r"|(?:somas?|somatorio|resumo|acumulado|totaliza\w*)\b"
     r"|(?:total |qtde?\.? |quantidade )?(?:d[eo]s? )?(?:creditos|debitos|entradas|saidas|lancamentos|movimentacao|movimento)(?:\s*[:=]?$|\s+(?:totais|total|acumulad\w*|(?:d?[eno][oa]?s? )?(?:dia|periodo|mes)\b)))"
 )
+# As palavras de um total, de um saldo ou de um limite. A linha que só tem destas não é lançamento; a que tem
+# outra (`RESUMO CONTAB LTDA`, `LIMITE EXCEDIDO TARIFA`) pode ser, e não some como se fosse certo que não.
+DE_RESUMO = re.compile(
+    r"\b(?:sub(?:tota(?:l|is))?|tota(?:l|is)|tot|somas?|somatorio|resumo|acumulad\w*|totaliza\w*|geral|ger|parcial|bruto|liquido|quantidade|qtde?|valor|vlr|deb(?:itos?|s)?|cred(?:itos?|s)?|entradas?|saidas?|lanc(?:amentos?|tos?)?"
+    r"|moviment(?:o|os|acao)|mov|periodo|dia|mes|ano|conta|corrente|extrato|c/c|saldos?|sdo|sld|sald|sd|dispon\w*|limite|bloq\w*|cheque|especial|aplic\w*|invest\w*|poup\w*|contratad\w*|utilizad\w*|usad\w*|vinculad\w*"
+    r"|devedor|credor|medio|anterior|atual|inicial|final|para|saque|com|sem|mais|em|n[oa]s?|d[eoa]s?|ate|e|a|o|c|d|r)\b"
+)
 CITA_SOMA = re.compile(r"\b(?:sub\W?)?tota(?:l|is)\b")
 # O título de uma parte do extrato que ainda não aconteceu, e o que devolve a leitura ao que aconteceu.
 FUTUROS = re.compile(r"^[^a-z0-9]*(?:(?:proxim[oa]s|futur[oa]s|previs(?:ao|oes)(?: d[eo]s?)?)\s+)?(?:(?:lancamentos?|debitos?|creditos?|transac(?:ao|oes)|moviment\w+|pagamentos?|compromissos?|agendamentos?)\W+(?:e \w+ )?(?:futur|previst|agendad|program|provision|pendent|a vencer|a debitar|a creditar|a realizar|a efetivar|n[ao]o (?:efetiv|realiz))\w*|agendamentos?\W*$)")
@@ -178,7 +185,8 @@ class Linha:
         self.x, self.dito, self.duvida, self.fecha, self.abre = x, dito, duvida, None, False
         self.saldo = saldo if saldo and not saldo.duvida else None
         # `perdida`: linha com dinheiro que não se entendeu. O que vem antes dela não é o fim do extrato.
-        self.perdida = x is None and saldo is None
+        # `rodape`: é quase certo que não era lançamento, então não tira o saldo final; mas um trecho com ela não prova.
+        self.perdida, self.rodape = x is None and saldo is None, False
         self.data_incerta, self.dia = data_incerta, dia if x is None else x["data"]
 
 
@@ -252,7 +260,11 @@ def _corrente(linhas: list):
         if y.saldo is None:
             continue
         if anterior is not None and ys:
-            grupos.append(Grupo(anterior, ys, y.saldo))
+            g = Grupo(anterior, ys, y.saldo)
+            # Falta uma linha aqui no meio: fechar pode ser coincidência, e não fechar não é erro. Não prova nada.
+            if perdeu:
+                g.fecha = None
+            grupos.append(g)
         elif anterior is not None and not perdeu and anterior.centavos != y.saldo.centavos:
             # O saldo mudou sem nenhum lançamento: esta ordem não é a do tempo.
             saltos += 1
@@ -336,7 +348,7 @@ def _provar(linhas: list, invertido: bool = False):
         grupos, provados, erros, contra = _corrente(ordem)
         lado = {id(y): (g.fecha, g.lado if y is g.solta else None) for g in grupos for y in g.ys}
         # O saldo final é o de depois do último lançamento. O último saldo escrito, com lançamento depois, não é.
-        ultima = next((y for y in reversed(ordem) if y.x or y.perdida or y.saldo is not None), None)
+        ultima = next((y for y in reversed(ordem) if y.x or (y.perdida and not y.rodape) or y.saldo is not None), None)
         final = ultima.saldo.com_sinal if ultima and ultima.saldo and not ultima.abre and id(ultima.saldo) in provados else None
         lidas.append((erros, contra, -sum(1 for g in grupos if g.fecha), lado, final))
     melhor = min(lidas, key=lambda o: o[:3])
@@ -370,6 +382,23 @@ def _provar(linhas: list, invertido: bool = False):
     sem_sinal = any(s.centavos for s in saldos) and all(s.lado is None for s in saldos)
     # O saldo final também só sai provado: com o sinal escrito ou confirmado, e igual em toda ordem possível.
     return (melhor[4] if all(o[4] == melhor[4] for o in rivais) else None), sem_sinal
+
+
+def _so_resume(s: str) -> bool:
+    """A descrição só tem palavras de total, saldo ou limite?"""
+    return not re.search(r"[a-z]", DE_RESUMO.sub(" ", s))
+
+
+def _duas_colunas(v, saldo) -> bool:
+    """Um valor e, ao lado, um saldo diferente: é a cara de um lançamento, e não de uma linha de saldo."""
+    return bool(v and saldo and v.centavos and v.centavos != saldo.centavos)
+
+
+def _lacuna(certo: bool = False, dia=None):
+    """Uma linha com dinheiro que ficou de fora. `certo`: quase não há dúvida de que não era lançamento."""
+    y = Linha(None, True, dia=dia)
+    y.rodape = certo
+    return y
 
 
 def _saldo_da_linha(descricao: str):
@@ -651,24 +680,31 @@ def ler_csv(texto: str):
                 if d is None or e_futuro:
                     fora.linha("futuro" if e_futuro else "data", n)
                     if not e_futuro and _valor_da_linha(lambda k: celula(x, k), False):
-                        achadas.append(Linha(None, True))
+                        achadas.append(_lacuna())
                     continue
                 futuro = False
                 descricao = re.sub(r"\s+", " ", celula(x, "descricao")).strip()
                 saldo = dinheiro(celula(x, "saldo"))
                 e_saldo = _saldo_da_linha(descricao)
+                lida = _valor_da_linha(lambda k: celula(x, k), debito_misto)
+                incerta = not _so_resume(simples(descricao))
+                if e_saldo == "outro" and incerta and lida and _duas_colunas(Dinheiro(abs(lida[0])), saldo):
+                    e_saldo = "talvez"
                 if e_saldo not in (None, "talvez"):
                     fora.linha("saldo", n)
                     if e_saldo != "outro":
                         achadas.append(_so_saldo(e_saldo, saldo or dinheiro(celula(x, "valor")), d))
+                    elif incerta:
+                        achadas.append(_lacuna(dia=d))
                     continue
                 if SOMA.match(simples(descricao)):
-                    fora.linha("resumo", n)
-                    continue
-                lida = _valor_da_linha(lambda k: celula(x, k), debito_misto)
+                    if not incerta:
+                        fora.linha("resumo", n)
+                        continue
+                    e_saldo = "talvez"
                 if lida is None:
                     fora.linha("valor", n)
-                    achadas.append(Linha(None, True))
+                    achadas.append(_lacuna(dia=d))
                     continue
                 v, dito, duvida = lida
                 moeda = celula(x, "moeda").strip().upper()
@@ -772,7 +808,7 @@ def ler_texto(texto: str):
             if PARECE.search(reta[inicio:]):
                 fora.linha("futuro" if futuro else "formato", n)
                 if not futuro and (com or acima):
-                    achadas.append(Linha(None, True))
+                    achadas.append(_lacuna())
             elif not com and len(reta) < 120:
                 futuro = _parte(reta, futuro)
                 acima = None if futuro else acima
@@ -791,25 +827,39 @@ def ler_texto(texto: str):
         v, saldo = dinheiro(m[2]), dinheiro(m[3] or "")
         if com and d is None or v is None:
             fora.linha("data" if v else "valor", n)
-            achadas.append(Linha(None, True))
+            achadas.append(_lacuna(dia=d))
+            acima = d or acima
             continue
+        s = simples(descricao)
+        incerta_a_linha = not _so_resume(s)
+        if e_saldo == "outro" and incerta_a_linha and _duas_colunas(v, saldo):
+            e_saldo = "talvez"
         if e_saldo not in (None, "talvez"):
             fora.linha("saldo", n)
+            if e_saldo == "outro" and incerta_a_linha and (com or acima):
+                achadas.append(_lacuna(dia=d))
+                acima = d or acima
             # O resumo do alto da página traz o saldo final antes dos lançamentos.
             if e_saldo == "abre" or (e_saldo == "conta" and (com or acima)):
                 achadas.append(_so_saldo(e_saldo, saldo or v, d))
                 # A data de um saldo também vale para as linhas de baixo, que só a escrevem uma vez.
                 acima = d or acima
             continue
-        if SOMA.match(simples(descricao)):
-            fora.linha("resumo", n)
-            acima = None
-            continue
-        if not com:
-            if RESUMO.match(simples(descricao)):
+        if SOMA.match(s):
+            if not incerta_a_linha:
+                fora.linha("resumo", n)
                 acima = None
-            if acima is None:
+                continue
+            e_saldo = "talvez"
+        if not com:
+            # Com o saldo ao lado, é linha do extrato, e não do rodapé. O `IOF` sem saldo pode ser um ou outro.
+            cobranca = incerta_a_linha and acima is not None
+            resumo = RESUMO.match(s) and not (cobranca and saldo is not None)
+            if resumo or acima is None:
                 fora.linha("data", n)
+                if cobranca or (not resumo and any(y.x for y in achadas)):
+                    achadas.append(_lacuna(not cobranca))
+                acima = None
                 continue
         acima = d or acima
         duvida, lado = v.duvida, v.lado

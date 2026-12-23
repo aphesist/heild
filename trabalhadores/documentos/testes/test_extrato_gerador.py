@@ -21,10 +21,13 @@ SAIDAS = ["PIX ENVIADO", "TARIFA PACOTE", "PAGTO FORNECEDOR", "DARF", "COMPRA CA
 ENTRADAS = ["PIX RECEBIDO", "DEPOSITO", "CREDITO COBRANCA", "TED RECEBIDA", "RENDIMENTO", "CLIENTE", "TRANSF", "LIQUIDACAO", "ESTORNO TARIFA"]
 # Do outro lado do que parecem, ou sem dizer nada. Nenhuma é expressão fechada do leitor.
 HOSTIS_S = ["PAGTO CARTAO DE CREDITO", "PAGAMENTO FATURA CREDITO", "DEB AUT ENERGIA", "CREDITO ROTATIVO", "APLICACAO CDB", "RESGATE CHEQUE", "DEVOLUCAO PIX RECEBIDO", "EST DEPOSITO", "DEPOSITO JUDICIAL",
-            "PAGTO DE SALARIO", "FOLHA", "IR S/ RENDIMENTO", "SEGURO CREDITO", "PIX RECEBIDO DEVOLVIDO", "SISPAG", "CESTA", "PAGTO FORNECEDOR", "BOLETO", "ALUGUEL CIELO", "TED DEVOLVIDA"]
-HOSTIS_E = ["CIELO VENDAS DEBITO", "REDE COMPRAS DEBITO", "PAGTO DE CLIENTE", "PAGAMENTO CLIENTE", "BOLETO LIQUIDADO", "DEVOLUCAO PIX ENVIADO", "PIX ENVIADO DEVOLVIDO", "TARIFA ESTORNADA", "TARIFA CREDITADA",
+            "PAGTO DE SALARIO", "FOLHA", "ESTORNO DE CREDITO", "CREDITO EM CONTA SALARIO", "IOF S/ CREDITO", "DEVOLUCAO TED RECEBIDA", "IR S/ RENDIMENTO", "SEGURO CREDITO", "PIX RECEBIDO DEVOLVIDO", "SISPAG", "CESTA", "PAGTO FORNECEDOR", "BOLETO", "ALUGUEL CIELO", "TED DEVOLVIDA"]
+HOSTIS_E = ["CIELO VENDAS DEBITO", "REDE COMPRAS DEBITO", "PAGTO DE CLIENTE", "PAGAMENTO CLIENTE", "ESTORNO DE DEBITO", "CREDITO EM CONTA SALARIO", "DEVOLUCAO TED ENVIADA", "BOLETO LIQUIDADO", "DEVOLUCAO PIX ENVIADO", "PIX ENVIADO DEVOLVIDO", "TARIFA ESTORNADA", "TARIFA CREDITADA",
             "VENDA CARTAO DEBITO", "RESTITUICAO DARF", "REEMB COMPRA", "CANC SAQUE", "COMPRA CANCELADA", "DEB INDEVIDO", "GETNET VISA DEBITO", "LIQ COBRANCA", "ANTECIPACAO", "TED DEVOLVIDA", "ESTORNO IOF"]
-VOCABULARIOS = {"claro": (SAIDAS, ENTRADAS), "hostil": (HOSTIS_S, HOSTIS_E), "misto": (SAIDAS + HOSTIS_S, ENTRADAS + HOSTIS_E)}
+# Lançamentos com nome de total, saldo, limite ou rodapé: os que o leitor tem mais chance de jogar fora.
+ARMADILHAS_S = ["LIMITE EXCEDIDO TARIFA", "DEBITOS AUTORIZADOS LUZ", "JUROS CHEQUE ESPECIAL", "ENCARGOS LIMITE", "TOTAL SEGUROS SA", "SAIDAS CAIXA", "TAXAS ADM", "RESUMO CONTAB LTDA", "AGENDAMENTO PIX", "MOVIMENTO LOJA"]
+ARMADILHAS_E = ["LIMITE LIBERADO CONTA", "CREDITOS PIX LOJA", "JUROS S/ APLICACAO", "SDO TRANSFERIDO POUP", "TAXA DEVOLVIDA", "TOTALPASS ESTORNO", "ENTRADA VENDA", "CET DEVOLUCAO", "PROXIMO MES CREDITO", "DISPONIVEL RESGATE"]
+VOCABULARIOS = {"armadilha": (ARMADILHAS_S, ARMADILHAS_E), "claro": (SAIDAS, ENTRADAS), "hostil": (HOSTIS_S, HOSTIS_E), "misto": (SAIDAS + HOSTIS_S, ENTRADAS + HOSTIS_E)}
 CONTAS = {"positiva": 5_000_000, "negativa": -9_000_000, "cruza": 20_000}
 SEMENTES = range(4)
 
@@ -66,7 +69,7 @@ def ordenar(ls: list, ordem: str) -> list:
     return [x for d in sorted({x[0] for x in ls}, reverse=True) for x in ls if x[0] == d]
 
 
-def conferir(e: dict, ls: list, prefixo: str = "10") -> int:
+def conferir(e: dict, ls: list, prefixo: str = "10", armadilha: bool = False) -> int:
     """As três regras. Devolve quantas linhas saíram marcadas."""
     certo = {d: (f"2026-{prefixo}-{dia:02d}", v) for dia, d, v, _ in ls}
     lidas = [x["descricao"] for x in e["lancamentos"]]
@@ -74,8 +77,10 @@ def conferir(e: dict, ls: list, prefixo: str = "10") -> int:
     errados = [(x, certo[x["descricao"]]) for x in e["lancamentos"] if not x["conferir"] and (x["data"], x["valor_centavos"]) != certo[x["descricao"]]]
     assert not errados, f"{len(errados)} de {len(ls)} errados sem marca: {errados[:3]}"
     assert all(abs(x["valor_centavos"]) == abs(certo[x["descricao"]][1]) for x in e["lancamentos"])
-    fora = sum(x["linhas"] for x in e["descartadas"] if x["motivo"] != "saldo")
-    assert len(ls) - len(lidas) == fora, "linha do razão que sumiu sem ser contada"
+    fora = len(ls) - len(lidas)
+    contadas = {m: sum(x["linhas"] for x in e["descartadas"] if (x["motivo"] == "saldo") == m) for m in (True, False)}
+    # Só o vocabulário da armadilha tem lançamento que pode sair contado como saldo.
+    assert fora == contadas[False] or (armadilha and contadas[False] <= fora <= sum(contadas.values())), "linha do razão que sumiu sem ser contada"
     assert e["saldo_final_centavos"] in (None, ls[-1][3]), f"saldo final {e['saldo_final_centavos']}, e o do razão é {ls[-1][3]}"
     if e["saldo_final_centavos"] is not None and not fora and not any(x["conferir"] for x in e["lancamentos"]):
         assert ls[0][3] - ls[0][2] + sum(x["valor_centavos"] for x in e["lancamentos"]) == e["saldo_final_centavos"], "a soma não dá o saldo final"
@@ -114,7 +119,7 @@ def test_pdf(conta, ordem, onde, vocabulario):
         e = ler_texto(texto)
         caso = f"{conta} {ordem} saldo:{onde}/{saldo} valor:{valor} datas:{datas} abre:{abre} semente:{semente}"
         try:
-            marcadas = conferir(e, ls)
+            marcadas = conferir(e, ls, armadilha=vocabulario == "armadilha")
         except AssertionError as erro:
             raise AssertionError(f"{caso}: {erro}") from None
         if datas == "primeira" or vocabulario != "claro":
@@ -167,7 +172,7 @@ def test_csv(conta, ordem, vocabulario):
             saida.append(f"{dia:02d}/10/2026;{d};{meio}" + (f";{escrito(s, saldo)}" if saldo else ""))
         caso = f"{conta} {ordem} {colunas} saldo:{saldo} semente:{semente}"
         try:
-            marcadas = conferir(ler_csv("\n".join(saida)), ls)
+            marcadas = conferir(ler_csv("\n".join(saida)), ls, armadilha=vocabulario == "armadilha")
         except AssertionError as erro:
             raise AssertionError(f"{caso}: {erro}") from None
         if colunas in ("duas", "dc") and ordem != "dias" and vocabulario == "claro":
@@ -202,7 +207,7 @@ def test_fatura_de_cartao(cabecalho, vocabulario):
         sep = ";" if ";" in cabecalho else ","
         num = (lambda c: ("-" if c > 0 else "") + br(c)) if sep == ";" else (lambda c: f"{'-' if c > 0 else ''}{abs(c) / 100:.2f}")
         saida = [cabecalho] + [sep.join([f"2026-10-{dia:02d}", d, "ANA", num(v), "1/1"] if sep == ";" else [f"2026-10-{dia:02d}", d, num(v)]) for dia, d, v, _ in ls]
-        conferir(ler_csv("\n".join(saida)), ls)
+        conferir(ler_csv("\n".join(saida)), ls, armadilha=vocabulario == "armadilha")
 
 
 @pytest.mark.parametrize("conta", CONTAS)
@@ -414,3 +419,20 @@ def test_linhas_iguais_nao_se_juntam():
 def test_relatorio_da_maquininha_nao_diz_o_lado():
     e = ler_csv("Data;Descrição;Bandeira;Tipo;Valor\n02/10/2026;VENDA;VISA;Débito;100,00\n")
     assert _ls(e) == [("2026-10-02", 10000, "sem_sinal")]
+
+
+def test_a_linha_que_parece_rodape_entra_ou_deixa_lacuna():
+    # Com o saldo ao lado, é lançamento, mesmo sem data; sem o saldo, fica de fora, e o que está em volta não prova.
+    dia = "01/10/2026 SALDO ANTERIOR 50,00 D\nTRANSF ANA 50,00 D 100,00 D\n"
+    e = ler_texto(dia + "IOF S/ CREDITO 20,00 D 120,00 D\n")
+    assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-5000, "data_incerta"), (-2000, "data_incerta")] and e["saldo_final_centavos"] == -12000
+    assert ler_texto(dia + "IOF S/ CREDITO 20,00 D\n")["saldo_final_centavos"] is None
+    assert ler_texto(dia + "LIMITE DO CHEQUE ESPECIAL 5.000,00\nTOTAL DE DEBITOS 50,00\n")["saldo_final_centavos"] == -10000
+    e = ler_texto("01/10/2026 SALDO ANTERIOR 50,00 C\n02/10/2026 IOF ADICIONAL 1,00 D 49,00 C\nIOF S/ CREDITO 20,00\n03/10/2026 ESTORNO DE IOF 10,00 39,00 C\n")
+    assert (e["lancamentos"][-1]["descricao"], e["lancamentos"][-1]["conferir"]) == ("ESTORNO DE IOF", "sem_sinal")
+
+
+@pytest.mark.parametrize("descricao", ["RESUMO CONTAB LTDA", "TOTAL SEGUROS SA", "LIMITE EXCEDIDO TARIFA", "CREDITOS PIX LOJA"])
+def test_o_nome_de_total_com_saldo_ao_lado_e_lancamento(descricao):
+    for e in (ler_texto(f"01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 {descricao} 20,00 D 80,00 C\n"), ler_csv(f"Data;Histórico;Valor;Saldo\n01/10/2026;SALDO ANTERIOR;;100,00 C\n02/10/2026;{descricao};-20,00;80,00 C\n")):
+        assert [(x["descricao"], x["valor_centavos"]) for x in e["lancamentos"]] == [(descricao, -2000)] and e["saldo_final_centavos"] == 8000
