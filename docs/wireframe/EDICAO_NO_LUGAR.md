@@ -17,6 +17,16 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 `EdicaoEmLinha` virou um invólucro do tipo texto, então os usos antigos ganharam o padrão sem mudar de API. Os números que eram editados como texto passaram para o seletor numérico.
 
+### Desfazer devolve a linha, não refaz ao contrário
+
+"Desfazer" põe de volta **o registro inteiro** como estava. Antes, chamava o mesmo `onMudar` com o valor antigo, e a regra da ação rodava de novo: mudar o início do lançamento empurrava o fim, e desfazer gravava um horário que nunca existiu; responsável fora das opções não voltava.
+
+- `anotando(fazer, oQue)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve a função que as repõe. Se outra pessoa mudou outro campo no meio, a mudança dela fica; se mudou o mesmo campo, o Desfazer avisa e não grava nada.
+- O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('Prazo mudado', () => …)` ou `useAcao({ sucesso, desfazer: true })`. **Não escreva a edição inversa à mão.**
+- `antesDeMudar` no `ValorEditavel`: pergunta antes de gravar (prazo legal, teto). Recusou, o valor volta e nada foi gravado. `useConfirmarPrazo()` (`compostos/prazo-legal.tsx`) é a mesma confirmação no calendário e na ficha da tarefa.
+- O aviso sai mesmo quando a edição troca a peça (lista cuja chave é o próprio texto).
+- `desfazer={false}` só para o que é da tela (filtro, rascunho por confirmar), para o que já tem aviso próprio e para o que já saiu daqui (nome mandado à Meta).
+
 ## Onde entrou
 
 - **Cartões de aprovação.** Os argumentos ligados a um campo da ação viram valores editáveis no próprio cartão. Corrigir muda a ação guardada no banco, então aprovar no sino ou na Visão geral executa o corrigido. A correção também troca a assinatura dos argumentos (FNV-1a, sete dígitos hexadecimais), registra quem mudou o quê ("de A para B") e faz o botão virar "Aprovar com a correção" (decisão `editar_e_aprovar`). Ligados até agora:
@@ -78,6 +88,16 @@ No celular o arrasto não existe de propósito: o toque longo brigaria com a rol
 - se há erro no console.
 
 Rodada final (onda 2, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
+
+### Editar, desfazer, sair e voltar (telas reais)
+
+A segunda parte do `qa-edicao.cjs` (`--so=telas`; `scripts/lib/desfazer-e-voltar.cjs`) prova a propriedade em **todo** valor editável do sistema:
+
+1. editar grava;
+2. "Desfazer" devolve as linhas **idênticas** às de antes, o registro inteiro, e o texto da tela;
+3. editar, sair, recarregar e voltar: o valor novo está lá.
+
+O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se o roteiro não passar por algum**. Valor novo em tela nova: acrescente a tela em `scripts/lib/roteiro-edicao.cjs`. `--filtro=<regex>` roda só umas telas; `--notas` mostra o que ficou sem outra opção para escolher. O histórico, o carimbo `atualizado_em` e a hora de leitura da conversa ficam fora da comparação.
 
 Também foram corrigidos no kit, durante a conversão:
 

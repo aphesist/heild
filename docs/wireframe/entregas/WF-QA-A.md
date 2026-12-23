@@ -95,9 +95,61 @@ Prints de cada rota do grupo nas cinco larguras, claro e escuro, mais o Horizont
 
 Regras novas no detector para isso não voltar: **controle coberto**, **dado cru** (com o "0" solto) e **colunas desalinhadas**.
 
+### 7. Leitura independente do `c9f607e1`
+
+Dezesseis pontos, todos fechados, cada um com a regra ou o teste que pega a classe.
+
+| # | Ponto | Como ficou | O que pega a classe |
+| --- | --- | --- | --- |
+| 1 | Desfazer do início do lançamento gravava horário errado | Desfazer devolve a linha inteira de antes (`nucleo/repositorios/desfazer.ts`), em todo o sistema | `qa-edicao.cjs`: editar, desfazer, linha idêntica |
+| 2 | "Desfazer" sem efeito no responsável fora das opções | o mesmo | o mesmo, em t1, t3, t8 e t16 |
+| 3 | Prazo some da lista de tarefas entre 1044 e 1095 px | sem a coluna de prazo, ele fica na linha de baixo em qualquer largura | largura 1080 e regra `dado-some` |
+| 4 | Resumo do mês (Painel › Fiscal) não gravava | grava no estado do Fiscal e registra | `qa-edicao.cjs`: editar grava; sair, voltar, está lá |
+| 5 | "Próximos vencimentos" do app do cliente sem teto | guias e honorários em ordem de vencimento, 5 à vista e "Ver todos (N)" | regra `lista-sem-teto`, com `cen:i200` |
+| 6 | Botão "Editar" em Clientes › Contatos | "Abrir ficha" | regra `botao-editar` |
+| 7 | Desfazer no contato errado | contato com id próprio | `qa-edicao.cjs` |
+| 8 | Prazo legal mudava sem confirmar na ficha da tarefa | a mesma confirmação do calendário (`compostos/prazo-legal.tsx`) | `qa-edicao.cjs` passa por ela |
+| 9 | Membro sem saber por que o campo está travado | a ficha diz o motivo | `s02-painel-a.cjs`, como Membro e como Administrador |
+| 10 | "1 tarefas", "3 conta(s)" | `plural()` em todo o sistema | regra `plural`, `regra-plural.cjs` no build, `cen:i1` |
+| 11 | `data-corte-livre` fora de prévia | `TextoLinha` | regra `corte-livre` e `regra-corte-livre.cjs` no build |
+| 12 | Cortes que escondiam dado | `TextoLinha` ou quebra de linha | `corte-esconde-dado` |
+| 13 | "0" solto em `span`, `li`, `p` e linha flex | condição por comparação | `dado-cru` olha os quatro |
+| 14 | App do cliente que não abre contava como certo | só conta com o menu do app à vista; senão a régua **falha com a lista** | provado desligando a entrada |
+| 15 | Quando o esmaecido é cobrado | escrito, com o porquê, em [UI_LAB_QA.md](../UI_LAB_QA.md) | |
+| 16 | Tempo interno podia ser faturável | interruptor travado com o motivo; o repositório grava `false` | `s06b-lancamento-manual.cjs` |
+
+**Prova de que as regras pegam o defeito.** Rodadas contra o build do `c9f607e1`:
+
+- `qa-edicao.cjs` em Tarefas, Timesheet, CRM › Números e Tema: 36 de 52 casos falham (parte é o trabalho de fundo do time gravando junto, que só o código novo sabe parar). No código novo, 0.
+- Régua, só na demonstração a 1080: 49 achados, mais 20 de `dado-some` em Fiscal, Notas, DP e Contábil.
+- `regra-plural.cjs`: 282 linhas. `regra-corte-livre.cjs`: 11.
+
+**O que as regras novas acharam além da lista:**
+
+- Configurações › Tema perdia tudo ao sair da tela, e publicar não guardava as cores: agora há rascunho, com "Descartar".
+- A cor do tema, a cor do orb e o procedimento do contratante gravavam sem oferecer "Desfazer". No último, a causa era do kit: a edição trocava a peça da lista e o aviso se perdia.
+- Quatro avisos em que o "Desfazer" refazia a edição ao contrário: régua de cobrança, clientes-piloto, convite de usuário e base de perguntas.
+- Na lista de tarefas estreita, o prazo **legal** sumia: agora a linha mostra o interno e o legal.
+- No celular, a tabela do Resultado escondia Operação, Rateio e Horas, e a conta não fechava para quem lia: agora rola de lado, com tudo.
+- No Time, sem conversa e com um trabalho em andamento, o cartão do trabalho ficava escondido abaixo da dobra.
+- Nome que falta não vira mais o código do cliente ("c5" em Contratos); arquivo sem autor nem data não deixa separadores vazios ("· ·").
+- "1 atras." na Gestão, "0" colado em "Bola BPO".
+- A página do kit não mostrava os avisos.
+- Listas sem teto com 200 itens: matriz de Permissões, planos de IA por pessoa, contratantes a configurar e rotinas do BPO (com mais de 12, as que faltam vêm antes das feitas). Todas com "Ver todos (N)".
+- "(NaN%)" na margem do cliente com honorário zero (Timesheet › Rentabilidade): sem honorário, só o valor. A mesma divisão por zero saiu de Leads e Comunicados.
+- Na ficha da tarefa a 1080, o corte caía no vazio entre o formulário e o checklist: sem linha de lista por perto, a área recua até o texto mais próximo.
+- Quatro exemplos do Lab descumpriam a regra que ensinam ("célula(s)", linha de altura fixa com texto longo, coluna que levava o dado junto): 315 achados, consertados na ficha. O "célula(s)." mostrou um furo na `regra-plural.cjs`, que não olhava palavra antes do ponto final.
+- "CON-002" partido em dois no calendário da semana, com mais de cem tarefas no dia: a quantidade desce, o código fica inteiro.
+
 ## Contagem
 
-### Rodada final, com tudo junto
+### Rodada final, depois da leitura independente
+
+No código `facbd776`: 500 casos por variante, em 390, 768, 1024, **1080** e 1440, nas variantes demo, escuro, `cen:i0`, **`cen:i1`**, `cen:i200`, `cen:i15.tl.ve` e `cen:i50.ts:escuro`. As telas são medidas no build do `deddd65f`; depois dele só mudaram dois arquivos de fichas do Lab e o script do plural.
+
+**Em medição:** a contagem por módulo e a do Lab inteiro entram aqui quando a rodada terminar.
+
+### Rodada anterior, na junção
 
 No código `3303e3fa` (o `wireframe` `bfb64924` já dentro; depois dele, só documentos): 400 casos por variante, em 390, 768, 1024 e 1440, nas variantes demo, escuro, `cen:i0`, `cen:i200`, `cen:i15.tl.ve` e `cen:i50.ts:escuro`.
 
@@ -138,11 +190,11 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 ## Testes
 
-No modo local, sem `.env.local`, no build do `3303e3fa`:
+No modo local, sem `.env.local`, no build do `deddd65f`:
 
-- `npm run build` com as regras de rolagem e de raios, e typecheck: certos.
+- `npm run build` com as regras de rolagem, raios, plural e corte livre, e typecheck: certos (também no `facbd776`).
 - Suíte completa verde, 21 de 21: `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c` (no servidor de desenvolvimento), `s09d` e `qa-financeiro-bpo`.
-- `qa-edicao.cjs`: 276 casos, 0 com falha. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
+- `qa-edicao.cjs`: 612 casos, 0 com falha. Passa por todos os valores editáveis do sistema: editar, desfazer, sair, voltar. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
 - `prova-de-data.cjs`: telas iguais com o relógio da máquina em 15/06/2027.
 
 Não repetido na rodada final: a frente de widgets (cada widget em todos os tamanhos e estados), medida antes da junção.
@@ -169,6 +221,12 @@ Não repetido na rodada final: a frente de widgets (cada widget em todos os tama
 | `dados/timesheet-tempo.ts` | memória das contas do Timesheet |
 | `nucleo/semente/cenario.ts`, `nucleo/semente/cenarios/*` | cenários de volume |
 | `scripts/lib/{detector,rotas-qa}.cjs`, `ui-lab-qa.cjs`, `qa-edicao.cjs`, `qa-grade.cjs` (novo) | QA |
+| `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,index,repositorio,s06-timesheet}.ts`, `ambiente/loja.tsx`, `components/kit/permissao.tsx` | Desfazer devolve a linha de antes (seção 7, itens 1, 2 e 7); tempo interno nunca faturável (item 16) |
+| `lib/plural.ts` (novo), `package.json`, `scripts/regra-{plural,corte-livre}.cjs` (novos) | plural e corte livre barrados no build (itens 10 e 11) |
+| `components/compostos/prazo-legal.tsx` (novo) | uma confirmação só para passar do prazo legal (item 8) |
+| `components/compostos/calendario.tsx`, `App.tsx`, `telas/TimeTela.tsx`, `telas/raio-x/RaioXTela.tsx` | o que as regras novas acharam (seção 7) |
+| `scripts/lib/{desfazer-e-voltar,editaveis,roteiro-edicao}.cjs` (novos) | roteiro do `qa-edicao.cjs` por todos os valores editáveis |
+| `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"); nenhuma verificação saiu |
 
 ## O que falta
@@ -182,6 +240,8 @@ Não repetido na rodada final: a frente de widgets (cada widget em todos os tama
 cd app
 npm run build && npx vite preview --port 6300 --strictPort
 export URL_APP=http://localhost:6300/ NODE_PATH=$(npm root -g)
+# a rodada final inteira (cerca de uma hora)
+node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1080,1440 --variantes=demo,escuro,cen:i0,cen:i1,cen:i200,cen:i15.tl.ve,cen:i50.ts:escuro
 node scripts/ui-lab-qa.cjs /tmp/qa --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --variantes=demo,horizonte,membro,escuro
 node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --larguras=390,1024,1440 --variantes=cen:i0,cen:i1,cen:i3,cen:i15.tl.ve.dv.oa,cen:i15.ts:escuro,cen:i50,cen:i200.tl.ve.dv.oa
 node scripts/qa-edicao.cjs

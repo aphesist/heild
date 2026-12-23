@@ -6,12 +6,12 @@
 
 ```
 cd app && npx vite --port 6300 --strictPort
-URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs /caminho/fora/do/git [--frente=lab|telas|widgets|ambas|tudo] [--filtro=<regex>] [--larguras=390,768,1024,1440,1920] [--variantes=demo,horizonte,membro,escuro] [--doc] [--resumo]
+URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs /caminho/fora/do/git [--frente=lab|telas|widgets|ambas|tudo] [--filtro=<regex>] [--larguras=390,768,1024,1080,1440,1920] [--variantes=demo,horizonte,membro,escuro] [--doc] [--resumo]
 ```
 
 A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao fim de cada frente, e cada caso de widget vai para `widgets.jsonl` assim que termina (uma página que cai é reaberta e o caso, refeito). `--resumo` refaz o resumo sem abrir o navegador. Para a rodada longa, use uma cópia do build (`npm run build` e `npx vite preview --outDir <cópia>`): o servidor de desenvolvimento recarrega a cada edição e mudaria o que está sendo medido. O Lab avisa que desenhou cada endereço (`window.__labDesenhado`) e o QA espera por esse sinal, nunca por um tempo fixo.
 
-- **Lab:** cada ficha declara os eixos que valem para ela (`window.__fichasLab`, lido do próprio Lab). O script monta os casos por **amostragem combinatória por pares**: todo par de valores de dois eixos aparece em pelo menos um caso, então todo estado de cada componente aparece em todas as larguras, todo tema com toda quantidade de itens e assim por diante. Eixos: estado, itens (0, 1, poucos, muitos, o dobro do teto), texto (curto, longo, muito longo, palavra sem espaço, números grandes), tamanho (P a XL e livre), variante (a aba, nos widgets reais), tema (os cinco, claro e escuro), densidade (16px e 18px) e largura (390, 768, 1024, 1440, 1920). Ponteiro em cima e foco são feitos de verdade (passar o mouse, Tab).
+- **Lab:** cada ficha declara os eixos que valem para ela (`window.__fichasLab`, lido do próprio Lab). O script monta os casos por **amostragem combinatória por pares**: todo par de valores de dois eixos aparece em pelo menos um caso, então todo estado de cada componente aparece em todas as larguras, todo tema com toda quantidade de itens e assim por diante. Eixos: estado, itens (0, 1, poucos, muitos, o dobro do teto), texto (curto, longo, muito longo, palavra sem espaço, números grandes), tamanho (P a XL e livre), variante (a aba, nos widgets reais), tema (os cinco, claro e escuro), densidade (16px e 18px) e largura (390, 768, 1024, 1080, 1440, 1920). Ponteiro em cima e foco são feitos de verdade (passar o mouse, Tab).
 - **Telas:** as 67 rotas do `qa-interface.cjs` (`scripts/lib/rotas-qa.cjs`), nas cinco larguras e em quatro variantes: `demo` (escritório completo, Administradora), `horizonte` (escritório pequeno, com as listas quase vazias), `membro` ("ver como" Membro do Fiscal) e `escuro` (modo escuro).
 - **Widgets reais com cenários** (`--frente=widgets`): os 238 widgets do Início e do Painel (cada aba nas versões cliente e carteira), alimentados pelo banco de cenário do Lab (`nucleo/semente/cenario.ts`). Base obrigatória: cada quantidade (0, 1, 3, 15, 50, 200) em cada tamanho do widget, a 390, 1024 e 1440. Por cima, por pares: texto (curto, longo, sem espaço), valores extremos, datas (vencidas, hoje, futuras), opcionais ausentes, estado (padrão, carregando, erro, sem acesso), os dez temas e a densidade; 768 e 1920 entram por pares com quantidade, tamanho e estado. Com 50 e 200 itens, o conteúdo fica no padrão (volume mede quantidade; as variações de conteúdo passam por 0 a 15). Prints em `<pasta>/widgets/<aba.widget>/<versao>/<cenario[.estado]>__<tamanho>__<tema>__<largura>.png`.
 - **Prints** (fora do git, na pasta passada): `<pasta>/<componente>/<estado>__<itens>__<texto>__<tamanho>__<tema>__<largura>.png` (`na` quando o eixo não vale para a ficha; `-grande` no tema quando a densidade é 18px) e `<pasta>/telas/<rota>/<variante>__<largura>.png`. Relatório em `<pasta>/ui-lab-qa.json` (cada achado com o caso, o print e a caixa na tela) e `<pasta>/resumo.md`.
@@ -50,6 +50,27 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Tela que quebra:** se o Lab não desenha o caso pedido, o `ui-lab-qa.cjs` registra um achado `erro` e recarrega a página; antes, os casos seguintes saíam em branco e contavam como certos.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
+
+### Regras que nasceram da leitura independente do `c9f607e1`
+
+Cada defeito que a leitura achou e a régua não via virou regra, no detector ou no build.
+
+| Regra | Onde | O que acusa |
+| --- | --- | --- |
+| Largura 1080 | padrão do `ui-lab-qa.cjs`, também na frente de widgets | O que muda entre 1024 e 1440 e nenhuma largura via |
+| `dado-some` | detector | Data ou valor que a linha tem no HTML, o CSS esconde nesta largura e nada na linha repete. É a regra do prazo que saía da lista de tarefas entre 1044 e 1095 px: medir a 1080 não bastava, porque nada fica torto quando um dado falta |
+| `lista-sem-teto` | detector | Mais de 60 linhas de uma vez esticando a página, ou mais de 12 num card do Início do app do cliente, sem "Ver todos (N)" nem rolagem própria (eram 102 em "Próximos vencimentos", com 200 itens) |
+| `plural` | detector | "(s)" à vista e "1" seguido de plural ("1 tarefas", "1 atras."). Rode com `cen:i1`: é o cenário de um item que mostra o erro |
+| `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. O certo é `plural(n, 'dia', 'dias')` (`src/lib/plural.ts`) |
+| `botao-editar` | detector | Botão ou item de menu "Editar": o valor se muda no lugar |
+| `corte-livre` e `regra-corte-livre.cjs` | detector e `npm run build` | `data-corte-livre` fora de prévia de mensagem. A lista de prévias é fechada, no script; o resto usa `TextoLinha` |
+| `dado-cru`, o "0" solto | detector | Agora também em `span`, `li`, `p` e linha flex, e não só entre blocos. Número de propósito ao lado de texto vai no seu próprio elemento |
+| App do cliente | `ui-lab-qa.cjs` | Cada aba só conta com o menu do app à vista. Sem ele (não entrou, ou a sessão caiu), o caso **não conta como certo**: sai na lista "FALHA", no "Casos sem medir" do resumo, e o script termina com erro |
+
+**Esmaecido: o que a regra cobra, e por quê.** `rolagem-sem-esmaecido` vale em repouso (antes de a pessoa rolar) e com 16px ou mais escondidos.
+
+- **Em repouso**, porque é quando a pessoa ainda não sabe que há mais: a lista recua até o corte cair num texto, e o texto que some avisa. Depois que ela rola, o corte cai onde ela parou, às vezes no vão entre duas linhas; mexer na posição ali brigaria com o dedo, e quem está rolando já sabe que há mais.
+- **Com 16px ou mais**, porque menos que isso é o respiro depois da última linha: não há conteúdo escondido, e esmaecer diria que há.
 
 ## O que as rodadas acharam e o que mudou na raiz
 

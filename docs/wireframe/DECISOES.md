@@ -1847,3 +1847,39 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx`.
 - **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · "Desfazer" devolve a linha inteira, nunca refaz ao contrário
+
+- **Decisão:** a ação anota toda linha que gravou, com o antes e o depois, e o "Desfazer" repõe as linhas de antes. O que outra pessoa mudou no meio continua; se foi no mesmo ponto, o Desfazer recusa e diz por quê. Vale para o `ValorEditavel` e para o aviso das ações (`fazerComDesfazer`, `useAcao({ desfazer: true })`).
+- **Por quê:** desfazer chamava a edição com o valor antigo, e a regra da ação rodava de novo: o início do lançamento voltava com o fim trocado, e responsável fora das opções não voltava.
+- **Telas e ações:** todo valor editável e todo aviso com "Desfazer".
+- **Impacto no plano:** nenhum; sem tabela nova.
+- **Arquivos compartilhados:** `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,index}.ts`, `ambiente/loja.tsx`, `components/kit/{permissao,valor-editavel/valor-editavel}.tsx`, `dados/s02/colecao.ts`.
+- **Situação:** pedido da coordenação (leitura do `c9f607e1`).
+
+#### 2026-12-23 · WF-QA-A · Número e nome concordam: `plural` em todo o sistema
+
+- **Decisão:** toda contagem passa por `plural(n, 'dia', 'dias')`. "(s)" e plural fixo depois de número barram o build (`regra-plural.cjs`), e a régua acusa "1 dias" na tela.
+- **Por quê:** com um item só, o sistema dizia "1 tarefas" e "1 atras.".
+- **Telas e ações:** todas; textos de aviso, cartão, evento e título.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/plural.ts` (novo), `package.json`, `scripts/regra-plural.cjs` (novo) e os textos em cada módulo.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-QA-A · Tempo interno nunca é faturável
+
+- **Decisão:** lançamento sem cliente grava `faturavel: false`, e o interruptor fica travado com o motivo. Escolher um cliente libera.
+- **Por quê:** a tela dizia que interno não se fatura e deixava ligar.
+- **Telas e ações:** Timesheet › Lançar tempo e a ficha do lançamento.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/repositorios/s06-timesheet.ts`.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-QA-A · O rascunho do tema fica guardado até publicar ou descartar
+
+- **Decisão:** cor, nome, fonte e raio mudados em Configurações › Tema ficam num rascunho guardado, um por tema em uso; a tela diz "há mudanças em rascunho" e ganha "Descartar". Publicar leva o rascunho para a versão nova.
+- **Por quê:** o teste novo achou que tudo se perdia ao sair da tela, e publicar não guardava as cores escolhidas.
+- **Telas e ações:** Configurações › Tema.
+- **Impacto no plano:** nenhum; guarda em `registro_tela`. O tema publicado ainda não troca as cores do próprio sistema: isso é da ligação com os dados (BE-SYNC).
+- **Arquivos compartilhados:** nenhum (`telas/config/TemaTela.tsx`).
+- **Situação:** proposta.
