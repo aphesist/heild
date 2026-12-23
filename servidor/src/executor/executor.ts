@@ -26,6 +26,7 @@ import {
 } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
@@ -34,8 +35,10 @@ import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
+import { escopoDaSessao } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
+import { guardarTimesheet, sanearEventos } from '../timesheet.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -109,6 +112,11 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         return { status: 200, corpo }
       }
       const aplicado = await aplicar(tx, bs, p)
+      // As linhas que voltam a quem escreveu seguem a restrição do custo, como a sincronização.
+      if (aplicado.linhas.sessao_trabalho?.some((l) => l.custo)) {
+        const escopo = await escopoDaSessao(tx, p.sessao)
+        aplicado.linhas.sessao_trabalho = aplicado.linhas.sessao_trabalho.map((l) => projetarLinha(escopo, 'sessao_trabalho', l as Registro & Record<string, unknown>))
+      }
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
@@ -143,16 +151,31 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
+  await prepararOperacao(tx, bs, p)
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
-      return comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      const retorno = comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      // Escrita vinda de fora (operação genérica ou linhas): as travas do Timesheet.
+      if (!p.confiavel) guardarTimesheet(bs, p.sessao.ctx)
+      return retorno
     } catch (e) {
       if (!(e instanceof PrecisaCarregar)) throw e
       await carregar(tx, bs, e)
     }
   }
   throw new ErroApi('ERRO_INTERNO', { mensagem: 'A operação pediu dados demais para carregar.' })
+}
+
+/** Operação interna só por ferramenta tipada; a que precisa, carrega o seu recorte antes. */
+async function prepararOperacao(tx: Tx, bs: BancoServidor, p: Pedido) {
+  if (p.comando.tipo !== 'operacao') return
+  const op = operacoes.get(p.comando.operacao)
+  if (!op) return
+  if ((op.interna || (op.soNaDemonstracao && !config.demonstracao)) && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
+  if (!op.preparar) return
+  const ator = p.sessao.ctx.ator
+  await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId: ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ctx: p.sessao.ctx, validarApenas: p.validarApenas })
 }
 
 /**
@@ -340,6 +363,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
+    sanearEventos(eventos, p.sessao.ctx)
     const gravados = await gravarEventos(tx, esc, eventos, { sessao_auth_id: p.sessao.claims.sid, idempotencia_chave: p.chave, aprovacao_id: p.aprovacaoId ?? null })
     for (const g of gravados) {
       anotar('evento', g)
@@ -471,6 +495,12 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
+    // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
+    if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
+    // Gatilho do Timesheet (migração e7a): competência fechada não muda.
+    if (pg.code === 'HE001') return new ErroApi('COMPETENCIA_FECHADA', { mensagem: pg.message })
     if (pg.code === '42501') {
       const m = pg.message ?? ''
       if (m.includes('row-level security')) return new ErroApi('FORA_DO_ESCRITORIO', { mensagem: 'O registro não é do escritório da sessão.' })

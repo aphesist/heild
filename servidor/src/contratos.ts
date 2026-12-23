@@ -4,6 +4,9 @@ import path from 'node:path'
 import { z } from 'zod'
 import { canonizar, catalogo, ferramentaDoCatalogo, ferramentasTipadas, PedidoOperacao, RespostaErro, RespostaOk, RespostaValidado, sha256Hex, nomeExposto, type FerramentaTipada } from '@heild/dominio'
 import { operacoes } from './executor/operacoes.ts'
+// O Timesheet (BE-E7A) registra ferramentas tipadas e operações na carga.
+import './timesheet.ts'
+import { ferramentasDiretas } from '@heild/timesheet'
 // As operações de processo da B2 entram no catálogo na carga deste módulo (mesma fonte dos contratos).
 import { definicoesDoMotor } from './b2.ts'
 // As ferramentas do agente local (BE-E4B) entram no catálogo na carga deste módulo.
@@ -36,6 +39,37 @@ function metadados(f: FerramentaTipada) {
     'x-heild-versao': f.versao,
     'x-heild-exposta-mcp': f.exposta_mcp,
     'x-heild-erros': f.erros,
+  }
+}
+
+/** Sinais e relatórios do Timesheet: ferramentas que não passam pelo executor nem pela leitura genérica. */
+function diretas() {
+  return ferramentasDiretas.map((f) => {
+    const c = ferramentaDoCatalogoOuNada(f.autorizar_com)
+    return {
+      name: nomeExposto(f.nome),
+      nome: f.nome,
+      description: f.descricao_modelo,
+      inputSchema: json(f.entrada, 'input'),
+      annotations: { readOnlyHint: f.tipo === 'leitura', idempotentHint: true, destructiveHint: false, openWorldHint: false },
+      'x-heild-nivel': f.tipo === 'leitura' ? 'ler' : 'executar',
+      'x-heild-setor': c?.setor ?? 'geral',
+      'x-heild-modulo': c?.modulo ?? 'timesheet',
+      'x-heild-aprovacao': 'nunca',
+      'x-heild-idempotencia': 'natural',
+      'x-heild-versao': f.versao,
+      'x-heild-exposta-mcp': f.exposta_mcp,
+      'x-heild-erros': [] as string[],
+      'x-heild-origem': 'timesheet',
+    }
+  })
+}
+
+const ferramentaDoCatalogoOuNada = (nome: string) => {
+  try {
+    return ferramentaDoCatalogo(nome)
+  } catch {
+    return null
   }
 }
 
@@ -74,11 +108,15 @@ export function esquemaDasFerramentas() {
       ...metadados(f),
       'x-heild-origem': 'catalogo',
     })),
+    ...diretas(),
     ...doMotor(),
   ].sort((a, b) => a.nome.localeCompare(b.nome))
 }
 
-export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: [...operacoes.keys()].sort(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
+/** As operações que `/v1/operacoes` aceita (as internas, só por ferramenta tipada, ficam fora). */
+const publicas = () => [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort()
+
+export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: publicas(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
 
 export function gerarOpenApi() {
   const erro = json(RespostaErro)
@@ -95,7 +133,8 @@ export function gerarOpenApi() {
     422: { description: 'Regra de negócio (gera evento)', content: { 'application/json': { schema: erro } } },
   }
   for (const f of esquemaDasFerramentas()) {
-    const def = ferramentasTipadas.find((x) => x.nome === f.nome) ?? { tipo: f['x-heild-nivel'] === 'ler' ? ('leitura' as const) : ('motor' as const) }
+    const direta = (f as { 'x-heild-origem'?: string })['x-heild-origem'] === 'timesheet'
+    const def = ferramentasTipadas.find((x) => x.nome === f.nome) ?? { tipo: direta || f['x-heild-nivel'] === 'ler' ? ('leitura' as const) : ('motor' as const) }
     const entrada = def.tipo === 'escrita' ? { ...f.inputSchema, properties: { ...(f.inputSchema.properties as object), validar_apenas: { type: 'boolean', description: 'Roda esquema, autorizar e regras e devolve os erros, sem efeito e sem evento.' } } } : f.inputSchema
     paths[`/v1/ferramentas/${f.nome}`] = {
       post: {
@@ -120,7 +159,7 @@ export function gerarOpenApi() {
       parameters: cabecalhos,
       requestBody: { required: true, content: { 'application/json': { schema: json(PedidoOperacao, 'input') } } },
       responses: { 200: { description: 'ok ou validado', content: { 'application/json': { schema: { oneOf: [json(RespostaOk), json(RespostaValidado)] } } } }, 202: { description: 'aguardando_aprovacao' }, ...respostasErro },
-      'x-heild-operacoes': [...operacoes.keys()].sort(),
+      'x-heild-operacoes': publicas(),
     },
   }
   // Contas da equipe (decisão (b) de 15/11/2026): convite por e-mail ou criação manual com código.
