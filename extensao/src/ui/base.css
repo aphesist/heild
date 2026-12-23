@@ -49,7 +49,7 @@ button:focus-visible, a:focus-visible, label:focus-within { outline: 2px solid v
 }
 .soltar.sobre { border-color: var(--destaque); }
 .soltar input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-input[type="month"] {
+input[type="month"], input[type="search"] {
   font: 400 14px/20px var(--font-texto);
   color: var(--texto);
   background: var(--elevada);
