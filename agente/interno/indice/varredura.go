@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,6 +19,9 @@ import (
 	"github.com/aphesist/heild/agente/interno/raizes"
 	"github.com/aphesist/heild/agente/interno/sistema"
 )
+
+// ErrLeitura: o arquivo abriu, mas a leitura falhou no meio (setor ruim, trecho travado).
+var ErrLeitura = errors.New("a leitura do arquivo falhou")
 
 // ErrMudando: o arquivo não parou de mudar enquanto era lido.
 var ErrMudando = errors.New("o arquivo mudou enquanto era lido")
@@ -57,6 +61,8 @@ type Varredor struct {
 	PrazoHash    time.Duration
 	// aoLer: só para os testes mexerem no arquivo no meio da leitura.
 	aoLer func(chave string)
+	// trocarLeitor: só para os testes fazerem a leitura falhar.
+	trocarLeitor func(chave string, r io.Reader) io.Reader
 }
 
 // Resumo de uma varredura.
@@ -113,6 +119,9 @@ func (v *Varredor) Hash(ctx context.Context, raiz *raizes.Raiz, chave string) (s
 		if v.aoLer != nil {
 			v.aoLer(chave)
 		}
+		if v.trocarLeitor != nil {
+			r = v.trocarLeitor(chave, r)
+		}
 		n, err := io.Copy(h, r)
 		depois, errS := f.Stat()
 		f.Close()
@@ -120,7 +129,7 @@ func (v *Varredor) Hash(ctx context.Context, raiz *raizes.Raiz, chave string) (s
 			return "", Registro{}, ctx.Err()
 		}
 		if err != nil {
-			return "", Registro{}, err
+			return "", Registro{}, fmt.Errorf("%w: %w", ErrLeitura, err)
 		}
 		if errS == nil && n == antes.Size() && depois.Size() == antes.Size() && depois.ModTime().Equal(antes.ModTime()) {
 			soma := hex.EncodeToString(h.Sum(nil))
@@ -267,7 +276,7 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, ErrMudando), errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, ErrMudando), errors.Is(err, ErrLeitura), errors.Is(err, context.DeadlineExceeded):
 			res.Adiados++
 			reg = semHash
 			reg.Falhas = uint8(min(int(semHash.Falhas)+1, 12))

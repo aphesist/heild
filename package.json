@@ -13,13 +13,14 @@
     "pg": "servidor/scripts/pg-local.sh",
     "dev": "npm run dev -w @heild/servidor",
     "test": "npm test -w @heild/servidor",
-    "typecheck": "npm run typecheck -w @heild/servidor && npm run typecheck -w @heild/processos && npm run typecheck -w @heild/integrantes && npm run typecheck -w @heild/arquivos && npm run typecheck -w @heild/agente-servidor",
+    "typecheck": "npm run typecheck -w @heild/servidor && npm run typecheck -w @heild/processos && npm run typecheck -w @heild/integrantes && npm run typecheck -w @heild/arquivos && npm run typecheck -w @heild/conectores-abertos && npm run typecheck -w @heild/agente-servidor",
     "test:b2": "npm test -w @heild/processos",
     "test:b3": "npm test -w @heild/integrantes",
     "test:e2": "npm test -w @heild/arquivos && npm run test:leitor",
     "test:leitor": "python3 -m pytest -q trabalhadores/documentos/testes",
+    "test:abertos": "npm test -w @heild/conectores-abertos",
     "test:e4b": "npm test -w @heild/agente-servidor",
-    "lint": "app/node_modules/.bin/oxlint -c app/.oxlintrc.json --deny-warnings pacotes/arquivos/src pacotes/arquivos/testes pacotes/arquivos/scripts pacotes/integrantes/src pacotes/integrantes/testes pacotes/integrantes/scripts pacotes/processos/src pacotes/dominio/src pacotes/agente-servidor/src pacotes/agente-servidor/testes servidor/src servidor/test app/src/nucleo/banco app/src/nucleo/permissoes/leitura.ts app/src/nucleo/permissoes/documentos.ts app/src/nucleo/permissoes/ferramentas-entidade.ts app/src/nucleo/consulta.ts",
+    "lint": "app/node_modules/.bin/oxlint -c app/.oxlintrc.json --deny-warnings pacotes/arquivos/src pacotes/arquivos/testes pacotes/arquivos/scripts pacotes/integrantes/src pacotes/integrantes/testes pacotes/integrantes/scripts pacotes/processos/src pacotes/dominio/src pacotes/agente-servidor/src pacotes/agente-servidor/testes servidor/src servidor/test app/src/nucleo/banco app/src/nucleo/permissoes/leitura.ts app/src/nucleo/permissoes/documentos.ts app/src/nucleo/permissoes/ferramentas-entidade.ts app/src/nucleo/consulta.ts pacotes/conectores-abertos/src pacotes/conectores-abertos/testes pacotes/conectores-abertos/scripts",
     "contratos:conferir": "npm run contratos -w @heild/servidor && git diff --exit-code -- servidor/contratos"
   }
 }

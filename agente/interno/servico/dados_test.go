@@ -3,6 +3,7 @@ package servico
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -50,5 +51,22 @@ func TestConteudoComAtalho(t *testing.T) {
 	}
 	if conferirConteudo(d, nada) == nil {
 		t.Fatal("aceitou um atalho dentro da pasta de dados")
+	}
+}
+
+// Ao reabrir a herança da pasta de dados, o config.json e os temporários dele ficam de fora.
+func TestParaReabrir(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"chave", "config.json", "Config.JSON.bak", ".tmp-123", "indice-d1.db"} {
+		if err := os.WriteFile(filepath.Join(d, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entradas, err := os.ReadDir(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nomes := paraReabrir(entradas); !slices.Equal(nomes, []string{"Config.JSON.bak", "chave", "indice-d1.db"}) {
+		t.Fatal(nomes)
 	}
 }

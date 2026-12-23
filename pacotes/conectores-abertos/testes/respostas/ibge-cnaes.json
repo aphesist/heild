@@ -1,0 +1,46 @@
+[
+ {
+  "id": "6920601",
+  "descricao": "ATIVIDADES DE CONTABILIDADE",
+  "classe": {
+   "id": "69206",
+   "descricao": "ATIVIDADES DE CONTABILIDADE, CONSULTORIA E AUDITORIA CONTÁBIL E TRIBUTÁRIA",
+   "grupo": {
+    "id": "692",
+    "descricao": "ATIVIDADES DE CONTABILIDADE, CONSULTORIA E AUDITORIA CONTÁBIL E TRIBUTÁRIA",
+    "divisao": {
+     "id": "69",
+     "descricao": "ATIVIDADES JURÍDICAS, DE CONTABILIDADE E DE AUDITORIA",
+     "secao": {
+      "id": "M",
+      "descricao": "ATIVIDADES PROFISSIONAIS, CIENTÍFICAS E TÉCNICAS"
+     }
+    }
+   },
+   "observacoes": [
+    "Esta classe compreende - o registro contábil das transações comerciais de empresas e de outras entidades\r\n- a elaboração do balanço anual de empresas\r\n- a preparação de declarações de imposto de renda de pessoas físicas e jurídicas\r\n- as atividades de assessoria e representação (não-jurídicas) exercidas ante a administração tributária em nome de seus clientes\r\n- as atividades de consultoria contábil e tributária\r\n- as atividades de auditoria contábil e tributária",
+    "Esta classe NÃO compreende - as atividades de tratamento de dados (63.11-9)\r\n- as atividades de auditoria e consultoria atuarial (66.21-5)\r\n- a definição de métodos e procedimentos de contabilidade (70.20-4)\r\n- as atividades de cobranças e informações cadastrais (82.91-1)"
+   ]
+  },
+  "atividades": [
+   "BALANÇO ANUAL DE EMPRESAS; ELABORAÇÃO DE",
+   "CONTABILIDADE; SERVIÇOS DE",
+   "CONTABILISTA; SERVIÇOS DE",
+   "CONTADOR; SERVIÇOS DE",
+   "DECLARAÇÃO DE IMPOSTO DE RENDA; PREPARO POR CONTADORES",
+   "ESCRITA, ESCRITURAÇÃO FISCAL; SERVIÇOS DE",
+   "ESCRITURAÇÃO CONTÁBIL; SERVIÇOS DE",
+   "ESCRITÓRIO DE CONTABILIDADE; SERVIÇOS DE",
+   "GUARDA-LIVROS; SERVIÇOS DE",
+   "LEGALIZAÇÃO DE CONSTITUIÇÃO OU BAIXA DE EMPRESA; SERVIÇOS DE",
+   "REGISTRO CONTÁBIL DE TRANSAÇÕES COMERCIAIS; SERVIÇOS DE",
+   "REPRESENTAÇÃO CONTÁBIL",
+   "REPRESENTAÇÃO DE CLIENTES ANTE A ADMINISTRAÇÃO TRIBUTÁRIA; SERVIÇOS DE",
+   "SERVIÇOS CONTÁBEIS"
+  ],
+  "observacoes": [
+   "Esta subclasse compreende - o registro contábil das transações comerciais de empresas e de outras entidades\r\n- a elaboração do balanço anual de empresas\r\n- a preparação de declarações de imposto de renda de pessoas físicas e jurídicas\r\n- as atividades de assessoria e representação (não-jurídicas) exercidas ante a administração tributária em nome de seus clientes",
+   "Esta subclasse NÃO compreende - as atividades de tratamento de dados (6311-9/00)\r\n- as atividades de auditoria e consultoria atuarial (6621-5/02)\r\n- as atividades de consultoria e auditoria contábil e tributária (6920-6/02)\r\n- a definição de métodos e procedimentos de contabilidade (7020-4/00)\r\n- as atividades de cobranças e informações cadastrais (8291-1/00)"
+  ]
+ }
+]

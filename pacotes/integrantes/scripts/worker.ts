@@ -6,6 +6,7 @@
  * Uso: npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
  * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker -w @heild/integrantes
  */
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
 import { extensaoArquivos, recursosSeConfigurados } from '@heild/arquivos'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
@@ -21,7 +22,7 @@ const p = await criarProcessos({
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
   // E2: conferência, leitura, varredura, entrega e e-mail dos documentos.
-  extensoes: [extensaoIntegrantes(), ...(arquivos ? [extensaoArquivos(arquivos)] : [])],
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), ...(arquivos ? [extensaoArquivos(arquivos)] : [])],
 })
 await p.iniciarWorkers()
 console.log(`Worker dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
