@@ -159,6 +159,19 @@ describe('o que o portal identifica', () => {
     expect(d.arq.conferencia_detalhe.cnpj_de_outro).toBeUndefined()
   })
 
+  it('a guia que se soltaria sozinha espera, se um integrante suspeitou que é de outro cliente antes da leitura', async () => {
+    const base = { ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base
+    for (const suspeita of [false, true]) {
+      const { d } = await capturar(guia, { como: 'pessoa' })
+      if (suspeita) expect((await certo(ferramenta(m.app, adm, 'documento.mover', { documento_id: d.id, cliente_id: 'c3' }, { integrante: 'i-atendimento' }))).visivel_ao_cliente).toBe(false)
+      expect((await doc(d.id)).arq.conferencia).toBe('captura')
+      // Volta ao instante entre a conferência e a leitura, com o portal tendo identificado a guia.
+      await banco()`update documento_arquivo set leitura_estado = 'pendente', conferencia_detalhe = ${banco().json({ cliente_sugerido: 'c2', identificacao: { ...DO_PORTAL, confere: true, tipo: 'guia' } })} where escritorio_id = ${ESC} and id = ${d.id}`
+      await lerDocumento(base, { escritorio_id: ESC, documento_id: d.id })
+      expect(await doc(d.id), String(suspeita)).toMatchObject(suspeita ? { ...espera, arq: { ...espera.arq, leitura_estado: 'lida' } } : { visivel_ao_cliente: true, arq: { conferencia: null } })
+    }
+  })
+
   it('a versão nova de uma guia capturada não herda a identificação: espera uma pessoa', async () => {
     const { d } = await capturar(guia, { como: 'pessoa' })
     // O instante em que o portal a identificou e ela ainda não foi lida.

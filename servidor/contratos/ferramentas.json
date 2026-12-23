@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "9ac61bdfcd8c781a",
+  "catalogo_hash": "3f4a89003610bbda",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4648,7 +4648,7 @@
     {
       "name": "documento_mover",
       "nome": "documento.mover",
-      "description": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta e o cliente novos ficam como sugestão, e só a competência muda. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
+      "description": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta e o cliente novos ficam como sugestão, e só a competência muda; a sugestão de outro cliente esconde o documento dos dois até uma pessoa confirmar de quem é, e `motivo` diz por quê. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4687,6 +4687,11 @@
                 "type": "null"
               }
             ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
           }
         },
         "required": [

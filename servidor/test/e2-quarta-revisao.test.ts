@@ -58,12 +58,12 @@ beforeAll(async () => {
 afterAll(() => m?.parar())
 
 describe('integrante não mostra documento ao cliente nem o troca de cliente sem pessoa', () => {
-  it('a guia que o cliente vê, movida para outro cliente, fica onde está até uma pessoa mover', async () => {
+  it('a guia que o cliente vê, movida para outro cliente, some dos dois até uma pessoa mover', async () => {
     const d = await subir({ tipo: 'guia', pasta: 'Entregáveis' })
     expect(d).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true })
-    expect(ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: true, cliente_sugerido: 'c3' })
+    expect(ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: false, cliente_sugerido: 'c3' })
     expect(ok(await ferramenta(m.app, adm, 'documento.obter', { documento_id: d.id }, { chave: null }))).toMatchObject({ cliente_sugerido: 'c3', sugerido_por: expect.any(String) })
-    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true, extras: { cliente_sugerido: 'c3', triar: true, sugerido_por: expect.any(String) }, arq: { conferencia: null } })
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, extras: { cliente_sugerido: 'c3', triar: true, sugerido_por: expect.any(String) }, arq: { conferencia: 'cliente_mudou' } })
     ok(await mover(d.id, { cliente_id: 'c3' }))
     expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', extras: { triar: false }, arq: { cliente_id: 'c3', dono_confirmado: true } })
     expect((await doc(d.id)).extras).not.toHaveProperty('cliente_sugerido')

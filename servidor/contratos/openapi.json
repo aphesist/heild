@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "9ac61bdfcd8c781a",
+    "version": "3f4a89003610bbda",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -60676,7 +60676,7 @@
     "/v1/ferramentas/documento.mover": {
       "post": {
         "operationId": "documento_mover",
-        "summary": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta e o cliente novos ficam como sugestão, e só a competência muda. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
+        "summary": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta e o cliente novos ficam como sugestão, e só a competência muda; a sugestão de outro cliente esconde o documento dos dois até uma pessoa confirmar de quem é, e `motivo` diz por quê. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
         "tags": [
           "arquivos"
         ],
@@ -60743,6 +60743,11 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 280
                   },
                   "validar_apenas": {
                     "type": "boolean",

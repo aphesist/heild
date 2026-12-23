@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mudouOAcesso, nomesDasEscritas } from '@heild/arquivos'
+import { mudouOAcesso, semASuspeita, nomesDasEscritas } from '@heild/arquivos'
 import { Repositorio } from '@heild/dominio'
 import { operacoes } from '../src/executor/operacoes.ts'
 import { banco, operacao } from './ajuda.ts'
@@ -138,13 +138,14 @@ describe('ferramentas tipadas', () => {
     for (const [n, c] of Object.entries(CASOS)) if (c === SEM_DOCUMENTO) expect(fonte.get(n)!, n).not.toMatch(/'(documento|documento_arquivo|pasta_visivel|pasta_cliente)' ?(as never)?, *\{|reposicionar\(|sugerir\(|registrarEnvio\(/)
   })
 
-  it('de integrante, nenhuma chamada muda quem vê: é recusada ou vira sugestão', async () => {
+  it('de integrante, nenhuma chamada mostra nada: é recusada, vira sugestão ou, na suspeita de cliente errado, esconde até uma pessoa confirmar', async () => {
     const antes = new Map(await Promise.all(Object.values(S).map(async (id) => [id, await acesso(id)] as const)))
     // Os estados de partida são os dos achados: o contrato está à vista do cliente, mas não do login de guias.
     expect((antes.get(S.contrato) as L).visivel_ao_cliente).toBe(true)
     const viam = await vistos()
     expect(viam).toEqual({ guias: ['conflito'], semFolha: expect.not.arrayContaining(['holerite']) })
     expect(viam.semFolha).toEqual(expect.arrayContaining(['contrato', 'crm']))
+    let suspeitas = 0
     for (const [nome, casos] of Object.entries(CASOS)) {
       if (!Array.isArray(casos)) continue
       for (const caso of casos) {
@@ -154,13 +155,21 @@ describe('ferramentas tipadas', () => {
           expect(r.status, `${nome} ${JSON.stringify(entrada)} ${JSON.stringify(r.corpo)}`).toBeLessThan(500)
           if (nome === 'documento.registrar') expect(r.corpo.codigo, JSON.stringify(entrada)).toBe('REGRA_DE_NEGOCIO')
           const id = String(entrada.documento_id ?? entrada.versao_de ?? S.contrato)
-          expect(await acesso(id), `${nome} ${JSON.stringify(entrada)}`).toEqual(antes.get(id))
+          const era = antes.get(id) as L
+          // A exceção: sugerir outro cliente tira o documento da vista do atual. Confirmado por uma pessoa, tudo volta ao que era.
+          const suspeita = nome === 'documento.mover' && 'cliente_id' in entrada && era.cliente_id && entrada.cliente_id !== era.cliente_id && !['captura', 'cliente_desconhecido'].includes(era.arq.conferencia)
+          expect(await acesso(id), `${nome} ${JSON.stringify(entrada)}`).toEqual(suspeita ? { ...era, visivel_ao_cliente: false, arq: { ...era.arq, conferencia: 'cliente_mudou' } } : era)
+          if (!suspeita) continue
+          suspeitas++
+          expect((await ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id: id, cliente_id: era.cliente_id })).status).toBe(200)
+          expect(await acesso(id), `${nome} ${JSON.stringify(entrada)}, confirmado`).toEqual(era)
         }
       }
     }
+    expect(suspeitas).toBeGreaterThanOrEqual(6)
     expect(await vistos()).toEqual(viam)
     // As sugestões ficaram para uma pessoa ver.
-    expect((await doc(S.contrato)).extras).toMatchObject({ triar: true, pasta_sugerida: expect.any(String), cliente_sugerido: null, sugerido_por: expect.any(String) })
+    expect((await doc(S.contrato)).extras).toMatchObject({ triar: true, pasta_sugerida: expect.any(String), sugerido_por: expect.any(String) })
     expect((await doc(S.semDono)).extras).toHaveProperty('cliente_sugerido')
   }, 240_000)
 
@@ -191,6 +200,105 @@ describe('ferramentas tipadas', () => {
     expect(await acesso(S.crm)).toMatchObject({ tipo: 'contrato' })
     expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: c, tipo: 'guia' })).status).toBe(200)
     expect(await doc(c)).toMatchObject({ tipo: 'guia', extras: { triar: false, tipo_sugerido: null } })
+  })
+})
+
+describe('integrante suspeita que o documento é de outro cliente', () => {
+  const mover = (e: L, o: L = {}) => ferramenta(m.app, adm, 'documento.mover', e, o as never)
+  const avisos = async () => Number((await banco()`select count(*)::int as n from notificacao where escritorio_id = ${ESC} and titulo = 'Documento pode estar no cliente errado'`)[0]!.n)
+  const confirmar = (documento_id: string, cliente_id: string | null) => ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id, cliente_id })
+  const ESCONDIDO = { visivel_ao_cliente: false, cliente_id: 'c2', arq: { cliente_id: 'c2', conferencia: 'cliente_mudou' } }
+
+  it('some do cliente na hora, com o porquê, avisa o setor uma vez, e a pessoa desfaz num gesto', async () => {
+    const id = await subir({ tipo: 'guia' })
+    expect((await doc(id)).visivel_ao_cliente).toBe(true)
+    const n = await avisos()
+    const r = await mover({ documento_id: id, cliente_id: 'c3', motivo: 'O CNPJ da guia é o de outra empresa' }, INTEGRANTE)
+    expect(r.corpo.dados, JSON.stringify(r.corpo)).toMatchObject({ visivel_ao_cliente: false, cliente_sugerido: 'c3' })
+    expect(await doc(id)).toMatchObject({ ...ESCONDIDO, extras: { cliente_sugerido: 'c3', sugestao_motivo: 'O CNPJ da guia é o de outra empresa', triar: true } })
+    expect((await vistos()).guias).toEqual(['conflito'])
+    expect((await ferramenta(m.app, guias, 'documento.obter', { documento_id: id }, { chave: null })).status).toBe(404)
+    expect((await ferramenta(m.app, adm, 'documento.obter', { documento_id: id }, { chave: null })).corpo.dados).toMatchObject({ conferencia: 'cliente_mudou', sugestao_motivo: 'O CNPJ da guia é o de outra empresa' })
+    const [a] = await banco()`select * from notificacao where escritorio_id = ${ESC} and titulo = 'Documento pode estar no cliente errado' order by criado_em desc limit 1`
+    expect(a!.corpo).not.toContain('extrato.csv')
+    const doFiscal = (await banco()`select v.usuario_id as u from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id join usuario u on u.escritorio_id = v.escritorio_id and u.id = v.usuario_id where v.escritorio_id = ${ESC} and s.codigo = 'fiscal' and u.situacao = 'ativo'`).map((l) => l.u)
+    expect(doFiscal.length).toBeGreaterThan(0)
+    expect(new Set(a!.destinatario_ids)).toEqual(new Set(doFiscal))
+    // De novo, com outro palpite: segue escondido, vale o último, e ninguém recebe outro aviso.
+    expect((await mover({ documento_id: id, cliente_id: null }, INTEGRANTE)).status).toBe(200)
+    expect(await doc(id)).toMatchObject({ ...ESCONDIDO, extras: { cliente_sugerido: null }, arq: { conferencia_detalhe: { cliente_sugerido: null, estava_visivel: true } } })
+    expect(await avisos()).toBe(n + 1)
+    // Integrante não desfaz, por nenhuma porta.
+    for (const [f, e] of [['documento.confirmar_origem', { cliente_id: 'c2' }], ['documento.forcar_visibilidade', { visivel: true, motivo }]] as const) expect((await ferramenta(m.app, adm, f, { documento_id: id, ...e }, INTEGRANTE)).status, f).toBeGreaterThanOrEqual(400)
+    await mover({ documento_id: id, cliente_id: 'c2' }, INTEGRANTE)
+    expect(await doc(id)).toMatchObject(ESCONDIDO)
+    expect((await confirmar(id, 'c2')).status).toBe(200)
+    const d = await doc(id)
+    expect(d).toMatchObject({ visivel_ao_cliente: true, extras: { triar: false }, arq: { conferencia: null, conferencia_detalhe: null } })
+    expect(d.extras).not.toHaveProperty('cliente_sugerido')
+    expect(d.extras).not.toHaveProperty('sugestao_motivo')
+  })
+
+  it('confirmado o mesmo cliente, volta o que a pessoa tinha decidido, por mover ou por confirmar', async () => {
+    for (const visivel of [true, false]) for (const porMover of [true, false]) {
+      const id = await subir({ tipo: 'guia', pasta: visivel ? 'Interno' : 'Entregáveis' })
+      expect((await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: id, visivel, motivo })).status).toBe(200)
+      expect((await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+      expect(await doc(id)).toMatchObject(ESCONDIDO)
+      expect((porMover ? await mover({ documento_id: id, cliente_id: 'c2' }) : await confirmar(id, 'c2')).status).toBe(200)
+      expect(await doc(id), `${visivel} ${porMover}`).toMatchObject({ visivel_ao_cliente: visivel, arq: { visibilidade_forcada: visivel, conferencia: null } })
+    }
+  })
+
+  it('o que esperava alguém mostrar continua esperando: dizer de quem é não mostra', async () => {
+    const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
+    const r = await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, tipo: 'guia' }, INTEGRANTE)
+    const id = String(r.corpo.dados?.documento_id)
+    const era = await esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado === 'disponivel')
+    expect(era).toMatchObject({ visivel_ao_cliente: false, arq: { visibilidade_forcada: false, visibilidade_por: 'sistema' } })
+    for (const f of ['documento.confirmar_origem', 'documento.mover']) {
+      expect((await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+      expect((await ferramenta(m.app, adm, f, { documento_id: id, cliente_id: 'c2' })).status).toBe(200)
+      expect(await doc(id), f).toMatchObject({ visivel_ao_cliente: false, arq: { visibilidade_forcada: false, visibilidade_por: 'sistema', conferencia: null } })
+    }
+  })
+
+  it('confirmado o outro, vai para ele pela regra da pasta, sem o que valia para o anterior', async () => {
+    const id = await subir({ tipo: 'guia', pasta: 'Interno' })
+    await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: id, visivel: true, motivo })
+    await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)
+    expect((await confirmar(id, 'c3')).status).toBe(200)
+    expect(await doc(id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: false, arq: { visibilidade_forcada: null, conferencia: null } })
+  })
+
+  it('o anexo do CRM também some e volta; o conflito de nome não se perde; a captura não se solta sozinha', async () => {
+    const crm = await doCrm()
+    expect((await mover({ documento_id: crm, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+    expect(await doc(crm)).toMatchObject(ESCONDIDO)
+    expect((await confirmar(crm, 'c2')).status).toBe(200)
+    expect(await doc(crm)).toMatchObject({ visivel_ao_cliente: true, arq: { conferencia: null } })
+    const id = await subir({ tipo: 'guia' })
+    await banco()`update documento_arquivo set conferencia = 'conflito', conferencia_detalhe = '{"pedido":"a","gravado":"b"}' where escritorio_id = ${ESC} and id = ${id}`
+    await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)
+    expect(await doc(id)).toMatchObject(ESCONDIDO)
+    await confirmar(id, 'c2')
+    expect(await doc(id)).toMatchObject({ visivel_ao_cliente: true, arq: { conferencia: 'conflito', conferencia_detalhe: { pedido: 'a', gravado: 'b' } } })
+  })
+
+  it('a barreira só aceita o par: esconder sem sugerir e sugerir sem esconder são recusados', () => {
+    const d = { id: 'x', cliente_id: 'c2', visivel_ao_cliente: true, extras: { area: 'guias' } } as L
+    const a = { id: 'x', conferencia: null, conferencia_detalhe: null } as L
+    const da = { ...a, conferencia: 'cliente_mudou' }
+    const sug = (v: boolean, c: string | null = 'c3') => ({ ...d, visivel_ao_cliente: v, extras: { ...d.extras, cliente_sugerido: c } })
+    const ve = (doc: L, arq: L) => [mudouOAcesso('documento', d, semASuspeita('documento', d, doc, { doc, arq })), mudouOAcesso('documento_arquivo', a, semASuspeita('documento_arquivo', a, arq, { doc, arq }))]
+    expect(ve(sug(false), da)).toEqual([null, null])
+    expect(ve(sug(false, null), da)).toEqual([null, null])
+    expect(ve({ ...d, visivel_ao_cliente: false }, da)).toEqual(['visivel_ao_cliente', 'conferencia'])
+    for (const c of ['c3', null]) expect(ve(sug(true, c), a)[0]).toBe('extras.cliente_sugerido')
+    expect(ve(sug(false, 'c2'), da)[0]).toBe('visivel_ao_cliente')
+    expect(ve({ ...sug(false), tipo: 'guia' }, da)[0]).toBe('tipo')
+    expect(ve({ ...sug(false), cliente_id: 'c3' }, da)[0]).not.toBeNull()
+    expect(ve(sug(false), { ...da, visibilidade_forcada: true })[1]).toBe('visibilidade_forcada')
   })
 })
 

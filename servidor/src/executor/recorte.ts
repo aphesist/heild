@@ -1,5 +1,5 @@
 import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, temArea, type Area } from '@heild/arquivos'
+import { atorCliente, clienteVeDocumento, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, temArea, type Area } from '@heild/arquivos'
 import type { BancoServidor } from './banco-servidor.ts'
 import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
 import { ErroApi } from './erro.ts'
@@ -57,19 +57,21 @@ export function conferirPorta(p: Pedido): void {
  *  - em qualquer documento, a mensagem de origem e o login que enviou não mudam por aqui, e trocar o tipo
  *    pede os setores do que sai e do que entra;
  *  - integrante e automação não mudam quem vê um documento, por porta nenhuma (`mudouOAcesso`): a ferramenta
- *    tipada guarda a sugestão, e o que passar dela é recusado aqui. A exceção é o envio ao cliente que uma
- *    pessoa aprovou num cartão.
+ *    tipada guarda a sugestão, e o que passar dela é recusado aqui. Há duas exceções: o envio ao cliente que
+ *    uma pessoa aprovou num cartão, e esconder o documento junto da sugestão de que ele é de outro cliente.
  */
 export function conferirRecorte(bs: BancoServidor, p: Pedido): void {
   const ferramentaDaE2 = daE2(p)
   const automatico = porAutomacao(p.sessao.ctx)
   const aprovado = ferramentaDaE2 && p.rotulo === 'documento.enviar_cliente' && Boolean(p.aprovacaoId)
   conferirBpo(bs, p)
+  const noFim = (tabela: NomeTabela, id: string) => (bs.escritas.filter((x) => x.tabela === tabela && x.id === id).at(-1)?.linha ?? bs.antes(tabela, id)) as Linha | undefined
+  const fim = (id: string) => ({ doc: noFim('documento', id), arq: noFim('documento_arquivo' as NomeTabela, id) })
   for (const e of bs.escritas) {
     const antes = bs.antes(e.tabela, e.id) as Linha | undefined
     const linha = e.linha as Linha | null
     if (e.tabela === 'evento' && linha && !ferramentaDaE2) fecharEvento(bs, linha)
-    const mudou = automatico && !aprovado ? mudouOAcesso(e.tabela, antes, linha) : null
+    const mudou = automatico && !aprovado ? mudouOAcesso(e.tabela, antes, ferramentaDaE2 && /^documento/.test(e.tabela) ? semASuspeita(e.tabela, antes, linha, fim(e.id)) as Linha | null : linha) : null
     if (mudou && !(e.tabela === 'documento' && antes && !podeLerDocumento(p.sessao.ctx, antes))) throw new ErroApi(ferramentaDaE2 ? 'REGRA_DE_NEGOCIO' : 'USE_FERRAMENTA_TIPADA', { campo: `${e.tabela}.${mudou}`, mensagem: `${e.tabela}.${mudou} decide quem vê o documento, e só uma pessoa muda, na tela. Para sugerir, use documento.classificar, documento.mover ou documento.confirmar_origem.` })
     if (e.tabela !== 'documento') continue
     if (antes && !podeLerDocumento(p.sessao.ctx, antes)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'documento', mensagem: `Não encontrei ${e.id}.` })
@@ -96,8 +98,8 @@ function fecharEvento(bs: BancoServidor, evento: Linha) {
 
 const escritasDaE2 = new Set(nomesDasEscritas())
 const PROTEGIDOS = ['tipo', 'visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem', 'arquivado_em'] as const
-/** Em `extras`: quem enviou (vê sempre), a área (que logins veem) e o palpite de documento de pessoal (quem lê). */
-const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido'] as const
+/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê) e o de outro cliente. */
+const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'cliente_sugerido'] as const
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null, p: Pedido) {
   if (!linha) return

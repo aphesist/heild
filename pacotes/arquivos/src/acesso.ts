@@ -9,6 +9,9 @@ import { ESPERA_DONO } from './regras.ts'
  * (`porAutomacao`) não mudam nenhum deles, nem para abrir nem para esconder: a ferramenta tipada guarda a
  * mudança como sugestão ou recusa, e uma pessoa com os setores do tipo que sai e do que entra a aplica.
  *
+ * A exceção: sugerir que o documento é de outro cliente o tira da vista dos dois na hora (`esperaPorSuspeita`).
+ * Vale só com a sugestão gravada junto, e uma pessoa desfaz confirmando de quem ele é.
+ *
  * As ferramentas chamam `comSugestao`; o executor passa toda linha gravada por `mudouOAcesso`, venha ela de
  * ferramenta tipada, da porta genérica ou de `linhas`. Ferramenta nova que esqueça a primeira cai na segunda.
  */
@@ -20,6 +23,8 @@ const NO_ARQUIVO = ['cliente_id', 'pasta', 'pasta_fixada', 'visibilidade_forcada
 
 const igual = (a: unknown, b: unknown) => canonizar(a ?? null) === canonizar(b ?? null)
 const espera = (l: L) => (ESPERA_DONO.includes(l.conferencia) ? l.conferencia : null)
+
+const sugestao = (l: L) => (l.extras?.cliente_sugerido === undefined ? undefined : String(l.extras.cliente_sugerido))
 
 /**
  * O campo de acesso que esta linha muda, ou `null`. Linha nova: `antes` é `undefined`, e só conta o que já
@@ -43,8 +48,37 @@ export function mudouOAcesso(tabela: string, antes: L | undefined, depois: L | n
   if (campo) return campo
   const extra = NOS_EXTRAS.find((k) => !igual(antes.extras?.[k], depois.extras?.[k]))
   if (extra) return `extras.${extra}`
+  // `null` é a sugestão de deixar sem cliente: a chave presente já conta.
+  if (sugestao(antes) !== sugestao(depois)) return 'extras.cliente_sugerido'
   if (regraDoDocumento(antes) && !regraDoDocumento(depois)) return 'extras.tipo_sugerido'
   return igual(antes.metadados?.do_escritorio, depois.metadados?.do_escritorio) ? null : 'metadados.do_escritorio'
+}
+
+/**
+ * A espera que a suspeita de cliente errado põe no documento. Quem já esperava uma pessoa por outro motivo
+ * continua nele. `antes` guarda o conflito de nome, que volta quando a pessoa confirma o cliente.
+ */
+export function esperaPorSuspeita(d: L, arq: L, s: { cliente_id: string | null; por: string; motivo?: string }): L {
+  const nosso = arq.conferencia === 'cliente_mudou' && arq.conferencia_detalhe?.sugerido_por
+  if (espera(arq) && !nosso) return arq
+  const antes = nosso ? arq.conferencia_detalhe : { estava_visivel: Boolean(d.visivel_ao_cliente), ...(arq.conferencia ? { antes: { conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe ?? null } } : {}) }
+  return { ...arq, conferencia: 'cliente_mudou', conferencia_detalhe: { ...antes, cliente_sugerido: s.cliente_id, sugerido_por: s.por, motivo: s.motivo ?? null } }
+}
+/** O que fica na conferência quando uma pessoa diz de quem é: nada, ou o conflito de nome que já havia. */
+export const depoisDaEspera = (arq: L): L => arq.conferencia_detalhe?.antes ?? { conferencia: null, conferencia_detalhe: null }
+
+/**
+ * A linha sem o que a suspeita de cliente errado pode mudar, para a barreira olhar só o resto. `arq` é como
+ * `documento_arquivo` fica no fim da operação: sem ele à espera de uma pessoa, a sugestão não vale, e
+ * esconder sem sugestão também não.
+ */
+export function semASuspeita(tabela: string, antes: L | undefined, depois: L | null, fim: { doc: L | undefined; arq: L | undefined }): L | null {
+  if (!depois || !fim.doc) return depois
+  const sugerido = fim.doc.extras?.cliente_sugerido
+  if (sugerido === undefined || igual(sugerido, fim.doc.cliente_id) || !(espera(fim.arq ?? {}) || !fim.doc.cliente_id)) return depois
+  if (tabela === 'documento' && antes) return { ...depois, visivel_ao_cliente: depois.visivel_ao_cliente === false ? antes.visivel_ao_cliente : depois.visivel_ao_cliente, extras: { ...depois.extras, cliente_sugerido: antes.extras?.cliente_sugerido } }
+  if (tabela === 'documento_arquivo' && antes && !espera(antes) && depois.conferencia === 'cliente_mudou') return { ...depois, conferencia: antes.conferencia, conferencia_detalhe: antes.conferencia_detalhe }
+  return depois
 }
 
 /** De que setor é cada tipo: trocar o tipo pede o vínculo com o dono do que sai e com o do que entra. */
@@ -71,13 +105,13 @@ export function recusaDaTroca(ctx: Contexto, de: unknown, para: unknown, cliente
  * (`regraDoDocumento`), e o trecho lido sai de `metadados`, que os procedimentos leem. A sugestão de outro
  * tipo não apaga a suspeita de pessoal que já havia.
  */
-export function comSugestao(d: L, s: { tipo?: string; pasta?: string; cliente_id?: string | null; por: string; em: string }): L {
+export function comSugestao(d: L, s: { tipo?: string; pasta?: string; cliente_id?: string | null; motivo?: string; por: string; em: string }): L {
   const pessoal = regraDoDocumento({ tipo: s.tipo })
   const extras = {
     ...d.extras,
     ...(s.tipo !== undefined ? { tipo_sugerido: regraDoDocumento(d) && !pessoal ? (d.extras?.tipo_sugerido ?? null) : s.tipo } : {}),
     ...(s.pasta !== undefined ? { pasta_sugerida: s.pasta } : {}),
-    ...(s.cliente_id !== undefined ? { cliente_sugerido: s.cliente_id } : {}),
+    ...(s.cliente_id !== undefined ? { cliente_sugerido: s.cliente_id, sugestao_motivo: s.motivo ?? null } : {}),
     ...(s.tipo !== undefined || s.cliente_id !== undefined ? { triar: true } : {}), sugerido_por: s.por, sugerido_em: s.em,
   }
   return { ...d, extras, ...(pessoal && d.metadados?.texto_extraido ? { metadados: { ...d.metadados, texto_extraido: undefined } } : {}), atualizado_em: s.em }

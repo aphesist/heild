@@ -339,12 +339,21 @@ Os testes estão em `servidor/test/e2-acesso.test.ts`, `servidor/test/e2-captura
 
 **Quem vê um documento, num ponto só** (`pacotes/arquivos/src/acesso.ts`). Dizem quem o vê: tipo, área, pasta, visibilidade, conferência, identificação da captura, origem, cliente, versão, mensagem e arquivamento. Integrante, MCP, agente e automação **não mudam nenhum deles, nem para abrir nem para esconder**:
 
-- `documento.classificar`, `.mover` e `.confirmar_origem` guardam a mudança em `extras` (`tipo_sugerido`, `pasta_sugerida`, `cliente_sugerido`, `sugerido_por`, `sugerido_em`), e quem vê continua o mesmo. Só a competência muda na hora;
+- `documento.classificar`, `.mover` e `.confirmar_origem` guardam a mudança em `extras` (`tipo_sugerido`, `pasta_sugerida`, `cliente_sugerido`, `sugerido_por`, `sugerido_em`), e quem vê continua o mesmo, salvo nas exceções abaixo. Só a competência muda na hora;
 - `.arquivar`, `.forcar_visibilidade`, `.marcar_do_escritorio`, `.resolver_conflito` com `arquivar_este`, `pasta.definir_visibilidade`, `raiox.decidir` e a versão nova são recusados;
-- a exceção que fecha: sugerir folha ou holerite restringe a leitura na hora. Tirar essa suspeita é de uma pessoa;
+- as exceções que fecham: sugerir folha ou holerite restringe a leitura na hora; sugerir **outro cliente** (ou nenhum) em `documento.mover` tira o documento da vista dos dois clientes. Tirar uma suspeita ou a outra é de uma pessoa;
 - a exceção que abre: `documento.enviar_cliente`, com o cartão aprovado por uma pessoa.
 
 O executor passa toda linha gravada pela mesma função, venha de ferramenta tipada, da porta genérica ou de `linhas`. Ferramenta nova que se esqueça da regra é recusada ali.
+
+**Suspeita de cliente errado** (decisão da coordenação de 23/12). O documento vai para `conferencia: 'cliente_mudou'` e o `cliente_id` não muda: some do app, dos links e dos envios do cliente atual, e o sugerido também não o vê.
+
+- O porquê fica em `sugestao_motivo`, do campo `motivo` de `documento.mover`. É opcional: sem ele o documento some do mesmo jeito.
+- A equipe do setor dono do tipo recebe um aviso, uma vez por suspeita e sem o nome do arquivo. Setor sem ninguém: administradores e gestores.
+- A pessoa desfaz com `documento.confirmar_origem`, ou `documento.mover`, no mesmo cliente. Volta o que valia: a pasta, o que alguém tinha mostrado ou escondido e o conflito de nome. O que ainda esperava alguém mostrar continua esperando.
+- A barreira só aceita o par. Esconder sem sugerir, ou sugerir sem esconder, é recusado, também pela porta genérica.
+- A captura que se soltaria sozinha espera uma pessoa se houver essa suspeita.
+- O que o próprio cliente enviou pelo app não entra: não muda de cliente, e ele vê sempre.
 
 `e2-acesso.test.ts` enumera as ferramentas de escrita, as operações de `documentos`, as colunas das duas tabelas e os arquivos com SQL direto em `documento`. O que é novo e não está nas listas derruba o teste.
 
@@ -449,7 +458,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. De integrante vêm `tipo_sugerido`, `pasta_sugerida` e `cliente_sugerido`, com `sugerido_por`: aceitar é `documento.classificar` ou `.mover` por uma pessoa |
-| Cliente trocado por conversa religada ou por mudança de pasta no armazenamento | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
+| Cliente posto em dúvida por integrante, conversa religada ou mudança de pasta no armazenamento | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`; de integrante, também em `cliente_sugerido` e `sugestao_motivo`): `documento.confirmar_origem {cliente_id}` |
 | Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível |
 | Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
 | Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
