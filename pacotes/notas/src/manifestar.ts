@@ -64,6 +64,16 @@ async function exigirUnicoPedido(tx: Tx, nota_id: string, cliente_id: string, ex
 }
 
 /**
+ * O pedido anterior do mesmo ato parou com o cartão aprovado e sem resposta (a SEFAZ fora do ar em todas as
+ * tentativas). O envio continua reservado para ele, e um cartão novo seria aprovado para falhar: quem anda é
+ * aquele, retomado, com a aprovação que já tem.
+ */
+async function exigirEfeitoLivre(tx: Tx, chave: string, execucao_id: string) {
+  const [r] = await tx`select e.id from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id where f.chave = ${chave} and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial')`
+  if (r) throw new ErroRegra('RETOMAR_ANTERIOR', `Esta manifestação já foi aprovada e parou sem resposta do órgão. Retome aquela execução (${r.id as string}) em vez de pedir outro cartão: ela confere na SEFAZ e segue com a aprovação que já tem.`, 'nota_id', { ferramenta: 'execucao.retomar', argumentos: { execucao_id: r.id as string } })
+}
+
+/**
  * NOT-MANIFESTAR · Manifestação conclusiva do destinatário (NFE-015, NFE-016). O ato vale perante o
  * fisco e o fornecedor, e não se desfaz: só sai com o cartão aprovado por uma pessoa.
  */
@@ -93,6 +103,7 @@ export const manifestar = definirProcedimento({
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
         if (n.aguardando) throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. Ela se resolve quando o evento voltar pela distribuição; se demorar, confira no portal e responda em Configurações, Conectores.', 'nota_id')
         await exigirUnicoPedido(tx, n.id as string, n.cliente_id as string, s.execucao.id)
+        await exigirEfeitoLivre(tx, `${n.chave as string}:${s.entrada.evento}`, s.execucao.id)
         const limite = limiteDe(n)
         if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', PRAZO_PASSOU, 'nota_id')
         if (s.entrada.evento === 'nao_realizada' && !s.entrada.justificativa) throw new ErroRegra('JUSTIFICATIVA_OBRIGATORIA', 'Operação não realizada pede uma justificativa.', 'justificativa')

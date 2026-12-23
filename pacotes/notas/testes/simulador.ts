@@ -177,6 +177,8 @@ export async function simulador() {
       return n
     },
     pedidos: (servico: 'nfe' | 'cte' | 'nfse' | 'serpro') => ({ nfe: nfeSrv, cte: cteSrv, nfse: adnSrv, serpro: serproSrv })[servico].recebidos,
+    /** A SEFAZ da UF não mostra evento nenhum da nota, embora o Ambiente Nacional tenha. */
+    ufSemEventos: (chave: string) => void daNota.delete(chave),
     limpar() {
       for (const s of todos) s.recebidos.length = 0
       filas.clear()

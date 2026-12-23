@@ -456,6 +456,42 @@ describe('quarta revisão', () => {
     }
   })
 
+  it('o que nasce ligado tem uma conexão só, e o apelido não muda: nem pela API entra outra no lugar da principal', async () => {
+    await comA1(a, s, admin)
+    const h = await comPago(a, s, admin)
+    const pelaApi = (texto: string) => comEscritorio(comPapel(a.sql, PAPEL_ESCRITA), s.esc, (tx) => tx.unsafe(texto)).then((r) => r.count, (e: { code: string }) => e.code)
+    const nova = (conector: string, apelido: string) => pelaApi(`insert into conexao (escritorio_id, conector_id, apelido, situacao, ambiente) values ('${s.esc}', '${conector}', '${apelido}', 'ativa', 'teste')`)
+    expect(await pelaApi(`update conexao set apelido = 'velha' where conector_id = 'orgao'`)).toBe('42501')
+    expect(await nova('orgao', 'segunda')).toBe('42501')
+    expect(await codigo(a.c.habilitar(admin, { conector: 'orgao', apelido: 'segunda', ambiente: 'producao', aceita_termo: true }))).toBe('ENTRADA_INVALIDA')
+    // Quem se habilita pode ter mais de uma, mas nenhuma troca de nome com a outra.
+    expect(await nova('pago', 'segunda')).toBe(1)
+    expect(await pelaApi(`update conexao set apelido = 'velha' where id = '${h.id}'`)).toBe('42501')
+  })
+
+  it('a resposta guardada no ambiente de teste não é servida em produção', async () => {
+    const x = await montar(m, { conectores: [definirConector({ ...pago, hosts_teste: ['hom.pago.teste'], modo_teste: 'sandbox', capacidades: { ...pago.capacidades, consultar: { ...pago.capacidades.consultar!, dado_vencido: { ate_segundos: 86_400 }, executar: (_e: unknown, c: { ambiente: string }) => (fora ? Promise.reject(new ErroConector('INDISPONIVEL', 'Fora do ar.')) : Promise.resolve({ nome: `empresa de ${c.ambiente}` })) } as never } })] })
+    let fora = false
+    try {
+      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
+      await x.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas', 'mensagens'], termo_versao: 'v1' })
+      await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })
+      await a.sql`update conexao set situacao = 'ativa' where escritorio_id = ${s.esc} and conector_id = 'pago'`
+      const consultar = (aceita_vencido = false) => x.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'consultar', entrada: { doc: '1' }, aceita_vencido }, admin)
+      expect(await consultar()).toMatchObject({ cache: false, dados: { nome: 'empresa de teste' } })
+      expect(await consultar()).toMatchObject({ cache: true, dados: { nome: 'empresa de teste' } })
+      await x.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })
+      await a.sql`update conexao set situacao = 'ativa' where escritorio_id = ${s.esc} and conector_id = 'pago'`
+      // Nem quando a fonte cai e quem pediu aceita a última resposta.
+      fora = true
+      expect(await codigo(consultar(true))).toBe('INDISPONIVEL')
+      fora = false
+      expect(await consultar()).toMatchObject({ cache: false, dados: { nome: 'empresa de producao' } })
+    } finally {
+      await x.parar()
+    }
+  })
+
   it('o que nasce ligado só muda de ambiente quando a pessoa diz qual', async () => {
     await comA1(a, s, admin)
     await expect(a.c.habilitar(admin, { conector: 'orgao', aceita_termo: true })).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA', message: expect.stringContaining('já funciona sem habilitar, em produção') })
@@ -489,7 +525,7 @@ describe('quarta revisão', () => {
       aoPerguntar = () => {}
       const duvida = async (chave: string, resolucao: object | null, codigo_externo: string | null = null) =>
         (await a.sql`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, cliente_id, entrada, versao_adaptador, pode_ter_saido, proxima_em, resolucao, erro_codigo, erro_texto, codigo_externo)
-          values (${s.esc}, ${h.id}, 'pago', 'contrario', 'envio', 'na_fila', ${`${chave}:a`}, ${s.cliente}, ${a.sql.json({ id: chave })}, '1', true, now(), ${resolucao ? a.sql.json(resolucao as never) : null}, ${codigo_externo ? 'RECUSADO' : null}, 'O órgão recusou.', ${codigo_externo}) returning id`)[0]!.id as string
+          values (${s.esc}, ${h.id}, 'pago', 'contrario', 'envio', 'na_fila', ${`${chave}:a`}, ${s.cliente}, ${a.sql.json({ id: chave })}, '1', true, now() - interval '1 second', ${resolucao ? a.sql.json(resolucao as never) : null}, ${codigo_externo ? 'RECUSADO' : null}, 'O órgão recusou.', ${codigo_externo}) returning id`)[0]!.id as string
       const rodar = async (id: string) => { await x.c.pedido({ escritorio_id: s.esc, execucao_id: id }); return linha(id) }
       // A API tomada só diz "não saiu": sem a recusa que viu, nada passa por cima, nem no banco nem no órgão.
       const crua = await duvida('p-3', { saiu: false }, 'C1')
@@ -507,6 +543,36 @@ describe('quarta revisão', () => {
       noOrgao = '217'
       expect(await rodar(await duvida('p-6', { saiu: false, recusa_vista: '217' }, '217'))).toMatchObject({ pode_ter_saido: false, codigo_externo: '217' })
       expect(saidas).toBe(1)
+      /** A pessoa confirma sempre a recusa que está na tela: diz por quais passou até a dúvida acabar. */
+      const confirmando = async (chave: string) => {
+        const id = await duvida(chave, null)
+        const vistas: string[] = []
+        for (let i = 0; i < 5; i++) {
+          const l = await rodar(id)
+          if (!l.pode_ter_saido) return { vistas, fim: `${l.situacao as string}${l.codigo_externo ? ` ${l.codigo_externo as string}` : ''}` }
+          vistas.push(l.codigo_externo as string)
+          await a.sql`update conexao_execucao set situacao = 'na_fila', proxima_em = now() - interval '1 second', resolucao = ${a.sql.json({ saiu: false, recusa_vista: l.codigo_externo })} where id = ${id}`
+        }
+        return { vistas, fim: 'não acabou' }
+      }
+      // O banco tem um registro contrário, e o órgão dá outra recusa. Cada uma é vista uma vez, e a dúvida acaba.
+      ;[noBanco, noOrgao] = ['C1', '217']
+      expect(await confirmando('p-7')).toEqual({ vistas: ['217'], fim: 'falhou 217' })
+      expect(saidas).toBe(1)
+      // O órgão tem o do banco e mais um: ver os dois basta para os dois lados.
+      ;[noBanco, noOrgao] = ['C1', 'C1,C2']
+      expect(await confirmando('p-8')).toEqual({ vistas: ['C1,C2'], fim: 'ok' })
+      expect(saidas).toBe(2)
+      // O do banco não está no que a pessoa viu: nada sai, e a dúvida acaba do mesmo jeito; o pedido fica à vista.
+      ;[noBanco, noOrgao] = ['C3', 'C1']
+      expect(await confirmando('p-9')).toEqual({ vistas: ['C1'], fim: 'morta C3' })
+      // O órgão não mostra nada, e o banco impede: a pessoa vê o do banco, e manda.
+      ;[noBanco, noOrgao] = ['C1', null]
+      expect(await confirmando('p-10')).toEqual({ vistas: ['C1'], fim: 'ok' })
+      // O banco diz que o documento não aceita mais nada: nem com a recusa vista.
+      ;[noBanco, noOrgao] = ['101', null]
+      expect(await confirmando('p-11')).toEqual({ vistas: ['101'], fim: 'falhou 101' })
+      expect(saidas).toBe(3)
     } finally {
       await x.parar()
     }

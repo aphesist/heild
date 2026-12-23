@@ -211,13 +211,16 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
   excludentes?: (entrada: z.output<E>) => string[]
   /**
-   * O que o banco já sabe e impede o envio, perguntado na posse e de novo logo antes de sair: devolve a
-   * mesma recusa (e o mesmo `codigo_externo`) que o órgão daria. Nulo: pode seguir.
+   * O que o banco já sabe e impede o envio: devolve a mesma recusa (e o mesmo `codigo_externo`) que o órgão
+   * daria. Nulo: pode seguir. É perguntado logo antes de sair, sempre; e já na posse, quando nada pode ter
+   * saído. Com um envio em dúvida, quem responde primeiro é o órgão: perguntar não envia nada, e é o que
+   * encerra a dúvida.
    */
   impedimento?: (tx: Tx, r: { entrada: z.output<E>; cliente_id: string | null }) => Promise<ErroConector | null>
   /**
    * A recusa com este `codigo_externo` é um registro contrário, que uma pessoa pode ver e mandar passar por
-   * cima. Sem isto, ou com qualquer outro código, o que o órgão recusa na consulta nunca sai.
+   * cima. Sem isto, ou com qualquer outro código, o que o órgão recusa na consulta nunca sai. Quando são
+   * vários registros, o código traz todos, separados por vírgula, e a decisão vale para os que ela viu.
    */
   recusaVencivel?: (codigo_externo: string) => boolean
   /**
@@ -228,8 +231,11 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   conferidoPorPessoa?: (r: { protocolo: string }) => z.input<S>
   /** O que há de errado com o protocolo que a pessoa informou (é o da nota, e não o do evento), ou `null`. */
   recusarProtocolo?: (tx: Tx, r: { entrada: z.output<E>; protocolo: string; cliente_id: string | null }) => Promise<string | null>
-  /** Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave. */
-  aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null }, f: FacilidadesProcessamento) => Promise<void>
+  /**
+   * Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave.
+   * `por_cima_de` traz os registros contrários que uma pessoa viu e mandou passar por cima, se foi assim.
+   */
+  aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null; por_cima_de: string | null }, f: FacilidadesProcessamento) => Promise<void>
 }
 
 /** Um item que chegou de fora, como veio. */

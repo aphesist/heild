@@ -120,6 +120,8 @@ create table public.conector (
   escopo text not null default 'escritorio' check (escopo in ('escritorio','global')),
   -- A capacidade que recebe os avisos do fornecedor. Sem ela, a API não inclui documento deste conector.
   webhook text,
+  -- Já funciona sem ninguém habilitar (o governo gratuito): tem uma conexão só por escritório, a principal.
+  nasce_ligado boolean not null default false,
   publicado_em timestamptz not null default now()
 );
 
@@ -638,11 +640,18 @@ begin
 end $$;
 create trigger da_api before insert or update on public.conexao_item for each row execute function public.conexao_item_da_api();
 
--- O conector de uma conexão não muda, e o ambiente só muda enquanto ela não trouxe documento nem fez envio:
+-- O conector e o apelido de uma conexão não mudam: é pelo apelido que se acha a principal, e trocá-lo poria
+-- outra no lugar dela. O que nasce ligado só tem a principal. E o ambiente só muda enquanto ela não trouxe documento nem fez envio:
 -- a numeração de um ambiente seria tomada pela do outro, e um envio de ensaio sairia valendo.
 create or replace function public.conexao_ambiente_fixo() returns trigger language plpgsql as $$
 begin
-  if new.conector_id <> old.conector_id then raise exception 'O conector de uma conexão não muda (%).', old.id using errcode = '42501'; end if;
+  if tg_op = 'INSERT' then
+    if new.apelido <> 'principal' and exists (select 1 from public.conector c where c.id = new.conector_id and c.nasce_ligado) then
+      raise exception 'Este conector tem uma conexão só, a principal.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if new.conector_id <> old.conector_id or new.apelido <> old.apelido then raise exception 'O conector e o apelido de uma conexão não mudam (%).', old.id using errcode = '42501'; end if;
   if new.ambiente <> old.ambiente and (
     exists (select 1 from public.conexao_item i where i.escritorio_id = old.escritorio_id and i.conexao_id = old.id)
     or exists (select 1 from public.conexao_execucao e where e.escritorio_id = old.escritorio_id and e.conexao_id = old.id and e.tipo = 'envio')) then
@@ -650,7 +659,7 @@ begin
   end if;
   return new;
 end $$;
-create trigger ambiente_fixo before update of conector_id, ambiente on public.conexao for each row execute function public.conexao_ambiente_fixo();
+create trigger ambiente_fixo before insert or update of conector_id, ambiente, apelido on public.conexao for each row execute function public.conexao_ambiente_fixo();
 
 create or replace function public.nota_evento_so_completa() returns trigger language plpgsql as $$
 begin

@@ -95,6 +95,7 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
   const conf = configuracao(def, e.configuracao ?? {})
   // O que nasce ligado (governo gratuito) já está em produção: ligar sem dizer onde poria tudo no de teste.
   if (nasceSozinha(def) && !e.ambiente) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} já funciona sem habilitar, em produção. Para mudar, diga em qual ambiente: "producao" ou "teste".`, 'ambiente')
+  if (nasceSozinha(def) && (e.apelido ?? 'principal') !== 'principal') throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} tem uma conexão só por escritório.`, 'apelido')
   // Quem não disse, ensaia: produção é sempre uma escolha escrita.
   if (e.ambiente !== 'producao' && !def.hosts_teste?.length) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} não tem ambiente de teste. Para ligar valendo, diga ambiente "producao".`, 'ambiente')
   const ambiente = e.ambiente ?? 'teste'

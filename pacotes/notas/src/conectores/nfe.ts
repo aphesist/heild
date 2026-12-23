@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { captura, definirConector, envio, ErroConector, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
-import { CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
+import { avisar, CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { anunciarLote, conclusivasContrarias, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, foraDoFormato, texto, type No } from '../xml.ts'
 import { avisarPrazos, diaEmBrasilia, PRAZO_CIENCIA_DIAS } from '../prazo.ts'
@@ -60,20 +60,25 @@ async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean },
   // A mesma já estava lá, mas outra veio depois: o que vale hoje é a outra, e não a que se está pedindo.
   const superada = x.primeira && nosso && contrarias.some((e) => !e.registrado_em || !nosso.registrado_em || e.registrado_em > nosso.registrado_em)
   if (nosso && !superada) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true }
+  // Antes das contrárias: a recusa de uma manifestação uma pessoa pode mandar passar por cima; esta, não.
+  if (situacao !== 'autorizada') throw notaFora(situacao, cStat, x.primeira ? '' : ' agora')
   if (contrarias.length) {
     // O código leva todas: se aparecer mais uma depois que a pessoa olhou, a recusa é outra.
     const codigo_externo = [...new Set(contrarias.map((e) => e.tipo))].sort().join(',')
     const quais = contrarias.map((e) => `${NOME_CONCLUSIVA[e.tipo]}${e.registrado_em ? ` (${diaEmBrasilia(e.registrado_em).split('-').reverse().join('/')})` : ''}`).join(' e ')
     throw new ErroConector('RECUSADO', `A SEFAZ já tem outra manifestação conclusiva para esta nota: ${quais}. ${x.primeira ? 'Nada foi enviado.' : 'Confira qual vale antes de repetir.'}`, { codigo_externo })
   }
-  if (situacao !== 'autorizada') throw new ErroConector('RECUSADO', `A nota está ${situacao} na SEFAZ, e não se manifesta. Nada foi enviado${x.primeira ? '' : ' agora'}.`, { codigo_externo: cStat })
   return null
 }
+
+const notaFora = (situacao: string, codigo_externo: string, agora = '') => new ErroConector('RECUSADO', `A nota está ${situacao} na SEFAZ, e não se manifesta. Nada foi enviado${agora}.`, { codigo_externo })
+/** O que a SEFAZ responderia para a nota que a captura já trouxe cancelada ou denegada. */
+const CSTAT_DA_SITUACAO: Record<string, string> = { cancelada: '101', denegada: '110' }
 
 const NOME_CONCLUSIVA: Record<string, string> = { [EVENTOS_NFE.confirmada.tipo]: 'confirmação da operação', [EVENTOS_NFE.desconhecida.tipo]: 'desconhecimento da operação', [EVENTOS_NFE.nao_realizada.tipo]: 'operação não realizada' }
 
 /** Grava a manifestação que saiu, sem esperar o evento voltar pela distribuição. */
-async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null }, f: FacilidadesProcessamento) {
+async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null; por_cima_de?: string | null }, f: FacilidadesProcessamento) {
   if (!r.cliente_id) return
   const { tipo, descricao } = EVENTOS_NFE[r.nome]
   // Sem a data do órgão, fica sem data: a de agora venceria um registro contrário que é mais novo.
@@ -83,6 +88,15 @@ async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados
     select escritorio_id, ${r.cliente_id}, ${r.chave}, ${tipo}, 1, ${descricao}, ${em}, ${r.dados.protocolo} from cliente where id = ${r.cliente_id}
     on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo) where nota_evento.registrado_em is null and excluded.registrado_em is not null`
   await recalcularManifestacao(f.tx, r.cliente_id, r.chave)
+  // A SEFAZ já tinha esta manifestação, de antes: a ordem de passar por cima não registrou nada, e a
+  // contrária que a pessoa viu pode ser a mais nova. Quem mandou precisa saber que não teve efeito.
+  if (!r.dados.repetido || !r.por_cima_de) return
+  const [n] = await f.tx`select n.numero, c.nome from cliente c left join nota n on n.escritorio_id = c.escritorio_id and n.cliente_id = c.id and n.chave = ${r.chave} where c.id = ${r.cliente_id}`
+  await avisar(f.tx, {
+    chave: `manifestacao-sem-efeito:${r.chave}:${tipo}`, prioridade: 'urgente', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null,
+    titulo: `A ordem de repetir não teve efeito: ${(n?.nome as string | undefined) ?? 'cliente'}`,
+    corpo: `NF-e ${(n?.numero as string | null) ?? r.chave}: a SEFAZ já tinha a ${NOME_CONCLUSIVA[tipo]}, e não registrou outra. Continua lá também: ${r.por_cima_de.split(',').map((t) => NOME_CONCLUSIVA[t] ?? t).join(' e ')}. Vale a que foi registrada por último: confira as datas no portal e, se não for a certa, procure a SEFAZ do estado.`,
+  })
 }
 
 /** O resumo só vira XML inteiro depois da ciência. Ela sai sozinha quando o termo do certificado autorizou, e só então. */
@@ -145,6 +159,8 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
         // O que a captura já trouxe vale tanto quanto a resposta da SEFAZ do estado, que recebe o evento depois.
         impedimento: async (tx, r) => {
+          const [nota] = r.cliente_id ? await tx`select situacao from nota where cliente_id = ${r.cliente_id} and chave = ${r.entrada.chave}` : []
+          if (nota && nota.situacao !== 'autorizada') return notaFora(nota.situacao as string, CSTAT_DA_SITUACAO[nota.situacao as string] ?? '101')
           const contrarias = r.cliente_id ? await conclusivasContrarias(tx, r.cliente_id, r.entrada.chave, EVENTOS_NFE[r.entrada.evento].tipo) : []
           if (!contrarias.length) return null
           return new ErroConector('RECUSADO', `Esta nota já tem outra manifestação conclusiva registrada: ${contrarias.map((t) => NOME_CONCLUSIVA[t]).join(' e ')}. Nada foi enviado.`, { codigo_externo: contrarias.join(',') })
@@ -156,7 +172,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           return n ? 'Este é o protocolo de autorização da nota, e não o da manifestação. No portal, abra os eventos da nota e copie o protocolo do evento.' : null
         },
         conferidoPorPessoa: ({ protocolo }) => ({ protocolo, registrado_em: null, repetido: true }),
-        aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id }, f),
+        aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id, por_cima_de: r.por_cima_de }, f),
       }),
     },
   })

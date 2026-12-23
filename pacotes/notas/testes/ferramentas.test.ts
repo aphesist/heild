@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { hashDe, type ContextoExec, type Envelope } from '@heild/processos'
+import { comEscritorio, hashDe, type ContextoExec, type Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
-import { conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
+import { avisarPrazos, conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
 import { cartao } from '../../cofre/testes/ambiente.ts'
 import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, nfse, procCTe, procEventoNFe, procNFe, resNFe } from './documentos.ts'
@@ -346,7 +346,7 @@ describe('manifestação conclusiva', () => {
     await dados(chamar('rotina.reprocessar', { id, confirmo_que_nao_saiu: true, motivo: 'não achei no portal' }))
     await parar()
     // A API tomada grava a decisão sem dizer a recusa: o worker compara, e não sai.
-    await a.sql`update conexao_execucao set situacao = 'na_fila', proxima_em = now(), codigo_externo = '210220', resolucao = '{"saiu": false}' where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
+    await a.sql`update conexao_execucao set situacao = 'na_fila', proxima_em = now() - interval '1 second', codigo_externo = '210220', resolucao = '{"saiu": false}' where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
     await a.c.pedido({ escritorio_id: s.esc, execucao_id: id.slice('envio:'.length) })
     await parar()
     expect(envios()).toHaveLength(saiu)
@@ -395,10 +395,132 @@ describe('manifestação conclusiva', () => {
     const { id } = (await parados())[0]!
     await dados(chamar('rotina.reprocessar', { id, confirmo_que_nao_saiu: true, motivo: 'não achei no portal' }))
     await esperar(async () => (await linhaDoEnvio()).situacao === 'em_duvida' && (await parados())[0]?.codigo_externo === '217')
+    await a.sql`update nota set conclusiva_ate = now() + interval '5 days' where id = ${n.id}`
+    const prazo = async () => (await dados(chamar('nota.listar_sem_conclusao', {}))).notas[0].conclusiva
+    expect(await prazo()).toMatchObject({ aguardando_confirmacao: true })
     await dados(chamar('rotina.reprocessar', { id, confirmo_que_nao_saiu: true, recusa_vista: '217', motivo: 'a nota não existe' }))
     await esperar(async () => (await linhaDoEnvio()).pode_ter_saido === false)
     expect(envios()).toHaveLength(saiu)
+    expect(await linhaDoEnvio()).toMatchObject({ situacao: 'falhou' })
+    // Acabou a dúvida: a nota volta ao prazo e ao alarme, e um cartão novo anda.
+    expect(await parados()).toEqual([])
+    expect(await prazo()).toMatchObject({ aguardando_confirmacao: false, nivel: 'urgente' })
+    expect((await dados(chamar('captura.saude', {}))).manifestacoes_em_duvida).toEqual([])
+    await comEscritorio(a.sql, s.esc, (tx) => avisarPrazos(tx, new Date()))
+    expect(await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and id like 'conclusiva-urgente:%'`).toHaveLength(1)
+    m.estado.consulta = { cStat: '100', xMotivo: 'Autorizado o uso da NF-e' }
+    const x = await aprovada(n.id)
+    await x.em('concluida')
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
   })
+
+  /** O envio que saiu e ficou sem resposta, com a SEFAZ da UF respondendo de novo. */
+  const emDuvida = async () => {
+    const n = await comNota()
+    m.estado.antes = (p) => (p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : null)
+    await expect(direto(n as never)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.antes = () => null
+    return n
+  }
+  /** A pessoa confirma sempre a recusa que está na tela, até não haver mais nenhuma em dúvida. */
+  const confirmando = async () => {
+    const vistas: string[] = []
+    for (let i = 0; i < 5; i++) {
+      const l = await linhaDoEnvio()
+      if (!l.pode_ter_saido && l.situacao !== 'em_andamento' && l.situacao !== 'na_fila') return { vistas, fim: l.situacao as string }
+      const [p] = await parados()
+      // Antes da primeira pergunta, o que está na tela é a queda, e não uma recusa.
+      const recusa = p!.codigo_externo === 'FALHA_DE_REDE' ? null : p!.codigo_externo
+      if (recusa) vistas.push(recusa)
+      await dados(chamar('rotina.reprocessar', { id: p!.id, confirmo_que_nao_saiu: true, ...(recusa ? { recusa_vista: recusa } : {}), motivo: 'a certa é a confirmação' }))
+      await esperar(async () => !['na_fila', 'em_andamento'].includes((await linhaDoEnvio()).situacao as string))
+    }
+    return { vistas, fim: 'não acabou' }
+  }
+
+  it('nota cancelada que tem uma contrária: a recusa é a do cancelamento, e ninguém passa por cima', async () => {
+    const n = await emDuvida()
+    m.registrar(n.chave as string, porFora('210220'))
+    m.estado.consulta = { cStat: '101', xMotivo: 'Cancelamento de NF-e homologado' }
+    const saiu = envios().length
+    expect(await confirmando()).toEqual({ vistas: ['101'], fim: 'falhou' })
+    expect(envios()).toHaveLength(saiu)
+  })
+
+  it('nota que já está cancelada aqui: não sai, mesmo que a SEFAZ da UF ainda diga o contrário', async () => {
+    const n = await emDuvida()
+    await a.sql`update nota set situacao = 'cancelada' where id = ${n.id}`
+    m.registrar(n.chave as string, porFora('210220'))
+    const saiu = envios().length
+    // A UF mostra a contrária; a pessoa manda passar por cima; o cancelamento, que é nosso, segura.
+    const r = await confirmando()
+    expect(r.vistas).toEqual(['210220'])
+    expect(r.fim).toBe('morta')
+    const [p] = await parados()
+    expect(p).toMatchObject({ codigo_externo: '101', texto: expect.stringContaining('cancelada na SEFAZ') })
+    // Vista, ela encerra: não fica nada parado.
+    await dados(chamar('rotina.reprocessar', { id: p!.id, confirmo_que_nao_saiu: true, recusa_vista: '101', motivo: 'foi cancelada' }))
+    await esperar(async () => (await linhaDoEnvio()).situacao === 'falhou')
+    expect(await parados()).toEqual([])
+    expect(envios()).toHaveLength(saiu)
+    // Sem nada em dúvida, nem se pergunta.
+    const quantas = perguntas().length
+    await expect(direto(n as never)).rejects.toMatchObject({ codigo: 'RECUSADO', codigo_externo: '101' })
+    expect(perguntas()).toHaveLength(quantas)
+  })
+
+  for (const [caso, preparar, esperado, sai] of [
+    ['a nota não consta', () => void (m.estado.consulta = { cStat: '217', xMotivo: 'NF-e nao consta na base de dados da SEFAZ' }), { vistas: ['217'], fim: 'falhou' }, 0],
+    ['a nota foi cancelada', () => void (m.estado.consulta = { cStat: '101', xMotivo: 'Cancelamento de NF-e homologado' }), { vistas: ['101'], fim: 'falhou' }, 0],
+    ['há a do banco e mais uma', (chave: string) => (m.registrar(chave, porFora('210220')), m.registrar(chave, porFora('210240', ha(0)))), { vistas: ['210220,210240'], fim: 'ok' }, 1],
+  ] as [string, (chave: string) => void, object, number][])
+    it(`o banco tem uma contrária e a UF responde outra coisa (${caso}): a dúvida acaba`, async () => {
+      const n = await emDuvida()
+      m.estado.uf_atrasada = true
+      await chegaComData(n.chave as string, '210220', ha(1))
+      m.estado.uf_atrasada = false
+      preparar(n.chave as string)
+      const saiu = envios().length
+      expect(await confirmando()).toEqual(esperado)
+      expect(envios()).toHaveLength(saiu + sai)
+    })
+
+  it('passar por cima do que já estava registrado não tem efeito, e quem mandou fica sabendo', async () => {
+    const n = await comNota()
+    // O nosso entrou no Ambiente Nacional e a resposta se perdeu; a UF só mostra o contrário, de outro programa.
+    m.estado.derrubar_evento = true
+    await expect(direto(n as never)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.derrubar_evento = false
+    m.ufSemEventos(n.chave as string)
+    m.registrar(n.chave as string, porFora('210220', ha(0)))
+    const avisos = () => a.sql`select titulo, corpo, prioridade from notificacao where escritorio_id = ${s.esc} and id like 'manifestacao-sem-efeito:%'`
+    expect(await confirmando()).toEqual({ vistas: ['210220'], fim: 'ok' })
+    expect(await avisos()).toMatchObject([{ prioridade: 'urgente', titulo: expect.stringContaining('não teve efeito'), corpo: expect.stringMatching(/já tinha a confirmação da operação.*desconhecimento da operação/) }])
+  })
+
+  it('a SEFAZ fora do ar em todas as tentativas: o cartão novo é recusado antes de existir, e retomar a primeira conclui', async () => {
+    const n = await comNota()
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null)
+    const x = await aprovada(n.id)
+    // A fila espera cada vez mais entre as tentativas: o teste não.
+    await esperar(async () => {
+      await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'escritorio_id' = ${s.esc}`
+      return (await x.ver()).estado === 'falhou'
+    }, 30_000)
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'reservado' })
+    m.estado.antes = () => null
+    const y = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+    await y.em('falhou')
+    expect(await y.ver()).toMatchObject({ cartao_id: null, erro: { codigo: 'RETOMAR_ANTERIOR', mensagem: expect.stringContaining(x.id) } })
+    // O ato oposto é outro envio: chega ao cartão, e quem decide vê a nota.
+    const z = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'desconhecida' }))
+    await z.em('aguardando_cartao')
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await z.ver()).cartao_id as string, decisao: 'recusar', comentario: 'era a confirmação' })
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect(m.eventos.size).toBe(1)
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+  }, 90_000)
 
   it('a resposta se perdeu: pergunta à SEFAZ da UF da nota, acha o evento e não envia de novo', async () => {
     const n = await comNota()

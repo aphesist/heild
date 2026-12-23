@@ -70,9 +70,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 71 |
-| Conectores | 82 |
-| Notas | 95 |
+| Cofre | 74 |
+| Conectores | 84 |
+| Notas | 102 |
 | API (com 13 novos, 12 deles de ponta a ponta) | 169, mais 2 que só rodam na nuvem |
 | Motor (B2), com 4 novos | 42 |
 | Integrantes (B3), sem mudança | 78 |
@@ -196,10 +196,27 @@ O teste do A1 achou um defeito antigo no motor, também corrigido: editar o cart
 | G15 | Nota cancelada na SEFAZ ainda recebia a conclusiva | A consulta devolve a situação. Cancelada ou denegada: recusado, com o código dela | `notas/testes/ferramentas.test.ts` |
 | — | "Não reconhece" podia ser tomado pelo desconhecimento registrado | A frase do prazo perdido e a resposta de `nota.marcar_nao_reconhecida` dizem que a marcação não é enviada à SEFAZ | Mesma suíte |
 
-**Proposta para a fila do motor (`pacotes/processos/src/fila.ts`, não mexi).** Com a SEFAZ do estado fora do ar por alguns minutos, as quatro repetições do passo acabam em pouco mais de um minuto, a execução falha e o efeito fica `reservado`. Nada saiu e nada se perde, mas alguém precisa pedir o cartão de novo, e o prazo corre. Duas saídas, a combinar com a BE-SYNC:
+**Proposta para a fila do motor (`pacotes/processos/src/fila.ts`, não mexi).** Com a SEFAZ do estado fora do ar por alguns minutos, as quatro repetições do passo acabam em pouco mais de um minuto, a execução falha e o efeito fica `reservado`. Nada saiu e nada se perde, mas ela só anda quando alguém a retoma (`execucao.retomar`), e o prazo corre. Pedir outro cartão do mesmo ato não resolve: o envio está reservado para a primeira, e agora o pedido é recusado antes do cartão, dizendo qual execução retomar. A coordenação concordou com a primeira saída e passou à BE-SYNC:
 
 1. **Recomendada:** quando o erro é `INDISPONIVEL` e nada saiu, o passo volta com espera maior (5, 15 e 60 minutos, depois de hora em hora) até o prazo do ato, que o procedimento informa.
 2. Mais simples: a execução falha como hoje, e o aviso da falha leva a data-limite da nota.
+
+### Sexta revisão
+
+| # | Achado | O que foi feito | Teste |
+| --- | --- | --- | --- |
+| 1 | O cliente revogava pelo id antigo, com a credencial aceita depois já vencida ou sem arquivo: recebia sucesso, e nada era gravado | Revogar vale sempre daqui para a frente. Se há aceite dele posterior, a revogação é gravada de novo, com evento, e aquele aceite deixa de autorizar a próxima. Repetir sem aceite novo não grava nada | `cofre/testes/seguranca.test.ts` |
+| 2 | Nota cancelada que tinha uma contrária ainda recebia a conclusiva | A situação da nota vem antes das contrárias, e essa recusa não se vence. A nota já cancelada ou denegada aqui também impede o envio | `notas/testes/ferramentas.test.ts` |
+| 3 | O banco e a SEFAZ do estado davam recusas diferentes, e a dúvida não fechava | Com um envio em dúvida, a SEFAZ é sempre perguntada antes, porque só ela encerra a dúvida; o banco segura logo antes de sair. A decisão vale quando tudo o que há na recusa está no que a pessoa viu. A recusa que não se vence, depois de vista, encerra o envio e sai da lista do que parou | As suítes de `conectores` e `notas` |
+| 4 | Pedir outro cartão, com a SEFAZ fora do ar em todas as tentativas, era aprovado para falhar | `RETOMAR_ANTERIOR` antes do cartão, com o id da execução a retomar. Retomada, ela conclui com a aprovação que já tem | `notas/testes/ferramentas.test.ts`, pelo motor |
+| 5 | A API tomada trocava o apelido da conexão e punha outra, de teste, no lugar da principal | O apelido nunca muda. O catálogo diz qual conector nasce ligado (`nasce_ligado`), e o banco só aceita a principal dele | `conectores/testes/seguranca.test.ts` |
+| 6 | A resposta guardada no ambiente de teste era servida em produção | O ambiente entra na chave do que fica guardado. O que já estava guardado é perguntado de novo | Mesma suíte |
+| 7 | 573 depois de passar por cima da contrária | Aviso urgente: a ordem não registrou nada, e vale a que foi registrada por último | `notas/testes/ferramentas.test.ts` |
+| 7 | O aviso da carência mandava desfazer o que o Administrador não pode desfazer | O texto diz quem traz de volta: o escritório, só o cliente, ou ninguém, quando passa do aceite dele | `cofre/testes/seguranca.test.ts` |
+| 7 | O cliente que nunca aceitou termo revogava, desfazia e passava a "autorizar" a conclusiva | Desfazer renova o aceite que ele já deu, e nunca vale como o primeiro. A credencial volta como a equipe a tinha | Mesma suíte |
+| 7 | "Diferente do último que você aceitou", para quem só aceitou um | A mensagem diz o que passa: mais serviços, ou outro termo, do que vale hoje pelo aceite dele | Mesma suíte |
+
+O cartão novo depois do 217 está testado: a nota volta ao prazo e ao alarme, e a manifestação sai.
 
 ### O que cada processo pode, e o que resta
 
@@ -220,6 +237,8 @@ O teste do A1 achou um defeito antigo no motor, também corrigido: editar o cart
 - A API recebe os webhooks, e por isso inclui em `conexao_item`, só na capacidade que o catálogo diz ter um. Quando houver um conector assim, uma API tomada inclui nele o que quiser. Nota da SEFAZ, não.
 - Na carência, o arquivo revogado ainda existe. É o preço de poder desfazer.
 - Quem toma a API lê o código da recusa e pode gravá-lo em `resolucao.recusa_vista`, como se uma pessoa tivesse visto. O envio ainda depende do cartão, da justificativa e do evento que a pessoa aprovou.
+- Quem toma a API ainda pode criar a conexão principal no ambiente de teste num escritório que não usou o conector, ou trocá-la antes do primeiro documento. As telas dizem em que ambiente ela está. Depois do primeiro documento ou envio, o banco não deixa.
+- Quem revogou pelo app mais de uma credencial, sem nunca ter aceitado um termo, e desfaz só uma, segue como quem revogou: o próximo certificado pede o aceite dele.
 - Quem toma o depósito pode desistir de uma credencial que chegou há menos de uma hora e ainda não tem termo (G14).
 
 **Selo da decisão, combinado com a BE-MCP.** Um HMAC obrigaria o cofre a guardar o segredo de quem aprova. A assinatura é Ed25519: a API assina a decisão com a chave privada (`HEILD_CARTAO_CHAVE_PRIVADA`) na coluna `selo_decisao`, e o cofre confere só com a pública. A conferência no cofre está pronta e testada (`pacotes/cofre/src/selo.ts`), desligada até a API assinar. O resto entra neste PR depois do #58, que ainda muda os dois pontos em que a decisão é gravada:
