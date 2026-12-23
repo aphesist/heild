@@ -8,6 +8,7 @@ import type { EventoLinhaDoTempo, Indicador, ItemAgenda, Pendencia } from '@/dad
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useTamanhoWidget } from '@/components/widgets/widget'
+import { plural } from '@/lib/plural'
 
 /** Conteúdo de um indicador (KPI): número grande; com espaço, o detalhe em texto. */
 export function ConteudoIndicador({ indicador: i }: { indicador: Indicador }) {
@@ -101,7 +102,7 @@ export function PendenciasClientes({ itens, onCobrar: cobrarFora }: { itens: Pen
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{p.cliente}</div>
             <div className="text-muted-foreground truncate text-xs">
-              {p.item} · há {p.dias} dias · {p.cobrancas} {p.cobrancas === 1 ? 'cobrança' : 'cobranças'}
+              {p.item} · há {plural(p.dias, 'dia', 'dias')} · {p.cobrancas} {p.cobrancas === 1 ? 'cobrança' : 'cobranças'}
             </div>
           </div>
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => onCobrar?.(p)}>

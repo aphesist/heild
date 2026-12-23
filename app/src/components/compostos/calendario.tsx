@@ -4,8 +4,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { temDado, TextoLinha } from '@/components/compostos/texto-linha'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useSessao } from '@/ambiente/sessao'
-import { useConfirmar } from '@/components/kit/confirmar'
-import { SeloDemonstracao } from '@/components/kit/selo-demonstracao'
 import { Button } from '@/components/ui/button'
 import type { StatusTarefa, Tarefa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
@@ -13,6 +11,8 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { rotuloStatus, statusFinal } from './rotulos'
+import { plural } from '@/lib/plural'
+import { useConfirmarPrazo } from './prazo-legal'
 
 /**
  * Calendário de tarefas (S04-T04; contrato C5; 03, 4.1). Dia, semana e mês
@@ -85,12 +85,6 @@ export function filtrarCalendario(tarefas: Tarefa[], f: FiltrosCalendario = {}) 
   )
 }
 
-/** Multa estimada ao passar do prazo legal (demonstração: o valor real vem da regra da obrigação). */
-export function multaEstimada(t: Tarefa) {
-  const base = t.setor === 'dp' ? 'R$ 402,54 por evento do eSocial em atraso, mais juros' : t.setor === 'fiscal' ? 'a partir de R$ 50,00 por declaração em atraso, mais juros sobre o tributo' : t.setor === 'contabil' ? 'multa por atraso na escrituração, proporcional ao período' : 'multa e juros conforme a obrigação'
-  return base
-}
-
 /** Um dia da semana em que as palavras dos cartões cabem inteiras ("Conferência", "reprogramar"). */
 const DIA_REM = 7.5
 const larguraDaSemana = (dias: number) => dias * DIA_REM + (dias - 1) * 0.5
@@ -115,7 +109,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
   const fluxos = useFluxos()
   const { integrante } = useTema()
   const { usuario, permissoes } = useSessao()
-  const confirmar = useConfirmar()
+  const confirmarPrazo = useConfirmarPrazo()
   const [caixa, largura] = useLarguraRem()
   const [escolhida, setVisao] = useState<VisaoCalendario | null>(null)
   // Estreito: sem mês, e a semana são os cinco dias úteis.
@@ -141,25 +135,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
 
   const reprogramar = async (t: Tarefa, iso: string) => {
     if (!onReprogramar || isoDeDiaMes(t.prazo) === iso) return
-    const legal = t.prazoLegal ? isoDeDiaMes(t.prazoLegal) : ''
-    if (legal && iso > legal) {
-      const ok = await confirmar({
-        titulo: 'Passar do prazo legal?',
-        descricao: (
-          <span className="flex flex-col gap-2">
-            <span>
-              O prazo legal de {t.titulo} é {t.prazoLegal}; o novo prazo interno ({diaMesDeIso(iso)}) fica depois dele.
-            </span>
-            <span>
-              Multa estimada: {multaEstimada(t)}. <SeloDemonstracao fonte="estimativa" />
-            </span>
-          </span>
-        ),
-        acao: 'Reprogramar mesmo assim',
-        perigo: true,
-      })
-      if (!ok) return
-    }
+    if (!(await confirmarPrazo({ titulo: t.titulo, setor: t.setor, legal: t.prazoLegal ? isoDeDiaMes(t.prazoLegal) : null }, iso))) return
     onReprogramar(t, diaMesDeIso(iso))
     setReprogramando(null)
   }
@@ -270,7 +246,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
                   {lista.slice(0, 3).map((t) => item(t, true))}
                   {lista.length > 3 && (
                     <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-left text-xs" onClick={() => (setRef(iso), setVisao('dia'))}>
-                      + {lista.length - 3} tarefas
+                      + {plural(lista.length - 3, 'tarefa', 'tarefas')}
                     </button>
                   )}
                 </Dia>
@@ -288,8 +264,11 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
                       <div key={`g-${g.grupo}`} className="flex flex-col gap-1">
                         <button type="button" aria-expanded={grupoAberto === `${iso}:${g.grupo}`} onClick={() => setGrupoAberto(grupoAberto === `${iso}:${g.grupo}` ? null : `${iso}:${g.grupo}`)} className="bg-raised hover:bg-raised/70 flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-xs">
                           <span className="size-2 shrink-0 rounded-full" style={{ background: integrante(g.tarefas[0].setor).cor }} aria-hidden />
-                          <span className="font-medium">{g.grupo}</span>
-                          <span className="text-muted-foreground">× {g.tarefas.length}</span>
+                          {/* Dia estreito: a quantidade desce inteira; o código não se parte. */}
+                          <span className="flex min-w-0 flex-wrap gap-x-1.5 whitespace-nowrap">
+                            <span className="font-medium">{g.grupo}</span>
+                            <span className="text-muted-foreground">× {g.tarefas.length}</span>
+                          </span>
                           {g.tarefas.some((t) => t.atrasada) && <WarningIcon className="text-destructive ml-auto size-3" aria-label="com atrasadas" />}
                         </button>
                         {grupoAberto === `${iso}:${g.grupo}` && <div className="flex flex-col gap-1 pl-2">{g.tarefas.map((t) => item(t, true))}</div>}
@@ -342,9 +321,9 @@ function ItemCalendario({ t, compacto, cor, nomeSetor, movel, reprogramando, onR
           {compacto ? (
             <TextoLinha>{t.titulo}</TextoLinha>
           ) : (
-            <span data-corte-livre className="truncate" title={`${nomeSetor} · ${t.cliente}`}>
+            <TextoLinha>
               {nomeSetor} · {t.cliente}
-            </span>
+            </TextoLinha>
           )}
           {t.atrasada && <WarningIcon className="text-destructive ml-auto size-3 shrink-0" aria-label="atrasada" />}
         </span>

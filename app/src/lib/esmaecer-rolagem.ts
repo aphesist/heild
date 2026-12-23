@@ -92,15 +92,23 @@ export function recuarCorte(el: HTMLElement) {
   const limite = Math.min(altura, el.scrollHeight - FAIXA)
   let corte = 0
   let jaCorta = false
-  for (const linha of el.querySelectorAll(LINHA)) {
-    const b = linha.getBoundingClientRect()
-    if (b.top - topo > limite || b.bottom - topo < limite - 2 * FAIXA) continue
-    for (const r of textosDe(linha)) {
+  const olhar = (caixas: DOMRect[]) => {
+    for (const r of caixas) {
       const y = r.top + r.height * 0.9 - topo
       // Já há um texto na metade de baixo do esmaecido: ele some à vista, não precisa recuar.
       if (limite === altura && Math.min(r.bottom - topo, altura - 4) - Math.max(r.top - topo, altura - MAX / 2) >= 6) jaCorta = true
       if (y <= limite && y > corte) corte = y
     }
+  }
+  for (const linha of el.querySelectorAll(LINHA)) {
+    const b = linha.getBoundingClientRect()
+    if (b.top - topo > limite || b.bottom - topo < limite - 2 * FAIXA) continue
+    olhar(textosDe(linha))
+  }
+  // Nenhuma linha perto do corte (ele caiu entre um formulário e o título da lista): vale o texto mais próximo.
+  if (!corte && !jaCorta) {
+    olhar(textosDe(el))
+    if (corte < limite - 2 * FAIXA) corte = 0
   }
   // Sem texto perto do corte (linha muito alta, gráfico), fica como está.
   if (!jaCorta && corte && altura - corte > 1 && corte > altura / 2) {

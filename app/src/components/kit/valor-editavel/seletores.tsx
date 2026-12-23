@@ -98,7 +98,7 @@ function SeletorLista({ config, valor, rotulo, aplicar }: PropsSeletor) {
             <button key={o.valor} type="button" role="option" aria-selected={o.valor === valor} autoFocus={!comBusca && (o.valor === valor || (!valor && i === 0))} className={classeItem} onClick={() => aplicar(o.valor, true)}>
               {o.icone ? <o.icone className="text-muted-foreground size-4 shrink-0" aria-hidden /> : null}
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{o.rotulo}</span>
+                <TextoLinha>{o.rotulo}</TextoLinha>
                 {o.detalhe && <TextoLinha className="text-muted-foreground text-xs">{o.detalhe}</TextoLinha>}
               </span>
               {o.valor === valor && <CheckIcon className="size-4 shrink-0" weight="bold" aria-hidden />}

@@ -85,9 +85,10 @@ export function ListaComTeto<T>({
  * O mesmo contrato para uma lista já montada (filhos `<li>`): até o teto do
  * tamanho; além dele, "Ver todos (N)" abre todos numa gaveta com o título do widget.
  */
-export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-border/70 flex flex-col divide-y', descricao }: { children: ReactNode; vazio: ReactNode; teto?: number; classeLista?: string; descricao?: string }) {
+export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-border/70 flex flex-col divide-y', descricao, titulo: tituloProprio }: { /** Título da gaveta; sem ele, o do widget. */ titulo?: string; children: ReactNode; vazio: ReactNode; teto?: number; classeLista?: string; descricao?: string }) {
   const tamanho = useTamanhoWidget()
-  const titulo = useTituloWidget()
+  const doWidget = useTituloWidget()
+  const titulo = tituloProprio ?? doWidget
   const soLeitura = useSoLeitura()
   const [aberta, setAberta] = useState(false)
   const itens = Children.toArray(children)

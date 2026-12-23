@@ -9,6 +9,7 @@ import * as exemplo from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /* ---------- A folha (pré-visualização, com a marca do tema) ---------- */
 
@@ -289,7 +290,7 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
                   v{d.versao}
                   {acoes.onAcao && (d.s09?.versoes?.length ?? 0) > 0 && (
                     <button type="button" className="text-muted-foreground hover:text-foreground ml-2 inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 hover:underline" onClick={() => acoes.onAcao?.('versoes')}>
-                      <ArrowsLeftRightIcon className="size-3.5" /> comparar {d.s09!.versoes!.length + 1} versões
+                      <ArrowsLeftRightIcon className="size-3.5" /> comparar {plural(d.s09!.versoes!.length + 1, 'versão', 'versões')}
                     </button>
                   )}
                 </Linha>

@@ -46,14 +46,18 @@ export function SePode({ ferramenta, alvo, mostrarMotivo, children, senao = null
  * vira toast vermelho; sucesso pode mostrar toast com Desfazer.
  *
  *   const executar = useAcao()
- *   executar(() => repos.tarefas.mudarStatus(id, 'concluida'), { sucesso: 'Tarefa concluída', desfazer: () => repos.tarefas.reverter(antes) })
+ *   executar(() => repos.tarefas.mudarStatus(id, 'concluida'), { sucesso: 'Tarefa concluída', desfazer: true })
+ *
+ * `desfazer: true` devolve as linhas inteiras de antes; a função é só para o que não está no banco
  */
 export function useAcao() {
   const loja = useLoja()
-  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: (resultado: R) => void } = {}): R | undefined => {
+  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: true | ((resultado: R) => void) } = {}): R | undefined => {
     try {
+      if (opcoes.sucesso && opcoes.desfazer === true) return loja.fazerComDesfazer(opcoes.sucesso, fazer)
       const r = fazer()
-      if (opcoes.sucesso && opcoes.desfazer) loja.toastDesfazer(opcoes.sucesso, () => opcoes.desfazer!(r))
+      const { desfazer } = opcoes
+      if (opcoes.sucesso && typeof desfazer === 'function') loja.toastDesfazer(opcoes.sucesso, () => desfazer(r))
       else if (opcoes.sucesso) loja.toast(opcoes.sucesso)
       return r
     } catch (e) {

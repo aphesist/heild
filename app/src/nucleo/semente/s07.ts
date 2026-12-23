@@ -135,7 +135,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     const m = contrato(cli)
     const linhas = [...linhasDoContrato(itensDe[m.id], `${id}-l`), ...extra]
     const valor = +linhas.reduce((s, l) => s + l.valor, 0).toFixed(2)
-    return add('cobranca', { id, cliente_id: cli, numero: `FAT-${comp.replace('-', '')}-${m.numero.slice(3)}`, competencia: comp, origem: 'lote', linhas, valor, vencimento: venc, meio: m.meio, situacao: 'emitida', lote_id: `lf-${comp}`, historico: [{ quando: `${comp}-01T06:10:00.000Z`, texto: `Cobrança gerada pelo lote: ${linhas.length} linha(s), ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }], ...resto })
+    return add('cobranca', { id, cliente_id: cli, numero: `FAT-${comp.replace('-', '')}-${m.numero.slice(3)}`, competencia: comp, origem: 'lote', linhas, valor, vencimento: venc, meio: m.meio, situacao: 'emitida', lote_id: `lf-${comp}`, historico: [{ quando: `${comp}-01T06:10:00.000Z`, texto: `Cobrança gerada pelo lote: ${linhas.length} ${linhas.length === 1 ? 'linha' : 'linhas'}, ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }], ...resto })
   }
   // Outubro
   const out = [

@@ -6,6 +6,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { integrantes } from '@/dados/exemplo'
 import { temDado } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 /**
  * O integrante "fazendo" (trabalho simulado da demonstração): as etapas com o
@@ -44,7 +45,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
             ligado={concluido}
             className="text-muted-foreground text-xs"
             antes={cliente + (preparando ? 'preparando…' : pct >= 1 ? 'escrevendo o resultado…' : `etapa ${atual + 1} de ${t.etapas.length}`)}
-            depois={`${cliente}${t.etapas.length} de ${t.etapas.length} etapas${fim ? ` · concluído às ${fim}` : ''}`}
+            depois={`${cliente}${t.etapas.length} de ${plural(t.etapas.length, 'etapa', 'etapas')}${fim ? ` · concluído às ${fim}` : ''}`}
           />
         </div>
         <span className="grid shrink-0 justify-items-end text-xs">

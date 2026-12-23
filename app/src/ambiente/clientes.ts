@@ -9,6 +9,8 @@ import type { SetorIntegrante } from '@/theme/tipos'
  */
 
 export interface ContatoCliente {
+  /** Quem é o contato, mesmo que troque de nome ou de lugar na lista (ver `comIdDeContato`). */
+  id?: string
   nome: string
   papel: 'sócio' | 'sócia' | 'financeiro' | 'RH' | 'fiscal da empresa' | 'diretor financeiro' | 'titular'
   whatsapp?: string
@@ -51,6 +53,21 @@ export interface FichaCliente {
   servicos?: Partial<Record<string, EstadoServico>>
   /** S02 (A72, C2-09): preferência de entrega e malote. */
   entrega?: PreferenciaEntrega
+}
+
+/** Todo contato com id. O que foi gravado antes de o id existir ganha um pelo nome, que não se repete na ficha. */
+export function comIdDeContato(f: FichaCliente): FichaCliente {
+  if (f.contatos.every((c) => c.id)) return f
+  const usados = new Set(f.contatos.map((c) => c.id))
+  return {
+    ...f,
+    contatos: f.contatos.map((c, i) => {
+      if (c.id) return c
+      const id = usados.has(`ct:${c.nome}`) ? `ct:${c.nome}:${i}` : `ct:${c.nome}`
+      usados.add(id)
+      return { ...c, id }
+    }),
+  }
 }
 
 export const fichas: Record<string, FichaCliente> = {
@@ -178,3 +195,5 @@ for (const [id, sv] of Object.entries(servicosIniciais)) if (fichas[id]) fichas[
 // S02: preferências de entrega de exemplo (C2-09).
 fichas.c5.entrega = { modo: 'malote', protocolo: true, rotina: 'às sextas, pela manhã', observacao: 'Livros e contratos assinados vão no malote da transportadora; volta com o protocolo.' }
 fichas.c4.entrega = { modo: 'motoboy', protocolo: true, observacao: 'Documentos originais da implantação: motoboy com protocolo de devolução.' }
+
+for (const f of Object.values(fichas)) f.contatos = comIdDeContato(f).contatos

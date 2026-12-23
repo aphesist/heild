@@ -9,6 +9,7 @@ import type { Cliente } from '@/dados/tipos'
 import { normalizar } from '@/dados/busca'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /** `null` = modo "Todos" (visão de carteira). */
 export type SelecaoCliente = string | null
@@ -133,7 +134,7 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
                 <span className="truncate sm:hidden">{grupo.nome.replace(/^Grupo /, '')}</span>
                 <span className="hidden truncate sm:block">{grupo.nome}</span>
                 <span className="hidden shrink-0 whitespace-pre sm:block">
-                  {` · ${grupo.visiveis.length === grupo.empresas.length ? `${grupo.empresas.length} empresas` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}`}
+                  {` · ${grupo.visiveis.length === grupo.empresas.length ? `${plural(grupo.empresas.length, 'empresa', 'empresas')}` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}`}
                 </span>
               </>
             ) : atual ? (
@@ -182,7 +183,7 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
                   ativo={grupo?.id === g.id}
                   onClick={() => escolher(g.visiveis.some((c) => c.id === g.principal) ? g.principal : g.visiveis[0].id, g.id)}
                   titulo={g.nome}
-                  descricao={`${g.visiveis.length === g.empresas.length ? `${g.empresas.length} empresas` : `${g.visiveis.length} de ${g.empresas.length} empresas visíveis`} · ${g.visiveis.map((c) => c.nome.split(' ')[0]).join(', ')}`}
+                  descricao={`${g.visiveis.length === g.empresas.length ? `${plural(g.empresas.length, 'empresa', 'empresas')}` : `${g.visiveis.length} de ${plural(g.empresas.length, 'empresa visívei', 'empresas visíveis')}`} · ${g.visiveis.map((c) => c.nome.split(' ')[0]).join(', ')}`}
                   icone={<TreeStructureIcon />}
                 />
               ))}

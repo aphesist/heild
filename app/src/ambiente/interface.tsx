@@ -269,9 +269,10 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
     if (n.acao) nav.irPara(n.acao as unknown as Destino)
   }
   const descartar = (ids: string[]) => {
-    ids.forEach((id) => repos.notificacoes.ler(id, usuario.id))
-    setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
-    loja.toastDesfazer(ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => setDescartados((xs) => xs.filter((x) => !ids.includes(x))))
+    loja.fazerComDesfazer(ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => {
+      ids.forEach((id) => repos.notificacoes.ler(id, usuario.id))
+      setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
+    })
   }
   /** Cartão pendente no chat do integrante que publicou o aviso (o mesmo registro: decidir aqui vale lá). */
   const cartaoDe = (n: Notificacao) => {

@@ -204,6 +204,11 @@ export class Repositorio<K extends NomeTabela> {
     return autorizar(ctx, nome, linha ? (this.regras.alvo?.(linha) ?? {}) : {}).permitido
   }
 
+  /** Se quem está agindo pode usar esta ferramenta nesta linha (sem efeito). */
+  permite(ferramenta: string, linha: Partial<Tabelas[K]>, ctx: Contexto = contextoAtual()): boolean {
+    return autorizar(ctx, ferramenta, this.regras.alvo?.(linha) ?? {}).permitido
+  }
+
   protected exigir(id: Id): Tabelas[K] {
     const r = this.obter(id)
     if (!r) throw new ErroRegra(`Não encontrei ${this.regras.artigo} ${id}.`)

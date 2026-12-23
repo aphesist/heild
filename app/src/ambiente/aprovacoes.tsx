@@ -26,6 +26,7 @@ import { useMeusIntegrantes } from './contadores-s01'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
+import { plural } from '@/lib/plural'
 
 /*
  * Central de aprovações (fase 6; decisão em docs/wireframe/DECISOES.md, UI Lab
@@ -171,10 +172,10 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar os ${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: `Aprovar os ${lista.length}` })
     if (!ok) return
     lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
-    setUltima(`${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados.`)
+    setUltima(`${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]} aprovados.`)
   }
 
   if (carregando) return <Carregando linhas={3} rotulo="Lendo os cartões" className={cn('p-4', className)} />

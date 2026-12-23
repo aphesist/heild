@@ -1,5 +1,6 @@
 import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/entidades'
 import type { Adaptador, Alteracao } from './adaptador'
+import { Diario, type Mudanca } from './diario'
 import { fotografiaVazia } from './navegador'
 
 /**
@@ -134,6 +135,8 @@ export class Banco {
     }
     const resultado = fazer(tx)
     if (novas.size) {
+      // Antes de trocar a memória: o diário da ação guarda a linha como estava. O evento por último, porque aponta para a linha.
+      if (this.diario) for (const [t, linha, id] of [...marcas].sort((a, b) => Number(a[0] === 'evento') - Number(b[0] === 'evento'))) this.diario.anotar(t, linha?.id ?? id!, this.obter(t, linha?.id ?? id!), linha ?? undefined)
       // Fora do estado pronto (abrindo, trocando de escritório, restaurando), a escrita é da tela que
       // está saindo: muda a memória que vai ser trocada, mas não vai para o adaptador (iria para o
       // escritório errado, ou para um que acabou de ser apagado).
@@ -148,6 +151,28 @@ export class Banco {
       if (this.estado === 'pronto') this.agendarGravacao()
     }
     return resultado
+  }
+
+  private diario: Diario | null = null
+
+  /** Roda uma ação e devolve o que ela gravou, linha por linha, para poder desfazer (ver diario.ts). */
+  comDiario<R>(fazer: () => R): { resultado: R; mudancas: Mudanca[] } {
+    const deFora = this.diario
+    const diario = new Diario()
+    this.diario = diario
+    try {
+      const resultado = fazer()
+      return { resultado, mudancas: diario.mudancas }
+    } finally {
+      this.diario = deFora
+      // Ação dentro de ação: a de fora também sabe o que a de dentro gravou.
+      if (deFora) deFora.juntar(diario)
+    }
+  }
+
+  /** Estado de tela gravado pela primeira vez: o diário fica sabendo o que a tela mostrava. */
+  anotarInicial(chave: Id, inicial: unknown) {
+    this.diario?.anotarInicial('registro_tela', chave, inicial)
   }
 
   /** Cópia do escritório inteiro (exportar, depurar). */
