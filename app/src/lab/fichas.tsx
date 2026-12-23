@@ -444,14 +444,32 @@ function FichaMenu({ p }: { p: ParamsLab }) {
   )
 }
 
+/** Os avisos de verdade, na quantidade pedida; "selecionado" os mostra com "Desfazer". Por trás, uma lista com ação na direita: a pilha em repouso só cobre a faixa de um aviso. */
 function FichaToasts({ p }: { p: ParamsLab }) {
   const loja = useLoja()
-  const n = quantos(p.itens, 3)
+  const n = quantos(p.itens, 5)
   useEffect(() => {
-    for (let i = 0; i < n; i++) loja.toast(textoDe(p.texto, i))
+    for (let i = 0; i < n; i++) {
+      if (p.estado === 'selecionado') loja.toastDesfazer(textoDe(p.texto, i), () => {})
+      else loja.toast(textoDe(p.texto, i))
+    }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  return <Toasts />
+  return (
+    <>
+      <Caixa>
+        <ul className="divide-border/70 divide-y">
+          {Array.from({ length: 8 }, (_, i) => (
+            <li key={i} className="flex min-h-11 items-center gap-2 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate" title={textoDe('curto', i)}>{textoDe('curto', i)}</span>
+              <Button size="sm" variant="ghost" className="shrink-0 rounded-full">Tirar</Button>
+            </li>
+          ))}
+        </ul>
+      </Caixa>
+      <Toasts />
+    </>
+  )
 }
 
 function FichaQuadro({ p }: { p: ParamsLab }) {
@@ -617,7 +635,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'confirmacao', nome: 'Confirmação', grupo: 'Sobreposições', descricao: 'DialogoConfirmacao (useConfirmar), com e sem motivo obrigatório.', eixos: { estados: ['padrao', 'selecionado'], texto: true }, render: (p) => <FichaConfirmacao p={p} /> },
   { id: 'gaveta', nome: 'Gaveta de formulário', grupo: 'Sobreposições', descricao: 'GavetaFormulario: corpo que rola entre o cabeçalho e o rodapé fixo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, tamanhos: ['M', 'L'] }, render: (p) => <FichaGaveta p={p} /> },
   { id: 'menu', nome: 'Menu e dica', grupo: 'Sobreposições', descricao: 'Menu com ItemMenu, BotaoAcoes e Tooltip.', eixos: { estados: ['padrao', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaMenu p={p} /> },
-  { id: 'avisos', nome: 'Avisos (toast)', grupo: 'Sobreposições', descricao: 'Os avisos do canto da tela, empilhados.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaToasts p={p} /> },
+  { id: 'avisos', nome: 'Avisos (toast)', grupo: 'Sobreposições', descricao: 'A pilha em repouso ocupa a altura de um aviso, com até dois recolhidos atrás; abre com o mouse ou o foco e fecha ao sair. No máximo três vivos; no celular, só o mais novo. "Selecionado" traz a ação de desfazer.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaToasts p={p} /> },
   { id: 'quadro', nome: 'Kanban', grupo: 'Dados visuais', descricao: 'Quadro (colunas da altura do conteúdo, etapa vazia, bordas esmaecidas ao rolar de lado).', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, tamanhos: ['XL', 'livre'] }, render: (p) => <FichaQuadro p={p} /> },
   { id: 'calendario', nome: 'Calendário', grupo: 'Dados visuais', descricao: 'Calendario na semana (no celular, o dia).', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: ['G', 'XL', 'livre'] }, render: (p) => <FichaCalendario p={p} /> },
   { id: 'linha-do-tempo', nome: 'Linha do tempo', grupo: 'Dados visuais', descricao: 'LinhaDoTempo num widget.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinhaDoTempo p={p} /> },

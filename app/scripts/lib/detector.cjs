@@ -500,6 +500,17 @@ function detectar(opcoes) {
     if (m && (visivel(el) || el.tagName === 'OPTION')) add('dado-cru', `"${m[0].trim()}" em "${t.slice(0, 80)}"`, el)
   }
 
+  // Pilha de avisos em repouso: cobre a faixa de um aviso (mais a borda de até dois atrás), e só o da frente recebe clique.
+  for (const pilha of document.querySelectorAll('[data-pilha-avisos=repouso]')) {
+    const frente = pilha.querySelector('[data-aviso=inteiro]')?.getBoundingClientRect()
+    if (!frente) continue
+    const vivos = [...pilha.querySelectorAll('[data-aviso]:not([data-aviso=saindo])')]
+    const topo = Math.min(...vivos.map((v) => v.getBoundingClientRect().top))
+    if (vivos.length > 3) add('sobreposicao', `${vivos.length} avisos vivos na pilha (o teto é 3)`, pilha)
+    if (frente.top - topo > 20) add('sobreposicao', `a pilha de avisos em repouso passa ${Math.round(frente.top - topo)}px da altura de um aviso`, pilha)
+    if (vivos.some((v) => v.dataset.aviso === 'recolhido' && cs(v).pointerEvents !== 'none')) add('sobreposicao', 'aviso recolhido recebe clique', pilha)
+  }
+
   // Lista em colunas: a mesma coluna começa no mesmo x em todas as linhas e no cabeçalho (a alinhada ao fim termina no
   // mesmo x). Compara a caixa das células, não o texto; a centralizada e a que desceu para a linha de baixo não contam.
   for (const lista of document.querySelectorAll('.lista-colunas')) {

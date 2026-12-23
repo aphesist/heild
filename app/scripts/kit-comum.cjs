@@ -1,4 +1,4 @@
-// Prova das peças que todas as telas usam: gaveta × endereço, pilha de camadas, aba ativa à vista, contador e atalhos de data.
+// Prova das peças que todas as telas usam: gaveta × endereço, pilha de camadas, aba ativa à vista, contador e pilha de avisos.
 //   URL_APP=http://localhost:6300/ node scripts/kit-comum.cjs
 const { chromium } = require('playwright')
 const { entrar, espera } = require('./lib/entrar.cjs')
@@ -87,6 +87,41 @@ const ok = (certo, texto) => {
   await espera(p, 1200)
   const bolinhas = await p.evaluate(() => [...document.querySelectorAll('span.bg-destructive.rounded-full.tabular-nums')].filter((e) => e.offsetWidth).map((e) => ({ t: e.textContent, h: e.offsetHeight, nw: getComputedStyle(e).whiteSpace })))
   ok(bolinhas.length > 0 && bolinhas.every((x) => x.h <= 21 && x.nw === 'nowrap'), `contadores numa linha (${bolinhas.length})`)
+
+  // 5. Pilha de avisos: em repouso, a altura de um; abre com o mouse e com o teclado; fecha ao sair.
+  const pilha = () =>
+    p.evaluate(() => {
+      const e = document.querySelector('[data-pilha-avisos]')
+      const vivos = [...e.querySelectorAll('[data-aviso]:not([data-aviso=saindo])')]
+      const r = vivos.map((v) => v.getBoundingClientRect())
+      return { estado: e.dataset.pilhaAvisos, n: vivos.length, altura: Math.max(...r.map((x) => x.bottom)) - Math.min(...r.map((x) => x.top)), frente: r.at(-1)?.height ?? 0, foco: vivos.findIndex((v) => v.contains(document.activeElement)) }
+    })
+  for (const [itens, quantos] of [['1', 1], ['poucos', 3], ['muitos', 3]]) {
+    await p.mouse.move(200, 200)
+    await p.goto('about:blank')
+    await p.goto(`${base}#/lab/ui/avisos?isolado=1&estado=selecionado&itens=${itens}`)
+    await p.locator('[data-aviso=inteiro]').first().waitFor()
+    await espera(p, 900)
+    const r = await pilha()
+    ok(r.n === quantos && r.estado === 'repouso' && r.altura <= r.frente + 20, `avisos (${itens}): ${r.n} vivo(s), pilha de ${Math.round(r.altura)}px com um aviso de ${Math.round(r.frente)}px`)
+    if (quantos === 1) continue
+    const meio = await p.locator('[data-aviso=inteiro]').last().boundingBox()
+    ok(!(await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-pilha-avisos]'), [meio.x + 20, meio.y - 6])), `avisos (${itens}): a borda recolhida não recebe clique`)
+    await p.mouse.move(meio.x + 60, meio.y + 20)
+    await espera(p, 700)
+    const a = await pilha()
+    ok(a.estado === 'aberta' && a.altura > r.frente * 2.5, `avisos (${itens}): abre com o mouse (${Math.round(a.altura)}px)`)
+    await p.mouse.move(200, 200)
+    await espera(p, 700)
+    ok((await pilha()).estado === 'repouso', `avisos (${itens}): fecha ao sair`)
+    await p.locator('[data-aviso=inteiro]').last().getByRole('button', { name: 'Desfazer' }).focus()
+    await espera(p, 500)
+    const f = await pilha()
+    await p.keyboard.press('Shift+Tab')
+    const g = await pilha()
+    ok(f.estado === 'aberta' && f.foco === 2 && g.foco === 1, `avisos (${itens}): abre com o foco, e o teclado chega ao de trás`)
+    await p.evaluate(() => document.activeElement.blur())
+  }
 
   await b.close()
   for (const e of erros) falhas++, console.log(`FALHA erro de JavaScript: ${e}`)
