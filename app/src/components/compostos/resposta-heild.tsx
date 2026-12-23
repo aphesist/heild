@@ -1,5 +1,5 @@
 import { BuildingsIcon, CalendarBlankIcon, ClockIcon, CurrencyCircleDollarIcon, FileTextIcon, ListChecksIcon, SquaresFourIcon, TextTIcon, type Icon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { partesDaResposta, preencherLacunas, usePedidoRespondido } from '@/ambiente/assistente-servidor'
 import { competenciaParaTela } from '@/ambiente/cartoes-servidor'
 import { useLoja } from '@/ambiente/loja'
@@ -33,7 +33,7 @@ export function RespostaDoServidor({ pedidoId, pedido, acoes }: { pedidoId: stri
         <Visual key={i} cartao={c} id={`${pedidoId}-v${i}`} acoes={acoes} />
       ))}
       {/* Com lacunas, preencher é a decisão; o mesmo cartão também está na central de aprovações. */}
-      {r.acao && !r.lacunas.length && !cartaoChegou && <p className="text-muted-foreground text-sm" aria-live="polite">Buscando o cartão…</p>}
+      {r.acao && !r.lacunas.length && !cartaoChegou && <EsperaDoCartao />}
       {r.acao && !r.lacunas.length && cartaoChegou && <CartaoChat cartao={{ tipo: 'aprovacao', id: r.acao.cartao_id, resumo: r.acao.resumo_humano, argumentos: [], ...(r.acao.expira_em ? { expiraEm: expira(r.acao.expira_em) } : {}) }} acoes={acoes} />}
       {r.opcoes.length > 0 &&
         (acoes?.onEnviar && pedido ? (
@@ -42,6 +42,21 @@ export function RespostaDoServidor({ pedidoId, pedido, acoes }: { pedidoId: stri
           <Visual cartao={{ tipo: 'lista', titulo: r.titulo, itens: r.opcoes.map((o) => o.rotulo) }} id={`${pedidoId}-opcoes`} />
         ))}
     </div>
+  )
+}
+
+/** O cartão chega em segundos. Se não chegar (a rede caiu, ou ele é de outro setor), a bolha diz isso e para de esperar. */
+const LIMITE_DO_CARTAO_MS = 20_000
+function EsperaDoCartao() {
+  const [passou, setPassou] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setPassou(true), LIMITE_DO_CARTAO_MS)
+    return () => clearTimeout(t)
+  }, [])
+  return (
+    <p className="text-muted-foreground text-sm" aria-live="polite">
+      {passou ? 'O cartão não chegou aqui. Procure por ele em Aprovações; se não estiver lá, quem decide é outra pessoa.' : 'Buscando o cartão…'}
+    </p>
   )
 }
 

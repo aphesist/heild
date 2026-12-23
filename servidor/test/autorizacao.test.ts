@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { autorizar, contaParaTela, perfilDeConta } from '@heild/dominio'
+import { carregarPerfil } from '../src/auth/sessao.ts'
+import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
+import { config } from '../src/config.ts'
 import { api, banco, contarEventos, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -106,6 +109,46 @@ describe('carteira e exceção por tela', () => {
     const r = await ferramenta(app, ana, 'tarefa.iniciar', { tarefa_id: t.id })
     expect(r.status).toBe(403)
     expect(r.corpo.codigo).toBe('SEM_SETOR')
+  })
+
+  it('conta, vínculo, exceção e carteira arquivados não valem', async () => {
+    const perfil = () => noEscritorio(sqlApi(), { sub: 'u7', escritorio_id: 'esc-andrade' }, (tx) => carregarPerfil(tx, 'u7'))
+    await banco()`insert into excecao_tela (escritorio_id, id, usuario_id, tela_ou_ferramenta, efeito, motivo, vigente_de) values ('esc-andrade', 'x-teste-arq', 'u7', 'aba.dp', 'liberar', 'cobre férias', '2026-11-01')`
+    await banco()`insert into carteira_cliente (escritorio_id, id, usuario_id, cliente_id) values ('esc-andrade', 'cc-teste-arq', 'u7', 'c1')`
+    const setores = (await perfil())!.vinculos.map((v) => v.setor).sort()
+    expect(setores).toEqual(['fiscal', 'notas'])
+    try {
+      expect((await perfil())!.excecoes.map((x) => x.tela)).toEqual(['aba.dp'])
+      expect((await perfil())!.carteira).toEqual(['c1'])
+      await banco()`update vinculo_setor set arquivado_em = now() where escritorio_id = 'esc-andrade' and usuario_id = 'u7' and setor_id = 'notas'`
+      await banco()`update excecao_tela set arquivado_em = now() where escritorio_id = 'esc-andrade' and id = 'x-teste-arq'`
+      await banco()`update carteira_cliente set arquivado_em = now() where escritorio_id = 'esc-andrade' and id = 'cc-teste-arq'`
+      expect(await perfil()).toMatchObject({ vinculos: [{ setor: 'fiscal' }], excecoes: [], carteira: [] })
+      await banco()`update usuario set arquivado_em = now() where escritorio_id = 'esc-andrade' and id = 'u7'`
+      expect(await perfil()).toBeNull()
+    } finally {
+      await banco()`update usuario set arquivado_em = null where escritorio_id = 'esc-andrade' and id = 'u7'`
+      await banco()`update vinculo_setor set arquivado_em = null where escritorio_id = 'esc-andrade' and usuario_id = 'u7'`
+      await banco()`delete from excecao_tela where escritorio_id = 'esc-andrade' and id = 'x-teste-arq'`
+      await banco()`delete from carteira_cliente where escritorio_id = 'esc-andrade' and id = 'cc-teste-arq'`
+    }
+  })
+
+  it('fora da demonstração, a exceção só vale no prazo', async () => {
+    const telas = async () => (await noEscritorio(sqlApi(), { sub: 'u7', escritorio_id: 'esc-andrade' }, (tx) => carregarPerfil(tx, 'u7')))!.excecoes.map((x) => x.tela).sort()
+    await banco()`insert into excecao_tela (escritorio_id, id, usuario_id, tela_ou_ferramenta, efeito, motivo, vigente_de, vigente_ate) values
+      ('esc-andrade', 'x-teste-venceu', 'u7', 'aba.dp', 'liberar', 'venceu', current_date - 9, current_date - 2),
+      ('esc-andrade', 'x-teste-futura', 'u7', 'aba.contabil', 'liberar', 'ainda não', current_date + 2, null),
+      ('esc-andrade', 'x-teste-vale', 'u7', 'aba.societario', 'liberar', 'vale', current_date - 2, current_date + 2)`
+    const antes = config.demonstracao
+    try {
+      expect(await telas()).toHaveLength(3)
+      Object.assign(config, { demonstracao: false })
+      expect(await telas()).toEqual(['aba.societario'])
+    } finally {
+      Object.assign(config, { demonstracao: antes })
+      await banco()`delete from excecao_tela where escritorio_id = 'esc-andrade' and id like 'x-teste-%'`
+    }
   })
 
   it('exceção por tela que bloqueia vence o vínculo (BLOQUEADO_POR_EXCECAO)', async () => {

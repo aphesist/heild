@@ -1,4 +1,4 @@
-import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { campoNaoEditavel, canonizar, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -8,7 +8,7 @@ import { assinaturaConfere } from './assinatura.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
-import { aplicar, comoAContaVe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, comoAContaVe, editaveisDoPedido, eventosQueLe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -175,10 +175,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const f = a.entrada ? ferramentaTipada(a.rotulo) : undefined
     const original = f ? a.entrada! : a.comando.tipo === 'operacao' && objetoSimples(a.comando.argumentos[0]) ? (a.comando.argumentos[0] as Record<string, unknown>) : null
     if (!original || (f && f.tipo === 'leitura')) throw new ErroApi('ENTRADA_INVALIDA', { campo: 'argumentos_editados', mensagem: 'Este cartão não aceita edição: o pedido não tem campos editáveis.' })
-    const nome = f ? a.rotulo : String(c.ferramenta)
-    const editaveis = catalogo.find((x) => x.nome === nome)?.editaveis
+    const editaveis = editaveisDoPedido(a.rotulo, a.entrada, String(c.ferramenta))
     const fora = campoNaoEditavel(original, { ...original, ...editados }, editaveis)
-    if (fora !== null) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: `argumentos_editados.${fora}`, mensagem: `Quem aprova não muda ${fora} neste cartão: recuse e peça de novo.`, detalhes: { editaveis: editaveis ?? [] } })
+    if (fora !== null) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: `argumentos_editados.${fora}`, mensagem: `Quem aprova não muda ${fora} neste cartão: recuse e peça de novo.`, detalhes: { editaveis } })
     const desconhecido = !f && Object.keys(editados).find((k) => !(k in original))
     if (desconhecido) throw new ErroApi('ENTRADA_INVALIDA', { campo: `argumentos_editados.${desconhecido}`, mensagem: `O pedido não tem o campo ${desconhecido}: só se editam os campos que o integrante mandou.` })
     diferenca = {}
@@ -242,12 +241,11 @@ async function responder(
 ): Promise<Resultado> {
   const tudo = juntar(...r.aplicados)
   await restringirCusto(tx, s, tudo.linhas)
-  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas) }
+  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
   const corpo = {
     resultado: 'ok' as const,
     dados: { cartao_id: c.id, status: r.status, executado: resumirRetorno(r.retorno), ...(r.outra ? { aguardando_aprovacao: r.outra.cartao_id } : {}), ...(r.diferenca ? { diferenca: r.diferenca } : {}) },
     ...juntas,
-    evento_id: juntas.eventos.at(-1) ?? null,
     cartoes: r.outra ? [r.outra] : [],
   }
   await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${r.diferenca ? tx.json(r.editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)

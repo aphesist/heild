@@ -1,5 +1,5 @@
 import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/entidades'
-import type { Adaptador, Alteracao } from './adaptador'
+import { ErroAdaptador, type Adaptador, type Alteracao } from './adaptador'
 import { fotografiaVazia } from './navegador'
 
 /**
@@ -204,6 +204,7 @@ export class Banco {
     return () => this.ouvintes.delete(ouvinte)
   }
 
+  /** A gravação falhou ou foi recusada: o que dizer à pessoa (a loja mostra). */
   aoErro(ouvinte: (mensagem: string) => void): () => void {
     this.ouvintesErro.add(ouvinte)
     return () => this.ouvintesErro.delete(ouvinte)
@@ -221,7 +222,8 @@ export class Banco {
     } catch (e) {
       const mensagem = e instanceof Error ? e.message : String(e)
       console.error('[heild] falha ao gravar:', mensagem)
-      this.ouvintesErro.forEach((o) => o(mensagem))
+      const aviso = e instanceof ErroAdaptador ? (e.paraPessoa ?? mensagem) : mensagem
+      this.ouvintesErro.forEach((o) => o(aviso))
     }
   }
 

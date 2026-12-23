@@ -1,4 +1,5 @@
 import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { createHash } from 'node:crypto'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { config } from '../config.ts'
@@ -11,12 +12,31 @@ import { colunasDe } from './colunas.ts'
  * pessoa e o que é do cliente). A classe 2 vem na janela do trabalho aberto.
  *
  * Com `desde`, só o que mudou depois da versão; a linha que mudou e saiu do escopo da
- * pessoa vem em `removidas`, para o navegador tirar do cache.
+ * pessoa vem em `removidas`, para o navegador tirar do cache. O id do que ela não lê não sai:
+ * vai a marca dele, que o navegador compara com a das linhas que já tem. Se o acesso da pessoa
+ * mudou depois da versão (setor, carteira, exceção, papel, conversa de que saiu), nenhuma linha
+ * precisa ter mudado para ela perder o que tinha: vem tudo de novo, com `completa`.
  */
+
+/** O resumo de (tabela, id): só reconhece a linha quem já a tem. O navegador faz a mesma conta (`api.ts`). */
+export const marcaDaLinha = (tabela: string, id: string) => createHash('sha256').update(`${tabela}\n${id}`).digest('hex')
+
+/**
+ * A saída de uma linha pode ser avisada a quem pergunta? À equipe, sim. À pessoa do cliente, só a da linha que
+ * foi dela: a marca e a contagem das outras diriam quem mais o escritório atende e quando mexeu no que é deles.
+ */
+export function podeSaberDaSaida(ctx: Sessao['ctx'], t: string, l: { id: string; cliente_id?: unknown }): boolean {
+  const a = ctx.ator
+  if (a.tipo !== 'pessoa_cliente') return true
+  return !!a.cliente_id && REGRAS_DE_LEITURA[t as NomeTabela]?.cliente === 'dele' && (t === 'cliente' ? l.id : l.cliente_id) === a.cliente_id
+}
 
 export interface Fotografia {
   tabelas: Partial<Record<NomeTabela, Record<string, unknown>[]>>
-  removidas: { tabela: string; id: string }[]
+  /** Com a versão da saída: não vence a linha que voltou depois. */
+  removidas: { tabela: string; marca: string; versao: number }[]
+  /** As tabelas vieram inteiras: o que o navegador tinha não vale mais. */
+  completa: boolean
   versao: number
   classes: Classe[]
 }
@@ -48,7 +68,7 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
     tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
     tx`select id, setor from integrante`,
     tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
-    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and setor_id in ${tx(geridos)}` : [],
+    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and arquivado_em is null and setor_id in ${tx(geridos)}` : [],
   ])
   return {
     ctx: sessao.ctx,
@@ -91,15 +111,36 @@ function comHistorico(todas: LinhaConversa[], pode: (c: LinhaConversa) => boolea
   return r
 }
 
+/** A versão da última mudança no acesso da pessoa. Exclusão não diz de quem era: na dúvida, conta. */
+async function versaoDoAcesso(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<number> {
+  const a = sessao.ctx.ator
+  const eu = a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? a.dono?.usuario_id : undefined
+  if (!eu) return 0
+  const [r] = await tx`select greatest(
+    (select max(versao_linha) from usuario where id = ${eu}),
+    (select max(versao_linha) from vinculo_setor where usuario_id = ${eu}),
+    (select max(versao_linha) from excecao_tela where usuario_id = ${eu}),
+    (select max(versao_linha) from carteira_cliente where usuario_id = ${eu}),
+    (select max(versao_linha) from participacao where usuario_id = ${eu} and saiu_em is not null),
+    (select max(versao_linha) from escritorio),
+    (select max(versao_linha) from assinatura),
+    (select max(versao_linha) from remocao where tabela in ('vinculo_setor', 'excecao_tela', 'carteira_cliente')), 0) as versao`
+  return Number(r.versao)
+}
+
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
+  const acesso = await versaoDoAcesso(tx, sessao)
+  const completa = o.desde == null || acesso > o.desde
+  if (completa) o = { ...o, desde: undefined }
   const escopo = await escopoDaSessao(tx, sessao)
   const colunas = await colunasDe(tx)
   const demonstracao = config.demonstracao
   const cliente = sessao.ctx.ator.tipo === 'pessoa_cliente'
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
-  let versao = o.desde ?? 0
+  // Sem o acesso na conta, a volta seguinte acharia a mesma mudança e leria tudo de novo, sem fim.
+  let versao = Math.max(o.desde ?? 0, completa ? acesso : 0)
   // As conversas que mudaram e as que foram transferidas até elas: o que se lê delas pode ter mudado junto.
   const mexidas =
     o.desde != null
@@ -136,17 +177,17 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
       if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
       else if (t === 'ausencia' && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
-      else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
+      else if (o.desde != null && podeSaberDaSaida(sessao.ctx, t, l)) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
     }
     tabelas[t] = visiveis
   }
   if (o.desde != null) {
-    const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
+    const apagadas = (await tx`select tabela, id, cliente_id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; cliente_id: string | null; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
-      if (cliente && REGRAS_DE_LEITURA[r.tabela as NomeTabela]?.cliente === 'nunca') continue
-      removidas.push({ tabela: r.tabela, id: r.id })
+      if (!podeSaberDaSaida(sessao.ctx, r.tabela, r)) continue
+      removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }
-  return { tabelas, removidas, versao, classes }
+  return { tabelas, removidas, completa, versao, classes }
 }

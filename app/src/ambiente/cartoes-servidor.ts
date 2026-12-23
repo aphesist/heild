@@ -5,6 +5,7 @@ import { banco } from '@/nucleo/banco'
 import type { AdaptadorApi } from '@/nucleo/banco/api'
 import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
+import type { EdicaoDoCartao } from '@/nucleo/permissoes/ferramentas'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -63,6 +64,7 @@ const ROTULOS: Record<string, string> = {
   quantidade: 'Quantidade',
   tipo_evento: 'Tipo de evento',
   setor: 'Setor',
+  resumo: 'Resumo',
   setor_id: 'Setor',
 }
 const rotuloDe = (k: string) => {
@@ -77,7 +79,17 @@ const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/
 export const competenciaParaTela = (v: string) => (MES_ISO.test(v) ? `${v.slice(5)}/${v.slice(0, 4)}` : v)
 export const competenciaParaApi = (v: string) => (/^(0[1-9]|1[0-2])\/\d{4}$/.test(v) ? `${v.slice(3)}-${v.slice(0, 2)}` : v)
 
-/** O seletor certo para o valor; `null` quando o campo só se lê. */
+/** O seletor do campo que o servidor declarou editável (`extras.edicao`), pela forma do valor ou, em branco, pelo nome. */
+function configDeclarada(campo: string, v: unknown, opcoes?: string[]): ConfigValor | null {
+  if (opcoes) return { tipo: 'escolha', opcoes: opcoes.map((o) => ({ valor: o, rotulo: textoDe(campo, o) ?? o })), outra: false }
+  if (typeof v === 'number') return /valor|total|honorario/.test(campo) ? { tipo: 'dinheiro' } : { tipo: 'numero' }
+  if (v !== null && typeof v !== 'string') return null
+  if (v ? MES_ISO.test(v) : /^competencia/.test(campo)) return { tipo: 'competencia' }
+  if (v ? DIA_ISO.test(v) : /^(prazo|data|vencimento)/.test(campo)) return { tipo: 'data' }
+  return { tipo: 'texto', multilinha: ['corpo', 'texto', 'descricao', 'resumo'].includes(campo) }
+}
+
+/** O seletor para a proposta do "não consegui" (o contrato do passo confere a resposta inteira); `null` quando só se lê. */
 function configDe(campo: string, v: unknown): ConfigValor | null {
   if (typeof v === 'number') return /valor|total|honorario/.test(campo) ? { tipo: 'dinheiro' } : { tipo: 'numero' }
   if (v === null) return TEXTO_LIVRE.has(campo) ? { tipo: 'texto' } : null
@@ -88,8 +100,8 @@ function configDe(campo: string, v: unknown): ConfigValor | null {
   return { tipo: 'texto', multilinha: campo === 'corpo' || campo === 'texto' || campo === 'descricao' }
 }
 
-/** O objeto do pedido em que a correção entra, e como ela volta para a API. */
-function pedidoDoCartao(c: CartaoDoServidor): { dados: Obj; montar: (correcoes: Obj) => Obj } | null {
+/** O objeto do pedido em que a correção entra, onde ele fica no pedido (`campos.`) e como ela volta para a API. */
+function pedidoDoCartao(c: CartaoDoServidor): { dados: Obj; em?: string; montar: (correcoes: Obj) => Obj } | null {
   const a = objeto(c.argumentos) ?? {}
   if (donoDoCartao(c) === 'executor') {
     const comando = objeto(a.comando)
@@ -97,7 +109,7 @@ function pedidoDoCartao(c: CartaoDoServidor): { dados: Obj; montar: (correcoes: 
     if (!entrada) return null
     // `x.atualizar { x_id, campos }`: o que se corrige está dentro de `campos`, e volta inteiro.
     const campos = objeto(entrada.campos)
-    return campos ? { dados: campos, montar: (x) => ({ campos: { ...campos, ...x } }) } : { dados: entrada, montar: (x) => x }
+    return campos ? { dados: campos, em: 'campos.', montar: (x) => ({ campos: { ...campos, ...x } }) } : { dados: entrada, montar: (x) => x }
   }
   if (c.tipo === 'nao_consegui') {
     const proposta = objeto(a.proposta)
@@ -147,10 +159,13 @@ export function argumentosDoServidor(linha: CartaoAprovacao, nomes: { cliente: (
   if (cliente) saida.push({ rotulo: 'Cliente', valor: cliente })
   const documento = typeof dados.documento_id === 'string' ? nomes.documento?.(dados.documento_id) : undefined
   if (documento) saida.push({ rotulo: 'Documento', valor: documento })
+  // A edição é fechada por padrão: só o que o servidor declarou no cartão vira campo. O resto se lê.
+  const edicao = objeto(c.extras?.edicao) as unknown as EdicaoDoCartao | null
+  const campoDeclarado = (k: string) => edicao?.editaveis.includes((pedido?.em ?? '') + k) ?? false
   for (const [k, original] of Object.entries(dados)) {
     if (TECNICO.has(k) || (ehId(k) && k !== 'setor_id')) continue
     // Na proposta do "não consegui", o motivo é a explicação do integrante, não um campo do pedido.
-    const config = c.tipo === 'nao_consegui' && k === 'motivo' ? null : configDe(k, original)
+    const config = c.tipo === 'nao_consegui' ? (k === 'motivo' ? null : configDe(k, original)) : campoDeclarado(k) ? configDeclarada(k, original, edicao?.opcoes?.[k]) : null
     const v = k in correcoes ? correcoes[k] : original
     const texto = textoDe(k, v)
     if (config) saida.push({ rotulo: rotuloDe(k), valor: config.tipo === 'dinheiro' ? textoDoValor(config, v as number) : (texto ?? 'em branco'), campo: k, editavel: config, bruto: (typeof v === 'string' ? competenciaParaTela(v) : (v ?? '')) as QualquerValor })
