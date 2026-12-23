@@ -11,3 +11,6 @@ servidor/.pgdata/
 .env
 .env.*
 servidor/.env*
+
+# Cofre de desenvolvimento (chave e cifrados locais)
+servidor/.cofre-local/

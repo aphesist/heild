@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "472bf7d39350ef75",
+  "catalogo_hash": "254ebfa5060eb34c",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -1302,6 +1302,70 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "cadastro_consultar_cnpj",
+      "nome": "cadastro.consultar_cnpj",
+      "description": "Cadastro de um CNPJ na Receita: razão social, situação, CNAE, endereço e, em `qsa` ou `empresa`, os sócios. Usa a fonte gratuita quando ela tem; a paga entra no custo do mês e fica guardada 30 dias.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "minLength": 14,
+            "maxLength": 20
+          },
+          "nivel": {
+            "default": "basica",
+            "type": "string",
+            "enum": [
+              "basica",
+              "qsa",
+              "empresa"
+            ]
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "atualizar": {
+            "type": "object",
+            "properties": {
+              "motivo": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "motivo"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "cnpj"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "calculo_cambio",
       "nome": "calculo.cambio",
       "description": "Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Em dia não útil, usa o anterior e diz qual; dia útil ainda sem fechamento é erro.",
@@ -2134,6 +2198,46 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "captura_saude",
+      "nome": "captura.saude",
+      "description": "Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta. Traz também as notas perto do prazo da manifestação conclusiva e as manifestações enviadas que o órgão ainda não confirmou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "so_com_problema": {
+            "type": "boolean"
+          },
+          "depois_de": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
     },
     {
       "name": "cartao_atualizar",
@@ -3085,6 +3189,329 @@
         "NAO_ENCONTRADO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conector_configurar",
+      "nome": "conector.configurar",
+      "description": "Muda a configuração de uma conexão (nunca segredo: esse vai pelo cofre).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "conexao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "configuracao": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "conector",
+          "configuracao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conector_habilitar",
+      "nome": "conector.habilitar",
+      "description": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho, em produção, com o certificado; nele, `ambiente` é obrigatório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "apelido": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "configuracao": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "additionalProperties": {}
+          },
+          "ambiente": {
+            "type": "string",
+            "enum": [
+              "producao",
+              "teste"
+            ]
+          },
+          "aceita_termo": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "conector",
+          "aceita_termo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conector_pausar",
+      "nome": "conector.pausar",
+      "description": "Pausa, retoma ou desliga uma conexão. Pausar guarda o ponto da captura; retomar continua dali.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "conexao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "acao": {
+            "type": "string",
+            "enum": [
+              "pausar",
+              "retomar",
+              "desligar"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "conector",
+          "acao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conector_testar",
+      "nome": "conector.testar",
+      "description": "Faz uma chamada barata ao fornecedor para provar que a conexão funciona.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "conexao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "conector"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conector_teto",
+      "nome": "conector.teto",
+      "description": "Teto de gasto do mês, de um conector ou do escritório inteiro (sem `conector`). Em 80% avisa; em 100% as chamadas automáticas param.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          },
+          "conexao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "teto_centavos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "teto_centavos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conector_ver",
+      "nome": "conector.ver",
+      "description": "Conectores do escritório: situação, saúde, custo do mês contra o teto e o que está parado esperando uma pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "consumo_por_cliente",
+      "nome": "consumo.por_cliente",
+      "description": "Quanto os conectores pagos custaram no mês, por cliente e por conector.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mes": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "conector": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,39}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "contabil_documento_classificar_competencia",
@@ -5132,6 +5559,527 @@
         "COMPETENCIA_FECHADA"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "credencial_desfazer_revogacao",
+      "nome": "credencial.desfazer_revogacao",
+      "description": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e nunca a que o próprio cliente revogou nem a que passa do último aceite dele.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_desfazer_revogacao_minha",
+      "nome": "credencial.desfazer_revogacao_minha",
+      "description": "O cliente traz de volta o certificado dele revogado há menos de 7 dias, com o mesmo termo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_listar",
+      "nome": "credencial.listar",
+      "description": "Credenciais do escritório e dos clientes: titular, validade, situação e serviços autorizados. Nunca o segredo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "ecnpj_escritorio",
+              "a1_cliente",
+              "procuracao_rfb",
+              "procuracao_estadual",
+              "token_api",
+              "oauth",
+              "chave_nuvem"
+            ]
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "a_vincular",
+              "ativa",
+              "vencida",
+              "revogada",
+              "substituida"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "depois_de": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_listar_minhas",
+      "nome": "credencial.listar_minhas",
+      "description": "O certificado da empresa do cliente: validade, serviços autorizados e situação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_revogar",
+      "nome": "credencial.revogar",
+      "description": "Revoga: o que dependia dela para na hora, e o arquivo é apagado em 7 dias. Até lá, `credencial.desfazer_revogacao` traz de volta. O histórico de uso fica.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "credencial_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_revogar_minha",
+      "nome": "credencial.revogar_minha",
+      "description": "O cliente revoga o próprio certificado: sai o que está em uso e tudo o que o escritório ainda guarda dele, mesmo que o id seja o de um antigo. `tambem_revogadas` diz o que saiu junto. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_rotacionar",
+      "nome": "credencial.rotacionar",
+      "description": "Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora e fica guardada até a nova funcionar uma vez.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "servicos_autorizados": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "captura",
+                "manifestacao_ciencia",
+                "manifestacao_conclusiva",
+                "emissao",
+                "consultas",
+                "consultas_por_fornecedor",
+                "transmissao",
+                "mensagens",
+                "cobranca",
+                "armazenamento"
+              ]
+            }
+          },
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "compartilhada_com": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
+          }
+        },
+        "required": [
+          "credencial_id",
+          "servicos_autorizados",
+          "termo_versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_usar",
+      "nome": "credencial.usar",
+      "description": "A trilha de uso de uma credencial: quem usou, para quê, quando e com que resultado. Não usa nem mostra o segredo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "antes_de": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "credencial_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_vincular",
+      "nome": "credencial.vincular",
+      "description": "Aceita o termo de uma credencial que já está no cofre e liga o que ela permite. `outro_sistema` diz se outro programa já busca as notas deste CNPJ: só com \"nao\" a captura de NF-e e CT-e liga sozinha.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "servicos_autorizados": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "captura",
+                "manifestacao_ciencia",
+                "manifestacao_conclusiva",
+                "emissao",
+                "consultas",
+                "consultas_por_fornecedor",
+                "transmissao",
+                "mensagens",
+                "cobranca",
+                "armazenamento"
+              ]
+            }
+          },
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "compartilhada_com": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
+          }
+        },
+        "required": [
+          "credencial_id",
+          "servicos_autorizados",
+          "termo_versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "credencial_vincular_minha",
+      "nome": "credencial.vincular_minha",
+      "description": "O cliente aceita o termo do certificado que enviou e escolhe os serviços. A manifestação conclusiva não tem volta e pede um aceite à parte: `aceite_conclusiva` com a versão do texto que `credencial.listar_minhas` devolve.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "credencial_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "servicos_autorizados": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "captura",
+                "manifestacao_ciencia",
+                "manifestacao_conclusiva",
+                "emissao",
+                "consultas"
+              ]
+            }
+          },
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "aceite_conclusiva": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
+          }
+        },
+        "required": [
+          "credencial_id",
+          "servicos_autorizados",
+          "termo_versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "custo_hora_definir",
@@ -10084,6 +11032,509 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "nota_listar_entradas",
+      "nome": "nota.listar_entradas",
+      "description": "Notas recebidas pelo cliente (NF-e, CT-e, NFS-e): totais do filtro e 20 linhas por vez. Não traz o XML.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "modelo": {
+            "type": "string",
+            "enum": [
+              "nfe",
+              "cte",
+              "nfse"
+            ]
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "autorizada",
+              "cancelada",
+              "denegada",
+              "substituida"
+            ]
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "depois_de": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "nota_listar_saidas",
+      "nome": "nota.listar_saidas",
+      "description": "Notas emitidas pelo cliente: totais do filtro e 20 linhas por vez. Não traz o XML.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "modelo": {
+            "type": "string",
+            "enum": [
+              "nfe",
+              "cte",
+              "nfse"
+            ]
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "autorizada",
+              "cancelada",
+              "denegada",
+              "substituida"
+            ]
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "depois_de": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "nota_listar_sem_conclusao",
+      "nome": "nota.listar_sem_conclusao",
+      "description": "NF-e recebidas sem manifestação conclusiva, da que vence primeiro para a última, 20 por vez. Depois de 90 dias da autorização o silêncio vale como confirmação da operação. `prazo: \"encerrado\"` mostra as que já passaram.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "prazo": {
+            "type": "string",
+            "enum": [
+              "aberto",
+              "encerrado"
+            ]
+          },
+          "so_nao_reconhecidas": {
+            "type": "boolean"
+          },
+          "depois_de": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "nota_marcar_nao_reconhecida",
+      "nome": "nota.marcar_nao_reconhecida",
+      "description": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação, e nada vai à SEFAZ: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nota_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nao_reconhece": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nota_id",
+          "nao_reconhece"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "nota_obter",
+      "nome": "nota.obter",
+      "description": "Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção). `envios_sem_prova` traz a manifestação que saiu, ficou sem resposta e foi encerrada sem prova de que não entrou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nota_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "nota_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "notas_capturar_agora",
+      "nome": "notas.capturar_agora",
+      "description": "Procura notas novas do cliente agora. Se o órgão pediu para esperar, devolve LIMITE_EXTERNO com a hora em que dá para tentar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "documento": {
+            "type": "string",
+            "enum": [
+              "nfe",
+              "cte",
+              "nfse"
+            ]
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "notas_configurar_captura",
+      "nome": "notas.configurar_captura",
+      "description": "Liga ou desliga a captura de um documento de um cliente (`nfe_autxml` é a do escritório, sem cliente). Desligar guarda o ponto; ligar continua dali. Se ela espera saber de outro sistema, ligar pede `outro_sistema`: \"nao\" se só a Heild busca, \"convive\" para seguir com os dois.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "documento": {
+            "type": "string",
+            "enum": [
+              "nfe",
+              "cte",
+              "nfse",
+              "nfe_autxml"
+            ]
+          },
+          "ativa": {
+            "type": "boolean"
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "convive"
+            ]
+          }
+        },
+        "required": [
+          "documento",
+          "ativa"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "notas_forcar_captura",
+      "nome": "notas.forcar_captura",
+      "description": "O botão \"Capturar agora\" da tela de Notas: o mesmo que `notas.capturar_agora`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "documento": {
+            "type": "string",
+            "enum": [
+              "nfe",
+              "cte",
+              "nfse"
+            ]
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "notas_manifestar",
+      "nome": "notas.manifestar",
+      "description": "Manifestação conclusiva de uma NF-e recebida (confirmar, desconhecer ou não realizada). Prepara e pede o cartão; só sai depois que uma pessoa aprova. A ciência não precisa: é automática. `desistir_da_parada` larga a que foi aprovada e parou sem sair, para pedir outra (com outra justificativa, por exemplo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nota_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "evento": {
+            "type": "string",
+            "enum": [
+              "confirmada",
+              "desconhecida",
+              "nao_realizada"
+            ]
+          },
+          "justificativa": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 255
+          },
+          "desistir_da_parada": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cliente_id",
+          "nota_id",
+          "evento"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "notas_verificar_completude",
+      "nome": "notas.verificar_completude",
+      "description": "Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e a receita declarada contra as notas. Sem `receita_declarada_centavos`, as saídas nunca saem como completas: a última nota do mês pode faltar sem deixar buraco.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "receita_declarada_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "cliente_id",
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
       "name": "notificacao_criar",
       "nome": "notificacao.criar",
       "description": "Cria notificacao com os campos de negócio (o servidor põe escritório e datas; o id é opcional, e repetido é ID_EM_USO).",
@@ -10918,6 +12369,42 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "perfil_captura_obter",
+      "nome": "perfil_captura.obter",
+      "description": "Por documento (NF-e de entrada e de saída, CT-e, NFS-e): o caminho da captura, a credencial e a cobertura; diz se falta o certificado A1.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
       "name": "pessoa_atualizar",
       "nome": "pessoa.atualizar",
       "description": "Muda campos editáveis (nome, cpf, observacoes, extras). O resto muda só pela ferramenta da transição.",
@@ -11277,6 +12764,67 @@
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "rotina_reprocessar",
+      "nome": "rotina.reprocessar",
+      "description": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo registra que entrou, e ele conclui quando o órgão mostrar; `confirmo_que_nao_saiu` manda enviar. Se o órgão recusou, mande em `recusa_vista` o `codigo_externo` da lista.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "confirmo_que_nao_saiu": {
+            "type": "boolean"
+          },
+          "recusa_vista": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "saiu": {
+            "type": "object",
+            "properties": {
+              "protocolo": {
+                "type": "string",
+                "pattern": "^\\d{15}$"
+              }
+            },
+            "required": [
+              "protocolo"
+            ],
+            "additionalProperties": false
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"

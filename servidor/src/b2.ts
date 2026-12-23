@@ -1,22 +1,26 @@
 import { registrarFerramentaTipada, type NomeTabela, type Repositorio } from '@heild/dominio'
 import {
   bossNaTransacao,
+  conectar as conectarB2,
   configDemonstracao,
   criarProcessos,
   envelopeParaHttp,
   ferramentasDoMotor,
   FornecedorDemonstracao,
   ligacaoDosProcedimentos,
+  RegistroFerramentas,
   type BaseExtensao,
   type ContextoExec,
   type DefinicaoFerramenta,
   type Processos,
 } from '@heild/processos'
-import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
+import { extensaoConectoresAbertos, portaCnpjAberto } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar, type ExtensaoCrm } from '@heild/crm'
+import { extensaoConectores, type Conectores } from '@heild/conectores'
+import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
 import { assinarCartao, assinaturaConfere } from './executor/assinatura.ts'
-import type { Sql, Tx } from './banco/pg.ts'
+import { comTls, type Sql, type Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
 import { ligarFila } from './executor/jobs.ts'
@@ -35,8 +39,8 @@ import { ligarFila } from './executor/jobs.ts'
  *    `validador.executar`, `memoria.propor`) e os cartões de execução passam a ser servidos.
  */
 // B3: os procedimentos de todos os integrantes do Contábil (os dois de referência da B2 incluídos).
-// E6: a triagem de e-mail, do CRM.
-const procedimentos = [...procedimentosDosIntegrantes, gesEmailTriar]
+// E4A: a manifestação de nota (Notas). E6: a triagem de e-mail, do CRM.
+const procedimentos = [...procedimentosDosIntegrantes, ...procedimentosDeNotas, gesEmailTriar]
 const ligacao = ligacaoDosProcedimentos(procedimentos)
 for (const f of ligacao.ferramentas) registrarFerramentaTipada(f)
 for (const o of ligacao.operacoes) {
@@ -57,8 +61,14 @@ export const crmDe = (p: Processos | null): ExtensaoCrm | null => (p ? (crms.get
  * Liga o pg-boss no processo da API, no modo produtor: só enfileira e consulta (o worker,
  * `npm run worker -w @heild/processos`, é o dono do esquema da fila e roda os passos).
  */
-export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Processos> {
+export type ProcessosDaApi = Processos & { conectores: Conectores; fecharConectores: () => Promise<void> }
+
+export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<ProcessosDaApi> {
   const crm = extensaoCrm({ assinatura })
+  // As leituras de Notas formatam datas, e a conexão da API as devolve como texto: elas têm a delas,
+  // pequena. As travas (validade, prazo, posse) não dependem disto: aceitam as duas formas.
+  const sqlConectores = conectarB2(comTls(url), 4)
+  const conectores = extensaoConectores({ conectores: conectoresDeNotas(), sql: sqlConectores })
   const p = await criarProcessos({
     url,
     sql: sql as never,
@@ -68,7 +78,12 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     procedimentos,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
     // E6: as ferramentas do CRM (conversa.*, mensagem.*, lead.*, canal.*, fluxo.*).
-    extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos()],
+    // E4A: conexao.*, credencial.*, captura.* e nota.*.
+    extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
+    conectores: conectores.paraOMotor,
+  }).catch(async (e) => {
+    await sqlConectores.end({ timeout: 5 })
+    throw e
   })
   crms.set(p, crm)
   ligarFila({
@@ -82,12 +97,14 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     },
     aoGravarEvento: (tx: Tx, esc, id, resultado) => p.eventos.aoGravarEvento(tx as never, esc, id, resultado),
   })
-  return p
+  return Object.assign(p, { conectores: conectores.conectores, fecharConectores: () => sqlConectores.end({ timeout: 5 }) })
 }
 
-export async function desligarProcessos(p: Processos | null) {
+export async function desligarProcessos(p: (Processos & Partial<ProcessosDaApi>) | null) {
   ligarFila(null)
-  if (p) await p.parar({ fecharSql: false })
+  if (!p) return
+  await p.parar({ fecharSql: false })
+  await p.fecharConectores?.()
 }
 
 /** O contexto da B2 a partir da sessão da B1 (mesmo ator, mesmo escritório do token). */
@@ -108,6 +125,11 @@ export { envelopeParaHttp }
 export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
-  const extensoes = [extensaoIntegrantes(), extensaoCrm({ assinatura }), extensaoConectoresAbertos()]
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...extensoes.flatMap((x) => x.ferramentas?.(base) ?? [])]
+  // Sem banco (`sql: null`), a estrutura de conectores não é montada: saem só as definições.
+  const semBanco = { ...base, sql: null } as unknown as BaseExtensao
+  const extensoes = [extensaoIntegrantes(), extensaoCrm({ assinatura }), extensaoConectoresAbertos(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
+  // O registro de verdade confere os nomes: dois pacotes com a mesma ferramenta param aqui e no CI.
+  const registro = new RegistroFerramentas(vazio, vazio)
+  const daVez = (l: DefinicaoFerramenta[], pacote?: string) => (l.forEach((f) => registro.registrar(f, pacote)), l)
+  return [...daVez(ferramentasDoMotor(vazio, vazio, vazio)), ...extensoes.flatMap((x) => daVez(x.ferramentas?.(semBanco) ?? [], x.nome))]
 }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { comEscritorio } from '../src/index.ts'
-import { documentoSimples, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
+import { comEscritorio, criarProcessos, FornecedorDemonstracao } from '../src/index.ts'
+import { documentoSimples, integrante, montar, pessoa, semear, sqlAdmin, URL_BANCO } from './ambiente.ts'
 
 /**
  * Fila com prioridade e limites (AGENTICO 4.6), testada sem workers: a admissão é chamada à mão
@@ -24,6 +24,28 @@ async function novaExecucao(esc: string, ctx: Awaited<ReturnType<typeof pessoa>>
   const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-10' } })
   return h.motor.iniciar(ctx, 'CTB-COMPETENCIA-DOC', { documento_id: doc, cliente_id: 'c-1' }, o)
 }
+
+describe('worker que não é dono do banco', () => {
+  const subir = (url: string) => criarProcessos({ url, modo: 'worker', publicado: true, fornecedor: new FornecedorDemonstracao() })
+
+  it('sem o passo de publicação, não sobe e diz o que falta', async () => {
+    // O banco `postgres` do mesmo servidor não tem fila nenhuma.
+    await expect(subir(Object.assign(new URL(URL_BANCO), { pathname: '/postgres' }).toString())).rejects.toThrow(/^Publique antes de subir o worker/)
+  })
+
+  it('publicado outro código, não sobe e diz qual procedimento', async () => {
+    const [v] = await admin`select versao, hash from procedimento_versao where id = 'CTB-ECD-TRANSMITIR' order by versao desc limit 1`
+    await admin`alter table procedimento_versao disable trigger user`
+    await admin`update procedimento_versao set hash = 'outro' where id = 'CTB-ECD-TRANSMITIR' and versao = ${v!.versao}`
+    try {
+      await expect(subir(URL_BANCO)).rejects.toThrow(`CTB-ECD-TRANSMITIR v${v!.versao}`)
+    } finally {
+      await admin`update procedimento_versao set hash = ${v!.hash} where id = 'CTB-ECD-TRANSMITIR' and versao = ${v!.versao}`
+      await admin`alter table procedimento_versao enable trigger user`
+    }
+    await (await subir(URL_BANCO)).parar()
+  })
+})
 
 describe('fila do motor', () => {
   it('limite por setor: o excedente espera, com a posição visível', async () => {

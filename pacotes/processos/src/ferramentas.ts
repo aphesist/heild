@@ -56,13 +56,16 @@ function semCusto<T extends { setor: string; custo: unknown; passos: readonly Re
 
 export class RegistroFerramentas {
   private readonly defs = new Map<string, DefinicaoFerramenta>()
+  private readonly donos = new Map<string, string>()
   constructor(
     private readonly sql: Sql,
     private readonly eventos: PortaEventos,
   ) {}
 
-  registrar(d: DefinicaoFerramenta) {
-    if (this.defs.has(d.nome)) throw new Error(`Ferramenta repetida: ${d.nome}`)
+  /** `pacote`: quem traz a ferramenta (o nome da extensão), para o erro de nome repetido dizer onde mexer. */
+  registrar(d: DefinicaoFerramenta, pacote = 'processos') {
+    if (this.defs.has(d.nome)) throw new Error(`Ferramenta repetida: ${d.nome} vem do pacote ${this.donos.get(d.nome)} e do pacote ${pacote}. Só um dos dois pode registrar este nome.`)
+    this.donos.set(d.nome, pacote)
     this.defs.set(d.nome, d as unknown as DefinicaoFerramenta)
     return this
   }

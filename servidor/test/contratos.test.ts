@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { catalogo, ferramentasTipadas, Repositorio } from '@heild/dominio'
 import { esquemaDasFerramentas, gerarOpenApi, PASTA_CONTRATOS, textoDosContratos } from '../src/contratos.ts'
+import { definicoesDoMotor } from '../src/b2.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
 
 /** Contratos gerados de uma fonte só (AGENTICO 3 e 7), conferidos como no CI. */
@@ -22,6 +23,15 @@ describe('catálogo das ferramentas tipadas', () => {
     }
     for (const f of ferramentasTipadas) andar(z.toJSONSchema(f.entrada, { io: 'input' }), f.nome)
     expect(abertos).toEqual([])
+  })
+
+  it('nenhum nome de ferramenta aparece em dois pacotes nem repete o do catálogo tipado', () => {
+    // Dentro do motor e das extensões, o próprio registro recusa e diz quais são os pacotes.
+    const nomes = definicoesDoMotor().map((d) => d.nome)
+    expect(new Set(nomes).size).toBe(nomes.length)
+    const tipadas = new Set(ferramentasTipadas.map((f) => f.nome))
+    // `aprovacao.decidir` é de propósito: a rota decide os cartões do executor e os do motor (encaixe 4 da B1).
+    expect(nomes.filter((n) => tipadas.has(n)), 'está no catálogo tipado (dominio) e também num pacote do motor').toEqual(['aprovacao.decidir'])
   })
 
   it('toda escrita aponta para uma operação de repositório registrada', () => {

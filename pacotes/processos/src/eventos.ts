@@ -20,6 +20,10 @@ export interface NovoEvento {
   causado_por_evento_id?: string | null
   aprovacao_id?: string | null
   custo?: unknown
+  /** Fora da linha do tempo (o uso do certificado a cada consulta é trilha, não novidade). Padrão: pelo resultado. */
+  visivel?: boolean
+  /** `false`: não acorda gatilho nem observador. Para eventos de volume, que ninguém escuta. */
+  despachar?: boolean
 }
 
 /**
@@ -60,7 +64,7 @@ export class PortaEventos {
       resultado: e.resultado,
       resultado_ref: e.resultado_ref ?? null,
       origem,
-      visivel_na_linha_do_tempo: e.resultado !== 'negado' && e.resultado !== 'erro',
+      visivel_na_linha_do_tempo: e.visivel !== false && e.resultado !== 'negado' && e.resultado !== 'erro',
       texto: e.texto,
       extras: null,
       sessao_auth_id: null,
@@ -78,7 +82,7 @@ export class PortaEventos {
         ${ev.resultado}, ${ev.resultado_ref}, ${origem}, ${ev.visivel_na_linha_do_tempo}, ${ev.texto}, ${ev.aprovacao_id}, ${ev.causado_por_evento_id},
         ${seq}, ${elo!.hash}, ${Buffer.from(hash)}, ${e.execucao_id ?? null}, ${e.custo === undefined ? null : tx.json(e.custo as never)})`
     await tx`update cadeia_evento set seq = ${seq}, hash = ${Buffer.from(hash)} where escritorio_id = ${ctx.escritorio_id}`
-    await this.aoGravarEvento(tx, ctx.escritorio_id, ev.id, e.resultado)
+    if (e.despachar !== false) await this.aoGravarEvento(tx, ctx.escritorio_id, ev.id, e.resultado)
     return ev.id
   }
 

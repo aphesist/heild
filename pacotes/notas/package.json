@@ -1,0 +1,39 @@
+{
+  "name": "@heild/notas",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Captura de notas (distribuição de DF-e, NFS-e Nacional), Consulta CNPJ, a entidade nota e as ferramentas dela (fase F4).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c ../../app/.oxlintrc.json src testes scripts",
+    "test": "vitest run",
+    "publicar": "tsx scripts/publicar.ts",
+    "worker": "tsx scripts/worker.ts",
+    "ensaio": "tsx scripts/ensaio.ts"
+  },
+  "dependencies": {
+    "@heild/cofre": "0.1.0",
+    "@heild/conectores": "0.1.0",
+    "@heild/conectores-abertos": "0.1.0",
+    "@heild/dominio": "0.1.0",
+    "@heild/integrantes": "0.1.0",
+    "@heild/processos": "0.1.0",
+    "fast-xml-parser": "^5.12.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0",
+    "xml-crypto": "^6.4.0",
+    "xmllint-wasm": "^5.3.0"
+  }
+}
