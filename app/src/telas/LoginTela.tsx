@@ -312,7 +312,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                         {u.nome}
                       </span>
                       <span className="text-muted-foreground block truncate text-xs">
-                        {u.situacao === 'ativo' ? `${papelExibido(u)} · ${p!.resumo}` : u.situacao === 'convidado' ? (porCodigo(u) ? 'aguardando o primeiro acesso: toque para usar o código' : 'convite pendente: toque para abrir o link do convite') : u.situacao === 'bloqueado' ? 'conta bloqueada (não entra)' : 'conta desativada (não entra)'}
+                        {u.situacao === 'ativo' ? `${papelExibido(u)} · ${p!.resumo}` : u.situacao === 'convidado' ? (porCodigo(u) ? 'primeiro acesso por código' : 'convite pendente: toque para abrir o link do convite') : u.situacao === 'bloqueado' ? 'conta bloqueada (não entra)' : 'conta desativada (não entra)'}
                       </span>
                     </span>
                     {u.situacao === 'convidado' && (porCodigo(u) ? <KeyIcon className="text-muted-foreground size-4 shrink-0" aria-hidden /> : <EnvelopeOpenIcon className="text-muted-foreground size-4 shrink-0" aria-label="convite" />)}

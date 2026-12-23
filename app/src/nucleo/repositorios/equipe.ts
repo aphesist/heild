@@ -1,8 +1,10 @@
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { banco } from '../banco'
 import type { Transacao } from '../banco/banco'
 import type { Convite, Evento, Id, Papel, Usuario } from '../modelo/entidades'
 import { autorizar, ErroPermissao, ErroRegra } from '../permissoes/autorizar'
 import { contextoSistema, nomeDoAtor, type Contexto } from '../permissoes/perfil'
+import { resumoSimples } from '../semente/equipe-demo'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento } from './repositorio'
 
@@ -24,6 +26,13 @@ export const VALIDADE_CODIGO_HORAS = 48
 export const MAX_TENTATIVAS = 5
 export const BLOQUEIO_MINUTOS = 15
 export const TOTAL_CODIGOS_RECUPERACAO = 8
+
+/**
+ * O "agora" das validades: o dia da demonstração, com a hora do relógio. A
+ * pausa por tentativas demais é contada no relógio de verdade, porque a pessoa
+ * espera por ela.
+ */
+export const agoraDaDemonstracao = () => Date.parse(agoraDemo())
 
 /** Sem 0, O, 1 e I: o código é ditado ou digitado à mão. */
 const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -77,7 +86,7 @@ async function resumo(texto: string): Promise<string> {
   const bytes = new TextEncoder().encode(normalizarCodigo(texto))
   if (crypto.subtle) return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('')
   // Sem contexto seguro (http numa rede local): resumo simples, só para a demonstração.
-  return `s-${bytes.reduce((h, b) => Math.imul(h ^ b, 16777619) >>> 0, 2166136261).toString(16)}`
+  return resumoSimples(normalizarCodigo(texto))
 }
 
 /* ---------- Escrita ---------- */
@@ -120,10 +129,10 @@ export function codigoVigente(convites: Convite[], email: string): Convite | und
 }
 
 export type EstadoCodigo = 'aguardando' | 'vencido' | 'bloqueado'
-export function estadoDoCodigo(c: Convite, quando = Date.now()): EstadoCodigo {
+export function estadoDoCodigo(c: Convite, quando = agoraDaDemonstracao()): EstadoCodigo {
   const x = extrasDoCodigo(c)
   if (new Date(c.expira_em).getTime() <= quando) return 'vencido'
-  if (x.bloqueado_ate && new Date(x.bloqueado_ate).getTime() > quando) return 'bloqueado'
+  if (x.bloqueado_ate && new Date(x.bloqueado_ate).getTime() > Date.now()) return 'bloqueado'
   return 'aguardando'
 }
 
@@ -139,7 +148,7 @@ export interface CodigoGerado {
 
 function gravarCodigo(tx: Transacao, ctx: Contexto, usuario: Usuario, codigoHash: string): string {
   const quando = agora()
-  const expira = new Date(Date.now() + VALIDADE_CODIGO_HORAS * 3_600_000).toISOString()
+  const expira = new Date(agoraDaDemonstracao() + VALIDADE_CODIGO_HORAS * 3_600_000).toISOString()
   for (const c of tx.ler('convite')) if (ehConviteDeCodigo(c) && c.destino === usuario.email_login && !c.recusado_em && !c.aceito_em) tx.gravar('convite', { ...c, recusado_em: quando, atualizado_em: quando })
   tx.gravar('convite', {
     id: novoId('cv'),
@@ -232,35 +241,38 @@ export function cancelarContaPendente(usuarioId: Id): () => void {
 
 /* ---------- Primeiro acesso ---------- */
 
-export type MotivoRecusa = 'errado' | 'vencido' | 'usado' | 'substituido' | 'tentativas'
+/** Os códigos de recusa da API (o bloqueio usa o de limite de taxa). */
+export type MotivoRecusa = 'CODIGO_INVALIDO' | 'CODIGO_VENCIDO' | 'CODIGO_JA_USADO' | 'LIMITE_TAXA'
 export type Conferencia = { ok: true; usuarioId: Id; conviteId: Id } | { ok: false; motivo: MotivoRecusa; restantes?: number; liberaEm?: string }
 
 /** Tentativas com e-mail sem código: contam igual, para a tela não revelar quem tem conta. */
 const tentativasSemConta = new Map<string, { n: number; ate?: number }>()
 
 /**
- * Confere e-mail e código. "Vencido", "usado" e "substituído" só aparecem para
- * quem tem o código certo; para o resto, a resposta é a mesma ("não confere"),
- * exista a conta ou não.
+ * Confere e-mail e código. "Vencido" e "já usado" só aparecem para quem tem o
+ * código certo; para o resto (inclusive o código trocado por um mais novo), a
+ * resposta é a mesma, exista a conta ou não.
  */
 export async function conferirCodigo(emailDigitado: string, codigo: string): Promise<Conferencia> {
   const email = emailDigitado.trim().toLowerCase()
-  const hash = await resumo(codigo)
+  const hashes = [await resumo(codigo), resumoSimples(normalizarCodigo(codigo))]
   const linhas = banco
     .ler('convite')
     .filter((c) => ehConviteDeCodigo(c) && c.destino === email)
     .sort((a, b) => extrasDoCodigo(b).gerado_em.localeCompare(extrasDoCodigo(a).gerado_em))
   const vigente = codigoVigente(banco.ler('convite'), email)
   const bloqueio = vigente ? extrasDoCodigo(vigente).bloqueado_ate : tentativasSemConta.get(email)?.ate
-  if (bloqueio && new Date(bloqueio).getTime() > Date.now()) return { ok: false, motivo: 'tentativas', liberaEm: new Date(bloqueio).toISOString() }
+  if (bloqueio && new Date(bloqueio).getTime() > Date.now()) return { ok: false, motivo: 'LIMITE_TAXA', liberaEm: new Date(bloqueio).toISOString() }
 
-  const achado = linhas.find((c) => extrasDoCodigo(c).codigo_hash === hash)
+  // Código revogado ou trocado conta como código errado.
+  const achado = linhas.find((c) => hashes.includes(extrasDoCodigo(c).codigo_hash) && (!c.recusado_em || c.aceito_em))
   if (achado) {
     const usuario = banco.ler('usuario').find((u) => u.email_login.toLowerCase() === email)
-    if (achado.aceito_em || usuario?.situacao === 'ativo') return { ok: false, motivo: 'usado' }
-    if (achado.recusado_em || usuario?.situacao !== 'convidado') return { ok: false, motivo: 'substituido' }
-    if (new Date(achado.expira_em).getTime() <= Date.now()) return { ok: false, motivo: 'vencido' }
-    return { ok: true, usuarioId: usuario.id, conviteId: achado.id }
+    if (achado.aceito_em || usuario?.situacao === 'ativo') return { ok: false, motivo: 'CODIGO_JA_USADO' }
+    if (usuario?.situacao === 'convidado') {
+      if (new Date(achado.expira_em).getTime() <= agoraDaDemonstracao()) return { ok: false, motivo: 'CODIGO_VENCIDO' }
+      return { ok: true, usuarioId: usuario.id, conviteId: achado.id }
+    }
   }
 
   const anteriores = vigente ? extrasDoCodigo(vigente).tentativas : (tentativasSemConta.get(email)?.n ?? 0)
@@ -268,8 +280,8 @@ export async function conferirCodigo(emailDigitado: string, codigo: string): Pro
   const ate = n >= MAX_TENTATIVAS ? new Date(Date.now() + BLOQUEIO_MINUTOS * 60_000) : null
   if (vigente) banco.transacao((tx) => tx.gravar('convite', { ...vigente, extras: { ...vigente.extras, tentativas: ate ? 0 : n, bloqueado_ate: ate?.toISOString() ?? null }, atualizado_em: agora() }))
   else tentativasSemConta.set(email, { n: ate ? 0 : n, ate: ate?.getTime() })
-  if (ate) return { ok: false, motivo: 'tentativas', liberaEm: ate.toISOString() }
-  return { ok: false, motivo: 'errado', restantes: MAX_TENTATIVAS - n }
+  if (ate) return { ok: false, motivo: 'LIMITE_TAXA', liberaEm: ate.toISOString() }
+  return { ok: false, motivo: 'CODIGO_INVALIDO', restantes: MAX_TENTATIVAS - n }
 }
 
 export interface PrimeiroAcesso {
@@ -291,7 +303,7 @@ export async function concluirPrimeiroAcesso(d: PrimeiroAcesso): Promise<void> {
     const u = contaDe(tx, d.usuarioId)
     const c = tx.obter('convite', d.conviteId)
     if (!c || c.aceito_em || c.recusado_em || u.situacao !== 'convidado') throw new ErroRegra('Este código não vale mais. Peça um novo ao Administrador do escritório.')
-    if (new Date(c.expira_em).getTime() <= Date.now()) throw new ErroRegra('O código venceu enquanto você preenchia. Peça um novo ao Administrador do escritório.')
+    if (new Date(c.expira_em).getTime() <= agoraDaDemonstracao()) throw new ErroRegra('O código venceu enquanto você preenchia. Peça um novo ao Administrador do escritório.')
     const quando = agora()
     tx.gravar('convite', { ...c, aceito_em: quando, atualizado_em: quando })
     gravarConta(tx, u, { nome, situacao: 'ativo', segundo_fator: !!hashes, ultimo_acesso: 'agora (primeiro acesso)' }, { sem_nome: false, termo_aceito_em: quando, ...(d.telefone?.trim() ? { telefone: d.telefone.trim() } : {}), ...(hashes ? { verificacao: { codigos: hashes, ligada_em: quando } } : {}) })

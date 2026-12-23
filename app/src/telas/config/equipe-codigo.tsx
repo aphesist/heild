@@ -3,7 +3,8 @@ import { useLoja } from '@/ambiente/loja'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { VALIDADE_CODIGO_HORAS } from '@/nucleo/repositorios/equipe'
+import { FUSO } from '@/dados/timesheet-tempo'
+import { agoraDaDemonstracao, VALIDADE_CODIGO_HORAS } from '@/nucleo/repositorios/equipe'
 import { copiar } from '@/telas/login/VerificacaoDuasEtapas'
 
 /**
@@ -32,10 +33,10 @@ export function SeloAcesso({ estado }: { estado: EstadoAcesso }) {
   )
 }
 
-export const quandoCompleto = (iso: string) => new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+export const quandoCompleto = (iso: string) => new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: FUSO })
 
 /** "47 h", "35 min": quanto falta para vencer. */
-export function falta(iso: string, agora = Date.now()) {
+export function falta(iso: string, agora = agoraDaDemonstracao()) {
   const ms = new Date(iso).getTime() - agora
   if (ms <= 0) return ''
   const horas = Math.floor(ms / 3_600_000)

@@ -11,6 +11,7 @@ import { SegundaEtapa, type ModoSegundaEtapa } from '@/telas/login/SegundaEtapa'
 import { ConfigurarVerificacao } from '@/telas/login/VerificacaoDuasEtapas'
 import type { FichaLab } from './fichas'
 import type { ParamsLab } from './parametros'
+import { agoraDaDemonstracao } from '@/nucleo/repositorios/equipe'
 
 /**
  * Peças das contas da equipe (WF-EQUIPE): o cartão do código, o primeiro
@@ -20,7 +21,7 @@ import type { ParamsLab } from './parametros'
 const nada = () => {}
 const escritorio = 'Contábil Andrade & Lima Ltda'
 const escritorioDe = (t: TextoEquipe) => (t === 'curto' || t === 'numeros' ? escritorio : 'Sociedade de Contabilidade, Auditoria e Assessoria Empresarial Andrade, Lima & Figueiredo Ltda')
-const daquiA = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
+const daquiA = (h: number) => new Date(agoraDaDemonstracao() + h * 3_600_000).toISOString()
 
 /** A largura da peça na tela de verdade: a coluna do login e o modal. */
 function Coluna({ children }: { children: React.ReactNode }) {
@@ -64,7 +65,6 @@ const variantesPrimeiro = [
   { valor: 'errado', rotulo: 'Código errado' },
   { valor: 'vencido', rotulo: 'Código vencido' },
   { valor: 'usado', rotulo: 'Código já usado' },
-  { valor: 'substituido', rotulo: 'Código substituído' },
   { valor: 'tentativas', rotulo: 'Tentativas demais' },
   { valor: 'voce', rotulo: 'Passo: você' },
   { valor: 'senha', rotulo: 'Passo: senha' },
@@ -75,9 +75,10 @@ const variantesPrimeiro = [
 
 function inicioDe(variante: string, texto: TextoEquipe): InicioPrimeiroAcesso {
   if (variante === 'codigo') return {}
-  if (variante === 'errado') return { recusa: { motivo: 'errado', restantes: 4 } }
-  if (variante === 'vencido' || variante === 'usado' || variante === 'substituido') return { recusa: { motivo: variante } }
-  if (variante === 'tentativas') return { recusa: { motivo: 'tentativas', liberaEm: daquiA(0.25) } }
+  if (variante === 'errado') return { recusa: { motivo: 'CODIGO_INVALIDO', restantes: 4 } }
+  if (variante === 'vencido') return { recusa: { motivo: 'CODIGO_VENCIDO' } }
+  if (variante === 'usado') return { recusa: { motivo: 'CODIGO_JA_USADO' } }
+  if (variante === 'tentativas') return { recusa: { motivo: 'LIMITE_TAXA', liberaEm: daquiA(0.25) } }
   const passo = variante === 'voce' ? 1 : variante === 'senha' ? 2 : variante === 'termo' ? 4 : 3
   return { passo, conta: contaDoCenario(variante === 'seguranca-obrigatoria' ? 'gestor' : 'colaborador', texto) }
 }

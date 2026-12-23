@@ -1441,21 +1441,22 @@ Formato de cada registro:
 
 #### 2026-12-22 · WF-EQUIPE · Conta criada só com o e-mail, com código de acesso
 
-- **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Cancelar" desativa a conta pendente, com desfazer. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas distintas: errado, vencido, já usado, substituído e tentativas demais; e-mail sem conta recebe a mesma resposta de código errado.
-- **Por quê:** adendo de 15/11/2026 do 01 (contas da equipe). O número de tentativas, o bloqueio e as recusas distintas não estão no plano.
+- **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Cancelar" desativa a conta pendente, com desfazer. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas, com os códigos da API: `CODIGO_INVALIDO` (errado, trocado por um mais novo ou revogado: a resposta não distingue, exista a conta ou não), `CODIGO_VENCIDO` e `CODIGO_JA_USADO` (só quando o código confere) e, no excesso de tentativas, `LIMITE_TAXA`.
+- **Validades:** convite (7 dias) e código (48 horas) são criados e comparados no relógio da demonstração (18/11/2026, com a hora do relógio), como os demais prazos; a pausa por tentativas usa o relógio de verdade. A semente traz um código vencido (julia.ramos@, `VENC-2345-6789`), um já usado (lucas@, `USAD-2345-6789`) e um convite vencido (tiago.moraes@), para os estados existirem sem depender do calendário.
+- **Por quê:** adendo de 15/11/2026 do 01 (contas da equipe). O número de tentativas e o bloqueio não estão no plano.
 - **Telas e ações:** Configurações › Equipe, entrada (link "Primeiro acesso com código"); `conta.codigo_acesso.gerar`, `.usar`, `.revogar`, `conta.convite.aceitar`.
-- **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`. A tela segue os nomes do plano; para os estados, a API precisa dizer o motivo quando o resumo do código confere (vencido, usado, substituído).
+- **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`; passa a usar os nomes do plano e os três códigos (alinhamento com a coordenação).
 - **Dados:** sem migração. O código é uma linha de `convite` com `extras.forma = 'codigo'`; os dados da conta ficam em `usuario.extras`.
 - **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (11 ferramentas `conta.*`), `ambiente/conta.tsx`, `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`; novo `nucleo/repositorios/equipe.ts`.
-- **Situação:** proposta.
+- **Situação:** aprovada pela coordenação (nomes de evento e códigos de recusa); tentativas e bloqueio, proposta.
 
 #### 2026-12-22 · WF-EQUIPE · Verificação em duas etapas
 
 - **Decisão:** obrigatória para Administrador e Gestor (e para todos, se o escritório exigir). Aplicativo autenticador com QR e chave simulados e oito códigos de recuperação, cada um de uso único, mostrados uma vez. Na demonstração vale qualquer sequência de seis números, menos 000000. Quem precisa e não tem configura antes de entrar. Em Minha conta: ligar, trocar o aplicativo, gerar códigos novos e desligar (só quando o papel não obriga). O Administrador só redefine a de outra pessoa, na ficha, com desfazer; nunca vê chave nem códigos. Cinco erros na entrada travam por 15 minutos.
 - **Por quê:** pedido da trilha. Substitui o interruptor de demonstração que havia em Minha conta.
 - **Telas e ações:** entrada, primeiro acesso, aceite do convite, Minha conta, ficha da pessoa; `conta.segundo_fator.ligar`, `.trocar`, `.desligar`, `.gerar_codigos`, `.usar_codigo`, `.redefinir`.
-- **Impacto no plano:** **divergência**: 01, 2.5 e P12 dizem obrigatório só para o Administrador. Atualizar o plano (e o rótulo em Configurações › Escritório) para incluir o Gestor, ou voltar atrás aqui.
-- **Arquivos compartilhados:** `ambiente/conta.tsx`.
+- **Impacto no plano:** **divergência**: 01, 2.5 e P12 dizem obrigatório só para o Administrador. Atualizar o plano para incluir o Gestor, ou voltar atrás aqui. O rótulo em Configurações › Escritório já diz Administrador e Gestor.
+- **Arquivos compartilhados:** `ambiente/conta.tsx`, `telas/config/EscritorioTela.tsx` (só o texto do segundo fator).
 - **Situação:** proposta (aguarda a atualização do plano).
 
 #### 2026-12-22 · WF-EQUIPE · Diretório da equipe
@@ -1465,4 +1466,4 @@ Formato de cada registro:
 - **Telas e ações:** `#/interna/diretorio`, Chat › Equipe, Minha conta; `conta.perfil.atualizar`.
 - **Impacto no plano:** 01, 4.1 pode registrar o lugar.
 - **Arquivos compartilhados:** `telas/modulos.ts`, `telas/Plataforma.tsx`, `telas/interna/AbaEquipe.tsx` (trilha WF-QA-A: um botão no rodapé), `scripts/lib/rotas-qa.cjs`; novos `telas/equipe/*`.
-- **Situação:** proposta.
+- **Situação:** aprovada pela coordenação (lugar do diretório).

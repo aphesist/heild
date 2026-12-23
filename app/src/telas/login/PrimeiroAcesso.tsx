@@ -21,19 +21,18 @@ export interface Recusa {
 export function AvisoRecusa({ recusa, onEntrada }: { recusa: Recusa; onEntrada: () => void }) {
   const hora = recusa.liberaEm ? new Date(recusa.liberaEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
   const textos: Record<MotivoRecusa, string> = {
-    errado: `E-mail ou código não conferem. Confira as letras e os números.${recusa.restantes !== undefined ? ` Restam ${recusa.restantes} ${recusa.restantes === 1 ? 'tentativa' : 'tentativas'}.` : ''}`,
-    vencido: 'Este código venceu: ele vale 48 horas. Peça um novo ao Administrador do escritório.',
-    usado: 'Este código já foi usado. Se foi você, entre com o e-mail e a senha; se não foi, avise o Administrador.',
-    substituido: 'Este código não vale mais. Use o mais novo que o Administrador entregou, ou peça outro.',
-    tentativas: `Muitas tentativas. Tente de novo${hora ? ` depois das ${hora}` : ' mais tarde'} ou peça um código novo ao Administrador.`,
+    CODIGO_INVALIDO: `E-mail ou código não conferem. Confira as letras e os números; se recebeu mais de um código, vale o mais novo.${recusa.restantes !== undefined ? ` Restam ${recusa.restantes} ${recusa.restantes === 1 ? 'tentativa' : 'tentativas'}.` : ''}`,
+    CODIGO_VENCIDO: 'Este código venceu: ele vale 48 horas. Peça um novo ao Administrador do escritório.',
+    CODIGO_JA_USADO: 'Este código já foi usado. Se foi você, entre com o e-mail e a senha; se não foi, avise o Administrador.',
+    LIMITE_TAXA: `Muitas tentativas. Tente de novo${hora ? ` depois das ${hora}` : ' mais tarde'} ou peça um código novo ao Administrador.`,
   }
-  const Icone = { errado: WarningIcon, vencido: ClockCounterClockwiseIcon, usado: KeyIcon, substituido: ClockCounterClockwiseIcon, tentativas: LockKeyIcon }[recusa.motivo]
+  const Icone = { CODIGO_INVALIDO: WarningIcon, CODIGO_VENCIDO: ClockCounterClockwiseIcon, CODIGO_JA_USADO: KeyIcon, LIMITE_TAXA: LockKeyIcon }[recusa.motivo]
   return (
     <div role="alert" data-recusa={recusa.motivo} className="bg-warning/15 flex min-w-0 items-start gap-2 rounded-md px-3 py-2.5 text-sm">
       <Icone className="text-warning mt-0.5 size-4 shrink-0" />
       <span className="flex min-w-0 flex-col items-start gap-1">
         <span className="text-pretty">{textos[recusa.motivo]}</span>
-        {recusa.motivo === 'usado' && (
+        {recusa.motivo === 'CODIGO_JA_USADO' && (
           <button type="button" className="cursor-pointer font-medium underline underline-offset-2" onClick={onEntrada}>
             Ir para a entrada
           </button>
