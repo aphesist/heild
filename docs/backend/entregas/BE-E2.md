@@ -243,10 +243,10 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 114 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 132 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 71 como root; sem root entram menos, porque só um modo de isolamento é possível |
-| O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | 45, mais a subida do serviço |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 99 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | 71, mais a subida do serviço e a leitura de uma guia por ele |
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
