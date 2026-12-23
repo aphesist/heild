@@ -7,6 +7,8 @@ import { operacoes } from './executor/operacoes.ts'
 // As operações de processo da B2 entram no catálogo na carga deste módulo (mesma fonte dos contratos).
 import { definicoesDoMotor } from './b2.ts'
 import { EntradasSemSessao } from './arquivos.ts'
+// As ferramentas do agente local (BE-E4B) entram no catálogo na carga deste módulo.
+import './agente.ts'
 
 /**
  * Contratos gerados de uma fonte só (AGENTICO 7): o Zod das ferramentas tipadas e do

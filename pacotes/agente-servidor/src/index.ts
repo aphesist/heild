@@ -1,0 +1,8 @@
+export { Canais } from './canal.ts'
+export { codigoDe, hashDoCodigo, normalizarCodigo, VALIDADE_CODIGO_MS } from './codigo.ts'
+export { avisos, ONLINE_ATE_MS } from './comandos.ts'
+export { caminhoDoContrato, conexaoDoDispositivo, ConectorAgenteLocal, ligarConectorDoAgente, raizesDaConexao } from './conector.ts'
+export { estaOnline, ferramentasDoAgente, montarRaizes, normalizarRaiz, operacoesDoAgente, repassarPastas, type PastasDoRepasse } from './ferramentas.ts'
+export { ErroAgente, type Portas } from './portas.ts'
+export * from './protocolo.ts'
+export { rotasDoAgente, type OpcoesDoAgente } from './rotas.ts'

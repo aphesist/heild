@@ -16,7 +16,9 @@
       "@heild/dominio": ["../pacotes/dominio/src/index.ts"],
       "@heild/processos": ["../pacotes/processos/src/index.ts"],
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
-      "@heild/arquivos": ["../pacotes/arquivos/src/index.ts"]
+      "@heild/arquivos": ["../pacotes/arquivos/src/index.ts"],
+      "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
+      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"]
     }
   },
   "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]
