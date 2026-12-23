@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { FUSO } from '@/dados/timesheet-tempo'
-import { agoraDaDemonstracao, VALIDADE_CODIGO_HORAS } from '@/nucleo/repositorios/equipe'
+import { agoraDaDemonstracao } from '@/nucleo/repositorios/equipe'
 import { copiar } from '@/telas/login/VerificacaoDuasEtapas'
 
 /**
@@ -33,19 +33,18 @@ export function SeloAcesso({ estado }: { estado: EstadoAcesso }) {
   )
 }
 
-export const quandoCompleto = (iso: string) => new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: FUSO })
-
-/** "47 h", "35 min": quanto falta para vencer. */
-export function falta(iso: string, agora = agoraDaDemonstracao()) {
-  const ms = new Date(iso).getTime() - agora
-  if (ms <= 0) return ''
-  const horas = Math.floor(ms / 3_600_000)
-  return horas >= 1 ? `${horas} h` : `${Math.max(1, Math.ceil(ms / 60_000))} min`
+/** `20/11/2026 às 15h` (ou `às 15h42`), no fuso do escritório. Data absoluta: sem contagem regressiva. */
+export function quandoCompleto(iso: string) {
+  const d = new Date(iso)
+  const [h, m] = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO }).split(':')
+  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO })} às ${h}h${m === '00' ? '' : m}`
 }
 
-export function CartaoCodigoAcesso({ email, estado, codigo, expiraEm, liberaEm, onGerar, gerando }: { email: string; estado: EstadoAcesso; /** Só existe logo depois de gerar; o banco guarda apenas o resumo. */ codigo?: string; expiraEm?: string; liberaEm?: string; onGerar?: () => void; gerando?: boolean }) {
+export const venceu = (iso: string) => new Date(iso).getTime() <= agoraDaDemonstracao()
+
+export function CartaoCodigoAcesso({ email, estado, codigo, expiraEm, liberaEm, onGerar, onRevogar, gerando }: { email: string; estado: EstadoAcesso; /** Só existe logo depois de gerar; o banco guarda apenas o resumo. */ codigo?: string; expiraEm?: string; liberaEm?: string; onGerar?: () => void; onRevogar?: () => void; gerando?: boolean }) {
   const loja = useLoja()
-  const restante = expiraEm ? falta(expiraEm) : ''
+  const vencido = !!expiraEm && venceu(expiraEm)
   const hora = liberaEm ? new Date(liberaEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
   const explicacao: Record<EstadoAcesso, string> = {
     aguardando: 'O código foi mostrado só na hora em que foi gerado. Se a pessoa não o tem, gere outro: o anterior deixa de valer.',
@@ -74,8 +73,8 @@ export function CartaoCodigoAcesso({ email, estado, codigo, expiraEm, liberaEm, 
         <p className="text-muted-foreground text-sm text-pretty">{explicacao[estado]}</p>
       )}
       {expiraEm && estado !== 'ativa' && (
-        <p className={cn('text-sm', !restante && 'text-destructive-text')} data-validade>
-          {restante ? `Vale até ${quandoCompleto(expiraEm)} · faltam ${restante} das ${VALIDADE_CODIGO_HORAS} h` : `Venceu em ${quandoCompleto(expiraEm)}`}
+        <p className={cn('text-sm', vencido && 'text-destructive-text')} data-validade>
+          {vencido ? `Venceu em ${quandoCompleto(expiraEm)}` : `Vale até ${quandoCompleto(expiraEm)}`}
         </p>
       )}
       {(codigo || (onGerar && estado !== 'ativa')) && (
@@ -88,6 +87,11 @@ export function CartaoCodigoAcesso({ email, estado, codigo, expiraEm, liberaEm, 
           {onGerar && (
             <Button type="button" size="sm" variant="outline" className="rounded-full" disabled={gerando} onClick={onGerar}>
               <ArrowsClockwiseIcon /> {estado === 'sem_codigo' ? 'Gerar código' : 'Gerar outro'}
+            </Button>
+          )}
+          {onRevogar && (estado === 'aguardando' || estado === 'bloqueado') && (
+            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={onRevogar}>
+              Revogar código
             </Button>
           )}
         </div>

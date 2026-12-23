@@ -5,6 +5,7 @@
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s09c-equipe-contas.cjs <pasta-das-capturas>
 const { chromium } = require('playwright')
+const { entrar } = require('./lib/entrar.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -70,6 +71,21 @@ const { chromium } = require('playwright')
     await dlg().getByRole('button', { name: acao, exact: true }).click()
     await espera(500)
   }
+  // Chama o núcleo direto (o servidor de desenvolvimento serve o mesmo módulo que o app usa).
+  const nucleo = (corpo, dados) =>
+    p.evaluate(
+      async ([corpo, dados]) => {
+        const equipe = await import('/src/nucleo/repositorios/equipe.ts')
+        const { repos } = await import('/src/nucleo/repositorios/index.ts')
+        const { banco } = await import('/src/nucleo/banco/index.ts')
+        try {
+          return { ok: await new Function('equipe', 'repos', 'banco', 'dados', `return (async () => { ${corpo} })()`)(equipe, repos, banco, dados) }
+        } catch (e) {
+          return { erro: e.message }
+        }
+      },
+      [corpo, dados ?? null],
+    )
   const FORMATO = /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/
   const codigoNaTela = async () => (await p.locator('[data-codigo-texto]').textContent()).trim()
   const criarComCodigo = async (email, extra) => {
@@ -138,10 +154,16 @@ const { chromium } = require('playwright')
   ok((await p.getByRole('button', { name: 'Editar', exact: true }).count()) === 0, 'nenhum botão "Editar" na equipe')
   const codigo1 = await criarComCodigo(MEMBRO)
   ok(FORMATO.test(codigo1), `código gerado no formato XXXX-XXXX-XXXX (${codigo1.replace(/[A-Z0-9]/g, 'X')})`)
-  ok(await visivel(/Vale até .* faltam 4[78] h/), 'o cartão mostra a validade de 48 horas')
+  ok(await visivel(/Vale até 20\/11\/2026 às \d{1,2}h/), 'o cartão mostra a validade em data absoluta, 48 horas à frente')
+  ok(!/faltam/i.test(await dlg().innerText()), 'sem contagem regressiva')
   await dlg().getByRole('button', { name: 'Copiar código' }).click()
   ok((await p.evaluate(() => navigator.clipboard.readText())) === codigo1, 'Copiar código copia o código')
   await shot('codigo-gerado')
+  await p.keyboard.press('Escape')
+  ok(await visivel('Fechar o código?'), 'Esc pergunta antes de fechar o código')
+  await p.getByRole('dialog').last().getByRole('button', { name: 'Voltar', exact: true }).click()
+  await espera(300)
+  ok(await p.locator('[data-codigo-texto]').count(), 'e o código continua na tela')
   await p.mouse.click(10, 10)
   await espera(300)
   ok(await p.locator('[data-codigo-texto]').count(), 'clicar fora não fecha o código')
@@ -166,7 +188,16 @@ const { chromium } = require('playwright')
   /* ---------- 2. Primeiro acesso: estados do código ---------- */
   await sair()
   await senhaDe(MEMBRO)
-  ok(await visivel(/ainda não fez o primeiro acesso/), 'entrar com senha antes do primeiro acesso é barrado')
+  ok(await visivel(/E-mail ou senha não conferem\. No primeiro acesso/), 'entrar antes do primeiro acesso dá a mesma resposta de senha errada')
+  await p.goto(`${base}#/?convite=${encodeURIComponent(MEMBRO)}`)
+  await p.reload()
+  await espera(1200)
+  ok((await existe('[data-primeiro-acesso="0"]')) && (await p.getByLabel('E-mail').inputValue()) === MEMBRO && !(await p.getByLabel('Seu nome').count()), 'link de convite de conta por código cai no primeiro acesso, sem pular o código')
+  const semCodigo = await nucleo(`await equipe.aceitarConvite(dados, { nome: 'Invasor', codigosRecuperacao: null })`, (await contaDe(MEMBRO)).id)
+  ok(/convite não vale/.test(semCodigo.erro ?? '') && (await contaDe(MEMBRO)).situacao === 'convidado', 'o núcleo recusa aceitar convite em conta criada com código')
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
   await abrirPrimeiroAcesso()
   ok((await tentarCodigo(MEMBRO, 'AAAA-AAAA-AAAA')) === 'CODIGO_INVALIDO', 'código errado')
   ok(await visivel(/Restam 4 tentativas/), 'diz quantas tentativas restam')
@@ -231,6 +262,11 @@ const { chromium } = require('playwright')
   await entrarAdmin()
   await ir('#/config/usuarios')
   ok((await p.locator(`[data-codigo="${GESTOR}"]`).getAttribute('data-estado')) === 'bloqueado', 'Equipe mostra "muitas tentativas"')
+  const semFator = await nucleo(
+    `const c = equipe.codigoVigente(banco.ler('convite'), dados.email); await equipe.concluirPrimeiroAcesso({ usuarioId: dados.id, conviteId: c.id, nome: 'Sem Fator', codigosRecuperacao: null })`,
+    { id: (await contaDe(GESTOR)).id, email: GESTOR },
+  )
+  ok(/duas etapas é obrigatória/.test(semFator.erro ?? '') && (await contaDe(GESTOR)).situacao === 'convidado', 'o núcleo recusa o primeiro acesso de Gestor sem a segunda etapa')
   await p.locator(`[data-codigo="${GESTOR}"]`).getByRole('button', { name: 'Gerar outro' }).click()
   await p.locator('[data-codigo-texto]').waitFor()
   const codigoG3 = await codigoNaTela()
@@ -293,7 +329,18 @@ const { chromium } = require('playwright')
     await espera(150)
   }
   ok(await existe('[data-segunda-etapa="bloqueado"]'), 'tentativas demais travam a segunda etapa')
+  ok(await visivel(/Dá para tentar de novo às \d{2}:\d{2}/), 'a tela diz a hora em que libera')
   await shot('entrada-bloqueada')
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await senhaDe(GESTOR)
+  ok((await existe('[data-segunda-etapa="bloqueado"]')) && !(await p.getByLabel('Código').count()), 'recarregar a página não zera a espera')
+  const espera15 = Date.parse((await contaDe(GESTOR)).extras.segunda_etapa.bloqueada_ate) - (await p.evaluate(() => Date.now()))
+  ok(espera15 > 13 * 60_000 && espera15 <= 15 * 60_000, `a espera é de 15 minutos (${Math.round(espera15 / 60_000)} min)`)
+  // Passado o prazo, a entrada volta sozinha: encurta a espera gravada em vez de esperar 15 minutos.
+  await nucleo(`banco.transacao((tx) => { const u = tx.obter('usuario', dados); tx.gravar('usuario', { ...u, extras: { ...u.extras, segunda_etapa: { tentativas: 0, bloqueada_ate: new Date(Date.now() + 1500).toISOString() } } }) })`, (await contaDe(GESTOR)).id)
+  ok(await existe('[data-segunda-etapa="app"]', 6000), 'no fim do prazo a tela sai do bloqueio sozinha')
 
   /* ---------- 6. Gestão no perfil ---------- */
   await sair()
@@ -361,11 +408,86 @@ const { chromium } = require('playwright')
   ok(await existe('[data-verificacao-estado="desligada"]'), 'e desliga')
   await p.keyboard.press('Escape')
 
+  /* ---------- 8b. Cancelar, revogar, reativar e o último Administrador ---------- */
+  const PENDENTE = 'pendente@contabilandrade.com.br'
+  await sair()
+  await entrarAdmin()
+  const codigoP = await criarComCodigo(PENDENTE)
+  await fecharCodigo()
+  await p.locator(`[data-codigo="${PENDENTE}"]`).getByRole('button', { name: 'Revogar' }).click()
+  await confirmar('Revogar código')
+  ok((await p.locator(`[data-codigo="${PENDENTE}"]`).getAttribute('data-estado')) === 'sem_codigo' && (await contaDe(PENDENTE)).situacao === 'convidado', 'revogar o código mantém a conta aguardando, sem código válido')
+  ok((await tabela('evento')).some((e) => e.nome === 'conta.codigo_acesso.revogar' && /revogou o código/.test(e.argumentos_resumo?.texto ?? JSON.stringify(e))), 'revogar vira evento conta.codigo_acesso.revogar')
+  await p.locator(`[data-codigo="${PENDENTE}"]`).getByRole('button', { name: 'Cancelar' }).click()
+  await confirmar('Cancelar conta')
+  const cancelada = await contaDe(PENDENTE)
+  ok(cancelada.situacao === 'desativado' && cancelada.extras.sem_primeiro_acesso === true, 'cancelar desativa e anota que a pessoa nunca entrou')
+  const direto = await nucleo(`repos.usuarios.atualizar(dados, { situacao: 'ativo' })`, cancelada.id)
+  ok(/primeiro acesso/.test(direto.erro ?? ''), 'o núcleo recusa ativar quem nunca entrou')
+  await p.getByRole('button', { name: 'Mostrar desativados' }).click()
+  await p.locator(`[data-pessoa="${PENDENTE}"]`).getByRole('button', { name: 'Reativar' }).click()
+  await espera(500)
+  ok((await contaDe(PENDENTE)).situacao === 'convidado' && (await p.locator(`[data-codigo="${PENDENTE}"]`).getAttribute('data-estado')) === 'sem_codigo', 'reativar devolve à espera do primeiro acesso, sem código')
+  await p.locator(`[data-codigo="${PENDENTE}"]`).getByRole('button', { name: 'Gerar código' }).click()
+  await p.locator('[data-codigo-texto]').waitFor()
+  ok((await codigoNaTela()) !== codigoP, 'e o Administrador gera um código novo')
+  await fecharCodigo()
+
+  const admin = (await contaDe('fernanda@contabilandrade.com.br')).id
+  const rebaixar = await nucleo(`repos.usuarios.atualizar(dados, { papel: 'colaborador' })`, admin)
+  const bloquear = await nucleo(`repos.usuarios.atualizar(dados, { situacao: 'bloqueado' })`, admin)
+  ok(/único Administrador/.test(rebaixar.erro ?? '') && /único Administrador/.test(bloquear.erro ?? ''), 'o núcleo não deixa o escritório sem Administrador ativo')
+  await p.locator('[data-pessoa="fernanda@contabilandrade.com.br"]').getByRole('button', { name: 'Fernanda Lima' }).click()
+  ok((await visivel(/É o único Administrador/)) && !(await dlg().getByRole('button', { name: 'Bloquear' }).count()), 'a ficha do único Administrador não oferece mudar o papel nem bloquear')
+  await p.keyboard.press('Escape')
+  await espera(300)
+  // Com dois Administradores, um bloqueia o outro e consegue desbloquear.
+  const joao = (await contaDe('joao@contabilandrade.com.br')).id
+  await nucleo(`repos.usuarios.atualizar(dados, { papel: 'administrador' }); repos.usuarios.atualizar(dados, { situacao: 'bloqueado' })`, joao)
+  await espera(500)
+  await p.locator('[data-pessoa="joao@contabilandrade.com.br"]').getByRole('button', { name: /João/ }).click()
+  ok(await dlg().getByRole('button', { name: 'Desbloquear' }).count(), 'Administrador bloqueado continua com "Desbloquear" na ficha')
+  await dlg().getByRole('button', { name: 'Desbloquear' }).click()
+  await espera(400)
+  ok((await contaDe('joao@contabilandrade.com.br')).situacao === 'ativo', 'e desbloqueia')
+  await p.keyboard.press('Escape')
+  await espera(300)
+  await nucleo(`repos.usuarios.atualizar(dados, { papel: 'gestor' })`, joao)
+
+  // Desativar mostra o que está no nome da pessoa e repassa de verdade.
+  const bruno = await contaDe('bruno@contabilandrade.com.br')
+  const abertas = () => tabela('tarefa').then((l) => l.filter((t) => t.responsavel_id === bruno.id && !['concluida', 'cancelada'].includes(t.status)).length)
+  const antes = await abertas()
+  await p.locator('[data-pessoa="bruno@contabilandrade.com.br"]').getByRole('button', { name: /Bruno/ }).click()
+  await dlg().getByRole('button', { name: 'Desativar' }).click()
+  const aviso = await dlg().innerText()
+  ok(antes ? aviso.includes(`${antes} tarefa`) : /Não há tarefa aberta|Está no nome de Bruno/.test(aviso), `a ficha conta o que está no nome da pessoa (${antes} tarefas)`)
+  await dlg().getByRole('button', { name: 'Desativar', exact: true }).click()
+  await espera(600)
+  ok((await contaDe('bruno@contabilandrade.com.br')).situacao === 'desativado' && (await abertas()) === 0, 'desativar repassa as tarefas abertas')
+
+  // Membro e Gestor não alcançam as ferramentas do Administrador pelo núcleo.
+  for (const [email, papel] of [
+    [MEMBRO, 'Membro'],
+    ['joao@contabilandrade.com.br', 'Gestor'],
+  ]) {
+    await sair()
+    await senhaDe(email)
+    if (await p.locator('[data-segunda-etapa]').count()) {
+      await p.getByLabel('Código').fill('123456')
+      await p.getByRole('button', { name: 'Confirmar' }).click()
+    } else if (await p.getByLabel('Código do app').count()) await configurarApp('Ligar e entrar')
+    await espera(1200)
+    const tentativas = []
+    for (const chamada of [`await equipe.gerarCodigoAcesso(dados)`, `equipe.cancelarContaPendente(dados)`, `equipe.revogarCodigoAcesso(dados)`, `equipe.redefinirVerificacao(dados)`, `await equipe.criarContaComCodigo({ email: 'x@y.com', papel: 'administrador', vinculos: [] })`]) tentativas.push(await nucleo(chamada, (await contaDe(PENDENTE)).id))
+    ok((await dentro()) && tentativas.every((r) => r.erro), `${papel} é recusado pelo núcleo nas ferramentas de conta (${tentativas.filter((r) => r.erro).length}/5)`)
+  }
+
   /* ---------- 9. Diretório da equipe ---------- */
   await ir('#/interna/diretorio')
   ok(await existe('h1:has-text("Diretório")'), 'o Membro abre o diretório')
   const cartoes = p.locator('[data-pessoa-diretorio]')
-  ok((await cartoes.count()) >= 9, `cartões de quem está ativo (${await cartoes.count()})`)
+  ok((await cartoes.count()) >= 8, `cartões de quem está ativo (${await cartoes.count()})`)
   ok((await p.locator('[data-pessoa-diretorio="rodrigo@contabilandrade.com.br"], [data-pessoa-diretorio="carla@contabilandrade.com.br"]').count()) === 0 && (await p.locator(`[data-pessoa-diretorio="${VENCIDA}"], [data-pessoa-diretorio="${CONVITE_VENCIDO}"]`).count()) === 0, 'desativados e convidados não aparecem')
   const textoDiretorio = await p.locator('main').innerText()
   ok(!/R\$|custo|salário|avalia|timesheet|exceç|carteira/i.test(textoDiretorio), 'nada de custo-hora, salário, horas ou avaliações')
@@ -454,6 +576,29 @@ const { chromium } = require('playwright')
   // No celular, Configurações é só para conferir (regra que já existia).
   ok(await m.getByText('Edite no computador.').count(), 'no celular a Equipe é só para conferir')
   await semSobra('equipe')
+  // A lista com muita gente (cenários do Lab): 50 e 200 pessoas.
+  for (const n of [50, 200]) {
+    const grande = await b.newContext({ viewport: { width: 1440, height: 900 } })
+    const g = await grande.newPage()
+    g.on('pageerror', (e) => erros.push(e.message))
+    await g.addInitScript(() => {
+      const guardar = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, v) {
+        if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+      }
+    })
+    await entrar(g, base, { escritorio: `esc-cenario:i${n}`, pessoa: /Fernanda ?Lima/ })
+    await g.goto(base + '#/config/usuarios')
+    await g.locator('[data-bloco="pessoas"]').waitFor()
+    await g.waitForTimeout(800)
+    const cabecalho = await g.locator('main').innerText()
+    const linhas = await g.locator('[data-pessoa]').count()
+    ok(cabecalho.includes(`${n} ativos · o plano inclui 15`) && linhas === Math.min(n, 50), `Equipe com ${n} pessoas: cabeçalho certo e ${linhas} linhas por vez`)
+    const sobra = await g.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ok(sobra <= 0, `com ${n} pessoas, sem rolagem lateral`)
+    await g.screenshot({ path: `${out}/s09c-equipe-${n}.png` })
+    await grande.close()
+  }
   await m.goto(base + '#/interna/diretorio')
   await m.waitForTimeout(900)
   await semSobra('diretorio')

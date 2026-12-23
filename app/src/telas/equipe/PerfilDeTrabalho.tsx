@@ -26,6 +26,13 @@ export function PerfilDeTrabalho({ usuarioId }: { usuarioId: string }) {
   if (!linha) return null
   const extras = extrasDaConta(linha)
   const avisar = (e: unknown) => loja.toastErro(e instanceof Error ? e.message : String(e))
+  const tirarFoto = () => {
+    try {
+      atualizarPerfil(usuarioId, { foto: '' })
+    } catch (e) {
+      avisar(e)
+    }
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-3">
       <Avatar nome={linha.nome} foto={extras.foto} tamanho="lg" />
@@ -35,7 +42,7 @@ export function PerfilDeTrabalho({ usuarioId }: { usuarioId: string }) {
             <CameraIcon /> {extras.foto ? 'Trocar foto' : 'Escolher foto'}
           </Button>
           {extras.foto && (
-            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={() => atualizarPerfil(usuarioId, { foto: '' })}>
+            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={tirarFoto}>
               <TrashIcon /> Tirar
             </Button>
           )}

@@ -15,8 +15,8 @@ import { telasSistema, type ExcecaoTela, type Papel, type UsuarioCfg, type Vincu
 import { rotuloSetor } from '@/dados/crm'
 import { clientes } from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
-import { useEscritorio, useRegistro } from '@/nucleo/react'
-import { atualizarPerfil, exigeSegundoFator, extrasDaConta, redefinirVerificacao } from '@/nucleo/repositorios/equipe'
+import { useEscritorio, useRegistro, useTabela } from '@/nucleo/react'
+import { atualizarPerfil, desativarConta, ehUnicoAdministrador, exigeSegundoFator, extrasDaConta, pendenciasDe, redefinirVerificacao } from '@/nucleo/repositorios/equipe'
 import { BlocoVerificacao } from '@/telas/login/BlocoVerificacao'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { perfilApoio, telasApoio } from './usuarios-s09'
@@ -86,11 +86,12 @@ export function FichaPessoa({ u, contas, acesso, onSalvar, onFechar }: { u: Usua
   const politica = useEscritorio()?.configuracao.segundo_fator
   const [excecao, setExcecao] = useState<ExcecaoTela | null>(null)
   const [desativando, setDesativando] = useState(false)
-  const [repasse, setRepasse] = useState(usuario.nome)
+  const [repasse, setRepasse] = useState(usuario.id)
   const extras = extrasDaConta(linha)
   const eu = u.id === usuario.id
   const pendente = u.situacao === 'convidado'
-  const unicoAdmin = u.papel === 'administrador' && contas.filter((x) => x.papel === 'administrador' && x.situacao === 'ativo').length <= 1
+  const contasBanco = useTabela('usuario')
+  const unicoAdmin = ehUnicoAdministrador(linha, contasBanco)
   const nome = extras.sem_nome ? u.email : u.nome
 
   const tentar = (fazer: () => void) => {
@@ -155,7 +156,15 @@ export function FichaPessoa({ u, contas, acesso, onSalvar, onFechar }: { u: Usua
       </GavetaFormulario>
     )
 
-  if (desativando)
+  if (desativando) {
+    const p = pendenciasDe(u.id)
+    const itens = [
+      p.tarefas.length && `${p.tarefas.length} ${p.tarefas.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}`,
+      p.conversas.length && `${p.conversas.length} ${p.conversas.length === 1 ? 'conversa em atendimento' : 'conversas em atendimento'}`,
+      p.setores.length && `o lugar de responsável padrão de ${p.setores.length} ${p.setores.length === 1 ? 'setor' : 'setores'}`,
+    ].filter(Boolean) as string[]
+    const outras = contas.filter((x) => x.situacao === 'ativo' && x.id !== u.id)
+    const para = outras.some((x) => x.id === repasse) ? repasse : (outras[0]?.id ?? '')
     return (
       <GavetaFormulario
         aberta
@@ -163,20 +172,27 @@ export function FichaPessoa({ u, contas, acesso, onSalvar, onFechar }: { u: Usua
         titulo={`Desativar ${nome}`}
         descricao="A pessoa perde o acesso na hora. Nada se apaga: sessões, tarefas feitas e horas continuam (são histórico e custo do cliente)."
         acao="Desativar"
-        onAcao={() => {
-          salvar({ situacao: 'desativado', ultimoAcesso: 'desativada agora' })
-          onFechar()
-        }}
+        onAcao={() =>
+          tentar(() => {
+            const r = desativarConta(u.id, itens.length ? para : null)
+            const destino = outras.find((x) => x.id === para)?.nome
+            loja.toast(itens.length ? `Conta de ${nome} desativada. O que estava no nome passou para ${destino}${r.conversas ? '; conversa de um setor que essa pessoa não atende voltou como nova' : ''}.` : `Conta de ${nome} desativada.`)
+            onFechar()
+          })
+        }
       >
-        <p className="bg-warning/10 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
+        <p className="bg-warning/10 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm text-pretty">
           <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" />
-          <span>Tem 7 tarefas abertas, 2 conversas em atendimento e é responsável padrão de 0 setores. Os integrantes dela pausam.</span>
+          <span>{itens.length ? `Está no nome de ${nome.split(' ')[0]}: ${new Intl.ListFormat('pt-BR').format(itens)}.` : `Não há tarefa aberta nem conversa em atendimento no nome de ${nome.split(' ')[0]}.`}</span>
         </p>
-        <Campo rotulo="Repassar tarefas e conversas para" ajuda="As conversas voltam como “nova” se a pessoa escolhida não tiver o setor.">
-          {(id) => <CampoEscolha id={id} valor={repasse} onMudar={setRepasse} opcoes={contas.filter((x) => x.situacao === 'ativo' && x.id !== u.id).map((x) => ({ valor: x.nome, rotulo: x.nome }))} />}
-        </Campo>
+        {itens.length > 0 && (
+          <Campo rotulo="Repassar para" ajuda="A conversa de um setor que a pessoa escolhida não tem volta como “nova”.">
+            {(id) => <CampoEscolha id={id} valor={para} onMudar={setRepasse} opcoes={outras.map((x) => ({ valor: x.id, rotulo: x.nome }))} />}
+          </Campo>
+        )}
       </GavetaFormulario>
     )
+  }
 
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>

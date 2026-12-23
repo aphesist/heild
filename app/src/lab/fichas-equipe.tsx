@@ -52,6 +52,7 @@ function FichaCodigo({ p }: { p: ParamsLab }) {
         expiraEm={estado === 'vencido' ? daquiA(-5) : estado === 'sem_codigo' || estado === 'ativa' ? undefined : daquiA(47)}
         liberaEm={estado === 'bloqueado' ? daquiA(0.25) : undefined}
         onGerar={p.estado === 'so-leitura' || estado === 'ativa' ? undefined : nada}
+        onRevogar={p.estado === 'so-leitura' || novo || estado === 'ativa' ? undefined : nada}
         gerando={p.estado === 'carregando'}
       />
     </Coluna>
@@ -172,7 +173,7 @@ export const fichasEquipe: FichaLab[] = [
     id: 'equipe-codigo',
     nome: 'Cartão do código de acesso',
     grupo: 'Equipe e entrada',
-    descricao: 'O código de uso único (48 horas) aparece só logo depois de gerado, com copiar e gerar outro; depois, o cartão mostra o estado da conta e a validade, nunca o código.',
+    descricao: 'O código de uso único (48 horas) aparece só logo depois de gerado, com copiar e gerar outro; depois, o cartão mostra o estado da conta, a validade (data absoluta) e revogar, nunca o código.',
     eixos: { estados: ['padrao', 'carregando', 'so-leitura', 'hover', 'foco'], texto: true, variantes: variantesCodigo },
     render: (p) => <FichaCodigo p={p} />,
   },

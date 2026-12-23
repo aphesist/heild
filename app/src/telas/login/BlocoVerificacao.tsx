@@ -2,6 +2,7 @@ import { ArrowsClockwiseIcon, ShieldCheckIcon, ShieldSlashIcon, ShieldWarningIco
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useConfirmar } from '@/components/kit'
+import { FUSO } from '@/dados/timesheet-tempo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { desligarVerificacao, exigeSegundoFator, extrasDaConta, gerarCodigosRecuperacao, salvarVerificacao } from '@/nucleo/repositorios/equipe'
@@ -16,7 +17,7 @@ import { CodigosRecuperacao, ConfigurarVerificacao } from './VerificacaoDuasEtap
 export function BlocoVerificacao({ ligada, obrigatoria, ligadaEm, codigosRestantes, propria, nome, onLigar, onTrocar, onCodigos, onDesligar, onRedefinir }: { ligada: boolean; obrigatoria: boolean; ligadaEm?: string; /** `null`: a conta nunca gerou códigos. */ codigosRestantes?: number | null; propria: boolean; nome?: string; onLigar?: () => void; onTrocar?: () => void; onCodigos?: () => void; onDesligar?: () => void; onRedefinir?: () => void }) {
   const estado = ligada ? 'ligada' : obrigatoria ? 'pendente' : 'desligada'
   const Icone = { ligada: ShieldCheckIcon, pendente: ShieldWarningIcon, desligada: ShieldSlashIcon }[estado]
-  const desde = ligadaEm ? ` desde ${new Date(ligadaEm).toLocaleDateString('pt-BR')}` : ''
+  const desde = ligadaEm ? ` desde ${new Date(ligadaEm).toLocaleDateString('pt-BR', { timeZone: FUSO })}` : ''
   const poucos = codigosRestantes === null || (codigosRestantes !== undefined && codigosRestantes <= 2)
   const titulo = { ligada: `Ligada${desde}`, pendente: 'Pendente', desligada: 'Desligada' }[estado]
   const detalhe = {
@@ -111,7 +112,7 @@ export function VerificacaoDoPerfil({ usuarioId }: { usuarioId: string }) {
         onDesligar={async () => {
           if (!(await confirmar({ titulo: 'Desligar a verificação em duas etapas?', descricao: 'A entrada passa a pedir só a senha, e os códigos de recuperação deixam de valer.', acao: 'Desligar', perigo: true }))) return
           try {
-            desligarVerificacao(usuarioId, politica)
+            desligarVerificacao(usuarioId)
             loja.toast('Verificação em duas etapas desligada.')
           } catch (e) {
             avisar(e)

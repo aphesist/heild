@@ -19,10 +19,10 @@ import { cn } from '@/lib/utils'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
-import { cancelarContaPendente, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
+import { cancelarContaPendente, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, reativarConta, revogarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CabecalhoConfig } from './EscritorioTela'
-import { CartaoCodigoAcesso, falta, quandoCompleto, SeloAcesso, type EstadoAcesso } from './equipe-codigo'
+import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAcesso } from './equipe-codigo'
 import { descricaoDoPapel, EditorVinculos, FichaPessoa, nomeSetor, rotuloPapel, textoDosSetores } from './equipe-ficha'
 import { perfilApoio } from './usuarios-s09'
 
@@ -45,6 +45,7 @@ export function UsuariosTela() {
   const confirmar = useConfirmar()
   // Convites são a entidade `convite` (01, 2.4): reenviar renova os 7 dias; cancelar exclui (com desfazer).
   const convitesBanco = useTabela('convite')
+  const limite = Number(useTabela('assinatura').find((a) => a.dono_tipo === 'escritorio')?.limites.usuarios ?? 0)
   const convites = convitesBanco.filter((c) => c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && !c.aceito_em && !c.recusado_em)
   const [convidando, setConvidando] = useState(false)
   const [criando, setCriando] = useState(false)
@@ -67,6 +68,13 @@ export function UsuariosTela() {
     }
   }
   const avisar = (e: unknown) => loja.toastErro(e instanceof Error ? e.message : String(e))
+  const tentar = (fazer: () => void) => {
+    try {
+      fazer()
+    } catch (e) {
+      avisar(e)
+    }
+  }
 
   /* ---------- Quem ainda não entrou ---------- */
 
@@ -95,11 +103,27 @@ export function UsuariosTela() {
     try {
       const desfazer = cancelarContaPendente(u.id)
       setFicha(null)
-      loja.toastDesfazer(`Conta de ${u.email} cancelada.`, desfazer)
+      loja.toastDesfazer(`Conta de ${u.email} cancelada.`, () => tentar(desfazer))
     } catch (e) {
       avisar(e)
     }
   }
+
+  const revogar = async (u: UsuarioCfg) => {
+    if (!(await confirmar({ titulo: `Revogar o código de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta continua aguardando o primeiro acesso, até você gerar outro.', acao: 'Revogar código', perigo: true }))) return
+    try {
+      const desfazer = revogarCodigoAcesso(u.id)
+      loja.toastDesfazer(`Código de ${u.email} revogado.`, () => tentar(desfazer))
+    } catch (e) {
+      avisar(e)
+    }
+  }
+
+  const reativar = (u: UsuarioCfg) =>
+    tentar(() => {
+      const situacao = reativarConta(u.id)
+      loja.toast(situacao === 'ativo' ? `Conta de ${nomeDe(u)} reativada.` : `${u.email} volta a aguardar o primeiro acesso: gere um código.`)
+    })
 
   const reenviar = (c: Convite) => {
     try {
@@ -141,7 +165,7 @@ export function UsuariosTela() {
     if (convite)
       return (
         <div className="bg-raised shadow-contorno flex min-w-0 flex-col gap-2 rounded-lg p-4 text-sm">
-          <p className="text-pretty">Convite por e-mail {new Date(convite.expira_em).getTime() < Date.parse(agoraDemo()) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
+          <p className="text-pretty">Convite por e-mail {venceu(convite.expira_em) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => reenviar(convite)}>
               Reenviar convite
@@ -155,7 +179,7 @@ export function UsuariosTela() {
     const a = acessoDe(u)
     return (
       <div className="flex flex-col gap-2">
-        <CartaoCodigoAcesso email={u.email} estado={a.estado} expiraEm={a.codigo?.expira_em} liberaEm={(a.codigo?.extras as { bloqueado_ate?: string } | undefined)?.bloqueado_ate} gerando={gerando} onGerar={() => void gerarOutro(u, a.estado)} />
+        <CartaoCodigoAcesso email={u.email} estado={a.estado} expiraEm={a.codigo?.expira_em} liberaEm={(a.codigo?.extras as { bloqueado_ate?: string } | undefined)?.bloqueado_ate} gerando={gerando} onGerar={() => void gerarOutro(u, a.estado)} onRevogar={() => void revogar(u)} />
         <Button type="button" size="sm" variant="ghost" className="text-muted-foreground w-fit rounded-full" onClick={() => void cancelarPorCodigo(u)}>
           <XIcon /> Cancelar conta
         </Button>
@@ -168,7 +192,7 @@ export function UsuariosTela() {
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Equipe"
-          sub={`${ativos} ${ativos === 1 ? 'ativo' : 'ativos'} de 12 no plano · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
+          sub={`${ativos} ${ativos === 1 ? 'ativo' : 'ativos'}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
           acao={
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => setCriando(true)}>
@@ -187,15 +211,20 @@ export function UsuariosTela() {
             <ul className="divide-border/70 flex flex-col divide-y">
               {porCodigo.map((u) => {
                 const a = acessoDe(u)
-                const prazo = a.codigo ? (falta(a.codigo.expira_em) ? `vale por ${falta(a.codigo.expira_em)}` : `venceu em ${quandoCompleto(a.codigo.expira_em)}`) : 'gere um código'
+                const prazo = a.codigo ? (venceu(a.codigo.expira_em) ? `venceu em ${quandoCompleto(a.codigo.expira_em)}` : `vale até ${quandoCompleto(a.codigo.expira_em)}`) : 'não gerado'
                 return (
                   <li key={u.id} data-codigo={u.email} data-estado={a.estado} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 first:pt-0 last:pb-0">
-                    <Pessoa nome={u.email} detalhe={`${rotuloPapel[u.papel]} · ${textoDosSetores(u)} · código ${a.codigo ? prazo : 'não gerado'}`} onAbrir={() => setFicha(u.id)} />
+                    <Pessoa nome={u.email} detalhe={`${rotuloPapel[u.papel]} · ${textoDosSetores(u)} · código ${prazo}`} onAbrir={() => setFicha(u.id)} />
                     <SeloAcesso estado={a.estado} />
                     <span className="flex flex-wrap gap-1">
                       <Button size="sm" variant="ghost" className="rounded-full" disabled={gerando} onClick={() => void gerarOutro(u, a.estado)}>
                         {a.estado === 'sem_codigo' ? 'Gerar código' : 'Gerar outro'}
                       </Button>
+                      {a.codigo && a.estado !== 'vencido' && (
+                        <Button size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={() => void revogar(u)}>
+                          Revogar
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={() => void cancelarPorCodigo(u)}>
                         <XIcon /> Cancelar
                       </Button>
@@ -204,13 +233,12 @@ export function UsuariosTela() {
                 )
               })}
               {convites.map((c) => {
-                const vencido = new Date(c.expira_em).getTime() < Date.parse(agoraDemo())
-                const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.parse(agoraDemo())) / 86_400_000))
+                const vencido = venceu(c.expira_em)
                 const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
                 const setores = (c.setores_propostos ?? []).map((x) => nomeSetor(x as SetorIntegrante)).join(', ')
                 return (
                   <li key={c.id} data-convite={c.destino} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 first:pt-0 last:pb-0">
-                    <Pessoa nome={c.destino} detalhe={`${c.papel_proposto ? rotuloPapel[c.papel_proposto] : 'Membro'} · ${setores || (c.papel_proposto === 'administrador' ? 'todos os setores' : 'sem setor')} · convite por e-mail ${vencido ? 'vencido' : `expira em ${dias} ${dias === 1 ? 'dia' : 'dias'}`}`} onAbrir={u ? () => setFicha(u.id) : undefined} />
+                    <Pessoa nome={c.destino} detalhe={`${c.papel_proposto ? rotuloPapel[c.papel_proposto] : 'Membro'} · ${setores || (c.papel_proposto === 'administrador' ? 'todos os setores' : 'sem setor')} · convite por e-mail ${vencido ? 'vencido' : `vale até ${quandoCompleto(c.expira_em)}`}`} onAbrir={u ? () => setFicha(u.id) : undefined} />
                     {vencido ? <Badge variant="erro">Convite vencido</Badge> : <Badge variant="destaque">Aguardando primeiro acesso</Badge>}
                     <span className="flex flex-wrap gap-1">
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => reenviar(c)}>
@@ -277,7 +305,7 @@ export function UsuariosTela() {
                       </Button>
                     )}
                     {u.situacao === 'desativado' && (
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => mudarConta({ ...u, situacao: 'ativo' })}>
+                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => reativar(u)}>
                         <ArrowCounterClockwiseIcon /> Reativar
                       </Button>
                     )}
@@ -296,7 +324,7 @@ export function UsuariosTela() {
 
       {convidando && (
         <Convidar
-          existentes={usuarios.map((u) => u.email)}
+          existentes={usuarios}
           onFechar={() => setConvidando(false)}
           onConvidar={(u) => {
             try {
@@ -312,7 +340,7 @@ export function UsuariosTela() {
       )}
       {criando && (
         <CriarComCodigo
-          existentes={usuarios.map((u) => u.email)}
+          existentes={usuarios}
           onFechar={() => setCriando(false)}
           onCriado={(g) => {
             setCriando(false)
@@ -357,8 +385,12 @@ function Pessoa({ nome, foto, detalhe, selos, onAbrir }: { nome: string; foto?: 
 
 /** O código recém-gerado: a única vez em que ele aparece. */
 function DialogoCodigo({ gerado, gerando, onGerar, onFechar }: { gerado: CodigoGerado; gerando: boolean; onGerar: () => void; onFechar: () => void }) {
+  const confirmar = useConfirmar()
+  const fecharSemEntregar = async () => {
+    if (await confirmar({ titulo: 'Fechar o código?', descricao: 'Ele não aparece de novo: se ainda não entregou, será preciso gerar outro.', acao: 'Fechar o código' })) onFechar()
+  }
   return (
-    <Dialog open onOpenChange={(v) => !v && onFechar()}>
+    <Dialog open onOpenChange={(v) => !v && void fecharSemEntregar()}>
       {/* Clicar fora não fecha: o código não volta. */}
       <DialogContent className="bg-surface sm:max-w-md" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
@@ -419,11 +451,18 @@ function useDadosDoPapel() {
 
 const emailValido = (e: string) => /^\S+@\S+\.\S+$/.test(e.trim())
 
-function Convidar({ existentes, onFechar, onConvidar }: { existentes: string[]; onFechar: () => void; onConvidar: (u: UsuarioCfg) => void }) {
+/** O porquê de um e-mail já usado, com a saída quando a conta está desativada. */
+function erroDeRepetido(existentes: UsuarioCfg[], email: string) {
+  const u = existentes.find((x) => x.email === email.trim().toLowerCase())
+  if (!u) return undefined
+  return u.situacao === 'desativado' ? 'Conta desativada com esse e-mail: em Pessoas, mostre os desativados e reative.' : 'Já existe uma pessoa com esse e-mail.'
+}
+
+function Convidar({ existentes, onFechar, onConvidar }: { existentes: UsuarioCfg[]; onFechar: () => void; onConvidar: (u: UsuarioCfg) => void }) {
   const [nome, setNome] = useState('')
   const [email, setEmail] = useState('')
   const d = useDadosDoPapel()
-  const repetido = existentes.includes(email.trim().toLowerCase())
+  const repetido = erroDeRepetido(existentes, email)
   const ok = nome.trim() && emailValido(email) && !repetido && (d.papel === 'administrador' || d.vinculos.length > 0)
   return (
     <GavetaFormulario
@@ -451,7 +490,7 @@ function Convidar({ existentes, onFechar, onConvidar }: { existentes: string[]; 
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} />}</Campo>
-        <Campo rotulo="E-mail" erro={repetido ? 'Já existe uma pessoa com esse e-mail.' : undefined}>
+        <Campo rotulo="E-mail" erro={repetido}>
           {(id) => <CampoTexto id={id} tipo="email" valor={email} onMudar={setEmail} />}
         </Campo>
       </div>
@@ -461,12 +500,12 @@ function Convidar({ existentes, onFechar, onConvidar }: { existentes: string[]; 
 }
 
 /** Criação manual: só o e-mail é obrigatório; o resto a pessoa (ou a ficha) completa depois. */
-function CriarComCodigo({ existentes, onFechar, onCriado }: { existentes: string[]; onFechar: () => void; onCriado: (g: CodigoGerado) => void }) {
+function CriarComCodigo({ existentes, onFechar, onCriado }: { existentes: UsuarioCfg[]; onFechar: () => void; onCriado: (g: CodigoGerado) => void }) {
   const loja = useLoja()
   const [email, setEmail] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const d = useDadosDoPapel()
-  const repetido = existentes.includes(email.trim().toLowerCase())
+  const repetido = erroDeRepetido(existentes, email)
   return (
     <GavetaFormulario
       aberta
@@ -475,7 +514,7 @@ function CriarComCodigo({ existentes, onFechar, onCriado }: { existentes: string
       titulo="Criar conta com código"
       descricao="Sem e-mail de convite: o sistema gera um código de uso único, válido por 48 horas, para você entregar por fora. Só o e-mail é obrigatório."
       acao="Criar e gerar código"
-      acaoDesabilitada={!emailValido(email) || repetido || ocupado}
+      acaoDesabilitada={!emailValido(email) || !!repetido || ocupado}
       onAcao={async () => {
         try {
           setOcupado(true)
@@ -486,7 +525,7 @@ function CriarComCodigo({ existentes, onFechar, onCriado }: { existentes: string
         }
       }}
     >
-      <Campo rotulo="E-mail" erro={repetido ? 'Já existe uma pessoa com esse e-mail.' : undefined} ajuda="A pessoa escreve o nome no primeiro acesso.">
+      <Campo rotulo="E-mail" erro={repetido} ajuda="A pessoa escreve o nome no primeiro acesso.">
         {(id) => <CampoTexto id={id} tipo="email" valor={email} onMudar={setEmail} />}
       </Campo>
       <CamposDoPapel papel={d.papel} vinculos={d.vinculos} modelo={d.modelo} onModelo={d.escolherModelo} onPapel={d.setPapel} onVinculos={d.setVinculos} />

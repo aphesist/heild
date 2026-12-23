@@ -6,12 +6,12 @@
 
 | Item do pedido | O que a tela faz | Onde |
 | --- | --- | --- |
-| 1. Duas formas de criar a conta | Configurações › **Equipe** (antes "Usuários"): "Convidar" (e-mail) e "Criar com código" (só o e-mail). Código `XXXX-XXXX-XXXX` de uso único, 48 h, mostrado uma vez, com copiar, validade e gerar outro. Bloco "Aguardando o primeiro acesso" com o estado de cada conta (aguardando, vencido, muitas tentativas, sem código) e cancelar com desfazer | `telas/config/UsuariosTela.tsx`, `equipe-codigo.tsx`, `equipe-ficha.tsx` |
+| 1. Duas formas de criar a conta | Configurações › **Equipe** (antes "Usuários"): "Convidar" (e-mail) e "Criar com código" (só o e-mail). Código `XXXX-XXXX-XXXX` de uso único, 48 h, mostrado uma vez, com copiar, validade (data absoluta) e gerar outro. Bloco "Aguardando o primeiro acesso" com o estado de cada conta (aguardando, vencido, muitas tentativas, sem código), revogar o código e cancelar a conta, com desfazer | `telas/config/UsuariosTela.tsx`, `equipe-codigo.tsx`, `equipe-ficha.tsx` |
 | 2. Primeiro acesso | E-mail e código → quem você é → senha → verificação em duas etapas (obrigatória para Administrador e Gestor) → termo. Recusas: `CODIGO_INVALIDO`, `CODIGO_VENCIDO`, `CODIGO_JA_USADO` e tentativas demais | `telas/login/PrimeiroAcesso.tsx`, `VerificacaoDuasEtapas.tsx`, `passos.tsx` |
 | 3. Segunda etapa e gestão | Entrada com código do app ou de recuperação; configuração forçada de quem precisa e não tem; em Minha conta: ligar, trocar, códigos novos, desligar; o Administrador redefine a de outra pessoa, sem ver nada | `telas/LoginTela.tsx`, `login/SegundaEtapa.tsx`, `login/BlocoVerificacao.tsx` |
 | 4. Diretório | Comunicação interna › Diretório, para todos: foto, nome, cargo, setores, papel, e-mail e telefone; busca, filtro por setor, "Mensagem". Sem custo-hora, salário, horas ou avaliações | `telas/equipe/DiretorioTela.tsx`, `CartaoPessoa.tsx`, `PerfilDeTrabalho.tsx` |
 
-Regras em `nucleo/repositorios/equipe.ts`, com os nomes de ferramenta e de evento do plano. UI Lab: grupo "Equipe e entrada" (código de acesso, primeiro acesso, verificação em duas etapas, cartão de pessoa, diretório). Cenários em `nucleo/semente/cenarios/equipe.ts` (1, 3, 15, 50 e 200 pessoas, textos extremos).
+Regras em `nucleo/repositorios/equipe.ts` e `regras-conta.ts`, com os nomes de ferramenta e de evento do plano. UI Lab: grupo "Equipe e entrada" (código de acesso, primeiro acesso, verificação em duas etapas, cartão de pessoa, diretório). Cenários em `nucleo/semente/cenarios/equipe.ts` (1, 3, 15, 50 e 200 pessoas, textos extremos).
 
 Para ver os estados sem esperar: julia.ramos@ com `VENC-2345-6789` (vencido), lucas@ com `USAD-2345-6789` (já usado) e tiago.moraes@ (convite vencido). Num banco já guardado no navegador, eles aparecem depois de restaurar a demonstração.
 
@@ -40,11 +40,26 @@ Para ver os estados sem esperar: julia.ramos@ com `VENC-2345-6789` (vencido), lu
 - Cherry-pick do 4b4c950 (WF-QA-B): montadores de cenário por módulo e `cen:<nome>` no QA das telas.
 - **Pasta da trilha WF-QA-A:** `telas/interna/AbaEquipe.tsx`, um botão "Diretório" no rodapé.
 
+## Correções da revisão do PR #70 (23/12)
+
+| Achado | O que mudou |
+| --- | --- |
+| 1. Link de convite ativava conta por código | O link só abre com convite por e-mail pendente; conta por código cai no primeiro acesso. `aceitarConvite` confere convite e validade no núcleo e é quem ativa |
+| 2 e 3. Cancelar e reativar; sem volta | Quem nunca entrou reativa como "aguardando", sem código; "Revogar código" mantém a conta; o núcleo recusa ativar por edição |
+| 4. Recarregar zerava o bloqueio | Tentativas e espera gravadas na conta, com a hora de liberação na tela |
+| 5 e 6. Único Administrador | A ficha só trata como único quem é Administrador ativo; o núcleo recusa rebaixar, bloquear ou desativar o último |
+| 7. Segundo fator só na tela | O núcleo lê a política e recusa |
+| 8 e 10. Datas | "Vale até dd/mm/aaaa às 15h"; datas guardadas no relógio da demonstração |
+| 9. Bloqueio pelo relógio da máquina | Exceção registrada em DECISOES |
+| 11. Cancelar sem conferir | Exige conta pendente |
+| 12. Números inventados | Desativar mostra o que está no nome da pessoa e repassa de verdade; o limite de usuários vem da assinatura |
+| 13 a 16 e 19 | Confirmação ao fechar o código; erro tratado ao tirar a foto; contagem de tentativas igual para e-mail com e sem conta; resposta única na entrada; desfazer regrava só os campos da verificação |
+
 ## Desvios e propostas
 
 - Nomes de evento do plano (`conta.codigo_acesso.*`) e os três códigos de recusa, aprovados pela coordenação; o backend ainda precisa se alinhar.
 - Cinco tentativas e 15 minutos de bloqueio, com `LIMITE_TAXA` (o código que o backend já usa para excesso de tentativas): proposta aceita.
-- A verificação obrigatória também para o Gestor é decisão do dono (15/11/2026); o 01 recebe o adendo pela coordenação.
+- Recuperação do único Administrador pelo suporte da Heild: proposta, a confirmar com o dono.
 
 ## Falta (em pastas de outras trilhas)
 

@@ -1,9 +1,10 @@
 import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { salvarContas, usePersistente } from '@/ambiente/loja'
+import { usePersistente } from '@/ambiente/loja'
 import { subinquilinos as subIniciais, type UsuarioCfg } from '@/dados/configuracoes'
 import { useTabela } from '@/nucleo/react'
-import { aceitarConvite, codigoVigente, exigeSegundoFator, extrasDaConta, salvarVerificacao } from '@/nucleo/repositorios/equipe'
+import { banco } from '@/nucleo/banco'
+import { aceitarConvite, codigoVigente, conviteDeEmailPendente, exigeSegundoFator, extrasDaConta, salvarVerificacao } from '@/nucleo/repositorios/equipe'
 import { AceitarConvite } from './login/AceitarConvite'
 import { motivoSeguranca } from './login/passos'
 import { PrimeiroAcesso } from './login/PrimeiroAcesso'
@@ -25,27 +26,31 @@ import { papelExibido, permissoesDe, useSessao } from '@/ambiente/sessao'
  * pelo endereço, antes do login (Fundações 10).
  */
 export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
-  const [email, setEmail] = useState('')
+  const usuariosCfg = useSessao().contas
+  // S09: convite aberto pelo link (#/...?convite=email). O link só vale para conta que ainda espera e
+  // tem convite por e-mail sem resposta; conta criada com código vai para o primeiro acesso.
+  const [link] = useState(() => {
+    const m = window.location.hash.match(/[?&]convite=([^&]+)/)
+    const conta = m ? usuariosCfg.find((u) => u.email === decodeURIComponent(m[1]) && u.situacao === 'convidado') : undefined
+    return conta ? { conta, porEmail: !!conviteDeEmailPendente(banco.ler('convite'), conta.email) } : null
+  })
+  const [email, setEmail] = useState(() => (link && !link.porEmail ? link.conta.email : ''))
   const [senha, setSenha] = useState('')
   const [ver, setVer] = useState(false)
-  const [passo, setPasso] = useState<'senha' | 'codigo' | 'configurar' | 'primeiro' | 'esqueci' | 'enviado' | 'nova_senha' | 'contexto'>('senha')
+  const [passo, setPasso] = useState<'senha' | 'codigo' | 'configurar' | 'primeiro' | 'esqueci' | 'enviado' | 'nova_senha' | 'contexto'>(() => (link && !link.porEmail ? 'primeiro' : 'senha'))
   const [erro, setErro] = useState<string | null>(null)
-  const usuariosCfg = useSessao().contas
   const entidade = useEscritorio()
   const escritorio = { razaoSocial: entidade?.razao_social ?? '' }
   const politica = entidade?.configuracao.segundo_fator
   // O endereço do painel sai do domínio do escritório (marca branca, Fundações 10).
   const dominio = usuariosCfg[0]?.email.split('@')[1] ?? 'escritorio.com.br'
   const titulo = { senha: 'Entrar', codigo: 'Verificação', configurar: 'Proteja a conta', primeiro: 'Primeiro acesso', esqueci: 'Trocar a senha', enviado: 'Confira o e-mail', nova_senha: 'Nova senha', contexto: 'Onde você vai trabalhar' }
-  // S09: convite aberto pelo link (#/...?convite=email) ou pela lista da demonstração; contexto quando a pessoa tem mais de um (modo BPO).
-  const [convite, setConvite] = useState<UsuarioCfg | null>(() => {
-    const m = window.location.hash.match(/[?&]convite=([^&]+)/)
-    return m ? (usuariosCfg.find((u) => u.email === decodeURIComponent(m[1]) && u.situacao === 'convidado') ?? null) : null
-  })
+  // Convite aberto pelo link ou pela lista da demonstração; contexto quando a pessoa tem mais de um (modo BPO).
+  const [convite, setConvite] = useState<UsuarioCfg | null>(() => (link?.porEmail ? link.conta : null))
   const convites = useTabela('convite')
   const linhas = useTabela('usuario')
-  /** Conta criada pelo Administrador com código (e não por convite de e-mail). */
-  const porCodigo = (u: UsuarioCfg) => extrasDaConta(linhas.find((l) => l.id === u.id)).forma_criacao === 'codigo' || !!codigoVigente(convites, u.email)
+  /** Entra por código (criada com código, ou sem convite por e-mail pendente). */
+  const porCodigo = (u: UsuarioCfg) => extrasDaConta(linhas.find((l) => l.id === u.id)).forma_criacao === 'codigo' || !!codigoVigente(convites, u.email) || !conviteDeEmailPendente(convites, u.email)
   const [subs] = usePersistente('cfg.esc.subs', subIniciais)
   const modoBpo = entidade?.modo_bpo ?? false
   const [codigoEmail, setCodigoEmail] = useState('')
@@ -58,11 +63,11 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
 
   const entrar = () => {
     setErro(null)
-    if (!conta) return setErro('E-mail ou senha não conferem.')
+    // Uma resposta só para e-mail sem conta, conta que ainda não entrou e senha errada: a situação
+    // da conta só aparece para quem acerta a senha.
+    if (!conta || conta.situacao === 'convidado' || senha.length < 4) return setErro('E-mail ou senha não conferem. No primeiro acesso, use o código ou o link do convite.')
     if (conta.situacao === 'desativado') return setErro('Esta conta foi desativada pelo Administrador do escritório.')
-    if (conta.situacao === 'convidado') return setErro(porCodigo(conta) ? 'Esta conta ainda não fez o primeiro acesso: use “Primeiro acesso com código”.' : 'Convite ainda não aceito: abra o link que chegou no seu e-mail para criar a senha.')
     if (conta.situacao === 'bloqueado') return setErro('Acesso bloqueado temporariamente. Fale com o Administrador.')
-    if (senha.length < 4) return setErro('E-mail ou senha não conferem.')
     if (conta.segundoFator) return setPasso('codigo')
     if (exigeSegundoFator(conta.papel, politica)) return setPasso('configurar')
     concluirEntrada(conta)
@@ -99,15 +104,20 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
           {convite && (
             <AceitarConvite
               conta={convite}
-              convite={convites.find((c) => c.destino === convite.email && !c.aceito_em)}
+              convite={conviteDeEmailPendente(convites, convite.email)}
               escritorio={escritorio.razaoSocial}
               politica={politica}
               onVoltar={() => setConvite(null)}
               onAceito={async (u, codigos) => {
-                salvarContas(usuariosCfg.map((x) => (x.id === u.id ? u : x)))
-                await aceitarConvite(u.id, codigos)
-                setConvite(null)
-                onEntrar(u.id)
+                try {
+                  await aceitarConvite(u.id, { nome: u.nome, codigosRecuperacao: codigos })
+                  setConvite(null)
+                  onEntrar(u.id)
+                } catch (e) {
+                  setConvite(null)
+                  setPasso('senha')
+                  setErro(e instanceof Error ? e.message : String(e))
+                }
               }}
             />
           )}
@@ -295,8 +305,9 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                     type="button"
                     onClick={() => {
                       if (u.situacao !== 'convidado') return preencher(u.id)
-                      setConvite(porCodigo(u) ? null : u)
-                      if (porCodigo(u)) abrirPrimeiroAcesso(u.email)
+                      const porEmail = !porCodigo(u)
+                      setConvite(porEmail ? u : null)
+                      if (!porEmail) abrirPrimeiroAcesso(u.email)
                       window.scrollTo({ top: 0 })
                     }}
                     aria-pressed={conta?.id === u.id}

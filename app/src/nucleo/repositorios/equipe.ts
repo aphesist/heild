@@ -6,6 +6,7 @@ import { autorizar, ErroPermissao, ErroRegra } from '../permissoes/autorizar'
 import { contextoSistema, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { resumoSimples } from '../semente/equipe-demo'
 import { contextoAtual } from './contexto'
+import { regraDaConta } from './regras-conta'
 import { agora, novoId, registrarEvento } from './repositorio'
 
 /**
@@ -28,9 +29,13 @@ export const BLOQUEIO_MINUTOS = 15
 export const TOTAL_CODIGOS_RECUPERACAO = 8
 
 /**
- * O "agora" das validades: o dia da demonstração, com a hora do relógio. A
- * pausa por tentativas demais é contada no relógio de verdade, porque a pessoa
- * espera por ela.
+ * O "agora" do que se mostra ou se guarda como data: o dia da demonstração, com
+ * a hora do relógio.
+ *
+ * Exceção decidida pela coordenação (DECISOES, 23/12): a pausa por tentativas
+ * demais usa o relógio de verdade. É um contador de minutos, criado e consumido
+ * na mesma sessão; no relógio da demonstração, um bloqueio às 23h50 prenderia a
+ * conta por quase um dia.
  */
 export const agoraDaDemonstracao = () => Date.parse(agoraDemo())
 
@@ -51,6 +56,10 @@ export interface ExtrasConta {
   foto?: string
   verificacao?: Verificacao | null
   termo_aceito_em?: string
+  /** Deixou de aguardar sem ter entrado: reativar devolve à espera, nunca direto a "ativa". */
+  sem_primeiro_acesso?: boolean
+  /** Erros na segunda etapa: ficam na conta, para recarregar a página não zerar a espera. */
+  segunda_etapa?: { tentativas: number; bloqueada_ate?: string | null } | null
 }
 
 export interface ExtrasCodigo {
@@ -64,6 +73,14 @@ export interface ExtrasCodigo {
 export const extrasDaConta = (u: Usuario | undefined): ExtrasConta => (u?.extras ?? {}) as ExtrasConta
 const extrasDoCodigo = (c: Convite) => c.extras as unknown as ExtrasCodigo
 export const ehConviteDeCodigo = (c: Convite) => c.tipo === 'usuario_escritorio' && (c.extras as { forma?: string } | undefined)?.forma === 'codigo'
+
+/** O convite por e-mail ainda sem resposta (vencido ou não): só ele abre o link de convite. */
+export function conviteDeEmailPendente(convites: Convite[], email: string): Convite | undefined {
+  return convites.find((c) => c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && c.destino === email && !c.aceito_em && !c.recusado_em)
+}
+
+/** A política do escritório, lida do banco: quem grava não confia no que a tela manda. */
+const politicaDe = (tx: Transacao) => tx.ler('escritorio')[0]?.configuracao.segundo_fator
 
 /** Administrador e Gestor sempre usam a verificação em duas etapas; o escritório pode exigir de todos. */
 export function exigeSegundoFator(papel: Papel, politica?: string): boolean {
@@ -146,10 +163,17 @@ export interface CodigoGerado {
   expiraEm: string
 }
 
+/** Recusa os códigos ainda abertos de um e-mail (trocado, revogado ou conta cancelada). */
+function recusarCodigos(tx: Transacao, email: string): Convite[] {
+  const abertos = tx.ler('convite').filter((c) => ehConviteDeCodigo(c) && c.destino === email && !c.recusado_em && !c.aceito_em)
+  for (const c of abertos) tx.gravar('convite', { ...c, recusado_em: agoraDemo(), atualizado_em: agora() })
+  return abertos
+}
+
 function gravarCodigo(tx: Transacao, ctx: Contexto, usuario: Usuario, codigoHash: string): string {
   const quando = agora()
   const expira = new Date(agoraDaDemonstracao() + VALIDADE_CODIGO_HORAS * 3_600_000).toISOString()
-  for (const c of tx.ler('convite')) if (ehConviteDeCodigo(c) && c.destino === usuario.email_login && !c.recusado_em && !c.aceito_em) tx.gravar('convite', { ...c, recusado_em: quando, atualizado_em: quando })
+  recusarCodigos(tx, usuario.email_login)
   tx.gravar('convite', {
     id: novoId('cv'),
     escritorio_id: banco.escritorioId ?? '',
@@ -162,7 +186,7 @@ function gravarCodigo(tx: Transacao, ctx: Contexto, usuario: Usuario, codigoHash
     enviado_por: ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : 'sistema',
     extras: { forma: 'codigo', codigo_hash: codigoHash, gerado_em: quando, tentativas: 0 } satisfies ExtrasCodigo as unknown as Record<string, unknown>,
   })
-  tentativasSemConta.delete(usuario.email_login)
+  guardarTentativas(tx, usuario.email_login, null)
   evento(tx, ctx, 'conta.codigo_acesso.gerar', usuario.id, `${nomeDoAtor(ctx.ator)} gerou um código de acesso para ${usuario.email_login} (vale ${VALIDADE_CODIGO_HORAS} horas)`, { valido_ate: expira })
   return expira
 }
@@ -184,15 +208,16 @@ export async function criarContaComCodigo(dados: NovaConta): Promise<CodigoGerad
   const id = novoId('u')
   let expiraEm = ''
   banco.transacao((tx) => {
-    if (tx.ler('usuario').some((u) => u.email_login.toLowerCase() === email)) throw new ErroRegra('Já existe uma pessoa com esse e-mail.')
+    const repetida = tx.ler('usuario').find((u) => u.email_login.toLowerCase() === email)
+    if (repetida) throw new ErroRegra(repetida.situacao === 'desativado' ? 'Já existe uma conta desativada com esse e-mail: em Pessoas, mostre os desativados e reative.' : 'Já existe uma pessoa com esse e-mail.')
     const quando = agora()
     const base = { escritorio_id: banco.escritorioId ?? '', criado_em: quando, atualizado_em: quando }
     const ordem = tx.ler('usuario').reduce((m, u) => Math.max(m, u.ordem ?? 0), 0) + 1
     const usuario: Usuario = { ...base, id, ordem, pessoa_id: `pe-${id}`, nome: email, papel: dados.papel, email_login: email, situacao: 'convidado', segundo_fator: false, ultimo_acesso: 'aguardando o primeiro acesso', preferencias: {}, extras: { sem_nome: true, forma_criacao: 'codigo' } satisfies ExtrasConta as Record<string, unknown> }
     tx.gravar('pessoa', { ...base, id: `pe-${id}`, nome: email, tipo: 'equipe' })
     tx.gravar('usuario', usuario)
-    for (const v of dados.papel === 'administrador' ? [] : dados.vinculos) tx.gravar('vinculo_setor', { ...base, id: `vs-${id}-${v.setor}`, usuario_id: id, setor_id: v.setor, modo: v.modo, vigente_de: quando.slice(0, 10) })
-    ;(dados.excecoes ?? []).forEach((x, i) => tx.gravar('excecao_tela', { ...base, id: `x-${id}-${i}`, usuario_id: id, tela_ou_ferramenta: x.tela, efeito: x.efeito, nivel_max: x.nivel, motivo: x.motivo, vigente_de: quando.slice(0, 10), vigente_ate: null }))
+    for (const v of dados.papel === 'administrador' ? [] : dados.vinculos) tx.gravar('vinculo_setor', { ...base, id: `vs-${id}-${v.setor}`, usuario_id: id, setor_id: v.setor, modo: v.modo, vigente_de: agoraDemo().slice(0, 10) })
+    ;(dados.excecoes ?? []).forEach((x, i) => tx.gravar('excecao_tela', { ...base, id: `x-${id}-${i}`, usuario_id: id, tela_ou_ferramenta: x.tela, efeito: x.efeito, nivel_max: x.nivel, motivo: x.motivo, vigente_de: agoraDemo().slice(0, 10), vigente_ate: null }))
     evento(tx, ctx, 'conta.usuario.salvar', id, `${nomeDoAtor(ctx.ator)} criou a conta de ${email}`)
     expiraEm = gravarCodigo(tx, ctx, usuario, hash)
   })
@@ -215,38 +240,154 @@ export async function gerarCodigoAcesso(usuarioId: Id): Promise<CodigoGerado> {
   return { usuarioId, email, codigo, expiraEm }
 }
 
+/** Só conta que ainda espera o primeiro acesso: o resto se desativa pela ficha. */
+function contaPendente(tx: Transacao, usuarioId: Id): Usuario {
+  const u = contaDe(tx, usuarioId)
+  if (u.situacao !== 'convidado') throw new ErroRegra('Esta conta não está mais aguardando o primeiro acesso.')
+  return u
+}
+
+/** Desfazer de revogar ou cancelar: só enquanto nada novo aconteceu com a conta. */
+function devolverCodigos(tx: Transacao, email: string, codigos: Convite[]) {
+  if (codigoVigente(tx.ler('convite'), email)) throw new ErroRegra('Já existe um código novo valendo para esta conta.')
+  for (const c of codigos) tx.gravar('convite', { ...c, atualizado_em: agora() })
+}
+
 /** Cancela a conta que ainda não entrou: o código deixa de valer e a conta fica desativada. Devolve o desfazer. */
 export function cancelarContaPendente(usuarioId: Id): () => void {
   const ctx = exigir('conta.codigo_acesso.revogar')
   let antes: { usuario: Usuario; codigos: Convite[] } | null = null
   banco.transacao((tx) => {
-    const u = contaDe(tx, usuarioId)
-    const codigos = tx.ler('convite').filter((c) => ehConviteDeCodigo(c) && c.destino === u.email_login && !c.recusado_em && !c.aceito_em)
-    antes = { usuario: u, codigos }
-    const quando = agora()
-    for (const c of codigos) tx.gravar('convite', { ...c, recusado_em: quando, atualizado_em: quando })
-    gravarConta(tx, u, { situacao: 'desativado', ultimo_acesso: 'conta cancelada antes do primeiro acesso' })
+    const u = contaPendente(tx, usuarioId)
+    antes = { usuario: u, codigos: recusarCodigos(tx, u.email_login) }
+    gravarConta(tx, u, { situacao: 'desativado', ultimo_acesso: 'conta cancelada antes do primeiro acesso' }, { sem_primeiro_acesso: true })
     evento(tx, ctx, 'conta.codigo_acesso.revogar', u.id, `${nomeDoAtor(ctx.ator)} cancelou a conta de ${u.email_login}; o código deixou de valer`)
   })
   return () => {
     const a = antes as { usuario: Usuario; codigos: Convite[] } | null
     if (!a) return
     banco.transacao((tx) => {
+      if (contaDe(tx, a.usuario.id).situacao !== 'desativado') throw new ErroRegra('A conta já mudou: nada para desfazer.')
+      devolverCodigos(tx, a.usuario.email_login, a.codigos)
       tx.gravar('usuario', { ...a.usuario, atualizado_em: agora() })
-      for (const c of a.codigos) tx.gravar('convite', { ...c, atualizado_em: agora() })
       evento(tx, ctx, 'conta.usuario.salvar', a.usuario.id, `${nomeDoAtor(ctx.ator)} desfez o cancelamento da conta de ${a.usuario.email_login}`)
     })
   }
 }
 
+/** Revoga o código sem mexer na conta: ela segue aguardando, sem código válido. Devolve o desfazer. */
+export function revogarCodigoAcesso(usuarioId: Id): () => void {
+  const ctx = exigir('conta.codigo_acesso.revogar')
+  let email = ''
+  let codigos: Convite[] = []
+  banco.transacao((tx) => {
+    const u = contaPendente(tx, usuarioId)
+    email = u.email_login
+    codigos = recusarCodigos(tx, email)
+    if (!codigos.length) throw new ErroRegra('Não há código valendo para revogar.')
+    evento(tx, ctx, 'conta.codigo_acesso.revogar', u.id, `${nomeDoAtor(ctx.ator)} revogou o código de acesso de ${email}`)
+  })
+  return () =>
+    banco.transacao((tx) => {
+      const u = contaPendente(tx, usuarioId)
+      devolverCodigos(tx, email, codigos)
+      evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desfez a revogação do código de ${email}`)
+    })
+}
+
+/** Reativa a conta desativada. Quem nunca entrou volta a aguardar o primeiro acesso, sem código válido. */
+export function reativarConta(usuarioId: Id): 'ativo' | 'convidado' {
+  const ctx = exigir('conta.usuario.salvar')
+  let situacao: 'ativo' | 'convidado' = 'ativo'
+  banco.transacao((tx) => {
+    const u = contaDe(tx, usuarioId)
+    if (u.situacao !== 'desativado') throw new ErroRegra('Só uma conta desativada é reativada.')
+    situacao = extrasDaConta(u).sem_primeiro_acesso ? 'convidado' : 'ativo'
+    gravarConta(tx, u, { situacao, ultimo_acesso: situacao === 'convidado' ? 'aguardando o primeiro acesso' : 'reativada agora' })
+    evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} reativou a conta de ${u.email_login}${situacao === 'convidado' ? ', que volta a aguardar o primeiro acesso' : ''}`)
+  })
+  return situacao
+}
+
+/* ---------- Desativação e repasse ---------- */
+
+/** O que está no nome da pessoa agora: tarefas abertas, conversas não resolvidas e setores em que é a responsável padrão. */
+export function pendenciasDe(usuarioId: Id) {
+  return {
+    tarefas: banco.ler('tarefa').filter((t) => !t.arquivado_em && t.responsavel_tipo === 'usuario' && t.responsavel_id === usuarioId && t.status !== 'concluida' && t.status !== 'cancelada'),
+    conversas: banco.ler('conversa').filter((c) => c.responsavel_id === usuarioId && c.status !== 'resolvida'),
+    setores: banco.ler('setor').filter((x) => x.responsavel_padrao_id === usuarioId),
+  }
+}
+
+/**
+ * Desativa a conta e repassa o que estava no nome dela, numa gravação só. A
+ * conversa de um setor que a outra pessoa não tem volta como "nova", sem
+ * responsável.
+ */
+export function desativarConta(usuarioId: Id, paraId: Id | null): { tarefas: number; conversas: number; setores: number } {
+  const ctx = exigir('conta.usuario.salvar')
+  const feito = { tarefas: 0, conversas: 0, setores: 0 }
+  banco.transacao((tx) => {
+    const u = contaDe(tx, usuarioId)
+    const quando = agora()
+    const para = paraId ? contaDe(tx, paraId) : undefined
+    if (para && (para.id === u.id || para.situacao !== 'ativo')) throw new ErroRegra('Repasse para uma pessoa ativa.')
+    const conta = regraDaConta(u, { ...u, situacao: 'desativado', ultimo_acesso: 'desativada agora' }, tx.ler('usuario'))
+    const { tarefas, conversas, setores } = pendenciasDe(u.id)
+    if ((tarefas.length || conversas.length || setores.length) && !para) throw new ErroRegra('Escolha para quem repassar o que está no nome dela.')
+    gravarConta(tx, conta, {})
+    evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desativou a conta de ${u.nome}`)
+    if (!para) return
+    for (const t of tarefas) {
+      tx.gravar('tarefa', { ...t, responsavel_id: para.id, extras: { ...t.extras, responsavel_nome: para.nome, responsavel_tipo_tela: 'pessoa', responsavel_setor: undefined }, atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'tarefa.reatribuir', ferramenta: 'tarefa.reatribuir', texto: `${nomeDoAtor(ctx.ator)} passou “${t.titulo}” de ${u.nome} para ${para.nome}`, setor_id: t.setor_id, cliente_id: t.cliente_id ?? null, resultado_ref: t.id })
+    }
+    const doSetor = new Set(tx.ler('vinculo_setor').filter((v) => v.usuario_id === para.id && !v.vigente_ate).map((v) => v.setor_id))
+    for (const c of conversas) {
+      const atende = para.papel === 'administrador' || doSetor.has(c.setor_id)
+      const tela = c.extras?.tela as Record<string, unknown> | undefined
+      tx.gravar('conversa', { ...c, responsavel_id: atende ? para.id : null, status: atende ? c.status : 'nova', ...(tela ? { extras: { ...c.extras, tela: { ...tela, responsavel: atende ? para.nome : undefined } } } : {}), atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'conversa.atualizar', ferramenta: 'conversa.atualizar', texto: atende ? `${nomeDoAtor(ctx.ator)} passou uma conversa de ${u.nome} para ${para.nome}` : `A conversa que era de ${u.nome} voltou como nova: ${para.nome} não atende o setor`, setor_id: c.setor_id, cliente_id: c.cliente_id ?? null, resultado_ref: c.id })
+    }
+    for (const x of setores) {
+      tx.gravar('setor', { ...x, responsavel_padrao_id: para.id, atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'setor.configurar', ferramenta: 'setor.configurar', texto: `${nomeDoAtor(ctx.ator)} pôs ${para.nome} como responsável padrão de ${x.nome_exibido}`, resultado_ref: x.id })
+    }
+    Object.assign(feito, { tarefas: tarefas.length, conversas: conversas.length, setores: setores.length })
+  })
+  return feito
+}
+
 /* ---------- Primeiro acesso ---------- */
+
+const SEM_SEGUNDO_FATOR = 'Para este papel a verificação em duas etapas é obrigatória: configure antes de entrar.'
+
+/** O fim do primeiro acesso, por código ou por convite: a única porta de "convidado" para "ativa". */
+function ativarConta(tx: Transacao, u: Usuario, nome: string, hashes: string[] | null, mais: Partial<ExtrasConta> = {}) {
+  const quando = agoraDemo()
+  gravarConta(tx, u, { nome, situacao: 'ativo', segundo_fator: !!hashes, ultimo_acesso: 'agora (primeiro acesso)' }, { sem_nome: false, sem_primeiro_acesso: false, termo_aceito_em: quando, ...mais, ...(hashes ? { verificacao: { codigos: hashes, ligada_em: quando } } : {}) })
+  const pessoa = tx.obter('pessoa', u.pessoa_id)
+  if (pessoa) tx.gravar('pessoa', { ...pessoa, nome, atualizado_em: agora() })
+}
 
 /** Os códigos de recusa da API (o bloqueio usa o de limite de taxa). */
 export type MotivoRecusa = 'CODIGO_INVALIDO' | 'CODIGO_VENCIDO' | 'CODIGO_JA_USADO' | 'LIMITE_TAXA'
 export type Conferencia = { ok: true; usuarioId: Id; conviteId: Id } | { ok: false; motivo: MotivoRecusa; restantes?: number; liberaEm?: string }
 
-/** Tentativas com e-mail sem código: contam igual, para a tela não revelar quem tem conta. */
-const tentativasSemConta = new Map<string, { n: number; ate?: number }>()
+/**
+ * Tentativas com e-mail sem código: contam igual e duram o mesmo que as de uma
+ * conta (no banco), para a tela não revelar quem tem conta.
+ */
+const chaveTentativas = (email: string) => `equipe:tentativas:${resumoSimples(email)}`
+type Tentativas = { n: number; ate?: string | null }
+const tentativasSemConta = (email: string) => banco.obter('registro_tela', chaveTentativas(email))?.valor as Tentativas | undefined
+function guardarTentativas(tx: Transacao, email: string, valor: Tentativas | null) {
+  const id = chaveTentativas(email)
+  const atual = tx.obter('registro_tela', id)
+  if (!valor) return atual ? tx.remover('registro_tela', id) : undefined
+  tx.gravar('registro_tela', { ...(atual ?? { id, escritorio_id: banco.escritorioId ?? '', criado_em: agora() }), valor, atualizado_em: agora() })
+}
 
 /**
  * Confere e-mail e código. "Vencido" e "já usado" só aparecem para quem tem o
@@ -261,7 +402,8 @@ export async function conferirCodigo(emailDigitado: string, codigo: string): Pro
     .filter((c) => ehConviteDeCodigo(c) && c.destino === email)
     .sort((a, b) => extrasDoCodigo(b).gerado_em.localeCompare(extrasDoCodigo(a).gerado_em))
   const vigente = codigoVigente(banco.ler('convite'), email)
-  const bloqueio = vigente ? extrasDoCodigo(vigente).bloqueado_ate : tentativasSemConta.get(email)?.ate
+  const semConta = vigente ? undefined : tentativasSemConta(email)
+  const bloqueio = vigente ? extrasDoCodigo(vigente).bloqueado_ate : semConta?.ate
   if (bloqueio && new Date(bloqueio).getTime() > Date.now()) return { ok: false, motivo: 'LIMITE_TAXA', liberaEm: new Date(bloqueio).toISOString() }
 
   // Código revogado ou trocado conta como código errado.
@@ -275,11 +417,11 @@ export async function conferirCodigo(emailDigitado: string, codigo: string): Pro
     }
   }
 
-  const anteriores = vigente ? extrasDoCodigo(vigente).tentativas : (tentativasSemConta.get(email)?.n ?? 0)
+  const anteriores = vigente ? extrasDoCodigo(vigente).tentativas : (semConta?.n ?? 0)
   const n = (bloqueio ? 0 : anteriores) + 1
   const ate = n >= MAX_TENTATIVAS ? new Date(Date.now() + BLOQUEIO_MINUTOS * 60_000) : null
   if (vigente) banco.transacao((tx) => tx.gravar('convite', { ...vigente, extras: { ...vigente.extras, tentativas: ate ? 0 : n, bloqueado_ate: ate?.toISOString() ?? null }, atualizado_em: agora() }))
-  else tentativasSemConta.set(email, { n: ate ? 0 : n, ate: ate?.getTime() })
+  else banco.transacao((tx) => guardarTentativas(tx, email, { n: ate ? 0 : n, ate: ate?.toISOString() ?? null }))
   if (ate) return { ok: false, motivo: 'LIMITE_TAXA', liberaEm: ate.toISOString() }
   return { ok: false, motivo: 'CODIGO_INVALIDO', restantes: MAX_TENTATIVAS - n }
 }
@@ -302,29 +444,33 @@ export async function concluirPrimeiroAcesso(d: PrimeiroAcesso): Promise<void> {
   banco.transacao((tx) => {
     const u = contaDe(tx, d.usuarioId)
     const c = tx.obter('convite', d.conviteId)
-    if (!c || c.aceito_em || c.recusado_em || u.situacao !== 'convidado') throw new ErroRegra('Este código não vale mais. Peça um novo ao Administrador do escritório.')
+    if (!c || !ehConviteDeCodigo(c) || c.destino !== u.email_login || c.aceito_em || c.recusado_em || u.situacao !== 'convidado') throw new ErroRegra('Este código não vale mais. Peça um novo ao Administrador do escritório.')
+    if (!hashes && exigeSegundoFator(u.papel, politicaDe(tx))) throw new ErroRegra(SEM_SEGUNDO_FATOR)
     if (new Date(c.expira_em).getTime() <= agoraDaDemonstracao()) throw new ErroRegra('O código venceu enquanto você preenchia. Peça um novo ao Administrador do escritório.')
-    const quando = agora()
-    tx.gravar('convite', { ...c, aceito_em: quando, atualizado_em: quando })
-    gravarConta(tx, u, { nome, situacao: 'ativo', segundo_fator: !!hashes, ultimo_acesso: 'agora (primeiro acesso)' }, { sem_nome: false, termo_aceito_em: quando, ...(d.telefone?.trim() ? { telefone: d.telefone.trim() } : {}), ...(hashes ? { verificacao: { codigos: hashes, ligada_em: quando } } : {}) })
-    const pessoa = tx.obter('pessoa', u.pessoa_id)
-    if (pessoa) tx.gravar('pessoa', { ...pessoa, nome, atualizado_em: quando })
+    const quando = agoraDemo()
+    tx.gravar('convite', { ...c, aceito_em: quando, atualizado_em: agora() })
+    ativarConta(tx, u, nome, hashes, d.telefone?.trim() ? { telefone: d.telefone.trim() } : {})
     evento(tx, ctx, 'conta.codigo_acesso.usar', u.id, `${nome} fez o primeiro acesso com o código`)
     if (hashes) evento(tx, ctx, 'conta.segundo_fator.ligar', u.id, `${nome} ligou a verificação em duas etapas`)
   })
 }
 
-/** Aceite do convite por e-mail (01, 2.4): fecha o convite e guarda a verificação configurada ali. */
-export async function aceitarConvite(usuarioId: Id, codigosRecuperacao: string[] | null): Promise<void> {
-  const hashes = codigosRecuperacao ? await Promise.all(codigosRecuperacao.map(resumo)) : null
+/** Aceite do convite por e-mail (01, 2.4): só com convite vigente; fecha o convite e ativa a conta. */
+export async function aceitarConvite(usuarioId: Id, d: { nome: string; codigosRecuperacao: string[] | null }): Promise<void> {
+  const nome = d.nome.trim()
+  if (!nome) throw new ErroRegra('Diga o seu nome.')
+  const hashes = d.codigosRecuperacao ? await Promise.all(d.codigosRecuperacao.map(resumo)) : null
   const ctx = contextoSistema
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
-    const quando = agora()
-    for (const c of tx.ler('convite')) if (c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && c.destino === u.email_login && !c.aceito_em && !c.recusado_em) tx.gravar('convite', { ...c, aceito_em: quando, atualizado_em: quando })
-    gravarConta(tx, u, {}, { termo_aceito_em: quando, ...(hashes ? { verificacao: { codigos: hashes, ligada_em: quando } } : {}) })
-    evento(tx, ctx, 'conta.convite.aceitar', u.id, `${u.nome} aceitou o convite`)
-    if (hashes) evento(tx, ctx, 'conta.segundo_fator.ligar', u.id, `${u.nome} ligou a verificação em duas etapas`)
+    const convite = conviteDeEmailPendente(tx.ler('convite'), u.email_login)
+    if (u.situacao !== 'convidado' || !convite) throw new ErroRegra('Este convite não vale mais. Se a sua conta foi criada com código, use “Primeiro acesso com código”.')
+    if (new Date(convite.expira_em).getTime() <= agoraDaDemonstracao()) throw new ErroRegra('Este convite venceu. Peça ao Administrador do escritório para reenviar.')
+    if (!hashes && exigeSegundoFator(u.papel, politicaDe(tx))) throw new ErroRegra(SEM_SEGUNDO_FATOR)
+    tx.gravar('convite', { ...convite, aceito_em: agoraDemo(), atualizado_em: agora() })
+    ativarConta(tx, u, nome, hashes)
+    evento(tx, ctx, 'conta.convite.aceitar', u.id, `${nome} aceitou o convite`)
+    if (hashes) evento(tx, ctx, 'conta.segundo_fator.ligar', u.id, `${nome} ligou a verificação em duas etapas`)
   })
 }
 
@@ -341,16 +487,16 @@ export async function salvarVerificacao(usuarioId: Id, codigos: string[], opcoes
     // Na entrada ainda não há sessão: a senha certa é a prova de quem é.
     const nome = u.segundo_fator ? 'conta.segundo_fator.trocar' : 'conta.segundo_fator.ligar'
     const ctx = opcoes.naEntrada ? contextoSistema : exigirDono(nome, usuarioId)
-    gravarConta(tx, u, { segundo_fator: true }, { verificacao: { codigos: hashes, ligada_em: agora() } })
+    gravarConta(tx, u, { segundo_fator: true }, { verificacao: { codigos: hashes, ligada_em: agoraDemo() } })
     evento(tx, ctx, nome, u.id, u.segundo_fator ? `${u.nome} trocou o aplicativo da verificação em duas etapas` : `${u.nome} ligou a verificação em duas etapas`)
   })
 }
 
-export function desligarVerificacao(usuarioId: Id, politica?: string): void {
+export function desligarVerificacao(usuarioId: Id): void {
   const ctx = exigirDono('conta.segundo_fator.desligar', usuarioId)
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
-    if (exigeSegundoFator(u.papel, politica)) throw new ErroRegra('A verificação em duas etapas é obrigatória para o seu papel.')
+    if (exigeSegundoFator(u.papel, politicaDe(tx))) throw new ErroRegra('A verificação em duas etapas é obrigatória para o seu papel.')
     gravarConta(tx, u, { segundo_fator: false }, { verificacao: null })
     evento(tx, ctx, 'conta.segundo_fator.desligar', u.id, `${u.nome} desligou a verificação em duas etapas`)
   })
@@ -364,7 +510,7 @@ export async function gerarCodigosRecuperacao(usuarioId: Id): Promise<string[]> 
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
     if (!u.segundo_fator) throw new ErroRegra('Ligue a verificação em duas etapas antes.')
-    gravarConta(tx, u, {}, { verificacao: { codigos: hashes, ligada_em: extrasDaConta(u).verificacao?.ligada_em ?? agora() } })
+    gravarConta(tx, u, {}, { verificacao: { codigos: hashes, ligada_em: extrasDaConta(u).verificacao?.ligada_em ?? agoraDemo() } })
     evento(tx, ctx, 'conta.segundo_fator.gerar_codigos', u.id, `${u.nome} gerou novos códigos de recuperação`)
   })
   return codigos
@@ -377,7 +523,7 @@ export async function usarCodigoRecuperacao(usuarioId: Id, codigo: string): Prom
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
     const v = extrasDaConta(u).verificacao
-    if (!v?.codigos.includes(hash)) return
+    if (esperaDaSegundaEtapa(u) || !v?.codigos.includes(hash)) return
     ok = true
     gravarConta(tx, u, {}, { verificacao: { ...v, codigos: v.codigos.filter((c) => c !== hash) } })
     evento(tx, contextoSistema, 'conta.segundo_fator.usar_codigo', u.id, `${u.nome} entrou com um código de recuperação (restam ${v.codigos.length - 1})`)
@@ -393,17 +539,55 @@ export function redefinirVerificacao(usuarioId: Id): () => void {
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
     antes = u
-    gravarConta(tx, u, { segundo_fator: false }, { verificacao: null })
+    gravarConta(tx, u, { segundo_fator: false }, { verificacao: null, segunda_etapa: null })
     evento(tx, ctx, 'conta.segundo_fator.redefinir', u.id, `${nomeDoAtor(ctx.ator)} redefiniu a verificação em duas etapas de ${u.nome}`)
   })
   return () => {
     const a = antes
     if (!a) return
     banco.transacao((tx) => {
-      tx.gravar('usuario', { ...a, atualizado_em: agora() })
-      evento(tx, ctx, 'conta.usuario.salvar', a.id, `${nomeDoAtor(ctx.ator)} desfez a redefinição da verificação de ${a.nome}`)
+      // Só o que a redefinição tirou: o resto da conta pode ter mudado de lá para cá.
+      const u = contaDe(tx, a.id)
+      if (u.segundo_fator) throw new ErroRegra('A pessoa já configurou uma verificação nova.')
+      gravarConta(tx, u, { segundo_fator: a.segundo_fator }, { verificacao: extrasDaConta(a).verificacao ?? null })
+      evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desfez a redefinição da verificação de ${u.nome}`)
     })
   }
+}
+
+/* ---------- Tentativas da segunda etapa ---------- */
+
+/** Até quando a segunda etapa espera (relógio de verdade); vazio se não está esperando. */
+export function esperaDaSegundaEtapa(u: Usuario | undefined, quando = Date.now()): string | undefined {
+  const ate = extrasDaConta(u).segunda_etapa?.bloqueada_ate
+  return ate && Date.parse(ate) > quando ? ate : undefined
+}
+
+export function errouSegundaEtapa(usuarioId: Id): { liberaEm: string } | { restantes: number } {
+  let resultado: { liberaEm: string } | { restantes: number } = { restantes: MAX_TENTATIVAS }
+  banco.transacao((tx) => {
+    const u = contaDe(tx, usuarioId)
+    const espera = esperaDaSegundaEtapa(u)
+    if (espera) return void (resultado = { liberaEm: espera })
+    const antes = extrasDaConta(u).segunda_etapa
+    const n = (antes?.bloqueada_ate ? 0 : (antes?.tentativas ?? 0)) + 1
+    const ate = n >= MAX_TENTATIVAS ? new Date(Date.now() + BLOQUEIO_MINUTOS * 60_000).toISOString() : null
+    gravarConta(tx, u, {}, { segunda_etapa: { tentativas: ate ? 0 : n, bloqueada_ate: ate } })
+    resultado = ate ? { liberaEm: ate } : { restantes: MAX_TENTATIVAS - n }
+  })
+  return resultado
+}
+
+export function acertouSegundaEtapa(usuarioId: Id): void {
+  banco.transacao((tx) => {
+    const u = contaDe(tx, usuarioId)
+    if (extrasDaConta(u).segunda_etapa) gravarConta(tx, u, {}, { segunda_etapa: null })
+  })
+}
+
+/** Sem outro Administrador ativo, ninguém no escritório redefine a verificação desta conta. */
+export function ehUnicoAdministrador(u: Usuario | undefined, contas: Usuario[]): boolean {
+  return !!u && u.papel === 'administrador' && u.situacao === 'ativo' && !contas.some((x) => x.id !== u.id && x.papel === 'administrador' && x.situacao === 'ativo')
 }
 
 /* ---------- Perfil de trabalho (o que o diretório mostra) ---------- */
