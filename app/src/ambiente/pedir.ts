@@ -21,6 +21,7 @@ export function usePedirIntegrante() {
       nome,
       fazendo,
       pedir: () => {
+        if (!loja.podeSimular()) return
         loja.iniciarTrabalho(fluxoDaTarefa(t, quem.id, nome), { tarefaId: t.id })
         loja.toast(`Começou ${t.codigo} · ${t.cliente}.`, { modulo: 'inicio', aba: 'time', integrante: quem.id }, 'Acompanhar', { tipo: 'integrante', setor: quem.setor, estado: 'trabalhando' })
       },

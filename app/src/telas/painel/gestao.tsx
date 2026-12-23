@@ -895,6 +895,7 @@ function Pauta() {
   const clientes = useClientesE()
   const [gerando, setGerando] = useState(false)
   const gerar = () => {
+    if (!loja.podeSimular()) return
     setGerando(true)
     loja.iniciarTrabalho({ id: `s04-pauta-${Date.now()}`, integrante: 'i-geral', setor: 'geral', titulo: 'Pauta da reunião semanal', inicio: 'Vou juntar os atrasos, os riscos e as pendências da semana.', etapas: ['Lendo as tarefas atrasadas de cada setor', 'Separando as ocorrências críticas', 'Juntando as pendências paradas com o cliente'], seg: 1.4, fim: { texto: 'A pauta da reunião está pronta na aba Gestão.', aviso: 'Pauta semanal pronta' } })
     window.setTimeout(() => {

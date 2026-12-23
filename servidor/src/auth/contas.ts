@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { autorizar, codigoDaNegacao, comBanco, nomeDoAtor, novoIdPadrao, registrarEvento, type Contexto, type Registro } from '@heild/dominio'
+import { passouDoTeto, prazoDoPedido } from '@heild/processos'
 import { config } from '../config.ts'
 import { noEscritorio, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from '../executor/banco-servidor.ts'
@@ -29,14 +30,22 @@ import type { Sessao } from './sessao.ts'
 export interface AuthAdmin {
   /** Convida por e-mail (o Supabase manda o link). Devolve o id do login. */
   convidar(email: string): Promise<string>
-  /** Cria o login sem mandar e-mail (o primeiro acesso é pelo código). Devolve o id do login. */
-  criar(email: string): Promise<string>
+  /**
+   * Cria o login sem mandar e-mail (o primeiro acesso é pelo código). Devolve o id do login. O `id` é sempre o
+   * mesmo para a mesma conta: a tentativa que parou no meio acha o login que ela criou, e nunca o de outra pessoa.
+   */
+  criar(email: string, id: string): Promise<string>
   definirSenha(authId: string, senha: string): Promise<void>
 }
 
 export function authAdminSupabase(url: string, chave: string): AuthAdmin {
-  const pedir = async (metodo: string, caminho: string, corpo: unknown) => {
-    const r = await fetch(`${url}/auth/v1${caminho}`, { method: metodo, headers: { apikey: chave, authorization: `Bearer ${chave}`, 'content-type': 'application/json' }, body: JSON.stringify(corpo) })
+  const pedir = async (metodo: string, caminho: string, corpo?: unknown) => {
+    // Sobra tempo para gravar o que veio daqui: sem isso, o servidor cortaria o pedido com o login já criado.
+    const p = prazoDoPedido()
+    const espera = p ? Math.max(1_000, p.ate - Date.now() - 1_000) : 10_000
+    const r = await fetch(`${url}/auth/v1${caminho}`, { method: metodo, headers: { apikey: chave, authorization: `Bearer ${chave}`, 'content-type': 'application/json' }, ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }), signal: AbortSignal.timeout(espera) }).catch(() => {
+      throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'O serviço de login não respondeu a tempo: tente de novo.' })
+    })
     const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
     if (r.ok) return j
     if (r.status === 422 && /already|registered|exists/i.test(JSON.stringify(j))) throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: 'Esse e-mail já tem login no Heild.' })
@@ -53,7 +62,16 @@ export function authAdminSupabase(url: string, chave: string): AuthAdmin {
       }
       return String((await pedir('POST', '/invite', { email })).id)
     },
-    criar: async (email) => String((await pedir('POST', '/admin/users', { email, email_confirm: true })).id),
+    criar: async (email, id) => {
+      try {
+        return String((await pedir('POST', '/admin/users', { id, email, email_confirm: true })).id)
+      } catch (e) {
+        if (!(e instanceof ErroApi) || e.codigo !== 'ID_EM_USO') throw e
+        const meu = await pedir('GET', `/admin/users/${id}`).catch(() => null)
+        if (meu && String(meu.email).toLowerCase() === email.toLowerCase()) return id
+        throw e
+      }
+    },
     definirSenha: async (id, senha) => void (await pedir('PUT', `/admin/users/${id}`, { password: senha })),
   }
 }
@@ -63,9 +81,9 @@ export function authAdminMemoria() {
   const logins = new Map<string, string>()
   const senhas = new Map<string, string>()
   const convites: string[] = []
-  const novo = (email: string) => {
+  const novo = (email: string, id: string = randomUUID()) => {
+    if (logins.get(id) === email.toLowerCase()) return id
     if ([...logins.values()].includes(email.toLowerCase())) throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: 'Esse e-mail já tem login no Heild.' })
-    const id = randomUUID()
     logins.set(id, email.toLowerCase())
     return id
   }
@@ -77,7 +95,7 @@ export function authAdminMemoria() {
       // Reenviar: o mesmo login recebe o link de novo.
       return [...logins.entries()].find(([, e]) => e === email.toLowerCase())?.[0] ?? novo(email)
     },
-    criar: async (email) => novo(email),
+    criar: async (email, id) => novo(email, id),
     definirSenha: async (id, senha) => void senhas.set(id, senha),
   }
   return a
@@ -139,9 +157,18 @@ function exigirQuemGerenciaContas(s: Sessao) {
   if (!d.permitido) throw new ErroApi(codigoDaNegacao(d.motivo), { mensagem: d.motivo, ferramenta: 'conta.usuario.salvar' })
 }
 
+/** O id do login de uma conta: o mesmo a cada tentativa. */
+function idDoLogin(escritorioId: string, usuarioId: string): string {
+  const h = createHash('sha256').update(`heild:login:${escritorioId}:${usuarioId}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
 /**
  * Cria a conta (pessoa, usuário `convidado`, setores, carteira e o convite) pelo executor, e
  * depois o login e o acesso: convite por e-mail ou código. Devolve o código uma vez só.
+ *
+ * São duas gravações, com o serviço de login no meio. Se a segunda parte não termina, a resposta diz que a
+ * conta existe, e repetir com a mesma chave completa o que faltou.
  */
 export async function convidar(sql: Sql, s: Sessao, bruto: unknown, chave: string | null): Promise<Resultado> {
   try {
@@ -150,8 +177,15 @@ export async function convidar(sql: Sql, s: Sessao, bruto: unknown, chave: strin
     if (!e.success) throw erroDeEntrada(e.error.issues)
     const d = e.data
     const email = d.email.toLowerCase()
-    const [jaExiste] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select id from usuario where lower(email_login) = ${email}`)
-    if (jaExiste) throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: `Já existe uma conta com o e-mail ${email} neste escritório.` })
+    const contaDoEmail = () =>
+      noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
+        const [conta] = await tx`select u.id, u.situacao, a.auth_id from usuario u left join conta_auth a on a.usuario_id = u.id where lower(u.email_login) = ${email}`
+        const [pedido] = conta && chave ? await tx`select 1 from idempotencia where chave = ${chave} and ferramenta = 'equipe.convidar'` : []
+        return conta ? { id: String(conta.id), situacao: String(conta.situacao), auth_id: conta.auth_id ? String(conta.auth_id) : null, deste_pedido: !!pedido } : null
+      })
+    const jaExiste = await contaDoEmail()
+    if (jaExiste && !jaExiste.deste_pedido)
+      throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: `Já existe uma conta com o e-mail ${email} neste escritório.${jaExiste.situacao === 'convidado' && !jaExiste.auth_id ? ' Falta o acesso dela: envie o convite ou gere o código por lá.' : ''}` })
     const agora = new Date()
     const usuarioId = novoIdPadrao('u')
     const pessoaId = novoIdPadrao('pe')
@@ -165,9 +199,20 @@ export async function convidar(sql: Sql, s: Sessao, bruto: unknown, chave: strin
     ]
     const r = await executar(sql, { sessao: s, comando: { tipo: 'linhas', gravar, remover: [] } as never, chave, validarApenas: false, rotulo: 'equipe.convidar', confiavel: false, entradaOriginal: d })
     if (r.status !== 200) return r
-    const acesso = await darAcesso(sql, s, usuarioId, d.metodo)
+    const conta = r.repetida ? await contaDoEmail() : { id: usuarioId, situacao: 'convidado', auth_id: null }
+    if (!conta) throw new ErroApi('NAO_ENCONTRADO', { campo: 'email', mensagem: `A conta de ${email} não existe mais.` })
     const corpo = r.corpo as Record<string, unknown>
-    return { status: 200, corpo: { ...corpo, dados: { usuario_id: usuarioId, ...acesso } } }
+    // Já estava completo: o e-mail não sai de novo. O código sai outro, porque o primeiro só existiu na resposta perdida.
+    if (conta.auth_id && (d.metodo === 'email' || conta.situacao !== 'convidado')) return { status: 200, corpo: { ...corpo, dados: { usuario_id: conta.id, metodo: d.metodo } }, repetida: true }
+    try {
+      return { status: 200, corpo: { ...corpo, dados: { usuario_id: conta.id, ...(await darAcesso(sql, s, conta.id, d.metodo)) } } }
+    } catch (x) {
+      const erro = traduzir(x)
+      if (erro.status === 500) console.error('[heild] erro interno no acesso da conta nova:', x)
+      const motivo = erro.status >= 500 ? '' : ` (${erro.message})`
+      const mensagem = `A conta de ${d.nome} foi criada, mas ${d.metodo === 'email' ? 'o convite não foi confirmado' : 'o código de acesso não saiu'}${motivo}. Tente de novo para completar.`
+      return { status: erro.status, corpo: new ErroApi(erro.codigo, { campo: erro.campo, mensagem, detalhes: { usuario_id: conta.id, conta_criada: true } }).corpo() }
+    }
   } catch (x) {
     const erro = traduzir(x)
     if (erro.status === 500) console.error('[heild] erro interno ao criar conta:', x)
@@ -217,7 +262,7 @@ async function darAcesso(sql: Sql, s: Sessao, usuarioId: string, metodo: 'email'
   const auth = authAdmin()
   // Convite por e-mail: o Supabase manda o link (de novo, se já havia login). Código: o login nasce sem e-mail.
   const email = String(u.email_login)
-  const authId = metodo === 'email' ? await auth.convidar(email) : u.auth_id ? String(u.auth_id) : await auth.criar(email)
+  const authId = metodo === 'email' ? await auth.convidar(email) : u.auth_id ? String(u.auth_id) : await auth.criar(email, idDoLogin(s.claims.escritorio_id, usuarioId))
   if (u.auth_id && String(u.auth_id) !== authId) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O login do Supabase deste e-mail não é o ligado à conta.' })
   const codigo = metodo === 'codigo' ? novoCodigo() : undefined
   const expira = metodo === 'codigo' ? new Date(Date.now() + VALIDADE_CODIGO_MS).toISOString() : undefined
@@ -232,6 +277,9 @@ async function darAcesso(sql: Sql, s: Sessao, usuarioId: string, metodo: 'email'
       texto: metodo === 'codigo' ? `${nomeDoAtor(s.ctx.ator)} gerou um código de primeiro acesso para ${u.nome} (vale 48 h)` : `${nomeDoAtor(s.ctx.ator)} enviou o convite por e-mail para ${u.nome}`,
       ref: usuarioId,
     })
+  }).catch((e: unknown) => {
+    if (passouDoTeto(e) && metodo === 'email') throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'O convite pode ter saído, mas não ficou registrado: envie de novo.' })
+    throw e
   })
   return { metodo, ...(codigo ? { codigo, expira_em: expira } : {}) }
 }
@@ -266,6 +314,9 @@ export async function primeiroAcesso(sql: Sql, bruto: unknown): Promise<Resultad
       const usado = await tx`update codigo_primeiro_acesso set usado_em = now() where id = ${c.id} and usado_em is null and revogado_em is null returning id`
       if (!usado.length) throw new ErroApi('CODIGO_JA_USADO')
       await evento(tx, { sub: 'sistema', escritorio_id: String(c.escritorio_id), sid: null }, { ator: { tipo: 'sistema' }, origem: 'tela' } as Contexto, { nome: 'conta.codigo_acesso.usar', texto: `${u.nome} definiu a senha no primeiro acesso (código entregue pelo Administrador)`, ref: String(u.id) })
+    }).catch((x: unknown) => {
+      if (passouDoTeto(x)) throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'A senha foi aceita, mas o primeiro acesso não terminou: tente de novo com o mesmo código.' })
+      throw x
     })
     return { status: 200, corpo: { resultado: 'ok', dados: { email: String(u.email_login), exige_mfa: config.mfaPapeis.includes(String(u.papel)) } } }
   } catch (x) {

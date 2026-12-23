@@ -170,6 +170,7 @@ export function useAgenteS02() {
   const { usuario } = useSessao()
   return useCallback(
     (p: PedidoTrabalhoS02): string | undefined => {
+      if (!loja.podeSimular()) return
       const integrante = integranteDoSetor(p.setor)
       const seg = p.seg ?? 1.2
       const id = `s02-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
