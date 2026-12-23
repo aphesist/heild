@@ -952,6 +952,9 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await esperar(async () => (await a.sql`select erro from execucao where id = ${x.execucao_id}`)[0]!.erro?.codigo === 'MANIFESTACAO_EM_DUVIDA')
     a.relogio.passar(25 * 3600)
     await a.c.ronda()
+    const situacao = async () => (await a.sql`select situacao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]!.situacao as string
+    // A ronda perguntou à SEFAZ outra vez, e durante a pergunta ninguém responde por ela: espera voltar à lista.
+    await esperar(async () => (await situacao()) === 'em_duvida')
     expect(await avisos('em-duvida:')).toHaveLength(1)
     expect(await avisos('conclusiva-em-duvida:')).toHaveLength(2)
     const enviados = () => m.pedidos('nfe').filter((p) => p.caminho.includes('RecepcaoEvento')).length
