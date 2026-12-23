@@ -86,6 +86,8 @@ export const CONFIG_PADRAO: ConfigCrm = {
 export interface AssinaturaDeCartao {
   assinar: (escritorio_id: string, cartao: Record<string, unknown>) => string
   confere: (escritorio_id: string, cartao: Record<string, unknown>) => boolean
+  /** O selo da decisão (`selarCartao`), com a chave privada, que só a API tem. É a última escrita da decisão. */
+  selar: (tx: Tx, cartao_id: string) => Promise<void>
 }
 
 export interface DepsCrm {
@@ -397,6 +399,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       // Quem está na lista tira da fila o que não vale, e nada do que o cartão guarda é lido.
       const dados = { cartao_id: c.id, status: 'recusado', resultado: null }
       await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'recusado', decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, resposta = ${tx.json(dados)} where id = ${c.id}`)
+      await d.assinatura.selar(tx, c.id)
       await d.eventos.gravar(tx, ctx, { nome: 'aprovacao.decidir', ferramenta: 'aprovacao.decidir', nivel: 'executar', resultado: 'recusado', texto: `${nomeDoAtor(ctx.ator)} recusou um cartão que não confere com a assinatura do servidor`, aprovacao_id: c.id, resultado_ref: c.id })
       return { resultado: 'ok', dados }
     }
@@ -415,6 +418,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }
     await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, argumentos_editados = ${mudou ? tx.json(p.argumentos_editados as never) : null}, resposta = ${tx.json(dados as never)} where id = ${c.id}`)
+    await d.assinatura.selar(tx, c.id)
     await d.eventos.gravar(tx, ctx, { nome: 'aprovacao.decidir', ferramenta: args.crm, nivel: 'executar', resultado: p.decisao === 'recusar' ? 'recusado' : 'aprovado', texto: `${nomeDoAtor(ctx.ator)} ${p.decisao === 'recusar' ? 'recusou' : 'aprovou'}: ${f?.pedido ?? c.resumo_humano}`, cliente_id: args.alvo.cliente_id, setor: args.alvo.setor_id, aprovacao_id: c.id, resultado_ref: c.id })
     return { resultado: 'ok', dados }
   })

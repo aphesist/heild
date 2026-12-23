@@ -67,8 +67,8 @@ function decisaoDoMotor(c: Record<string, unknown>) {
   if (c.decisao === 'aprovado' && editou) return 'editar'
   return ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(c.decisao)] ?? c.decisao
 }
-/** A chave do webhook vai no endereço e vale como segredo: o log guarda só de que conector é. */
-const semChave = (url: string) => url.replace(/^(\/v1\/webhooks\/[^/?]+\/).*/, '$1[chave]')
+/** A chave do webhook vai no endereço e vale como segredo, e o desafio da Meta traz o token de verificação na consulta: o log guarda só de que conector é. */
+const semChave = (url: string) => url.replace(/^(\/v1\/webhooks\/[^/?]+[/?]).*/, '$1[chave]')
 const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)

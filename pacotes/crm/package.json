@@ -15,12 +15,15 @@
     "lint": "oxlint -c ../../app/.oxlintrc.json src testes scripts",
     "test": "vitest run",
     "banco": "HEILD_PG_BANCO=heild_e6 bash ../processos/scripts/banco.sh",
+    "publicar": "tsx scripts/publicar.ts",
     "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {
+    "@heild/conectores": "0.1.0",
     "@heild/conectores-abertos": "0.1.0",
     "@heild/dominio": "0.1.0",
     "@heild/integrantes": "0.1.0",
+    "@heild/notas": "0.1.0",
     "@heild/processos": "0.1.0",
     "zod": "^4.6.7",
     "pg-boss": "^12.38.2"

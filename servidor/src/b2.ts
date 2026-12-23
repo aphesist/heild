@@ -9,6 +9,7 @@ import {
   FornecedorDemonstracao,
   ligacaoDosProcedimentos,
   RegistroFerramentas,
+  selarCartao,
   type BaseExtensao,
   type ContextoExec,
   type DefinicaoFerramenta,
@@ -16,7 +17,7 @@ import {
 } from '@heild/processos'
 import { extensaoConectoresAbertos, portaCnpjAberto } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
-import { extensaoCrm, gesEmailTriar, type ExtensaoCrm } from '@heild/crm'
+import { extensaoCrm, gesEmailTriar, type AssinaturaDeCartao, type ExtensaoCrm } from '@heild/crm'
 import { extensaoConectores, type Conectores } from '@heild/conectores'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
 import { assinarCartao, assinaturaConfere } from './executor/assinatura.ts'
@@ -50,8 +51,8 @@ for (const o of ligacao.operacoes) {
 /** Nomes das operações de processo (a rota responde 202 `em_execucao`). */
 export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome))
 
-/** O cartão do CRM é assinado e conferido pela mesma função dos cartões do executor. */
-const assinatura = { assinar: assinarCartao, confere: assinaturaConfere }
+/** O cartão do CRM é assinado e conferido pela mesma função dos cartões do executor, e a decisão leva o mesmo selo. */
+const assinatura: AssinaturaDeCartao = { assinar: assinarCartao, confere: assinaturaConfere, selar: (tx, id) => selarCartao(tx, id, config.chaveDoCartao) }
 
 /** A extensão do CRM de cada processo ligado: a rota precisa dela para o cartão e o webhook. */
 const crms = new WeakMap<Processos, ExtensaoCrm>()

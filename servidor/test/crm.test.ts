@@ -1,7 +1,7 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, generateKeyPairSync } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
+import { criarProcessos, FornecedorDemonstracao, type Processos, colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { extensaoIntegrantes, instalarIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar } from '@heild/crm'
 import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
@@ -40,7 +40,7 @@ const mensagem = (sessao: string, id: string) =>
 beforeAll(async () => {
   Object.assign(process.env, { HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: HMAC, HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET: APP_SECRET, HEILD_SEGREDO_WHATSAPP_CLOUD_VERIFY_TOKEN: VERIFICACAO })
   // Instala o esquema da fila (é do worker); aqui ele não roda job nenhum.
-  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, confere: assinaturaConfere } })] })
+  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, confere: assinaturaConfere, selar: async () => {} } })] })
   proc = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, relogios: false, processos: proc })
   await instalarIntegrantes(adm as never, ESC, {})
@@ -104,6 +104,15 @@ describe('webhook', () => {
     expect([certo.statusCode, certo.body]).toEqual([200, '1158201444'])
     expect((await app.inject({ method: 'GET', url: url('errado') })).statusCode).toBe(403)
     expect((await app.inject({ method: 'GET', url: '/v1/webhooks/whatsapp_web' })).statusCode).toBe(404)
+  })
+  it('o token do desafio não vai para o log, nem no nível mais falante', async () => {
+    const linhas: string[] = []
+    const comLog = criarApp({ logs: { write: (l) => void linhas.push(l) }, relogios: false, processos: proc })
+    for (const token of [VERIFICACAO, 'token-errado-do-log']) await comLog.inject({ method: 'GET', url: `/v1/webhooks/whatsapp_cloud?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}` })
+    // Sem o `close`, que desligaria a fila dos outros testes: aqui só o log interessa.
+    const tudo = linhas.join('\n')
+    expect(tudo).toContain('/v1/webhooks/whatsapp_cloud?[chave]')
+    for (const x of [VERIFICACAO, 'token-errado-do-log', 'verify_token']) expect(tudo).not.toContain(x)
   })
   it('sem a fila ligada: 503, para o provedor tentar de novo', async () => {
     const semFila = criarApp({ logs: false, relogios: false })
@@ -203,9 +212,15 @@ describe('cartão do CRM', () => {
     expect(deFora.status).toBe(403)
     const token = await entrar(app, { escritorio_id: ESC, usuario_id: k!.pode_aprovar[0] })
     const decidir = () => ferramenta(app, token, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
-    const d = await decidir()
+    // A decisão do cartão do CRM leva o selo da API, como a de qualquer outro.
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const antes = config.chaveDoCartao
+    config.chaveDoCartao = privateKey
+    const d = await decidir().finally(() => void (config.chaveDoCartao = antes))
     expect(d.status, JSON.stringify(d.corpo)).toBe(200)
     expect((await decidir()).status).toBe(200)
+    const [c] = (await adm`select ${colunasDaDecisao(adm as never)} from cartao_aprovacao c where c.escritorio_id = ${ESC} and c.id = ${cartao_id}`) as unknown as [DecisaoDoCartao & { selo: string }]
+    expect([c.status, seloConfere(c, c.selo, publicKey)]).toEqual(['aprovado', true])
     expect(await adm`select 1 from entrega_mensagem where escritorio_id = ${ESC} and canal_id = 'canal-api'`).toHaveLength(1)
     const cadeia = await ferramenta(app, admin, 'auditoria.verificar_cadeia', {}, { chave: null })
     expect(cadeia.status, JSON.stringify(cadeia.corpo)).toBe(200)

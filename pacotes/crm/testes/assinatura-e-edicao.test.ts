@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { hashDe } from '@heild/processos'
-import { comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { colunasDaDecisao, hashDe, seloConfere, type DecisaoDoCartao } from '@heild/processos'
+import { PAR, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O cartão do CRM segue as duas regras do servidor (BE-MCP.md): nasce assinado, e a edição é fechada por padrão. */
 const sql = sqlAdmin()
@@ -74,6 +74,21 @@ describe('o cartão do CRM é assinado pelo servidor', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: id, decisao: 'aprovar' })).rejects.toMatchObject(recusado).finally(() => log.mockRestore())
     expect(await entregasDe(sql, c.esc)).toHaveLength(0)
+  })
+})
+
+describe('a decisão do cartão do CRM é selada pela API', () => {
+  it('aprovada, editada, recusada e a do cartão que não confere; o selo cobre o que foi executado', async () => {
+    const c = await cenario()
+    const novo = () => pedir(c, 'conversa.responder', { conversa_id: c.cv.id, texto: 'Bom dia' })
+    const torto = await novo()
+    await porFora((t) => t`update cartao_aprovacao set argumentos_hash = 'outro' where id = ${torto}`)
+    for (const [cartao_id, d, status] of [[await novo(), { decisao: 'aprovar' }, 'aprovado'], [await novo(), { decisao: 'editar', argumentos_editados: { texto: 'Boa tarde' } }, 'editado_e_aprovado'], [await novo(), { decisao: 'recusar' }, 'recusado'], [torto, { decisao: 'recusar' }, 'recusado']] as const) {
+      await decidir(m, c.esc, 'u-gestora', { cartao_id, ...d })
+      const [l] = (await sql`select ${colunasDaDecisao(sql as never)} from cartao_aprovacao c where c.id = ${cartao_id}`) as unknown as [DecisaoDoCartao & { selo: string }]
+      expect([l.status, seloConfere(l, l.selo, PAR.publicKey)]).toEqual([status, true])
+      expect(seloConfere({ ...l, argumentos_editados: { texto: 'Outro' }, status: 'editado_e_aprovado' }, l.selo, PAR.publicKey)).toBe(false)
+    }
   })
 })
 

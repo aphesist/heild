@@ -16,7 +16,7 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: urlDeTeste('heild_e6_teste') },
+    env: { DATABASE_URL: urlDeTeste('heild_e6_teste'), HEILD_WORKER_LOCAL: '1' },
     globalSetup: ['./testes/preparar.ts'],
     fileParallelism: false,
     testTimeout: 90_000,

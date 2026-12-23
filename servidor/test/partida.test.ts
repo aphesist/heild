@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -11,6 +11,8 @@ import { config } from '../src/config.ts'
 /** A partida da API fora do ambiente local, com o processo de verdade: o que ela exige e o que ela não liga. */
 const raiz = path.resolve(import.meta.dirname, '..')
 const sorteado = () => randomBytes(32).toString('hex')
+/** A chave privada do selo da decisão, só da API. */
+const CHAVE = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
 const HMAC = sorteado()
 const APP_SECRET = sorteado()
 const portaLivre = () =>
@@ -58,6 +60,7 @@ describe('a partida fora do ambiente local', () => {
     ['HEILD_DEMONSTRACAO', { HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
     ['HEILD_SEGREDO_TOKEN', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_CARTAO: sorteado() }],
     ['HEILD_SEGREDO_CARTAO', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado() }],
+    ['HEILD_CARTAO_CHAVE_PRIVADA', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
   ])('sem %s, não sobe e diz o que falta', async (falta, env) => {
     const r = await subir(env as Record<string, string>)
     await r.parar()
@@ -66,7 +69,7 @@ describe('a partida fora do ambiente local', () => {
   })
 
   it.each(['0', '1'])('com tudo definido e HEILD_DEMONSTRACAO=%s, sobe com o CRM e sem o WhatsApp não oficial', async (demonstracao) => {
-    const r = await subir({ HEILD_DEMONSTRACAO: demonstracao, HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() })
+    const r = await subir({ HEILD_DEMONSTRACAO: demonstracao, HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado(), HEILD_CARTAO_CHAVE_PRIVADA: CHAVE })
     try {
       expect(r.codigo, r.saida).toBeNull()
       const corpo = '{}'
