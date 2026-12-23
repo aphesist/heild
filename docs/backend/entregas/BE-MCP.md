@@ -222,7 +222,15 @@ A revisão leu o `da2c025`. O que faltava entrou no `2daf3bc`.
 
 ## Testes
 
-Três rodadas completas em andamento depois das correções da revisão; os números entram aqui ao final.
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, já com o #60 e o #61. Três rodadas de cada suíte, todas iguais:
+
+| Suíte | Resultado |
+|---|---|
+| MCP aberto (`npm run test:mcp`) | 152 passaram |
+| API (`npm test`) | 158 passaram, 2 pulados (os da nuvem) |
+| Motor (`npm run test:b2`) | 38 passaram |
+| Integrantes (`npm run test:b3`) | 78 passaram |
+| Typecheck, lint, tipos do app e contratos | sem erro |
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
 
