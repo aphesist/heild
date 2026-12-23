@@ -43,7 +43,7 @@ npm run typecheck && npm run lint
 cd servidor && npx tsx --tsconfig tsconfig.json ../pacotes/timesheet/scripts/volume.ts 1    # e 10
 ```
 
-Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios), `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura) `timesheet-revisao.test.ts` (hora em dobro, anomalia, o que o colega lê, ausência) e `timesheet-horas.test.ts` (sobreposição, retenção, derivação sobre lançamento, o que cada um recebe).
+Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios), `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura) `timesheet-revisao.test.ts` (hora em dobro, anomalia, o que o colega lê, ausência), `timesheet-horas.test.ts` (sobreposição, retenção, derivação sobre lançamento, o que cada um recebe) e `timesheet-modelo.test.ts` (200 sequências sorteadas contra um modelo de quartos de hora; a falha imprime a semente, que se repete com `SEMENTE_MODELO=<n> RODADAS_MODELO=1`).
 
 A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (giro, desvincular, inscrição estadual, captura na configuração e CNPJ alfanumérico).
 
@@ -184,7 +184,7 @@ Todos os testes novos estão em `servidor/test/timesheet-horas.test.ts` e caem s
 
 ## Quinta revisão do PR #66: achado → o que foi feito
 
-Testes em `servidor/test/timesheet-horas.test.ts`.
+Testes em `servidor/test/timesheet-horas.test.ts`. Os de impasse (`40P01`/`55P03`) e o de "um erro não para os outros" são de cobertura: passam também sem a correção, e não contam entre os que caem.
 
 | # | O que foi feito | Teste |
 | --- | --- | --- |
@@ -205,11 +205,30 @@ Testes em `servidor/test/timesheet-horas.test.ts`.
 - `execucao.obter` devolve `custo.centavos` e `custo_centavos` por passo mesmo com o custo restrito (`motor.ts`, arquivo de outras trilhas). A coordenação passa à BE-SYNC na leva 2.
 - A extensão (`ext-navegador`) não tem a lista de bloqueio nova nem a regra `xn--`: fica para a trilha da extensão.
 
+## Sexta revisão do PR #66: achado → o que foi feito
+
+Testes em `servidor/test/timesheet-horas.test.ts` e no novo `timesheet-modelo.test.ts`.
+
+| # | O que foi feito | Teste |
+| --- | --- | --- |
+| 1 | O trecho em disputa anotado no cronômetro (`extras.marca_cronometro`) só volta enquanto houver pedaço vivo dele no período em que correu; quando o último é descartado, movido ou trocado, a marca perde o efeito. O que estava todo em disputa continua voltando | descartar os dois, mover os dois, descartar um só; e o modelo (no código anterior, falha com este caso) |
+| 2 | O trecho volta com cliente, atividade, setor, tarefa, rótulo, `faturavel` e descrição do pedaço vivo mais próximo, não com a cópia antiga | corrigir o cliente antes da decisão |
+| 3 | `contestar` recusa sessão estimada | recusa |
+| 4 | Quando a original é de mês fechado, a marca passa a uma linha de registro no mês aberto (`extras.registro_de`), e o trecho que volta começa no primeiro instante aberto | substituir e descartar; encolher, descartar, esticar e sair |
+| 4 | Lançar por cima de sessão que começou em mês fechado segue recusado (`COMPETENCIA_FECHADA`), agora dizendo por quê e a partir de que hora dá (ver desvio 15) | mensagem e o lançamento seguinte |
+| 5 | Descarte revisto depois de um pedido recusado: a trilha segue `recusada`; a volta vai em `contestacao.volta` | `status` e `volta` |
+| 6 | A anomalia revista (com o total visto) vai para a sessão confirmada | confirmar sem mudar um dia longo |
+| 7 | Cooperativas de crédito por lista de nomes, no rótulo inteiro (Sicoob, Sicredi e Unicred também como começo): `viacredi`, `cecred`, `credicoamo`, `primacredi`, `uniprime`, `credisis`, `sisprime`, `portal-sicoob`; `cresolucoes.com.br` deixa de ser barrado | cada endereço |
+| Teste | `fechar_mes`: a marca de **outra** pessoa que chega durante o fechamento fica para o relógio | falha sem a correção da quinta revisão |
+| Teste | Sequências sorteadas, semente fixa, de lançar, editar, mover, descartar, confirmar, contestar, decidir (com `ajuste`), parar cronômetro e derivar; a cada passo, o total do dia, a falta de sobreposição e nada de 409 ou 500. Fora da CI, mais 2.500 sequências de 9 passos e 1.500 de 18 sem divergência | `timesheet-modelo.test.ts` |
+
 ## O que o adaptador `api` da tela precisa chamar
 
 **Fora da demonstração, `/v1/operacoes` recusa `sessoes.*`, `itensConfirmacao.*`, `ausencias.*`, `vinculosExtensao.*` e `pulsos.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
 Ligar a tela à API é da BE-SYNC; o encaixe do Timesheet entra nesse momento. Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+
+Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparece hoje como "recusada por…", sem falar do ajuste; a tela precisa mostrar `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
 
 Da quinta revisão: `contestacao` pode vir com `anteriores[]`, `ajuste` e `so_gestor`; uma sessão ajustada continua com `status: 'recusada'` (o pedido foi recusado) e a tela deve mostrar também o `ajuste`. `decidir_contestacao` numa sessão já ajustada exige `ajuste`.
 
@@ -282,6 +301,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
 | 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
 | 14 | Contestar um descarte usa `timesheet.contestar` e a decisão usa `timesheet.decidir_contestacao` | Sem ferramenta nova |
+| 15 | **Proposta:** a sessão que começou num mês fechado e passa da meia-noite (só dado antigo ou importado: a derivação parte na virada) não se corta nem se substitui; lança-se a partir do fim dela | Ela entrou inteira na fotografia do mês: cortar mudaria o mês fechado, e lançar por cima cobraria a hora duas vezes |
 
 ## O que falta
 

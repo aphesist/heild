@@ -33,8 +33,12 @@ const BLOQUEADOS = [
   'onedrive.com', 'mediafire.com', 'pcloud.com', 'mail.protonmail.com', 'webmail.locaweb.com.br', 'zoho.com.br',
 ]
 
-/** As cooperativas de crédito, pelo nome (cada uma tem vários endereços, em `.com.br` e `.coop.br`). */
-const COOPERATIVA_DE_CREDITO = /^(sicoob|sicredi|cresol|unicred|ailos)/
+/**
+ * As cooperativas de crédito, pelo nome (cada uma tem vários endereços, em `.com.br` e `.coop.br`).
+ * O nome inteiro, entre pontos ou hífens; só Sicoob, Sicredi e Unicred valem também como começo.
+ */
+const COOPERATIVAS_DE_CREDITO = new Set(['cresol', 'cresolbaser', 'ailos', 'viacredi', 'cecred', 'credicoamo', 'primacredi', 'uniprime', 'credisis', 'sisprime', 'sisprimedobrasil'])
+const COMECO_DE_COOPERATIVA = /^(sicoob|sicredi|unicred)/
 
 /** A exceção ao bloqueio da Caixa: as páginas do FGTS, o endereço exato (a confirmar com o contador do piloto). */
 const FGTS_DA_CAIXA = new Set(['conectividadesocial.caixa.gov.br', 'conectividade.caixa.gov.br', 'empregador.caixa.gov.br', 'consulta-crf.caixa.gov.br'])
@@ -51,7 +55,7 @@ export function dominioDePortalAceito(d: string): boolean {
   if (getDomain(host, { allowPrivateDomains: true }) === null) return false
   if (FGTS_DA_CAIXA.has(d)) return true
   if (BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))) return false
-  if (host.split('.').some((r) => COOPERATIVA_DE_CREDITO.test(r))) return false
+  if (host.split(/[.-]/).some((r) => COOPERATIVAS_DE_CREDITO.has(r) || COMECO_DE_COOPERATIVA.test(r))) return false
   if (!d.startsWith('*.')) return true
   return EMBUTIDOS.some((b) => b.startsWith('*.') && casa(host, b))
 }

@@ -192,7 +192,7 @@ function conferirPartes(u: string, partes: { inicio: string; fim: string }[], e:
   const cruzam = [...todas.values()]
   // Quem decide por outra pessoa não recebe o que há no horário dela (pode ser de outro setor).
   if (cruzam.length && !detalhar) throw new ErroRegra('A correção cruza tempo que a pessoa já tem registrado: recuse e peça o horário certo.')
-  conferirCruzamentos(cruzam, escolha, faixaEm(e))
+  conferirCruzamentos(cruzam, escolha, e)
   return cruzam
 }
 
@@ -283,8 +283,27 @@ const competenciaDe = (e: Escritorio_, instanteMs: number) => diaLocal(instanteM
 
 /** Um trecho de uma capturada cortada, como sessão que volta a contar. */
 function pedacoDe(e: Escritorio_, s: SessaoTrabalho, p: Faixa, quando: string): SessaoTrabalho {
-  const { cortes: _, ...extras } = (s.extras ?? {}) as Record<string, unknown>
+  const { cortes: _, marca_cronometro: __, registro_de: ___, ...extras } = (s.extras ?? {}) as Record<string, unknown>
   return { ...s, id: `ss-${randomUUID()}`, criado_em: quando, atualizado_em: quando, substituida_por: null, cortada_por_sessao_id: null, extras, inicio: iso(p.inicio), fim: iso(p.fim), ao_vivo: false, fora_da_jornada: foraDaJornada(p.inicio, p.fim, e) }
+}
+
+/** O trecho de um cronômetro que estava em disputa quando ele parou: o período do cronômetro. */
+const marcaDe = (s: SessaoTrabalho) => s.extras?.marca_cronometro as { inicio: string; fim: string } | undefined
+
+/** Os pedaços que ainda contam do cronômetro de uma marca, no período em que ele correu. */
+function pedacosVivos(linhas: SessaoTrabalho[], marca: SessaoTrabalho): SessaoTrabalho[] {
+  const periodo = faixaDaSessao(marcaDe(marca)!)
+  return linhas.filter((s) => s.usuario_dono_id === marca.usuario_dono_id && s.extras?.cronometro_id === marca.extras?.cronometro_id && contando(s) && !!comum(faixaDaSessao(s), periodo))
+}
+
+/** O primeiro instante, a partir de `ms`, que não está num mês fechado. */
+function apartirDoAberto(e: Escritorio_, ms: number): number {
+  let t = ms
+  while (e.fechadas.has(competenciaDe(e, t))) {
+    const [ano, mes] = competenciaDe(e, t).split('-').map(Number)
+    t = instante(`${mes === 12 ? ano + 1 : ano}-${String((mes % 12) + 1).padStart(2, '0')}-01`, '00:00', e.fuso)
+  }
+  return t
 }
 
 /**
@@ -295,26 +314,34 @@ function pedacoDe(e: Escritorio_, s: SessaoTrabalho, p: Faixa, quando: string): 
  */
 function devolvendo<T>(e: Escritorio_, fazer: () => T): T {
   const b = bancoAtual()
-  const antes = new Map(b.ler('sessao_trabalho').filter(contando).map((s) => [s.id, { ...s }]))
-  const r = fazer()
   const linhas = () => b.ler('sessao_trabalho')
+  const inicial = linhas().map((s) => ({ ...s }))
+  const r = fazer()
   const depois = new Map(linhas().map((s) => [s.id, s]))
+  // O cronômetro cujo último pedaço saiu (descartado, movido ou trocado) não volta mais: a marca
+  // do trecho em disputa perde o efeito. O que nunca teve pedaço (todo em disputa) continua valendo.
+  for (const marca of linhas().filter((s) => marcaDe(s) && cortesDe(s).length))
+    if (pedacosVivos(inicial, marca).length && !pedacosVivos(linhas(), marca).length) b.transacao((tx) => tx.gravar('sessao_trabalho', { ...marca, extras: { ...marca.extras, cortes: [] } }))
   const perdeu = new Map<string, Faixa[]>()
-  for (const s of antes.values()) {
+  for (const s of inicial.filter(contando)) {
     const n = depois.get(s.id)
     const resto = subtrair(faixaDaSessao(s), n && contando(n) ? [faixaDaSessao(n)] : [])
     if (resto.length) perdeu.set(s.id, resto)
   }
   if (!perdeu.size) return r
   const quando = agoraIso()
+  // A linha de mês fechado não se escreve: a marca dela passa para um registro no mês aberto.
+  const registros = new Map(linhas().flatMap((s) => (s.extras?.registro_de ? [[String(s.extras.registro_de), s.id] as const] : [])))
   // Do corte mais novo para o mais antigo: a camada de cima volta antes da que está por baixo dela.
   const afetados = linhas()
-    .filter((o) => o.ator_tipo === 'pessoa' && o.substituida_por && o.cortada_por_sessao_id)
+    .filter((o) => o.ator_tipo === 'pessoa' && o.substituida_por && o.cortada_por_sessao_id && !registros.has(o.id))
     .flatMap((o) => cortesDe(o).filter((c) => perdeu.has(c.por)).map((c) => ({ id: o.id, c })))
     .sort((x, y) => y.c.em.localeCompare(x.c.em))
   for (const { id, c } of afetados) {
-    const o = linhas().find((s) => s.id === id)!
-    const cortado = faixaDaSessao(c)
+    const o = linhas().find((s) => s.id === (registros.get(id) ?? id))!
+    const atual = cortesDe(o).find((x) => x.por === c.por && x.em === c.em && !!comum(faixaDaSessao(x), faixaDaSessao(c)))
+    if (!atual) continue
+    const cortado = faixaDaSessao(atual)
     const livres = perdeu.get(c.por)!.flatMap((f) => comum(f, cortado) ?? [])
     if (!livres.length) continue
     const herdados: Corte[] = []
@@ -324,17 +351,38 @@ function devolvendo<T>(e: Escritorio_, fazer: () => T): T {
         const t = comum(livre, faixaDaSessao(n))
         if (t) herdados.push({ por: n.id, inicio: iso(t.inicio), fim: iso(t.fim), em: c.em })
       }
-      for (const p of subtrair(livre, cobrem.map(faixaDaSessao)))
-        if (p.fim - p.inicio >= 60_000 && !e.fechadas.has(competenciaDe(e, p.inicio))) b.transacao((tx) => tx.gravar('sessao_trabalho', pedacoDe(e, o, p, quando)))
+      for (const p of subtrair(livre, cobrem.map(faixaDaSessao))) {
+        const trecho = { inicio: apartirDoAberto(e, p.inicio), fim: p.fim }
+        if (trecho.fim - trecho.inicio < 60_000) continue
+        // O trecho do cronômetro volta como o pedaço vivo mais perto dele está hoje (a pessoa pode ter corrigido).
+        const perto = marcaDe(o) ? pedacosVivos(linhas(), o).sort((x, y) => distancia(faixaDaSessao(x), trecho) - distancia(faixaDaSessao(y), trecho))[0] : undefined
+        const base = perto ? ({ ...o, ...campos(perto) } as SessaoTrabalho) : o
+        b.transacao((tx) => tx.gravar('sessao_trabalho', pedacoDe(e, base, trecho, quando)))
+      }
     }
-    // A marca fica na linha original; a de um mês fechado não se escreve.
-    if (e.fechadas.has(competenciaDe(e, Date.parse(o.inicio)))) continue
-    const resto = subtrair(cortado, livres).map((p) => ({ ...c, inicio: iso(p.inicio), fim: iso(p.fim) }))
-    const igual = (x: Corte) => x.por === c.por && x.inicio === c.inicio && x.fim === c.fim && x.em === c.em
-    const cortes = [...cortesDe(o).filter((x) => !igual(x)), ...resto, ...herdados]
-    b.transacao((tx) => tx.gravar('sessao_trabalho', { ...o, extras: { ...o.extras, cortes } }))
+    const resto = subtrair(cortado, livres).map((p) => ({ ...atual, inicio: iso(p.inicio), fim: iso(p.fim) }))
+    const cortes = [...cortesDe(o).filter((x) => x !== atual), ...resto, ...herdados]
+    if (!e.fechadas.has(competenciaDe(e, Date.parse(o.inicio)))) {
+      b.transacao((tx) => tx.gravar('sessao_trabalho', { ...o, extras: { ...o.extras, cortes } }))
+      continue
+    }
+    const inicio = apartirDoAberto(e, cortado.inicio)
+    if (inicio >= cortado.fim) continue
+    const abertos = cortes.flatMap((x) => {
+      const de = apartirDoAberto(e, Date.parse(x.inicio))
+      return de < Date.parse(x.fim) ? [{ ...x, inicio: iso(de) }] : []
+    })
+    const registro = { ...o, id: `ss-${randomUUID()}`, criado_em: quando, atualizado_em: quando, inicio: iso(inicio), fim: iso(cortado.fim), substituida_por: c.por, cortada_por_sessao_id: c.por, extras: { ...o.extras, registro_de: id, cortes: abertos } }
+    b.transacao((tx) => tx.gravar('sessao_trabalho', registro))
+    registros.set(id, registro.id)
   }
   return r
+}
+
+const distancia = (a: Faixa, b: Faixa) => Math.max(0, b.inicio - a.fim, a.inicio - b.fim)
+const campos = (s: SessaoTrabalho) => {
+  const x = s as ComVersoes
+  return { cliente_id: x.cliente_id, atividade_id: x.atividade_id, setor_id: x.setor_id, tarefa_id: x.tarefa_id, rotulo: x.rotulo, pacote: x.pacote, faturavel: x.faturavel, descricao: x.descricao }
 }
 
 type Revisada = { revisada_em?: string | null; total_revisto_seg?: number }
@@ -379,13 +427,15 @@ function substituindo<T>(e: Escritorio_, cruzam: SessaoTrabalho[], escolha: Esco
   const r = fazer()
   const novas = b.ler('sessao_trabalho').filter((s) => !antes.has(s.id))
   if (!novas.length) return r
-  const anomalia = original?.anomalia && !(original.anomalia as { revisada_em?: string | null }).revisada_em ? original.anomalia : null
+  // Revista ou não: a revisão (com o total visto) vale para o que nasce da mesma sessão.
+  const anomalia = original?.anomalia ?? null
+  const cronometro = original?.extras?.cronometro_id
   // O repositório monta a sessão nova sem o que só o lançamento tem.
   const lancamento = original as ComVersoes | undefined
   const do_lancamento = lancamento ? { faturavel: lancamento.faturavel, descricao: lancamento.descricao } : {}
   b.transacao((tx) =>
     novas.forEach((n) =>
-      tx.gravar('sessao_trabalho', { ...n, ...do_lancamento, pacote: pacoteDe(n.atividade_id, n.setor_id), fora_da_jornada: foraDaJornada(Date.parse(n.inicio), Date.parse(n.fim), e), ...(anomalia ? { anomalia } : {}) }),
+      tx.gravar('sessao_trabalho', { ...n, ...do_lancamento, pacote: pacoteDe(n.atividade_id, n.setor_id), fora_da_jornada: foraDaJornada(Date.parse(n.inicio), Date.parse(n.fim), e), ...(anomalia ? { anomalia } : {}), ...(cronometro ? { extras: { ...n.extras, cronometro_id: cronometro } } : {}) }),
     ),
   )
   if (escolha === 'substituir') marcarSubstituidas(cruzam, novas[0].id)
@@ -524,6 +574,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (s && s.usuario_dono_id === pessoaDoCtx(contextoAtual())) {
         if (s.substituida_por === 'descartada' && (s.anomalia as { descartada_por?: string } | null | undefined)?.descartada_por) return contestarDescarte(s, a)
         semRecusa(s)
+        if (s.confianca === 'estimada' && (s.origem as string) !== 'manual') throw new ErroRegra('Estimativa ainda não é hora sua: confirme, corrija ou descarte.')
       }
       if (s && pedido && s.usuario_dono_id === pessoaDoCtx(contextoAtual())) {
         if (pedido.cliente_id && pedido.cliente_id !== s.cliente_id && !x.clientes.has(pedido.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${pedido.cliente_id}.`)
@@ -644,8 +695,10 @@ function marcarSoDoGestor(ids: string[], decisao: SessaoTrabalho['contestacao'])
 
 /** A contestação como estava antes de o Gestor voltar a ela. */
 interface Reaberta {
-  anterior: Record<string, unknown> & { anteriores?: unknown[] }
+  anterior: Record<string, unknown> & { anteriores?: unknown[]; do_descarte?: boolean }
   sessao: SessaoTrabalho
+  /** A sessão estava descartada (e volta). */
+  descarte: boolean
 }
 
 /**
@@ -656,9 +709,12 @@ interface Reaberta {
 function trilha(r: Reaberta, decisao: SessaoTrabalho['contestacao'], ajuste: Ajuste | undefined): SessaoTrabalho['contestacao'] {
   const { anteriores = [], ...antes } = r.anterior
   const historia = [...anteriores, antes]
-  if (!ajuste) return { ...(decisao as object), anteriores: historia } as unknown as SessaoTrabalho['contestacao']
   const ctx = contextoAtual()
   const s = r.sessao
+  const quem = () => ({ por: pessoaDoCtx(ctx), por_nome: nomeDoAtor(ctx.ator), em: agoraIso() })
+  // O pedido recusado era de outra coisa (a sessão saiu depois, na revisão): ele segue recusado, e a volta vai à parte.
+  if (!ajuste && r.descarte && !r.anterior.do_descarte) return { ...r.anterior, anteriores: historia, volta: quem() } as unknown as SessaoTrabalho['contestacao']
+  if (!ajuste) return { ...(decisao as object), anteriores: historia } as unknown as SessaoTrabalho['contestacao']
   // O evento diz o que mudou, sem os valores (hora e cliente ficam na linha, com a regra de leitura dela).
   const mudou = [
     ajuste.cliente_id !== undefined && ajuste.cliente_id !== s.cliente_id && 'o cliente',
@@ -669,7 +725,7 @@ function trilha(r: Reaberta, decisao: SessaoTrabalho['contestacao'], ajuste: Aju
   bancoAtual().transacao((tx) =>
     registrarEvento(tx, ctx, { nome: 'sessao_trabalho.ajustar', ferramenta: 'timesheet.decidir_contestacao', resultado_ref: s.id, cliente_id: s.cliente_id ?? null, setor_id: s.setor_id, texto: `${nomeDoAtor(ctx.ator)} ajustou um registro de tempo depois da recusa: mudou ${mudou.join(', ') || 'nada'}` }),
   )
-  return { ...r.anterior, anteriores: historia, ajuste: { ...ajuste, por: pessoaDoCtx(ctx), por_nome: nomeDoAtor(ctx.ator), em: agoraIso() } } as unknown as SessaoTrabalho['contestacao']
+  return { ...r.anterior, anteriores: historia, ajuste: { ...ajuste, ...quem() } } as unknown as SessaoTrabalho['contestacao']
 }
 
 /**
@@ -705,7 +761,7 @@ function reabrirRecusada(a: { sessao_id: string; aceita: boolean; ajuste?: Ajust
     ...(descarte && !c.do_descarte ? { do_descarte: true, confianca_antes: s.confianca } : {}),
   }
   bancoAtual().transacao((tx) => tx.gravar('sessao_trabalho', { ...s, contestacao: contestacao as unknown as SessaoTrabalho['contestacao'], confianca: 'contestada' }))
-  return { anterior: c, sessao: { ...s } }
+  return { anterior: c, sessao: { ...s }, descarte }
 }
 
 /** A sessão que a revisão de outra pessoa descartou e o dono contestou. */
@@ -809,7 +865,7 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
   if (!d.cronometro) naoNoFuturo(fim)
   const faixa = faixaEm(x.e)
   const cruzam = d.cronometro ? [] : cruzamentos(u, inicio, fim)
-  conferirCruzamentos(cruzam, d.sobreposicao, faixa)
+  conferirCruzamentos(cruzam, d.sobreposicao, x.e)
   const rotulo = d.rotulo?.trim() || x.tarefa?.titulo || 'Lançamento manual'
   const daAtividade = atividadeTs(atividade_id)?.setor
   conferirSetor(ctx, d.setor_id, [x.tarefa?.setor_id, daAtividade, ...setoresAceitos])
@@ -856,7 +912,12 @@ const cruzamentos = (u: string, inicio: string, fim: string, ignorar: string[] =
   repos.sessoes.listar((s) => s.ator_tipo === 'pessoa' && s.usuario_dono_id === u && !s.substituida_por && !ignorar.includes(s.id) && Date.parse(s.inicio) < Date.parse(fim) && Date.parse(s.fim) > Date.parse(inicio))
 
 /** Sobre tempo já confirmado só se substitui (manter as duas contaria em dobro); sobre captura, a pessoa escolhe. */
-function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'substituir' | undefined, faixa: (s: SessaoTrabalho) => string) {
+function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'substituir' | undefined, e: Escritorio_) {
+  const faixa = faixaEm(e)
+  // A sessão que começou num mês fechado entrou inteira na fotografia dele (mesmo o que passa da
+  // meia-noite do último dia): pôr outra por cima cobraria a mesma hora duas vezes.
+  const naFoto = cruzam.find((c) => e.fechadas.has(competenciaDe(e, Date.parse(c.inicio))))
+  if (naFoto) throw new ErroRegra(`Esse horário faz parte de uma sessão (${faixa(naFoto)}) que já entrou no fechamento de ${competenciaDe(e, Date.parse(naFoto.inicio))}: comece depois das ${horaLocal(Date.parse(naFoto.fim), e.fuso)}.`, 'COMPETENCIA_FECHADA')
   const lista = (l: SessaoTrabalho[]) => l.map((c) => `${faixa(c)} ${c.rotulo}`).join('; ')
   const recusadas = cruzam.filter(soDoGestor)
   if (recusadas.length) throw new ErroRegra(`Nesse horário há tempo com contestação já decidida (${lista(recusadas)}), que agora só o Gestor muda: ajuste o horário.`)
@@ -938,7 +999,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       if (d.inicio !== undefined || d.fim !== undefined) {
         naoNoFuturo(fim)
         cruzam = cruzamentos(s.usuario_dono_id!, inicio, fim, [s.id])
-        conferirCruzamentos(cruzam, d.sobreposicao, faixaEm(x.e))
+        conferirCruzamentos(cruzam, d.sobreposicao, x.e)
       }
       const antes = Object.fromEntries(CAMPOS_EDITAVEIS.map((c) => [c, s[c] ?? null]))
       const versoes = [...(s.versoes ?? []), { em: agoraIso(), por: exigirPessoa(ctx, 'editar'), por_nome: nomeDoAtor(ctx.ator), antes }]
@@ -995,14 +1056,16 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       // O que foi trabalhado ou lançado enquanto ele corria não conta duas vezes. O trecho em
       // disputa não impede parar: sai do cronômetro, que fica com o resto.
       const todos = cruzamentos(s.usuario_dono_id!, s.inicio, fim, [s.id])
-      const trechos = subtrair({ inicio, fim: Date.parse(fim) }, todos.filter(disputada).map(faixaDaSessao)).filter((t) => t.fim - t.inicio >= 60_000)
-      const cruzam = todos.filter((c) => !disputada(c) && trechos.some((t) => Date.parse(c.inicio) < t.fim && Date.parse(c.fim) > t.inicio))
-      conferirCruzamentos(cruzam, d.sobreposicao, faixaEm(e))
+      // O que começou num mês fechado também não se cobre: já entrou na fotografia.
+      const intocavel = (c: SessaoTrabalho) => disputada(c) || (contado(c) && e.fechadas.has(competenciaDe(e, Date.parse(c.inicio))))
+      const trechos = subtrair({ inicio, fim: Date.parse(fim) }, todos.filter(intocavel).map(faixaDaSessao)).filter((t) => t.fim - t.inicio >= 60_000)
+      const cruzam = todos.filter((c) => !intocavel(c) && trechos.some((t) => Date.parse(c.inicio) < t.fim && Date.parse(c.fim) > t.inicio))
+      conferirCruzamentos(cruzam, d.sobreposicao, e)
       const parado = devolvendo(e, () => {
         const primeiro = trechos[0] ? { inicio: iso(trechos[0].inicio), fim: iso(trechos[0].fim) } : { inicio: s.inicio, fim }
         const linha = repos.sessoes.atualizar(
           s.id,
-          { ...primeiro, ao_vivo: false, fora_da_jornada: foraDaJornada(Date.parse(primeiro.inicio), Date.parse(primeiro.fim), e), extras: { ...s.extras, cronometro: false }, ...(trechos.length ? {} : { substituida_por: 'descartada' }) },
+          { ...primeiro, ao_vivo: false, fora_da_jornada: foraDaJornada(Date.parse(primeiro.inicio), Date.parse(primeiro.fim), e), extras: { ...s.extras, cronometro: false, cronometro_id: s.id }, ...(trechos.length ? {} : { substituida_por: 'descartada' }) },
           { ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} parou o cronômetro: ${s.rotulo}` },
         )
         const demais = trechos.slice(1).map((t) => ({ ...linha, id: `ss-${randomUUID()}`, inicio: iso(t.inicio), fim: iso(t.fim), fora_da_jornada: foraDaJornada(t.inicio, t.fim, e) }))
@@ -1015,7 +1078,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
           return t ? [{ por: c.id, inicio: iso(t.inicio), fim: iso(t.fim), em: quando }] : []
         })
         bancoAtual().transacao((tx) =>
-          emDisputa.forEach((c) => tx.gravar('sessao_trabalho', { ...linha, id: `ss-${randomUUID()}`, inicio: c.inicio, fim: c.fim, substituida_por: c.por, cortada_por_sessao_id: c.por, extras: { ...linha.extras, cortes: [c] } })),
+          emDisputa.forEach((c) => tx.gravar('sessao_trabalho', { ...linha, id: `ss-${randomUUID()}`, inicio: c.inicio, fim: c.fim, substituida_por: c.por, cortada_por_sessao_id: c.por, extras: { ...linha.extras, cortes: [c], marca_cronometro: { inicio: s.inicio, fim } } })),
         )
         const novas = trechos.length ? [linha, ...demais] : []
         if (d.sobreposicao === 'substituir') marcarSubstituidas(cruzam, s.id)
