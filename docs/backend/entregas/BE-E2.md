@@ -183,7 +183,7 @@ No saldo sem sinal, a coluna "nada" depende das duas testemunhas. Se o banco esc
 
 **Nada some calado.** Toda linha do PDF com dinheiro que não virou lançamento aparece em `descartadas`, com o motivo e o número das primeiras vinte, e o aviso diz quantas ficaram de fora. Linha com mais de 400 caracteres não é lida, mas é contada.
 
-**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com vocabulários separados. As descrições não levam sufixo, e a lista foi escrita sem olhar o dicionário do leitor, somada à do revisor. Um segundo sorteio, de 4 mil extratos por rodada, usa valores redondos, até 30% de lançamentos com nome inteiro de total, e linhas de saldo e limite no meio. O da armadilha usa nomes que parecem total, limite ou rodapé (`LIMITE EXCEDIDO TARIFA`, `CREDITOS PIX LOJA`). O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 160 mil extratos do segundo sorteio, com outras sementes, não deram nenhum valor errado sem marca.
+**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com vocabulários separados. As descrições não levam sufixo, e a lista foi escrita sem olhar o dicionário do leitor, somada à do revisor. Um segundo sorteio, de 4 mil extratos por rodada, usa valores redondos, até 30% de lançamentos com nome inteiro de total, e linhas de saldo e limite no meio. O da armadilha usa nomes que parecem total, limite ou rodapé (`LIMITE EXCEDIDO TARIFA`, `CREDITOS PIX LOJA`). O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 200 mil extratos do segundo sorteio, com outras sementes, não deram nenhum valor errado sem marca.
 
 Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
 
@@ -368,7 +368,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 164 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 166 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 632 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -560,13 +560,12 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `pacotes/integrantes/scripts/worker.ts`, `package.json`, `tsconfig.json` | O worker soma a extensão de arquivos |
 | `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
-| `servidor/src/config.ts` | `HEILD_PROXIES_CONFIAVEIS` |
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
 | `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; quatro tabelas que o cliente deixa de receber, e `bpo_fornecedor` só com o nome do recorrente; a pessoa do cliente nomeada pelo cadastro (pelo nome, só na demonstração) |
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava e a devolução do que ele não recebeu |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
-| `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
+| `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
 | `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |
