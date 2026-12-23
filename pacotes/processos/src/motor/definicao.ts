@@ -95,7 +95,7 @@ export type Passo<E = any> =
        * quem ou o quê o ato recai (id, CNPJ, CPF, chave) não se declara. Mudar esta lista pede versão nova.
        */
       editaveis?: string[]
-      /** Validadores que rodam de novo sobre argumentos editados no cartão. */
+      /** Validadores que rodam de novo sobre os argumentos do cartão em toda decisão, com ou sem edição, e logo antes do ato. */
       revalidar?: string[]
       expira_horas?: number
       /** Pula o cartão quando o caminho do procedimento não passa por ele (o efeito ligado deve pular junto). */

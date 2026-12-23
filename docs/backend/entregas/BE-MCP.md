@@ -299,7 +299,7 @@ Todo o resto está fechado, até o dono declarar: a transmissão da ECD, Finance
 **Para quem escreve procedimento:**
 
 - **Campo que determina sobre quem ou sobre o quê o ato recai não se declara**, qualquer que seja o nome dele. A trava pelo nome pega id, CNPJ, CPF e chave; no motor ela é a única, porque lá o alvo não é recalculado como no executor. Período, exercício ou número de contrato que escolhem o registro também contam.
-- Declare só o que **tudo** o que vem depois lê do cartão: o ato, os avisos, a saída e o evento. E o que `revalidar` confere de novo; ele enxerga a entrada, o editado e as saídas dos passos.
+- Declare só o que **tudo** o que vem depois lê do cartão: o ato, os avisos, a saída e o evento. E o que `revalidar` confere de novo, em toda decisão e antes do ato; ele enxerga a entrada, o editado e as saídas dos passos.
 - **Mudar `editaveis` pede versão nova do procedimento.** A execução em andamento é conferida com a lista de agora: uma edição já aprovada num campo que saiu da lista para em `CARTAO_ALTERADO`.
 - **Mudar a conta de `argumentos(s)` também pede versão nova.** O recalculado deixa de bater, as execuções que já esperam cartão travam, e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` que só aparece no cartão não trava nada.
 
@@ -335,11 +335,12 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 **Fica declarado:**
 
 - **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. O congelamento de colunas é o gatilho da BE-SYNC, e `extras` não está nele.
-- **O que mudou durante a espera** (até 48 h). `revalidar` só roda na edição. Aprovar **sem editar** um cartão de competência que foi fechada depois do pedido ainda grava, e a ECD ainda sai se a competência foi reaberta na espera. Já era assim antes deste PR.
 - **Execução antiga com edição hoje proibida e envio já reservado** fica sem saída: o certo é consultar o órgão pela chave antes de recusar.
 - **`propor` e `pedirDeNovo` rodam a ação sem `validarApenas`.** Nenhuma ferramenta exposta hoje grava ao se preparar.
 
-Os três ficam para o PR seguinte.
+Os dois ficam para o PR seguinte.
+
+**Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`, que manda recusar e pedir de novo; depois da decisão, a execução para com o mesmo código. O campo que a pessoa acabou de corrigir continua falhando com o código do validador (`COMPETENCIA_FECHADA`). Não se confere outra vez quando um ato do mesmo cartão já saiu, ou quando o envio ao órgão pode ter saído antes de uma queda: a retomada termina.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

@@ -158,6 +158,20 @@ const pessoasDoSetor = (tx: Tx, setor: string) => tx`
   join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
   where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
 
+/**
+ * O que o passo declara em `revalidar`, conferido agora sobre o que vai sair: o cartão pode ter esperado 48 h.
+ * O validador acha o campo do cartão, e o da entrada, com o mesmo nome do passo que valida; a saída de um passo
+ * nunca é encoberta. O que a pessoa acabou de corrigir falha com o código do validador; o que ficou para trás
+ * durante a espera, com `CARTAO_DESATUALIZADO`.
+ */
+async function revalidar(tx: Tx, passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado, argumentos: Record<string, unknown>, corrigido: boolean) {
+  const falhas = (await rodarValidadores(passo.revalidar ?? [], { ...s.entrada, ...argumentos, ...s.saidas, argumentos }, tx)).filter((x) => !x.ok)
+  if (!falhas.length) return
+  const mensagem = falhas.map((x) => x.mensagem).join(' ')
+  if (corrigido) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', mensagem)
+  throw new ErroRegra('CARTAO_DESATUALIZADO', `O cartão ficou desatualizado: ${mensagem} Recuse e peça de novo.`)
+}
+
 /** O hash dos argumentos do cartão, calculado de novo do que a execução gravou nos passos dela. */
 function preparado(passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado): string | null {
   const v = passo.esquema.safeParse(passo.argumentos(s))
@@ -489,6 +503,7 @@ export class Motor {
             }
             else if (dec.aprovacao) throw new ErroRegra('SEM_APROVACAO', `${passo.ferramenta} precisa de cartão de aprovação.`)
             await travarEfeito(tx, ex.escritorio_id, ex.setor, ex.cliente_id, ex.procedimento_id)
+            if (aprovacao_id) await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao!, s)
             const r = await passo.executar(s, { tx, ctx, enfileirar: (f, d, o) => enfileirar(this.d.boss, tx, f, d, o) })
             const evento_id = await this.d.eventos.gravar(tx, ctx, {
               nome: passo.ferramenta, ferramenta: passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto: r.texto_evento,
@@ -519,6 +534,8 @@ export class Motor {
               return
             }
             if (ef && ef.estado === 'reservado' && ef.execucao_id !== ex.id) throw new ErroPassageiro(`Outra execução (${ef.execucao_id}) está com este envio em andamento.`)
+            // Reservado por esta execução: o envio pode ter saído antes da queda, e a retomada tem de terminar.
+            if (ef?.estado !== 'reservado') await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao, s)
             if (!ef) {
               await tx`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, cartao_id, argumentos_hash, estado, tentativas)
                        values (${ex.escritorio_id}, ${chave}, ${ex.id}, ${passo.ferramenta}, ${cartao_id}, ${args_hash}, 'reservado', 1)`
@@ -730,6 +747,17 @@ export class Motor {
     return c.id
   }
 
+  /**
+   * Entre a decisão e o ato passa a fila: o que a pessoa aprovou é conferido outra vez. Se um ato deste
+   * mesmo cartão já saiu, não: ele próprio pode ter mudado o que o validador confere, e o resto tem de terminar.
+   */
+  private async revalidarAntesDoAto(tx: Tx, ex: LinhaExecucao, p: Procedimento, nomePasso: string, s: Estado) {
+    const passo = p.passos.find((x) => x.nome === nomePasso)
+    if (passo?.tipo !== 'aprovacao') return
+    const jaSaiu = p.passos.slice(0, ex.passo_atual).some((x) => (x.tipo === 'efeito' || x.tipo === 'externo') && x.aprovacao === nomePasso && s.saidas[x.nome] && !(s.saidas[x.nome] as { pulado?: boolean }).pulado)
+    if (!jaSaiu) await revalidar(tx, passo, s, (s.saidas[nomePasso] as { argumentos: Record<string, unknown> }).argumentos, false)
+  }
+
   private async cartaoNaoConsegui(tx: Tx, ex: LinhaExecucao, p: Procedimento, sobre: string, falhas: ResultadoNomeado[], ultima: unknown) {
     if (ex.sombra) {
       // Sombra: o integrante não decidiu (iria ao cartão "não consegui"). A comparação conta isso como "cartão".
@@ -912,14 +940,11 @@ export class Motor {
         if (fora !== null) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `Quem aprova não muda ${fora || 'este pedido'} neste cartão: recuse e peça de novo.`, `argumentos_editados.${fora}`)
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        // O validador acha o campo editado, e o da entrada, com o mesmo nome do passo que valida; a saída de um passo nunca é encoberta.
-        const r = await rodarValidadores(passo.revalidar ?? [], { ...s.entrada, ...(v.data as object), ...s.saidas, argumentos: v.data }, tx)
-        const falhas = r.filter((x) => !x.ok)
-        if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>
         // Editar sem mudar nada é aprovar.
         if (hashDe(argumentos) !== c.argumentos_hash) status = 'editado_e_aprovado'
       }
+      await revalidar(tx, passo, s, argumentos, status === 'editado_e_aprovado')
       const evento_id = await decidir(status, status === 'editado_e_aprovado' ? { editados: argumentos, de: c.argumentos as Record<string, unknown> } : undefined)
       await tx`update execucao set cartao_id = null where id = ${ex.id}`
       await this.concluirPasso(tx, ex, ex.passo_atual, ex.tentativa_passo, passo, {

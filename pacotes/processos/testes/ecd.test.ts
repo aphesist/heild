@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
+import { comEscritorio, definirValidador, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -193,6 +194,47 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(ef!.tentativas).toBe(2)
       expect(fim.saida.recibo).toBe(ef!.resultado.recibo)
       expect(await contar(admin, 'entrega_obrigacao', { execucao_id })).toBe(1)
+    }
+  })
+
+  it('o que ficou para trás depois da aprovação para o envio que ainda não saiu, e não o que já saiu', async () => {
+    let conferir: () => boolean = () => true
+    definirValidador({ nome: 'teste_ainda_vale', versao: 1, descricao: 'Só do teste.', dados: z.object({}), conferir: () => (conferir() ? { ok: true } : { ok: false, codigo: 'TESTE', mensagem: 'Mudou.' }) })
+    const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'aprovar_transmissao') as { revalidar?: string[] }
+    const antes = passo.revalidar
+    passo.revalidar = [...antes!, 'teste_ainda_vale']
+    const aprovado = async () => {
+      conferir = () => true
+      const s = await semear(admin)
+      const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+      const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+      return { s, ctx, execucao_id, envios: h.sped.envios, aprovar: () => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' }) }
+    }
+    try {
+      // O envio chegou, e a queda veio antes da resposta: a retomada termina, com um envio só.
+      const saiu = await aprovado()
+      h.sped.falharDepoisDeEnviar = 1
+      conferir = () => h.sped.envios === saiu.envios
+      expect((await saiu.aprovar()).resultado).toBe('ok')
+      await esperar(() => estado(saiu.s.esc, saiu.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
+      expect(await estado(saiu.s.esc, saiu.execucao_id)).toMatchObject({ estado: 'concluida' })
+      expect(h.sped.envios).toBe(saiu.envios + 1)
+
+      // O órgão recusou, então nada saiu: retomar confere de novo.
+      const recusado = await aprovado()
+      h.sped.recusar = 'Assinatura do responsável vencida.'
+      await recusado.aprovar()
+      await esperar(() => estado(recusado.s.esc, recusado.execucao_id), (e) => e.estado === 'falhou')
+      h.sped.recusar = null
+      const envios = h.sped.envios
+      conferir = () => false
+      await h.registro.chamar(recusado.ctx, 'execucao.retomar', { execucao_id: recusado.execucao_id })
+      const fim = await esperar(() => estado(recusado.s.esc, recusado.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado) && e.erro?.codigo !== 'RECUSADO_PELO_ORGAO')
+      expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
+      expect(h.sped.envios).toBe(envios)
+    } finally {
+      passo.revalidar = antes
+      h.sped.recusar = null
     }
   })
 

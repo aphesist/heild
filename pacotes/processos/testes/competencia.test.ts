@@ -181,6 +181,68 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect((await documento(s, doc)).competencia).toBe('2026-07')
   })
 
+  it('a competência fechou durante a espera: aprovar sem editar não grava e manda pedir de novo', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    const [c] = await admin`select id, argumentos from cartao_aprovacao where id = ${ex!.cartao_id}`
+    const decidir = async (mais: object) => h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, ...mais })
+    await admin`insert into competencia_contabil (escritorio_id, cliente_id, competencia, situacao) values (${s.esc}, 'c-1', '2026-10', 'fechada')`
+    for (const d of [{ decisao: 'aprovar' }, { decisao: 'editar', argumentos_editados: c!.argumentos }]) {
+      const r = await decidir(d)
+      expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+      expect(JSON.stringify(r)).toContain('Recuse e peça de novo.')
+    }
+    expect((await admin`select status from cartao_aprovacao where id = ${c!.id}`)[0]!.status).toBe('pendente')
+    expect((await documento(s, doc)).competencia).toBeNull()
+    expect(await decidir({ decisao: 'recusar' })).toMatchObject({ resultado: 'ok' })
+  })
+
+  it('a competência fechou entre a aprovação e a gravação: o ato não sai', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    // Fecha no instante da decisão: o gatilho roda na mesma transação, depois da conferência e antes da fila.
+    await admin.unsafe(`create function teste_fechar() returns trigger language plpgsql as $$ begin
+      insert into competencia_contabil (escritorio_id, cliente_id, competencia, situacao) values (new.escritorio_id, 'c-1', '2026-10', 'fechada'); return new; end $$;
+      create trigger teste_fechar after update of status on cartao_aprovacao for each row when (new.id = '${ex!.cartao_id}') execute function teste_fechar()`)
+    try {
+      expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: ex!.cartao_id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
+      const [fim] = await esperar(() => execucoesDo(s), (l) => ['falhou', 'concluida'].includes(l[0]?.estado))
+      expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
+      expect((await documento(s, doc)).competencia).toBeNull()
+    } finally {
+      await admin.unsafe('drop trigger teste_fechar on cartao_aprovacao; drop function teste_fechar()')
+    }
+  })
+
+  it('dois atos do mesmo cartão: o que o primeiro mudou não para o segundo', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    const passos = h.motor.procedimentos.get('CTB-COMPETENCIA-DOC@1')!.passos
+    const classificar = passos.findIndex((p) => p.nome === 'classificar')
+    const primeiro = {
+      tipo: 'efeito', nome: 'fechar', ferramenta: 'documento.classificar', aprovacao: 'confirmar',
+      executar: async (_: unknown, { tx }: { tx: typeof admin }) => {
+        await tx`insert into competencia_contabil (escritorio_id, cliente_id, competencia, situacao) values (${s.esc}, 'c-1', '2026-10', 'fechada')`
+        return { dados: { fechou: true }, texto_evento: 'Competência fechada' }
+      },
+    }
+    passos.splice(classificar, 0, primeiro as never)
+    try {
+      const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+      await registrarDocumento(admin, s, doc, 'nfe')
+      const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+      await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: ex!.cartao_id, decisao: 'aprovar' })
+      const [fim] = await esperar(() => execucoesDo(s), (l) => ['falhou', 'concluida'].includes(l[0]?.estado))
+      expect(fim!.erro).toBeNull()
+      expect((await documento(s, doc)).competencia).toBe('2026-10')
+    } finally {
+      passos.splice(classificar, 1)
+    }
+  })
+
   it('"Para quem quer rotear?": a pessoa escolhida vira responsável e o custo sai do plano dela', async () => {
     const s = await preparar({ perguntar: true, custo: 'responsavel' })
     await admin`insert into bolsa_setor (escritorio_id, setor, mes, saldo_centavos) values (${s.esc}, 'pessoa:u-bruno', to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM'), 300)`
