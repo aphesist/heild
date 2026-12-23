@@ -1,5 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
+import { banco } from '@/nucleo/banco'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
@@ -7,6 +8,7 @@ import { contextoAtual, definirContexto } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useContas } from './loja'
+import { revogacoesPendentes, revogarExtensao, type ApiDaSaida } from './saida'
 
 /**
  * Sessão do escritório de demonstração: quem entrou e o que essa conta pode
@@ -78,6 +80,23 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     }
   })
   const [verComo, setVerComo] = useState<VerComo | null>(null)
+  const [falhouRevogar, setFalhouRevogar] = useState(false)
+  // Revogação que não saiu: tenta ao abrir, quando a conexão volta e de tempos em tempos.
+  useEffect(() => {
+    const tentar = async () => {
+      const pendentes = revogacoesPendentes()
+      if (!pendentes.length) return
+      const feitas = await Promise.all(pendentes.map((u) => revogarExtensao(banco.adaptador as ApiDaSaida, u)))
+      setFalhouRevogar(feitas.includes(false))
+    }
+    void tentar()
+    const relogio = window.setInterval(() => void tentar(), 30_000)
+    window.addEventListener('online', tentar)
+    return () => {
+      window.clearInterval(relogio)
+      window.removeEventListener('online', tentar)
+    }
+  }, [])
   const contas = useContas()
   const escritorio = useTabela('escritorio')[0]
   const assinatura = useTabela('assinatura')[0]
@@ -108,6 +127,8 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
         setVerComo(null)
         lembrar(null)
         setId(null)
+        // O "Sair" também revoga a extensão da pessoa: depois, sem prender a saída.
+        if (id) void revogarExtensao(banco.adaptador as ApiDaSaida, id).then((ok) => setFalhouRevogar(!ok))
       },
       verComo,
       definirVerComo: setVerComo,
@@ -124,7 +145,16 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       if (ctx && contextoAtual() === ctx) definirContexto(null)
     }
   }, [ctx])
-  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={valor}>
+      {children}
+      {falhouRevogar && (
+        <p role="alert" data-revogacao-pendente className="bg-card text-foreground border-destructive fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg border px-3 py-2.5 text-sm">
+          Não consegui desligar a extensão de quem saiu: o navegador vinculado pode seguir registrando. Se este aviso voltar, peça ao Administrador.
+        </p>
+      )}
+    </Ctx.Provider>
+  )
 }
 
 /** Sessão atual. Fora do provider (stories antigas), cai na Administradora. */

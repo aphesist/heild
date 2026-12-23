@@ -26,7 +26,7 @@ import type { Destino, IdModulo } from '@/ambiente/loja'
  */
 
 const modulos: IdModulo[] = ['inicio', 'painel', 'clientes', 'crm', 'timesheet', 'financeiro', 'arquivos', 'bpo', 'config', 'interna']
-export type Pagina = 'sistema' | 'app' | 'kit' | 'lab'
+export type Pagina = 'sistema' | 'app' | 'kit' | 'lab' | 'extensao'
 
 export function destinoParaHash(d: Destino): string {
   const q = new URLSearchParams()
@@ -74,6 +74,7 @@ export function paginaDoHash(hash = typeof window === 'undefined' ? '' : window.
   if (/^#\/app(\/|$|\?)/.test(hash)) return 'app'
   if (/^#\/kit(\/|$|\?)/.test(hash)) return 'kit'
   if (/^#\/lab(\/|$|\?)/.test(hash)) return 'lab'
+  if (/^#\/extensao(\/|$|\?)/.test(hash)) return 'extensao'
   return 'sistema'
 }
 

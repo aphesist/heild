@@ -115,6 +115,10 @@ export interface OpcoesChamada {
   escreve?: boolean
   /** Chave de idempotência (só com `escreve`); repetir com a mesma é seguro. */
   chave?: string
+  /** A pessoa que age, dita por quem chama: para o que não pode depender do contexto da tela (a credencial da extensão). */
+  usuarioId?: Id
+  /** Com `escreve`: não espera a fila. Só para o que não pode ficar atrás dela (o "Sair"). */
+  foraDaFila?: boolean
 }
 
 /** Linha que sai da tela, com a versão da saída. */
@@ -578,10 +582,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       let r: { status: number; json: Record<string, unknown> } | null = null
       const mandar = async () => {
         opcoes.sinal?.throwIfAborted()
-        r = await chamar('POST', `/v1/ferramentas/${ferramenta}`, entrada, { ...(await cabecalhosDe(escritorio, atorLeitor())), ...(opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}) }, opcoes.sinal)
+        r = await chamar('POST', `/v1/ferramentas/${ferramenta}`, entrada, { ...(await cabecalhosDe(escritorio, opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : atorLeitor())), ...(opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}) }, opcoes.sinal)
       }
       // Na mesma série da fila: o que a tela já mandou chega antes, e nada passa na frente.
-      if (opcoes.escreve) await emSerie(async () => (await enviarFila(escritorio), await mandar()))
+      if (opcoes.escreve && !opcoes.foraDaFila) await emSerie(async () => (await enviarFila(escritorio), await mandar()))
       else await mandar()
       const { status, json } = r!
       const deu = status === 200 || status === 202

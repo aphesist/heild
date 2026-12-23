@@ -3,6 +3,7 @@ import { LojaProvider } from '@/ambiente/loja'
 import { PainelLab, type Visao } from '@/ambiente/PainelLab'
 import { SessaoProvider, useSessaoBruta } from '@/ambiente/sessao'
 import { LoginTela } from '@/telas/LoginTela'
+import { VincularExtensao } from '@/telas/extensao/VincularTela'
 import { Plataforma } from '@/telas/Plataforma'
 import { MolduraCliente } from '@/cliente/MolduraCliente'
 import { BancoProvider, useBanco } from '@/nucleo/react'
@@ -92,14 +93,21 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
               <Suspense fallback={null}>
                 <UiLab />
               </Suspense>
-            ) : pagina === 'kit' ? <VitrineKit /> : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
+            ) : pagina === 'kit' ? <VitrineKit /> : pagina === 'extensao' ? <Extensao hash={hash} /> : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
             {!lab && <FaixaVerComo />}
-            {!lab && <PainelLab temaId={temaId} onTema={setTemaId} modo={modo} onModo={setModo} visao={visao} onVisao={setVisao} pessoaApp={pessoaApp} onPessoaApp={setPessoaApp} onReiniciar={reiniciarTudo} />}
+            {!lab && pagina !== 'extensao' && <PainelLab temaId={temaId} onTema={setTemaId} modo={modo} onModo={setModo} visao={visao} onVisao={setVisao} pessoaApp={pessoaApp} onPessoaApp={setPessoaApp} onReiniciar={reiniciarTudo} />}
           </ConfirmarProvider>
         </LojaProvider>
       </SessaoProvider>
     </ThemeProvider>
   )
+}
+
+/** A página de vínculo exige a conta que entrou: é dela a extensão. */
+function Extensao({ hash }: { hash: string }) {
+  const sessao = useSessaoBruta()!
+  if (!sessao.usuario) return <LoginTela onEntrar={sessao.entrar} />
+  return <VincularExtensao hash={hash} usuario={sessao.usuario} onTrocar={sessao.sair} />
 }
 
 function Escritorio({ onAlternarModo }: { onAlternarModo: () => void }) {
