@@ -39,6 +39,8 @@ export interface Fotografia {
   /** As tabelas vieram inteiras: o que o navegador tinha não vale mais. */
   completa: boolean
   versao: number
+  /** O que esta leitura enxergava, para a próxima pedir o que faltou (`foto`). */
+  foto: string
   classes: Classe[]
   /** Resumo do acesso com que isto foi lido: o navegador devolve no pedido seguinte. */
   acesso: string
@@ -160,8 +162,10 @@ function resumoDoAcesso(ctx: Sessao['ctx'], e: EscopoLeitura): string {
 }
 
 /** `acesso`: o resumo que o navegador recebeu da última vez. Se já não é o de agora, vai tudo de novo. */
-export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[]; acesso?: string } = {}): Promise<Fotografia> {
+export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[]; acesso?: string; foto?: string } = {}): Promise<Fotografia> {
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
+  // Antes de qualquer leitura: o que confirmar daqui em diante, a próxima vez traz de novo.
+  const [{ foto }] = (await tx`select pg_current_snapshot()::text as foto`) as unknown as [{ foto: string }]
   const acesso = await versaoDoAcesso(tx, sessao)
   const escopo = await escopoDaSessao(tx, sessao)
   const resumo = resumoDoAcesso(sessao.ctx, escopo)
@@ -174,10 +178,15 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const removidas: Fotografia['removidas'] = []
   // Sem o acesso na conta, a volta seguinte acharia a mesma mudança e leria tudo de novo, sem fim.
   let versao = Math.max(o.desde ?? 0, completa ? acesso : 0)
+  // A versão que confirmou fora de ordem: menor que a última lida, e a leitura anterior ainda não a via.
+  const tardias = new Map<string, string[]>()
+  if (o.desde != null && o.foto)
+    for (const m of await tx`select tabela, id from mudanca where versao <= ${o.desde} and transacao >= pg_snapshot_xmin(${o.foto}::pg_snapshot) and not pg_visible_in_snapshot(transacao, ${o.foto}::pg_snapshot)`)
+      tardias.set(String(m.tabela), [...(tardias.get(String(m.tabela)) ?? []), String(m.id)])
   // As conversas que mudaram e as que foram transferidas até elas: o que se lê delas pode ter mudado junto.
   const mexidas =
     o.desde != null
-      ? (await tx`with recursive h as (select id, conversa_anterior_id from conversa where versao_linha > ${o.desde} union select a.id, a.conversa_anterior_id from h join conversa a on a.id = h.conversa_anterior_id) select id from h`).map((c) => String(c.id))
+      ? (await tx`with recursive h as (select id, conversa_anterior_id from conversa where versao_linha > ${o.desde} or id = any(${tardias.get('conversa') ?? []}) union select a.id, a.conversa_anterior_id from h join conversa a on a.id = h.conversa_anterior_id) select id from h`).map((c) => String(c.id))
       : []
   /** O que se busca de uma tabela. */
   const buscar = (t: NomeTabela) => {
@@ -195,8 +204,9 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
             : janelaForaDaDemo(tx, t)
     // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
+    const atrasadas = tardias.has(t) ? tx`or id = any(${tardias.get(t)!})` : tx``
     return o.desde != null
-      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${atrasadas} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
       : tx`select * from ${tx(t)} where true ${janela} ${proprio} order by ordem nulls last, criado_em, id`
   }
   // Todas de uma vez: a conexão manda as consultas em fila, sem esperar uma ida e volta por tabela. A que leva a
@@ -223,12 +233,12 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     tabelas[t] = visiveis
   }
   if (o.desde != null) {
-    const apagadas = (await tx`select tabela, id, cliente_id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; cliente_id: string | null; versao_linha: number }[]
+    const apagadas = (await tx`select tabela, id, cliente_id, versao_linha from remocao where versao_linha > ${o.desde} ${o.foto ? tx`or (transacao >= pg_snapshot_xmin(${o.foto}::pg_snapshot) and not pg_visible_in_snapshot(transacao, ${o.foto}::pg_snapshot))` : tx``}`) as unknown as { tabela: string; id: string; cliente_id: string | null; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
       if (!podeSaberDaSaida(sessao.ctx, r.tabela, r)) continue
       removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }
-  return { tabelas, removidas, completa, versao, classes, acesso: resumo, simulacao: !portaFechada() }
+  return { tabelas, removidas, completa, versao, foto, classes, acesso: resumo, simulacao: !portaFechada() }
 }

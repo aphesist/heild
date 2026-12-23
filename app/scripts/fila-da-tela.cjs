@@ -1,0 +1,281 @@
+// A fila de escritas da tela no modo `api` (BE-SYNC): o que acontece quando o servidor não consegue gravar, quando
+// o navegador está cheio, quando a aba fechou com escrita pendente, quando a pessoa perde o acesso ou a conta no meio,
+// e quando uma mudança é confirmada fora de ordem. Em todos, a pessoa fica sabendo e o que é dela não some calado.
+// Uso: node scripts/suite-tela.cjs --modo=api --so=fila-da-tela   (sobe banco, worker, API e app)
+const { chromium } = require('playwright')
+const postgres = require('postgres')
+const { randomUUID } = require('crypto')
+
+;(async () => {
+  const out = process.argv[2] || '.'
+  const base = process.env.URL_APP
+  const api = process.env.URL_API
+  if (!base || !api || !process.env.URL_BANCO) throw new Error('Rode pela suite-tela.cjs --modo=api: ela sobe o banco, o worker e a API deste teste.')
+  const sql = postgres(process.env.URL_BANCO, { max: 3, onnotice: () => {} })
+  const b = await chromium.launch()
+  let falhas = 0
+  const ok = (certo, m) => {
+    if (!certo) falhas++
+    console.log((certo ? 'ok   ' : 'FALHA') + ' ' + m)
+  }
+  const marca = () => randomUUID().slice(0, 6)
+  const GERAL = `${base}#/interna/conversas?conversaInterna=ci-geral`
+  const deQuem = (q) => Buffer.from((q.headers().authorization ?? '').split('.')[1] ?? '', 'base64url').toString()
+
+  /** Abre o app como a pessoa, já no canal Geral. */
+  const abrir = async (nome, destino = GERAL) => {
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(15000)
+    await p.goto(base)
+    await pronto(p)
+    await p.getByRole('button', { name: nome }).first().click()
+    await p.getByRole('button', { name: 'Entrar', exact: true }).click()
+    const codigo = p.getByLabel('Código')
+    if (await codigo.waitFor({ timeout: 2500 }).then(() => true, () => false)) {
+      await codigo.fill('123456')
+      await p.keyboard.press('Enter')
+    }
+    await p.waitForFunction(() => sessionStorage.getItem('heild:sessao') !== null)
+    await p.goto(destino)
+    await p.waitForTimeout(1500)
+    const entendi = p.getByRole('button', { name: 'Entendi' })
+    if (await entendi.count()) await entendi.first().click()
+    return p
+  }
+  const pronto = (p) => p.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
+  const dizer = async (p, texto) => {
+    await p.getByLabel('Mensagem para a equipe').filter({ visible: true }).first().fill(texto)
+    await p.keyboard.press('Enter')
+  }
+  const ate = async (serve, ms = 15000) => {
+    for (const fim = Date.now() + ms; Date.now() < fim; await new Promise((r) => setTimeout(r, 150))) if (await serve()) return true
+    return !!(await serve())
+  }
+  const gravou = async (texto) => (await sql`select 1 from mensagem_interna where corpo = ${texto}`).length === 1
+  const mostra = (p, texto, ms = 15000) => p.getByText(texto).filter({ visible: true }).first().waitFor({ timeout: ms }).then(() => true, () => false)
+  /** A mensagem na conversa (o aviso também cita o texto dela). */
+  const naConversa = (p, texto) => p.getByRole('list', { name: 'Mensagens' }).getByText(texto).filter({ visible: true }).count()
+  const guardadas = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('heild:fila-api:')).flatMap((k) => JSON.parse(localStorage[k])).map((x) => JSON.stringify(x.comando)))
+  const casos = process.env.CASOS?.split(',')
+  const caso = (n) => !casos || casos.includes(String(n))
+
+  /* ---------- 1. Uma escrita que nunca cabe no prazo não segura as outras ---------- */
+  if (caso(1)) {
+    const p = await abrir(/Ana Souza/)
+    const [presa, atras] = [`Nunca cabe ${marca()}`, `Vem atrás ${marca()}`]
+    let tentativas = 0
+    await p.route(/\/v1\/ferramentas\//, async (rota) => {
+      if (!(rota.request().postData() ?? '').includes(presa)) return rota.fallback()
+      tentativas++
+      await rota.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'O servidor demorou demais e nada foi gravado. Tente de novo.' }) })
+    })
+    await dizer(p, presa)
+    await ate(() => tentativas === 1)
+    await dizer(p, atras)
+    await p.waitForTimeout(1000)
+    ok(!(await gravou(atras)), 'a de trás espera a vez enquanto a da frente ainda pode entrar')
+    // Daqui em diante ninguém toca na tela.
+    ok(await ate(() => gravou(atras), 110000), `sem ninguém mexer, a fila tentou de novo e a de trás foi gravada (${tentativas} tentativas da primeira)`)
+    ok(tentativas >= 5, `a primeira só saiu depois de tentar bastante (${tentativas})`)
+    ok(await mostra(p, /Não foi gravado: o servidor tentou várias vezes e não conseguiu gravar .*Confira e faça de novo/), 'e a pessoa lê o que não foi gravado')
+    await p.screenshot({ path: `${out}/fila-desistiu.png` })
+    ok(await ate(async () => (await naConversa(p, presa)) === 0), 'o que não entrou saiu da tela')
+    ok((await guardadas(p)).length === 0, 'a fila ficou vazia')
+    await p.context().close()
+  }
+
+  /* ---------- 2. Servidor fora do ar: nada é descartado ---------- */
+  if (caso(2)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Espera o servidor voltar ${marca()}`
+    let fora = true
+    let pedidos = 0
+    await p.route(`${api}/**`, async (rota) => {
+      if (!fora) return rota.fallback()
+      pedidos++
+      await rota.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'fora' }) })
+    })
+    await dizer(p, texto)
+    await p.waitForTimeout(65000)
+    ok((await guardadas(p)).some((x) => x.includes(texto)) && pedidos > 5, `com o servidor inteiro fora, a escrita continua guardada (${pedidos} pedidos recusados)`)
+    fora = false
+    ok(await ate(() => gravou(texto), 70000), 'e entra sozinha quando ele volta')
+    await p.context().close()
+  }
+
+  /* ---------- 3. Armazenamento cheio com escrita pendente ---------- */
+  if (caso(3)) {
+    const p = await abrir(/Ana Souza/)
+    const [guardada, semLugar] = [`Coube ${marca()}`, `Não coube ${marca()}`]
+    let presa = true
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => (presa && rota.request().headers()['idempotency-key'] ? rota.abort() : rota.fallback()))
+    await dizer(p, guardada)
+    await p.waitForTimeout(800)
+    await p.evaluate(() => {
+      const normal = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, v) {
+        if (k.startsWith('heild:fila-api:')) throw new DOMException('cheio', 'QuotaExceededError')
+        return normal.call(this, k, v)
+      }
+    })
+    await dizer(p, semLugar)
+    ok(await mostra(p, /armazenamento deste navegador está cheio/), 'a pessoa é avisada de que o navegador está cheio')
+    await p.screenshot({ path: `${out}/fila-cheia.png` })
+    presa = false
+    ok(await ate(async () => (await gravou(guardada)) && (await gravou(semLugar)), 40000), 'a guardada e a que não coube foram gravadas')
+    await p.context().close()
+  }
+
+  /* ---------- 4. A aba fechou com escrita pendente, e o servidor recusa quando outra a manda ---------- */
+  if (caso(4)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Deixada para trás ${marca()}`
+    await p.waitForTimeout(1500)
+    await ate(async () => (await guardadas(p)).length === 0)
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (rota.request().headers()['idempotency-key'] ? rota.abort() : rota.fallback()))
+    await dizer(p, texto)
+    await p.waitForTimeout(800)
+    const deixada = await p.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('heild:fila-api:')))
+    ok(!!deixada?.[1].includes(texto), 'a escrita ficou guardada no navegador')
+    // A aba fecha, e outra abre com a mesma conta. Nenhuma outra escrita sai dela: quem avisa é a própria abertura.
+    const sessao = await p.evaluate(() => ({ ...sessionStorage }))
+    const q = await p.context().newPage()
+    await p.close()
+    await q.addInitScript((x) => Object.entries(x).forEach(([k, v]) => sessionStorage.setItem(k, v)), sessao)
+    let outras = 0
+    let abriu = false
+    q.on('request', (r) => /\/v1\/sincronizar/.test(r.url()) && (abriu = true))
+    await q.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+      if (!rota.request().headers()['idempotency-key']) return rota.fallback()
+      if ((rota.request().postData() ?? '').includes(texto)) return rota.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: 'Este canal não aceita mais mensagens suas.' }) })
+      // O resto do que a outra aba deixou sai antes da leitura; o que esta tela grava depois, espera.
+      if (!abriu) return rota.fallback()
+      outras++
+      await new Promise((r) => setTimeout(r, 40000))
+      await rota.abort().catch(() => undefined)
+    })
+    await q.goto(GERAL)
+    ok(await mostra(q, /Não foi gravado: Este canal não aceita mais mensagens suas/, 25000), `quem abre depois lê que ela foi recusada, e por quê, sem precisar gravar outra coisa (${outras} esperando)`)
+    await q.screenshot({ path: `${out}/fila-adotada.png` })
+    await q.context().close()
+  }
+
+  /* ---------- 5. Perdeu o acesso, e a recusa chega antes do aviso ---------- */
+  if (caso(5)) {
+    const p = await abrir(/Ana Souza/)
+    const segredo = `Só quem está no canal lê ${marca()}`
+    await dizer(p, segredo)
+    await ate(() => gravou(segredo))
+    ok((await naConversa(p, segredo)) === 1, 'a mensagem do canal está na tela')
+    await p.waitForTimeout(1500)
+    // Sem o delta: quem relê é a escrita recusada.
+    await p.route(/\/v1\/sincronizar\?.*desde=/, (rota) => rota.abort())
+    // O histórico que ela não lê mais: a mensagem some do servidor para ela e o acesso dela muda.
+    const [m] = await sql`select id from mensagem_interna where corpo = ${segredo}`
+    let relidas = 0
+    await p.route(/\/v1\/ferramentas\/mensagem_interna\.listar/, async (rota) => {
+      const r = await rota.fetch()
+      const j = await r.json()
+      j.dados.linhas = j.dados.linhas.filter((l) => l.id !== m.id)
+      relidas++
+      await rota.fulfill({ response: r, json: j })
+    })
+    await sql`update vinculo_setor set modo = case modo when 'gestao' then 'execucao' else 'gestao' end where escritorio_id = 'esc-andrade' and usuario_id = 'u3'`
+    await p.waitForTimeout(1500)
+    const recusada = `Recusada ${marca()}`
+    await p.route(/\/v1\/ferramentas\//, async (rota) => {
+      if (!(rota.request().postData() ?? '').includes(recusada)) return rota.fallback()
+      await rota.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: 'Você não escreve mais aqui.' }) })
+    })
+    await dizer(p, recusada)
+    ok(await mostra(p, /Você não escreve mais aqui/), 'a recusa aparece')
+    ok((await ate(async () => (await naConversa(p, segredo)) === 0)) && relidas > 0, 'e o histórico que ela não alcança mais saiu da tela')
+    ok((await naConversa(p, recusada)) === 0, 'a mensagem recusada também saiu')
+    await sql`update vinculo_setor set modo = case modo when 'gestao' then 'execucao' else 'gestao' end where escritorio_id = 'esc-andrade' and usuario_id = 'u3'`
+    await p.context().close()
+  }
+
+  /* ---------- 6. Mudança confirmada fora de ordem ---------- */
+  if (caso(6)) {
+    const p = await abrir(/Fernanda/, `${base}#/bpo/carteira?cliente=todos`)
+    const nomes = [`Demorou ${marca()}`, `Passou na frente ${marca()}`]
+    const [um, outro, terceiro] = await sql`select id, nome from cliente where escritorio_id = 'esc-andrade' and id in ('c2', 'c3', 'c4') order by id`
+    const renomear = (tx, c, nome) => tx`update cliente set nome = ${nome} where escritorio_id = 'esc-andrade' and id = ${c.id}`
+    const deltas = []
+    let inteiras = 0
+    p.on('request', (q) => /\/v1\/sincronizar/.test(q.url()) && (/desde=/.test(q.url()) ? deltas.push(q.url()) : inteiras++))
+    ok(await mostra(p, um.nome), 'os clientes estão na tela')
+    let soltar
+    const solta = new Promise((r) => (soltar = r))
+    let abriu
+    const aberta = new Promise((r) => (abriu = r))
+    const lenta = sql.begin(async (tx) => {
+      await renomear(tx, um, nomes[0])
+      abriu()
+      await solta
+    })
+    await aberta
+    await renomear(sql, outro, nomes[1])
+    ok(await mostra(p, nomes[1]), 'a que confirmou primeiro chega pelo aviso')
+    // Passa da folga que o aviso dá para quem confirma atrasado: é a leitura seguinte que tem de trazê-la.
+    await p.waitForTimeout(22000)
+    soltar()
+    await lenta
+    await renomear(sql, terceiro, `Chama a leitura ${marca()}`)
+    ok((await mostra(p, nomes[0])) && inteiras === 0, `e a que começou antes e confirmou depois também chega, sem reler tudo (${inteiras} leituras inteiras)`)
+    ok(deltas.length > 0 && deltas.every((u) => /&foto=\d+:\d+:/.test(u)), `todo delta diz o que a última leitura enxergava (${deltas.length})`)
+    await p.context().close()
+  }
+
+  /* ---------- 7. Token vencido e conta desativada ---------- */
+  if (caso(7)) {
+    const p = await abrir(/Rafael/)
+    try {
+      await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`
+      // O token venceu: o servidor recusa antes de olhar a conta, e quem diz que ela acabou é o login.
+      await p.route(new RegExp(`${api}/v1/(?!auth)`), async (rota) => {
+        if (!deQuem(rota.request()).includes('"u7"')) return rota.fallback()
+        await rota.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SESSAO_INVALIDA', mensagem: 'Sessão inválida.' }) })
+      })
+      await dizer(p, `Depois de sair ${marca()}`)
+      const aviso = await mostra(p, /Sua conta não está mais ativa/, 20000)
+      const fora = await p.getByRole('button', { name: 'Entrar', exact: true }).waitFor().then(() => true, () => false)
+      ok(aviso && fora && (await p.evaluate(() => sessionStorage.getItem('heild:sessao'))) === null, `token vencido de conta desativada: a pessoa sai e lê o motivo (aviso ${aviso}, entrada ${fora})`)
+    } finally {
+      await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
+    await p.context().close()
+  }
+
+  /* ---------- 8. O efeito do trabalho simulado do BPO é de quem pediu ---------- */
+  if (caso(8)) {
+    const dono = await abrir(/Fernanda/, `${base}#/bpo/carteira`)
+    const colega = await abrir(/Fernanda/, `${base}#/bpo/carteira`)
+    const escritas = { dono: [], colega: [] }
+    for (const [quem, p] of [['dono', dono], ['colega', colega]]) p.on('request', (q) => q.headers()['idempotency-key'] && escritas[quem].push(`${new URL(q.url()).pathname} ${(q.postData() ?? '').slice(0, 160)}`))
+    await dono.getByRole('button', { name: 'Sincronizar a carteira' }).click()
+    ok(await mostra(colega, 'Carteira', 5000), 'a outra tela está com a carteira aberta')
+    const conta = async () => (await sql`select valor from registro_tela where escritorio_id = 'esc-andrade' and id like 's08%'`).flatMap((l) => Object.keys(l.valor ?? {})).filter((k) => k.startsWith('s08a-')).length
+    ok(await ate(async () => (await conta()) > 0), 'o pedido foi gravado')
+    // A tela de quem pediu perde a rede no meio, e a outra relê a fila depois da hora em que o trabalho acabaria.
+    await dono.context().setOffline(true)
+    await colega.waitForTimeout(15000)
+    await sql`update item_fila set atualizado_em = now() where escritorio_id = 'esc-andrade'`
+    await colega.waitForTimeout(4000)
+    ok((await conta()) > 0 && escritas.colega.length === 0, `a outra tela vê o trabalho terminado e não aplica o efeito no lugar dela (${escritas.colega.length} escritas)`)
+    await dono.context().setOffline(false)
+    ok(await ate(async () => (await conta()) === 0, 90000), 'o efeito entra quando a tela de quem pediu volta')
+    await colega.waitForTimeout(3000)
+    ok(escritas.dono.length > 0 && escritas.colega.length === 0, `só a tela de quem pediu gravou (quem pediu ${escritas.dono.length}, colega ${escritas.colega.length})${escritas.colega.length ? `: ${escritas.colega.slice(0, 3).join(' | ')}` : ''}`)
+    await dono.context().close()
+    await colega.context().close()
+  }
+
+  await b.close()
+  await sql.end()
+  process.exit(falhas ? 1 : 0)
+})().catch((e) => {
+  console.log('FALHA ' + (e.stack ?? e))
+  process.exit(1)
+})

@@ -45,7 +45,8 @@ const escrever = (r: ServerResponse, texto: string) => {
   if (!r.writableEnded && !r.destroyed) r.write(texto)
 }
 
-const ATRASO_CONFIRMACAO = '5 seconds'
+/** `gravada_em` é o começo da transação: cobre a mais longa que um pedido pode ter (e menos que os 30 s dos `vistos`). */
+const ATRASO_CONFIRMACAO = '20 seconds'
 const PULSO_MS = 10_000
 const MAX_MUDANCAS = 2_000
 

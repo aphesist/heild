@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useLoja } from '@/ambiente/loja'
+import { terminouAqui, useLoja } from '@/ambiente/loja'
 import type { FimFluxo } from '@/dados/simulacao'
 import { banco } from '@/nucleo/banco'
 import type { BpoItemFila } from '@/nucleo/modelo/entidades'
@@ -97,7 +97,7 @@ export function useEfeitosS08d() {
     const p = pendentes()
     const ids = Object.keys(p)
     if (!ids.length) return
-    const feitos = ids.filter((id) => loja.estado.trabalhos.some((t) => t.id === id && t.situacao === 'concluido'))
+    const feitos = ids.filter((id) => terminouAqui(loja.estado.trabalhos, id))
     if (!feitos.length) return
     const resto = { ...p }
     for (const id of feitos) {

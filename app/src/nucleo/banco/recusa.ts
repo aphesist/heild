@@ -8,6 +8,9 @@ const SO_NO_CONSOLE = new Set(['USE_FERRAMENTA_TIPADA', 'OPERACAO_DESCONHECIDA',
 const DA_SESSAO = new Set(['SEM_SESSAO', 'SESSAO_INVALIDA', 'CONTA_SEM_VINCULO', 'EXIGE_MFA'])
 export const SESSAO_CAIU = 'O servidor não reconheceu a sua sessão. Saia e entre de novo.'
 export const SEM_RESPOSTA = 'O servidor não respondeu. O que você fez está guardado neste navegador e vai na próxima tentativa.'
+export const ARMAZENAMENTO_CHEIO = 'O armazenamento deste navegador está cheio. O que você fizer agora só fica guardado com esta aba aberta, até o servidor confirmar.'
+/** O servidor respondeu várias vezes que não conseguiu, e a escrita saiu da fila. */
+export const desistiu = (oque?: string) => `o servidor tentou várias vezes e não conseguiu gravar ${oque ?? 'a sua última mudança'}. Confira e faça de novo.`
 
 export function recusaParaPessoa(json: Record<string, unknown> | undefined): string {
   const mensagem = typeof json?.mensagem === 'string' ? json.mensagem.trim() : ''

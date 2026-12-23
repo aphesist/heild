@@ -1,7 +1,7 @@
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
-import { comEscritorio, hashDe, papelDe, travarEfeito } from '../banco.ts'
+import { comEscritorio, comEscritorioNoPrazo, hashDe, papelDe, travarEfeito } from '../banco.ts'
 import { naDecisaoDoCartao } from '../cartao.ts'
 import { colunasDaDecisao, decisaoAssinada, selarCartao, type DecisaoDoCartao, type Selo } from '../selo.ts'
 import {
@@ -282,7 +282,7 @@ export class Motor {
     }
     // A sombra nunca se junta a uma execução de verdade (nem a outra sombra com outra chave).
     const hash_entrada = o.sombra ? hashDe({ entrada: dados, sombra: o.chave_idempotencia ?? true }) : hashDe(dados)
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       // Pedido igual em andamento (mesmo procedimento, mesma entrada) vira a mesma execução:
       // duas pessoas pedindo a mesma entrega do mesmo cliente não abrem duas.
       await tx`select pg_advisory_xact_lock(hashtextextended(${`iniciar|${ctx.escritorio_id}|${p.id}|${hash_entrada}`}, 0))`
@@ -459,7 +459,7 @@ export class Motor {
 
   /** Handler da fila `procedimento.passo`. */
   async executarPasso(job: JobPasso) {
-    let externo: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean } | null = null
+    let externo: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean; ate: Date | null } | null = null
     try {
       await comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
         const ex = await this.travar(tx, job.execucao_id)
@@ -563,7 +563,7 @@ export class Motor {
                        tentativas = tentativas + 1 where chave = ${chave}`
             }
             await tx`update execucao set estado = 'aguardando_externo' where id = ${ex.id}`
-            externo = { ex, p, passo, argumentos, chave, cartao_id, consultar: Boolean(ef) }
+            externo = { ex, p, passo, argumentos, chave, cartao_id, consultar: Boolean(ef), ate: passo.esperar_ate?.(s) ?? null }
             return
           }
           case 'concluir': {
@@ -842,7 +842,7 @@ export class Motor {
     }
     if (d.decisao === 'editar' && !editou) recusarEdicao('Editar e aprovar exige o que mudou.')
     if (d.decisao !== 'editar' && editou) recusarEdicao('A correção só vale com a decisão de editar e aprovar.')
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       const [c] = await tx`select * from cartao_aprovacao where id = ${d.cartao_id} for update`
       if (!c) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
       if (editou && (c.tipo === 'orcamento' || c.tipo === 'escolha_responsavel')) recusarEdicao('Este cartão não tem campos para corrigir.')
@@ -996,12 +996,16 @@ export class Motor {
 
   // ───────────────────────────── externo ─────────────────────────────
 
-  private async executarExterno(job: JobPasso, e: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean }) {
+  private async executarExterno(job: JobPasso, e: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; consultar: boolean; ate: Date | null }) {
     const conector = this.d.conectores?.[e.passo.conector]
     let resultado: Record<string, unknown> | null = null
+    /** Já houve uma tentativa, e o órgão não tem como dizer se ela entrou. */
+    const semResposta = e.consultar && !conector?.consultar
     try {
       if (!conector) throw new ErroRegra('CONECTOR_AUSENTE', `Conector ${e.passo.conector} não configurado.`)
       if (e.consultar && conector.consultar) resultado = await conector.consultar(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })
+      // Na última hora possível: a consulta demora, e o job pode ter esperado na fila.
+      if (!resultado && e.ate && !(e.ate.getTime() > Date.now())) throw new ErroRegra('PRAZO_ENCERRADO', `O prazo de ${e.passo.ferramenta} acabou. ${semResposta ? 'Não saiu de novo, e não há como saber daqui se o envio anterior entrou: confira no órgão.' : 'Nada foi enviado.'}`)
       if (!resultado) resultado = await conector.executar(e.passo.metodo, e.argumentos, { chave: e.chave, escritorio_id: job.escritorio_id, execucao_id: job.execucao_id })
       // Resposta de terceiro é dado e passa pelo esquema antes de qualquer uso.
       const v = e.passo.resultado.safeParse(resultado)
@@ -1013,7 +1017,7 @@ export class Motor {
           // A execução antes do efeito, como em toda parte: quem desiste da parada prende nesta ordem.
           const ex = await this.travar(tx, job.execucao_id)
           // Resposta fora do esquema: o envio pode ter chegado. O efeito fica reservado, e a retomada consulta pela chave antes de reenviar.
-          if (erro.codigo !== 'ESQUEMA_EXTERNO')
+          if (erro.codigo !== 'ESQUEMA_EXTERNO' && !(erro.codigo === 'PRAZO_ENCERRADO' && semResposta))
             await tx`update efeito_externo set estado = 'falhou', resultado = ${tx.json({ codigo: erro.codigo, mensagem: erro.message } as never)} where chave = ${e.chave} and estado = 'reservado' and execucao_id = ${job.execucao_id}`
           if (!ex || TERMINAIS.includes(ex.estado)) return
           await this.registrarPassoFalho(tx, ex, job.ordem, job.tentativa, e.passo, { codigo: erro.codigo, mensagem: erro.message })
@@ -1153,7 +1157,7 @@ export class Motor {
 
   /** `execucao.retomar`: volta uma execução `falhou` ou `parcial` ao último passo gravado. */
   async retomar(ctx: ContextoExec, execucao_id: string) {
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       const ex = await this.travar(tx, execucao_id)
       if (!ex) throw new ErroRegra('EXECUCAO_INEXISTENTE', 'Execução não encontrada.')
       if (ex.estado !== 'falhou' && ex.estado !== 'parcial') throw new ErroRegra('EXECUCAO_NAO_RETOMAVEL', `Execução em ${ex.estado} não se retoma.`)

@@ -51,7 +51,7 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
         const ctx: Contexto = { ator: { tipo: 'pessoa', perfil: s.perfil! }, origem: 'api_externa' }
         return { escritorio_id: c.escritorio_id, usuario_id: c.usuario_id, perfil: s.perfil!, aal: c.aal, ctx, origem: c.origem }
       } catch (e) {
-        if (e instanceof ErroApi && e.status !== 500) return null
+        if (e instanceof ErroApi && e.status < 500) return null
         throw e
       }
     },

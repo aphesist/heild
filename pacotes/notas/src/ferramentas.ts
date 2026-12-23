@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { comErroDeConector, ErroConector, FRASE_IMPEDIMENTO, FILAS_CONECTORES, type AlvoCaptura, type Conectores } from '@heild/conectores'
 import { carteiraDe, emDia, exigirPessoa } from '@heild/cofre'
 import { cnpjValido, normalizarCnpj } from '@heild/dominio'
-import { comEscritorio, definirFerramenta, ErroHeild, ErroRegra, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type DefinicaoFerramenta, type Envelope, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, comEscritorioNoPrazo, definirFerramenta, ErroHeild, ErroRegra, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type DefinicaoFerramenta, type Envelope, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import type { CadastroCnpj } from './conectores/serpro.ts'
 import { DOCUMENTOS, listarNotas, obterNota, perfilDeCaptura, saudeDaCaptura, verificarCompletude } from './consultas.ts'
 import { metasNotas } from './metas.ts'
@@ -24,6 +24,7 @@ export interface DependenciasNotas {
 /** As ferramentas de Notas, pelo mesmo registro da tela, do integrante e do MCP. */
 export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerramenta[] {
   const noBanco = <T>(ctx: ContextoExec, f: (tx: Tx) => Promise<T>) => comEscritorio(d().sql, ctx.escritorio_id, f)
+  const mudar = <T>(ctx: ContextoExec, f: (tx: Tx) => Promise<T>) => comEscritorioNoPrazo(d().sql, ctx.escritorio_id, f)
   const definir = <E extends z.ZodObject>(nome: string, descricao_modelo: string, entrada: E, executar: (e: z.infer<E>, ctx: ContextoExec) => Promise<Envelope>, o: { mcp?: boolean; alvo?: (e: z.infer<E>, ctx: ContextoExec) => Promise<{ cliente_id: string | null }> } = {}) =>
     definirFerramenta({
       nome, versao: 1, descricao_modelo, entrada, meta: metasNotas.find((m) => m.nome === nome) ?? metadadosDoCatalogo(nome)!, exposta_mcp: o.mcp ?? true, recorte: nome.startsWith('cadastro.') ? 'geral' : 'notas',
@@ -75,7 +76,7 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
     definir('nota.listar_sem_conclusao', 'NF-e recebidas sem manifestação conclusiva, da que vence primeiro para a última, 20 por vez. Depois de 90 dias da autorização o silêncio vale como confirmação da operação. `prazo: "encerrado"` mostra as que já passaram.', z.object({ cliente_id: Id.optional(), prazo: z.enum(['aberto', 'encerrado']).optional(), so_nao_reconhecidas: z.boolean().optional(), depois_de: z.string().max(300).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => listarSemConclusao(tx, agora(), { ...e, carteira: carteiraDe(ctx) })))),
     definir('nota.marcar_nao_reconhecida', 'Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação, e nada vai à SEFAZ: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.', z.object({ nota_id: Id, nao_reconhece: z.boolean() }).strict(), async (e, ctx) => {
       exigirPessoa(ctx, 'nota.marcar_nao_reconhecida')
-      return noBanco(ctx, async (tx) => {
+      return mudar(ctx, async (tx) => {
         const [n] = await tx`select id, cliente_id, numero, emitente_nome, emitente_documento, conclusiva_ate, situacao, manifestacao, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando from nota n where id = ${e.nota_id} for update of n`
         if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         const antes = prazoDaConclusiva(n as never, agora())
@@ -97,7 +98,7 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
       const doc = e.documento === 'nfe_autxml' ? { conector: DOCUMENTOS.nfe.conector, capacidade: 'nfe.distribuir_autxml', nome: 'NF-e pelo autXML' } : DOCUMENTOS[e.documento]
       const cliente_id = e.documento === 'nfe_autxml' ? null : (e.cliente_id ?? null)
       if (e.documento !== 'nfe_autxml' && !cliente_id) throw new ErroHeild('ENTRADA_INVALIDA', 'Diga de qual cliente é a captura.', 'cliente_id')
-      return noBanco(ctx, async (tx) => {
+      return mudar(ctx, async (tx) => {
         const [cliente] = cliente_id ? await tx`select nome from cliente where id = ${cliente_id}` : [{ nome: 'o escritório' }]
         if (!cliente) throw new ErroHeild('NAO_ENCONTRADO', 'Cliente não encontrado.', 'cliente_id')
         const mudou = await d().conectores().definirCaptura(tx, { escritorio_id: ctx.escritorio_id, cliente_id, conector: doc.conector, capacidade: doc.capacidade, ativa: e.ativa, outro_sistema: e.outro_sistema })

@@ -245,6 +245,17 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(avisos.map((a) => a.estado)).toContain('falhou')
     }, 120_000)
 
+    it('o órgão voltou, mas o prazo passou enquanto o passo esperava: o ato não sai', async () => {
+      const envios = h.sped.envios
+      const { s, execucao_id } = await parado(new Date(Date.now() + 30 * 24 * 3_600_000))
+      await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.esperas === 1)
+      h.sped.foraDoAr = false
+      prazo(new Date())
+      await admin`update pgboss.job set start_after = now() where id = ${(await marcada(execucao_id))!.id}`
+      const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
+      expect([fim.erro.codigo, h.sped.envios]).toEqual(['PRAZO_ENCERRADO', envios])
+    })
+
     it('sem prazo informado, segue como antes: repete pela fila', async () => {
       const { s, execucao_id } = await parado(null)
       await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.codigo === 'EXTERNO')

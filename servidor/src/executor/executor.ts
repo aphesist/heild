@@ -34,6 +34,7 @@ import {
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { ErroDePrazo, passouDoTeto } from '@heild/processos'
 import { alvoDaAcao } from './alvo.ts'
 import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
@@ -539,7 +540,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : e.acao ? `${nomeDoAtor(ator)} quer ${e.acao}` : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -619,19 +620,20 @@ export function resumirRetorno(v: unknown): unknown {
 /** Tudo vira ErroApi com código estável. */
 export function traduzir(e: unknown): ErroApi {
   if (e instanceof ErroApi) return e
+  // O tempo acabou, ou o banco interrompeu a consulta pelo teto dela: a transação voltou inteira.
+  if (passouDoTeto(e)) return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: (e instanceof ErroDePrazo ? e : new ErroDePrazo()).message })
   if (e instanceof ErroPermissao) return new ErroApi(codigoDaNegacao(e.message), { mensagem: e.message, ferramenta: e.ferramenta })
   if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message })
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)
+    if (pg.constraint_name === 'cliente_documento_unico') return new ErroApi('RESTRICAO_DO_BANCO', { campo: 'documento', mensagem: 'Este CNPJ ou CPF já está no cadastro, talvez em um cliente arquivado. O cadastro é um só: use o que existe.' })
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
     // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
     if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
-    // A consulta passou do teto do banco: a transação voltou inteira.
-    if (pg.code === '57014') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Isto demorou mais do que o servidor espera, e nada foi gravado: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.

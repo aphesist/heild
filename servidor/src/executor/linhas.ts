@@ -67,7 +67,7 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       autorizarCom(ferramenta, linha, g.tabela === 'mensagem' ? {} : (r.alvo?.(linha as never) ?? {}))
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
       const dePessoa = antes ? motivoDaPessoa(r, ctx, antes as never, linha as never) : null
-      if (dePessoa) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: g.tabela, mensagem: `${dePessoa} Use ${ferramenta}, que abre o cartão.` })
+      if (dePessoa) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: g.tabela, mensagem: `${dePessoa.motivo} Use ${ferramenta}, que abre o cartão.` })
       let erro: string | null | undefined
       try {
         erro = r.validar?.(linha as never)

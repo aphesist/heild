@@ -1,5 +1,5 @@
 import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
-import { selarCartao } from '@heild/processos'
+import { passouDoTeto, selarCartao } from '@heild/processos'
 import { config } from '../config.ts'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
@@ -352,6 +352,7 @@ async function exigirPoderDeQuemDecide(tx: Tx, s: Sessao, p: Pedido): Promise<vo
   try {
     await rodar(tx, new BancoServidor(s.claims.escritorio_id), { ...p, sessao: s, validarApenas: true })
   } catch (e) {
+    if (desfeitaPeloBanco(e) || passouDoTeto(e)) throw e
     if (e instanceof ErroPermissao || (e instanceof ErroApi && e.negado)) throw new ErroApi('NEGADO', { mensagem: `Você não pode aprovar isto: ${(e as Error).message}` })
   }
 }
@@ -380,9 +381,10 @@ async function linhasQueMudaram(tx: Tx, versoes: Record<string, Record<string, n
 async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; cartao: CartaoDeFora }): Promise<Resultado> {
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
-    await (deFora ? conferir : rodar)(tx, bs, p)
+    // Com ponto de retorno: o erro do banco não leva junto o cancelamento do cartão antigo.
+    await tx.savepoint((sp) => (deFora ? conferir : rodar)(sp as Tx, bs, p))
   } catch (e) {
-    if (desfeitaPeloBanco(e)) throw e
+    if (desfeitaPeloBanco(e) || passouDoTeto(e)) throw e
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
     // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
     return pedirAprovacao(tx, p, e, bs).catch((x: unknown) => {

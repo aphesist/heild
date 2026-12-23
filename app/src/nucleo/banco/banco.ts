@@ -41,6 +41,7 @@ export class Banco {
   private indices = new Map<NomeTabela, Map<Id, Registro>>()
   private ouvintes = new Set<Ouvinte>()
   private ouvintesErro = new Set<(mensagem: string) => void>()
+  private semOuvinte: string[] = []
   private pendentes = new Map<NomeTabela, { gravar: Map<Id, Registro>; remover: Set<Id> }>()
   private relogio: ReturnType<typeof setTimeout> | null = null
   /** Muda a cada escrita: serve de versão para `useSyncExternalStore`. */
@@ -207,7 +208,15 @@ export class Banco {
   /** A gravação falhou ou foi recusada: o que dizer à pessoa (a loja mostra). */
   aoErro(ouvinte: (mensagem: string) => void): () => void {
     this.ouvintesErro.add(ouvinte)
+    // O que aconteceu enquanto o escritório abria, antes de haver tela.
+    for (const x of this.semOuvinte.splice(0)) ouvinte(x)
     return () => this.ouvintesErro.delete(ouvinte)
+  }
+
+  /** Diz à pessoa o que não deu certo fora de uma gravação dela (a fila que saiu ao abrir, por exemplo). */
+  avisarErro(mensagem: string): void {
+    if (this.ouvintesErro.size) this.ouvintesErro.forEach((o) => o(mensagem))
+    else this.semOuvinte.push(mensagem)
   }
 
   /** Grava agora o que está pendente (ao sair da página, ao trocar de escritório). */
@@ -223,7 +232,7 @@ export class Banco {
       const mensagem = e instanceof Error ? e.message : String(e)
       console.error('[heild] falha ao gravar:', mensagem)
       const aviso = e instanceof ErroAdaptador ? (e.paraPessoa ?? mensagem) : mensagem
-      this.ouvintesErro.forEach((o) => o(aviso))
+      this.avisarErro(aviso)
     }
   }
 

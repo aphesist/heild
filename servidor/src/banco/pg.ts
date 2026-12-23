@@ -1,8 +1,6 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
 import postgres from 'postgres'
-import { comTls, papelDe } from '@heild/processos'
+import { comPrazoDoPedido as comPrazo, comTls, papelDe, transacaoNoPrazo } from '@heild/processos'
 import { config } from '../config.ts'
-import { ErroApi } from '../executor/erro.ts'
 
 /**
  * Conexões com o Postgres.
@@ -68,45 +66,11 @@ export interface ClaimsBanco {
   escritorio_id: string
 }
 
-/**
- * O pedido que está rodando. O servidor corta a conexão parada em `HEILD_TEMPO_PEDIDO_MS`, e a transação cortada
- * continuaria: a pessoa leria um erro e o dado mudaria depois. Por isso ela desiste antes, com tempo de responder.
- */
-interface PrazoDoPedido {
-  /** Depois disto, a transação não faz mais consulta: volta tudo e o pedido responde. */
-  ate: number
-  /** A resposta já começou (ou a conexão não tem corte, como o SSE): não há o que proteger. */
-  livre: () => boolean
-}
-const prazo = new AsyncLocalStorage<PrazoDoPedido>()
-export const comPrazoDoPedido = (p: { inicio: number; livre: () => boolean }, fazer: () => void) => prazo.run({ ate: p.inicio + limiteDaTransacao(), livre: p.livre }, fazer)
+/** O pedido que está rodando (`@heild/processos`, `prazo.ts`): toda transação dele desiste antes de o servidor cortar a conexão. */
+export const comPrazoDoPedido = (p: { inicio: number; livre: () => boolean }, fazer: () => void) =>
+  comPrazo({ ate: p.inicio + limiteDaTransacao(), consulta_ms: config.pgTempoConsultaMs, livre: p.livre }, fazer)
 /** A última consulta ainda pode levar o teto dela; sobra um segundo para confirmar e responder. */
 const limiteDaTransacao = () => Math.max(config.tempoPedidoMs - config.pgTempoConsultaMs - 1_000, config.tempoPedidoMs / 3)
-
-const passou = (p: PrazoDoPedido, folga = 0) => {
-  if (Date.now() > p.ate + folga && !p.livre()) throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Isto demorou mais do que o servidor espera, e nada foi gravado: tente de novo.' })
-}
-
-/** A transação que confere o prazo a cada consulta. */
-function comPrazo(tx: Tx, p: PrazoDoPedido): Tx {
-  return new Proxy(tx, {
-    apply(alvo, _isto, args) {
-      passou(p)
-      return Reflect.apply(alvo as never, undefined, args)
-    },
-    get(alvo, nome) {
-      const v = Reflect.get(alvo, nome) as unknown
-      if (nome === 'unsafe') return (...args: unknown[]) => (passou(p), (v as (...a: unknown[]) => unknown)(...args))
-      if (nome === 'savepoint')
-        return (...args: unknown[]) => {
-          passou(p)
-          const fazer = args.pop() as (sp: Tx) => unknown
-          return (v as (...a: unknown[]) => unknown)(...args, (sp: Tx) => fazer(comPrazo(sp, p)))
-        }
-      return v
-    },
-  })
-}
 
 /**
  * Uma transação de pedido: fixa o escritório (RLS) e o papel numa ida só e roda `fazer`.
@@ -114,15 +78,11 @@ function comPrazo(tx: Tx, p: PrazoDoPedido): Tx {
  */
 export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> {
   const jwt = JSON.stringify({ sub: claims.sub, role: 'authenticated', app_metadata: { escritorio_id: claims.escritorio_id } })
-  const p = prazo.getStore()
-  return (await sql.begin(async (crua) => {
-    const tx = p ? comPrazo(crua, p) : crua
+  return transacaoNoPrazo(sql as never, async (t) => {
+    const tx = t as unknown as Tx
     await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', ${papelDe(sql)}, true)`
-    const r = await fazer(tx)
-    // Quem gastou o tempo fora do banco também não confirma o que a pessoa não vai ficar sabendo.
-    if (p) passou(p, config.pgTempoConsultaMs)
-    return r
-  })) as T
+    return fazer(tx)
+  })
 }
 
 /** Impasse (40P01) e conflito de transação (40001): o Postgres desfez tudo, e repetir a transação inteira é seguro. */

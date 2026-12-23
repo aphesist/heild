@@ -29,7 +29,9 @@ describe('CNPJ do cadastro mudado por integrante', () => {
     expect(r.status, JSON.stringify(r.corpo)).toBe(202)
     expect(await cliente()).toEqual(antes)
     const id = r.corpo.cartao_id as string
-    expect((await banco()`select ferramenta, pode_aprovar, status from cartao_aprovacao where id = ${id}`)[0]).toEqual({ ferramenta: 'cliente.atualizar', pode_aprovar: ['u1'], status: 'pendente' })
+    expect((await banco()`select ferramenta, pode_aprovar, status, resumo_humano from cartao_aprovacao where id = ${id}`)[0]).toEqual({
+      resumo_humano: expect.stringContaining(`quer mudar o CNPJ ou CPF de ${antes.nome}, de ${antes.documento} para 11.222.333/0001-81; mudar o nome para Nome do integrante`),
+      ferramenta: 'cliente.atualizar', pode_aprovar: ['u1'], status: 'pendente' })
     const d = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
     expect(d.status, JSON.stringify(d.corpo)).toBe(200)
     expect(await cliente()).toMatchObject({ documento: '11.222.333/0001-81', nome: 'Nome do integrante' })
@@ -58,5 +60,41 @@ describe('CNPJ do cadastro mudado por integrante', () => {
     }
     for (const [porta, r] of Object.entries(respostas)) expect(r.status === 202 || r.corpo.codigo === 'USE_FERRAMENTA_TIPADA', `${porta}: ${r.status} ${JSON.stringify(r.corpo).slice(0, 300)}`).toBe(true)
     expect(await cliente()).toEqual(antes)
+  })
+
+  it('arquivar e cadastrar de novo não é um atalho: as duas pontas param', async () => {
+    const antes = await cliente('c2')
+    const op = (nome: string, ...argumentos: unknown[]) => operacao(app, adm, { tipo: 'operacao', operacao: nome, argumentos }, EU)
+    const pedidos = {
+      ferramenta: await ferramenta(app, adm, 'cliente.arquivar', { cliente_id: 'c2', motivo: 'Trocar.' }, EU),
+      operacao: await op('clientes.arquivar', 'c2'),
+      desfazer: await op('clientes.desfazerCriacao', 'c2'),
+      atualizar: await op('clientes.atualizar', 'c2', { arquivado_em: '2026-12-01T00:00:00.000Z' }),
+    }
+    for (const [porta, r] of Object.entries(pedidos)) expect(r.status === 202 || r.corpo.codigo === 'USE_FERRAMENTA_TIPADA', `${porta}: ${r.status} ${JSON.stringify(r.corpo).slice(0, 300)}`).toBe(true)
+    expect(pedidos.ferramenta.corpo.resumo_humano).toContain(`arquivar o cliente ${antes.nome} (${antes.documento})`)
+    expect(await cliente('c2')).toEqual(antes)
+
+    // Mesmo CNPJ sem a pontuação, com o dono dele ativo ou arquivado: ninguém cadastra outro.
+    const novo = (documento: string, o: object = EU) => ferramenta(app, adm, 'cliente.criar', { nome: 'Cópia', codigo: `cp${documento.length}`, documento, tipo: 'pj', regime: 'simples' }, o)
+    const semPontos = String(antes.documento).replace(/\D/g, '')
+    for (const arquivado of [false, true]) {
+      if (arquivado) expect((await ferramenta(app, adm, 'cliente.arquivar', { cliente_id: 'c2', motivo: 'Teste.' })).status).toBe(200)
+      for (const quem of [EU, {}]) {
+        const r = await novo(semPontos, quem)
+        expect([r.status, r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual([422, 'RESTRICAO_DO_BANCO', 'documento'])
+        expect(r.corpo.mensagem).toMatch(/já está no cadastro/)
+      }
+    }
+    // Tirar do arquivo também é da pessoa.
+    expect((await op('clientes.desarquivar', 'c2')).status).not.toBe(200)
+    expect((await cliente('c2')).arquivado_em).not.toBeNull()
+  })
+
+  it('dois clientes ainda sem CNPJ cabem no cadastro', async () => {
+    for (const i of [1, 2]) {
+      const r = await ferramenta(app, adm, 'cliente.criar', { nome: `Sem documento ${i}`, codigo: `sd${i}`, documento: 'CNPJ a confirmar', tipo: 'pj', regime: 'simples' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    }
   })
 })

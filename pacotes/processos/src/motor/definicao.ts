@@ -118,7 +118,8 @@ export type Passo<E = any> =
       resultado: z.ZodObject
       /**
        * Até quando insistir com o órgão fora do ar (erro `INDISPONIVEL`: nada saiu). O passo volta em 5, 15 e
-       * 60 minutos, e depois de hora em hora. Sem o prazo, repete poucas vezes e falha, como qualquer outro erro.
+       * 60 minutos, e depois de hora em hora. Passado o prazo, o ato não sai mais (`PRAZO_ENCERRADO`), nem na
+       * primeira tentativa. Sem o prazo, repete poucas vezes e falha, como qualquer outro erro.
        */
       esperar_ate?: (s: Estado<E>) => Date
       /** No modo sombra o órgão nunca é chamado: o que o passo devolve no lugar (marcado como sombra). */

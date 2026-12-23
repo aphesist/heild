@@ -200,6 +200,18 @@ function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao
 
 /** CNPJ e CPF sem a pontuação (o CNPJ também tem letra): só trocar o formato não é mudar. */
 const soDocumento = (d: string) => d.replace(/[^0-9a-z]/gi, '').toUpperCase()
+/**
+ * O CNPJ (ou CPF) e o lugar do cliente no cadastro decidem que documentos ele recebe. Arquivar um e cadastrar
+ * outro troca o CNPJ do mesmo jeito que editar: por isso os dois pedem uma pessoa.
+ */
+function identidadeDoCliente(antes: Tabelas['cliente'], depois: Tabelas['cliente']): { motivo: string; acao: string } | null {
+  const partes: string[] = []
+  if (soDocumento(antes.documento) !== soDocumento(depois.documento)) partes.push(`mudar o CNPJ ou CPF de ${antes.nome}, de ${antes.documento} para ${depois.documento}`)
+  if (!antes.arquivado_em !== !depois.arquivado_em) partes.push(`${depois.arquivado_em ? 'arquivar' : 'tirar do arquivo'} o cliente ${antes.nome} (${antes.documento})`)
+  if (!partes.length) return null
+  if (antes.nome !== depois.nome) partes.push(`mudar o nome para ${depois.nome}`)
+  return { motivo: 'O CNPJ ou CPF do cadastro decide que documentos aparecem ao cliente: uma pessoa confere antes de mudar.', acao: partes.join('; ') }
+}
 
 export const SEM_ADMINISTRADOR = 'O escritório não pode ficar sem Administrador ativo: passe esse papel a outra pessoa antes.'
 const administra = (u: Usuario) => u.papel === 'administrador' && u.situacao === 'ativo' && !u.arquivado_em
@@ -223,7 +235,7 @@ export const repos = {
   carteiras: new Repositorio(b, regras({ tabela: 'carteira_cliente', prefixo: 'cc', artigo: 'o cliente da carteira', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => r.cliente_id })),
   convites: new Repositorio(b, regras({ tabela: 'convite', prefixo: 'cv', artigo: 'o convite para', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => r.destino })),
   setores: new Repositorio(b, regras({ tabela: 'setor', prefixo: 'st', artigo: 'o setor', ferramentas: { criar: 'setor.configurar', atualizar: 'setor.configurar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Os setores são fixos: dá para renomear ou desativar (Fundações 4.1).', rotulo: (r) => r.nome_exibido })),
-  clientes: new Repositorio(b, regras({ tabela: 'cliente', prefixo: 'cli', artigo: 'o cliente', ferramentas: { criar: 'cliente.criar', atualizar: 'cliente.atualizar', arquivar: 'cliente.arquivar', mover: 'cliente.mudar_estado' }, exclusao: 'proibida', motivoExclusaoProibida: 'Cliente não se apaga: arquive ou mude o estado do ciclo (R7).', rotulo: (r) => r.nome, alvo: (r) => ({ cliente_id: r.id ?? null }), validar: (r) => (!r.nome.trim() ? 'O cliente precisa de um nome.' : !r.documento.trim() ? 'Informe o CNPJ ou CPF.' : null), pedePessoa: (antes, depois) => (soDocumento(antes.documento) === soDocumento(depois.documento) ? null : 'O CNPJ ou CPF do cadastro decide que documentos aparecem ao cliente: uma pessoa confere antes de mudar.') })),
+  clientes: new Repositorio(b, regras({ tabela: 'cliente', prefixo: 'cli', artigo: 'o cliente', ferramentas: { criar: 'cliente.criar', atualizar: 'cliente.atualizar', arquivar: 'cliente.arquivar', mover: 'cliente.mudar_estado' }, exclusao: 'proibida', motivoExclusaoProibida: 'Cliente não se apaga: arquive ou mude o estado do ciclo (R7).', rotulo: (r) => r.nome, alvo: (r) => ({ cliente_id: r.id ?? null }), validar: (r) => (!r.nome.trim() ? 'O cliente precisa de um nome.' : !r.documento.trim() ? 'Informe o CNPJ ou CPF.' : null), pedePessoa: identidadeDoCliente })),
   versoesPerfil: new Repositorio(b, regras({ tabela: 'versao_perfil', prefixo: 'vp', artigo: 'a versão do perfil', ferramentas: { criar: 'cliente.atualizar', atualizar: 'cliente.atualizar' }, exclusao: 'proibida', rotulo: (r) => r.vigente_de, alvo: (r) => ({ cliente_id: r.cliente_id ?? null }) })),
   obrigacoes: new RepositorioObrigacoes(b, regras({ tabela: 'obrigacao', prefixo: 'ob', artigo: 'a obrigação', ferramentas: { criar: 'obrigacao.criar', atualizar: 'obrigacao.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Obrigação não se apaga: o Gestor cancela com motivo.', rotulo: (r) => r.nome, alvo: (r) => ({ setor_id: r.gera_tarefa_para_setor ?? null }) })),
   tarefas: new RepositorioTarefas(b, regras({ tabela: 'tarefa', prefixo: 'tk', artigo: 'a tarefa', ferramentas: { criar: 'tarefa.criar', atualizar: 'tarefa.atualizar', arquivar: 'tarefa.arquivar', reordenar: 'tarefa.reordenar', mover: 'tarefa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Tarefa não se apaga: cancele com motivo (Fundações 4.8).', rotulo: (r) => r.titulo, alvo: porSetor, validar: (r) => (!r.titulo.trim() ? 'A tarefa precisa de um título.' : !r.atividade_id ? 'A tarefa precisa da atividade do catálogo.' : null) })),

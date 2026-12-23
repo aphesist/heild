@@ -205,6 +205,8 @@ const anotarTrabalho = (uid: string) => {
   }
 }
 const concluoEu = (t: Trabalho) => !adaptadorDaApi() || trabalhosDaqui().includes(t.uid)
+/** Terminou, e foi esta tela que começou: é dela o efeito. Quem só tem o módulo aberto não o repete em nome próprio. */
+export const terminouAqui = (trabalhos: Trabalho[], id: string) => trabalhos.some((t) => t.id === id && t.situacao === 'concluido' && concluoEu(t))
 /** O trabalho de outra tela já passou do tempo: aqui ele aparece terminado, sem gravar nada. */
 const comoAparece = (t: Trabalho): Trabalho =>
   t.situacao !== 'rodando' || concluoEu(t) || Date.now() - t.inicioEm < duracaoTrabalho(t) ? t : { ...t, situacao: 'concluido', fimEm: t.inicioEm + duracaoTrabalho(t) }
