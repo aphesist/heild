@@ -49,9 +49,9 @@ export function BarraUso({ rotulo, usado, total, unidade = '' }: { rotulo: strin
   const pct = Math.min(100, Math.round((usado / total) * 100))
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           {usado.toLocaleString('pt-BR')}
           {unidade}{' '}
           <span className="text-muted-foreground">

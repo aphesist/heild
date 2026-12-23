@@ -137,7 +137,7 @@ export function CampoEscolha<T extends string>({
 }) {
   return (
     <span className="relative">
-      <select id={id} aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none pr-9')}>
+      <select id={id} aria-label={rotulo} title={opcoes.find((o) => o.valor === valor)?.rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none truncate pr-9')}>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
             {o.rotulo}

@@ -279,8 +279,8 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           <span>
             <span className="text-muted-foreground">Prazos: </span>interno {diaMes(t.prazo_interno)} · legal {diaMes(t.prazo_legal)}
           </span>
-          <span className="flex items-center gap-1">
-            <span className="text-muted-foreground">Responsável: </span>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="text-muted-foreground shrink-0">Responsável:</span>
             <ResponsavelDe t={t} />
           </span>
           {t.aguardando_detalhe?.itens?.length ? (
