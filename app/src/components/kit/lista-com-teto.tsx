@@ -115,33 +115,47 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
   )
 }
 
-/** Lista que só desenha a janela visível quando passa de 150 itens (altura média medida nas primeiras linhas). */
+/**
+ * Lista que só desenha a janela visível quando passa de 150 itens. Mede as linhas
+ * desenhadas: a altura média e quantas colunas a grade tem (a lista em grade anda
+ * de linha inteira em linha inteira, senão metade ficaria em branco ao rolar).
+ */
 export function ListaVirtual<T>({ itens, render, chave, classeLista, acima = 150, filhosProntos }: { itens: T[]; render: (item: T, i: number) => ReactNode; chave: (item: T, i: number) => string; classeLista?: string; acima?: number; /** Os itens já são `<li>` montados. */ filhosProntos?: boolean }) {
   const area = useRef<HTMLElement | null>(null)
-  const [janela, setJanela] = useState({ ini: 0, fim: Math.min(itens.length, 60), altura: 56 })
+  const lista = useRef<HTMLUListElement | null>(null)
+  const [janela, setJanela] = useState({ ini: 0, fim: Math.min(itens.length, 60), altura: 56, colunas: 1 })
   const virtual = itens.length > acima
   useLayoutEffect(() => {
     const el = area.current
-    if (!el || !virtual) return
+    const ul = lista.current
+    if (!el || !ul || !virtual) return
     const medir = () => {
-      const lis = el.querySelectorAll<HTMLElement>('li[data-indice]')
-      let altura = janela.altura
-      if (lis.length) altura = Math.max(24, [...lis].reduce((s, l) => s + l.offsetHeight, 0) / lis.length)
-      const ini = Math.max(0, Math.floor(el.scrollTop / altura) - 10)
-      const fim = Math.min(itens.length, ini + Math.ceil(el.clientHeight / altura) + 20)
-      setJanela((j) => (j.ini === ini && j.fim === fim && Math.abs(j.altura - altura) < 1 ? j : { ini, fim, altura }))
+      const lis = [...ul.children] as HTMLElement[]
+      if (!lis.length || !el.clientHeight) return
+      const topo = lis[0].offsetTop
+      const colunas = Math.max(1, lis.filter((l) => l.offsetTop === topo).length)
+      const linhas = Math.ceil(lis.length / colunas)
+      const altura = Math.max(24, ul.offsetHeight / linhas)
+      const ini = Math.min(itens.length - 1, Math.max(0, Math.floor(el.scrollTop / altura) - 10) * colunas)
+      const inicio = ini - (ini % colunas)
+      const fim = Math.min(itens.length, inicio + (Math.ceil(el.clientHeight / altura) + 20) * colunas)
+      setJanela((j) => (j.ini === inicio && j.fim === fim && j.colunas === colunas && Math.abs(j.altura - altura) < 1 ? j : { ini: inicio, fim, altura, colunas }))
     }
     medir()
     el.addEventListener('scroll', medir, { passive: true })
-    return () => el.removeEventListener('scroll', medir)
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    const observador = new ResizeObserver(medir)
+    observador.observe(el)
+    return () => {
+      el.removeEventListener('scroll', medir)
+      observador.disconnect()
+    }
   }, [virtual, itens.length])
   const ini = virtual ? janela.ini : 0
   const fim = virtual ? janela.fim : itens.length
   return (
     <AreaRolagem ref={area} className="flex-1 p-4">
-      {virtual && <div aria-hidden style={{ height: ini * janela.altura }} />}
-      <ul className={classeLista} aria-rowcount={itens.length}>
+      {virtual && <div aria-hidden style={{ height: (ini / janela.colunas) * janela.altura }} />}
+      <ul ref={lista} className={classeLista} aria-rowcount={itens.length}>
         {itens.slice(ini, fim).map((it, k) =>
           filhosProntos ? (
             render(it, ini + k)
@@ -152,7 +166,7 @@ export function ListaVirtual<T>({ itens, render, chave, classeLista, acima = 150
           ),
         )}
       </ul>
-      {virtual && <div aria-hidden style={{ height: (itens.length - fim) * janela.altura }} />}
+      {virtual && <div aria-hidden style={{ height: Math.ceil((itens.length - fim) / janela.colunas) * janela.altura }} />}
     </AreaRolagem>
   )
 }

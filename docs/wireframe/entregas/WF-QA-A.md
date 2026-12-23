@@ -37,6 +37,7 @@ Depois da primeira entrega, a coordenação autorizou os dez pedidos de componen
 | Acesso negado | a pessoa fica onde pode, o endereço volta a dizer onde ela está e o Voltar não cai de novo no negado (`nucleo/rotas.ts`, `telas/Plataforma.tsx`) |
 | Número grande | fica numa linha só: se não cabe na coluna, a letra diminui o que falta (`hooks/useNumeroInteiro.ts`, no `Numero` do kit) |
 | Linha de lista | `TextoLinha` (`compostos/texto-linha.tsx`): nome e empresa terminam em reticências, data, hora, prazo e valor nunca somem; a linha quebra e só o pedaço sem dado é cortado, com o separador junto dele. Vale para as listas das cinco pastas, `Celula`, título de coluna do quadro, calendário, título do widget e `painel-aba` |
+| Lista completa na gaveta | `ListaVirtual`, acima de 150 itens, mede a linha e as colunas: em grade não deixa mais buraco ao rolar e chega ao último item |
 | Medidores | rótulo comprido fica em cima e o valor desce inteiro (antes virava uma letra por linha) |
 | Menus | sem espaço para cima nem para baixo, rolam por dentro em vez de sair da tela |
 | Menu da conta | o Gestor aparece uma vez, com todos os setores |
@@ -107,7 +108,7 @@ A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Times
 | `telas/Plataforma.tsx`, `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx` | uma condição e o registro da altura do campo, para o Chat não cobrir o "enviar"; na `Plataforma`, também o endereço depois do acesso negado |
 | `nucleo/rotas.ts`, `lib/esmaecer-rolagem.ts` | acesso negado e recuo do corte (seção 4) |
 | `hooks/useNumeroInteiro.ts`, `components/compostos/texto-linha.tsx` (novos) | número numa linha e linha de lista (seção 4) |
-| `components/kit/{menu-contexto,ordenavel}.tsx` | menu que rola por dentro; título de coluna com `TextoLinha` |
+| `components/kit/{menu-contexto,ordenavel,lista-com-teto}.tsx` | menu que rola por dentro; título de coluna com `TextoLinha`; lista longa em grade |
 | `ambiente/contadores-s01.ts` | o número do Timesheet no menu é o das confirmações da pessoa, não o do exemplo |
 | `telas/bpo/ConfigBpo.tsx` | alçada sem autor não mostra "null" (duas linhas) |
 | `ambiente/loja.tsx` | uma linha: status da conversa muda pelo sistema na resposta simulada |

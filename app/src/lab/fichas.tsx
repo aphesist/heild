@@ -1,6 +1,7 @@
 import { BellIcon, CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { ListaVirtual } from '@/components/kit/lista-com-teto'
 import { useLoja } from '@/ambiente/loja'
 import { Toasts } from '@/ambiente/interface'
 import { Carregando, CaixaSelecao, EdicaoEmLinha, EstadoErro, EstadoVazio, Quadro, BotaoAcoes, Celula, LinhaColunas, ListaColunas, type ColunaLista } from '@/components/kit'
@@ -162,6 +163,28 @@ function FichaListaColunas({ p }: { p: ParamsLab }) {
         </ListaColunas>
       </ComEstados>
     )} />
+  )
+}
+
+/** A lista inteira que o "Ver todos" abre: 400 itens, em uma coluna ou em grade. */
+function FichaListaVirtual({ p }: { p: ParamsLab }) {
+  const itens = Array.from({ length: 400 }, (_, i) => i)
+  const grade = p.variante !== '1'
+  const linha = (i: number) => (
+    <span className="flex min-w-0 flex-col py-2">
+      <TextoLinha className="text-sm">{textoDe(p.texto, i)}</TextoLinha>
+      <span className="text-muted-foreground text-xs tabular-nums">item {i + 1} de 400</span>
+    </span>
+  )
+  const classe = grade ? 'grid grid-cols-2 gap-x-4 sm:grid-cols-3' : 'divide-border/70 flex flex-col divide-y'
+  return (
+    <div className="bg-surface shadow-cartao rounded-cartao flex h-96 flex-col" data-lista-virtual>
+      {p.variante === 'filhos' ? (
+        <ListaVirtual filhosProntos itens={itens.map((i) => <li key={i} className="min-w-0">{linha(i)}</li>)} render={(x) => x} chave={(_, i) => String(i)} classeLista={classe} />
+      ) : (
+        <ListaVirtual itens={itens} render={linha} chave={(i) => String(i)} classeLista={classe} />
+      )}
+    </div>
   )
 }
 
@@ -622,6 +645,7 @@ function FichaRolagem({ p }: { p: ParamsLab }) {
 export const fichasComponentes: FichaLab[] = [
   { id: 'tarefas', nome: 'Lista de tarefas', grupo: 'Listas e tabelas', descricao: 'A linha de tarefa das telas (LinhaTarefa) na ListaColunas: selo e ação com o tamanho do conteúdo, texto truncado com título. Caso de teste da tag "aguard. cliente".', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado', 'hover', 'foco'], itens: true, texto: true, tamanhos: ['G', 'L', 'XL', 'livre'] }, render: (p) => <FichaTarefas p={p} /> },
   { id: 'lista-colunas', nome: 'Lista em colunas', grupo: 'Listas e tabelas', descricao: 'ListaColunas, LinhaColunas e Celula: uma grade para cabeçalho e linhas; no estreito, a situação desce para a linha de baixo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado'], itens: true, texto: true, tamanhos: ['M', 'G', 'L', 'XL', 'livre'] }, render: (p) => <FichaListaColunas p={p} /> },
+  { id: 'lista-virtual', nome: 'Lista completa na gaveta', grupo: 'Listas e tabelas', descricao: 'ListaVirtual: acima de 150 itens só a janela visível é desenhada, em uma coluna ou em grade.', eixos: { estados: ['padrao'], texto: true, variantes: [{ valor: '1', rotulo: 'uma coluna, 400 itens' }, { valor: '3', rotulo: 'três colunas, 400 itens' }, { valor: 'filhos', rotulo: 'três colunas, itens já montados' }] }, render: (p) => <FichaListaVirtual p={p} /> },
   { id: 'linha', nome: 'Linha de lista', grupo: 'Listas e tabelas', descricao: 'Linha (ícone, título truncado, detalhe, fim) dentro de um widget de verdade.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinha p={p} /> },
   { id: 'tabela', nome: 'Tabela', grupo: 'Listas e tabelas', descricao: 'Tabela com cabeçalho fixo: rola nas duas direções e o esmaecido começa abaixo do cabeçalho (caso "Captura da carteira").', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: ['G', 'L', 'XL', 'livre'] }, render: (p) => <FichaTabela p={p} /> },
   { id: 'kpi', nome: 'Número (KPI)', grupo: 'Superfícies', descricao: 'Número com rótulo num widget P ou M.', eixos: { estados: ['padrao', 'carregando', 'erro'], itens: true, texto: true, tamanhos: ['P', 'M', 'livre'] }, render: (p) => <FichaWidgetKpi p={p} /> },

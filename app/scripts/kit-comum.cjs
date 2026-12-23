@@ -198,6 +198,35 @@ const ok = (certo, texto) => {
   const conta = await g.getByText(/^Gestor · /).last().innerText()
   ok((conta.match(/Contábil/g) || []).length === 1 && /Fiscal/.test(conta), `menu da conta: "${conta}"`)
 
+  // 9. A lista completa na gaveta desenha só a janela visível, sem buraco ao rolar, também em grade.
+  const v = await nova(1024, 800)
+  for (const variante of ['1', '3', 'filhos']) {
+    await v.goto(`${base}#/lab/ui/lista-virtual?variante=${variante}&isolado=1`)
+    await v.locator('[data-lista-virtual] li').first().waitFor()
+    await espera(v, 400)
+    const r = await v.locator('[data-lista-virtual]').evaluate(async (raiz) => {
+      const ul = raiz.querySelector('ul')
+      const area = ul.parentElement
+      const quadro = () => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))
+      let buracos = 0
+      let desenhados = 0
+      for (const parte of [0, 0.25, 0.5, 0.75, 1]) {
+        area.scrollTop = parte * (area.scrollHeight - area.clientHeight)
+        await quadro()
+        await quadro()
+        const a = area.getBoundingClientRect()
+        const u = ul.getBoundingClientRect()
+        const lis = [...ul.children]
+        desenhados = Math.max(desenhados, lis.length)
+        // Folga de 20px: o recuo de dentro da área.
+        if (u.top > a.top + 20 || u.bottom < a.bottom - 20) buracos++
+      }
+      return { buracos, desenhados, ultimo: ul.lastElementChild.textContent.includes('item 400 de 400') }
+    })
+    ok(r.buracos === 0 && r.ultimo && r.desenhados < 400, `lista completa (${variante}): ${r.buracos} buraco(s) ao rolar, até ${r.desenhados} de 400 desenhados, ${r.ultimo ? 'chega ao último' : 'não chega ao último'}`)
+  }
+  await v.close()
+
   await b.close()
   for (const e of erros) falhas++, console.log(`FALHA erro de JavaScript: ${e}`)
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo')
