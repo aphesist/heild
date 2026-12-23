@@ -71,6 +71,20 @@ async function assentar(p) {
       ]),
     )
     .catch(() => {})
+  // Os avisos flutuantes entram por mola (não é transição de CSS): espera cada um parar, opaco e no lugar, por até 2 s.
+  await p
+    .evaluate(async () => {
+      const quadro = () => new Promise((r) => requestAnimationFrame(() => r()))
+      const foto = () => [...document.querySelectorAll('[aria-live] > div')].map((e) => `${getComputedStyle(e).opacity}|${JSON.stringify(e.getBoundingClientRect())}`).join()
+      const fim = performance.now() + 2000
+      for (let antes = '', iguais = 0; iguais < 4 && performance.now() < fim; ) {
+        await quadro()
+        const agora = foto()
+        iguais = agora === antes ? iguais + 1 : 0
+        antes = agora
+      }
+    })
+    .catch(() => {})
 }
 
 /* ---------- Amostragem por pares (determinística) ---------- */
