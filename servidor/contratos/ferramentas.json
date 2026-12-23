@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "c07b3becc88a395c",
+  "catalogo_hash": "472bf7d39350ef75",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -5309,7 +5309,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 200,
-            "pattern": "^[^\\r\\n]*$"
+            "pattern": "^[^\\r\\n{}]*$"
           },
           "texto": {
             "type": "string",

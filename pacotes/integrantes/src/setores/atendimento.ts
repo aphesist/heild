@@ -143,7 +143,7 @@ function fraseEhAPergunta(t: string, base: Pick<PerguntaFrequente, 'pergunta' | 
   const inicio = comeco.exec(frase)
   if (!inicio) return false
   const conhecidas = new Set(daPergunta.filter((p) => !PEDIDO.test(p) && !new RegExp(`^(${FACO}|${FAZEMOS}|${verbo}|como|onde|que|qual)$`).test(p) && !/[aei]r$/.test(p)).map(singular))
-  return palavrasDe(frase.slice(inicio[0].length)).every((p) => !PEDIDO.test(p) && (LIGACAO.has(p) || MES.test(p) || conhecidas.has(singular(p))))
+  return palavrasDe(frase.slice(inicio[0].length)).every((p) => LIGACAO.has(p) || MES.test(p) || conhecidas.has(singular(p)))
 }
 const MES = new RegExp(`^(${MESES})$`)
 /**

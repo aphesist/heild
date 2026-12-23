@@ -348,6 +348,8 @@ describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     for (const f of BASE_PADRAO) expect(perguntaDeProcesso(f.pergunta, f), f.pergunta).toBe(true)
     for (const [t, f] of [['Como envio os documentos do mês pelo app?', documentos], ['Oi, bom dia! Como faço pra mandar o extrato por e-mail? Obrigada', documentos], ['onde eu envio as notas de outubro', documentos], ['Como a gente manda as notas pelo WhatsApp?', documentos], ['Como posso pegar a segunda via da mensalidade?', boleto], ['Como tiro a CND?', certidao]] as const) expect(perguntaDeProcesso(t, f), t).toBe(true)
     for (const [t, f] of [['Como envio o boleto?', documentos], ['Como consigo a certidão?', documentos], ['Como pego as notas?', boleto]] as const) expect(perguntaDeProcesso(t, f), t).toBe(false)
+    // Nem que a pergunta da base tenha a palavra do pedido.
+    for (const t of ['Como envio os documentos, me liga', 'Como envio os documentos e o banco liga']) expect(perguntaDeProcesso(t, { pergunta: 'Como envio os documentos se o banco me liga?', palavras: ['me ajuda'] }), t).toBe(false)
     // A pergunta que o escritório escreveu traz o verbo e as palavras dela, não um pedido.
     const plano = { pergunta: 'Como incluo um dependente no plano de saúde?', palavras: ['plano', 'dependente', 'me ajuda', 'quero'] }
     expect(perguntaDeProcesso('como incluo meu dependente no plano', plano)).toBe(true)

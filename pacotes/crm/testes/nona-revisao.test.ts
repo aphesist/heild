@@ -69,6 +69,12 @@ describe('1. para cliente arquivado só sai o que uma pessoa escreve à mão dep
     expect(await erros(d)).toEqual(['CLIENTE_ARQUIVADO'])
     expect(await naoSaiu(d, 'u-gestora')).toBe(1)
   })
+  it('no chat do app do cliente, que não tem fila de saída, a resposta também não é escrita', async () => {
+    const c = await cenario()
+    const v = await perguntaFrequente(c, 'automatico', async () => { await sql`update conversa set canal_id = null where escritorio_id = ${c.esc}`; await arquivar(c) })
+    expect(await v.envio()).toMatchObject({ enviada: false, motivo: expect.stringContaining('está arquivado') })
+    expect((await mensagensDe(sql, c.esc, v.cv.id)).filter((x) => x.direcao === 'saida')).toEqual([])
+  })
   it('o cartão do integrante: não se aprova depois de arquivar, nem se pede de novo; aprovado antes, não sai', async () => {
     const c = await cenario()
     const { cv, de } = await conversa(c)
@@ -203,8 +209,8 @@ describe('2. o que não se vê não sai, por nenhum caminho', () => {
     await expect(decidir(m, c.esc, 'u-gestora', { cartao_id, decisao: 'editar', argumentos_editados: { texto: x } })).rejects.toThrow()
     // Modelo inteiro, uma das redações, e a variável (por pessoa, por integrante e no cartão).
     const salvar = (textos: string[]) => chamar(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Modelo novo', textos })
-    expect(await salvar([x.repeat(6)])).toMatchObject({ resultado: 'erro' })
-    expect(await salvar(['Temos uma novidade sua.', x.repeat(6)])).toMatchObject({ resultado: 'erro' })
+    expect(await salvar([x.repeat(6)])).toMatchObject({ campo: 'textos.0' })
+    expect(await salvar(['Temos uma novidade sua.', x.repeat(6)])).toMatchObject({ campo: 'textos.1' })
     const modelo_id = await modelo(c, { textos: ['Sobre {assunto}: está no app.'] })
     const e = { conversa_id: cv.id, modelo_id }
     expect(await chamar(m, c.esc, 'u-gestora', 'mensagem.enviar_modelo', { ...e, variaveis: { assunto: x } })).toMatchObject({ resultado: 'erro' })
