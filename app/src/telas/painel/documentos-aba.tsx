@@ -7,7 +7,9 @@ import { useSessao } from '@/ambiente/sessao'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { BotaoAcoes, usePode, type AcaoMenu } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, GavetaFormulario } from '@/components/ui/formulario'
+import { ValorEditavel } from '@/components/kit/valor-editavel'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from './ajustes'
 import { Tooltip } from '@/components/ui/tooltip'
 import { visivelAoCliente, type Documento, type TipoDocumento } from '@/dados/arquivos'
 import type { DocumentoAba } from '@/dados/painel'
@@ -243,41 +245,30 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
   )
 }
 
-/** S02-A08: mover ou reclassificar, com o que mudou no evento. */
+/** S02-A08: mover ou reclassificar, cada valor no lugar; o evento guarda o antes e o depois. */
 function GavetaMover({ d, onFechar }: { d: Linha; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const [tipo, setTipo] = useState<TipoDocumento>(d.doc!.tipo)
-  const [pasta, setPasta] = useState(d.doc!.pasta.join('/'))
-  const [competencia, setCompetencia] = useState(d.doc!.competencia ?? '')
-  const valida = pasta.trim().length > 0 && (!competencia || /^\d{2}\/\d{4}$|^\d{4}$/.test(competencia))
+  const doc = loja.documentos.find((x) => x.id === d.doc!.id) ?? d.doc!
+  const gravar = (oQue: string, antes: string, depois: string, patch: Partial<Documento>) => {
+    loja.ajustarDocumento(doc.id, patch)
+    loja.registrar(usuario.nome, `Reclassificou ${d.nome}: ${oQue} ${antes || 'nenhuma'} → ${depois || 'nenhuma'}`)
+  }
+  const partes = (v: string) => v.split('/').map((x) => x.trim()).filter(Boolean)
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo={`Mover ou reclassificar · ${d.nome}`}
-      descricao="A mudança vale aqui e em Arquivos; o evento guarda o antes e o depois."
-      acao="Salvar"
-      acaoDesabilitada={!valida}
-      onAcao={() => {
-        const antes = d.doc!
-        const novo = { tipo, pasta: pasta.split('/').map((x) => x.trim()).filter(Boolean), competencia: competencia || undefined }
-        const diff = [antes.tipo !== novo.tipo && `tipo ${antes.tipo} → ${novo.tipo}`, antes.pasta.join('/') !== novo.pasta.join('/') && `pasta ${antes.pasta.join('/')} → ${novo.pasta.join('/')}`, (antes.competencia ?? '') !== (novo.competencia ?? '') && `competência ${antes.competencia ?? '—'} → ${novo.competencia ?? '—'}`].filter(Boolean)
-        if (!diff.length) return onFechar()
-        loja.ajustarDocumento(antes.id, novo)
-        loja.registrar(usuario.nome, `Reclassificou ${d.nome}: ${diff.join('; ')}`)
-        loja.toastDesfazer(`${d.nome}: ${diff.join('; ')}.`, () => loja.ajustarDocumento(antes.id, { tipo: antes.tipo, pasta: antes.pasta, competencia: antes.competencia }))
-        onFechar()
-      }}
-    >
-      <Campo rotulo="Tipo">{(id) => <CampoEscolha id={id} valor={tipo} onMudar={(v) => setTipo(v as TipoDocumento)} opcoes={tipos.map((t) => ({ valor: t, rotulo: t }))} />}</Campo>
-      <Campo rotulo="Pasta" ajuda="Separe as pastas com /." erro={pasta.trim() ? undefined : 'Escolha a pasta.'}>
-        {(id) => <CampoTexto id={id} valor={pasta} onMudar={setPasta} />}
-      </Campo>
-      <Campo rotulo="Competência" ajuda="MM/AAAA ou AAAA; vazio para documento permanente." erro={!competencia || /^\d{2}\/\d{4}$|^\d{4}$/.test(competencia) ? undefined : 'Use MM/AAAA ou AAAA.'}>
-        {(id) => <CampoTexto id={id} valor={competencia} onMudar={setCompetencia} placeholder="10/2026" />}
-      </Campo>
-    </GavetaFormulario>
+    <GavetaAjustes onFechar={onFechar} titulo={`Mover ou reclassificar · ${d.nome}`} descricao="Clique num valor para mudar; grava na hora, aqui e em Arquivos. O evento guarda o antes e o depois.">
+      <GrupoAjustes>
+        <Ajuste rotulo="Tipo">
+          <ValorEditavel rotulo="Tipo" valor={doc.tipo} config={{ tipo: 'escolha', opcoes: tipos.map((t) => ({ valor: t, rotulo: t })) }} onMudar={(v) => gravar('tipo', doc.tipo, v, { tipo: v as TipoDocumento })} />
+        </Ajuste>
+        <Ajuste rotulo="Pasta" ajuda="Separe as pastas com /.">
+          <ValorEditavel rotulo="Pasta" valor={doc.pasta.join('/')} config={{ tipo: 'texto', validar: (v) => (partes(v).length ? null : 'Escolha a pasta.') }} onMudar={(v) => gravar('pasta', doc.pasta.join('/'), partes(v).join('/'), { pasta: partes(v) })} />
+        </Ajuste>
+        <Ajuste rotulo="Competência" ajuda="MM/AAAA ou AAAA; vazio para documento permanente.">
+          <ValorEditavel className="tabular-nums" rotulo="Competência" valor={doc.competencia ?? ''} vazio="permanente" config={{ tipo: 'texto', placeholder: '10/2026', validar: (v) => (!v.trim() || /^\d{2}\/\d{4}$|^\d{4}$/.test(v.trim()) ? null : 'Use MM/AAAA ou AAAA.') }} onMudar={(v) => gravar('competência', doc.competencia ?? '', v.trim(), { competencia: v.trim() || undefined })} />
+        </Ajuste>
+      </GrupoAjustes>
+    </GavetaAjustes>
   )
 }
 

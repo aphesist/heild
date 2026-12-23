@@ -39,6 +39,7 @@ import { Aprendizado, CartaoPendente, usePostarS03 } from './s03/cartoes'
 import { CHAVE_KANBAN, chaveContabil, contabilVazio, hojeCurto, lerEstado, useDadosS03, useEstadoContabil, type EstadoContabil, type EstadoRelatorio, type RegraFavorecido } from './s03/estado'
 import { Barra, BotaoNivel, Rotulo, SaudeConectores, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
+import { GavetaAjustes } from './ajustes'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 
@@ -219,8 +220,13 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   const docs = d.deveChegar.filter((x) => !estado.lista || estado.lista.documentos.includes(x.id))
   const contas = d.contas.filter((x) => !estado.lista || estado.lista.contas.includes(x.id))
   const faltam = [...docs.filter((x) => !x.chegou && !estado.chegou[x.id]).map((x) => ({ id: x.id, nome: x.item })), ...contas.filter((x) => !x.chegou && !estado.chegou[x.id]).map((x) => ({ id: x.id, nome: `Extrato ${x.banco}` }))]
-  const [selDocs, setSelDocs] = useState<string[]>(estado.lista?.documentos ?? d.deveChegar.map((x) => x.id))
-  const [selContas, setSelContas] = useState<string[]>(estado.lista?.contas ?? d.contas.map((x) => x.id))
+  const selDocs = estado.lista?.documentos ?? d.deveChegar.map((x) => x.id)
+  const selContas = estado.lista?.contas ?? d.contas.map((x) => x.id)
+  const mudarLista = (patch: { documentos?: string[]; contas?: string[] }) => {
+    const nova = { documentos: selDocs, contas: selContas, ...patch }
+    atualizar((x) => ({ ...x, lista: nova }))
+    loja.registrar(usuario.nome, `Definiu a lista do que deve chegar de ${cliente.nome}: ${nova.documentos.length} documento(s), ${nova.contas.length} conta(s) (CTB-001)`)
+  }
   const pend = estado.pendentes['cobrar']
   const marcar = (id: string, nome: string) => {
     atualizar((x) => ({ ...x, chegou: { ...x.chegou, [id]: hojeCurto() } }))
@@ -282,22 +288,10 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
         )}
       </div>
       {definir && (
-        <GavetaFormulario
-          aberta
-          onFechar={() => setDefinir(false)}
-          titulo="O que deve chegar todo mês"
-          descricao={`${cliente.nome}. A lista vira a pendência do mês e a régua de cobrança; cada banco esperado é conferido (D-03).`}
-          acao="Salvar lista"
-          onAcao={() => {
-            atualizar((x) => ({ ...x, lista: { documentos: selDocs, contas: selContas } }))
-            loja.registrar(usuario.nome, `Definiu a lista do que deve chegar de ${cliente.nome}: ${selDocs.length} documento(s), ${selContas.length} conta(s) (CTB-001)`)
-            setDefinir(false)
-            loja.toast('Lista salva. Vale a partir desta competência.')
-          }}
-        >
-          <Campo rotulo="Documentos">{() => <Fichas rotulo="Documentos" valores={selDocs} onMudar={setSelDocs} opcoes={d.deveChegar.map((x) => ({ valor: x.id, rotulo: x.item }))} />}</Campo>
-          <Campo rotulo="Contas esperadas por banco" ajuda="O integrante aponta o banco que não mandou extrato.">{() => <Fichas rotulo="Contas" valores={selContas} onMudar={setSelContas} opcoes={d.contas.map((x) => ({ valor: x.id, rotulo: `${x.banco} ${x.conta}` }))} />}</Campo>
-        </GavetaFormulario>
+        <GavetaAjustes onFechar={() => setDefinir(false)} titulo="O que deve chegar todo mês" descricao={`${cliente.nome}. Toque para incluir ou tirar; vale a partir desta competência. A lista vira a pendência do mês e a régua de cobrança; cada banco esperado é conferido (D-03).`}>
+          <Campo rotulo="Documentos">{() => <Fichas rotulo="Documentos" valores={selDocs} onMudar={(v) => mudarLista({ documentos: v })} opcoes={d.deveChegar.map((x) => ({ valor: x.id, rotulo: x.item }))} />}</Campo>
+          <Campo rotulo="Contas esperadas por banco" ajuda="O integrante aponta o banco que não mandou extrato.">{() => <Fichas rotulo="Contas" valores={selContas} onMudar={(v) => mudarLista({ contas: v })} opcoes={d.contas.map((x) => ({ valor: x.id, rotulo: `${x.banco} ${x.conta}` }))} />}</Campo>
+        </GavetaAjustes>
       )}
     </div>
   )

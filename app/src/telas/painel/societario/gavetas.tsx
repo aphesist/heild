@@ -6,13 +6,14 @@ import { useSessao } from '@/ambiente/sessao'
 import { EstadoErro, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { ddmm, HOJE_DEMO, itensDeObrigacao } from '@/dados/obrigacoes-setor'
-import { textoDoValor } from '@/components/kit/valor-editavel'
+import { textoDoValor, ValorEditavel } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import type { Cliente, EstadoCiclo, Regime, VersaoPerfil } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { servicos, type DadosCnpj } from '@/servicos'
 import { cnpjValido, formatarCnpj, soDigitos } from '@/servicos/cadastros'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from '../ajustes'
 import { rotuloEstado } from '../anatomia'
 import { checklistPadrao, colAcessos, colCredenciais, colProcessos, type Credencial, type Processo } from './dados'
 
@@ -233,37 +234,35 @@ registrarExecutor('cliente.versionar_perfil', (acao, { loja, quem }) => {
 /* ---------- S02-A21: corrigir digitação (no lugar, com registro) ---------- */
 
 export function GavetaCorrigir({ cliente, onFechar }: { cliente: Cliente; onFechar: () => void }) {
-  const loja = useLoja()
   const { usuario } = useSessao()
+  const clientes = useTabela('cliente')
   const versoes = useTabela('versao_perfil')
+  const atual = clientes.find((c) => c.id === cliente.id) ?? cliente
   const vigente = versoes.filter((v) => v.cliente_id === cliente.id && !v.vigente_ate).at(-1)
-  const [nome, setNome] = useState(cliente.nome)
-  const [documento, setDocumento] = useState(cliente.documento)
-  const [municipio, setMunicipio] = useState(vigente?.municipio_ibge ?? '')
+  const marcar = (patch: Partial<VersaoPerfil>) => {
+    const v = vigente && repos.versoesPerfil.obter(vigente.id)
+    if (v) repos.versoesPerfil.atualizar(v.id, { ...patch, extras: { ...v.extras, corrigido_por: usuario.nome, corrigido_em: new Date().toLocaleDateString('pt-BR') } }, { ferramenta: 'cliente.corrigir_perfil', texto: 'Correção na versão atual, sem criar outra' })
+  }
+  const corrigir = (patch: Partial<Cliente>) => {
+    repos.clientes.atualizar(cliente.id, patch, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a digitação do cadastro de ${atual.nome}` })
+    marcar({})
+  }
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo="Corrigir digitação"
-      descricao="Corrige a versão atual sem criar outra (01, P2). Fica “corrigido por você em tal data”. Para mudança de verdade (regime, endereço, sócios), versione."
-      acao="Corrigir"
-      acaoDesabilitada={!nome.trim() || !documento.trim()}
-      onAcao={() => {
-        const antes = repos.clientes.obter(cliente.id)!
-        try {
-          repos.clientes.atualizar(cliente.id, { nome: nome.trim(), documento: documento.trim() }, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a digitação do cadastro de ${antes.nome}` })
-          if (vigente) repos.versoesPerfil.atualizar(vigente.id, { municipio_ibge: municipio || undefined, extras: { ...vigente.extras, corrigido_por: usuario.nome, corrigido_em: new Date().toLocaleDateString('pt-BR') } }, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a versão vigente do perfil` })
-          loja.toastDesfazer('Corrigido na versão atual, com o seu nome e a data.', () => repos.clientes.reverter(antes))
-          onFechar()
-        } catch (e) {
-          loja.toastErro(erroTexto(e))
-        }
-      }}
-    >
-      <Campo rotulo="Razão social">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} />}</Campo>
-      <Campo rotulo="CNPJ ou CPF">{(id) => <CampoTexto id={id} mono valor={documento} onMudar={setDocumento} />}</Campo>
-      <Campo rotulo="Código do município (IBGE)">{(id) => <CampoTexto id={id} valor={municipio} onMudar={setMunicipio} placeholder="3550308" />}</Campo>
-    </GavetaFormulario>
+    <GavetaAjustes onFechar={onFechar} titulo="Corrigir digitação" descricao="Clique no valor errado e corrija: vale na versão atual, sem criar outra (01, P2), com o seu nome e a data. Para mudança de verdade (regime, endereço, sócios), versione.">
+      <GrupoAjustes>
+        <Ajuste rotulo="Razão social">
+          <ValorEditavel rotulo="Razão social" valor={atual.nome} config={{ tipo: 'texto', validar: (v) => (v.trim() ? null : 'Informe a razão social.') }} onMudar={(v) => corrigir({ nome: v.trim() })} />
+        </Ajuste>
+        <Ajuste rotulo="CNPJ ou CPF">
+          <ValorEditavel className="tabular-nums" rotulo="CNPJ ou CPF" valor={atual.documento} config={{ tipo: 'texto', validar: (v) => (v.trim() ? null : 'Informe o CNPJ ou o CPF.') }} onMudar={(v) => corrigir({ documento: v.trim() })} />
+        </Ajuste>
+        {vigente && (
+          <Ajuste rotulo="Código do município (IBGE)">
+            <ValorEditavel className="tabular-nums" rotulo="Código do município" valor={vigente.municipio_ibge ?? ''} vazio="definir" config={{ tipo: 'texto', placeholder: '3550308', validar: (v) => (!v.trim() || /^\d{7}$/.test(v.trim()) ? null : 'São 7 números.') }} onMudar={(v) => marcar({ municipio_ibge: v.trim() || undefined })} />
+          </Ajuste>
+        )}
+      </GrupoAjustes>
+    </GavetaAjustes>
   )
 }
 

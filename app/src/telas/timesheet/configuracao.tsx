@@ -3,17 +3,19 @@ import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { SeloDemonstracao, useAcao } from '@/components/kit'
+import { ValorEditavel } from '@/components/kit/valor-editavel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { catalogoTs, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, HOJE_TS, hm, rotuloCompetencia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import type { ConectorCore, VinculoExtensao } from '@/nucleo/modelo/entidades'
 import { todosSetores } from '@/nucleo/permissoes/setores'
-import { repos, type ConfigTimesheet } from '@/nucleo/repositorios'
+import { configTimesheet, repos, type ConfigTimesheet } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from '../painel/ajustes'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
@@ -336,80 +338,120 @@ export function Dominios({ admin, onFechar }: { admin: boolean; onFechar: () => 
   )
 }
 
-/** Configurações do módulo (Administrador; 05, ad. 16): inatividade, itens por dia, fechamento, jornada, abertura ao Gestor. */
+/** Configurações do módulo (Administrador; 05, ad. 16): cada valor se edita no lugar e vale na hora, com evento. */
 export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
   const ts = useTimesheet()
   const executar = useAcao()
-  const [c, setC] = useState<ConfigTimesheet & { inatividade: number }>({ ...ts.cfg, inatividade: ts.escritorio?.inatividade_min ?? 3 })
-  const invalido = c.jornada_inicio >= c.jornada_fim || c.intervalo_inicio >= c.intervalo_fim
-  const salvar = () => {
-    const e = ts.escritorio
-    if (!e) return
-    const { inatividade, ...cfg } = c
-    if (executar(() => repos.escritorios.atualizar(e.id, { inatividade_min: inatividade, configuracao: { ...e.configuracao, timesheet: cfg } }, { ferramenta: 'escritorio.configurar', texto: 'Configurações do Timesheet atualizadas' }), { sucesso: 'Configurações do Timesheet salvas' })) onFechar()
+  const c = ts.cfg
+  /** Parte sempre do que está guardado (o Desfazer chega depois de outras mudanças) e lança erro para o valor voltar. */
+  const gravar = (oQue: string, patch: Partial<ConfigTimesheet>, inatividade?: number) => {
+    const e = ts.escritorio && repos.escritorios.obter(ts.escritorio.id)
+    if (!e) throw new Error('O escritório não foi encontrado. Recarregue a página.')
+    const novo = { ...configTimesheet(e), ...patch }
+    if (novo.jornada_inicio >= novo.jornada_fim) throw new Error('A jornada termina antes de começar.')
+    if (novo.intervalo_inicio >= novo.intervalo_fim) throw new Error('O intervalo termina antes de começar.')
+    return repos.escritorios.atualizar(e.id, { ...(inatividade !== undefined && { inatividade_min: inatividade }), configuracao: { ...e.configuracao, timesheet: novo } }, { ferramenta: 'escritorio.configurar', texto: `Configurações do Timesheet: ${oQue}` })
   }
+  const ligar = (chave: 'extensao' | 'artefatos' | 'benchmark', nome: string) => (v: boolean) =>
+    executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: () => gravar(`${nome} ${v ? 'desligada' : 'ligada'}`, { [chave]: !v }) })
+  const hora = (rotulo: string, chave: 'fechamento' | 'jornada_inicio' | 'jornada_fim' | 'intervalo_inicio' | 'intervalo_fim') => (
+    <ValorEditavel rotulo={rotulo} valor={c[chave]} config={{ tipo: 'hora' }} onMudar={(v) => gravar(`${rotulo.toLowerCase()} às ${v}`, { [chave]: v })} className="tabular-nums" />
+  )
   return (
-    <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo="Configurações do Timesheet" descricao="Valem para o escritório inteiro. Mudanças viram evento." acao="Salvar" acaoDesabilitada={invalido} onAcao={salvar}>
-      <Campo rotulo={`Modo de espera depois de ${c.inatividade} min sem ação`} ajuda="Vale só no Painel com cliente e no CRM, onde o tempo é registrado sozinho; não desloga. Curto demais corta o tempo de quem está no core; longo demais conta tempo parado. De 2 a 5.">
-        {(id) => <input id={id} type="range" min={2} max={5} value={c.inatividade} onChange={(e) => setC({ ...c, inatividade: Number(e.target.value) })} className="accent-foreground w-full" />}
-      </Campo>
-      <Campo rotulo={`Até ${c.itens_dia} itens de confirmação por dia`} ajuda="Acima disso vira apontamento manual com outro nome. O resto fica como sem classificação. De 4 a 12.">
-        {(id) => <input id={id} type="range" min={4} max={12} value={c.itens_dia} onChange={(e) => setC({ ...c, itens_dia: Number(e.target.value) })} className="accent-foreground w-full" />}
-      </Campo>
-      <Campo rotulo="Horário da lista de confirmações" ajuda="A lista aparece neste horário e na manhã seguinte, no login.">
-        {(id) => <CampoTexto id={id} tipo="time" valor={c.fechamento} onMudar={(v) => setC({ ...c, fechamento: v })} className="w-32" />}
-      </Campo>
-      <div className="grid grid-cols-2 gap-3">
-        <Campo rotulo="Jornada começa">{(id) => <CampoTexto id={id} tipo="time" valor={c.jornada_inicio} onMudar={(v) => setC({ ...c, jornada_inicio: v })} />}</Campo>
-        <Campo rotulo="Jornada termina" erro={c.jornada_inicio >= c.jornada_fim ? 'Termina antes de começar.' : undefined}>
-          {(id) => <CampoTexto id={id} tipo="time" valor={c.jornada_fim} onMudar={(v) => setC({ ...c, jornada_fim: v })} />}
-        </Campo>
-        <Campo rotulo="Intervalo de">{(id) => <CampoTexto id={id} tipo="time" valor={c.intervalo_inicio} onMudar={(v) => setC({ ...c, intervalo_inicio: v })} />}</Campo>
-        <Campo rotulo="até" erro={c.intervalo_inicio >= c.intervalo_fim ? 'Termina antes de começar.' : undefined}>
-          {(id) => <CampoTexto id={id} tipo="time" valor={c.intervalo_fim} onMudar={(v) => setC({ ...c, intervalo_fim: v })} />}
-        </Campo>
-      </div>
-      <p className="text-muted-foreground -mt-3 text-xs">Fora da jornada, a sessão é marcada e entra no relatório mensal; nunca vira alerta por ocorrência. O intervalo não vira “sem classificação”.</p>
-      <Campo rotulo={`Abrir a aba Equipe ao Gestor após ${c.equipe_apos_semanas} semanas`} ajuda="Recomendado: cada pessoa vê o próprio tempo antes do Gestor ver o da equipe.">
-        {(id) => <CampoEscolha id={id} valor={String(c.equipe_apos_semanas)} onMudar={(v) => setC({ ...c, equipe_apos_semanas: Number(v) })} opcoes={['0', '1', '2', '3', '4'].map((v) => ({ valor: v, rotulo: v === '0' ? 'Já' : `${v} semanas` }))} />}
-      </Campo>
-      <Campo rotulo={`Meta de cobertura automática: ${c.meta_cobertura}%`} ajuda="Alterdata com extensão: 80%; Domínio sem API: 70%; Contmatic: 60% (05, 11.1).">
-        {(id) => <input id={id} type="range" min={50} max={95} step={5} value={c.meta_cobertura} onChange={(e) => setC({ ...c, meta_cobertura: Number(e.target.value) })} className="accent-foreground w-full" />}
-      </Campo>
-      <Campo rotulo="Valor-hora de cobrança (Jurídico)" ajuda="Distinto do custo-hora: é o preço da hora na pré-fatura. O advogado e o Gestor veem; o custo-hora continua só do Administrador.">
-        {(id) => <CampoTexto id={id} tipo="number" valor={String(c.valor_hora_cobranca)} onMudar={(v) => setC({ ...c, valor_hora_cobranca: Number(v) || 0 })} className="w-40 tabular-nums" />}
-      </Campo>
-      <Interruptor ligado={c.extensao} onMudar={(v) => setC({ ...c, extensao: v })} rotulo="Extensão de navegador" detalhe="Cada pessoa vincula e dá ciência; sem ciência, fica inerte." />
-      <Interruptor ligado={c.artefatos} onMudar={(v) => setC({ ...c, artefatos: v })} rotulo="Inferir por arquivos e guias (artefatos)" detalhe="Arquivo na pasta do cliente vira sessão estimada com a duração padrão." />
-      <Interruptor ligado={c.benchmark} onMudar={(v) => setC({ ...c, benchmark: v })} rotulo="Contribuir com o benchmark anonimizado" detalhe="Medianas por atividade, sem nomes nem clientes, para calibrar o catálogo." />
-      <TemposPadraoEditor lista={c.tempos_padrao} onMudar={(tempos_padrao) => setC({ ...c, tempos_padrao })} />
-    </GavetaFormulario>
+    <GavetaAjustes largura="lg" onFechar={onFechar} titulo="Configurações do Timesheet" descricao="Valem para o escritório inteiro. Clique num valor sublinhado para mudar; grava na hora e vira evento.">
+      <GrupoAjustes titulo="Registro do tempo">
+        <Ajuste rotulo="Modo de espera sem ação" ajuda="Vale só no Painel com cliente e no CRM, onde o tempo é registrado sozinho; não desloga. Curto demais corta o tempo de quem está no core; longo demais conta tempo parado. De 2 a 5.">
+          <ValorEditavel rotulo="Modo de espera" valor={ts.escritorio?.inatividade_min ?? 3} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} onMudar={(v) => gravar(`modo de espera em ${v} min`, {}, v)} />
+        </Ajuste>
+        <Ajuste rotulo="Itens de confirmação por dia" ajuda="Acima disso vira apontamento manual com outro nome. O resto fica como sem classificação. De 4 a 12.">
+          <ValorEditavel rotulo="Itens de confirmação por dia" valor={c.itens_dia} config={{ tipo: 'numero', min: 4, max: 12 }} formatar={(v) => `até ${v}`} onMudar={(v) => gravar(`até ${v} itens de confirmação por dia`, { itens_dia: v })} />
+        </Ajuste>
+        <Ajuste rotulo="Horário da lista de confirmações" ajuda="A lista aparece neste horário e na manhã seguinte, no login.">
+          {hora('Lista de confirmações', 'fechamento')}
+        </Ajuste>
+      </GrupoAjustes>
+      <GrupoAjustes titulo="Jornada" detalhe="Fora da jornada, a sessão é marcada e entra no relatório mensal; nunca vira alerta por ocorrência. O intervalo não vira “sem classificação”.">
+        <Ajuste rotulo="Jornada">
+          {hora('Jornada começa', 'jornada_inicio')} às {hora('Jornada termina', 'jornada_fim')}
+        </Ajuste>
+        <Ajuste rotulo="Intervalo">
+          {hora('Intervalo começa', 'intervalo_inicio')} às {hora('Intervalo termina', 'intervalo_fim')}
+        </Ajuste>
+      </GrupoAjustes>
+      <GrupoAjustes titulo="Equipe e cobrança">
+        <Ajuste rotulo="Aba Equipe aberta ao Gestor" ajuda="Recomendado: cada pessoa vê o próprio tempo antes do Gestor ver o da equipe.">
+          <ValorEditavel
+            rotulo="Aba Equipe aberta ao Gestor"
+            valor={String(c.equipe_apos_semanas)}
+            config={{ tipo: 'escolha', opcoes: ['0', '1', '2', '3', '4'].map((v) => ({ valor: v, rotulo: v === '0' ? 'já' : `após ${v} ${v === '1' ? 'semana' : 'semanas'}` })) }}
+            onMudar={(v) => gravar(`aba Equipe aberta ao Gestor ${v === '0' ? 'já' : `após ${v} semana(s)`}`, { equipe_apos_semanas: Number(v) })}
+          />
+        </Ajuste>
+        <Ajuste rotulo="Meta de cobertura automática" ajuda="Alterdata com extensão: 80%; Domínio sem API: 70%; Contmatic: 60% (05, 11.1).">
+          <ValorEditavel rotulo="Meta de cobertura automática" valor={c.meta_cobertura} config={{ tipo: 'numero', min: 50, max: 95, passo: 5, unidade: '%' }} formatar={(v) => `${v}%`} onMudar={(v) => gravar(`meta de cobertura em ${v}%`, { meta_cobertura: v })} />
+        </Ajuste>
+        <Ajuste rotulo="Valor-hora de cobrança (Jurídico)" ajuda="Distinto do custo-hora: é o preço da hora na pré-fatura. O advogado e o Gestor veem; o custo-hora continua só do Administrador.">
+          <ValorEditavel rotulo="Valor-hora de cobrança" valor={c.valor_hora_cobranca} config={{ tipo: 'dinheiro', min: 0 }} onMudar={(v) => gravar(`valor-hora de cobrança em ${brl(v)}`, { valor_hora_cobranca: v })} />
+        </Ajuste>
+      </GrupoAjustes>
+      <section className="flex flex-col gap-4">
+        <h3 className="text-sm font-medium">De onde vem o tempo</h3>
+        <Interruptor ligado={c.extensao} onMudar={ligar('extensao', 'Extensão de navegador')} rotulo="Extensão de navegador" detalhe="Cada pessoa vincula e dá ciência; sem ciência, fica inerte." />
+        <Interruptor ligado={c.artefatos} onMudar={ligar('artefatos', 'Inferência por arquivos e guias')} rotulo="Inferir por arquivos e guias (artefatos)" detalhe="Arquivo na pasta do cliente vira sessão estimada com a duração padrão." />
+        <Interruptor ligado={c.benchmark} onMudar={ligar('benchmark', 'Contribuição com o benchmark')} rotulo="Contribuir com o benchmark anonimizado" detalhe="Medianas por atividade, sem nomes nem clientes, para calibrar o catálogo." />
+      </section>
+      <TemposPadraoEditor lista={c.tempos_padrao} onMudar={(oQue, muda) => gravar(oQue, { tempos_padrao: muda(configTimesheet(repos.escritorios.obter(ts.escritorio!.id)!).tempos_padrao) })} />
+    </GavetaAjustes>
   )
 }
 
+type Tempos = ConfigTimesheet['tempos_padrao']
+
 /** S06b: tempo padrão do que é feito por fora (ligação, guia no portal...): o lançamento manual já vem com a duração. */
-function TemposPadraoEditor({ lista, onMudar }: { lista: ConfigTimesheet['tempos_padrao']; onMudar: (l: ConfigTimesheet['tempos_padrao']) => void }) {
-  const muda = (i: number, patch: Partial<ConfigTimesheet['tempos_padrao'][number]>) => onMudar(lista.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+function TemposPadraoEditor({ lista, onMudar }: { lista: Tempos; onMudar: (oQue: string, muda: (l: Tempos) => Tempos) => unknown }) {
+  const loja = useLoja()
+  const executar = useAcao()
+  const muda = (t: Tempos[number], patch: Partial<Tempos[number]>, oQue: string) => onMudar(oQue, (l) => l.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))
+  const tirar = (t: Tempos[number], i: number) =>
+    executar(() => onMudar(`tempo padrão “${t.nome}” tirado`, (l) => l.filter((x) => x.id !== t.id))) && loja.toastDesfazer(`${t.nome} saiu dos tempos padrão`, () => onMudar(`tempo padrão “${t.nome}” de volta`, (l) => [...l.slice(0, i), t, ...l.slice(i)]))
   return (
-    <div className="flex flex-col gap-2" data-testid="ts-tempos-padrao">
-      <span className="text-sm font-medium">Tempo padrão do que é feito por fora</span>
-      <p className="text-muted-foreground -mt-1 text-xs">Ao lançar tempo à mão, escolher um destes preenche a duração; a pessoa pode alterar. A captura automática continua sendo o principal.</p>
+    <GrupoAjustes titulo="Tempo padrão do que é feito por fora" detalhe="Ao lançar tempo à mão, escolher um destes preenche a duração; a pessoa pode alterar. A captura automática continua sendo o principal." data-testid="ts-tempos-padrao">
       {lista.map((t, i) => (
-        <div key={t.id} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_5rem_auto]">
-          <CampoTexto aria-label={`Nome do tempo padrão ${i + 1}`} valor={t.nome} onMudar={(v) => muda(i, { nome: v })} />
-          <span className="hidden sm:block">
-            <CampoEscolha rotulo={`Atividade do tempo padrão ${i + 1}`} valor={t.atividade_id ?? ''} onMudar={(v) => muda(i, { atividade_id: v || null })} opcoes={[{ valor: '', rotulo: 'sem atividade' }, ...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]} />
-          </span>
-          <CampoTexto aria-label={`Minutos do tempo padrão ${i + 1}`} tipo="number" valor={String(t.minutos)} onMudar={(v) => muda(i, { minutos: Math.max(1, Number(v) || 1) })} className="tabular-nums" />
-          <Button type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => onMudar(lista.filter((_, k) => k !== i))}>
+        <div key={t.id} className="flex min-w-0 items-start gap-3 py-2.5 text-sm">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+            <ValorEditavel rotulo={`Nome do tempo padrão ${i + 1}`} valor={t.nome} config={{ tipo: 'texto', validar: (v) => (!v.trim() ? 'Dê um nome.' : lista.some((x) => x.id !== t.id && x.nome === v.trim()) ? 'Já há um com este nome.' : null) }} onMudar={(v) => muda(t, { nome: v.trim() }, `tempo padrão “${v.trim()}”`)} />
+            <ValorEditavel
+              className="text-muted-foreground text-xs"
+              rotulo={`Atividade do tempo padrão ${i + 1}`}
+              valor={t.atividade_id ?? ''}
+              vazio="sem atividade"
+              config={{ tipo: 'entidade', buscar: 'Buscar atividade', opcoes: [{ valor: '', rotulo: 'sem atividade' }, ...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))] }}
+              onMudar={(v) => muda(t, { atividade_id: v || null }, `atividade de “${t.nome}”`)}
+            />
+          </div>
+          <ValorEditavel className="tabular-nums" rotulo={`Minutos do tempo padrão ${i + 1}`} valor={t.minutos} config={{ tipo: 'numero', min: 1, max: 480, passo: 5, unidade: 'min' }} onMudar={(v) => muda(t, { minutos: v }, `“${t.nome}” em ${v} min`)} />
+          <Button type="button" size="icon-sm" variant="ghost" className="-my-1.5 rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => tirar(t, i)}>
             <XIcon />
           </Button>
         </div>
       ))}
-      <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => onMudar([...lista, { id: `tp-${Date.now().toString(36)}`, nome: 'Nova tarefa feita por fora', atividade_id: null, minutos: 10 }])}>
-        <PlusIcon /> Acrescentar tempo padrão
-      </Button>
-    </div>
+      <div className="pt-3">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="w-fit rounded-full"
+          onClick={() => {
+            const base = 'Nova tarefa feita por fora'
+            let nome = base
+            for (let n = 2; lista.some((x) => x.nome === nome); n++) nome = `${base} ${n}`
+            executar(() => onMudar('tempo padrão novo', (l) => [...l, { id: `tp-${Date.now().toString(36)}`, nome, atividade_id: null, minutos: 10 }]))
+          }}
+        >
+          <PlusIcon /> Acrescentar tempo padrão
+        </Button>
+      </div>
+    </GrupoAjustes>
   )
 }
 
@@ -618,45 +660,47 @@ export function ConectarCore({ inicial, onFechar }: { inicial?: ConectorCore['co
   )
 }
 
-/** Mapas de equivalência (05, 4.6; Administrador): departamento → setor e responsável → pessoa. */
+/** Mapas de equivalência (05, 4.6; Administrador): departamento → setor e responsável → pessoa, cada um editado no lugar. */
 export function MapasCore({ conector, onFechar }: { conector: ConectorCore; onFechar: () => void }) {
   const ts = useTimesheet()
-  const executar = useAcao()
-  const [deps, setDeps] = useState(conector.mapa_departamento)
-  const [resps, setResps] = useState(conector.mapa_responsavel)
+  const atual = ts.conectores.find((x) => x.id === conector.id) ?? conector
   const pessoas = ts.usuarios.filter((u) => u.situacao === 'ativo')
+  const gravar = (muda: (c: ConectorCore) => Partial<ConectorCore>) => {
+    const c = repos.conectoresCore.obter(conector.id)
+    if (!c) throw new Error('O conector não foi encontrado.')
+    return repos.conectoresCore.atualizar(c.id, muda(c), { texto: `Equivalências do ${c.core} atualizadas` })
+  }
   return (
-    <GavetaFormulario
-      aberta
-      largura="lg"
-      onFechar={onFechar}
-      titulo={`Equivalências do ${conector.core}`}
-      descricao="Confirme uma vez. Vale para o futuro e 90 dias para trás; eventos guardados ganham sessão quando casam."
-      acao="Salvar"
-      onAcao={() => {
-        if (executar(() => repos.conectoresCore.atualizar(conector.id, { mapa_departamento: deps, mapa_responsavel: resps }, { texto: `Equivalências do ${conector.core} atualizadas` }), { sucesso: 'Equivalências salvas' })) onFechar()
-      }}
-    >
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Departamento → setor</span>
-        {deps.map((d, i) => (
-          <div key={d.core} className="grid grid-cols-[1fr_1fr] items-center gap-3 text-sm">
-            <span>{d.core}</span>
-            <CampoEscolha valor={d.setor_id ?? ''} onMudar={(v) => setDeps((xs) => xs.map((x, k) => (k === i ? { ...x, setor_id: v || null } : x)))} opcoes={[{ valor: '', rotulo: 'não é trabalho medido' }, ...todosSetores.map((s) => ({ valor: s, rotulo: nomeSetor(s) }))]} />
-          </div>
+    <GavetaAjustes largura="lg" onFechar={onFechar} titulo={`Equivalências do ${conector.core}`} descricao="Confirme uma vez; grava na hora. Vale para o futuro e 90 dias para trás; eventos guardados ganham sessão quando casam.">
+      <GrupoAjustes titulo="Departamento → setor">
+        {atual.mapa_departamento.map((d) => (
+          <Ajuste key={d.core} rotulo={d.core}>
+            <ValorEditavel
+              rotulo={`Setor de ${d.core}`}
+              valor={d.setor_id ?? ''}
+              vazio="não é trabalho medido"
+              config={{ tipo: 'escolha', opcoes: [{ valor: '', rotulo: 'não é trabalho medido' }, ...todosSetores.map((x) => ({ valor: x, rotulo: nomeSetor(x) }))] }}
+              onMudar={(v) => gravar((c) => ({ mapa_departamento: c.mapa_departamento.map((x) => (x.core === d.core ? { ...x, setor_id: (v || null) as typeof x.setor_id } : x)) }))}
+            />
+          </Ajuste>
         ))}
-        {!deps.length && <p className="text-muted-foreground text-xs">Nenhum departamento lido ainda: aparecem depois da primeira leitura.</p>}
-      </div>
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Responsável → pessoa</span>
-        {resps.map((r, i) => (
-          <div key={r.core} className="grid grid-cols-[1fr_1fr] items-center gap-3 text-sm">
-            <code className={cn(!r.usuario_id && 'text-warning-text')}>{r.core}</code>
-            <CampoEscolha valor={r.usuario_id ?? ''} onMudar={(v) => setResps((xs) => xs.map((x, k) => (k === i ? { ...x, usuario_id: v || null } : x)))} opcoes={[{ valor: '', rotulo: 'casar depois' }, ...pessoas.map((p) => ({ valor: p.id, rotulo: p.nome }))]} />
-          </div>
+        {!atual.mapa_departamento.length && <p className="text-muted-foreground py-1 text-xs">Nenhum departamento lido ainda: aparecem depois da primeira leitura.</p>}
+      </GrupoAjustes>
+      <GrupoAjustes titulo="Responsável → pessoa">
+        {atual.mapa_responsavel.map((r) => (
+          <Ajuste key={r.core} rotulo={<code className={cn(!r.usuario_id && 'text-warning-text')}>{r.core}</code>}>
+            <ValorEditavel
+              rotulo={`Pessoa de ${r.core}`}
+              valor={r.usuario_id ?? ''}
+              vazio="casar depois"
+              config={{ tipo: 'entidade', buscar: 'Buscar pessoa', opcoes: [{ valor: '', rotulo: 'casar depois' }, ...pessoas.map((x) => ({ valor: x.id, rotulo: x.nome }))] }}
+              onMudar={(v) => gravar((c) => ({ mapa_responsavel: c.mapa_responsavel.map((x) => (x.core === r.core ? { ...x, usuario_id: v || null } : x)) }))}
+            />
+          </Ajuste>
         ))}
-      </div>
-    </GavetaFormulario>
+        {!atual.mapa_responsavel.length && <p className="text-muted-foreground py-1 text-xs">Nenhum responsável lido ainda: aparecem depois da primeira leitura.</p>}
+      </GrupoAjustes>
+    </GavetaAjustes>
   )
 }
 
