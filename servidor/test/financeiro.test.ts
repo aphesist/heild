@@ -3303,6 +3303,41 @@ describe('sexta leitura: um cenário por item', () => {
     const { historico: _a, atualizado_em: _b, versao_linha: _c, ...era } = antes[0] as Record<string, unknown>
     expect([await cobranca(c.id), await mudou(), await saldo(k)]).toMatchObject([era, antes[1], 0])
   })
+  it('5. marcada e desmarcada mais de uma vez, a baixa que virou crédito volta sempre ao valor dela', async () => {
+    const k = await cliente()
+    const c = await cobrar({ cliente_id: k, valor: 100_000 })
+    const mudou = await marcar()
+    const d = await baixa(c, 50_000)
+    await baixa(c, 100_000, { confirmar_outro: 'Outro pagamento' })
+    for (let vez = 0; vez < 3; vez++) {
+      await AVISOS.dinheiro(c)
+      ok(await responder((await pendente(c)).id, 'outro'))
+      const r = await pendente(c)
+      expect(r.talvez_igual_a).toBe(d)
+      ok(await responder(r.id, 'mesmo'))
+      expect((await recebimento(d)).valor).toBe(1000)
+      await AVISOS.desfeito(c)
+      expect([(await recebimento(d)).valor, await mudou(), await saldo(k)]).toEqual([500, 150_000, 50_000])
+    }
+  })
+  it('5. a sobra da baixa já tinha pago outra cobrança antes da marca: desfeita, só sai o que a marca somou', async () => {
+    const k = await cliente()
+    const c = await cobrar({ cliente_id: k, valor: 100_000 })
+    const segunda = await cobrar({ cliente_id: k, valor: 100_000 })
+    const mudou = await marcar()
+    await baixa(c, 99_000, { entrou_por: 'provedor' })
+    const d = await baixa(c, 50_000)
+    const parte = ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: d })).id as string
+    ok(await f(fabia, 'recebimento.vincular', { recebimento_id: parte, cobranca_id: segunda.id }))
+    const antes = [await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago, (await cobranca(segunda.id)).valor_pago]
+    await AVISOS.dinheiro(c)
+    ok(await responder((await pendente(c)).id, 'outro'))
+    ok(await responder((await pendente(c)).id, 'mesmo'))
+    expect((await recebimento(d)).valor).toBe(1000)
+    await AVISOS.desfeito(c)
+    expect(await recebimento(d)).toMatchObject({ valor: 500, excedente: 0, situacao: 'confirmado', entrou_por: 'fora' })
+    expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago, (await cobranca(segunda.id)).valor_pago]).toEqual(antes)
+  })
   it('5. se o crédito que nasceu da marca já pagou outra cobrança, desfazer não mexe nele e diz isso à gestão', async () => {
     const k = await cliente()
     const c = await cobrar({ cliente_id: k, valor: 100_000 })
