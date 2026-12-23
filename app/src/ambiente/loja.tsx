@@ -724,7 +724,8 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       depois(começa + r.digitarSeg * 1000, () => comoCliente(r.autor, () => {
         despachar({ t: 'digitando', conversa: crm.conversa, quem: null })
         despachar({ t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id: novoId('m'), hora: hora(), de: 'cliente', autor: r.autor, canal: 'whatsapp', texto: r.texto } as ItemConversa })
-        despachar({ t: 'crmStatus', conversa: crm.conversa, status: 'em_atendimento' })
+        // A resposta é do cliente; reabrir a conversa é do sistema (como cliente, era negado e a recusa aparecia para a equipe).
+        despacharComo({ ator: { tipo: 'sistema' }, origem: 'evento' }, { t: 'crmStatus', conversa: crm.conversa, status: 'em_atendimento' })
         const destino: Destino = { modulo: 'crm', aba: 'conversas', conversa: crm.conversa }
         const conversaCrm = conversasRef.current.find((x) => x.id === crm.conversa)
         notificar({ para: [], tipo: 'conversa', setor: t.setor, titulo: `${r.autor} respondeu`, detalhe: r.texto.slice(0, 80), destino }, vendoConversa(crm.conversa), r.texto, 'Responder', {
