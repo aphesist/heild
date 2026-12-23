@@ -383,8 +383,17 @@ async function paraQuemLe(tx: Tx, ctx: ContextoExec, r: L): Promise<L> {
   return { ...resto, por_natureza: naturezas, por_categoria: categorias, observacao: 'Distribuição e remuneração por pessoa só aparecem para o Administrador.' }
 }
 
-/** Leitura do Timesheet (trilha E7-A): só estas colunas de `custo_hora`. Muda aqui se ela mudar. */
+/**
+ * Leitura do Timesheet (trilha E7-A): só estas colunas de `custo_hora` e de `fechamento_timesheet`.
+ * Mês aberto lê o vigente. Mês fechado lá não muda mais: o valor sai da fotografia, e as horas
+ * produtivas, da definição que existia quando ela foi tirada, porque uma nova pode valer desde
+ * mês fechado. Se nenhuma existia (dado importado), a mais antiga.
+ */
 async function custoHoraDoTimesheet(tx: Tx, competencia: string) {
-  const [t] = await tx`select competencia, horas_produtivas, valor from custo_hora where competencia <= ${competencia} and arquivado_em is null order by competencia desc, criado_em desc limit 1`
+  const [t] = await tx`
+    with foto as (select min(criado_em) as em, max(custo_hora) filter (where pacote = 'contabil') as valor from fechamento_timesheet where competencia = ${competencia}),
+    def as (select c.competencia, c.horas_produtivas, c.valor, c.criado_em, f.valor as valor_foto, (f.em is null or c.criado_em <= f.em) as valia from custo_hora c cross join foto f where c.competencia <= ${competencia} and c.arquivado_em is null)
+    select competencia, horas_produtivas, coalesce(valor_foto, valor) as valor from def
+    order by valia desc, case when valia then competencia end desc, case when valia then criado_em end desc, criado_em limit 1`
   return t ? { competencia: t.competencia as string, horas_produtivas: Number(t.horas_produtivas), valor_centavos: deReais(t.valor) } : null
 }
