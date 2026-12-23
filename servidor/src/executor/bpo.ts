@@ -1,5 +1,6 @@
 import { canonizar } from '@heild/dominio'
 import type { BancoServidor } from './banco-servidor.ts'
+import { config } from '../config.ts'
 import { ErroApi } from './erro.ts'
 import type { Pedido } from './executor.ts'
 
@@ -17,9 +18,34 @@ const PAGAMENTO = ['valor', 'contraparte', 'vencimento', 'fornecedor_id', 'clien
 const ALCADA = ['cliente_id', 'faixa1', 'faixa2', 'pessoas', 'extras'] as const
 const COM_O_CLIENTE = new Set(['aguardando_cliente', 'aprovada', 'liberada', 'paga'])
 
+/** O que manda dinheiro à decisão, decide ou dá como pago. O resto do BPO (capturar, conferir, fila de pedidos) segue valendo. */
+const MOVE_DINHEIRO = /^(?:bpo\.(?:lotes|alcadas)\.|bpo\.contas\.marcarPaga$|arquivos\.(?:pagamento|alcada))/
+const MODO = ['modo_pagamento', 'teto_m2'] as const
+
+/**
+ * A aprovação de pagamento só existe na demonstração até a entrega própria do BPO no servidor, com os
+ * requisitos de docs/backend/entregas/BE-E2.md, "O que a entrega do BPO tem de fechar". Fora dela, a
+ * recusa vem antes de rodar, pelo nome da operação, e de novo antes de gravar, pelo que mudou na linha:
+ * nenhuma porta fica de fora, nem a do cartão aprovado, nem a escrita de tabela.
+ */
+const bpoDesligado = (campo: string) => new ErroApi('DEMONSTRACAO_DESLIGADA', { campo, mensagem: 'O BPO financeiro no servidor ainda não está disponível.' })
+export function conferirPortaDoBpo(p: Pedido): void {
+  if (!config.demonstracao && p.comando.tipo === 'operacao' && MOVE_DINHEIRO.test(p.comando.operacao)) throw bpoDesligado('comando')
+}
+function recusarBpoDesligado(bs: BancoServidor) {
+  for (const e of bs.escritas) {
+    const antes = bs.antes(e.tabela, e.id) as Linha | undefined
+    const linha = e.linha as Linha | null
+    if (e.tabela === 'bpo_lote' || e.tabela === 'bpo_alcada') throw bpoDesligado(e.tabela)
+    if (e.tabela === 'bpo_conta' && (COM_O_CLIENTE.has(antes?.etapa) || COM_O_CLIENTE.has(linha?.etapa))) throw bpoDesligado('bpo_conta.etapa')
+    if (e.tabela === 'bpo_perfil' && linha && mudou(MODO, antes ?? { modo_pagamento: 'M1' }, linha)) throw bpoDesligado('bpo_perfil.modo_pagamento')
+  }
+}
+
 const mudou = <K extends string>(campos: readonly K[], antes: Linha, linha: Linha): K | undefined => campos.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null))
 
 export function conferirBpo(bs: BancoServidor, p: Pedido): void {
+  if (!config.demonstracao) return recusarBpoDesligado(bs)
   const op = p.comando.tipo === 'operacao' ? p.comando.operacao : ''
   const doLote = DO_LOTE.has(op)
   if (doLote) soltarAlheias(bs)

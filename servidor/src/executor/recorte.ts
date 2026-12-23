@@ -2,7 +2,7 @@ import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, projetarParaCl
 import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, temArea, type Area, type AtorCliente } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
-import { conferirBpo } from './bpo.ts'
+import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
 import { CAMPOS_DO_LOGIN, TABELAS_DA_DEMONSTRACAO } from './campos-do-cliente.ts'
 import { ErroApi } from './erro.ts'
 import type { Pedido } from './executor.ts'
@@ -117,11 +117,12 @@ export function comoAContaVe(p: Pedido, linhas: Record<string, Record<string, un
 const daE2 = (p: Pedido) => p.confiavel && escritasDaE2.has(p.rotulo)
 
 /**
- * A porta da pessoa do cliente, antes de rodar qualquer coisa. Com login próprio, ela grava só pelas
+ * A porta, antes de rodar qualquer coisa: a do BPO (`bpo.ts`), para todo mundo, e a da pessoa do cliente. Com login próprio, ela grava só pelas
  * ferramentas da E2 (documento, pedido, pendência, conversa, serviço e BPO), que tiram da sessão quem
  * age e conferem a área. O resto da API não é dela, seja qual for a operação ou a tabela.
  */
 export function conferirPorta(p: Pedido): void {
+  conferirPortaDoBpo(p)
   const a = atorCliente(p.sessao.ctx)
   if (!a || daE2(p)) return
   if (a.login_id) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'No app do cliente, use as ferramentas dele: pedido.abrir, pendencia.enviar, conversa.responder, documento.registrar, pagamento_lote.aprovar.' })

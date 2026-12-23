@@ -5,7 +5,7 @@ import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
-import { conferirRecorte } from './recorte.ts'
+import { conferirPorta, conferirRecorte } from './recorte.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -105,6 +105,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     aprovadas,
     aprovacaoId: aprovadas.length ? String(c.id) : undefined,
   })
+
+  // A mesma porta de um pedido direto, antes até de pedir um cartão novo.
+  if (aprovar) conferirPorta(pedidoDoIntegrante(a.comando, []))
 
   // O estado mudou desde o cartão? Então o que a pessoa aprovaria não é mais o que o integrante viu.
   const mudou = await linhasQueMudaram(tx, a.versoes ?? {})

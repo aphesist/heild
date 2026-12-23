@@ -6,8 +6,8 @@ import { tokenDe } from '@heild/arquivos'
 import { authAdminMemoria, definirAuthAdmin } from '../src/auth/contas.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
 import { config } from '../src/config.ts'
-import { banco } from './ajuda.ts'
-import { entrar, ferramenta, montarMundo, type Mundo } from './e2-ajuda.ts'
+import { banco, operacao } from './ajuda.ts'
+import { convidarEAceitar, entrar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
 /** O convite do app com a demonstração desligada: login no Supabase Auth (falso, em memória) e o gancho de token em SQL. */
 let m: Mundo
@@ -19,8 +19,8 @@ let privada: CryptoKey
 let adm: string
 
 /** O token que o Supabase daria: as claims passam pelo gancho de verdade. */
-async function entrarNoSupabase(auth_id: string) {
-  const [g] = await banco()`select heild_interno.gancho_token(${banco().json({ user_id: auth_id, claims: { role: 'authenticated', aal: 'aal1', app_metadata: { escritorio_id: 'forjado', login_id: 'forjado' } } })}) as r`
+async function entrarNoSupabase(auth_id: string, nivel = 'aal1') {
+  const [g] = await banco()`select heild_interno.gancho_token(${banco().json({ user_id: auth_id, claims: { role: 'authenticated', aal: nivel, app_metadata: { escritorio_id: 'forjado', login_id: 'forjado' } } })}) as r`
   esquecerTokens()
   const { app_metadata, role, aal } = g!.r.claims
   const jwt = await new SignJWT({ role, aal, session_id: randomUUID(), app_metadata })
@@ -147,6 +147,83 @@ describe('app do cliente em produção', () => {
     expect((await aceitar()).statusCode).toBe(200)
     expect(auth.senhas.get(auth_id)).toBe('senha-de-teste-1')
     expect((await sessao((await entrarNoSupabase(auth_id)).jwt)).json().ator).toMatchObject({ tipo: 'pessoa_cliente', cliente_id: 'c3', login_id: c.login_id })
+  })
+
+  it('o BPO que decide ou move dinheiro está desligado: nenhuma porta passa, para ninguém, e nada muda', async () => {
+    const ESC = 'esc-andrade'
+    config.demonstracao = true
+    // Preparado com a demonstração ligada, como se já estivesse no banco: lote no cliente, conta liberada, alçada proposta e um cartão de integrante à espera.
+    const op = (t: string, operacao_: string, ...argumentos: unknown[]) => operacao(app, t, { tipo: 'operacao', operacao: operacao_, argumentos })
+    const nova = (id: string) => banco()`insert into bpo_conta (escritorio_id, id, criado_em, atualizado_em, cliente_id, tipo, contraparte, categoria, valor, vencimento, origem, etapa, digitado_por_nome, conferencias, lancar_no_erp)
+      select escritorio_id, ${id}, now(), now(), cliente_id, tipo, 'Fornecedor', categoria, 100, vencimento, origem, 'conferida', digitado_por_nome, conferencias, lancar_no_erp from bpo_conta where escritorio_id = ${ESC} and id = 'mc1'`
+    for (const id of ['bp-1', 'bp-2', 'bp-3']) await nova(id)
+    const socio = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Rogério Almeida', email: 'rogerio.prod@exemplo.test', papel: 'socio', servico: 'bpo_financeiro' })
+    const montar = async (id: string) => {
+      const r = await op(adm, 'bpo.lotes.montarEEnviar', 'c8', [id], { saldo: 1000, modo: 'M1', expiraEm: new Date(Date.now() + 86_400_000).toISOString(), podeAprovar: ['Rogério Almeida'] })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      return r.corpo.linhas.bpo_lote[0].id as string
+    }
+    const [aberto, aprovado] = [await montar('bp-1'), await montar('bp-2')]
+    expect((await ferramenta(app, socio.token, 'pagamento_lote.aprovar', await lerLote(m, socio.token, aprovado))).status).toBe(200)
+    const proposta = await op(adm, 'bpo.alcadas.propor', 'c8', { faixa1: 1, faixa2: 2, janela: 'x', pessoas: {} })
+    const alcada = proposta.corpo.linhas.bpo_alcada.find((y: { situacao: string }) => y.situacao === 'proposta').id as string
+    const alterar = { tipo: 'operacao', operacao: 'bpo.alcadas.atualizar', argumentos: [alcada, { faixa2: 9 }] }
+    expect((await operacao(app, adm, alterar, { integrante: 'i-atendimento' })).status).toBe(202)
+    const [cartao] = await banco()`select id from cartao_aprovacao where escritorio_id = ${ESC} and ferramenta = 'alcada.alterar' and status = 'pendente'`
+    const visto = await lerLote(m, socio.token, aberto)
+
+    config.demonstracao = false
+    const [u] = await banco()`select id from usuario where escritorio_id = ${ESC} and papel = 'administrador' order by id limit 1`
+    const daEquipe = randomUUID()
+    await banco()`insert into conta_auth (auth_id, escritorio_id, tipo, usuario_id) values (${daEquipe}, ${ESC}, 'equipe', ${u!.id})`
+    const gestor = (await entrarNoSupabase(daEquipe, 'aal2')).jwt
+    // A pessoa do cliente entra com o login que o aceite criou.
+    const doSocio = String((await banco()`select auth_id from conta_auth where escritorio_id = ${ESC} and login_id = ${socio.login_id}`)[0]!.auth_id)
+    const cliente = (await entrarNoSupabase(doSocio)).jwt
+    expect((await sessao(gestor)).json().ator).toMatchObject({ tipo: 'pessoa', usuario_id: u!.id })
+    expect((await sessao(cliente)).json().ator).toMatchObject({ tipo: 'pessoa_cliente', login_id: socio.login_id })
+
+    const retrato = async () => (await banco()`select (select md5(string_agg(l::text, '' order by id)) from bpo_lote l) as l, (select md5(string_agg(l::text, '' order by id)) from bpo_conta l) as c, (select md5(string_agg(l::text, '' order by id)) from bpo_alcada l) as a, (select md5(string_agg(l::text, '' order by id)) from bpo_perfil l) as p, (select md5(string_agg(l::text, '' order by id)) from cartao_aprovacao l) as k`)[0]
+    const antes = await retrato()
+    const gravar = (tabela: string, linha: object) => operacao(app, gestor, { tipo: 'linhas', gravar: [{ tabela, linha: { escritorio_id: ESC, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), ...linha } }], remover: [] })
+    const [perfil] = await banco()`select * from bpo_perfil where escritorio_id = ${ESC} and cliente_id = 'c8'`
+    const recusas: Record<string, () => Promise<{ status: number; corpo: Record<string, unknown> }>> = {
+      'cliente aprova': () => ferramenta(app, cliente, 'pagamento_lote.aprovar', visto),
+      'cliente recusa': () => ferramenta(app, cliente, 'pagamento_lote.recusar', { lote_id: aberto, motivo: 'Conta suspeita' }),
+      'cliente libera': () => ferramenta(app, cliente, 'pagamento.liberar', { lote_id: aprovado }),
+      'cliente aceita alçada': () => ferramenta(app, cliente, 'alcada.aceitar', { alcada_id: alcada, decisao: 'aceitar' }),
+      'equipe monta lote': () => op(gestor, 'bpo.lotes.montarEEnviar', 'c8', ['bp-3'], { saldo: 1, modo: 'M1', expiraEm: new Date(Date.now() + 86_400_000).toISOString(), podeAprovar: ['Rogério Almeida'] }),
+      ...Object.fromEntries(['aprovar', 'recusar', 'liberar', 'expirar', 'refazer', 'atualizar'].map((n) => [`equipe: lote ${n}`, () => op(gestor, `bpo.lotes.${n}`, aberto, 'Rogério Almeida', 'x')])),
+      'equipe propõe alçada': () => op(gestor, 'bpo.alcadas.propor', 'c8', { faixa1: 1, faixa2: 2, janela: 'x', pessoas: {} }),
+      ...Object.fromEntries(['aceitar', 'recusar', 'retirar'].map((n) => [`equipe: alçada ${n}`, () => op(gestor, `bpo.alcadas.${n}`, alcada, 'Rogério Almeida')])),
+      'equipe dá como paga': () => op(gestor, 'bpo.contas.marcarPaga', 'bp-2'),
+      'equipe muda a etapa': () => op(gestor, 'bpo.contas.atualizar', 'bp-3', { etapa: 'aprovada' }),
+      'equipe mexe na conta do lote': () => op(gestor, 'bpo.contas.atualizar', 'bp-1', { valor: 1 }),
+      'equipe cancela a conta do lote': () => op(gestor, 'bpo.contas.cancelar', 'bp-1', 'Duplicada'),
+      'equipe troca o modo': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { modo_pagamento: perfil!.modo_pagamento === 'M2' ? 'M1' : 'M2' }),
+      'equipe troca o teto': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { teto_m2: 999_999 }),
+      'tabela: lote': () => gravar('bpo_lote', { id: aberto, situacao: 'aprovado' }),
+      'tabela: conta': () => gravar('bpo_conta', { id: 'bp-3', etapa: 'liberada' }),
+      'tabela: alçada': () => gravar('bpo_alcada', { id: alcada, situacao: 'vigente' }),
+      'cartão aprovado': () => ferramenta(app, gestor, 'aprovacao.decidir', { cartao_id: cartao!.id, decisao: 'aprovado' }),
+    }
+    for (const [nome, chamar] of Object.entries(recusas)) {
+      const r = await chamar()
+      expect([r.status, r.corpo.codigo, r.corpo.mensagem], `${nome}: ${JSON.stringify(r.corpo)}`).toEqual([404, 'DEMONSTRACAO_DESLIGADA', 'O BPO financeiro no servidor ainda não está disponível.'])
+    }
+    expect(await retrato()).toEqual(antes)
+    // O cartão que ficou velho também não pede outro.
+    await banco()`update bpo_alcada set versao_linha = versao_linha + 1 where escritorio_id = ${ESC} and id = ${alcada}`
+    const velho = { a: (await retrato())!.a, k: antes!.k }
+    expect((await recusas['cartão aprovado']!()).corpo.codigo).toBe('DEMONSTRACAO_DESLIGADA')
+    expect(await retrato()).toEqual({ ...antes, ...velho })
+    const simulado = await operacao(app, gestor, { tipo: 'operacao', operacao: 'bpo.lotes.expirar', argumentos: [aberto] }, { validar_apenas: true, chave: null })
+    expect(simulado.corpo).toMatchObject({ resultado: 'validado', erros: [{ codigo: 'DEMONSTRACAO_DESLIGADA' }] })
+    expect(await retrato()).toEqual({ ...antes, ...velho })
+    // O que não decide nem move dinheiro segue valendo.
+    expect((await op(gestor, 'bpo.contas.atualizar', 'bp-3', { alerta: 'conferir dados bancários' })).status).toBe(200)
+    expect((await op(gestor, 'bpo.perfis.atualizar', perfil!.id, { sla: 'no dia' })).status).toBe(200)
+    expect((await sessao(cliente)).statusCode).toBe(200)
   })
 
   it('senha fraca e token torto não passam da porta', async () => {
