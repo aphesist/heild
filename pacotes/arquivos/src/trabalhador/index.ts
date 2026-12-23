@@ -4,7 +4,7 @@ import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobEmail, type JobPacote, type JobRaiz, type JobRecalcular } from '../filas.ts'
 import { exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { DIA, em, notificar, pedir, sistema } from './comum.ts'
+import { DIA, em, HORA, notificar, pedir, sistema } from './comum.ts'
 import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, type JobBuscar } from './documentos.ts'
 import { enviarEmail } from './email.ts'
 import { varrer } from './indice.ts'
@@ -83,10 +83,38 @@ export async function retomarLeituras(b: Base, agora = new Date()): Promise<numb
   return paradas.length
 }
 
+/** Quanto um arquivo espera o leitor antes de a gestão saber. */
+export const ESPERA_LEITURA_MS = 10 * 60_000
+/**
+ * Enquanto o leitor não lê, o documento fica escondido do cliente: parado, ele precisa avisar. O que alguém
+ * enviou conta depois de dez minutos; o que veio da pasta do escritório, só se nada foi lido nesse tempo, porque
+ * a primeira varredura traz milhares. Um aviso a cada três horas enquanto durar.
+ */
+export async function avisarLeiturasParadas(b: Base, agora = new Date()): Promise<number> {
+  const paradas = await b.sql`select * from heild_interno.leituras_esperando(${new Date(agora.getTime() - ESPERA_LEITURA_MS).toISOString()})`
+  let n = 0
+  for (const p of paradas) {
+    n += await em(b, p.escritorio_id, async (tx) => {
+      const total = Number(p.arquivos)
+      const [ja] = await tx`select 1 from notificacao where id like 'nt-leitura-%' and criado_em > ${new Date(agora.getTime() - 3 * HORA).toISOString()} limit 1`
+      if (ja) return 0
+      const id = `nt-leitura-${agora.toISOString().slice(0, 16).replace(/\D/g, '')}`
+      const nova = await notificar(tx, {
+        id, papeis: ['administrador', 'gestor'], quando: agora,
+        titulo: 'A leitura de documentos está parada', corpo: `${total} ${total === 1 ? 'documento espera' : 'documentos esperam'} a leitura há mais de dez minutos. Até ela terminar, o cliente não vê ${total === 1 ? 'esse documento' : 'esses documentos'}, e nenhum sai por link ou envio.`,
+      })
+      if (nova) await b.eventos.gravar(tx, sistema(p.escritorio_id), { nome: 'documento.leitura_parada', ferramenta: 'documento.listar', nivel: 'executar', resultado: 'erro', texto: `${total} documentos esperam a leitura há mais de dez minutos`, resultado_ref: id, argumentos_resumo: { arquivos: total } })
+      return nova ? 1 : 0
+    })
+  }
+  return n
+}
+
 /** O relógio: cópias vencidas e as raízes que passaram do intervalo da varredura. */
 export async function relogio(b: Base, agora = new Date()) {
   await limpar(b, agora)
   await avisarGravacoesParadas(b, agora)
+  await avisarLeiturasParadas(b, agora)
   await retomarLeituras(b, agora)
   const raizes = await b.sql`select * from heild_interno.raizes_para_varrer(${new Date(agora.getTime() - LIMITES_CONECTOR.varredura_ms).toISOString()})`
   for (const r of raizes) await b.boss.send(F.varrer, { escritorio_id: r.escritorio_id, raiz_id: r.id }, { singletonKey: `${r.escritorio_id}:${r.id}` })

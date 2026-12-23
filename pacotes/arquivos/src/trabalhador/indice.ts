@@ -146,6 +146,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
         a.dono_confirmado = dono.confirmado
         const processa = raiz.processar && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(doc.mime)
         await tx`update documento_arquivo set leitura_estado = ${processa ? 'pendente' : 'sem_leitor'} where id = ${doc.id}`
+        if (processa) await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "pendente"}' where id = ${doc.id}`
         if (processa && !mudouConteudo) ler.push(String(doc.id))
       }
     }
@@ -165,7 +166,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: semIdentificacao(arq.conferencia_detalhe), dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
-      n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true, ...(suspeitaDePessoal(doc) ? { tipo_sugerido: suspeitaDePessoal(doc), triar: true } : {}) }
+      n.doc.extras = { area: p.area, pasta: arq.pasta, ...(n.arq.leitura_estado === 'pendente' ? { leitura: 'pendente' } : {}), tipo_deduzido: doc.extras?.tipo_deduzido === true, ...(suspeitaDePessoal(doc) ? { tipo_sugerido: suspeitaDePessoal(doc), triar: true } : {}) }
       await tx`update documento_arquivo set id_externo = null, bytes_ausentes_desde = ${a.bytes_ausentes_desde ?? new Date().toISOString()} where id = ${doc.id}`
       await inserir(tx, [n.doc], [n.arq])
       await substituirAnterior(tx, n.doc)
@@ -200,7 +201,7 @@ function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<
     raiz_id: raiz.id, id_externo: i.id_externo, caminho_origem: i.caminho, versao_externa: i.versao_externa, sha256_origem: i.sha256, modificado_em: i.modificado_em, leitura_estado: processa ? 'pendente' : 'sem_leitor',
   }
   const p = posicao(doc, arq, marcas)
-  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true } })
+  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true, ...(processa ? { leitura: 'pendente' } : {}) } })
   return { doc, arq }
 }
 

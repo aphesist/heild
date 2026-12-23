@@ -32,6 +32,13 @@ export function regraDoDocumento(d: DocumentoParaLer): LeitoresDoTipo | null {
   return QUEM_LE_DOCUMENTO[String(d.tipo)] ?? QUEM_LE_DOCUMENTO[String(x.tipo_sugerido)] ?? QUEM_LE_AREA[String(x.area)] ?? null
 }
 
+/**
+ * O leitor ainda não leu o arquivo, ou não conseguiu: o tipo é só o que alguém disse. Até lá o documento
+ * não aparece ao cliente, não sai por link nem por envio, e integrante não abre o conteúdo. O que o leitor
+ * não conseguiu ler espera uma pessoa dizer o tipo (`documento.classificar`). Sem a marca, vale a regra do tipo.
+ */
+export const naoLido = (d: DocumentoParaLer): boolean => ['pendente', 'falhou'].includes(String((d.extras as { leitura?: unknown } | null | undefined)?.leitura))
+
 /** O setor dono do documento sensível, para o evento dele não aparecer aos outros setores. */
 export const setorDoDocumento = (d: DocumentoParaLer): SetorIntegrante | null => regraDoDocumento(d)?.setor ?? null
 

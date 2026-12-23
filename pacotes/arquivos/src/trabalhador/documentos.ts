@@ -101,7 +101,11 @@ export async function ler(b: Base, j: JobDocumento) {
   if (!x || x.arq.estado !== 'disponivel' || x.arq.leitura_estado !== 'pendente') return
   const { doc, arq } = x
   if (!legivel(doc.mime) || Number(doc.tamanho_bytes) > TAMANHO_MAXIMO) {
-    await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set leitura_estado = 'sem_leitor', texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(doc.nome_arquivo)}), 'A') where id = ${doc.id}`)
+    await em(b, j.escritorio_id, async (tx) => {
+      await tx`update documento_arquivo set leitura_estado = 'sem_leitor', texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(doc.nome_arquivo)}), 'A') where id = ${doc.id}`
+      // O leitor não lê este formato e nunca vai ler: vale o tipo que disseram.
+      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "sem_leitor"}' where id = ${doc.id}`
+    })
     return
   }
   const chave = arq.chave_processamento ?? arq.chave_entrega
@@ -214,7 +218,7 @@ export async function ler(b: Base, j: JobDocumento) {
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     if (confirmada) await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null, visibilidade_forcada = null, visibilidade_motivo = null, visibilidade_por = null where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = (coalesce(metadados, '{}'::jsonb) - ${setor ? 'texto_extraido' : ''}::text) || ${tx.json((campos ?? {}) as never)},
-      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
+      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: indisponivel ? 'pendente' : falha ? 'falhou' : 'lida', ...(falha && !indisponivel && visivel ? { triar: true } : {}), ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
       argumentos_resumo: { ...(deOutro ? { cnpj_de_outro: deOutro } : {}), ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
@@ -380,6 +384,7 @@ export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null
     if (!(e instanceof ErroConector)) throw e
     await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set busca_erro = ${e.codigo}, busca_erro_em = now(),
       bytes_ausentes_desde = ${e.codigo === 'ARQUIVO_NAO_ENCONTRADO' ? (arq.bytes_ausentes_desde ?? new Date().toISOString()) : arq.bytes_ausentes_desde}, leitura_estado = ${processamento && !e.repetivel ? 'falhou' : arq.leitura_estado} where id = ${doc.id}`)
+    if (processamento && !e.repetivel) await em(b, j.escritorio_id, (tx) => tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "falhou"}' where id = ${doc.id} and extras->>'leitura' = 'pendente'`)
     // Quem espera na tela pede de novo; a leitura em segundo plano repete sozinha.
     if (processamento && e.repetivel) throw e
     return null

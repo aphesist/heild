@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { naoLido } from '@heild/dominio'
 import type { Base } from './ambiente.ts'
 import { FILAS_ARQUIVOS as F } from './filas.ts'
 import { clienteVeDocumento, type AtorCliente } from './nucleo.ts'
@@ -40,7 +41,7 @@ export async function abrirLink(b: Base, token: string, espera_ms: number): Prom
       const dono: AtorCliente = { tipo: 'pessoa_cliente', nome: '', cliente_id: l.cliente_id, ...(contas ? { login_id: l.criado_por, areas: contas.flatMap((c) => c.areas) } : {}) }
       const todos = (await tx`select d.id, d.cliente_id, d.tipo, d.origem, d.visivel_ao_cliente, d.extras, d.arquivado_em, d.nome_arquivo, d.mime, d.tamanho_bytes, d.hash_sha256, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.gravacao, a.raiz_id, a.id_externo from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where d.id = any(${l.documento_ids}) and d.cliente_id = ${l.cliente_id} and d.tipo <> 'holerite' and coalesce(d.extras->>'tipo_sugerido', '') <> 'holerite' and a.estado = 'disponivel' order by d.nome_arquivo, d.id`) as unknown as L[]
-      const docs = todos.filter((d) => clienteVeDocumento(dono, d))
+      const docs = todos.filter((d) => clienteVeDocumento(dono, d) && !naoLido(d))
       return docs.length ? { l: l as L, docs } : null
     })
   let x = await ler()

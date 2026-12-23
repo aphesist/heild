@@ -405,6 +405,17 @@ language sql stable security definer set search_path = public as $$
   where a.estado = 'disponivel' and (a.leitura_estado = 'pendente' or (a.leitura_estado = 'falhou' and a.leitura @> '{"indisponivel": true}')) and a.atualizado_em < antes_de
   order by a.atualizado_em limit maximo
 $$;
+-- Escritórios com arquivo esperando o leitor desde antes daquela hora. O da pasta do escritório só conta se nada
+-- foi lido depois dela: na primeira varredura a fila é longa, mas anda.
+create or replace function heild_interno.leituras_esperando(antes_de timestamptz)
+returns table (escritorio_id text, arquivos bigint)
+language sql stable security definer set search_path = public as $$
+  select a.escritorio_id, count(*) from public.documento_arquivo a join public.documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
+  where a.estado in ('aguardando_conferencia','disponivel') and (a.leitura_estado = 'pendente' or (a.leitura_estado = 'falhou' and a.leitura @> '{"indisponivel": true}'))
+    and a.criado_em < antes_de and d.arquivado_em is null
+    and (d.origem <> 'nuvem_escritorio' or not exists (select 1 from public.documento_arquivo x where x.leitura_estado = 'lida' and x.lida_em > antes_de))
+  group by a.escritorio_id limit 500
+$$;
 -- O leitor é um só para todos os escritórios: responde sim ou não, sem dizer de quem é o outro arquivo.
 create or replace function heild_interno.leitor_leu_outro(este text, desde timestamptz)
 returns boolean
@@ -422,7 +433,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)','gravacoes_paradas(timestamptz)','leituras_paradas(timestamptz, integer)','leitor_leu_outro(text, timestamptz)'] loop
+  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)','gravacoes_paradas(timestamptz)','leituras_paradas(timestamptz, integer)','leituras_esperando(timestamptz)','leitor_leu_outro(text, timestamptz)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

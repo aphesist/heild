@@ -1,4 +1,4 @@
-import { bancoAtual, CompetenciaEsquema, ErroPermissao, idDoAtor, IdEsquema as Id, mesmoCnpj, normalizarCnpj, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, setorDoDocumento, type Transacao } from '@heild/dominio'
+import { bancoAtual, CompetenciaEsquema, ErroPermissao, idDoAtor, IdEsquema as Id, mesmoCnpj, naoLido, normalizarCnpj, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, setorDoDocumento, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { comSugestao, depoisDaEspera, esperaPorSuspeita, recusaDaTroca, semIdentificacao, setoresDaTroca, suspeitaDePessoal } from '../acesso.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
@@ -101,7 +101,8 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null,
     // A versão nova de um anexo continua sendo daquela mensagem.
     mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
-    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : pessoalPeloNome ? { tipo_sugerido: pessoalPeloNome, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
+    // `leitura`: até o leitor ler, só a equipe e quem enviou veem (`naoLido`).
+    extras: { area: v.area, pasta, leitura: 'pendente', ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : pessoalPeloNome ? { tipo_sugerido: pessoalPeloNome, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
@@ -140,7 +141,7 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
-  return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta }
+  return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta, ...(naoLido(novo) ? { nao_lido: true } : {}) }
 }
 
 /**
@@ -280,8 +281,8 @@ const estadoAtual = (d: Linha, arq: Linha): EstadoDaPosicao => ({ cliente_id: d.
 const CONFIRMADO = { dono_confirmado: true }
 /** O que uma pessoa decidiu apaga a sugestão. */
 const SEM_TIPO_SUGERIDO = { triar: false, tipo_sugerido: null }
-/** O tipo que uma pessoa disse. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
-const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
+/** O tipo que uma pessoa disse. No arquivo que o leitor não conseguiu ler, é ela quem leu. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
+const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(d.extras?.leitura === 'falhou' ? { leitura: 'conferida' } : {}), ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
 /** Sai a chave: `null` nela é a sugestão de deixar o documento sem cliente. */
 const semClienteSugerido = (d: Linha) => ({ cliente_sugerido: undefined, sugestao_motivo: undefined, triar: Boolean(d.extras?.tipo_sugerido) })
 
@@ -504,6 +505,12 @@ definirEscrita({
 
 /* ---------- Entrega ---------- */
 
+/** Nada sai para o cliente ou para fora antes de lido, nem o que a própria pessoa enviou. */
+function exigirLido(ds: Linha[]) {
+  if (ds.some((d) => d.extras?.leitura === 'pendente')) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda não foi lido. Tente em instantes.')
+  if (ds.some(naoLido)) throw erro('REGRA_DE_NEGOCIO', 'O arquivo não pôde ser lido. Alguém do escritório precisa abrir e dizer o tipo dele antes.')
+}
+
 export function gravarEntrega(tx: Transacao, c: ChamadaEscrita, d: Linha, acao: string, o: { pessoa_id?: string | null; extras?: Record<string, unknown>; id?: string } = {}): string {
   const id = o.id ?? novoIdPadrao('re')
   gravar(tx, 'registro_entrega', {
@@ -543,6 +550,7 @@ definirEscrita({
     const arq = doArquivo(d.id)
     if (arq.estado !== 'disponivel') throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência. Tente em instantes.')
     if (ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
+    exigirLido([d])
     return bancoAtual().transacao((tx) => {
       const r = reposicionar(tx, d, arq, { ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
       if (e.avisar_por_email) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: d.escritorio_id, modelo: 'documento_disponivel', referencia: `${d.id}:${novoIdPadrao('av')}`, documento_ids: [d.id] } })
@@ -603,6 +611,7 @@ definirEscrita({
     if (ds.some((d) => d.tipo === 'holerite' || d.extras?.tipo_sugerido === 'holerite')) throw erro('REGRA_DE_NEGOCIO', 'Holerite não se compartilha por link.')
     if (ds.some((d) => regraDoDocumento(d)) && !temArea(c.cliente!, 'folha')) throw erro('REGRA_DE_NEGOCIO', 'Documento de pessoal só sai por link de quem cuida da folha.')
     if (ds.some((d) => !/^[0-9a-f]{64}$/.test(d.hash_sha256))) throw erro('REGRA_DE_NEGOCIO', 'Um dos documentos ainda está em conferência.')
+    exigirLido(ds)
     const id = novoIdPadrao('lk')
     const esc = ds[0]!.escritorio_id
     const expira_em = new Date(Date.now() + e.dias * 24 * HORA).toISOString()

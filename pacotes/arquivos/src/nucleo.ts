@@ -4,6 +4,7 @@ import {
   ErroPermissao,
   ErroRegra,
   nomeDoAtor,
+  naoLido,
   podeLerDocumento,
   registrarEvento,
   regraDoDocumento,
@@ -60,11 +61,12 @@ export const dispositivoDe = (ctx: object): string | null => (ctx as { dispositi
 /**
  * O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. Folha
  * e holerite pedem a área de folha, diga a pasta o que disser, e a suspeita conta como certeza até
- * alguém classificar.
+ * alguém classificar. O que o leitor ainda não leu só aparece a quem o enviou.
  */
 export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
   if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
   if (a.login_id && d.extras?.enviado_por_login === a.login_id) return true
+  if (naoLido(d)) return false
   if (!d.visivel_ao_cliente && d.origem !== 'upload_cliente_app') return false
   if (regraDoDocumento(d)) return temArea(a, 'folha')
   return temArea(a, (d.extras?.area as Area | undefined) ?? areaDoTipo(d.tipo))

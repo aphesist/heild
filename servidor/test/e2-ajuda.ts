@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { FornecedorDemonstracao, criarProcessos, type Processos } from '@heild/processos'
-import { emailLocal, extensaoArquivos, iniciarObjetosLocais, leitorPython, ligarPastaLocal, type ObjetosLocais, type Recursos } from '@heild/arquivos'
+import { emailLocal, extensaoArquivos, iniciarObjetosLocais, leitorPython, ligarPastaLocal, type Leitor, type ObjetosLocais, type Recursos } from '@heild/arquivos'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlApi } from '../src/banco/pg.ts'
@@ -27,7 +27,8 @@ export interface Mundo {
 }
 
 const raiz = path.resolve(import.meta.dirname, '../..')
-export async function montarMundo(): Promise<Mundo> {
+/** `leitor`: o que fica no lugar do leitor de verdade, para segurar ou derrubar a leitura. */
+export async function montarMundo(o: { leitor?: (deVerdade: Leitor) => Leitor } = {}): Promise<Mundo> {
   const base = await mkdtemp(path.join(tmpdir(), 'heild-e2-'))
   const pasta = path.join(base, 'escritorios')
   const exemplos = path.join(base, 'exemplos')
@@ -36,7 +37,8 @@ export async function montarMundo(): Promise<Mundo> {
   const objetos = await iniciarObjetosLocais({ pasta: path.join(base, 'objetos') })
   const email = emailLocal(path.join(base, 'caixa'))
   ligarPastaLocal(pasta)
-  const recursos: Recursos = { objetos: objetos.objetos, email, leitor: leitorPython({ python: 'python3', programa: path.join(raiz, 'trabalhadores/documentos/leitor.py') }), url_app: 'http://app.local' }
+  const deVerdade = leitorPython({ python: 'python3', programa: path.join(raiz, 'trabalhadores/documentos/leitor.py') })
+  const recursos: Recursos = { objetos: objetos.objetos, email, leitor: o.leitor?.(deVerdade) ?? deVerdade, url_app: 'http://app.local' }
   const worker = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), extensoes: [extensaoArquivos(recursos, { relogio: false })], filas: { esperaInicialSegundos: 1 } })
   await worker.iniciarWorkers({ intervalo: 0.5 })
   const api = await ligarProcessos(sqlApi(), undefined, { recursos, espera_ms: 10_000 })

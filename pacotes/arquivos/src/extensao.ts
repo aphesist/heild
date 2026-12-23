@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
-import { nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento } from '@heild/dominio'
+import { naoLido, nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento } from '@heild/dominio'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
@@ -53,17 +53,20 @@ const comCursor = (ls: L[], limite: number, filtro: string) => {
 /** `regraDoDocumento` em SQL: o tipo, a suspeita do leitor ou a área dizem que é de pessoal. */
 const dePessoal = (tx: Tx) => tx`(d.tipo = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or coalesce(d.extras->>'tipo_sugerido', '') = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or coalesce(d.extras->>'area', '') = any(${Object.keys(QUEM_LE_AREA)}))`
 
+/** `naoLido` em SQL. */
+const lidoOuSemLeitor = (tx: Tx) => tx`coalesce(d.extras->>'leitura', '') not in ('pendente', 'falhou')`
+
 /** O recorte do cliente em SQL: a mesma regra de `clienteVeDocumento`, para a página vir certa. */
 function recorteDoCliente(tx: Tx, a: AtorCliente) {
   if (!a.cliente_id) return tx`and false`
   const porArea = new Map<string, string[]>()
   for (const [t, area] of Object.entries(AREA_POR_TIPO)) porArea.set(area, [...(porArea.get(area) ?? []), t])
   const proprio = a.login_id ? tx`d.extras->>'enviado_por_login' = ${a.login_id}` : tx`false`
-  if (!a.areas) return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')`
+  if (!a.areas) return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')))`
   const tipos = a.areas.flatMap((x) => porArea.get(x) ?? [])
   const semArea = a.areas.includes('documentos') ? tx`or not (d.tipo = any(${Object.keys(AREA_POR_TIPO)}))` : tx``
   const naArea = tx`(d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))`
-  return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or ((d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
+  return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
     and case when ${dePessoal(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end))`
 }
 /** O recorte da equipe: a carteira e, para folha e holerite, a tabela de quem lê (`podeLerDocumento`). */
@@ -192,6 +195,8 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const inicio = Date.now()
       let x = await em(ctx, (tx) => ver(tx, ctx, a, 'documento.obter_link', e.documento_id))
       exigirDisponivel(x.arq)
+      // O conteúdo que ninguém leu pode ser um holerite: integrante e assistente de fora esperam a leitura.
+      if (naoLido(x.doc) && porAutomacao(ctx as never)) throw new ErroHeild('REGRA_DE_NEGOCIO', x.doc.extras.leitura === 'falhou' ? 'O leitor não conseguiu ler esse arquivo. Uma pessoa precisa abrir e dizer o tipo dele, em Documentos.' : 'O documento ainda não foi lido. Tente em instantes.')
       let chave = copiaValida(x.arq)
       if (!chave) {
         const fora = async (arq: L) =>
@@ -256,7 +261,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   const compacto = (d: L, arq: L | null, a: AtorCliente | null) => ({
     id: d.id, cliente_id: d.cliente_id, tipo: d.tipo, competencia: d.competencia, nome_arquivo: d.nome_arquivo, mime: d.mime, tamanho_bytes: Number(d.tamanho_bytes), versao: d.versao, criado_em: iso(d.criado_em), area: d.extras?.area ?? null, tarefa_id: d.tarefa_id,
     estado: arq?.estado ?? 'disponivel', sem_arquivo_desde: iso(arq?.bytes_ausentes_desde), pagamento_informado: d.extras?.pagamento_informado ?? null, enviado_pelo_cliente: d.origem === 'upload_cliente_app',
-    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, ...(d.extras && 'cliente_sugerido' in d.extras ? { cliente_sugerido: d.extras.cliente_sugerido, sugestao_motivo: d.extras.sugestao_motivo ?? null } : {}), sugerido_por: d.extras?.sugerido_por ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
+    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, nao_lido: naoLido(d), tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, ...(d.extras && 'cliente_sugerido' in d.extras ? { cliente_sugerido: d.extras.cliente_sugerido, sugestao_motivo: d.extras.sugestao_motivo ?? null } : {}), sugerido_por: d.extras?.sugerido_por ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
   })
 
   const Filtros = z.object({ tipo: TipoDocumentoEsquema.optional(), competencia: Competencia.optional(), busca: z.string().trim().min(2).max(200).optional(), tarefa_id: Id.optional(), cursor: Cursor, limite: Limite })
@@ -318,7 +323,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       if (!a) exigir(ctx, 'documento.baixar_mes', { cliente_id })
       const comp = competenciaIso(e.competencia)!
       const ler = async (tx: Tx) => {
-        const ds = await tx`select d.id, d.hash_sha256 from documento d join documento_arquivo x on x.escritorio_id = d.escritorio_id and x.id = d.id where d.cliente_id = ${cliente_id} and d.competencia in (${comp}, ${competenciaDaTela(comp)}) and x.estado = 'disponivel' and d.visivel_ao_cliente and d.arquivado_em is null
+        const ds = await tx`select d.id, d.hash_sha256 from documento d join documento_arquivo x on x.escritorio_id = d.escritorio_id and x.id = d.id where d.cliente_id = ${cliente_id} and d.competencia in (${comp}, ${competenciaDaTela(comp)}) and x.estado = 'disponivel' and d.visivel_ao_cliente and ${lidoOuSemLeitor(tx)} and d.arquivado_em is null
           ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} order by d.id limit ${TETO_PACOTE.documentos + 1}`
         if (!ds.length) throw nao('documentos nesse mês')
         if (ds.length > TETO_PACOTE.documentos) throw new ErroHeild('REGRA_DE_NEGOCIO', 'O mês tem documentos demais para um pacote: baixe por partes.')
