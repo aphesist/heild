@@ -794,7 +794,7 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
               titulo={c.nome}
               detalhe={positiva ? `positiva · causa: ${c0.causa ?? 'pendência no órgão'}` : `válida até ${c.validade}${estado.certidoes[c0.nome] ? ` · emitida ${estado.certidoes[c0.nome].emitida}` : ''}`}
               fim={
-                <span className="flex items-center gap-1">
+                <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                   <Rotulo tom={positiva ? 'erro' : c.dias <= 30 ? 'atencao' : 'neutro'}>{positiva ? 'positiva' : `${c.dias} dias`}</Rotulo>
                   {tamanho !== 'M' && (
                     <BotaoNivel compacto nivel="executar" ferramenta="fiscal.certidao.emitir" setor="fiscal" variante="ghost" onClick={() => emitir(c.nome, c0.causa)}>
