@@ -18,6 +18,7 @@ import {
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -193,7 +194,7 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
                         {c.pago && <Badge variant="outline">pago por consulta</Badge>}
                       </span>
                       <span className="text-muted-foreground block text-xs">
-                        {c.para} · {rotuloModo[c.modo]} · {c.api}
+                        {semQuebrarCodigo(`${c.para} · ${rotuloModo[c.modo]} · ${c.api}`)}
                       </span>
                       {c.estado !== 'desconectado' && (
                         <span className="text-muted-foreground block text-xs">

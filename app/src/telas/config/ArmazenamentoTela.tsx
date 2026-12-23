@@ -121,8 +121,7 @@ export function ArmazenamentoTela() {
               chave={(p) => p.pasta}
               titulo="Pastas sem cliente"
               vazio={<p className="text-muted-foreground text-xs">Todas as pastas casaram com um cliente.</p>}
-              // Na gaveta, uma coluna: a janela virtual da lista conta uma linha por item.
-              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))] in-[[role=dialog]]:[grid-template-columns:minmax(0,1fr)]"
+              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]"
               render={(p, i) => (
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="text-muted-foreground truncate font-mono text-xs" title={p.pasta}>

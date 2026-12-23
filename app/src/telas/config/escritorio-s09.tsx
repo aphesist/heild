@@ -81,8 +81,11 @@ export function CalendarioEscritorio() {
         render={(f) => (
             <div className="flex items-center gap-3 py-2 text-sm">
               <span className="w-24 shrink-0 tabular-nums">{f.data}</span>
-              <span className="min-w-0 flex-1">{f.nome}</span>
-              <Badge variant="outline">{f.abrangencia === 'escritorio' ? 'do escritório' : f.abrangencia}</Badge>
+              {/* Sem largura para o nome, o selo desce: a palavra nunca parte no meio. */}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="min-w-0 flex-1 basis-40">{f.nome}</span>
+                <Badge variant="outline">{f.abrangencia === 'escritorio' ? 'do escritório' : f.abrangencia}</Badge>
+              </span>
               <Button
                 size="icon-sm"
                 variant="ghost"
