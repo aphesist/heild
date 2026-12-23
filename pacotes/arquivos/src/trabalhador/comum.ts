@@ -1,3 +1,4 @@
+import { setorDoDocumento } from '@heild/dominio'
 import { comEscritorio, enfileirar, type ContextoExec, type Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { abrirConector, ErroConector, LIMITES_CONECTOR, type ChamadaConector, type ConectorArmazenamento } from '../armazenamento/contrato.ts'
@@ -58,6 +59,16 @@ export const pedir = (b: Base, tx: Tx, fila: string, dados: object, o: { priorid
 
 /** `tx.json(null)` grava o JSON `null`; aqui, ausência é NULL do banco. */
 export const jsonOuNulo = (tx: Tx, v: unknown) => (v === null || v === undefined ? null : tx.json(v as never))
+
+/**
+ * O cliente vê a versão anterior como "sendo atualizado pelo escritório", sem poder baixar: a nova espera a
+ * leitura, ou uma pessoa, e a Heild não tem mais cópia da anterior. A equipe precisa saber. Uma vez por dia e por cliente.
+ */
+export const avisarSemCopia = (tx: Tx, doc: L) =>
+  notificar(tx, {
+    id: `nt-sem-copia-${doc.cliente_id}-${new Date().toISOString().slice(0, 10)}`, setor: setorDoDocumento(doc) ?? undefined, papeis: ['administrador', 'gestor'], titulo: 'Cliente sem um arquivo até a versão nova ser lida',
+    corpo: 'A versão nova de um documento ainda não foi lida, e não há mais cópia da anterior. Até lá, o cliente o vê como "sendo atualizado pelo escritório" e não consegue baixar. Confira em Documentos.',
+  })
 
 /**
  * Aviso no sino de quem trabalha no setor ou, sem setor ou sem ninguém nele, de quem tem um destes papéis no

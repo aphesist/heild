@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "e98fc6c58b8724ea",
+  "catalogo_hash": "764e2fa0de361537",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -5718,7 +5718,7 @@
     {
       "name": "documento_obter_link",
       "nome": "documento.obter_link",
-      "description": "URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre.",
+      "description": "URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre. Se a versão nova ainda espera a leitura e não há cópia da anterior, o cliente recebe `sendo_atualizado: true`, sem URL.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -162,8 +162,8 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
     ...doc, cliente_id, tipo, visivel_ao_cliente: v.visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
     extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
-  // Virou documento de pessoal: o trecho lido sai de `metadados`, que os procedimentos leem.
-  if (regraDoDocumento(novo) && novo.metadados?.texto_extraido) novo.metadados = { ...novo.metadados, texto_extraido: undefined }
+  // Virou documento de pessoal: o trecho e o valor lidos saem de `metadados`, que os procedimentos leem.
+  if (regraDoDocumento(novo) && novo.metadados) novo.metadados = { ...novo.metadados, texto_extraido: undefined, valor_centavos: undefined }
   if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
@@ -327,6 +327,8 @@ const CONFIRMADO = { dono_confirmado: true }
 const SEM_TIPO_SUGERIDO = { triar: false, tipo_sugerido: null }
 /** O tipo que uma pessoa disse. No arquivo que o leitor não leu, é ela quem leu. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
 const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(naoLido(d) && d.extras?.leitura !== 'pendente' ? { leitura: 'conferida' } : {}), ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
+/** No formato que o leitor não lê, mostrar ao cliente, enviar ou confirmar de quem é também é responder por ele. A suspeita de pessoal, se há, continua. */
+const respondeu = (d: Linha, c: ChamadaEscrita) => (d.extras?.leitura === 'a_confirmar' && !porAutomacao(c.ctx) ? { leitura: 'conferida', triar: Boolean(d.extras.tipo_sugerido) } : {})
 /** Sai a chave: `null` nela é a sugestão de deixar o documento sem cliente. */
 const SEM_CLIENTE = 'nenhum'
 const recusadas = (d: Linha) => (d.extras?.sugestoes_recusadas ?? []) as string[]
@@ -466,7 +468,7 @@ definirEscrita({
     if (porAutomacao(c.ctx)) throw erro('REGRA_DE_NEGOCIO', 'Mostrar ou esconder do cliente é de uma pessoa, na tela. Para mostrar, use documento.enviar_cliente, que pede a aprovação.')
     if (e.visivel && ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { forcada: e.visivel, extras: { visibilidade_forcada: e.visivel }, arquivo: { visibilidade_motivo: e.motivo, visibilidade_por: c.quem, ...(e.visivel ? CONFIRMADO : {}) } })
+      const r = reposicionar(tx, d, arq, { forcada: e.visivel, extras: { visibilidade_forcada: e.visivel, ...(e.visivel ? respondeu(d, c) : {}) }, arquivo: { visibilidade_motivo: e.motivo, visibilidade_por: c.quem, ...(e.visivel ? CONFIRMADO : {}) } })
       c.evento(tx, { texto: `${e.visivel === null ? 'devolveu à regra da pasta' : e.visivel ? 'mostrou ao cliente' : 'escondeu do cliente'} ${nomeNaTrilha(d)}: ${e.motivo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { visivel: e.visivel, motivo: e.motivo } })
       return r
     })
@@ -531,7 +533,7 @@ definirEscrita({
     return bancoAtual().transacao((tx) => {
       // O que uma pessoa mostrou ou escondeu deste cliente continua valendo: aqui só se diz de quem é.
       const forcada = forcadaAoConfirmar(d, arq, e.cliente_id)
-      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada, extras: { ...semClienteSugerido(d, e.cliente_id), ...(e.tipo ? tipoDito(d, e.tipo, c) : {}) }, arquivo: { ...depoisDaEspera(arq), ...CONFIRMADO, ...(forcada && !arq.visibilidade_por ? { visibilidade_por: c.quem, visibilidade_motivo: 'Confirmado como deste cliente' } : {}), ...(arq.visibilidade_por === 'sistema' && forcada === null ? { visibilidade_motivo: null, visibilidade_por: null } : {}) } })
+      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada, extras: { ...semClienteSugerido(d, e.cliente_id), ...respondeu(d, c), ...(e.tipo ? tipoDito(d, e.tipo, c) : {}) }, arquivo: { ...depoisDaEspera(arq), ...CONFIRMADO, ...(forcada && !arq.visibilidade_por ? { visibilidade_por: c.quem, visibilidade_motivo: 'Confirmado como deste cliente' } : {}), ...(arq.visibilidade_por === 'sistema' && forcada === null ? { visibilidade_motivo: null, visibilidade_por: null } : {}) } })
       c.evento(tx, { texto: `confirmou de quem é ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: e.cliente_id, resumo: { cliente_id: e.cliente_id, era: arq.conferencia } })
       return r
     })
@@ -604,9 +606,10 @@ definirEscrita({
     const arq = doArquivo(d.id)
     if (arq.estado !== 'disponivel') throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência. Tente em instantes.')
     if (ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
-    exigirLido([d])
+    const resposta = respondeu(d, c)
+    exigirLido([{ ...d, extras: { ...d.extras, ...resposta } }])
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
+      const r = reposicionar(tx, d, arq, { extras: resposta, ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { ...resposta, visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
       if (e.avisar_por_email) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: d.escritorio_id, modelo: 'documento_disponivel', referencia: `${d.id}:${novoIdPadrao('av')}`, documento_ids: [d.id] } })
       c.evento(tx, { texto: `enviou ${nomeNaTrilha(d)} ao cliente`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256, email: e.avisar_por_email } })
       return { ...r, avisado_por_email: e.avisar_por_email }

@@ -9,8 +9,8 @@ import { atorCliente, clienteVeDocumento, clienteVeSetor, dispositivoDe, quemFez
 import { chaveDoObjeto, exigirChaveDoEscritorio } from './objetos/contrato.ts'
 import { abreNaAba, AREA_POR_TIPO, type Area, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
 import { anexoSemProva, avisoSemProva, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from './remetente.ts'
-import { copiaValida } from './trabalhador/documentos.ts'
-import { HORA, pedir, VALIDADE, type L } from './trabalhador/comum.ts'
+import { copiaValida, sendoAtualizado } from './trabalhador/documentos.ts'
+import { avisarSemCopia, HORA, pedir, VALIDADE, type L } from './trabalhador/comum.ts'
 import { criarFilas, iniciarWorkers } from './trabalhador/index.ts'
 import { TETO_PACOTE } from './trabalhador/pacote.ts'
 
@@ -189,7 +189,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
 
   def({
     nome: 'documento.obter_link',
-    descricao: 'URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre.',
+    descricao: 'URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre. Se a versão nova ainda espera a leitura e não há cópia da anterior, o cliente recebe `sendo_atualizado: true`, sem URL.',
     entrada: z.object({ documento_id: Id, baixar: z.boolean().default(false) }),
     executar: async (e, ctx, a) => {
       const inicio = Date.now()
@@ -197,6 +197,12 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       exigirDisponivel(x.arq)
       // O conteúdo que ninguém leu pode ser um holerite: integrante e assistente de fora esperam a leitura.
       if (naoLido(x.doc) && porAutomacao(ctx as never)) throw new ErroHeild('REGRA_DE_NEGOCIO', x.doc.extras.leitura === 'pendente' ? 'O documento ainda não foi lido. Tente em instantes.' : 'O leitor não leu esse arquivo. Uma pessoa precisa abrir e dizer o tipo dele, em Documentos.')
+      // Nem erro nem a versão nova por engano: o cliente espera a leitura, e a equipe fica sabendo.
+      const atualizando = async () => {
+        await em(ctx, (tx) => avisarSemCopia(tx, x.doc))
+        return ok({ sendo_atualizado: true, mensagem: 'Este documento está sendo atualizado pelo escritório.', nome_arquivo: x.doc.nome_arquivo })
+      }
+      if (a && sendoAtualizado(x.doc, x.arq)) return atualizando()
       let chave = copiaValida(x.arq)
       if (!chave) {
         const fora = async (arq: L) =>
@@ -207,7 +213,10 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
           await new Promise((r) => setTimeout(r, 150))
           x = await em(ctx, (tx) => ver(tx, ctx, a, 'documento.obter_link', e.documento_id))
           chave = copiaValida(x.arq)
-          if (!chave && x.arq.busca_erro_em && new Date(x.arq.busca_erro_em).getTime() >= inicio - 1000) throw await fora(x.arq)
+          if (!chave && x.arq.busca_erro_em && new Date(x.arq.busca_erro_em).getTime() >= inicio - 1000) {
+            if (a && sendoAtualizado(x.doc, x.arq)) return atualizando()
+            throw await fora(x.arq)
+          }
         }
         if (!chave) return { resultado: 'em_execucao', execucao_id: `busca:${x.doc.id}`, estado: 'buscando_no_escritorio' }
       }
@@ -260,7 +269,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
 
   const compacto = (d: L, arq: L | null, a: AtorCliente | null) => ({
     id: d.id, cliente_id: d.cliente_id, tipo: d.tipo, competencia: d.competencia, nome_arquivo: d.nome_arquivo, mime: d.mime, tamanho_bytes: Number(d.tamanho_bytes), versao: d.versao, criado_em: iso(d.criado_em), area: d.extras?.area ?? null, tarefa_id: d.tarefa_id,
-    estado: arq?.estado ?? 'disponivel', sem_arquivo_desde: iso(arq?.bytes_ausentes_desde), pagamento_informado: d.extras?.pagamento_informado ?? null, enviado_pelo_cliente: d.origem === 'upload_cliente_app',
+    estado: arq?.estado ?? 'disponivel', sem_arquivo_desde: iso(arq?.bytes_ausentes_desde), pagamento_informado: d.extras?.pagamento_informado ?? null, enviado_pelo_cliente: d.origem === 'upload_cliente_app', sendo_atualizado: Boolean(arq && sendoAtualizado(d, arq)),
     ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, nao_lido: naoLido(d), versao_nova: d.extras?.versao_nova ?? null, tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, ...(d.extras && 'cliente_sugerido' in d.extras ? { cliente_sugerido: d.extras.cliente_sugerido, sugestao_motivo: d.extras.sugestao_motivo ?? null } : {}), sugerido_por: d.extras?.sugerido_por ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
   })
 
@@ -271,7 +280,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const comp = e.competencia ? competenciaIso(e.competencia)! : null
     const ls = (await em(
       ctx,
-      (tx) => tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
+      (tx) => tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where true ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
         ${comp ? tx`and d.competencia in (${comp}, ${competenciaDaTela(comp)})` : tx``} ${e.tarefa_id ? tx`and d.tarefa_id = ${e.tarefa_id}` : tx``} ${e.conferencia ? tx`and a.conferencia = ${e.conferencia}` : tx``}
         ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}

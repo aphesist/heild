@@ -117,7 +117,7 @@ export function comSugestao(d: L, s: { tipo?: string; pasta?: string; cliente_id
     ...(s.cliente_id !== undefined ? { cliente_sugerido: s.cliente_id, sugestao_motivo: s.motivo ?? null } : {}),
     ...(s.tipo !== undefined || s.cliente_id !== undefined ? { triar: true } : {}), sugerido_por: s.por, sugerido_em: s.em,
   }
-  return { ...d, extras, ...(pessoal && d.metadados?.texto_extraido ? { metadados: { ...d.metadados, texto_extraido: undefined } } : {}), atualizado_em: s.em }
+  return { ...d, extras, ...(pessoal && d.metadados ? { metadados: { ...d.metadados, texto_extraido: undefined, valor_centavos: undefined } } : {}), atualizado_em: s.em }
 }
 
 /** O que a captura soube é do arquivo que a extensão trouxe, e não passa à versão que entra no lugar dele. */

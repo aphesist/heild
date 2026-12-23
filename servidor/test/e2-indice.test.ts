@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ErroConector, lerDocumento, limpar, registrarConector, varrer, type Base, type ItemOrigem, type MudancaOrigem } from '@heild/arquivos'
 import { naoLido } from '@heild/dominio'
 import { banco } from './ajuda.ts'
-import { entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
 /** O índice sem cópia: os arquivos ficam na pasta do escritório; aqui só o índice, o texto e as miniaturas. */
 const ESC = 'esc-horizonte'
@@ -183,6 +183,58 @@ describe('pasta local', () => {
     expect((await lido('das antigo.csv')).extras).toMatchObject({ tipo_sugerido: 'folha', triar: true })
     expect(await avisos(String(antigo.id))).toBe(0)
     for (const f of ['das novo.png', 'das horas.csv', 'das antigo.csv', 'das e folha.xlsx']) await rm(path.join(mes, f))
+    await passar()
+  })
+
+  it('sem cópia da versão anterior, o cliente a vê "sendo atualizada", sem erro nem a nova, e a equipe é avisada', async () => {
+    const mes = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis')
+    const mudo = { ...base, boss: { send: async () => null, insert: async () => null } } as unknown as Base
+    const avisos = () => banco()`select titulo, corpo from notificacao where escritorio_id = ${ESC} and id like 'nt-sem-copia-%'`
+    const semAviso = () => banco()`delete from notificacao where escritorio_id = ${ESC} and id like 'nt-sem-copia-%'`
+    const socio = (await convidarEAceitar(m, adm, { cliente_id: 'h-c1', nome: 'Ivo Fictício', email: 'ivo.ind@exemplo.test', papel: 'socio' })).token
+    const dele = async (nome: string, e: Record<string, unknown>) => (await ferramenta(m.app, socio, nome, e, { chave: null })).corpo
+    await copyFile(path.join(m.exemplos, 'das-10-2026.pdf'), path.join(mes, 'das sem copia.pdf'))
+    await passar()
+    const v1 = await esperar(() => um('das sem copia.pdf'), (d) => d.extras.leitura === 'lida')
+    const id = String(v1.id)
+    const naLista = async () => (await dele('documento.listar_no_app', { limite: 100 })).dados.documentos.filter((d: { nome_arquivo: string }) => d.nome_arquivo === 'das sem copia.pdf')
+    expect(await naLista()).toMatchObject([{ id, sendo_atualizado: false }])
+    const { url } = (await ferramenta(m.app, socio, 'documento.compartilhar', { documento_ids: [id], destinatario_nome: 'Banco Fictício' })).corpo.dados
+    const abrir = async () => (await m.app.inject({ method: 'POST', url: '/v1/links/abrir', payload: { token: url.split('#')[1] } })).json()
+
+    // Com cópia, a anterior continua inteira.
+    await copyFile(path.join(m.exemplos, 'guia-digitalizada.pdf'), path.join(mes, 'das sem copia.pdf'))
+    expect(await varrer(mudo, { escritorio_id: ESC, raiz_id })).toMatchObject({ versoes: 1 })
+    expect((await dele('documento.obter_link', { documento_id: id, baixar: true })).dados.sha256).toBe(v1.hash_sha256)
+    expect(await avisos()).toHaveLength(0)
+
+    // A cópia vence com a nova ainda na fila: quem limpa avisa.
+    await banco()`update documento_arquivo set processamento_expira_em = now() - interval '1 minute', entrega_expira_em = now() - interval '1 minute' where escritorio_id = ${ESC} and id = ${id}`
+    await limpar(base)
+    expect(await avisos()).toHaveLength(1)
+    expect(await naLista()).toMatchObject([{ id, sendo_atualizado: true }])
+    for (const baixar of [true, false]) {
+      const r = await dele('documento.obter_link', { documento_id: id, baixar })
+      expect(r.dados, JSON.stringify(r)).toEqual({ sendo_atualizado: true, mensagem: 'Este documento está sendo atualizado pelo escritório.', nome_arquivo: 'das sem copia.pdf' })
+    }
+    expect((await abrir()).documentos ?? (await abrir()).dados.documentos).toMatchObject([{ url: null, sendo_atualizado: true }])
+    // Baixar e não conseguir não conta como entrega.
+    expect(await banco()`select 1 from registro_entrega where escritorio_id = ${ESC} and documento_id = ${id} and acao = 'baixado'`).toHaveLength(1)
+
+    // Lida a nova, ela toma o lugar e baixa.
+    const v2 = String((await linhas()).find((d) => d.versao_de === id)!.id)
+    await lerDocumento(base, { escritorio_id: ESC, documento_id: v2 })
+    await esperar(() => um('das sem copia.pdf'), (d) => d.id === v2 && d.extras.leitura === 'lida')
+    expect(await naLista()).toMatchObject([{ id: v2, sendo_atualizado: false }])
+    expect((await dele('documento.obter_link', { documento_id: v2 })).dados.url).toBeTruthy()
+
+    // Já sem cópia quando a varredura acha a versão nova: avisa na hora.
+    await semAviso()
+    await banco()`update documento_arquivo set chave_processamento = null, chave_entrega = null where escritorio_id = ${ESC} and id = ${v2}`
+    await copyFile(path.join(m.exemplos, 'extrato.pdf'), path.join(mes, 'das sem copia.pdf'))
+    expect(await varrer(mudo, { escritorio_id: ESC, raiz_id })).toMatchObject({ versoes: 1 })
+    expect(await avisos()).toHaveLength(1)
+    await rm(path.join(mes, 'das sem copia.pdf'))
     await passar()
   })
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "e98fc6c58b8724ea",
+    "version": "764e2fa0de361537",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -76489,7 +76489,7 @@
     "/v1/ferramentas/documento.obter_link": {
       "post": {
         "operationId": "documento_obter_link",
-        "summary": "URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre.",
+        "summary": "URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre. Se a versão nova ainda espera a leitura e não há cópia da anterior, o cliente recebe `sendo_atualizado: true`, sem URL.",
         "tags": [
           "arquivos"
         ],

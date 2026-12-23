@@ -420,9 +420,9 @@ Pedido da coordenação em 23/12: enquanto o leitor não termina, o tipo é só 
 | `pendente` | Do registro, ou da varredura, até o leitor terminar. Leitor fora do ar continua `pendente` | A equipe, pelo tipo dito, com `nao_lido: true` na resposta. Nenhuma pessoa do cliente, menos quem enviou |
 | `lida` | O leitor terminou | A regra do tipo, com a de pessoal por cima (seção 2.9) |
 | `falhou` | O arquivo não pôde ser lido (senha, defeito) | O mesmo que `pendente`, e vai para a triagem, até uma pessoa da equipe dizer o tipo |
-| `a_confirmar` | Não vai ao leitor (planilha, Word, ZIP, vazio, grande demais, ou pasta que o escritório mandou não processar) e nenhuma pessoa da equipe respondeu pelo tipo: registrado por integrante, automação, captura, varredura ou cliente, ou por pessoa que não disse o tipo | O mesmo que `falhou` |
+| `a_confirmar` | Não vai ao leitor (planilha, Word, ZIP, vazio, grande demais, ou pasta que o escritório mandou não processar) e nenhuma pessoa da equipe respondeu pelo tipo: registrado por integrante, automação, captura, varredura ou cliente, ou por pessoa que não disse o tipo | O mesmo que `falhou`. Também responde por ele a pessoa da equipe que o mostra ao cliente, o envia ou confirma de quem ele é; esconder não conta, nem aprovar o cartão de um integrante |
 | `sem_leitor` | O mesmo formato, registrado por uma pessoa da equipe que disse o tipo | A regra do tipo: ela respondeu por ele |
-| `conferida` | Uma pessoa da equipe disse o tipo do `falhou` ou do `a_confirmar` | A regra do tipo |
+| `conferida` | Uma pessoa da equipe disse o tipo do `falhou` ou do `a_confirmar`, ou respondeu pelo `a_confirmar` de outro jeito (linha acima) | A regra do tipo |
 | ausente | Documento de antes, da semente ou de fora do índice | A regra do tipo |
 
 No arquivo que não vai ao leitor, o nome é a única testemunha: holerite, folha, salário, pró-labore, férias, rescisão e afins, em qualquer lugar do nome, fecham o documento como de pessoal (seção 2.9), diga quem disser que é outra coisa.
@@ -451,8 +451,8 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 
 **Limites:**
 
-- Na pasta do escritório, a versão nova é gravada por cima da anterior. O cliente continua vendo a anterior na lista, mas só a baixa se a Heild ainda tem uma cópia dela (72 horas depois da leitura, 7 dias depois de alguém abrir). Sem cópia, o download diz que o arquivo não está disponível.
-- Planilha e Word que já estão numa pasta visível do escritório não aparecem ao cliente até alguém dizer o tipo de cada um, em Documentos. Não há confirmação em lote.
+- Na pasta do escritório, a versão nova é gravada por cima da anterior. O cliente continua vendo a anterior na lista, mas só a baixa se a Heild ainda tem uma cópia dela (72 horas depois da leitura, 7 dias depois de alguém abrir). Sem cópia, o documento vem com `sendo_atualizado: true` na lista, em `documento.obter`, em `documento.obter_link` (sem URL e sem erro) e no link compartilhado, e o zip do mês o anota assim no manifesto. A nova nunca sai no lugar dela. O DP, se é de pessoal, ou Administradores e Gestores são avisados, uma vez por dia e por cliente. Aceito pela coordenação em 23/12.
+- Planilha e Word que já estão numa pasta visível do escritório não aparecem ao cliente até alguém responder por cada um, em Documentos. O que uma pessoa já mostrou, enviou ou confirmou continua à vista. Não há confirmação em lote (seção 9).
 
 ## 2.11. Nona leitura: achado → o que foi feito
 
@@ -470,6 +470,8 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B6 | No extrato do mais novo ao mais velho lido por OCR, a primeira data ilegível dava o saldo da véspera como final | O saldo final não sai se a linha que o daria não foi lida com certeza |
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
+
+A migração desta entrega passou a se chamar `20261223140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. O conteúdo é o mesmo, e ela não foi aplicada em lugar nenhum.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -510,7 +512,7 @@ Dos 218 de pessoal, 19 fecham por `duvida`. Nenhum comum fecha.
 ## 3. Como rodar
 
 ```bash
-npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261222100000_e2_arquivos.sql) e semente
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223140000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
@@ -600,7 +602,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Marcar o que ainda não foi lido | `extras.leitura` no `sincronizar`, ou `nao_lido` em `documento.obter` e `documento.listar`: `pendente` é "ainda não lido"; `falhou` e `a_confirmar`, "não foi lido, diga o tipo" (`documento.classificar`). `versao_nova` na anterior é "versão nova ainda não lida". Seção 2.10 |
 | Arquivo igual ao de um e-mail não confirmado | `aviso` em `preparar_envio`, `registrar` e `documento.obter`: mostre a mensagem e o atalho para a conversa (`conversa_id`) |
 | Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura`. Sem texto, `leitura_erro` diz o motivo; com `leitura_indisponivel`, a leitura volta sozinha e não há o que a pessoa fazer |
-| Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida` |
+| Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida`. `sendo_atualizado: true` (também em `documento.obter` e nas listas): mostre "sendo atualizado pelo escritório", sem o botão de baixar |
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
 | Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.marcar_do_escritorio`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
 | Entregas | `documento.enviar_cliente`, `.registrar_entrega`, `.listar_entregas`, `.assinar_ciencia` |
@@ -706,6 +708,10 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 - Ids da extensão publicada no Chrome e no Edge.
 - SES: a **saída do sandbox ainda não foi pedida**. Sem ela, o convite só chega a endereço verificado, e o critério "convite chegando a endereço não verificado" da E2 não fecha.
 - Migração no HEILD-BACKEND.
+
+**Condição do piloto:**
+
+- **Confirmar em lote o tipo de planilhas e documentos Word.** O escritório que liga a pasta dele pela primeira vez tem de responder por esses arquivos um a um antes de o cliente os ver. A confirmação em lote é uma entrega pequena, depois do #68, e o piloto não começa sem ela. Na semente de exemplo **nenhum documento** fica nessa situação: dos 101, 99 são PDF, nenhum veio de uma varredura e não há planilha nem Word à vista do cliente. O número de um escritório de verdade só aparece na primeira varredura dele.
 
 **Fica para outra entrega:**
 

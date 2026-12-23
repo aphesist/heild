@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mesmoCnpj, normalizarCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
+import { mesmoCnpj, normalizarCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento, naoLido } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import { suspeitaDePessoal } from '../acesso.ts'
 import type { Base } from '../ambiente.ts'
@@ -117,7 +117,9 @@ export async function ler(b: Base, j: JobDocumento) {
     await em(b, j.escritorio_id, async (tx) => {
       await tx`update documento_arquivo set leitura_estado = 'sem_leitor', texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(doc.nome_arquivo)}), 'A') where id = ${doc.id}`
       // O leitor não lê este formato e nunca vai ler: ou uma pessoa da equipe já disse o tipo (`documento.registrar`), ou espera uma.
-      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "a_confirmar", "triar": true}' where id = ${doc.id} and extras->>'leitura' = 'pendente'`
+      // Mostrar ao cliente enquanto o arquivo estava na fila também é responder: só uma pessoa mostra. Na versão nova, a escolha veio da anterior.
+      const respondeu = arq.visibilidade_forcada === true && arq.visibilidade_por && arq.visibilidade_por !== 'sistema' && !doc.versao_de
+      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || ${tx.json(respondeu ? { leitura: 'conferida' } : { leitura: 'a_confirmar', triar: true })} where id = ${doc.id} and extras->>'leitura' = 'pendente'`
       await trocarAnterior(tx, String(doc.id))
     })
     return
@@ -414,6 +416,9 @@ export function copiaValida(arq: L): string | null {
   if (arq.chave_processamento && (arq.gravacao === 'pendente' || arq.gravacao === 'falhou' || new Date(arq.processamento_expira_em).getTime() > limite)) return arq.chave_processamento
   return null
 }
+
+/** A anterior de uma versão que ainda espera, e de que não há mais cópia: o cliente a vê, e não a baixa. O original já é o da nova. */
+export const sendoAtualizado = (doc: L, arq: L): boolean => Boolean(doc.extras?.versao_nova) && !naoLido(doc) && !doc.arquivado_em && (!arq.id_externo || ['CONTEUDO_DIVERGENTE', 'ARQUIVO_NAO_ENCONTRADO'].includes(arq.busca_erro)) && !copiaValida(arq)
 
 /* ---------- 5. A marca da pasta mudou ---------- */
 

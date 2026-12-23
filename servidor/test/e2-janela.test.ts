@@ -283,14 +283,25 @@ it('planilha não é lida: vale o tipo que uma pessoa da equipe disse; de integr
   // O integrante dizer "guia" não basta, nem mostrar depois.
   const dele = await registrar('guia.xlsx', { tipo: 'guia', pasta: 'Entregáveis' }, { o: INTEGRANTE })
   expect((await terminou(dele)).extras).toMatchObject({ leitura: 'a_confirmar', triar: true })
-  await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: dele, visivel: true, motivo: 'mostrar já' })
-  expect(await ve(socio.token, dele)).toBe(false)
-  expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: dele })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
   await ferramenta(m.app, adm, 'documento.classificar', { documento_id: dele, tipo: 'guia' }, INTEGRANTE)
   expect(await ve(socio.token, dele)).toBe(false)
   expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: dele, tipo: 'guia' })).status).toBe(200)
   expect((await doc(dele)).extras).toMatchObject({ leitura: 'conferida', triar: false })
+  await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: dele, visivel: true, motivo: 'mostrar' })
   expect(await ve(socio.token, dele)).toBe(true)
+  // Mostrar ao cliente, ou enviar, também é responder: a pessoa abriu e decidiu. Esconder não é.
+  for (const [f, e] of [['documento.forcar_visibilidade', { visivel: true, motivo: 'mostrar já' }], ['documento.enviar_cliente', { avisar_por_email: false }]] as const) {
+    const id = await registrar('guia.xlsx', { tipo: 'guia', pasta: 'Entregáveis' }, { o: INTEGRANTE })
+    await terminou(id)
+    await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: id, visivel: false, motivo: 'esconder' })
+    expect((await doc(id)).extras.leitura, f).toBe('a_confirmar')
+    // Pelo integrante, nem com o cartão aprovado.
+    const { cartao_id } = (await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: id }, INTEGRANTE)).corpo
+    expect((await ferramenta(m.app, adm, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })).corpo.codigo, f).toBe('REGRA_DE_NEGOCIO')
+    expect((await ferramenta(m.app, adm, f, { documento_id: id, ...e })).status, f).toBe(200)
+    expect((await doc(id)).extras, f).toMatchObject({ leitura: 'conferida', triar: false })
+    expect(await ve(socio.token, id), f).toBe(true)
+  }
   // A do cliente aparece a quem enviou; aos outros logins, depois de alguém da equipe olhar.
   const doCliente = await registrar('guia.xlsx', {}, { t: socio.token })
   expect(await leitura(doCliente)).toBe('a_confirmar')

@@ -4,8 +4,8 @@ import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobEmail, type JobPacote, type JobRaiz, type JobRecalcular } from '../filas.ts'
 import { exigirChaveDoEscritorio } from '../objetos/contrato.ts'
-import { DIA, em, HORA, notificar, pedir, sistema } from './comum.ts'
-import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, type JobBuscar } from './documentos.ts'
+import { avisarSemCopia, DIA, em, HORA, notificar, pedir, sistema } from './comum.ts'
+import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, sendoAtualizado, type JobBuscar } from './documentos.ts'
 import { enviarEmail } from './email.ts'
 import { varrer } from './indice.ts'
 import { montarPacote } from './pacote.ts'
@@ -36,6 +36,10 @@ export async function limpar(b: Base, agora = new Date()): Promise<number> {
         else if (v.tipo === 'entrega') await tx`update documento_arquivo set chave_entrega = null, entrega_expira_em = null where id = ${v.id}`
         else if (v.tipo === 'envio') await tx`update envio_arquivo set chave = '' where id = ${v.id}`
         else await tx`update pacote_documentos set chave = null, estado = 'falhou', erro = 'vencido' where id = ${v.id}`
+        if (v.tipo === 'processamento' || v.tipo === 'entrega') {
+          const [x] = await tx`select d.*, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d join documento_arquivo a on a.id = d.id where d.id = ${v.id} and d.visivel_ao_cliente and d.cliente_id is not null and d.extras ? 'versao_nova'`
+          if (x && sendoAtualizado(x, x)) await avisarSemCopia(tx, x)
+        }
         return 1
       }).catch((e: unknown) => {
         console.error(JSON.stringify({ nivel: 'erro', tarefa: 'limpar_copias', tipo: v.tipo, id: v.id, erro: e instanceof Error ? e.name : 'desconhecido' }))

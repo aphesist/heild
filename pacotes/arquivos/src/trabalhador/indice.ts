@@ -6,8 +6,8 @@ import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, typ
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
 import { chaveDoDocumento, competenciaDaTela, lerCaminho, naPastaDoEscritorio, pessoalNoNome, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
-import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
-import { avisarPessoal, trocarAnterior } from './documentos.ts'
+import { avisarSemCopia, carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
+import { avisarPessoal, sendoAtualizado, trocarAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
 
 /**
@@ -172,6 +172,10 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ versao_nova: n.doc.id })} where id = ${doc.id}`
       await inserir(tx, [n.doc], [n.arq])
       await trocarAnterior(tx, String(n.doc.id))
+      if (doc.visivel_ao_cliente && doc.cliente_id) {
+        const [x] = await tx`select d.arquivado_em, d.extras, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d join documento_arquivo a on a.id = d.id where d.id = ${doc.id}`
+        if (x && sendoAtualizado(x, x)) await avisarSemCopia(tx, doc)
+      }
       if (n.arq.leitura_estado === 'pendente') ler.push(n.doc.id)
       r.versoes++
       await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.versao', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `Achou uma versão nova de ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: n.doc.id, argumentos_resumo: { versao_de: doc.id, versao: n.doc.versao } })
