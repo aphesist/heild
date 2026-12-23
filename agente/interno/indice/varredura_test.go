@@ -437,7 +437,9 @@ func TestPrazosDeLeitura(t *testing.T) {
 	if len(itens) != 3 || com != 1 || r.Adiados != 1 {
 		t.Fatal(resumo(itens), com, r)
 	}
-	b.v.PrazoHash, b.v.PrazoArquivo = 0, time.Nanosecond
+	// O temporizador do Windows é grosso: a leitura é segurada por bem mais que o prazo.
+	b.v.PrazoHash, b.v.PrazoArquivo = 0, 20*time.Millisecond
+	b.v.aoLer = func(string) { time.Sleep(200 * time.Millisecond) }
 	b.escrever("c.pdf", "c")
 	b.varrer()
 	for _, it := range func() []protocolo.Item { i, _ := b.esvaziar(); return i }() {
