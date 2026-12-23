@@ -87,16 +87,16 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 79 |
-| Conectores | 86 |
-| Notas | 111 |
-| API, com a ponta a ponta da E4A (13) | 453, mais 2 que só rodam na nuvem |
-| Motor (B2), com os do selo e da desistência | 54 |
+| Cofre | 82 |
+| Conectores | 89 |
+| Notas | 116 |
+| API, com a ponta a ponta da E4A (13) | 489, mais 2 que só rodam na nuvem |
+| Motor (B2), com os do selo e da desistência | 55 |
 | Integrantes (B3), sem mudança | 79 |
 
-As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170, três vezes; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
+As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
 
-A suíte da tela no modo `api` deu 16 de 18 roteiros inteiros. As falhas são do Timesheet, `s06` (4) e `s06b` (2), e são as mesmas do `backend` em `b4ad4c5`, rodado à parte num banco limpo. Em algumas rodadas do `s06`, o Postgres desfez uma trava cruzada (409, "tente de novo"): `sessoes.decidirContestacao`, pela operação genérica, grava a sessão sem a trava da pessoa que a derivação pega. Isso já existia, foi reproduzido só com as migrações do `backend` e fica para a E7A.
+A suíte da tela, depois da junção com `d7025fc`: no modo `local`, 17 de 17 roteiros inteiros; no modo `api`, 17 de 19. As falhas são do Timesheet, `s06` (4) e `s06b` (2), as já conhecidas do `backend` até o #83. Na junção anterior, `b4ad4c5` foi rodado à parte num banco limpo e deu as mesmas. Em algumas rodadas do `s06`, o Postgres desfez uma trava cruzada (409, "tente de novo"): `sessoes.decidirContestacao`, pela operação genérica, grava a sessão sem a trava da pessoa que a derivação pega. Isso já existia, foi reproduzido só com as migrações do `backend` e fica para a E7A.
 
 A ponta a ponta sobe API, worker e cofre com o login de cada um. `notas/testes/queda.test.ts` mata de verdade (SIGKILL) o processo do worker depois que a SEFAZ registrou uma conclusiva e antes da resposta: outro worker retoma e consulta o protocolo antes de qualquer coisa. São três casos: a UF já tem o evento (não envia de novo), a UF está atrasada (repete o mesmo evento, que volta como duplicado) e a consulta está fora do ar (espera, sem dar o ato como feito nem perdido).
 
