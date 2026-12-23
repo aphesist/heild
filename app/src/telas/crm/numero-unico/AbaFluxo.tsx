@@ -1,3 +1,4 @@
+import { mesmoCnpj } from '@/nucleo/cnpj'
 import { ArrowCounterClockwiseIcon, ClockCounterClockwiseIcon, FlowArrowIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react'
 import { useMemo } from 'react'
 import { useEscritorioCfg } from '@/ambiente/configuracoes'
@@ -147,6 +148,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
             escritorio: numero?.nome || escritorio.nomeFantasia,
             setor_entrada: numero.setor_entrada_id,
             foraDoHorario: (s) => (estaAberto(horario, dataDoMomento(momento), s, porSetor, feriados) ? null : textoForaDoHorario(horario, 'João', janelaDoSetor(horario, s, porSetor))),
+            cnpjConhecido: (v) => loja.clientes.some((x) => mesmoCnpj(x.documento, v)),
           }}
         />
       </div>

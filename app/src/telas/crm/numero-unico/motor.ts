@@ -2,6 +2,7 @@ import type { useLoja } from '@/ambiente/loja'
 import { rotuloSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import { argumentosParaGuardar } from '@/ambiente/cartoes-aprovacao'
 import { banco } from '@/nucleo/banco'
+import { mesmoCnpj } from '@/nucleo/cnpj'
 import { conversaParaTela } from '@/nucleo/mapeadores'
 import { contextoSistema } from '@/nucleo/permissoes'
 import { comoAtor, registrar, repos } from '@/nucleo/repositorios'
@@ -267,6 +268,7 @@ function contextoFluxo(c: ConversaCrm, canal: CanalNumero, versao: number): CtxF
     setor_entrada: canal.setor_entrada_id,
     versao,
     foraDoHorario: (s) => (estaAberto(h, lerMomento(), s, porSetor, lerFeriados()) ? null : textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, s, porSetor))),
+    cnpjConhecido: (v) => banco.ler('cliente').some((x) => mesmoCnpj(x.documento, v)),
   }
 }
 

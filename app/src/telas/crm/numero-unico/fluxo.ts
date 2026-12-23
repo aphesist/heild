@@ -1,3 +1,4 @@
+import { formatarCnpj, localizarCnpjs } from '@/nucleo/cnpj'
 import { rotuloSetor } from '@/dados/crm'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { preencher } from './horario'
@@ -295,6 +296,8 @@ export interface CtxFluxo {
   versao?: number
   /** Resposta de fora do horário do setor; `null` quando está aberto. */
   foraDoHorario?: (setor: SetorIntegrante) => string | null
+  /** O CNPJ já é de um cliente do escritório. */
+  cnpjConhecido?: (cnpj: string) => boolean
 }
 
 export interface PassoFluxo {
@@ -309,22 +312,16 @@ export function textoDoMenu(b: Extract<BlocoFluxo, { tipo: 'menu' }>, ctx: Pick<
   return [preencher(b.texto, ctx), ...linhas, ...(naRaiz ? [] : ['0. Voltar'])].join('\n')
 }
 
-const cnpjValido = (v: string) => {
-  const d = v.replace(/\D/g, '')
-  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false
-  const digito = (n: number) => {
-    let peso = n - 7
-    let soma = 0
-    for (let i = 0; i < n; i++) {
-      soma += Number(d[i]) * peso--
-      if (peso < 2) peso = 9
-    }
-    const r = soma % 11
-    return r < 2 ? 0 : 11 - r
-  }
-  return digito(12) === Number(d[12]) && digito(13) === Number(d[13])
+/**
+ * O dado escrito pelo cliente, já no formato de guardar, ou `null` se não serve.
+ * O CNPJ pode vir no meio da frase; vale com os dígitos certos ou quando já é de
+ * um cliente do escritório.
+ */
+function lerDado(dado: DadoColetado, texto: string, ctx: Pick<CtxFluxo, 'cnpjConhecido'>): string | null {
+  if (dado !== 'cnpj') return texto.trim().length >= 2 ? texto.trim() : null
+  const achado = localizarCnpjs(texto).find((x) => x.valido || ctx.cnpjConhecido?.(x.cnpj))
+  return achado ? formatarCnpj(achado.cnpj) : null
 }
-const dadoValido = (dado: DadoColetado, v: string) => (dado === 'cnpj' ? cnpjValido(v) : v.trim().length >= 2)
 
 function entrar(f: FluxoAtendimento, e: ExecucaoFluxo, id: string | null, ctx: CtxFluxo, mensagens: string[] = []): PassoFluxo {
   let atual = id
@@ -398,8 +395,9 @@ export function responderFluxo(f: FluxoAtendimento, e: ExecucaoFluxo, texto: str
     return { execucao: { ...e, bloco: null, resultado: 'fora_do_menu', setor: ctx.setor_entrada, etiqueta: 'fora_do_menu', responsavel: 'fila' }, mensagens: [] }
   }
   if (b?.tipo === 'coletar') {
-    if (dadoValido(b.dado, texto)) return entrar(f, { ...e, dados: { ...e.dados, [b.dado]: texto.trim() } }, b.seguinte, ctx)
-    if (e.tentativas === 0) return { execucao: { ...e, tentativas: 1, lembrete_enviado: false }, mensagens: [b.dado === 'cnpj' ? 'Esse CNPJ não confere. Pode mandar de novo, com os 14 números?' : `Não entendi. Pode escrever o ${rotuloDado[b.dado]}?`] }
+    const dado = lerDado(b.dado, texto, ctx)
+    if (dado) return entrar(f, { ...e, dados: { ...e.dados, [b.dado]: dado } }, b.seguinte, ctx)
+    if (e.tentativas === 0) return { execucao: { ...e, tentativas: 1, lembrete_enviado: false }, mensagens: [b.dado === 'cnpj' ? 'Esse CNPJ não confere. Pode mandar de novo, com as 14 letras e números?' : `Não entendi. Pode escrever o ${rotuloDado[b.dado]}?`] }
     // Duas tentativas: segue sem o dado, quem atende pergunta.
     return entrar(f, e, b.seguinte, ctx)
   }

@@ -1,3 +1,4 @@
+import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import {
   ArrowBendUpRightIcon,
   ChatsCircleIcon,
@@ -146,8 +147,10 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
     todas: meus,
   }
   const termo = busca.trim().toLowerCase()
+  // CNPJ inteiro, com ou sem pontuação e com letras: acha pelo cadastro do cliente.
+  const doCnpj = normalizarCnpj(busca) ? new Set(loja.clientes.filter((x) => mesmoCnpj(x.documento, busca)).map((x) => x.id)) : null
   const lista = porVisao[visao]
-    .filter((c) => !termo || [c.cliente, c.pessoa.nome, c.previa, ...c.etiquetas, ...c.itens.map((i) => ('texto' in i ? i.texto : '') + ('audio' in i && i.audio ? i.audio.transcricao : ''))].join(' ').toLowerCase().includes(termo))
+    .filter((c) => !termo || (!!c.clienteId && !!doCnpj?.has(c.clienteId)) || [c.cliente, c.pessoa.nome, c.previa, ...c.etiquetas, ...c.itens.map((i) => ('texto' in i ? i.texto : '') + ('audio' in i && i.audio ? i.audio.transcricao : ''))].join(' ').toLowerCase().includes(termo))
     .sort(ordem)
 
   // No computador, abre a primeira da lista; no celular, começa na lista.

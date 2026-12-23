@@ -200,6 +200,31 @@ const blocos = {
     await espera(400)
     ok(await visivel(p.getByText(/Versão 2 no ar/).first()), 'publicar cria a versão 2')
 
+    // Pergunta de CNPJ: a regra do núcleo (com letras e no meio da frase), e o de um cliente cadastrado.
+    const caixaAberta = p.locator('[data-radix-popper-content-wrapper]')
+    await p.getByRole('button', { name: /^Destino da opção 1/ }).first().click()
+    await caixaAberta.getByText('Uma pergunta (CNPJ, nome)', { exact: true }).click()
+    await espera(400)
+    await p.getByRole('button', { name: /^Depois de pergunta/ }).first().click()
+    await espera(200)
+    await caixaAberta.getByText('Fiscal', { exact: true }).first().click()
+    await espera(400)
+    const perguntar = async (cnpj) => {
+      const recomecar = sim.getByRole('button', { name: 'Recomeçar' })
+      if (await recomecar.count()) await recomecar.click()
+      await espera(200)
+      await falar('Oi')
+      await falar('1')
+      await falar(cnpj)
+      return sim.innerText()
+    }
+    ok(/Esse CNPJ não confere/.test(await perguntar('12.ABC.345/01DE-36')), 'chatbot: CNPJ com dígito errado é recusado, e ele pede de novo')
+    ok(/Fiscal/.test((await perguntar('é o 12abc34501de35, tá?')) && (await sim.locator('[data-desfecho]').innerText())), 'chatbot: CNPJ alfanumérico vale, no meio da frase e em minúsculas')
+    await perguntar('12345678000190')
+    ok((await sim.locator('[data-desfecho]').count()) === 1, 'chatbot: o CNPJ de um cliente cadastrado vale, mesmo sem pontuação')
+    await p.getByRole('button', { name: 'Descartar' }).click()
+    await espera(300)
+
     // Laço: duas mensagens que apontam uma para a outra.
     await p.getByRole('button', { name: /^Destino da opção 1/ }).first().click()
     await p.locator('[data-radix-popper-content-wrapper]').getByText('Uma mensagem', { exact: true }).click()
@@ -359,7 +384,21 @@ const blocos = {
   },
 
   async sugestao({ p, ok, espera, shot, visivel }) {
+    // Sem conversa no link, a lista não vem filtrada por um cliente.
+    await p.goto(base + '#/crm/conversas')
+    await espera(1000)
+    // A busca promete CNPJ: acha as conversas do cliente, com ou sem pontuação.
+    const busca = p.getByPlaceholder('Buscar mensagem, pessoa, CNPJ…')
+    await p.getByRole('tab', { name: /^Todas/ }).click()
+    await busca.fill('12345678000190')
+    await espera(300)
+    const achadas = await p.getByRole('region', { name: 'Lista de conversas' }).locator('ul > li').allInnerTexts()
+    ok(achadas.length > 1 && achadas.every((t) => /Metalúrgica Andrade/.test(t)), 'a busca por CNPJ acha as conversas do cliente')
+    await busca.fill('99ZZZ99900ZZ99')
+    await espera(300)
+    ok(await visivel(p.getByText(/^Nada aqui/)), 'CNPJ que não é de cliente nenhum não acha conversa')
     await p.goto(base + '#/crm/conversas?conversa=cv10')
+    await p.reload()
     await espera(1200)
     await p.getByRole('button', { name: /integrante sugere/ }).click()
     await espera(2100)

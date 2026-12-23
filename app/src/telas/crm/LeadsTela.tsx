@@ -1,3 +1,4 @@
+import { formatarCnpj } from '@/nucleo/cnpj'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useConfirmar, SeloDemonstracao } from '@/components/kit'
@@ -184,7 +185,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
     let clienteId: string | undefined
     try {
       const codigo = String(800 + Math.floor(Math.random() * 99))
-      clienteId = repos.clientes.criar({ tipo: 'pj', codigo, documento: l.cnpj ?? 'CNPJ a confirmar na trilha', nome: l.nome, estado_ciclo: 'em_implantacao', estado_ciclo_desde: new Date().toISOString().slice(0, 10), regime: /presumido/i.test(l.qualificacao ?? '') ? 'presumido' : /real/i.test(l.qualificacao ?? '') ? 'real' : 'simples', servicos_contratados: ['contabil'] }, { texto: `Contrato fechado: ${l.nome} virou cliente em implantação` }).id
+      clienteId = repos.clientes.criar({ tipo: 'pj', codigo, documento: formatarCnpj(l.cnpj) || 'CNPJ a confirmar na trilha', nome: l.nome, estado_ciclo: 'em_implantacao', estado_ciclo_desde: new Date().toISOString().slice(0, 10), regime: /presumido/i.test(l.qualificacao ?? '') ? 'presumido' : /real/i.test(l.qualificacao ?? '') ? 'real' : 'simples', servicos_contratados: ['contabil'] }, { texto: `Contrato fechado: ${l.nome} virou cliente em implantação` }).id
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : String(e))
       return

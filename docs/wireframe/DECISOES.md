@@ -1519,3 +1519,12 @@ Formato de cada registro:
 - **Impacto no plano:** A.11 e D-31. No A.7, a triagem passa a se chamar `atendimento.conversa.triar_e_repassar`, o nome da B3.
 - **Arquivos compartilhados:** `components/ui/formulario.tsx` (`Segmentado`: motivo opcional por opção), `telas/config/integrantes-s09.tsx`.
 - **Situação:** aceita inteira pela coordenação em 23/12/2026; o servidor (BE-E6) segue a mesma regra.
+
+#### 2026-12-23 · WF-CRM · CNPJ no CRM pela regra única do núcleo
+
+- **Decisão:** o lead que vira cliente, a pergunta de CNPJ do chatbot e a busca de Conversas usam `nucleo/cnpj.ts`, com CNPJ numérico e alfanumérico. O chatbot aceita o CNPJ no meio da frase, com os dígitos verificadores certos ou já cadastrado no escritório. A busca acha as conversas do cliente pelo CNPJ inteiro, com ou sem pontuação.
+- **Por quê:** tirar as letras do CNPJ perde o cliente; a busca prometia CNPJ e não procurava por ele.
+- **Telas e ações:** Conversas, Leads, Números › Fluxo do chatbot.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** pedido da coordenação.

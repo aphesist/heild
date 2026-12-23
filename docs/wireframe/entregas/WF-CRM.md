@@ -52,7 +52,5 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 
 ## O que falta
 
-- A regra única do CNPJ (`nucleo/cnpj.ts`), no lead e na pergunta de CNPJ do chatbot, quando ela entrar no `wireframe`.
-- O convite vencido da semente, que trava o `s09-arquivos-config` desde a base.
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.
