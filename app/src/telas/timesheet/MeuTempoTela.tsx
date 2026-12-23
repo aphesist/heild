@@ -1,7 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon, TimerIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
-import { ListaComTeto, useAcao } from '@/components/kit'
+import { DuasPilhas, ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -82,6 +82,63 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
   if (ts.vazio) return <TimesheetVazio />
 
   const rotuloLinha = (l: LinhaDia) => (l.tipo === 'sessao' ? `${l.s.atividade_id ? `${l.s.atividade_id} ` : ''}${l.s.rotulo}${l.s.cliente_id ? ` · ${ts.nomeCliente(l.s.cliente_id)}` : l.s.ator_tipo === 'pessoa' && !l.s.cliente_id ? ' · interno' : ''}` : l.tipo === 'item' ? `${l.i.texto}${l.i.sugestao?.cliente_id ? ` · ${ts.nomeCliente(l.i.sugestao.cliente_id)}?` : ''}` : 'sem classificação')
+
+  // Serviço extra: sob os clientes quando cabe ao lado das atividades; se não, em largura inteira (nunca abre vão na outra coluna).
+  const extraNaPilha = porCliente.length + (extrasMes.length ? Math.min(extrasMes.length, 8) + 2 : 3) <= porAtividade.length + 3
+  const servicoExtra = (
+    <Caixa>
+      <Pergunta acao={<span className="text-muted-foreground text-xs">C2-25</span>}>Quanto do meu tempo foi serviço extra?</Pergunta>
+      <ListaComTeto
+        itens={extrasMes}
+        chave={(s) => s.id}
+        teto={8}
+        titulo="Serviço extra do mês"
+        classeLista="flex flex-col gap-1.5 text-sm"
+        vazio={<p className="text-muted-foreground text-sm">Nenhuma tarefa marcada como serviço extra neste mês. A marcação é feita na ficha da tarefa, na hora do serviço.</p>}
+        render={(s) => (
+          <div className="flex items-center gap-2" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
+            <TagIcon className="text-muted-foreground size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">
+              {rotuloDia(diaDe(s.inicio))} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
+            </span>
+            <span className="shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
+          </div>
+        )}
+      />
+      {extrasMes.length > 0 && <p className="text-muted-foreground border-t pt-1.5 text-xs">Total: {fmtHoras(extrasMes.reduce((t, s) => t + duracaoMin(s), 0))}. Vão para a comanda do Financeiro, que cobra o extra (fase 3).</p>}
+    </Caixa>
+  )
+  // No mês a coluna larga é curta: a lista de contestações vai para lá em vez de esticar só a lateral.
+  const contestacoesLargas = vista === 'mes' && contestacoes.length > 2
+  const minhasContestacoes = (
+    <Caixa>
+      <Pergunta>Minhas contestações</Pergunta>
+      <div data-testid="ts-minhas-contestacoes">
+        <ListaComTeto
+          itens={contestacoes}
+          chave={(s) => s.id}
+          teto={contestacoesLargas ? 6 : 5}
+          titulo="Minhas contestações"
+          classeLista={contestacoesLargas ? 'grid gap-x-6 gap-y-2 text-sm md:grid-cols-2' : 'flex flex-col gap-2 text-sm'}
+          vazio={<p className="text-muted-foreground text-sm">Nenhuma. Para contestar, abra a sessão na lista do dia.</p>}
+          render={(s) => {
+            const c = s.contestacao!
+            return (
+              <div className="flex flex-col wrap-anywhere">
+                <span>
+                  {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
+                  <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
+                </span>
+              </div>
+            )
+          }}
+        />
+      </div>
+    </Caixa>
+  )
 
   return (
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
@@ -263,16 +320,25 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
             {vista === 'mes' && (
               <>
-                <div className="grid items-start gap-4 xl:grid-cols-2">
-                  <Caixa>
-                    <Pergunta>Em que clientes o meu tempo foi?</Pergunta>
-                    <Barras dados={porCliente} destacar={filtroMes ?? clienteNome} onClicar={setFiltroMes} />
-                  </Caixa>
-                  <Caixa>
-                    <Pergunta>Em que atividades?</Pergunta>
-                    <Barras dados={porAtividade} destacar={filtroMes ?? undefined} onClicar={setFiltroMes} />
-                  </Caixa>
-                </div>
+                                <DuasPilhas
+                  className="lg:grid-cols-1 xl:grid-cols-2"
+                  esquerda={
+                    <>
+                      <Caixa>
+                        <Pergunta>Em que clientes o meu tempo foi?</Pergunta>
+                        <Barras dados={porCliente} destacar={filtroMes ?? clienteNome} onClicar={setFiltroMes} />
+                      </Caixa>
+                      {extraNaPilha && servicoExtra}
+                    </>
+                  }
+                  direita={
+                    <Caixa>
+                      <Pergunta>Em que atividades?</Pergunta>
+                      <Barras dados={porAtividade} destacar={filtroMes ?? undefined} onClicar={setFiltroMes} />
+                    </Caixa>
+                  }
+                />
+                {!extraNaPilha && servicoExtra}
                 {filtroMes && (
                   <Caixa>
                     <Pergunta
@@ -307,27 +373,6 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                     />
                   </Caixa>
                 )}
-                <Caixa>
-                  <Pergunta acao={<span className="text-muted-foreground text-xs">C2-25</span>}>Quanto do meu tempo foi serviço extra?</Pergunta>
-                  <ListaComTeto
-                    itens={extrasMes}
-                    chave={(s) => s.id}
-                    teto={8}
-                    titulo="Serviço extra do mês"
-                    classeLista="flex flex-col gap-1.5 text-sm"
-                    vazio={<p className="text-muted-foreground text-sm">Nenhuma tarefa marcada como serviço extra neste mês. A marcação é feita na ficha da tarefa, na hora do serviço.</p>}
-                    render={(s) => (
-                      <div className="flex items-center gap-2" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
-                        <TagIcon className="text-muted-foreground size-4 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">
-                          {rotuloDia(diaDe(s.inicio))} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
-                        </span>
-                        <span className="shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
-                      </div>
-                    )}
-                  />
-                  {extrasMes.length > 0 && <p className="text-muted-foreground border-t pt-1.5 text-xs">Total: {fmtHoras(extrasMes.reduce((t, s) => t + duracaoMin(s), 0))}. Vão para a comanda do Financeiro, que cobra o extra (fase 3).</p>}
-                </Caixa>
               </>
             )}
 
@@ -367,6 +412,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               />
               <p className="text-muted-foreground text-xs">Série separada: nunca soma com as suas horas. Você vê o % do limite, nunca tokens nem custo.</p>
             </Caixa>
+            {contestacoesLargas && minhasContestacoes}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0 lg:self-start">
@@ -425,34 +471,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               )}
             </Caixa>
 
-            <Caixa>
-              <Pergunta>Minhas contestações</Pergunta>
-              <div data-testid="ts-minhas-contestacoes">
-                <ListaComTeto
-                  itens={contestacoes}
-                  chave={(s) => s.id}
-                  teto={5}
-                  titulo="Minhas contestações"
-                  classeLista="flex flex-col gap-2 text-sm"
-                  vazio={<p className="text-muted-foreground text-sm">Nenhuma. Para contestar, abra a sessão na lista do dia.</p>}
-                  render={(s) => {
-                    const c = s.contestacao!
-                    return (
-                      <div className="flex flex-col wrap-anywhere">
-                        <span>
-                          {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
-                          <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
-                        </span>
-                      </div>
-                    )
-                  }}
-                />
-              </div>
-            </Caixa>
-
+            {!contestacoesLargas && minhasContestacoes}
           </div>
         </div>
       </div>
