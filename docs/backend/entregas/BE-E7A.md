@@ -33,7 +33,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (211 passam, 2 pulados; três rodadas seguidas)
+npm test                              # servidor (215 passam, 2 pulados; três rodadas seguidas)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -88,11 +88,22 @@ Os testes estão em `servidor/test/timesheet-{api,derivacao,extensao}.test.ts`.
 
 As datas dos testes de derivação passaram a ser relativas.
 
+### Segunda passada: os defeitos achados na BE-SYNC, conferidos nas ferramentas daqui
+
+| Achado | Aqui havia? | O que foi feito |
+| --- | --- | --- |
+| `sessoes.corrigir` sem olhar `substituida_por` (hora confirmada em dobro) | Sim: `timesheet.confirmar` com `partes` | Sessão substituída não se confirma, corrige, descarta, revisa nem tem contestação aceita; lançamento substituído não se edita nem se repete. Contestada espera o Gestor |
+| (mesmo efeito) item de sessão já resolvida; itens que se repetem no lote | Sim | O item é recusado; no lote, fica de fora e vem em `recusados` |
+| (mesmo efeito) partes sobre tempo já confirmado, entre si ou no futuro | Sim | Recusadas. Quem decide contestação não recebe o que há no horário da pessoa |
+| `sessoes.lancarManual` recebe jornada e setor de quem chama | A jornada não (vem do banco); o setor, sim | O setor é o da tarefa, senão o da atividade do catálogo, senão um da pessoa; o que vem no pedido só vale se for um desses ou um vínculo dela. Cliente e tarefa das partes só no recorte da pessoa; `fora_da_jornada` recalculado |
+
+A jornada e o almoço são os do escritório (`configuracao.timesheet`): o modelo ainda não tem jornada por pessoa.
+
 ## O que o adaptador `api` da tela precisa chamar
 
 **Fora da demonstração, `/v1/operacoes` recusa `sessoes.*` e `itensConfirmacao.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
-Mudanças que a tela precisa tratar: `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
+Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
 
 Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de permissões, as regras de leitura em `leitura.ts` e o valor `extensao` no tipo de origem. Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
 
@@ -125,6 +136,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | quem lê cada tabela do módulo, `veCustoHora` e a janela da sincronização |
 | `app/src/nucleo/permissoes/perfil.ts` e `modelo/entidades.ts` | origem `extensao` |
 | `pacotes/dominio/src/erros.ts` | código `RENOVACAO_EM_ANDAMENTO` (409) |
+| `pacotes/dominio/src/index.ts` | exporta `atividadeTs` (o setor de cada atividade) |
 | `pacotes/dominio/src/index.ts` e `ferramentas.ts` | exporta `configTimesheet`; `registrarFerramentaTipada` aceita leitura |
 | `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `HE001` → `COMPETENCIA_FECHADA`; evento do custo-hora sem o valor |
 | `servidor/src/app.ts` e `contratos.ts` | rotas, relógio e ferramentas diretas; operações internas fora da lista e dos contratos |

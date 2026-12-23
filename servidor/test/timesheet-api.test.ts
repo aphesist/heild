@@ -93,7 +93,7 @@ describe('lançamento manual e cronômetro', () => {
 
 describe('contestação', () => {
   it('só o dono contesta; quem contestou não decide; o Gestor do setor decide', async () => {
-    const s = await lancar(rafael, { cliente_id: 'c1', setor_id: 'contabil', inicio: h('07', '09:00'), fim: h('07', '10:00') })
+    const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', setor_id: 'contabil', inicio: h('07', '09:00'), fim: h('07', '10:00') })
     const corpo = { sessao_id: s.id, motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('07', '09:30') } }
     // Regra do repositório (a mesma da tela): só o dono.
     expect((await ferramenta(app, ana, 'timesheet.contestar', corpo)).status).toBe(422)
@@ -259,7 +259,7 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
   })
 
   it('o Gestor não descarta o tempo de outra pessoa pela ferramenta', async () => {
-    const s = await lancar(rafael, { cliente_id: 'c1', setor_id: 'contabil', inicio: h('08', '19:00'), fim: h('08', '19:30') })
+    const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', inicio: h('08', '19:00'), fim: h('08', '19:30') })
     expect((await ferramenta(app, gestorContabil, 'timesheet.descartar', { sessao_id: s.id })).status).toBe(403)
     expect((await linha(s.id)).substituida_por).toBeNull()
   })
@@ -279,6 +279,84 @@ describe('lançamento manual não conta em dobro', () => {
     const futuro = await ferramenta(app, ana, 'timesheet.lancar', { cliente_id: 'c1', inicio: new Date(Date.now() + 3600_000).toISOString(), fim: new Date(Date.now() + 7200_000).toISOString() })
     expect(futuro.status, JSON.stringify(futuro.corpo)).toBe(422)
     expect(futuro.corpo.mensagem).toContain('ainda não aconteceu')
+  })
+})
+
+describe('o que já foi confirmado não conta de novo', () => {
+  const sessao = (id: string, setor: string, inicio: string, fim: string) =>
+    banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id, ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c3', setor_id: setor, atividade_id: 'FIS-010', rotulo: id, origem: 'plataforma', inicio, fim, confianca: 'estimada', pacote: 'contabil' } as never)}`
+  const item = (id: string, inicio: string, fim: string, sessaoRef: string | null = null) =>
+    banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em, sugestao, sessao_ref_id)
+      values (${ESC}, ${id}, 'u7', 'fiscal', ${inicio.slice(0, 10)}, ${inicio}, ${fim}, 'buraco', ${id}, 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: id, minutos: 60 })}, ${sessaoRef})`
+  const parte = (inicio: string, fim: string, mais: Record<string, unknown> = {}) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'Parte', inicio, fim, ...mais })
+  const recusa = async (token: string, nome: string, corpo: Record<string, unknown>, trecho: string) => {
+    const r = await ferramenta(app, token, nome, corpo)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(422)
+    expect(r.corpo.mensagem).toContain(trecho)
+  }
+  // Só o começo da manhã, onde estes testes trabalham.
+  const confirmadas = async (dia: string) =>
+    (await banco()`select count(*)::int as n from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and confianca = 'confirmada' and substituida_por is null and inicio >= ${h(dia, '05:00')} and inicio < ${h(dia, '09:00')}`)[0].n
+
+  it('sessão substituída não se confirma, corrige nem descarta de novo', async () => {
+    await sessao('ss-d1', 'fiscal', h('04', '05:00'), h('04', '06:00'))
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1' }))
+    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1' }, 'já foi substituída')
+    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1', partes: [parte(h('04', '05:00'), h('04', '06:00'))] }, 'já foi substituída')
+    await recusa(rafael, 'timesheet.descartar', { sessao_id: 'ss-d1' }, 'já foi substituída')
+    expect(await confirmadas('04')).toBe(1)
+  })
+
+  it('contestada espera o Gestor, e a decisão não vale sobre sessão já substituída nem sobre horário já confirmado', async () => {
+    await sessao('ss-d2', 'contabil', h('07', '05:00'), h('07', '06:00'))
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: 'ss-d2', motivo: 'tempo', correcao: 'Foi mais tarde', correcao_dados: { inicio: h('07', '06:00'), fim: h('07', '07:00') } }))
+    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2' }, 'aguarda o Gestor')
+    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2', partes: [parte(h('07', '05:00'), h('07', '06:00'))] }, 'aguarda o Gestor')
+
+    await lancar(rafael, { cliente_id: 'c3', inicio: h('07', '06:00'), fim: h('07', '07:00') })
+    await recusa(gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-d2', aceita: true }, 'recuse')
+
+    await banco()`update sessao_trabalho set substituida_por = 'descartada' where escritorio_id = ${ESC} and id = 'ss-d2'`
+    await recusa(gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-d2', aceita: true }, 'já foi substituída')
+    expect(await confirmadas('07')).toBe(1)
+  })
+
+  it('o item cuja sessão já foi resolvida, ou que repete outro, não vira hora de novo', async () => {
+    await sessao('ss-d3', 'fiscal', h('10', '05:00'), h('10', '06:00'))
+    await item('ic-d3', h('10', '05:00'), h('10', '06:00'), 'ss-d3')
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d3' }))
+    await recusa(rafael, 'timesheet.confirmar', { item_id: 'ic-d3' }, 'já foi resolvido')
+
+    await item('ic-d4', h('10', '07:00'), h('10', '08:00'))
+    await item('ic-d5', h('10', '07:30'), h('10', '08:30'))
+    const lote = await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-d3', 'ic-d4', 'ic-d5'] })
+    ok(lote)
+    expect(lote.corpo.dados.confirmados).toEqual(['ic-d4'])
+    expect(lote.corpo.dados.recusados.map((x: { item_id: string }) => x.item_id)).toEqual(['ic-d3', 'ic-d5'])
+    expect(await confirmadas('10')).toBe(2)
+  })
+
+  it('as partes não se sobrepõem, não vão ao futuro e não levam setor nem cliente de fora', async () => {
+    await sessao('ss-d6', 'fiscal', h('11', '05:00'), h('11', '06:00'))
+    await lancar(rafael, { cliente_id: 'c3', inicio: h('11', '07:00'), fim: h('11', '08:00') })
+    const corrigir = (...partes: Record<string, unknown>[]) => ({ sessao_id: 'ss-d6', partes })
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00')), parte(h('11', '05:30'), h('11', '06:30'))), 'se sobrepõem')
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '07:30'), h('11', '08:30'))), 'tempo confirmado')
+    const amanha = Date.now() + 86_400_000
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(new Date(amanha).toISOString(), new Date(amanha + 3_600_000).toISOString())), 'ainda não aconteceu')
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00'), { setor_id: 'dp' })), 'um dos seus')
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00'), { cliente_id: 'c-de-fora' })), 'Não encontrei o cliente')
+    await recusa(rafael, 'timesheet.lancar', { cliente_id: 'c3', setor_id: 'dp', inicio: h('11', '09:00'), fim: h('11', '10:00') }, 'um dos seus')
+
+    // A marca de fora da jornada é das horas novas, pela jornada do escritório.
+    const r = await ferramenta(app, rafael, 'timesheet.confirmar', corrigir(parte(h('11', '20:00'), h('11', '21:00'))))
+    ok(r)
+    const [nova] = await banco()`select fora_da_jornada from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and inicio = ${h('11', '20:00')}`
+    expect(nova.fora_da_jornada).toBe(true)
+
+    // Sem setor escolhido, vale o da atividade; sem atividade, um da pessoa.
+    expect((await lancar(ana, { cliente_id: 'c1', atividade_id: 'CTB-015', inicio: h('11', '11:00'), fim: h('11', '12:00') })).setor_id).toBe('contabil')
+    expect((await lancar(ana, { cliente_id: 'c1', inicio: h('11', '09:00'), fim: h('11', '10:00') })).setor_id).toBe('dp')
   })
 })
 
