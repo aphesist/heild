@@ -144,7 +144,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as ferramentas, o CNPJ pela reserva e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
-Resultado das três rodadas depois da segunda revisão: a registrar.
+Resultado em 23/12/2026, três rodadas seguidas depois da segunda revisão: `npm test` com 160 aprovados e 2 pulados, `test:b2` com 38, `test:b3` com 78 e `test:abertos` com 75. Nenhuma falha.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
