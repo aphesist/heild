@@ -34,7 +34,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
   const fim = t.fimEm ? new Date(t.fimEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
   const cliente = t.cliente ? `${t.cliente} · ` : ''
   return (
-    <div role="status" aria-live="polite" data-concluido={concluido || undefined} className={cn('bg-surface shadow-cartao flex flex-col gap-3 rounded-[20px] p-4', className)}>
+    <div role="status" aria-live="polite" data-concluido={concluido || undefined} className={cn('bg-surface shadow-cartao flex flex-col gap-3 rounded-cartao p-4', className)}>
       <div className="flex items-center gap-3">
         {ap && <Orb cor={ap.cor} corOlhos={ap.corOlhos} estado={concluido ? 'concluido' : 'trabalhando'} tamanho={compacto ? 28 : 36} animado modo="drift" extras={false} cutucavel={false} />}
         <div className="min-w-0 flex-1">
@@ -48,7 +48,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
         </div>
         <span className="grid shrink-0 justify-items-end text-xs">
           <span className={cn('text-muted-foreground tabular-nums transition-opacity duration-300 [grid-area:1/1]', concluido && 'opacity-0')}>{Math.round(pct * 100)}%</span>
-          <span className={cn('text-success flex items-center gap-1 font-medium transition-[opacity,translate] duration-500 [grid-area:1/1]', concluido ? 'opacity-100' : 'translate-y-1 opacity-0')}>
+          <span className={cn('text-success-text flex items-center gap-1 font-medium transition-[opacity,translate] duration-500 [grid-area:1/1]', concluido ? 'opacity-100' : 'translate-y-1 opacity-0')}>
             <CheckIcon className="size-4" weight="bold" /> Concluído
           </span>
         </span>
@@ -59,7 +59,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
       {!compacto && (
         <ol className="flex flex-col gap-1.5 text-sm">
           {t.etapas.map((e, i) => (
-            <li key={e} className={cn('flex items-center gap-2 transition-colors duration-300', i > atual && 'text-muted-foreground/60', i < atual && 'text-muted-foreground')}>
+            <li key={e} className={cn('flex items-center gap-2 transition-colors duration-300', i > atual && 'text-muted-foreground', i < atual && 'text-muted-foreground')}>
               <span className="grid size-4 shrink-0 place-items-center">
                 {i < atual ? (
                   <CheckIcon className="text-success entra-check size-4" weight="bold" />

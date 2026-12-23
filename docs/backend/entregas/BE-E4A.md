@@ -21,7 +21,7 @@ As quatro revisões de segurança independentes do PR #65 estão respondidas ach
 | Prazo da manifestação | Data-limite e dias restantes em cada NF-e, lista por quem vence primeiro, pendência a 30 dias e urgência a 10 | `src/prazo.ts` |
 | Ferramentas | 31 novas na API: `conector.*`, `credencial.*`, `nota.*`, `notas.*`, `captura.saude`, `perfil_captura.obter`, `cadastro.consultar_cnpj`, `consumo.por_cliente`, `rotina.reprocessar` | `servidor/contratos` |
 
-Migração: `20261222110000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo.
+Migração: `20261222180000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo.
 
 ## Como rodar
 

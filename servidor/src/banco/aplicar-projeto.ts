@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
 import { senhasDosLogins, sqlDoLogin, type Processo } from './logins.ts'
-import { opcoesConexao } from './migrar.ts'
+import { opcoesConexao } from './conexao.ts'
 
 /**
  * Aplica o esquema no projeto Supabase NOVO do backend (sa-east-1; P4 do backend). NÃO é

@@ -28,6 +28,7 @@ import type { Integrante, Mensagem, Tarefa } from '@/dados/tipos'
 import { useTema } from '@/theme/ThemeProvider'
 import { cn } from '@/lib/utils'
 import { ListaMensagens } from './ListaMensagens'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 interface Props {
   /** Módulo (Painel, CRM...). */
@@ -51,8 +52,8 @@ interface Props {
 export function ModuloTela({ titulo, aba, cliente, tarefas, chat, children }: Props) {
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="area-rolagem flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 ultra:max-w-[1600px]">
+      <AreaRolagem className="flex-1 px-4 py-4 sm:px-5">
+        <div className="pagina flex flex-col gap-6">
           <header>
             <h1 className="text-3xl font-light tracking-tight">{aba ?? titulo}</h1>
             <p className="text-muted-foreground text-sm">
@@ -66,9 +67,9 @@ export function ModuloTela({ titulo, aba, cliente, tarefas, chat, children }: Pr
               <Lugar icone={<FileTextIcon />} titulo="Documentos da aba" texto="Índice único de documentos" />
             </div>
           )}
-          {tarefas && <BlocoTarefas className="bg-surface rounded-[24px]" setor={aba ?? titulo} cliente={cliente} tarefas={tarefas} />}
+          {tarefas && <BlocoTarefas className="bg-surface rounded-campo" setor={aba ?? titulo} cliente={cliente} tarefas={tarefas} />}
         </div>
-      </div>
+      </AreaRolagem>
       {chat && <GavetaChat {...chat} contexto={cliente ?? 'Carteira'} />}
     </div>
   )
@@ -76,7 +77,7 @@ export function ModuloTela({ titulo, aba, cliente, tarefas, chat, children }: Pr
 
 function Lugar({ icone, titulo, texto }: { icone: ReactNode; titulo: string; texto: string }) {
   return (
-    <div className="border-foreground/15 bg-surface/60 flex min-h-32 flex-col gap-2 rounded-[24px] border border-dashed p-5">
+    <div className="border-foreground/15 bg-surface/60 flex min-h-32 flex-col gap-2 rounded-campo border border-dashed p-5">
       <span className="text-muted-foreground [&_svg]:size-5">{icone}</span>
       <span className="text-sm font-medium">{titulo}</span>
       <span className="text-muted-foreground text-xs">{texto}</span>
@@ -121,7 +122,7 @@ export function GavetaChat({ nomeUsuario, integrantes: iniciais, onAbrirIntegran
     <JanelaFlutuante />
     <Sheet open={chat.aberto} onOpenChange={chat.setAberto}>
       <SheetTrigger asChild>
-        <Button className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-36 sm:bottom-40')} size="lg" aria-label={`Chat${contador.total ? `, ${contador.total} não lidas` : ''}`}>
+        <Button className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-[calc(var(--desvio-campo,0px)+1rem)] sm:bottom-[calc(var(--desvio-campo,0px)+1.5rem)]')} size="lg" aria-label={`Chat${contador.total ? `, ${contador.total} não lidas` : ''}`}>
           <ChatCircleIcon /> Chat
           <Contador valor={contador.total} />
         </Button>
@@ -189,7 +190,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
           Agora falando {contexto === 'Carteira' ? 'da carteira' : `de ${contexto}`}
         </p>
       )}
-      <div className="area-rolagem-dupla flex-1 overflow-y-auto p-4">
+      <AreaRolagem className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <Orb cor={geral.cor} corOlhos={geral.corOlhos} tamanho={48} animado vivo />
@@ -198,7 +199,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
         ) : (
           <ListaMensagens mensagens={mensagens} acoes={{ onAbrirIntegrante }} />
         )}
-      </div>
+      </AreaRolagem>
       <CampoChat className="p-3" onEnviar={enviar} desabilitado={conversa.pensando} placeholder={`Pergunte ao ${geral.nome}`} />
     </div>
   )
@@ -227,7 +228,7 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
           Abrir no Time
         </Button>
       </div>
-      <div className="area-rolagem-dupla flex-1 overflow-y-auto p-4">
+      <AreaRolagem className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <p>{integrante.funcao}.</p>
@@ -245,7 +246,7 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
         {trabalhos.map((x) => (
           <ProgressoTrabalho key={x.uid} trabalho={x} className="mt-4" />
         ))}
-      </div>
+      </AreaRolagem>
       <CampoChat className="p-3" onEnviar={enviar} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
     </div>
   )

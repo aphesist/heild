@@ -1,0 +1,41 @@
+# A extensão de navegador é um pacote à parte: tipos, testes de unidade e o pacote de produção.
+# Os de ponta a ponta ficam para a máquina de quem mexe (`npm run test:e2e`, ver extensao/README.md).
+name: extensao
+
+on:
+  push:
+    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', 'pacotes/dominio/src/portais.ts', '.github/workflows/extensao.yml']
+  pull_request:
+    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', 'pacotes/dominio/src/portais.ts', '.github/workflows/extensao.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensao-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extensao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: extensao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extensao/package-lock.json
+      - run: npm ci
+      # A leitura da página é testada num navegador de verdade.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run typecheck
+      - run: npm test
+      # O pacote da loja só sai com o host do bucket.
+      - run: '! npm run empacotar'
+      - run: npm run empacotar
+        env:
+          HEILD_HOSTS_ARMAZENAMENTO: balde-de-exemplo.s3.sa-east-1.amazonaws.com

@@ -14,6 +14,7 @@ export * from './procedimentos/revisor.ts'
 import { iniciarPedidosDaApi } from './ligacao-api.ts'
 
 export * from './banco.ts'
+export * from './cartao.ts'
 export * from './contexto.ts'
 export * from './dominio.ts'
 export * from './eventos.ts'

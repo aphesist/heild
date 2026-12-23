@@ -18,8 +18,13 @@
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
       "@heild/cofre": ["../pacotes/cofre/src/index.ts"],
       "@heild/conectores": ["../pacotes/conectores/src/index.ts"],
-      "@heild/notas": ["../pacotes/notas/src/index.ts"]
+      "@heild/notas": ["../pacotes/notas/src/index.ts"],
+      "@heild/mcp-aberto": ["../pacotes/mcp-aberto/src/index.ts"],
+      "@heild/timesheet": ["../pacotes/timesheet/src/index.ts"],
+      "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
+      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"],
+      "@heild/conectores-abertos": ["../pacotes/conectores-abertos/src/index.ts"]
     }
   },
-  "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]
+  "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src", "../pacotes/timesheet/src"]
 }

@@ -149,6 +149,7 @@ export const gesTriarRepassarV1: Procedimento = definirProcedimento(
         ferramenta: 'conversa.transferir',
         exigida: 'por_regra',
         esquema: z.object({ conversa_id: z.string(), setor: z.enum(SETORES_DE_DESTINO), resumo: z.string().max(600) }).strict(),
+        editaveis: ['setor', 'resumo'],
         argumentos: (s) => {
           const d = decidida(s)
           return { conversa_id: s.entrada.conversa_id, setor: d.setor, resumo: resumo(s.saidas.ler_conversa as Lida, d.setor, d.origem) }

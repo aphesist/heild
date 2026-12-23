@@ -11,6 +11,7 @@ import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useEfeitosCartao } from './efeitos'
+import { abrirAprovacoes } from './cartoes-aprovacao'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -19,6 +20,8 @@ import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja, useNavegacao, usePersistente, type Destino, type Toast } from './loja'
 import { useSessao } from './sessao'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { useMedia } from '@/hooks/useMedia'
 
 /**
  * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord: a
@@ -29,15 +32,17 @@ import { useSessao } from './sessao'
  */
 export function Toasts() {
   const loja = useLoja()
+  const celular = useMedia('(max-width: 639px)')
   const nav = useNavegacao()
   const abrir = (t: Toast) => {
     if (t.destino) nav.irPara(t.destino)
     loja.fecharToast(t.id)
   }
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 left-4 z-[60] max-md:bottom-20 flex flex-col items-end gap-2 sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
+    // Acima do campo de escrever da tela (--desvio-campo) e, no celular, do menu inferior; no celular, só o aviso mais novo.
+    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+1rem)] left-4 z-[60] flex flex-col items-end gap-2 max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
       <AnimatePresence initial={false}>
-        {loja.estado.toasts.map((t) => (
+        {(celular ? loja.estado.toasts.slice(-1) : loja.estado.toasts).map((t) => (
           <motion.div
             key={t.id}
             layout
@@ -114,7 +119,7 @@ function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; 
       tabIndex={t.destino ? 0 : undefined}
       onClick={t.destino ? onAbrir : undefined}
       onKeyDown={(e) => t.destino && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onAbrir())}
-      className={cn('bg-raised shadow-campo group relative flex gap-3 rounded-[20px] p-3.5 pr-9 text-sm', t.destino && 'hover:bg-surface cursor-pointer transition-colors')}
+      className={cn('bg-raised shadow-campo group relative flex gap-3 rounded-cartao p-3.5 pr-9 text-sm', t.destino && 'hover:bg-surface cursor-pointer transition-colors')}
     >
       {pede && <span aria-hidden className="bg-highlight absolute top-4 left-0 h-6 w-[3px] rounded-r-full" />}
       {visual}
@@ -122,7 +127,7 @@ function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; 
         {nome && (
           <p className="flex min-w-0 items-baseline gap-1.5">
             <span className="max-w-[70%] shrink-0 truncate font-semibold">{nome}</span>
-            {meta && <span className={cn('min-w-0 truncate text-xs', pede ? 'text-highlight font-medium' : 'text-muted-foreground')}>{meta}</span>}
+            {meta && <span className={cn('min-w-0 truncate text-xs', pede ? 'text-highlight-text font-medium' : 'text-muted-foreground')}>{meta}</span>}
             <span className="text-muted-foreground ml-auto shrink-0 text-xs">agora</span>
           </p>
         )}
@@ -263,7 +268,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
                 <span className={cn('text-sm', !lido(n) && 'font-medium')}>{n.titulo}</span>
               </span>
               {n.corpo && <span className="text-muted-foreground block text-xs">{n.corpo}</span>}
-              <span className="text-muted-foreground block text-[11px]">
+              <span className="text-muted-foreground block text-xs">
                 {rotuloCategoria[n.categoria]} · {n.quando}
                 {n.cliente_id && nomeCliente(n.cliente_id) ? ` · ${nomeCliente(n.cliente_id)}` : ''}
               </span>
@@ -279,12 +284,13 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
         {pendente && (
           <div className="px-3 pb-3 pl-12">
             <BotoesDecisao
+              // Corrigir no padrão novo: a central de aprovações abre com este cartão, e o argumento se corrige no lugar.
+              onCorrigir={() => {
+                setAberto(false)
+                repos.notificacoes.ler(n.id, usuario.id)
+                abrirAprovacoes({ cartao: pendente.cartao.id })
+              }}
               onDecidir={(d) => {
-                if (d === 'editar_e_aprovar') {
-                  setAberto(false)
-                  nav.irPara({ modulo: 'inicio', aba: 'time', integrante: pendente.integrante })
-                  return
-                }
                 efeitos(pendente.cartao.id, d)
                 repos.notificacoes.ler(n.id, usuario.id)
               }}
@@ -315,15 +321,15 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
           </div>
         </div>
         {categorias.length > 1 && (
-          <div role="radiogroup" aria-label="Categoria" className="flex gap-1.5 overflow-x-auto border-b px-3 py-2 [scrollbar-width:none]">
+          <AreaRolagem eixo="x" role="radiogroup" aria-label="Categoria" className="flex gap-1.5 border-b px-3 py-2 [scrollbar-width:none]">
             {(['todas', ...categorias] as const).map((c) => (
               <button key={c} type="button" role="radio" aria-checked={categoria === c} onClick={() => setCategoria(c)} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', categoria === c ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
                 {c === 'todas' ? 'Todas' : rotuloCategoria[c]}
               </button>
             ))}
-          </div>
+          </AreaRolagem>
         )}
-        <ul className="area-rolagem-dupla max-h-[60vh] overflow-y-auto py-1">
+        <AreaRolagem as="ul" className="max-h-[60vh] py-1">
           {linhas.length === 0 && <li className="text-muted-foreground px-4 py-8 text-center text-sm">{filtro === 'nao_lidos' ? 'Tudo lido.' : 'Nada por aqui.'}</li>}
           {linhas.map((l) => {
             if (l.tipo === 'um') return item(l.n)
@@ -354,7 +360,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
               </li>
             )
           })}
-        </ul>
+        </AreaRolagem>
         <div className="flex items-center gap-1 border-t px-2 py-1.5">
           <Button size="sm" variant="ghost" className="rounded-full" disabled={!naoLidos} onClick={() => repos.notificacoes.lerTodas(usuario.id, meus.map((n) => n.id))}>
             <CheckIcon /> Marcar todos como lidos

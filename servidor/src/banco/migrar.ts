@@ -3,6 +3,7 @@ import path from 'node:path'
 import postgres from 'postgres'
 import { config } from '../config.ts'
 import { sqlDoLogin } from './logins.ts'
+import { opcoesConexao } from './conexao.ts'
 
 /**
  * Aplica o esquema no Postgres local: primeiro o que o Supabase já traz (papéis e
@@ -63,8 +64,6 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
   }
   return aplicadas
 }
-
-export const opcoesConexao = () => ({ onnotice: () => {}, max: 4, connection: { application_name: 'heild-migrar' } })
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   migrar().catch((e) => {

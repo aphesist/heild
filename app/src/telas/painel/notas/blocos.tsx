@@ -1,3 +1,4 @@
+import { VazioWidget } from '@/components/widgets/widget'
 import { useState } from 'react'
 import { ArrowClockwiseIcon, ArrowsInLineHorizontalIcon, ChatsCircleIcon, CloudArrowDownIcon, FileArrowUpIcon, FileZipIcon, GearSixIcon, HandPointingIcon, MagnifyingGlassIcon, PackageIcon, PercentIcon, ReceiptIcon, SirenIcon } from '@phosphor-icons/react'
 import { useAgenteS02 } from '@/ambiente/agente-s02'
@@ -19,6 +20,7 @@ import { contatoDocs, nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { SaudeCaptura } from './saude'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const botaoAcao = 'h-6 rounded-full px-2 text-xs'
 const fmt = (n: number) => n.toLocaleString('pt-BR')
@@ -44,7 +46,7 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
         {cap.fonte && !rodando && <SeloDemonstracao fonte={cap.fonte} />}
       </div>
       {cap.erro?.clienteId === clienteId && (
-        <div role="alert" className="bg-destructive/12 text-destructive flex items-start gap-2 rounded-[12px] px-3 py-2 text-xs">
+        <div role="alert" className="bg-destructive/12 text-foreground flex items-start gap-2 rounded-md px-3 py-2 text-xs">
           <span className="flex-1">{cap.erro.texto}</span>
           <button type="button" className="cursor-pointer font-medium underline" onClick={() => cap.forcar([clienteId])}>
             tentar de novo
@@ -54,23 +56,23 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
       {t === 'M' ? (
         <Numero valor={fmt(totalXmls(e))} legenda={`XMLs capturados em ${e.competencia}`} />
       ) : (
-        <div className={cn('grid min-h-0 flex-1 gap-2', t === 'L' ? 'grid-cols-1 sm:grid-cols-3' : e.fluxos.length > 2 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')}>
+        <div className={cn('grid gap-2', t === 'L' ? 'grid-cols-1 sm:grid-cols-3' : e.fluxos.length > 2 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')}>
           {e.fluxos.map((f) => {
             const paridade = e.migracao_aberta ? (f.paridade === f.qtd ? 'paridade SIEG ok' : `SIEG achou ${fmt(f.paridade)} (${f.qtd - f.paridade > 0 ? '+' : ''}${f.qtd - f.paridade})`) : f.fonte
             const alerta = e.migracao_aberta && f.paridade !== f.qtd
             return t === 'L' ? (
-              <div key={f.tipo} className="bg-raised flex min-w-0 items-baseline gap-2 rounded-[12px] px-3 py-1.5">
+              <div key={f.tipo} className="bg-raised flex min-w-0 items-baseline gap-2 rounded-md px-3 py-1.5">
                 <span className="font-heading text-xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="text-muted-foreground block truncate text-[11px]">{f.tipo}</span>
-                  <span className={cn('block truncate text-[11px]', alerta ? 'text-warning font-medium' : 'text-muted-foreground')}>{paridade}</span>
+                  <span className="text-muted-foreground block truncate text-xs">{f.tipo}</span>
+                  <span className={cn('block truncate text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{paridade}</span>
                 </span>
               </div>
             ) : (
-              <div key={f.tipo} className="bg-raised flex min-w-0 flex-col justify-between rounded-[14px] px-3 py-2">
-                <span className="text-muted-foreground truncate text-[11px]">{f.tipo}</span>
+              <div key={f.tipo} className="bg-raised flex min-w-0 flex-col justify-between rounded-md px-3 py-2">
+                <span className="text-muted-foreground truncate text-xs">{f.tipo}</span>
                 <span className="font-heading text-2xl font-light tabular-nums">{fmt(f.qtd)}</span>
-                <span className={cn('truncate text-[11px]', alerta ? 'text-warning font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</span>
+                <span className={cn('truncate text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</span>
               </div>
             )
           })}
@@ -256,25 +258,25 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
       resumos: x.resumos.map((y) => (y.id === id ? { ...y, cartao } : y)),
     }))
   }
-  if (!e.resumos.length) return <p className="text-muted-foreground py-2 text-sm">Nenhum resumo a manifestar.</p>
+  if (!e.resumos.length) return <VazioWidget>Nenhum resumo a manifestar.</VazioWidget>
   if (t === 'P') return <Numero valor={semConclusao.length} legenda="sem conclusão" alerta={semConclusao.length > 0} />
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col">
           <span className="font-heading text-2xl font-light tabular-nums">{semCiencia.length}</span>
-          <span className="text-muted-foreground text-[11px]">resumos sem ciência</span>
+          <span className="text-muted-foreground text-xs">resumos sem ciência</span>
         </div>
         <div className="flex flex-col">
-          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao.length && 'text-warning')}>{semConclusao.length}</span>
-          <span className="text-muted-foreground text-[11px]">sem conclusão · {e.prazo_manifestacao}</span>
+          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao.length && 'text-warning-text')}>{semConclusao.length}</span>
+          <span className="text-muted-foreground text-xs">sem conclusão · {e.prazo_manifestacao}</span>
         </div>
       </div>
       {t === 'G' && (
-        <ul className="divide-border/70 flex min-h-0 flex-col divide-y overflow-y-auto">
+        <AreaRolagem as="ul" className="divide-border/70 flex flex-col divide-y">
           {semConclusao.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 grow basis-40">
                 <span className="block truncate text-sm">{r.nota}</span>
                 <span className="text-muted-foreground block truncate text-xs">
                   {r.emitente} · {r.valor}
@@ -301,7 +303,7 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
             .map((r) => (
               <Linha key={r.id} inicio={<IconeSituacao s="ok" />} titulo={r.nota} detalhe={`${r.situacao === 'confirmada' ? 'operação confirmada' : r.situacao === 'desconhecida' ? 'desconhecida' : 'não realizada'} · ${r.emitente}`} className="py-1.5" />
             ))}
-        </ul>
+        </AreaRolagem>
       )}
       {t === 'G' && semCiencia.length > 0 && pode.manifestar && (
         <Button size="sm" variant="outline" className="mt-auto w-fit shrink-0 rounded-full" onClick={ciencia}>
@@ -343,7 +345,7 @@ function Completude({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
     fluxos.abrirTarefa(tarefa)
   }
   const lista = t === 'M' ? e.completude.filter((c) => c.situacao !== 'ok') : e.completude
-  if (!e.completude.length) return <p className="text-muted-foreground py-2 text-sm">Nada a conferir nesta competência.</p>
+  if (!e.completude.length) return <VazioWidget>Nada a conferir nesta competência.</VazioWidget>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {lista.map((c) => (
@@ -374,7 +376,7 @@ function ConferenciaTributaria({ clienteId, t }: { clienteId: string; t: Tamanho
   const [aberta, setAberta] = useState<string | null>(null)
   const abertas = e.tributaria.filter((x) => x.situacao === 'aberta')
   if (t === 'P') return <Numero valor={abertas.length} legenda="divergências" alerta={abertas.length > 0} />
-  if (!e.tributaria.length) return <p className="text-muted-foreground py-2 text-sm">Nenhuma divergência tributária nas notas.</p>
+  if (!e.tributaria.length) return <VazioWidget>Nenhuma divergência tributária nas notas.</VazioWidget>
   const item = e.tributaria.find((x) => x.id === aberta)
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
@@ -382,7 +384,7 @@ function ConferenciaTributaria({ clienteId, t }: { clienteId: string; t: Tamanho
         <Linha
           key={x.id}
           inicio={
-            <Badge variant="outline" className="w-16 shrink-0 justify-center">
+            <Badge variant="outline" className="min-w-16 justify-center">
               {x.tipo}
             </Badge>
           }
@@ -466,7 +468,7 @@ function EventosPosteriores({ clienteId, t }: { clienteId: string; t: TamanhoWid
     }))
   }
   const acao = (tipo: string) => (tipo === 'cancelada_apos_importacao' ? 'Ajustar · com aprovação' : tipo === 'cte_contestar' ? 'Contestar · com aprovação' : tipo === 'mdfe_aberto' ? 'Cobrar encerramento' : 'Ciente')
-  if (!e.eventos.length) return <p className="text-muted-foreground py-2 text-sm">Nenhum evento depois da importação; fornecedores regulares (conferido hoje às 03:20).</p>
+  if (!e.eventos.length) return <VazioWidget>Nenhum evento depois da importação; fornecedores regulares (conferido hoje às 03:20).</VazioWidget>
   if (t === 'P') return <Numero valor={e.eventos.filter((x) => x.situacao === 'aberto').length} legenda="eventos a tratar" alerta />
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
@@ -566,7 +568,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
   }
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <ul className="divide-border/70 flex min-h-0 flex-1 flex-col divide-y overflow-y-auto">
+      <AreaRolagem as="ul" className="divide-border/70 flex flex-1 flex-col divide-y">
         {!e.lotes.length && <li className="text-muted-foreground py-2 text-sm">Nenhum lote para enviar.</li>}
         {(t === 'M' ? e.lotes.filter((l) => l.erros).slice(0, 2) : e.lotes).map((l) => (
           <Linha
@@ -583,7 +585,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
             }
           />
         ))}
-      </ul>
+      </AreaRolagem>
       {t !== 'M' && (
         <div className="border-border/70 flex shrink-0 flex-col gap-1 border-t pt-2">
           {e.guarda.map((g) => (
@@ -726,7 +728,7 @@ function AtendimentoEmissao({ clienteId, t }: { clienteId: string; t: TamanhoWid
   return (
     <div className="flex h-full flex-col gap-2">
       {erro && <EstadoErro descricao={erro} className="py-3" />}
-      <ul className="divide-border/70 flex min-h-0 flex-1 flex-col divide-y overflow-y-auto">
+      <AreaRolagem as="ul" className="divide-border/70 flex flex-1 flex-col divide-y">
         {e.emissoes.map((n) => (
           <Linha
             key={n.id}
@@ -793,7 +795,7 @@ function AtendimentoEmissao({ clienteId, t }: { clienteId: string; t: TamanhoWid
           />
         ))}
         {!e.emissoes.length && !e.atendimento.length && !e.faltando.length && <li className="text-muted-foreground py-2 text-sm">Nenhum pedido do cliente nem nota faltando.</li>}
-      </ul>
+      </AreaRolagem>
       {pode.documento && (
         <div className="mt-auto flex flex-wrap gap-1.5">
           <Button size="sm" variant="outline" className={botaoAcao} onClick={() => setGaveta('nfse')}>
@@ -961,7 +963,7 @@ function CapturaCarteira() {
         )}
         {cap.fonte && <SeloDemonstracao fonte={cap.fonte} />}
       </div>
-      {cap.erro && <p className="text-destructive text-xs">{cap.erro.texto}</p>}
+      {cap.erro && <p className="text-destructive-text text-xs">{cap.erro.texto}</p>}
       <Tabela colunas={[{ rotulo: '' }, { rotulo: 'Cliente' }, { rotulo: 'Última captura' }, { rotulo: 'XMLs do mês', direita: true }, { rotulo: 'Divergências', direita: true }, { rotulo: 'Paridade', direita: true }]} minimo={620}>
         {linhas.map(({ c, e }) => (
           <tr key={c.id}>
@@ -972,7 +974,7 @@ function CapturaCarteira() {
               </span>
             </td>
             <td className="py-2 pr-2">{c.nome}</td>
-            <td className={cn('py-2 pr-2', e.captura.situacao === 'ok' ? 'text-muted-foreground' : e.captura.situacao === 'parada' ? 'text-destructive font-medium' : 'font-medium')}>
+            <td className={cn('py-2 pr-2', e.captura.situacao === 'ok' ? 'text-muted-foreground' : e.captura.situacao === 'parada' ? 'text-destructive-text font-medium' : 'font-medium')}>
               {e.captura.situacao === 'parada'
                 ? `parada há ${e.captura.dias} dias · ${e.captura.motivo?.split(':')[0]}`
                 : e.captura.situacao === 'sem_configuracao'
@@ -980,8 +982,8 @@ function CapturaCarteira() {
                   : `${e.captura.ultima}${e.captura.motivo ? ` · ${e.captura.motivo}` : ''}`}
             </td>
             <td className="py-2 pr-2 text-right tabular-nums">{fmt(totalXmls(e))}</td>
-            <td className={cn('py-2 pr-2 text-right tabular-nums', divergenciasAbertas(e) > 0 && 'text-warning font-medium')}>{divergenciasAbertas(e) || '·'}</td>
-            <td className={cn('py-2 pr-2 text-right tabular-nums', e.migracao_aberta && difParidade(e) !== 0 && 'text-warning font-medium')}>
+            <td className={cn('py-2 pr-2 text-right tabular-nums', divergenciasAbertas(e) > 0 && 'text-warning-text font-medium')}>{divergenciasAbertas(e) || '·'}</td>
+            <td className={cn('py-2 pr-2 text-right tabular-nums', e.migracao_aberta && difParidade(e) !== 0 && 'text-warning-text font-medium')}>
               {e.migracao_aberta ? (difParidade(e) === 0 ? 'ok' : `${difParidade(e) > 0 ? '+' : ''}${difParidade(e)}`) : 'fechada'}
             </td>
           </tr>
@@ -1000,11 +1002,11 @@ function ManifestacaoCarteira() {
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col">
           <span className="font-heading text-2xl font-light tabular-nums">{semCiencia}</span>
-          <span className="text-muted-foreground text-[11px]">resumos sem ciência</span>
+          <span className="text-muted-foreground text-xs">resumos sem ciência</span>
         </div>
         <div className="flex flex-col">
-          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao && 'text-warning')}>{semConclusao}</span>
-          <span className="text-muted-foreground text-[11px]">sem conclusão na carteira</span>
+          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao && 'text-warning-text')}>{semConclusao}</span>
+          <span className="text-muted-foreground text-xs">sem conclusão na carteira</span>
         </div>
       </div>
       <p className="text-muted-foreground text-xs">A ciência o integrante dá sozinho na rotina; a conclusão é por cliente.</p>
@@ -1016,7 +1018,7 @@ function EventosCarteira() {
   const todos = useNotasTodos()
   const nav = useNavegacao()
   const abertos = todos.flatMap((e) => e.eventos.filter((x) => x.situacao === 'aberto').map((x) => ({ ...x, clienteId: e.id })))
-  if (!abertos.length) return <p className="text-muted-foreground py-2 text-sm">Nenhum evento depois da importação na carteira.</p>
+  if (!abertos.length) return <VazioWidget>Nenhum evento depois da importação na carteira.</VazioWidget>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {abertos.map((x) => (

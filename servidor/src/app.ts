@@ -14,7 +14,7 @@ import {
   traduzirOperacao,
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
-import { config } from './config.ts'
+import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
@@ -25,6 +25,7 @@ import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from 
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
 import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
+import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
@@ -33,6 +34,10 @@ import type { Conectores } from '@heild/conectores'
 import { rotasDeWebhook } from './webhooks.ts'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
+import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
+import { iniciarRelogioDoTimesheet, registrarRotasDoTimesheet } from './timesheet.ts'
+import { ferramentasDiretas } from '@heild/timesheet'
+import { ligarAgente, mostrarCodigo } from './agente.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -58,7 +63,9 @@ const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: str
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: string) => void }; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: string) => void }; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+  exigirSegredos()
+  const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
   const fluxo = new Fluxo(sql)
@@ -68,9 +75,12 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     fluxo.iniciar()
     leituras.iniciar()
   }
+  const pararTimesheet = opcoes.relogios !== false ? iniciarRelogioDoTimesheet(sql) : null
   const app = Fastify({
     logger: opcoes.logs === false ? false : { ...(typeof opcoes.logs === 'object' ? { level: 'trace', stream: opcoes.logs } : { level: config.logs }), redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'], serializers: { req: linhaDoPedido } },
     bodyLimit: 2 * 1024 * 1024,
+    // Sem proxy declarado, o endereço é o da conexão e o `X-Forwarded-For` não vale nada.
+    trustProxy: proxies.length ? proxies : false,
     requestTimeout: config.tempoPedidoMs,
     connectionTimeout: config.tempoPedidoMs,
     keepAliveTimeout: 72_000,
@@ -85,6 +95,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   app.addHook('onClose', async () => {
     await fluxo.parar()
     await leituras.parar()
+    await pararTimesheet?.()
   })
 
   // Cabeçalhos de segurança e o id do pedido em toda resposta (correlação com o log).
@@ -140,6 +151,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   }
 
   /* ---------- Infraestrutura ---------- */
+
+  // O agente local do servidor do escritório: rotas próprias, com a credencial do dispositivo (BE-E4B).
+  void app.register(ligarAgente(sql))
 
   app.get('/v1/saude', async () => {
     await sql`select 1`
@@ -206,7 +220,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
 
   /* ---------- Escrita: operações de repositório (adaptador `api` do app) ---------- */
 
-  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.keys()].sort(), tabelas: tabelasComRepositorio() }))
+  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort(), tabelas: tabelasComRepositorio() }))
 
   app.post('/v1/operacoes', async (req, rep) => {
     const s = await sessao(req)
@@ -222,6 +236,17 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
         mensagem: `${comando.operacao} não é aceita por /v1/operacoes: chame ${sugestao ? `/v1/ferramentas/${sugestao.ferramenta}` : 'a ferramenta tipada da entidade'}.`,
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
+    }
+    if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
+    // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
+    // é ela que confere quem pode aprovar e executa o que foi guardado.
+    if (comando.tipo === 'operacao' && comando.operacao === 'cartoes.decidir') {
+      const id = String(comando.argumentos[0] ?? '')
+      const [c] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select execucao_id, tipo, argumentos_hash from cartao_aprovacao where id = ${id}`)
+      if (c && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) {
+        const entrada = { cartao_id: id, decisao: comando.argumentos[1] }
+        throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: 'Este cartão guarda uma ação: decida por /v1/ferramentas/aprovacao.decidir.', acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada } })
+      }
     }
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
@@ -240,7 +265,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
           .filter((d) => !nomes.has(d.nome))
           .map((d) => ({ nome: d.nome, versao: d.versao, tipo: 'motor', descricao_modelo: d.descricao_modelo, exposta_mcp: d.exposta_mcp, erros: [] as string[], entrada: z.toJSONSchema(d.entrada, { io: 'input' }) }))
       : []
-    return { catalogo_hash: catalogoHash(), ferramentas: [...tipadas, ...doMotor].sort((a, b) => a.nome.localeCompare(b.nome)) }
+    const diretas = ferramentasDiretas.map((f) => ({ nome: f.nome, versao: f.versao, tipo: f.tipo as string, descricao_modelo: f.descricao_modelo, exposta_mcp: f.exposta_mcp, erros: [] as string[], entrada: z.toJSONSchema(f.entrada, { io: 'input' }) }))
+    return { catalogo_hash: catalogoHash(), ferramentas: [...tipadas, ...diretas, ...doMotor].sort((a, b) => a.nome.localeCompare(b.nome)) }
   })
 
   app.post('/v1/ferramentas/:nome', async (req, rep) => {
@@ -261,13 +287,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
+    // O cartão de execução ou de memória só o motor decide: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria') && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const decisao = ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao
+          const editou = !!corpo.argumentos_editados && Object.keys(corpo.argumentos_editados).length > 0
+          const decisao = corpo.decisao === 'aprovado' && editou ? 'editar' : (({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao)
           return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {
@@ -304,7 +333,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
-    return responder(rep, r)
+    // O código de instalação é derivado aqui, nunca guardado (BE-E4B).
+    return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
 
   /* ---------- Webhooks dos conectores (E4A) ---------- */
@@ -312,6 +342,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   app.register(rotasDeWebhook(b2?.conectores ?? null))
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
+
+  /* ---------- Timesheet: extensão, sinais e relatórios (BE-E7A) ---------- */
+
+  registrarRotasDoTimesheet(app, { sql, sessao, chaveDe, leituras })
 
   /* ---------- Demonstração (HEILD_DEMONSTRACAO=1) ---------- */
 
@@ -385,6 +419,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
       return { ...r, ...(await sincronizar(tx, s)) }
     })
   })
+
+  // MCP aberto a assistentes de IA (E8): rotas próprias, desligado por escritório.
+  ligarMcpAberto(app, sql, leituras, opcoes.mcpAberto)
 
   return app
 }

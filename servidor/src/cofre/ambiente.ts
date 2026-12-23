@@ -63,7 +63,7 @@ export async function conferirBancoFechado(sql: Sql) {
   if (abertas.length) throw new Error(`A Data API tem direito em ${[...new Set(abertas.map((l) => l.tabela as string))].join(', ')}. Tire o direito de anon, authenticated e service_role antes de subir o cofre.`)
 }
 
-/** As tabelas que só os processos da Heild alcançam (migração 20261222110000_e4a). */
+/** As tabelas que só os processos da Heild alcançam (migração 20261222180000_e4a). */
 export const TABELAS_FECHADAS = ['credencial', 'credencial_uso', 'conector', 'conexao', 'conexao_cursor', 'conexao_lacuna', 'conexao_execucao', 'conexao_item', 'conexao_cache', 'conexao_ritmo', 'conexao_consumo', 'conector_teto', 'conector_cache_global', 'conector_ritmo_global', 'nota', 'nota_evento'] as const
 
 /** A lista que decide se um certificado é da ICP-Brasil. Obrigatória para receber fora do desenvolvimento. */

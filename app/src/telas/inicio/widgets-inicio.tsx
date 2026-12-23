@@ -25,6 +25,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { ordemPrazo } from './minha-fila'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /*
  * Widgets vivos da Visão geral (S01-T05; 03, 4): tudo sai das tarefas,
@@ -42,7 +43,13 @@ const diasAte = (prazo: string) => {
 /** Horas padrão por atividade (catálogo; aqui pelo prefixo, demonstração). */
 const horasPadrao = (codigo: string) => (/^FIS|^NFE/.test(codigo) ? 1.5 : /^DP/.test(codigo) ? 2 : /^CTB/.test(codigo) ? 3 : /^SOC/.test(codigo) ? 2.5 : 1)
 
-/** Arranjo padrão por papel (03, 4.2 e 4.3: "Restaurar padrão" volta ao do papel). */
+/**
+ * Arranjo padrão por papel (03, 4.2 e 4.3: "Restaurar padrão" volta ao do papel).
+ * Prazos vem antes dos indicadores: fica no topo em 4 e em 6 colunas (em 4,
+ * Prazos, Atrasadas e Vence hoje em cima; Entregues e Conversas abaixo do
+ * calendário). A Linha do tempo antes de Pendências fecha o fim das duas
+ * colunas na mesma altura em 4 colunas (QA_INTERFACE I-5, I-6).
+ */
 export function padraoDoPapel(papel: 'administrador' | 'gestor' | 'colaborador'): ItemGrade[] {
   const comum: ItemGrade[] = [
     { id: 'ind-atrasadas', tamanho: 'P' },
@@ -51,9 +58,10 @@ export function padraoDoPapel(papel: 'administrador' | 'gestor' | 'colaborador')
     { id: 'ind-conversas', tamanho: 'P' },
   ]
   if (papel === 'administrador')
-    return [{ id: 'primeiros', tamanho: 'L' }, ...comum, { id: 'faixas', tamanho: 'M' }, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'implantacoes', tamanho: 'G' }, { id: 'sla', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'linha', tamanho: 'G' }, { id: 'time', tamanho: 'G' }]
-  if (papel === 'gestor') return [...comum, { id: 'faixas', tamanho: 'M' }, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'sla', tamanho: 'G' }, { id: 'carga', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'linha', tamanho: 'G' }]
-  return [...comum, { id: 'ind-horas', tamanho: 'P' }, { id: 'medidor', tamanho: 'M' }, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'faixas', tamanho: 'M' }, { id: 'linha', tamanho: 'G' }, { id: 'time', tamanho: 'G' }]
+    return [{ id: 'primeiros', tamanho: 'L' }, { id: 'faixas', tamanho: 'M' }, ...comum, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'implantacoes', tamanho: 'G' }, { id: 'sla', tamanho: 'G' }, { id: 'linha', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'time', tamanho: 'G' }]
+  if (papel === 'gestor') return [{ id: 'faixas', tamanho: 'M' }, ...comum, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'sla', tamanho: 'G' }, { id: 'carga', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'linha', tamanho: 'G' }]
+  // Cada faixa fecha as seis colunas (P-9): quatro indicadores e o medidor; o calendário; avisos, pendências e prazos; horas, linha do tempo e time.
+  return [...comum, { id: 'medidor', tamanho: 'M' }, { id: 'calendario', tamanho: 'XL' }, { id: 'avisos', tamanho: 'G' }, { id: 'pendencias', tamanho: 'G' }, { id: 'faixas', tamanho: 'M' }, { id: 'ind-horas', tamanho: 'M' }, { id: 'linha', tamanho: 'G' }, { id: 'time', tamanho: 'G' }]
 }
 
 /** Widgets de outras sessões para a galeria da Visão geral (S11: saúde da captura, prazos do Jurídico). Acrescente no fim. */
@@ -201,6 +209,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
       descricao: 'Tarefas e obrigações por prazo interno, com o setor de cada uma; filtros e reprogramar',
       icone: CalendarBlankIcon,
       tamanhos: ['G', 'XL'],
+      // No XL, a semana: sete dias de no mínimo 9rem pedem ~66rem (largura inteira até 1152px; no ultrawide sobra lugar ao lado).
+      // A altura segue o dia mais cheio, até três células; passou disso, os dias rolam por dentro.
+      larguraMinima: 66,
+      linhasMaximas: 3,
       acao: <LinkWidget destino={{ modulo: 'painel', aba: 'obrigacoes' }}>Abrir</LinkWidget>,
       conteudo: (t) => (
         <div className="flex h-full min-h-0 flex-col gap-2">
@@ -231,13 +243,14 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               Só atrasadas
             </button>
           </div>
-          <div className="area-rolagem-dupla min-h-0 flex-1 overflow-auto">
+          <AreaRolagem eixo="ambos" className="flex-1">
             {doCalendario.length === 0 ? (
               <EstadoVazio compacto icone={CalendarBlankIcon} titulo="Nenhuma tarefa nesta semana" descricao="Gere o calendário de dezembro em Painel › Obrigações." />
             ) : (
-              <Calendario tarefas={doCalendario} filtros={filtros} semFiltros visao={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
+              // A chave recomeça o calendário quando o widget muda de largura (no celular, abre no dia).
+              <Calendario key={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} tarefas={doCalendario} filtros={filtros} semFiltros visao={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
             )}
-          </div>
+          </AreaRolagem>
         </div>
       ),
     },
@@ -325,12 +338,12 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
           <div className="grid grid-cols-3 gap-2 text-center">
             {(
               [
-                ['Vencido', vencido.length, 'text-destructive'],
-                ['7 dias', sete.length, 'text-warning'],
+                ['Vencido', vencido.length, 'text-destructive-text'],
+                ['7 dias', sete.length, 'text-warning-text'],
                 ['30 dias', trinta.length, 'text-foreground'],
               ] as const
             ).map(([r, n, c]) => (
-              <button key={r} type="button" onClick={() => irObrigacoes()} className="bg-raised hover:bg-sunken cursor-pointer rounded-[14px] px-2 py-1.5">
+              <button key={r} type="button" onClick={() => irObrigacoes()} className="bg-raised hover:bg-sunken cursor-pointer rounded-md px-2 py-1.5">
                 <span className={cn('font-heading block text-2xl font-light tabular-nums', c)}>{n}</span>
                 <span className="text-muted-foreground block text-xs">{r}</span>
               </button>
@@ -340,7 +353,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             <ul className="flex flex-col gap-1">
               {urgentes.map((u) => (
                 <li key={u.id}>
-                  <button type="button" onClick={() => fluxos.abrirTarefa(u.id)} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1 text-left text-xs">
+                  <button type="button" onClick={() => fluxos.abrirTarefa(u.id)} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs">
                     {u.atrasada ? <WarningIcon className="text-destructive size-3.5 shrink-0" aria-label="atrasada" /> : <CircleIcon className="text-muted-foreground size-3.5 shrink-0" />}
                     <span className="min-w-0 flex-1 truncate">
                       {u.codigo} · {u.titulo}
@@ -370,14 +383,14 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
           <ul className="flex flex-col gap-1">
             {sla.map((c) => (
               <li key={c.id}>
-                <button type="button" onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm">
+                <button type="button" onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{c.pessoa.nome}</span>
                     <span className="text-muted-foreground block truncate text-xs">
                       {c.cliente ?? 'lead'} · {rotuloSetorCurto[c.setor]} · {c.responsavel ?? 'sem responsável'}
                     </span>
                   </span>
-                  <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive' : 'text-warning')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${-c.prazoMin} min` : `${c.prazoMin} min`}</span>
+                  <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive-text' : 'text-warning-text')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${-c.prazoMin} min` : `${c.prazoMin} min`}</span>
                 </button>
               </li>
             ))}
@@ -428,7 +441,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               const parado = loja.tarefas.find((t) => t.cliente === c.nome && /^SOC-01[14]/.test(t.codigo) && statusAberto(t.status))
               return (
                 <li key={c.id}>
-                  <button type="button" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', cliente: c.id, trilha: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm">
+                  <button type="button" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', cliente: c.id, trilha: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{c.nome}</span>
                       <span className="text-muted-foreground block truncate text-xs">{parado ? `parado em ${parado.codigo} · ${parado.titulo}` : 'trilha andando'}</span>
@@ -451,13 +464,13 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
         tamanhos: ['L', 'G'],
         conteudo: () =>
           faltam.length === 0 ? (
-            <EstadoVazio compacto icone={CheckCircleIcon} titulo="Fase 0 cumprida" descricao="Pode tirar este widget no Editar painel." />
+            <EstadoVazio compacto icone={CheckCircleIcon} titulo="Fase 0 cumprida" descricao="Pode tirar este widget em Organizar." />
           ) : (
             <ol className="flex flex-wrap gap-2">
               {primeiros.map((p, i) => (
                 <li key={p.id} className="min-w-[12rem] flex-1">
-                  <div className={cn('bg-raised flex h-full items-center gap-2 rounded-[14px] px-3 py-2 text-sm', p.feito && 'opacity-60')}>
-                    {p.feito ? <CheckCircleIcon className="text-success size-5 shrink-0" weight="fill" /> : <span className="bg-sunken flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums">{i + 1}</span>}
+                  <div className={cn('bg-raised flex h-full items-center gap-2 rounded-md px-3 py-2 text-sm', p.feito && 'text-muted-foreground grayscale')}>
+                    {p.feito ? <CheckCircleIcon className="text-success size-5 shrink-0" weight="fill" /> : <span className="bg-sunken flex size-5 shrink-0 items-center justify-center rounded-full text-xs tabular-nums">{i + 1}</span>}
                     <button type="button" onClick={() => nav.irPara(p.destino)} className="min-w-0 flex-1 cursor-pointer truncate text-left underline-offset-2 hover:underline">
                       {p.rotulo}
                     </button>

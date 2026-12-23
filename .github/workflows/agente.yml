@@ -1,0 +1,127 @@
+# CI do agente local (E4B): o programa em Go em Linux e Windows, a instalação do serviço nos
+# dois e a integração do programa contra a API com Postgres real.
+name: agente
+
+on:
+  pull_request:
+    branches: [backend]
+    paths: ['agente/**', 'pacotes/agente-servidor/**', 'pacotes/arquivos/**', 'servidor/**', 'app/supabase/migrations/**', '.github/workflows/agente.yml']
+  push:
+    branches: [backend]
+    paths: ['agente/**', 'pacotes/agente-servidor/**', 'pacotes/arquivos/**', 'servidor/**', 'app/supabase/migrations/**', '.github/workflows/agente.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agente-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: agente/go.mod
+          cache-dependency-path: agente/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Análise e testes do programa
+        working-directory: agente
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test -race ./...
+      - name: Compilação para Windows e Linux (amd64 e arm64) e pacotes
+        working-directory: agente
+        run: VERSAO=0.0.0-ci ./empacotamento/construir.sh
+      - name: Instala o serviço de verdade (systemd), confere e remove
+        working-directory: agente
+        run: |
+          # O que o `vincular` deixa antes da instalação passa para a conta do serviço.
+          sudo mkdir -p /var/lib/heild-agente
+          sudo touch /var/lib/heild-agente/chave
+          sudo dist/linux-amd64/agente-heild instalar
+          sleep 8
+          systemctl is-active heild-agente || { sudo journalctl -u heild-agente --no-pager | tail -40; exit 1; }
+          test "$(sudo stat -c '%U %G %a' /var/lib/heild-agente)" = "root heild-agente 1770"
+          test "$(sudo stat -c %U /var/lib/heild-agente/chave)" = heild-agente
+          test "$(sudo stat -c %U /var/lib/heild-agente/logs)" = heild-agente
+          # O config.json do root não é apagado nem trocado pela conta do serviço, que grava o resto.
+          sudo sh -c 'echo "{}" > /var/lib/heild-agente/config.json'
+          sudo -u heild-agente touch /var/lib/heild-agente/indice-ci.db
+          if sudo -u heild-agente rm -f /var/lib/heild-agente/config.json; then echo "a conta do serviço apagou o config.json"; exit 1; fi
+          if sudo -u heild-agente mv -f /var/lib/heild-agente/indice-ci.db /var/lib/heild-agente/config.json; then echo "a conta do serviço trocou o config.json"; exit 1; fi
+          # Um config.json que a conta do serviço criou não é aceito, e o serviço volta a rodar.
+          sudo rm /var/lib/heild-agente/config.json
+          sudo -u heild-agente sh -c 'echo "{}" > /var/lib/heild-agente/config.json'
+          if sudo dist/linux-amd64/agente-heild instalar; then echo "instalou por cima do config.json do serviço"; exit 1; fi
+          test "$(sudo stat -c %U /var/lib/heild-agente/config.json)" = heild-agente
+          sleep 8
+          systemctl is-active heild-agente
+          sudo dist/linux-amd64/agente-heild desinstalar --apagar-dados
+      - name: Testes que precisam de root
+        working-directory: agente
+        shell: bash
+        run: |
+          for pacote in ./cmd/agente-heild ./interno/servico; do
+            go test -c -o /tmp/comoroot.test "$pacote"
+            (cd "$pacote" && sudo /tmp/comoroot.test -test.v -test.run 'ComoRoot$') | tee /tmp/comoroot.log
+            grep -q -- '--- PASS' /tmp/comoroot.log
+            if grep -q -- '--- SKIP' /tmp/comoroot.log; then echo "um teste de root foi pulado"; exit 1; fi
+          done
+      - name: Integração do programa com a API (Postgres real)
+        run: |
+          npm ci
+          HEILD_GO="$(command -v go)" npm run test:e4b
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: agente/go.mod
+          cache-dependency-path: agente/go.sum
+      - name: Testes do programa
+        working-directory: agente
+        run: go test ./...
+      - name: Instala o serviço de verdade, confere e remove
+        working-directory: agente
+        shell: pwsh
+        run: |
+          go build -o agente-heild.exe ./cmd/agente-heild
+          ./agente-heild.exe instalar
+          if ($LASTEXITCODE -ne 0) { throw "instalar falhou" }
+          Start-Sleep -Seconds 10
+          $s = Get-Service HeildAgente
+          if ($s.Status -ne "Running") {
+            Get-ChildItem "$env:ProgramData\Heild\Agente\logs" -ErrorAction SilentlyContinue | Get-Content -Tail 40
+            throw "o serviço não está rodando: $($s.Status)"
+          }
+          icacls "$env:ProgramData\Heild\Agente"
+          # O serviço fica só com o privilégio de atravessar pastas.
+          $privilegios = (sc.exe qprivs HeildAgente 5000) -join "`n"
+          $privilegios
+          $todos = [regex]::Matches($privilegios, "Se\w+Privilege") | ForEach-Object { $_.Value }
+          if (($todos -join ",") -ne "SeChangeNotifyPrivilege") { throw "privilégios do serviço: $($todos -join ',')" }
+          # E o token do processo que está rodando, que o próprio serviço registra ao subir.
+          $registro = Get-Content "$env:ProgramData\Heild\Agente\logs\*.log" | Select-String '"privilegios"' | Select-Object -Last 1
+          "$registro"
+          if ("$registro" -notmatch '"privilegios":"SeChangeNotifyPrivilege"') { throw "o token do serviço tem outros privilégios: $registro" }
+          # Reinstalação por cima: o serviço é atualizado, não apagado, e volta a rodar.
+          ./agente-heild.exe instalar
+          if ($LASTEXITCODE -ne 0) { throw "reinstalar falhou" }
+          Start-Sleep -Seconds 10
+          if ((Get-Service HeildAgente).Status -ne "Running") { throw "o serviço não voltou depois de reinstalar" }
+          ./agente-heild.exe desinstalar --apagar-dados
+          if ($LASTEXITCODE -ne 0) { throw "desinstalar falhou" }

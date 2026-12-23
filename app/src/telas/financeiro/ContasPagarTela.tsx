@@ -99,8 +99,8 @@ export function ContasPagarTela() {
 
       <CartoesDaAba fin={fin} aba="pagar" />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Caixa>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Caixa data-pilha>
           <Pergunta descricao={limite === Infinity ? `Você aprova qualquer valor; acima de ${brl(dois)} também o segundo sócio.` : limite > 0 ? `Você aprova até ${brl(limite)}; acima disso, o cartão vai ao Administrador.` : 'Você vê a fila; aprovar é do Gestor do Financeiro e do Administrador.'}>Fila por estado</Pergunta>
           <div className="flex flex-wrap items-center gap-2">
             <Segmentado
@@ -157,7 +157,7 @@ export function ContasPagarTela() {
                     <Badge variant={c.situacao === 'aguardando_aprovacao' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className="hidden sm:inline-flex">
                       {rotuloSituacao[c.situacao]}
                     </Badge>
-                    <span className="w-24 text-right tabular-nums">{brl(c.valor, true)}</span>
+                    <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
                     {podeCapturar && c.situacao === 'aguardando_aprovacao' && c.alerta && (
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal({ tipo: 'conferir', c })}>
                         Conferir
@@ -194,7 +194,7 @@ export function ContasPagarTela() {
             </ul>
           )}
         </Caixa>
-        <div className="flex flex-col gap-4">
+        <div data-pilha className="flex flex-col gap-4">
           <Caixa>
             <Pergunta>Vencem nos próximos 7 dias</Pergunta>
             {!semana.length && <p className="text-muted-foreground text-sm">Nada vence esta semana.</p>}
@@ -283,7 +283,7 @@ export function ContasPagarTela() {
             <Button
               type="button"
               variant="ghost"
-              className="text-destructive rounded-full"
+              className="text-destructive-text rounded-full"
               onClick={() => {
                 if (executar(() => repos.contasPagar.cancelar(modal.c.id, modal.c.alerta ?? 'descartada na conferência'), { sucesso: 'Conta descartada; o integrante não traz mais este boleto.' })) setModal(null)
               }}
@@ -411,7 +411,7 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
         <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRateio((xs) => [...xs, { centro_custo_id: 'cc-fiscal', percentual: 0 }])}>
           <PlusIcon /> Ratear com outro centro
         </Button>
-        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive text-xs'}>Soma: {soma}% {soma !== 100 && '(precisa dar 100%)'}</p>
+        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {soma}% {soma !== 100 && '(precisa dar 100%)'}</p>
       </section>
     </GavetaFormulario>
   )

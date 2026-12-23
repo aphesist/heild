@@ -3,6 +3,8 @@ import { useId, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 
 /**
  * Kit de formulário do sistema: a gaveta de cadastro e edição e os campos.
@@ -35,6 +37,7 @@ export function GavetaFormulario({
   secundaria?: ReactNode
   largura?: 'md' | 'lg'
 }) {
+  const refRodape = useDesvioCampo<HTMLElement>()
   return (
     <Sheet open={aberta} onOpenChange={(v) => !v && onFechar()}>
       {/* Abre com o foco na gaveta, não no primeiro campo (senão o valor aparece todo selecionado). */}
@@ -56,8 +59,9 @@ export function GavetaFormulario({
             if (!acaoDesabilitada) onAcao()
           }}
         >
-          <div className="area-rolagem-dupla flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">{children}</div>
-          <footer className="flex items-center gap-2 border-t p-3">
+          <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
+          {/* O rodapé empurra os avisos e o botão Chat para cima (--desvio-campo): nada cobre a ação principal. */}
+          <footer ref={refRodape} className="flex items-center gap-2 border-t p-3">
             {secundaria}
             <Button type="button" variant="ghost" className="ml-auto rounded-full" onClick={onFechar}>
               Cancelar
@@ -81,12 +85,12 @@ export function Campo({ rotulo, ajuda, erro, children, className }: { rotulo: st
         {rotulo}
       </label>
       {children(id)}
-      {erro ? <p className="text-destructive text-xs">{erro}</p> : ajuda ? <p className="text-muted-foreground text-xs">{ajuda}</p> : null}
+      {erro ? <p className="text-destructive-text text-xs">{erro}</p> : ajuda ? <p className="text-muted-foreground text-xs">{ajuda}</p> : null}
     </div>
   )
 }
 
-const baseControle = 'bg-raised shadow-contorno placeholder:text-muted-foreground w-full rounded-[12px] px-3 text-sm outline-none focus-visible:ring-ring/40 focus-visible:ring-[3px] disabled:opacity-50'
+const baseControle = 'bg-raised shadow-contorno placeholder:text-muted-foreground w-full rounded-md px-3 text-sm outline-none focus-visible:ring-ring/40 focus-visible:ring-[3px] disabled:opacity-50'
 
 export function CampoTexto({
   id,
@@ -108,6 +112,8 @@ export function CampoTexto({
   min?: number
   max?: number
   'aria-label'?: string
+  disabled?: boolean
+  readOnly?: boolean
 }) {
   return <input id={id} type={tipo} value={valor} onChange={(e) => onMudar(e.target.value)} placeholder={placeholder} className={cn(baseControle, 'h-10', mono && 'font-mono', className)} {...resto} />
 }
@@ -220,7 +226,7 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
 export function CabecalhoSecao({ titulo, descricao, acao }: { titulo: string; descricao?: string; acao?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end gap-2">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 grow basis-40">
         <h3 className="text-base font-medium">{titulo}</h3>
         {descricao && <p className="text-muted-foreground text-sm">{descricao}</p>}
       </div>
@@ -236,7 +242,9 @@ export function Passos({ passos, atual }: { passos: string[]; atual: number }) {
       {passos.map((p, i) => (
         <li key={p} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-          <span className={cn('truncate text-[11px]', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</span>
+          <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')} title={p}>
+            {p}
+          </span>
         </li>
       ))}
     </ol>

@@ -14,6 +14,7 @@ import {
   type DefinicaoFerramenta,
   type Processos,
 } from '@heild/processos'
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoConectores, type Conectores } from '@heild/conectores'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
@@ -67,7 +68,7 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     procedimentos,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
     // E4A: conexao.*, credencial.*, captura.* e nota.*.
-    extensoes: [extensaoIntegrantes(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores })],
+    extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores })],
     conectores: conectores.paraOMotor,
   }).catch(async (e) => {
     await sqlConectores.end({ timeout: 5 })
@@ -114,7 +115,7 @@ export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
   // Sem banco (`sql: null`), a estrutura de conectores não é montada: saem só as definições.
   const semBanco = { ...base, sql: null } as unknown as BaseExtensao
-  const extensoes = [extensaoIntegrantes(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
+  const extensoes = [extensaoIntegrantes(), extensaoConectoresAbertos(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
   // O registro de verdade confere os nomes: dois pacotes com a mesma ferramenta param aqui e no CI.
   const registro = new RegistroFerramentas(vazio, vazio)
   const daVez = (l: DefinicaoFerramenta[], pacote?: string) => (l.forEach((f) => registro.registrar(f, pacote)), l)

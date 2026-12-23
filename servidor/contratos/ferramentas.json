@@ -1,6 +1,140 @@
 {
-  "catalogo_hash": "4e1d50278559fab5",
+  "catalogo_hash": "3efc2a6aca739d34",
   "ferramentas": [
+    {
+      "name": "agente_gerar_codigo",
+      "nome": "agente.gerar_codigo",
+      "description": "Gera o código de uso único (1 hora) para instalar o agente no servidor do escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "canal_atualizacao": {
+            "type": "string",
+            "enum": [
+              "estavel",
+              "piloto"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "agente_revogar",
+      "nome": "agente.revogar",
+      "description": "Revoga o agente do servidor do escritório: o canal cai na hora e ele não entra mais.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "dispositivo_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "agente_saude",
+      "nome": "agente.saude",
+      "description": "Mostra os servidores do escritório vinculados: se estão ligados, a versão do agente, as pastas e os erros recentes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
     {
       "name": "aprovacao_decidir",
       "nome": "aprovacao.decidir",
@@ -579,6 +713,371 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "atividade_pulso",
+      "nome": "atividade.pulso",
+      "description": "Sinal de presença das telas em que o tempo conta (a plataforma manda no máximo um por minuto, com ação nos últimos 60 s).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tela": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z0-9-]+(\\/[a-z0-9-]+)?$"
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "tela"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "ausencia_cancelar",
+      "nome": "ausencia.cancelar",
+      "description": "Cancela uma ausência registrada de alguém de um setor que você gere (fica no histórico).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ausencia_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "ausencia_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "ausencia_registrar",
+      "nome": "ausencia.registrar",
+      "description": "Registra férias, licença, atestado, folga ou treinamento externo de alguém de um setor que você gere.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "ferias",
+              "licenca",
+              "atestado",
+              "folga",
+              "treinamento_externo"
+            ]
+          },
+          "inicio": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "fim": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "substituto_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "observacao": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "usuario_id",
+          "tipo",
+          "inicio",
+          "fim"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "bcb_serie",
+      "nome": "bcb.serie",
+      "description": "Série do Banco Central (SGS): Selic (meta, diária, mensal), IPCA, INPC e IGP-M, por período.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "indice": {
+            "type": "string",
+            "enum": [
+              "selic_meta",
+              "selic_diaria",
+              "selic_mensal",
+              "ipca",
+              "inpc",
+              "igpm"
+            ]
+          },
+          "de": {
+            "type": "string"
+          },
+          "ate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indice",
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_buscar_municipio",
+      "nome": "cadastro.buscar_municipio",
+      "description": "Municípios e códigos do IBGE, por código, nome ou UF.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo_ibge": {
+            "type": "string",
+            "pattern": "^\\d{7}$"
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "uf": {
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MG",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "PR",
+              "RJ",
+              "RN",
+              "RO",
+              "RR",
+              "RS",
+              "SC",
+              "SE",
+              "SP",
+              "TO"
+            ]
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_consultar_cep",
+      "nome": "cadastro.consultar_cep",
+      "description": "Endereço e código IBGE do município de um CEP.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cep": {
+            "type": "string",
+            "pattern": "^\\d{5}-?\\d{3}$"
+          }
+        },
+        "required": [
+          "cep"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_consultar_cnae",
+      "nome": "cadastro.consultar_cnae",
+      "description": "Subclasses da CNAE (IBGE), por código de 7 dígitos ou por palavras da descrição.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "maxLength": 12
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "cadastro_consultar_cnpj",
       "nome": "cadastro.consultar_cnpj",
       "description": "Cadastro de um CNPJ na Receita: razão social, situação, CNAE, endereço e, em `qsa` ou `empresa`, os sócios. Usa a fonte gratuita quando ela tem; a paga entra no custo do mês e fica guardada 30 dias.",
@@ -643,6 +1142,375 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "calculo_cambio",
+      "nome": "calculo.cambio",
+      "description": "Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Em dia não útil, usa o anterior e diz qual; dia útil ainda sem fechamento é erro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "moeda": {
+            "type": "string",
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "CHF",
+              "JPY",
+              "CAD",
+              "AUD",
+              "DKK",
+              "NOK",
+              "SEK"
+            ]
+          },
+          "data": {
+            "type": "string"
+          },
+          "lado": {
+            "default": "venda",
+            "type": "string",
+            "enum": [
+              "compra",
+              "venda"
+            ]
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "moeda"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_correcao_selic",
+      "nome": "calculo.correcao_selic",
+      "description": "Corrige um valor pela Selic: `diaria` (composta, de data_inicial inclusive a data_final exclusive) ou `mora_federal` (soma mensal mais 1% no mês do pagamento).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "data_inicial": {
+            "type": "string"
+          },
+          "data_final": {
+            "type": "string"
+          },
+          "metodo": {
+            "default": "diaria",
+            "type": "string",
+            "enum": [
+              "diaria",
+              "mora_federal"
+            ]
+          }
+        },
+        "required": [
+          "valor_centavos",
+          "data_inicial",
+          "data_final"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_dias_uteis",
+      "nome": "calculo.dias_uteis",
+      "description": "Dias úteis com feriados: `contar` (depois de `data` até `ate`), `somar` (`dias`, aceita negativo) ou `ajustar` (cai em dia não útil: próximo ou anterior).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "operacao": {
+            "type": "string",
+            "enum": [
+              "contar",
+              "somar",
+              "ajustar"
+            ]
+          },
+          "data": {
+            "type": "string"
+          },
+          "ate": {
+            "type": "string"
+          },
+          "dias": {
+            "type": "integer",
+            "minimum": -750,
+            "maximum": 750
+          },
+          "sentido": {
+            "default": "proximo",
+            "type": "string",
+            "enum": [
+              "proximo",
+              "anterior"
+            ]
+          },
+          "calendario": {
+            "default": "bancario",
+            "type": "string",
+            "enum": [
+              "bancario",
+              "nacional"
+            ]
+          },
+          "feriados_adicionais": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "operacao",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_indice_acumulado",
+      "nome": "calculo.indice_acumulado",
+      "description": "Acumulado de IPCA, INPC ou IGP-M entre duas competências (inclusive), com o valor reajustado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "indice": {
+            "type": "string",
+            "enum": [
+              "ipca",
+              "inpc",
+              "igpm"
+            ]
+          },
+          "competencia_inicial": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "competencia_final": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "indice",
+          "competencia_inicial",
+          "competencia_final"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_multa_juros",
+      "nome": "calculo.multa_juros",
+      "description": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS, FGTS e as guias do eSocial doméstico e do MEI (DAE, que inclui FGTS) são recusados. INSS retido pela empresa de autônomo é `inss_dctfweb`. `irrf_mensal` é só o de vencimento mensal: não use para remessa ao exterior, que vence no fato gerador. Em `irpj` e `csll` informe `quota`; 2ª e 3ª quotas e ajuste anual têm juros mesmo em dia e ainda não são calculados. `iof`: informe a data da guia (dia útil).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tributo": {
+            "type": "string",
+            "enum": [
+              "inss_dctfweb",
+              "contribuinte_individual_por_conta_propria",
+              "pis_cofins",
+              "ipi",
+              "irpj",
+              "csll",
+              "irrf_mensal",
+              "retencoes_pis_cofins_csll",
+              "iof",
+              "das",
+              "empregador_domestico",
+              "dae_mei_empregado",
+              "iss",
+              "icms",
+              "fgts"
+            ]
+          },
+          "quota": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "trimestral_unica",
+              "estimativa",
+              "ajuste_anual"
+            ]
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "vencimento": {
+            "type": "string"
+          },
+          "pagamento": {
+            "type": "string"
+          },
+          "feriados_adicionais": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tributo",
+          "valor_centavos",
+          "vencimento",
+          "pagamento"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calendario_feriados",
+      "nome": "calendario.feriados",
+      "description": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. O último dia útil do ano não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "calendario": {
+            "default": "bancario",
+            "type": "string",
+            "enum": [
+              "bancario",
+              "nacional"
+            ]
+          }
+        },
+        "required": [
+          "ano"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "captura_saude",
       "nome": "captura.saude",
       "description": "Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta. Traz também as notas perto do prazo da manifestação conclusiva e as manifestações enviadas que o órgão ainda não confirmou.",
@@ -685,7 +1553,7 @@
     {
       "name": "cartao_atualizar",
       "nome": "cartao.atualizar",
-      "description": "Muda campos editáveis (extras). O resto muda só pela ferramenta da transição.",
+      "description": "Muda campos editáveis (argumentos, comentario, extras). O resto muda só pela ferramenta da transição.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -699,6 +1567,31 @@
           "campos": {
             "type": "object",
             "properties": {
+              "argumentos": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comentario": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "extras": {
                 "anyOf": [
                   {
@@ -2492,6 +3385,182 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "core_conectar",
+      "nome": "core.conectar",
+      "description": "Registra a conexão com o sistema contábil (sem credencial: ela é do conector).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "core": {
+            "type": "string",
+            "enum": [
+              "Alterdata",
+              "Domínio",
+              "Questor",
+              "Contmatic"
+            ]
+          },
+          "modo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mapa_departamento": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "core": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "setor_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "societario",
+                        "fiscal",
+                        "notas",
+                        "dp",
+                        "contabil",
+                        "consultor",
+                        "gestao_atendimento",
+                        "financeiro_escritorio",
+                        "bpo_financeiro",
+                        "bpo",
+                        "pf",
+                        "terceiro_setor",
+                        "nichos",
+                        "ciclo_vida"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "core",
+                "setor_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mapa_responsavel": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "core": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "usuario_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "core",
+                "usuario_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "core",
+          "modo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "core_equivalencia",
+      "nome": "core.equivalencia",
+      "description": "Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "equivalencia_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "atividade_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "equivalencia_id",
+          "atividade_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "credencial_desfazer_revogacao",
       "nome": "credencial.desfazer_revogacao",
       "description": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e nunca a que o próprio cliente revogou nem a que passa do último aceite dele.",
@@ -3011,6 +4080,120 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "custo_hora_definir",
+      "nome": "custo_hora.definir",
+      "description": "Define o custo-hora do escritório numa competência (só Administrador; dado restrito).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "modo": {
+            "type": "string",
+            "enum": [
+              "gastos",
+              "direto"
+            ]
+          },
+          "gastos": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "valor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000000
+                }
+              },
+              "required": [
+                "nome",
+                "valor"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "horas_produtivas": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000
+          },
+          "valor": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000
+          },
+          "por_cargo": {
+            "type": "boolean"
+          },
+          "fatores_cargo": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cargo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "fator": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "cargo",
+                "fator"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "por_pacote": {
+            "type": "boolean"
+          },
+          "valor_bpo": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "competencia",
+          "modo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "COMPETENCIA_FECHADA",
+        "CAMPO_OBRIGATORIO"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "dp_evento_classificar_e_lancar",
@@ -3731,6 +4914,601 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "extensao_captura_consentir",
+      "nome": "extensao.captura.consentir",
+      "description": "Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "aceita": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "termo_versao",
+          "aceita"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_clientes",
+      "nome": "extensao.clientes",
+      "description": "A extensão procura um cliente da carteira da pessoa para guardar um arquivo baixado (só com o token do dispositivo e a captura valendo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "busca"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_configuracao",
+      "nome": "extensao.configuracao",
+      "description": "A lista versionada de portais e os ajustes que a extensão usa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_desvincular",
+      "nome": "extensao.desvincular",
+      "description": "A extensão desliga o próprio dispositivo (só com o token do dispositivo; repetir não muda nada).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_dispositivos",
+      "nome": "extensao.dispositivos",
+      "description": "Os dispositivos da extensão (os próprios; o Administrador vê os de todos).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_pausar",
+      "nome": "extensao.pausar",
+      "description": "Pausa ou retoma a extensão da própria pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ate": {
+            "type": "string",
+            "enum": [
+              "30min",
+              "fim_do_dia",
+              "religar",
+              "retomar"
+            ]
+          }
+        },
+        "required": [
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_portal_configurar",
+      "nome": "extensao.portal.configurar",
+      "description": "Liga, desliga ou ajusta um portal da lista (só Administrador).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "portal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "ativo",
+              "desligado"
+            ]
+          },
+          "dominio": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "leitura": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "atividade_sugerida": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "portal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_portal_pedir",
+      "nome": "extensao.portal.pedir",
+      "description": "Pede a inclusão de um portal na lista da extensão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "portal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "dominio": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "portal",
+          "dominio",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_pulso",
+      "nome": "extensao.pulso",
+      "description": "Pulso de atividade da extensão de navegador (só com o token do dispositivo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "sessao_auth_id": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "portal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cnpj_detectado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inscricao_detectada": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metodo_deteccao": {
+            "type": "string",
+            "enum": [
+              "url",
+              "titulo",
+              "identificacao",
+              "nenhum"
+            ]
+          },
+          "pulsos": {
+            "minItems": 1,
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "em": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "portal": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "cnpj_detectado": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "inscricao_detectada": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 30
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "metodo_deteccao": {
+                      "type": "string",
+                      "enum": [
+                        "url",
+                        "titulo",
+                        "identificacao",
+                        "nenhum"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "em",
+                    "portal",
+                    "metodo_deteccao"
+                  ],
+                  "additionalProperties": false
+                },
+                {}
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_renovar",
+      "nome": "extensao.renovar",
+      "description": "Troca o token de renovação por um token de acesso novo e um token de renovação novo (sem sessão).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "renovacao": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 100
+          },
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "renovacao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_revogar",
+      "nome": "extensao.revogar",
+      "description": "Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o \"sair\").",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_vincular",
+      "nome": "extensao.vincular",
+      "description": "Vincula a extensão: com a sessão da pessoa, gera o código de 60 s; com o código, devolve o token do dispositivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "termo_versao": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "navegador": {
+            "type": "string",
+            "enum": [
+              "chrome",
+              "edge"
+            ]
+          },
+          "codigo": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "nome": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
       "name": "fiscal_caixa_postal_triar",
       "nome": "fiscal.caixa_postal.triar",
       "description": "Classifica a mensagem do e-CAC e registra o prazo que ela dá.",
@@ -3770,6 +5548,52 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "fiscal_consultar_ncm",
+      "nome": "fiscal.consultar_ncm",
+      "description": "NCM vigente na data (Portal Único Siscomex), por código ou por palavras da descrição, com a hierarquia do código.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "maxLength": 12
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "data": {
+            "type": "string"
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "fiscal_guia_conferir_e_enviar",
@@ -4055,6 +5879,60 @@
       "x-heild-nivel": "ler",
       "x-heild-setor": "geral",
       "x-heild-modulo": "agentes",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "legislacao_norma_federal",
+      "nome": "legislacao.norma_federal",
+      "description": "Identifica uma norma federal (Senado): nome, ementa e apelidos. Não traz o texto nem interpreta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "LEI",
+              "LCP",
+              "DEC",
+              "DEL",
+              "MPV",
+              "EMC"
+            ]
+          },
+          "numero": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "ano": {
+            "type": "integer",
+            "minimum": 1889,
+            "maximum": 2100
+          }
+        },
+        "required": [
+          "tipo",
+          "numero",
+          "ano"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
@@ -5935,6 +7813,155 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "reforma_simular",
+      "nome": "reforma.simular",
+      "description": "Simula CBS, IBS e IS na Calculadora de Tributos da Receita (piloto). Fato gerador a partir de 2027 exige as alíquotas nominais.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "data_hora_fato_gerador": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "codigo_municipio": {
+            "type": "string",
+            "pattern": "^\\d{7}$"
+          },
+          "uf": {
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MG",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "PR",
+              "RJ",
+              "RN",
+              "RO",
+              "RR",
+              "RS",
+              "SC",
+              "SE",
+              "SP",
+              "TO"
+            ]
+          },
+          "itens": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "numero": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 990
+                },
+                "ncm": {
+                  "type": "string",
+                  "pattern": "^\\d{8}$"
+                },
+                "nbs": {
+                  "type": "string",
+                  "pattern": "^\\d{9}$"
+                },
+                "cst": {
+                  "type": "string",
+                  "pattern": "^\\d{3}$"
+                },
+                "cclasstrib": {
+                  "type": "string",
+                  "pattern": "^\\d{6}$"
+                },
+                "base_calculo_centavos": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                "quantidade": {
+                  "type": "string",
+                  "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                },
+                "unidade": {
+                  "type": "string",
+                  "maxLength": 6
+                },
+                "aliquotas": {
+                  "type": "object",
+                  "properties": {
+                    "cbs": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    },
+                    "ibs_estadual": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    },
+                    "ibs_municipal": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    }
+                  },
+                  "required": [
+                    "cbs",
+                    "ibs_estadual",
+                    "ibs_municipal"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "numero",
+                "cst",
+                "cclasstrib",
+                "base_calculo_centavos"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "data_hora_fato_gerador",
+          "codigo_municipio",
+          "uf",
+          "itens"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "rotina_reprocessar",
       "nome": "rotina.reprocessar",
       "description": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo registra que entrou, e ele conclui quando o órgão mostrar; `confirmo_que_nao_saiu` manda enviar. Se o órgão recusou, mande em `recusa_vista` o `codigo_externo` da lista.",
@@ -7343,6 +9370,1621 @@
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_atribuir_artefato",
+      "nome": "timesheet.atribuir_artefato",
+      "description": "Diz quem fez um trabalho sem dono; a pessoa confirma.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "item_id",
+          "usuario_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_calibrar",
+      "nome": "timesheet.calibrar",
+      "description": "Recalcula a mediana medida por atividade (20 sessões ou mais, últimos 180 dias).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_configurar",
+      "nome": "timesheet.configurar",
+      "description": "Muda a configuração do Timesheet (só Administrador).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "inatividade_min": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 5
+          },
+          "jornada_inicio": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "jornada_fim": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "intervalo_inicio": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "intervalo_fim": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "lista_dia_hora": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "itens_dia": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "teto_medido_horas": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 24
+          },
+          "sessoes_automaticas": {
+            "type": "boolean"
+          },
+          "extensao": {
+            "type": "boolean"
+          },
+          "captura_downloads": {
+            "type": "boolean"
+          },
+          "custo_hora_so_administrador": {
+            "type": "boolean"
+          },
+          "duracoes": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "atividade_id": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                },
+                "adotada_min": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "atividade_id",
+                "adotada_min"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_confirmar",
+      "nome": "timesheet.confirmar",
+      "description": "Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "escolha": {
+            "type": "string",
+            "enum": [
+              "sugestao",
+              "alternativa"
+            ]
+          },
+          "partes": {
+            "minItems": 1,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "cliente_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "atividade_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rotulo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "inicio": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "fim": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "setor_id": {
+                  "type": "string",
+                  "enum": [
+                    "societario",
+                    "fiscal",
+                    "notas",
+                    "dp",
+                    "contabil",
+                    "consultor",
+                    "gestao_atendimento",
+                    "financeiro_escritorio",
+                    "bpo_financeiro",
+                    "bpo",
+                    "pf",
+                    "terceiro_setor",
+                    "nichos",
+                    "ciclo_vida"
+                  ]
+                },
+                "tarefa_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "cliente_id",
+                "atividade_id",
+                "rotulo",
+                "inicio",
+                "fim"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_confirmar_lote",
+      "nome": "timesheet.confirmar_lote",
+      "description": "Confirma em lote os próprios itens marcados (até 50).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item_ids": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
+          }
+        },
+        "required": [
+          "item_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_contestar",
+      "nome": "timesheet.contestar",
+      "description": "Contesta uma sessão própria; quem decide é o Gestor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "atividade",
+              "tempo",
+              "nao_era_trabalho"
+            ]
+          },
+          "correcao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "correcao_dados": {
+            "type": "object",
+            "properties": {
+              "cliente_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "atividade_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotulo": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "inicio": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "fim": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "nota": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "sessao_id",
+          "motivo",
+          "correcao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_contexto_atual",
+      "nome": "timesheet.contexto_atual",
+      "description": "A tarefa e o cliente em que a própria pessoa está agora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_cronometro_parar",
+      "nome": "timesheet.cronometro.parar",
+      "description": "Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
+          }
+        },
+        "required": [
+          "sessao_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_decidir_contestacao",
+      "nome": "timesheet.decidir_contestacao",
+      "description": "Aceita ou recusa (com motivo) a contestação de outra pessoa. Sessão já recusada só muda aqui: aceite de novo e diga a correção em `ajuste`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "aceita": {
+            "type": "boolean"
+          },
+          "motivo_recusa": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "ajuste": {
+            "type": "object",
+            "properties": {
+              "cliente_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "atividade_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "inicio": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "fim": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "sessao_id",
+          "aceita"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_descartar",
+      "nome": "timesheet.descartar",
+      "description": "Marca como \"não era trabalho\" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_exportar",
+      "nome": "timesheet.exportar",
+      "description": "Exporta as sessões dos setores que você gere (o Administrador, todas), em páginas de até 500.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_exportar_proprio",
+      "nome": "timesheet.exportar_proprio",
+      "description": "Exporta as próprias sessões, em páginas de até 500.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_fechar_mes",
+      "nome": "timesheet.fechar_mes",
+      "description": "Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação ou contestação sem decisão, só fecha com `sem_estimadas` (elas ficam fora).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "sem_estimadas": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_lancamento_duplicar",
+      "nome": "timesheet.lancamento.duplicar",
+      "description": "Repete um lançamento manual próprio em outro dia, nas mesmas horas.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "dia": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
+          }
+        },
+        "required": [
+          "sessao_id",
+          "dia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_lancamento_editar",
+      "nome": "timesheet.lancamento.editar",
+      "description": "Edita um lançamento manual próprio; a versão anterior fica guardada.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "atividade_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tarefa_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setor_id": {
+            "type": "string",
+            "enum": [
+              "societario",
+              "fiscal",
+              "notas",
+              "dp",
+              "contabil",
+              "consultor",
+              "gestao_atendimento",
+              "financeiro_escritorio",
+              "bpo_financeiro",
+              "bpo",
+              "pf",
+              "terceiro_setor",
+              "nichos",
+              "ciclo_vida"
+            ]
+          },
+          "rotulo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "descricao": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "faturavel": {
+            "type": "boolean"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
+          }
+        },
+        "required": [
+          "sessao_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_lancar",
+      "nome": "timesheet.lancar",
+      "description": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas ou substituir.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "atividade_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tarefa_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "setor_id": {
+            "type": "string",
+            "enum": [
+              "societario",
+              "fiscal",
+              "notas",
+              "dp",
+              "contabil",
+              "consultor",
+              "gestao_atendimento",
+              "financeiro_escritorio",
+              "bpo_financeiro",
+              "bpo",
+              "pf",
+              "terceiro_setor",
+              "nichos",
+              "ciclo_vida"
+            ]
+          },
+          "rotulo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "descricao": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "faturavel": {
+            "type": "boolean"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
+          },
+          "cronometro": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA",
+        "CAMPO_OBRIGATORIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_listar_itens",
+      "nome": "timesheet.listar_itens",
+      "description": "Lista itens de confirmação (os próprios; o Gestor vê os dos setores que gere).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "dia": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "situacao": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pendente",
+                "marcado",
+                "confirmado",
+                "descartado",
+                "expirado",
+                "atribuido"
+              ]
+            }
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_listar_sessoes",
+      "nome": "timesheet.listar_sessoes",
+      "description": "Lista sessões de trabalho do seu escopo, por período, pessoa, cliente ou setor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "ate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "setor_id": {
+            "type": "string",
+            "enum": [
+              "societario",
+              "fiscal",
+              "notas",
+              "dp",
+              "contabil",
+              "consultor",
+              "gestao_atendimento",
+              "financeiro_escritorio",
+              "bpo_financeiro",
+              "bpo",
+              "pf",
+              "terceiro_setor",
+              "nichos",
+              "ciclo_vida"
+            ]
+          },
+          "incluir_substituidas": {
+            "type": "boolean"
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_marcar",
+      "nome": "timesheet.marcar",
+      "description": "Marca (ou desmarca) um item próprio para confirmar em lote.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "marcado": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item_id",
+          "marcado"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_reconstruir",
+      "nome": "timesheet.reconstruir",
+      "description": "Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_relatorio_cobertura",
+      "nome": "timesheet.relatorio.cobertura",
+      "description": "Horas por pessoa num período de até 31 dias: registradas, automáticas, estimadas, sem classificação, ausências e cobertura.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "setor_id": {
+            "type": "string",
+            "enum": [
+              "societario",
+              "fiscal",
+              "notas",
+              "dp",
+              "contabil",
+              "consultor",
+              "gestao_atendimento",
+              "financeiro_escritorio",
+              "bpo_financeiro",
+              "bpo",
+              "pf",
+              "terceiro_setor",
+              "nichos",
+              "ciclo_vida"
+            ]
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_relatorio_integrantes",
+      "nome": "timesheet.relatorio.integrantes",
+      "description": "O que os integrantes de IA fizeram num período: sessões, clientes, tempo de máquina e horas poupadas.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "de": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_relatorio_rentabilidade",
+      "nome": "timesheet.relatorio.rentabilidade",
+      "description": "Rentabilidade por cliente ou por setor numa competência (Administrador, ou Gestor que gere Gestão ou Financeiro).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "agrupar": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "setor"
+            ]
+          },
+          "pacote": {
+            "type": "string",
+            "enum": [
+              "todos",
+              "contabil",
+              "bpo"
+            ]
+          },
+          "so_medidas": {
+            "type": "boolean"
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "timesheet_revisar_anomalia",
+      "nome": "timesheet.revisar_anomalia",
+      "description": "Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "revisao": {
+            "type": "string",
+            "enum": [
+              "descartada",
+              "mantida",
+              "corrigida"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "sessao_id",
+          "revisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
       "x-heild-origem": "catalogo"
     },
     {

@@ -29,7 +29,7 @@ export function conectar(url = process.env.DATABASE_URL ?? 'postgres://postgres@
  * `authenticated` só leem. O motor grava com ele, como o executor da API.
  */
 export const PAPEL_ESCRITA = 'api_executor'
-/** O do worker: herda o da API e grava o que só a rotina grava (migração 20261222110000_e4a). */
+/** O do worker: herda o da API e grava o que só a rotina grava (migração 20261222180000_e4a). */
 export const PAPEL_WORKER = 'worker_executor'
 /** O do cofre: não herda de ninguém. */
 export const PAPEL_COFRE = 'cofre_executor'

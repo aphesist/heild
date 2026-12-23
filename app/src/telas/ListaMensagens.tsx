@@ -34,8 +34,8 @@ export function ListaMensagens({ mensagens, acoes, className }: { mensagens: Men
 
   return (
     <div ref={lista} className={cn('flex flex-col gap-6', className)} aria-live="polite">
-      {mensagens.map((m) => (
-        <BolhaChat key={m.id} mensagem={m} acoes={acoes} />
+      {mensagens.map((m, i) => (
+        <BolhaChat key={m.id} mensagem={m} acoes={acoes} pedido={m.pedidoId ? mensagens.slice(0, i).findLast((x) => x.autor.tipo === 'usuario')?.texto : undefined} />
       ))}
       <div ref={fim} />
     </div>
