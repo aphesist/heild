@@ -288,6 +288,15 @@ function FichaAbas({ p }: { p: ParamsLab }) {
   )
 }
 
+/** Segmentado: todas livres ou com opção impedida, que fica apagada, continua no teclado e diz o motivo. */
+function FichaSegmentado({ p }: { p: ParamsLab }) {
+  const n = Math.max(2, quantos(p.itens, 3))
+  const [valor, setValor] = useState('s0')
+  const motivo = p.variante === 'motivo-longo' ? `${textoDe('longo', 3)}: escolha antes os clientes que podem receber mensagem automática.` : 'Escolha antes os clientes-piloto.'
+  const impede = (i: number) => (p.variante === 'menos-uma' ? i !== 0 : p.variante === 'livre' ? false : i === 1)
+  return <Segmentado rotulo="Segmentado do Lab" valor={valor} onMudar={setValor} opcoes={Array.from({ length: n }, (_, i) => ({ valor: `s${i}`, rotulo: textoDe(p.texto, i).split(' ').slice(0, p.texto === 'curto' ? 1 : 3).join(' '), impedida: impede(i) ? motivo : undefined }))} />
+}
+
 function FichaCampos({ p }: { p: ParamsLab }) {
   const [texto, setTexto] = useState(p.itens === '0' ? '' : textoDe(p.texto, 0))
   const [escolha, setEscolha] = useState('a')
@@ -560,6 +569,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'selos', nome: 'Selos e contadores', grupo: 'Selos e botões', descricao: 'Badge em todas as variantes, o selo de estado da tarefa e o Contador. Numa linha estreita, o selo trunca com o texto inteiro no título.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaSelos p={p} /> },
   { id: 'botoes', nome: 'Botões', grupo: 'Selos e botões', descricao: 'Button em todas as variantes e tamanhos, botão de ícone e grupo de botões num card estreito.', eixos: { estados: ['padrao', 'desabilitado', 'selecionado', 'hover', 'foco', 'so-leitura'], texto: true }, render: (p) => <FichaBotoes p={p} /> },
   { id: 'abas', nome: 'Abas, segmentado e fichas', grupo: 'Selos e botões', descricao: 'AbasSegmentadas (rola de lado com as bordas esmaecidas), Segmentado e Fichas.', eixos: { estados: ['padrao', 'selecionado', 'hover', 'foco'], itens: true, texto: true }, render: (p) => <FichaAbas p={p} /> },
+  { id: 'segmentado', nome: 'Segmentado com opção impedida', grupo: 'Selos e botões', descricao: 'Uma opção que não pode ser escolhida agora fica apagada, continua alcançável pelo teclado e diz o motivo no title e ao leitor de tela. No toque não há title: a tela repete o motivo num texto à vista.', eixos: { estados: ['padrao', 'hover', 'foco'], itens: true, texto: true, variantes: [{ valor: 'livre', rotulo: 'Todas livres' }, { valor: 'uma', rotulo: 'Uma impedida' }, { valor: 'menos-uma', rotulo: 'Todas menos uma impedidas' }, { valor: 'motivo-longo', rotulo: 'Motivo longo' }] }, render: (p) => <FichaSegmentado p={p} /> },
   { id: 'campos', nome: 'Campos', grupo: 'Campos', descricao: 'Campo, CampoTexto, CampoEscolha, CampoArea, Interruptor, CaixaSelecao, EdicaoEmLinha e Passos.', eixos: { estados: ['padrao', 'vazio', 'erro', 'desabilitado', 'selecionado', 'foco', 'so-leitura'], itens: true, texto: true }, render: (p) => <FichaCampos p={p} /> },
   { id: 'estados', nome: 'Vazio, carregando e erro', grupo: 'Estados', descricao: 'EstadoVazio, Carregando e EstadoErro lado a lado.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaEstados p={p} /> },
   { id: 'modal', nome: 'Modal', grupo: 'Sobreposições', descricao: 'DialogContent com conteúdo longo: rola por dentro, com o esmaecido, sem sair da tela.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaModal p={p} /> },

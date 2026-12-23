@@ -1,12 +1,15 @@
-import { ChatsTeardropIcon, EnvelopeSimpleIcon, EyeSlashIcon, NewspaperIcon, PencilSimpleIcon, TrafficSignalIcon } from '@phosphor-icons/react'
+import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { ItemConversa } from '@/dados/crm'
-import { repos } from '@/nucleo/repositorios'
+import { registrar, repos } from '@/nucleo/repositorios'
+import { numeroNoAr, useNumeros } from '@/telas/crm/numero-unico/canais'
+import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, proximoExpediente, receber } from '@/telas/crm/numero-unico/motor'
 import { useAcoesInternas } from './interna'
 import { useLoja } from './loja'
 import { useSessaoBruta } from './sessao'
+import { agoraCrm, horaDoCrm, useMomento } from '@/telas/crm/numero-unico/relogio'
 
-const hora = () => new Date().toTimeString().slice(0, 5)
+const hora = horaDoCrm
 
 /**
  * S05 no painel Demonstração: o que de fora acontece com o CRM e com a
@@ -17,6 +20,8 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
   const loja = useLoja()
   const sessao = useSessaoBruta()
   const acoes = useAcoesInternas()
+  const [numeros, setNumeros] = useNumeros()
+  const [, setMomento] = useMomento()
   if (!sessao?.usuario) return null
   const eu = sessao.usuario
   const conversa = (id: string) => loja.conversas.find((c) => c.id === id) ?? loja.conversas.find((c) => !c.lead && !c.transferidaPara)
@@ -28,6 +33,46 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
     loja.salvarConversa({ ...c, itens: c.itens.map((i, k) => (k === idx && i.tipo === 'mensagem' ? f(i) : i)) })
     loja.toast(texto, { modulo: 'crm', aba: 'conversas', conversa: c.id }, 'Ver')
   }
+  // Número único (04, adendo): o que o cliente faz no compartilhado e o que acontece com o número.
+  const chega = (m: Parameters<typeof receber>[1]) => {
+    const id = receber(loja, m)
+    loja.toast(`${m.nome ?? m.contato} escreveu no número do escritório.`, { modulo: 'crm', aba: 'conversas', conversa: id }, 'Ver')
+  }
+  const compartilhado = numeros.find((n) => n.modo === 'compartilhado')
+  const numeroUnico: [ReactNode, string, () => void][] = [
+    [<ChatsCircleIcon key="n1" />, 'Cliente escreve no número compartilhado', () => chega({ texto: 'Oi, bom dia! Preciso de uma ajuda aí', nome: 'Rogério Silva', papel: 'sócio', contato: '+55 11 96001-7788', clienteId: 'c1' })],
+    [<ChatsCircleIcon key="n2" />, 'O mesmo cliente responde: é da folha', () => chega({ texto: 'É sobre a folha: contratei um funcionário novo e ele começa segunda', nome: 'Rogério Silva', papel: 'sócio', contato: '+55 11 96001-7788', clienteId: 'c1' })],
+    [<QuestionIcon key="n3" />, 'Número desconhecido escreve', () => chega({ texto: 'Olá, vocês fazem abertura de empresa? Quero abrir uma empresa', contato: '+55 11 95550-3344' })],
+    [<WarningIcon key="n4" />, 'Cliente reclama no compartilhado', () => chega({ texto: 'Isso é um absurdo, ninguém me responde desde ontem', nome: 'Sandra Melo', papel: 'financeiro', contato: '+55 11 96002-1199', clienteId: 'c2' })],
+    [<HourglassIcon key="n5" />, 'Cliente some no meio do chatbot', () => {
+      const c = [...loja.conversas].reverse().find((x) => x.no_fluxo === 'menu')
+      if (!c) throw new Error('Nenhuma conversa no chatbot agora. Ponha a triagem do número no chatbot e mande uma mensagem.')
+      const lembrou = !!(c.execucao_fluxo as { lembrete_enviado?: boolean } | undefined)?.lembrete_enviado
+      passarTempoNoFluxo(loja, c.id, lembrou ? 30 : 10)
+      loja.toast(lembrou ? 'Passou o tempo: a conversa foi para uma pessoa.' : 'Passaram 10 minutos: saiu o lembrete.', { modulo: 'crm', aba: 'conversas', conversa: c.id }, 'Ver')
+    }],
+    [<ClockIcon key="n8" />, 'O expediente abre', () => {
+      const esperando = loja.conversas.filter((x) => x.no_fluxo === 'aguardando_abertura')
+      if (!esperando.length) throw new Error('Nenhuma conversa à espera de abrir. Ligue o horário de atendimento e mande uma mensagem fora dele.')
+      const abre = proximoExpediente(esperando.at(-1)!.setor)
+      if (abre) setMomento({ dia: abre.toLocaleDateString('sv-SE'), hora: abre.toTimeString().slice(0, 5) })
+      for (const c of esperando) retomarTriagem(loja, c.id)
+      loja.toast('O escritório abriu: a triagem começou de onde o cliente parou.', { modulo: 'crm', aba: 'conversas', conversa: esperando.at(-1)!.id }, 'Ver')
+    }],
+    [<ReceiptIcon key="n6" />, 'Guia emitida: avisar o cliente', () => {
+      const r = prepararEnvio(loja, { categoria: 'guia_emitida', clienteId: 'c1' })
+      if (r.modo === 'desligado') return loja.toast('O aviso de guia emitida está desligado: nada foi ao cliente.')
+      loja.toast(r.modo === 'cartao' ? 'A guia saiu e o aviso espera aprovação.' : 'A guia saiu e o aviso foi ao cliente.', { modulo: 'crm', aba: 'conversas', conversa: r.conversa }, 'Ver')
+    }],
+    [<LinkBreakIcon key="n7" />, compartilhado && !numeroNoAr(compartilhado) ? 'O número compartilhado volta' : 'O número compartilhado cai', () => {
+      if (!compartilhado) throw new Error('Nenhum número compartilhado ligado.')
+      const cai = numeroNoAr(compartilhado)
+      setNumeros((xs) => xs.map((n) => (n.id === compartilhado.id ? { ...n, estado: cai ? 'caida' : 'conectada', estado_desde: agoraCrm(), estado_detalhe: undefined } : n)))
+      registrar(cai ? `O número ${compartilhado.numero} caiu` : `O número ${compartilhado.numero} voltou`, 'whatsapp_web.sessao_saude')
+      if (cai) loja.avisar({ para: [], titulo: `${compartilhado.numero} caiu há 15 minutos`, detalhe: 'Nada entra nem sai por ele. Reconecte pelo QR em CRM › Números.', tipo: 'sistema', destino: { modulo: 'crm', aba: 'numeros' } })
+      loja.toast(cai ? 'O número compartilhado caiu; a triagem está em pausa.' : 'O número compartilhado voltou.', { modulo: 'crm', aba: 'numeros' }, 'Ver')
+    }],
+  ]
   const botoes: [ReactNode, string, () => void][] = [
     [
       <ChatsTeardropIcon key="a" />,
@@ -73,7 +118,7 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-muted-foreground px-2 pt-1 text-xs">CRM e comunicação interna (S05)</span>
-      {botoes.map(([icone, rotulo, fazer]) => (
+      {[...botoes, ...numeroUnico].map(([icone, rotulo, fazer]) => (
         <button
           key={rotulo}
           type="button"

@@ -1,10 +1,11 @@
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useState } from 'react'
-import { ValorEditavel, type Opcao } from '@/components/kit'
+import { ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
+import { useHorarioEscritorio } from '../numero-unico/horario'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /** "seg a sex" quando os dias são seguidos; senão, a lista. */
@@ -14,20 +15,11 @@ const resumoDias = (d: string[]) => {
   return seguidos ? `${d[0]} a ${d[d.length - 1]}` : d.join(', ')
 }
 
-/** Horas cheias e meias, das 06:00 às 22:00: as opções de abrir, fechar e intervalo. */
-const meiasHoras = Array.from({ length: 33 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
-const opcoesHora: Opcao[] = meiasHoras.map((h) => ({ valor: h, rotulo: h }))
-const ehHora = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
-/** "12:00–13:00" para o intervalo; "sem" quando não há. */
 const SEM = 'sem'
-const opcoesIntervalo = (atual?: [string, string]): Opcao[] => {
-  const janelas = meiasHoras.filter((h) => h >= '11:00' && h <= '14:00').map((h) => `${h}–${meiasHoras[meiasHoras.indexOf(h) + 2]}`)
-  const chave = atual ? `${atual[0]}–${atual[1]}` : null
-  return [{ valor: SEM, rotulo: 'Sem intervalo' }, ...(chave && !janelas.includes(chave) ? [chave] : []).concat(janelas).map((j) => ({ valor: j, rotulo: j.replace('–', ' às ') }))]
-}
+const somarHora = (h: string) => `${String(Number(h.slice(0, 2)) + 1).padStart(2, '0')}${h.slice(2)}`
 
-/** Horário de atendimento por setor, feriados e plantão (04, 4.5). Cada valor da linha muda no lugar. */
-export function Horario() {
+/** Horário por setor, plantão e feriados (04, 4.5; A.12: só com o horário do escritório ligado). Cada valor da linha muda no lugar. */
+export function Horario({ porSetor = true }: { porSetor?: boolean }) {
   const [horarios, setHorarios] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
   const [feriados, setFeriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
   const [novoFeriado, setNovoFeriado] = useState<{ data: string; nome: string } | null>(null)
@@ -36,83 +28,100 @@ export function Horario() {
 
   return (
     <div className="flex flex-col gap-5">
-      <CabecalhoSecao titulo="Horário de atendimento" descricao="Por setor. Fora do horário sai a mensagem automática, o integrante responde o que é status e o prazo de resposta só começa na abertura." />
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {horarios.map((h) => {
-          const setor = rotuloSetor[h.setor]
-          const deplantao = equipeCrm.filter((p) => p.setores.includes(h.setor))
-          return (
-            <li key={h.setor} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 text-sm">
-              <span className="w-40 font-medium">{setor}</span>
-              <span>
-                <ValorEditavel
-                  rotulo={`Dias de ${setor}`}
-                  valor={h.dias}
-                  config={{ tipo: 'multipla', opcoes: diasSemana.map((d) => ({ valor: d, rotulo: d })), outra: false }}
-                  formatar={resumoDias}
-                  onMudar={(v) => {
-                    if (!v.length) throw new Error('Escolha ao menos um dia.')
-                    mudar(h.setor, { dias: diasSemana.filter((d) => v.includes(d)) as DiaSemana[] })
-                  }}
-                />{' '}
-                ·{' '}
-                <ValorEditavel
-                  rotulo={`Abertura de ${setor}`}
-                  valor={h.inicio}
-                  config={{ tipo: 'escolha', opcoes: opcoesHora }}
-                  className="tabular-nums"
-                  onMudar={(v) => {
-                    if (!ehHora(v)) throw new Error('Escreva a hora como 08:30.')
-                    if (v >= h.fim) throw new Error('Abre depois de fechar.')
-                    mudar(h.setor, { inicio: v })
-                  }}
-                />{' '}
-                às{' '}
-                <ValorEditavel
-                  rotulo={`Fechamento de ${setor}`}
-                  valor={h.fim}
-                  config={{ tipo: 'escolha', opcoes: opcoesHora }}
-                  className="tabular-nums"
-                  onMudar={(v) => {
-                    if (!ehHora(v)) throw new Error('Escreva a hora como 18:00.')
-                    if (v <= h.inicio) throw new Error('Fecha antes de abrir.')
-                    mudar(h.setor, { fim: v })
-                  }}
-                />
-                <span className="text-muted-foreground">
-                  {' '}
-                  · intervalo{' '}
-                  <ValorEditavel
-                    rotulo={`Intervalo de almoço de ${setor}`}
-                    valor={h.intervalo ? `${h.intervalo[0]}–${h.intervalo[1]}` : SEM}
-                    config={{ tipo: 'escolha', opcoes: opcoesIntervalo(h.intervalo) }}
-                    className="tabular-nums"
-                    onMudar={(v) => {
-                      if (v === SEM) return mudar(h.setor, { intervalo: undefined })
-                      const m = v.match(/(\d{1,2}:\d{2})\D+(\d{1,2}:\d{2})/)
-                      const par = m ? ([m[1].padStart(5, '0'), m[2].padStart(5, '0')] as [string, string]) : null
-                      if (!par || !ehHora(par[0]) || !ehHora(par[1])) throw new Error('Escreva como 12:00 às 13:00.')
-                      if (par[0] >= par[1] || par[0] <= h.inicio || par[1] >= h.fim) throw new Error('O intervalo fica dentro do horário.')
-                      mudar(h.setor, { intervalo: par })
-                    }}
-                  />
-                </span>
-              </span>
-              <span className="text-muted-foreground">
-                plantão:{' '}
-                <ValorEditavel
-                  rotulo={`Plantão de ${setor}`}
-                  valor={h.plantao ?? SEM}
-                  config={{ tipo: 'entidade', buscar: 'Buscar pessoa', outra: false, opcoes: [{ valor: SEM, rotulo: 'Sem plantão' }, ...deplantao.map((p) => ({ valor: p.nome, rotulo: p.nome }))] }}
-                  onMudar={(v) => mudar(h.setor, { plantao: v === SEM ? undefined : v })}
-                />
-              </span>
-            </li>
-          )
-        })}
-        {semHorario.length > 0 && <li className="text-muted-foreground px-2 py-2.5 text-xs">{semHorario.map((s) => rotuloSetor[s]).join(', ')}: seguem o horário do Gestão e Atendimento.</li>}
-      </ul>
-      <p className="text-muted-foreground -mt-3 px-2 text-xs">O prazo de resposta pausa no intervalo. No plantão, uma pessoa recebe alerta urgente para conversas com etiqueta urgente (ex.: “intimação”).</p>
+      {porSetor && (
+        <>
+          <ul className="divide-border/70 flex flex-col divide-y">
+            {horarios.map((h) => {
+              const setor = rotuloSetor[h.setor]
+              const deplantao = equipeCrm.filter((p) => p.setores.includes(h.setor))
+              return (
+                <li key={h.setor} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5 text-sm">
+                  <span className="w-40 font-medium">{setor}</span>
+                  <span>
+                    <ValorEditavel
+                      rotulo={`Dias de ${setor}`}
+                      valor={h.dias}
+                      config={{ tipo: 'multipla', opcoes: diasSemana.map((d) => ({ valor: d, rotulo: d })), outra: false }}
+                      formatar={resumoDias}
+                      onMudar={(v) => {
+                        if (!v.length) throw new Error('Escolha ao menos um dia.')
+                        mudar(h.setor, { dias: diasSemana.filter((d) => v.includes(d)) as DiaSemana[] })
+                      }}
+                    />{' '}
+                    ·{' '}
+                    <ValorEditavel
+                      rotulo={`Abertura de ${setor}`}
+                      valor={h.inicio}
+                      config={{ tipo: 'hora', max: h.fim }}
+                      className="tabular-nums"
+                      onMudar={(v) => {
+                        if (v >= h.fim) throw new Error('Abre depois de fechar.')
+                        mudar(h.setor, { inicio: v })
+                      }}
+                    />{' '}
+                    às{' '}
+                    <ValorEditavel
+                      rotulo={`Fechamento de ${setor}`}
+                      valor={h.fim}
+                      config={{ tipo: 'hora', min: h.inicio }}
+                      className="tabular-nums"
+                      onMudar={(v) => {
+                        if (v <= h.inicio) throw new Error('Fecha antes de abrir.')
+                        mudar(h.setor, { fim: v })
+                      }}
+                    />
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · intervalo{' '}
+                      <ValorEditavel
+                        rotulo={`Começo do intervalo de ${setor}`}
+                        valor={h.intervalo?.[0] ?? ''}
+                        vazio="sem intervalo"
+                        config={{ tipo: 'hora', min: h.inicio, max: h.fim, limpar: 'Sem intervalo' }}
+                        className="tabular-nums"
+                        onMudar={(v) => {
+                          if (!v) return mudar(h.setor, { intervalo: undefined })
+                          // Sem fim escolhido (ou com o começo passando dele), o intervalo dura uma hora.
+                          const fim = h.intervalo && h.intervalo[1] > v ? h.intervalo[1] : somarHora(v)
+                          if (v <= h.inicio || fim >= h.fim) throw new Error('O intervalo fica dentro do horário.')
+                          mudar(h.setor, { intervalo: [v, fim] })
+                        }}
+                      />
+                      {h.intervalo && (
+                        <>
+                          {' '}
+                          às{' '}
+                          <ValorEditavel
+                            rotulo={`Fim do intervalo de ${setor}`}
+                            valor={h.intervalo[1]}
+                            config={{ tipo: 'hora', min: h.intervalo[0], max: h.fim }}
+                            className="tabular-nums"
+                            onMudar={(v) => {
+                              if (v <= h.intervalo![0] || v >= h.fim) throw new Error('O intervalo fica dentro do horário.')
+                              mudar(h.setor, { intervalo: [h.intervalo![0], v] })
+                            }}
+                          />
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <span className="text-muted-foreground">
+                    plantão:{' '}
+                    <ValorEditavel
+                      rotulo={`Plantão de ${setor}`}
+                      valor={h.plantao ?? SEM}
+                      config={{ tipo: 'entidade', buscar: 'Buscar pessoa', outra: false, opcoes: [{ valor: SEM, rotulo: 'Sem plantão' }, ...deplantao.map((p) => ({ valor: p.nome, rotulo: p.nome }))] }}
+                      onMudar={(v) => mudar(h.setor, { plantao: v === SEM ? undefined : v })}
+                    />
+                  </span>
+                </li>
+              )
+            })}
+            {semHorario.length > 0 && <li className="text-muted-foreground px-2 py-2.5 text-xs">{semHorario.map((s) => rotuloSetor[s]).join(', ')}: seguem o horário do Gestão e Atendimento.</li>}
+          </ul>
+          <p className="text-muted-foreground -mt-3 px-2 text-xs">O prazo de resposta pausa no intervalo. No plantão, uma pessoa recebe alerta urgente para conversas com etiqueta urgente (ex.: “intimação”).</p>
+        </>
+      )}
 
       <div className="flex flex-col gap-2">
         <CabecalhoSecao
@@ -166,6 +175,7 @@ const validarEtiqueta = (v: string) => (!v.startsWith('Etiqueta #') || v.trim().
 
 /** Prazos de resposta (SLA) por setor e por etiqueta (04, 4.6). Os prazos mudam no lugar; a gaveta só cria regra nova. */
 export function Sla() {
+  const [horario] = useHorarioEscritorio()
   const loja = useLoja()
   const [regras, setRegras] = usePersistente('crm.cfg.atend.regras', regrasSla)
   const [ed, setEd] = useState<RegraSla | null>(null)
@@ -179,13 +189,16 @@ export function Sla() {
     <div className="flex flex-col gap-3">
       <CabecalhoSecao
         titulo="Prazos de resposta (SLA)"
-        descricao="Ordenam a caixa e avisam quando estouram. Correm só no horário do setor e pausam em “aguardando cliente”."
+        descricao="Ordenam a caixa e avisam quando estouram."
         acao={
           <Button size="sm" className="rounded-full" onClick={() => setEd({ id: '', onde: 'Etiqueta #', respostaMin: 30, resolucaoDias: 1, tipo: 'etiqueta' })}>
             <PlusIcon /> Regra por etiqueta
           </Button>
         }
       />
+      <p className="text-muted-foreground text-xs">
+        {horario.ligado ? 'Correm só no horário de atendimento' : 'Correm a qualquer hora, porque o horário de atendimento está desligado'}; pausam em “aguardando cliente”.
+      </p>
       <table className="w-full text-sm">
         <thead>
           <tr className="text-muted-foreground text-left text-xs">

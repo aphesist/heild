@@ -423,7 +423,7 @@ function Ia({ t }: { t: TamanhoWidget }) {
               {g.promocoes.map((p) => (
                 <li key={p.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1.5 text-xs">
                   <span className="min-w-0 grow basis-40">
-                    {p.integrante}: {p.atividade} · {p.base}
+                    {p.integrante}: {[p.atividade.replace(/\s*·\s*$/, ''), p.base].filter(Boolean).join(' · ')}
                   </span>
                   {p.decidida ? (
                     <Badge variant={p.decidida === 'aceita' ? 'sucesso' : 'outline'}>{p.decidida}</Badge>
