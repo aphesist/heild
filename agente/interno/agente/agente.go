@@ -298,6 +298,9 @@ func (a *agente) aplicar(s doServidor) {
 	}
 	a.servidor = s
 	a.mu.Unlock()
+	if len(s.Raizes) == 0 {
+		a.log.Warn("vinculado, sem pastas repassadas: nada é lido até o escritório configurar as pastas na Heild")
+	}
 	for _, r := range antigas {
 		_ = r.Fechar()
 	}

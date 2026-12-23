@@ -212,6 +212,11 @@ const escrita = (nome: string, metodo: string, descricao_modelo: string, entrada
   chamada: (e) => ({ operacao: `agenteLocal.${metodo}`, argumentos: [e] }),
 })
 
+export const SEM_PASTAS = 'vinculado, sem pastas repassadas'
+
+/** O que a tela mostra do vínculo. Sem pasta nenhuma o agente está de pé e não faz nada: diga. */
+export const estadoDoDispositivo = (d: Record<string, unknown>) => (d.revogado_em ? 'revogado' : (d.raizes as unknown[] | null)?.length ? 'vinculado' : SEM_PASTAS)
+
 export const estaOnline = (d: Record<string, unknown>, agora = Date.now()) => !d.revogado_em && !!d.ultimo_contato_em && agora - Date.parse(String(d.ultimo_contato_em)) <= ONLINE_ATE_MS
 
 export const ferramentasDoAgente: FerramentaTipada[] = [
@@ -238,6 +243,7 @@ export const ferramentasDoAgente: FerramentaTipada[] = [
       sistema: d.sistema,
       versao_agente: d.versao_agente,
       canal_atualizacao: d.canal_atualizacao,
+      estado: estadoDoDispositivo(d),
       online: estaOnline(d),
       ultimo_contato_em: d.ultimo_contato_em,
       pareado_em: d.pareado_em,

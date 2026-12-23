@@ -129,7 +129,8 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
     const d = await this.banco((tx) => this.dispositivo(tx))
     const visto = d.ultimo_contato_em ? new Date(d.ultimo_contato_em).toISOString() : null
     const disponivel = !d.revogado_em && !!visto && Date.now() - Date.parse(visto) <= ONLINE_ATE_MS
-    return { disponivel, visto_em: visto, detalhe: d.revogado_em ? 'Agente revogado.' : disponivel ? null : 'Servidor do escritório desligado ou sem rede.' }
+    const detalhe = d.revogado_em ? 'Agente revogado.' : !disponivel ? 'Servidor do escritório desligado ou sem rede.' : d.raizes.length ? null : 'Agente vinculado, sem pastas repassadas.'
+    return { disponivel, visto_em: visto, detalhe }
   }
 
   async listar(p: PedidoPagina): Promise<PaginaItens> {

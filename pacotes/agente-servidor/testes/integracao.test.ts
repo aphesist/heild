@@ -180,10 +180,14 @@ describe('agente local de ponta a ponta', () => {
     await agente.ajustar({ varredura_minutos: 0.05, atualizacao_minutos: 0.02, disco_mib_s: 40 })
     agente.iniciar()
     await online()
+    // Vinculado e de pé, mas sem pasta nenhuma: aparece no estado e no log do agente.
+    expect((await saude()).estado).toBe('vinculado, sem pastas repassadas')
+    await esperarAte(async () => (await readFile(agente.log, 'utf8')).includes('vinculado, sem pastas repassadas'), 30_000, 'aviso no log do agente')
     const inicio = Date.now()
     const r = await compartilhar([raiz])
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     raizId = (await saude()).raizes[0].id
+    expect((await saude()).estado).toBe('vinculado')
 
     // Queda no meio: rede cortada e processo morto sem aviso.
     await esperarAte(async () => (await vivos()) >= 200, 60_000, 'primeiros lotes')

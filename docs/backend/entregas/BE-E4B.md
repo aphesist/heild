@@ -167,7 +167,9 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
   1. a BE-E2 criar o gancho em `armazenamento.configurar` que chame, na mesma transação,
      `repassarPastas(tx, { dispositivo_id, raizes: [{ id, localizacao, gravaveis }] })` com
      **todas** as raízes ativas da conexão (pasta pausada ou removida sai do índice). Sem o
-     gancho, o agente não recebe pasta nenhuma;
+     gancho, o agente não recebe pasta nenhuma: `agente.saude` mostra `estado: "vinculado, sem
+     pastas repassadas"` e o agente avisa no log. `testes/gancho.test.ts` fica pulado enquanto
+     ninguém fora do pacote chama `repassarPastas`, e passa a cobrar o repasse quando chamar;
   2. chamar `ligarConectorDoAgente` na API e no processo de trabalho;
   3. ligar as URLs pré-assinadas do S3.
   Hoje é uma conexão por tipo por escritório: dois servidores no mesmo escritório pediriam
