@@ -64,9 +64,12 @@ export function ValorEditavel<V extends QualquerValor>({
   // O Desfazer chega depois de outras mudanças: usa sempre o onMudar mais recente (quem fecha sobre o estado não desfaz os outros campos).
   const ultimoOnMudar = useRef(onMudar)
   ultimoOnMudar.current = onMudar
+  // Compara pelo conteúdo: a lista montada na hora é outra a cada render, e pela referência o componente se redesenhava sem parar.
+  const conteudo = JSON.stringify(valor)
   useEffect(() => {
     if (!pendente.current) setMostrado(valor)
-  }, [valor])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conteudo])
 
   const texto = mostrado === null || mostrado === undefined ? '' : formatar ? formatar(mostrado) : textoDoValor(config, mostrado)
   const visivel = texto || vazio
