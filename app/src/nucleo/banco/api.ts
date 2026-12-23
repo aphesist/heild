@@ -345,10 +345,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     for (const [tabela, ferramenta] of Object.entries(LISTA_DA_TABELA) as [NomeTabela, string][]) {
       const linhas: Registro[] = []
       let cursor: string | null = null
-      // Os pulsos são da equipe: o app do cliente nem pede.
-      if (tabela === 'pulso_portal' && atorLeitor().tipo === 'pessoa_cliente') continue
+      // Os pulsos são da equipe (o app do cliente nem pede), e "Meu tempo" mostra os de quem está na tela.
+      const quem = atorLeitor()
+      if (tabela === 'pulso_portal' && quem.tipo === 'pessoa_cliente') continue
+      const recorte = tabela === 'pulso_portal' && quem.tipo === 'pessoa' ? { usuario_id: quem.usuario_id } : {}
       for (let i = 0; i < AQUECER_PAGINAS; i++) {
-        const entrada: Record<string, unknown> = { visao: 'tela', limite: 100, ...(tabela === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }
+        const entrada: Record<string, unknown> = { visao: 'tela', limite: 100, ...recorte, ...(tabela === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }
         const p = await pagina(escritorio, ferramenta, entrada).catch((e) => {
           console.warn(`[heild] não aqueci ${tabela}:`, e instanceof Error ? e.message : e)
           return null

@@ -251,7 +251,7 @@ Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas
 
 ## O que o adaptador `api` da tela precisa chamar
 
-**Ligado no PR da tela:** o mapa está em `app/src/nucleo/banco/traducao-timesheet.ts` e entra no `traducao.ts` (da BE-SYNC) como segunda fonte, depois dos casos dela. As telas não mudaram. `servidor/test/timesheet-tela.test.ts` tira do código das telas a lista de chamadas de escrita do módulo e confere que cada uma vira ferramenta com entrada que o esquema aceita: chamada nova sem tradução derruba o teste.
+**Ligado no PR da tela:** o mapa está em `app/src/nucleo/banco/traducao-timesheet.ts` e entra no `traducao.ts` (da BE-SYNC) como segunda fonte, depois dos casos dela. Nas telas só mudou um texto: a sessão "recusada por…" diz também quando o Gestor a ajustou depois (`contestacao.ajuste`) ou desfez o descarte (`contestacao.volta`); conferido pelos tipos, não no navegador. `servidor/test/timesheet-tela.test.ts` tira do código das telas a lista de chamadas de escrita do módulo e confere que cada uma vira ferramenta com entrada que o esquema aceita: chamada nova sem tradução derruba o teste.
 
 O tradutor precisou de três coisas que o servidor não fazia, agora feitas no módulo: `timesheet.nao_era_esta` ("Não era esta", do assistente); o item que pede à pessoa para conferir a sessão anômala quando quem revisa escolhe "pedir correção"; e `core.equivalencia` com `nao_medido`. Também: o lançamento aceita o id que a tela gerou, o esquema de atividade aceita as internas (`INT-…`), e o item cuja sessão já foi resolvida se encerra no lote em vez de ficar marcado.
 
@@ -259,7 +259,7 @@ No adaptador (`api.ts`, da BE-SYNC), três marcas opcionais da tradução: `prov
 
 Escolhas do tradutor, **a confirmar** (a tela não pergunta): a sobreposição vai `manter` em confirmar, corrigir, editar e parar o cronômetro (nada se apaga; sobre hora confirmada o servidor recusa); o motivo de quem descarta na revisão é o texto da própria anomalia; portal pedido sem motivo vai como "sem motivo informado".
 
-Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo", só os da própria pessoa). Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), como o histórico; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa).
+Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo"), com o recorte das outras leituras do tempo: a pessoa, o Gestor da equipe que gere e o Administrador. Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), que pede só os de quem está na tela; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa). O `s06` retira `pulso_portal` da resposta da sincronização (como fora da demonstração) e confere que "Meu tempo" mostra os portais; sem a leitura, a checagem falha.
 
 ### Roteiros `s06` e `s06b` no modo `api`
 
@@ -281,7 +281,7 @@ Na demonstração em modo `api`, a simulação da extensão (laboratório) deixa
 
 Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
 
-Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparece hoje como "recusada por…", sem falar do ajuste; a tela precisa mostrar `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
+Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparecia como "recusada por…", sem falar do ajuste; a tela agora mostra `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
 
 Da quinta revisão: `contestacao` pode vir com `anteriores[]`, `ajuste` e `so_gestor`; uma sessão ajustada continua com `status: 'recusada'` (o pedido foi recusado) e a tela deve mostrar também o `ajuste`. `decidir_contestacao` numa sessão já ajustada exige `ajuste`.
 
@@ -343,6 +343,8 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `app/src/nucleo/banco/traducao.ts` (BE-SYNC) | o mapa do Timesheet como segunda fonte, `obter` repassado, três marcas opcionais em `Traducao` |
 | `app/src/nucleo/banco/api.ts` (BE-SYNC) | as três marcas na fila; a linha que o servidor não devolveu sai do cache; `recusados` do lote vira aviso; `pulso_portal` em `LISTA_DA_TABELA`, sem perder o que a fotografia da demonstração já trouxe |
 | `pacotes/dominio/src/index.ts` | exporta `novoId` |
+| `app/src/telas/timesheet/{dados.ts, acoes.tsx, MeuTempoTela.tsx}` e `modelo/entidades.ts` | o texto do ajuste depois da recusa (`contestacao.ajuste` e `.volta`) |
+| `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo" |
 
 ## Desvios do desenho e propostas
 
@@ -366,7 +368,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 ## O que falta
 
-- **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado.
+- **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado. **Resíduo ligado a isso (pendência do dono):** a sessão contestada que cruza a virada e fica fora do fechamento deixa o trecho dela no mês aberto sem como lançar (desvio 15).
 
 - **Tela:** a leitura por página de `pulso_portal` (os tempos nos portais de "Meu tempo" ficam vazios no modo `api`) e a página `extensao/vincular` (vincular e aceitar o termo).
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "86e68b77e29e616c",
+    "version": "5a8f6cb2f75e89b9",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -111554,7 +111554,7 @@
     "/v1/ferramentas/timesheet.listar_pulsos": {
       "post": {
         "operationId": "timesheet_listar_pulsos",
-        "summary": "Lista o seu tempo nos portais, medido pela extensão, por dia.",
+        "summary": "Lista o tempo nos portais, medido pela extensão, por dia (o próprio; o Gestor vê o da equipe que gere).",
         "tags": [
           "timesheet"
         ],
@@ -111567,6 +111567,12 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "usuario_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                  },
                   "dia": {
                     "type": "string",
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"

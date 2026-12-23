@@ -11,6 +11,14 @@ const { chromium } = require('playwright')
   const b = await chromium.launch()
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
   const p = await ctx.newPage()
+  // No modo `api`, como fora da demonstração: a sincronização não traz `pulso_portal`, e a tela o lê por página.
+  await p.route('**/v1/sincronizar*', async (rota) => {
+    const r = await rota.fetch()
+    if (r.status() !== 200) return rota.fulfill({ response: r })
+    const j = await r.json()
+    if (j.tabelas) delete j.tabelas.pulso_portal
+    return rota.fulfill({ response: r, json: j })
+  })
   const erros = []
   p.on('pageerror', (e) => erros.push(e.message))
   p.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && erros.push(m.text()))
@@ -132,6 +140,7 @@ const { chromium } = require('playwright')
   await p.getByRole('button', { name: 'Religar' }).click()
   await espera(400)
   ok(await p.getByText('ativa', { exact: true }).count(), 'religar a extensão')
+  ok((await p.getByTestId('ts-pulsos').locator('li').count()) >= 3, 'Meu tempo mostra os tempos nos portais')
   // S06-A09: portais
   await p.getByRole('button', { name: 'Ver portais' }).click()
   ok(await dialogo().getByText('cav.receita.fazenda.gov.br').count(), 'S06-A09 lista de portais da extensão')

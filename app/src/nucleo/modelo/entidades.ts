@@ -478,6 +478,9 @@ export interface ContestacaoSessao {
   decidido_por_nome?: string
   decidido_em?: DataHora | null
   motivo_recusa?: string
+  /** Depois da recusa (o pedido continua recusado): o que o Gestor mudou, ou o descarte que ele desfez. */
+  ajuste?: { por_nome: string; em: DataHora } | null
+  volta?: { por_nome: string; em: DataHora } | null
 }
 
 /** Sessão de trabalho (Fundações 5.4): pessoa ou integrante, um intervalo com cliente e atividade. Nada se apaga: correção substitui. */

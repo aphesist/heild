@@ -121,11 +121,13 @@ const app = api()
 let adm: string
 let rafael: string
 let ana: string
+let gestor: string // u8, gere o BPO (o setor do u9)
 
 beforeAll(async () => {
   adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   rafael = await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
   ana = await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })
+  gestor = await entrar(app, { escritorio_id: ESC, usuario_id: 'u8' })
 })
 afterAll(() => app.close())
 
@@ -181,18 +183,25 @@ describe('o que a tela pede ao servidor', () => {
     expect((await banco()`select situacao, resultado from item_confirmacao where id = 'ic-velho'`)[0]).toMatchObject({ situacao: 'descartado', resultado: 'já resolvido na sessão' })
   })
 
-  it('os tempos nos portais se leem por página, só os próprios, qualquer que seja o papel', async () => {
+  it('os tempos nos portais se leem por página: o próprio; o Gestor vê a equipe que gere; o Administrador, todos', async () => {
     const pulso = (id: string, usuario: string) =>
       banco()`insert into pulso_portal ${banco()({ escritorio_id: ESC, id, usuario_id: usuario, dia: '2026-12-18', portal: 'e-CAC', metodo: 'url', minutos: 4, primeiro: h('18', '09:00'), ultimo: h('18', '09:04') } as never)}`
     await pulso('pp-tela-raf', 'u7')
     await pulso('pp-tela-adm', 'u1')
-    const ids = async (token: string) => {
-      const r = await ferramenta(app, token, 'timesheet.listar_pulsos', { dia: '2026-12-18', visao: 'tela', limite: 100 })
+    await pulso('pp-tela-bpo', 'u9')
+    const ids = async (token: string, mais: Record<string, unknown> = {}) => {
+      const r = await ferramenta(app, token, 'timesheet.listar_pulsos', { dia: '2026-12-18', visao: 'tela', limite: 100, ...mais })
       ok(r)
-      return (r.corpo.dados.linhas as { id: string }[]).map((l) => l.id)
+      return (r.corpo.dados.linhas as { id: string }[]).map((l) => l.id).sort()
     }
     expect(await ids(rafael)).toEqual(['pp-tela-raf'])
-    expect(await ids(adm)).toEqual(['pp-tela-adm'])
+    // Colaborador não lê o de colega, nem pedindo.
+    expect(await ids(ana, { usuario_id: 'u7' })).toEqual([])
+    expect(await ids(gestor, { usuario_id: 'u9' })).toEqual(['pp-tela-bpo'])
+    expect(await ids(gestor, { usuario_id: 'u7' })).toEqual([])
+    expect(await ids(adm)).toEqual(['pp-tela-adm', 'pp-tela-bpo', 'pp-tela-raf'])
+    // O aquecimento do adaptador pede só os de quem está na tela.
+    expect(await ids(adm, { usuario_id: 'u1' })).toEqual(['pp-tela-adm'])
   })
 
   it('a tarefa do core pode ficar como não medida', async () => {

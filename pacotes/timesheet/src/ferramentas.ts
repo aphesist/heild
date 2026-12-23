@@ -261,21 +261,22 @@ export const ferramentasDeLeitura: FerramentaLeitura[] = [
     tipo: 'leitura',
     nome: 'timesheet.listar_pulsos',
     versao: 1,
-    descricao_modelo: 'Lista o seu tempo nos portais, medido pela extensão, por dia.',
-    entrada: z.object({ dia: DataEsquema.optional(), ...Paginacao }).strict() as unknown as z.ZodObject,
+    descricao_modelo: 'Lista o tempo nos portais, medido pela extensão, por dia (o próprio; o Gestor vê o da equipe que gere).',
+    entrada: z.object({ usuario_id: Id.optional(), dia: DataEsquema.optional(), ...Paginacao }).strict() as unknown as z.ZodObject,
     erros: ['CURSOR_INVALIDO'],
     exposta_mcp: true,
     tabela: 'pulso_portal',
     autorizar_com: 'timesheet.listar_sessoes',
     alvo: () => ({}),
-    // Só os da própria pessoa, qualquer que seja o papel: é o que "Meu tempo" mostra.
     filtros: (x, ctx) => {
-      const e = x as { dia?: string }
-      const a = ctx?.ator
-      const eu = a?.tipo === 'pessoa' ? a.perfil.usuario_id : a?.tipo === 'integrante' ? a.dono?.usuario_id : undefined
-      return [{ coluna: 'usuario_id', op: '=' as const, valor: eu ?? '' }, ...(e.dia ? [{ coluna: 'dia', op: '=' as const, valor: e.dia }] : [])]
+      const e = x as { usuario_id?: string; dia?: string }
+      return [
+        ...soOMeu(ctx, 'usuario_id'),
+        ...(e.usuario_id ? [{ coluna: 'usuario_id', op: '=' as const, valor: e.usuario_id }] : []),
+        ...(e.dia ? [{ coluna: 'dia', op: '=' as const, valor: e.dia }] : []),
+      ]
     },
-    compacta: (l) => ({ id: l.id, dia: l.dia, portal: l.portal, cliente_id: l.cliente_id ?? null, minutos: l.minutos, primeiro: l.primeiro, ultimo: l.ultimo }),
+    compacta: (l) => ({ id: l.id, usuario_id: l.usuario_id, dia: l.dia, portal: l.portal, cliente_id: l.cliente_id ?? null, minutos: l.minutos, primeiro: l.primeiro, ultimo: l.ultimo }),
   },
 ]
 
