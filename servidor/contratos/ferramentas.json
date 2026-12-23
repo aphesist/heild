@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "d293d758c4eb18a2",
+  "catalogo_hash": "f8f5039912ebffb7",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -1477,7 +1477,7 @@
     {
       "name": "cartao_atualizar",
       "nome": "cartao.atualizar",
-      "description": "Muda campos editáveis (extras). O resto muda só pela ferramenta da transição.",
+      "description": "Muda campos editáveis (argumentos, comentario, extras). O resto muda só pela ferramenta da transição.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1491,6 +1491,31 @@
           "campos": {
             "type": "object",
             "properties": {
+              "argumentos": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comentario": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "extras": {
                 "anyOf": [
                   {

@@ -1,0 +1,122 @@
+import { alvoDaLinha, canonizar, motivoParaNaoDecidir, projetarLinha, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { atorCliente, clienteVeDocumento } from '@heild/arquivos'
+import type { Tx } from '../banco/pg.ts'
+import type { BancoServidor } from './banco-servidor.ts'
+import { colunasDe } from './colunas.ts'
+import { ErroApi } from './erro.ts'
+import { podeLer } from './recorte.ts'
+
+/**
+ * A pessoa do cliente só mexe no que é do cliente dela (BE-SYNC). A autorização confere o alvo que o
+ * repositório declara; aqui o servidor confere cada linha que a operação ia gravar, como estava e como
+ * fica, inclusive as que ela mexe por dentro, e o registro a que a linha se liga (a conversa da mensagem,
+ * o lote da conta). Tabela que diz o cliente leva o dela na linha: a ligação só responde pela que não diz
+ * (a mensagem). O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Vale para
+ * qualquer porta e operação, antes de gravar a primeira linha.
+ */
+
+type Linha = Registro & Record<string, unknown>
+
+/** Colunas que ligam a linha a um registro que tem cliente. */
+const LIGACOES: Record<string, string | Partial<Record<string, string>>> = {
+  conversa_id: 'conversa',
+  conversa_anterior_id: 'conversa',
+  tarefa_id: 'tarefa',
+  tarefa_pai_id: 'tarefa',
+  documento_id: { registro_entrega: 'documento', bpo_entrega: 'documento', documento_arquivo: 'documento', pendencia_resposta: 'documento', link_compartilhado: 'documento' },
+  cobranca_id: 'cobranca',
+  contrato_id: 'contrato_honorarios',
+  lote_id: { bpo_conta: 'bpo_lote' },
+  conta_id: { bpo_documento: 'bpo_conta' },
+}
+/** Linha que existe e não diz de quem é: só o estado de tela, que o app do cliente também guarda. */
+const SEM_CLIENTE = new Set<string>(['registro_tela'])
+/**
+ * As tabelas em que a tela do cliente grava por uma porta genérica. Só existe na demonstração: com login
+ * próprio ele só usa as ferramentas da E2 (`conferirPorta`), que gravam também nas tabelas delas.
+ */
+const GRAVA = new Set<string>([
+  'registro_tela', 'notificacao', 'tarefa', 'conversa', 'mensagem', 'pessoa', 'identidade', 'documento', 'registro_entrega', 'cliente', 'nota_emitida', 'servico_avulso',
+  'bpo_lote', 'bpo_conta', 'bpo_alcada', 'bpo_perfil', 'bpo_item_fila', 'bpo_conexao_erp', 'bpo_volume',
+])
+
+const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+/**
+ * O navegador regrava a linha que recebeu, já cortada: o que ele não vê fica como estava. `antes` é o do
+ * banco, `visto` o que ele recebeu e `novo` o que mandou.
+ */
+function devolver(antes: unknown, visto: unknown, novo: unknown): unknown {
+  if (canonizar(antes ?? null) === canonizar(visto ?? null)) return novo
+  if (canonizar(novo ?? null) === canonizar(visto ?? null)) return antes
+  if (!objeto(antes) || !objeto(novo)) return novo
+  const v = objeto(visto) ? visto : {}
+  const r: Record<string, unknown> = { ...novo }
+  for (const k of Object.keys(antes)) {
+    const x = devolver(antes[k], v[k], novo[k])
+    if (x !== undefined) r[k] = x
+  }
+  return r
+}
+
+/**
+ * O registro como estava é da vista dela? Na tabela que o app do cliente não recebe, a escrita é a que a
+ * operação dela faz por dentro (o cartão do lote), e o cartão só muda se a nomeia.
+ */
+function podeMexer(ctx: Contexto, tabela: NomeTabela, antes: Linha): boolean {
+  if (tabela === 'cartao_aprovacao') return motivoParaNaoDecidir(ctx, antes as CartaoADecidir) === null
+  return (REGRAS_DE_LEITURA[tabela]?.cliente ?? 'nunca') === 'nunca' || podeLer({ ctx }, tabela, antes)
+}
+/** Ela conclui só o que o escritório espera dela. */
+const esperaPorEla = (t: Linha) => t.status === 'aguardando_cliente'
+
+export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[], por: { daE2: boolean; linhas: boolean }): Promise<void> {
+  if (ctx.ator.tipo !== 'pessoa_cliente') return
+  const meu = ctx.ator.cliente_id
+  const recusar = (tabela: string): never => {
+    throw new ErroApi('NEGADO', { campo: tabela, mensagem: 'Este registro não é da sua empresa.' })
+  }
+  if (!meu) return recusar('cliente_id')
+  const login = atorCliente(ctx)!
+  const colunas = await colunasDe(tx)
+  for (const { tabela, id, linha } of escritas) {
+    if (tabela === 'evento') continue
+    const antes = bs.antes(tabela, id) as Linha | undefined
+    if (!por.daE2 && !GRAVA.has(tabela) && !(tabela === 'cartao_aprovacao' && escritas.some((x) => x.tabela === 'bpo_lote'))) recusar(tabela)
+    // A linha inteira que a tela regravou; na operação, só o `extras`, que ela também monta do que recebeu.
+    if (!por.daE2 && antes && linha) {
+      const visto = projetarLinha({ ctx }, tabela, antes)
+      if (por.linhas) Object.assign(linha, devolver(antes, visto, linha))
+      else if ('extras' in antes) (linha as Linha).extras = devolver(antes.extras, visto.extras, (linha as Linha).extras) as Linha['extras']
+    }
+    const doCliente = (l: Linha | null | undefined) => (l ? alvoDaLinha(tabela, l).cliente_id : null)
+    let dele = false
+    for (const l of [antes, linha as Linha | null]) {
+      const cliente = doCliente(l)
+      if (cliente && cliente !== meu) recusar(tabela)
+      if (cliente) dele = true
+    }
+    // A linha nova diz de quem é, e a que dizia não deixa de dizer.
+    const dizCliente = colunas.get(tabela)?.has('cliente_id') || colunas.get(tabela)?.has('titular_cliente_id')
+    if (linha && dizCliente && !doCliente(linha as Linha) && (!antes || doCliente(antes))) recusar(tabela)
+    for (const [coluna, destino] of Object.entries(LIGACOES)) {
+      const alvo = typeof destino === 'string' ? destino : destino[tabela]
+      if (!alvo) continue
+      const valores = new Set([antes?.[coluna], (linha as Linha | null)?.[coluna]].filter((v): v is string => typeof v === 'string' && !!v))
+      // Na linha dele, a ligação que já estava lá não é escolha de quem chama.
+      if (dele && antes && canonizar(antes[coluna] ?? null) === canonizar((linha as Linha | null)?.[coluna] ?? null)) continue
+      for (const v of valores) {
+        // O que nasce na mesma operação ainda não está no banco, e é conferido na vez dele.
+        const novo = escritas.find((x) => x.tabela === alvo && x.id === v)?.linha as Linha | undefined
+        const [r] = novo ? [novo] : await tx`select * from ${tx(alvo)} where id = ${v}`
+        if (!r || r.cliente_id !== meu || (alvo === 'documento' && !clienteVeDocumento(login, r as Linha))) recusar(`${tabela}.${coluna}`)
+        dele = true
+      }
+    }
+    // O próprio login não é de uma empresa só: é da pessoa.
+    if (!dele && !SEM_CLIENTE.has(tabela) && !(por.daE2 && (tabela as string) === 'login_cliente' && id === login.login_id)) recusar(tabela)
+    if (antes && !podeMexer(ctx, tabela, antes)) recusar(tabela)
+    if (!por.daE2 && tabela === 'documento' && !antes && linha && ((linha as Linha).origem !== 'upload_cliente_app' || (linha as Linha).visivel_ao_cliente === false)) recusar('documento')
+    if (tabela === 'tarefa' && linha && (linha as Linha).status === 'concluida' && antes?.status !== 'concluida' && !(antes && esperaPorEla(antes)))
+      throw new ErroApi('NEGADO', { campo: 'tarefa.status', mensagem: 'Só dá para concluir o que o escritório está esperando da sua empresa.' })
+  }
+}

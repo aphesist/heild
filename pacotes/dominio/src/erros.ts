@@ -56,6 +56,7 @@ export const CODIGOS = {
   LIMITE_TAXA: 'Limite de chamadas atingido.',
   ORIGEM_INDISPONIVEL: 'O armazenamento do escritório não respondeu, ou o arquivo não está mais lá.',
   DEMONSTRACAO_DESLIGADA: 'Só existe no ambiente de demonstração.',
+  SERVICO_INDISPONIVEL: 'Uma parte do servidor está fora do ar: tente mais tarde.',
   ERRO_INTERNO: 'Erro interno do servidor (registrado).',
 } as const
 
@@ -135,6 +136,7 @@ export function statusDoCodigo(c: CodigoErro): number {
     case 'LIMITE_TAXA':
       return 429
     case 'ORIGEM_INDISPONIVEL':
+    case 'SERVICO_INDISPONIVEL':
       return 503
     case 'ERRO_INTERNO':
       return 500

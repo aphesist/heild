@@ -91,8 +91,8 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
     if (!canal) return
     setMostrando({ ...a, canal })
   }, [central, pref, acesso.push])
-  // O aviso some em 5 s. O tempo é do aviso, não da lista: se a lista mudar nesse meio (outro
-  // aviso lido, a sincronização), ele não pode ficar preso na tela.
+  // O aviso some em 5 s. O tempo é do aviso mostrado, não da lista: se a central mudar nesse meio
+  // (outro aviso lido, a sincronização), ele não pode ficar preso na tela.
   useEffect(() => {
     if (!mostrando) return
     const t = setTimeout(() => setMostrando(null), 5000)
@@ -107,12 +107,12 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
         setMostrando(null)
         if (mostrando.destino) ctx.ir(mostrando.destino.tela as Tela, mostrando.destino.item ?? null)
       }}
-      className="bg-raised shadow-painel absolute top-2 right-2 left-2 z-50 flex cursor-pointer items-start gap-2.5 rounded-[18px] px-3 py-2.5 text-left"
+      className="bg-raised shadow-painel absolute top-2 right-2 left-2 z-50 flex cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2.5 text-left"
       aria-label={`Notificação: ${mostrando.titulo}`}
     >
-      <span className="bg-sunken flex size-8 shrink-0 items-center justify-center rounded-[10px]">{mostrando.canal === 'push' ? <BellIcon className="size-4" weight="fill" /> : <ChatCircleTextIcon className="size-4" weight="fill" />}</span>
+      <span className="bg-sunken flex size-8 shrink-0 items-center justify-center rounded-md">{mostrando.canal === 'push' ? <BellIcon className="size-4" weight="fill" /> : <ChatCircleTextIcon className="size-4" weight="fill" />}</span>
       <span className="min-w-0 flex-1">
-        <span className="text-muted-foreground flex items-center gap-1 text-[11px]">
+        <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
         <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
@@ -133,7 +133,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
   const naoLidos = central.filter((a) => !a.lido && !a.silenciado).length
   const hoje = central.filter((a) => a.quando.startsWith('18/11') || a.quando.startsWith('hoje'))
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <TituloTela
         voltar={() => ctx.ir('inicio')}
         acao={
@@ -145,7 +145,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
         Avisos
       </TituloTela>
       {pref.resumoDiario.ligado && hoje.length > 0 && (
-        <p className="bg-sunken rounded-[14px] px-3 py-2 text-xs">
+        <p className="bg-sunken rounded-lg px-3 py-2 text-xs">
           Resumo de hoje (às {pref.resumoDiario.hora}): {hoje.length} {hoje.length === 1 ? 'novidade' : 'novidades'}, {hoje.filter((a) => a.categoria === 'conversa').length} na conversa. Urgente chega na hora, mesmo no silêncio.
         </p>
       )}
@@ -170,7 +170,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
       {lista.length === 0 && <EstadoVazio compacto icone={BellIcon} titulo="Nada por aqui" descricao="Quando o escritório mandar algo, aparece aqui e no aparelho." />}
       <div className="flex flex-col gap-1.5">
         {lista.map((a) => (
-          <div key={a.id} className={cn('bg-surface shadow-cartao flex flex-col gap-1 rounded-[16px] px-3 py-2.5', a.silenciado && 'opacity-70')}>
+          <div key={a.id} className={cn('bg-surface shadow-cartao flex flex-col gap-1 rounded-lg px-3 py-2.5', a.silenciado && 'text-muted-foreground grayscale')}>
             <button
               type="button"
               className="flex cursor-pointer items-start gap-2 text-left"
@@ -183,7 +183,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
               <span className="min-w-0 flex-1">
                 <span className={cn('block text-sm', !a.lido && 'font-medium')}>{a.titulo}</span>
                 {a.corpo && <span className="text-muted-foreground block text-xs">{a.corpo}</span>}
-                <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}
                   {a.prioridade === 'urgente' && <Selo tom="erro">urgente</Selo>}
                   {a.quantidade && a.quantidade > 1 && <Selo>{a.quantidade} itens</Selo>}
@@ -194,7 +194,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
             {a.competencia && (
               <button
                 type="button"
-                className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1 pl-4 text-[11px] underline-offset-2 hover:underline"
+                className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1 pl-4 text-xs underline-offset-2 hover:underline"
                 onClick={() => {
                   const silenciada = pref.competenciasSilenciadas.includes(a.competencia!)
                   setPref((p) => ({ ...p, competenciasSilenciadas: silenciada ? p.competenciasSilenciadas.filter((c) => c !== a.competencia) : [...p.competenciasSilenciadas, a.competencia!] }))

@@ -102,7 +102,7 @@ func TestVinculoNovoNaoTrocaOsHostsDoAdministrador(t *testing.T) {
 
 // O config.json que a conta do serviço escreveu não serve de partida para `pastas` nem para um
 // vínculo novo, que o gravariam de novo como do administrador.
-func TestComandosNaoPartemDoConfigDeOutro(t *testing.T) {
+func TestComandosNaoPartemDoConfigDeOutroComoRoot(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() != 0 {
 		t.Skip("precisa de root para trocar o dono")
 	}

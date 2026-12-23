@@ -13,7 +13,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | E-mail de saída | Interface com adaptador SES v2 e caixa de saída local em pasta | `src/email` |
 | App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês. A aprovação de pagamento do BPO só funciona na demonstração (seção 2.3) | `src/ferramentas/cliente.ts`, `src/ferramentas/bpo.ts`, `servidor/src/arquivos.ts` |
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
-| Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
+| Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `CAMPOS_DO_CLIENTE` em `app/src/nucleo/permissoes/leitura.ts`; `servidor/src/executor/recorte.ts` (áreas do login e documento) e `cliente.ts` (o que ele grava) |
 
 São 54 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
@@ -49,7 +49,7 @@ Primeira revisão independente do PR #68. Cada linha tem teste; a maior parte es
 | 4 | A porta genérica aceitava tabela sem `cliente_id` | O login do cliente não grava nada por `/v1/operacoes`: só pelas ferramentas dele. A entrada de demonstração, sem login, grava só numa lista fechada de tabelas e não decide cartão |
 | 5 | `documento.classificar` com o setor dito por quem chama | Exige o setor do tipo atual e o do novo. A visibilidade tem uma regra só (`posicao`, em `regras.ts`), que olha conferência, arquivamento e confirmação do dono |
 | 6 | Cópias que não venciam | Sem armazenamento ativo, teto de 200 arquivos ou 1 GiB por escritório. A gravação que falhou é tentada de novo a cada 6 h, e o Administrador recebe um aviso por dia. O cache de entrega conta da busca e não se estica |
-| 7 | O `sincronizar` mandava ao cliente o que é da equipe | Lista de tabelas e campos permitidos (`servidor/src/executor/campos-do-cliente.ts`); fora dela, nada vai. A junção com a regra da BE-SYNC está na seção 6 |
+| 7 | O `sincronizar` mandava ao cliente o que é da equipe | Lista de tabelas e campos permitidos (`CAMPOS_DO_CLIENTE`, em `app/src/nucleo/permissoes/leitura.ts`); fora dela, nada vai |
 | 8 | O mesmo envio virava dois documentos | O envio é lido pela transação: o segundo uso dá `ID_EM_USO` e nada é gravado |
 | 9 | Dinheiro errado no extrato | Coluna D/C dá o sinal; no OFX o ponto é sempre decimal; NF-e com `Decimal` |
 | 10 | Token de cliente sem `login_id` não entra em produção | Continua sem entrar, por segurança. Não há conta de cliente em produção hoje; se houver alguma quando ligar, o roteiro está na seção 8 ("Acesso de antes do app") |
@@ -159,7 +159,7 @@ Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em 
 
 ### BPO: o que está desligado em produção
 
-Com `HEILD_DEMONSTRACAO=0`, o BPO aceita só o que está nesta lista. O resto responde `404 DEMONSTRACAO_DESLIGADA`, "O BPO financeiro no servidor ainda não está disponível.", também para operação, campo, etapa e tabela que ainda não existem:
+Com `HEILD_DEMONSTRACAO=0`, o BPO aceita só o que está nesta lista. O resto responde `404 DEMONSTRACAO_DESLIGADA`, "O BPO financeiro no servidor ainda não está disponível.", também para operação, campo, etapa e tabela que ainda não existem. Desde a fundação, a porta genérica recusa parte disso ainda antes, com `400 USE_FERRAMENTA_TIPADA`; a lista vale para o que passar por ela e para as outras portas:
 
 | Pode | Com o limite |
 | --- | --- |
@@ -274,10 +274,10 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 132 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 139 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 99 como root; sem root entram menos, porque só um modo de isolamento é possível |
-| O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | 71, mais a subida do serviço e a leitura de uma guia por ele |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 176 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
@@ -300,7 +300,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 | Conteúdo novo na origem vira documento novo com `versao_de`; o anterior é arquivado | O registro de entrega e o hash do anterior continuam valendo como prova |
 | O aceite do convite é rota sem sessão, e não a ferramenta `conta_cliente.aceitar_convite` | Quem aceita ainda não tem conta |
 | O tipo deduzido do nome cede ao lido no conteúdo, menos holerite e folha | O acesso a esses dois é mais restrito; a leitura nunca o afrouxa |
-| A migração fica em `app/supabase/migrations` e a regra de folha em `app/src/nucleo/permissoes` | A primeira é a pasta que `migrar.ts` lê. A segunda foi pedida pela coordenação, para a regra ser uma só. Nada mais foi tocado em `app/` |
+| A migração fica em `app/supabase/migrations` e a regra de folha em `app/src/nucleo/permissoes` | A primeira é a pasta que `migrar.ts` lê. A segunda foi pedida pela coordenação, para a regra ser uma só. O resto do que mudou em `app/` está na seção 10 |
 | E-mail entregue ao menos uma vez | Se o worker cair entre o envio e a anotação, o mesmo convite pode chegar duas vezes, com o mesmo link |
 | O evento da extensão sai com origem `api_externa`, e `extensao` vai no resumo com o `dispositivo_id` | `evento.origem` tem lista fechada no banco (Fundações), sem `extensao` |
 
@@ -321,14 +321,14 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade; quem ligar a porta transforma esse teste em teste do repositório. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
 - **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. O repasse ao dispositivo está ligado (`servidor/src/agente.ts`): `armazenamento.configurar` entrega, na mesma transação, todas as raízes ativas da conexão, e o agente para de indexar a pasta pausada.
-- **BE-SYNC (quem lê o quê).** As duas correções se somam: a regra por tabela da BE-SYNC decide se a linha é de quem pede; `recorte.ts` tira, por cima dela, o que é da área, da visibilidade ou interno. A junção com o `be-sync` (`4e44976`) foi testada com as suítes das duas trilhas, todas verdes. Quem entrar por último faz:
-  1. `sincronizar.ts`: fica `podeLer(escopo, t, l)` com `projetar(escopo, t, l)`; `podeLerLinha` continua importado, para o conjunto de conversas.
-  2. `executor.ts`: sai a `comoAContaVe` de lá e fica a de `recorte.ts`.
-  3. `recorte.ts`: `projetarParaCliente(t, l)` vira `projetarLinha(e, t, l)`, também para quem não é cliente (é o que esconde o honorário do BPO), e `comoAContaVe` passa as linhas da equipe por `projetar`. Em `tarefaParaCliente` saem os valores neutros (`NEUTROS_DA_TAREFA`): a tela da BE-SYNC já aceita a tarefa sem esses campos.
-  4. `app.ts`: ficam os dois blocos de `USE_FERRAMENTA_TIPADA`. `package.json`: a união das listas do lint. Contratos: `npm run contratos`.
-  5. `leitura.ts`: em `podeLerLinha`, a linha de `documento` passa também por `podeLerDocumento` (a junção do git já traz a linha), e o teste de sigilo da BE-SYNC ganha o caso do holerite.
-  6. Campos do cliente: ficam dois arquivos com o mesmo papel, `CAMPOS_DO_CLIENTE` (BE-SYNC) e `CAMPOS_DO_LOGIN` (E2). Vale o mais fechado dos dois, que é o da E2; proponho que ele passe para `leitura.ts` e o outro saia.
-  7. `TABELAS_DO_SERVIDOR` ganha as treze tabelas da E2, todas sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
+- **BE-SYNC (fundação).** Junção feita neste PR, sobre o `backend` `6898ab3`. Ficou um mecanismo de cada:
+  - **O que o cliente recebe:** a lista fechada da E2 passou para `CAMPOS_DO_CLIENTE` (`leitura.ts`), para todas as tabelas, com login próprio ou na demonstração. `INTERNOS` saiu, e campo novo nasce oculto. Da tarefa vão o tipo do pedido e os itens que faltam; do documento, a área; do lote, quem aprovou, sem o id do login. `assinatura`, `bpo_fornecedor`, `bpo_rotina`, `bpo_transacao` e `bpo_documento` não vão mais: a tela do cliente não usa nenhuma. Um teste exige que toda tabela que vai ao cliente tenha a lista.
+  - **O que ele grava:** `conferirCliente` da fundação, com a lista de tabelas da E2, a visibilidade do documento ligado e a devolução do que a tela não recebeu, para regravar a linha cortada não apagar nada.
+  - **Cartão:** `cartao.ts` da fundação. A trava da E2 saiu. `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` entraram em `DECIDEM`.
+  - **Quem decide o lote:** o cartão nomeia a pessoa do cliente pelo cadastro (`pessoa_id`) ou pelo nome sem acento e sem caixa (`decisao.ts`). Com o nome exato, um acento a menos na ficha travava a aprovação.
+  - **Ordem das travas:** a do BPO tira das escritas a conta que já está em outro lote, então roda antes de o executor montar a lista do que vai gravar.
+  - As treze tabelas da E2 estão em `TABELAS_DO_SERVIDOR`.
+- **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
@@ -376,6 +376,8 @@ Sem estas variáveis, com `HEILD_DEMONSTRACAO=0`, a API e o worker sobem com os 
 | `HEILD_PROXIES_CONFIAVEIS` | Endereços ou faixas do balanceador, separados por vírgula. Sem ela, todos os acessos contam como um endereço só no limite de tentativas |
 | `HEILD_ORIGENS`, `HEILD_ORIGENS_EXTENSAO` | Endereço do app (`https://…`) e, por loja, `chrome-extension://<id>`. Separadas por vírgula; curinga é recusado |
 | `HEILD_LEITURAS_SIMULTANEAS` | Opcional; o padrão é 1. Use o mesmo valor no worker e no leitor |
+
+Fora do ambiente local, a API e o worker também só sobem com `HEILD_DEMONSTRACAO` escrita (`0` em produção) e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais (BE-SYNC.md, seção 6). O `nuvem.yaml` daqui é só do leitor, que não usa nenhuma das duas.
 
 Credencial da AWS: papel da tarefa no ECS ou as variáveis padrão da AWS.
 
@@ -461,7 +463,10 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
 | `servidor/src/config.ts` | `HEILD_PROXIES_CONFIAVEIS` |
-| `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal |
+| `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
+| `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; cinco tabelas que o cliente deixa de receber; a pessoa do cliente nomeada pelo cadastro ou pelo nome sem acento |
+| `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava e a devolução do que ele não recebeu |
+| `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |

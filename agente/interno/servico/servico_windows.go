@@ -317,8 +317,8 @@ func ProtegerDados(dados string) error {
 }
 
 // Pausar para o serviço, se estiver rodando, e devolve como religá-lo.
-func Pausar() (func(), error) {
-	nada := func() {}
+func Pausar() (func() error, error) {
+	nada := func() error { return nil }
 	m, err := mgr.Connect()
 	if err != nil {
 		// Sem elevação não há serviço a parar; gravar o vínculo dirá o que falta.
@@ -339,13 +339,13 @@ func Pausar() (func(), error) {
 		return nada, err
 	}
 	if err := parar(s, time.Minute); err != nil {
-		religar(s)
+		err = errors.Join(err, religar(s))
 		fechar()
 		return nada, err
 	}
-	return func() {
-		religar(s)
-		fechar()
+	return func() error {
+		defer fechar()
+		return religar(s)
 	}, nil
 }
 
@@ -360,20 +360,28 @@ func reduzirPrivilegios(s *mgr.Service) error {
 	return nil
 }
 
-// religar devolve o serviço que havia quando a instalação falha, mesmo que ele ainda esteja
-// parando.
-func religar(s *mgr.Service) {
+// religar devolve o serviço que havia, mesmo que ele ainda esteja parando.
+func religar(s *mgr.Service) error {
 	for fim := time.Now().Add(5 * time.Minute); time.Now().Before(fim); time.Sleep(time.Second) {
 		estado, err := s.Query()
-		if err != nil || estado.State == svc.Running || estado.State == svc.StartPending {
-			return
+		if err != nil {
+			return fmt.Errorf("consultar o serviço: %w", err)
 		}
-		if estado.State == svc.Stopped {
-			_ = s.Start()
-			return
+		switch estado.State {
+		case svc.Running, svc.StartPending:
+			return nil
+		case svc.Stopped:
+			if err := s.Start(); err != nil {
+				return fmt.Errorf("iniciar o serviço: %w", err)
+			}
+			return nil
 		}
 	}
+	return errors.New("o serviço não terminou de parar")
 }
+
+// ConferirPastaFechada só faz falta no Linux: aqui o temporário do config.json já nasce fechado.
+func ConferirPastaFechada(string) error { return nil }
 
 // parar pede a parada e espera o serviço chegar a parado.
 func parar(s *mgr.Service, prazo time.Duration) error {
@@ -446,7 +454,9 @@ func Instalar(dados string, saida io.Writer) (err error) {
 		// demorar a parar.
 		defer func() {
 			if err != nil {
-				religar(s)
+				if errR := religar(s); errR != nil {
+					err = errors.Join(err, fmt.Errorf("e o serviço ficou parado: %w", errR))
+				}
 			}
 		}()
 		if err := parar(s, time.Minute); err != nil {

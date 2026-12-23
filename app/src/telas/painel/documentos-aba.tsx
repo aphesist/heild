@@ -2,7 +2,7 @@ import { useContext, useMemo, useState } from 'react'
 import { EyeIcon, EyeSlashIcon, FileTextIcon, SealQuestionIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
 import { useDocumentos } from '@/ambiente/documentos'
-import { useLoja } from '@/ambiente/loja'
+import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { BotaoAcoes, usePode, type AcaoMenu } from '@/components/kit'
@@ -12,6 +12,8 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { visivelAoCliente, type Documento, type TipoDocumento } from '@/dados/arquivos'
 import type { DocumentoAba } from '@/dados/painel'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { VazioWidget } from '@/components/widgets/widget'
 
 /**
  * D. Documentos da aba (03, 5 D; S02-A06 a A11): os mesmos arquivos de
@@ -55,6 +57,8 @@ const tipos: TipoDocumento[] = ['guia', 'holerite', 'folha', 'balancete', 'contr
 
 interface Linha extends DocumentoAba {
   doc?: Documento
+  /** Na carteira: de qual cliente é o documento. */
+  cliente?: string
   semOrigem?: boolean
 }
 
@@ -79,6 +83,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
   const ctx = useContext(AbaCtx)
   const loja = useLoja()
   const docs = useDocumentos()
+  const nav = useNavegacao()
   const { usuario } = useSessao()
   const trabalhar = useAgenteS02()
   const podeForcar = usePode('documento.forcar_visibilidade', { cliente_id: ctx.clienteId ?? null })
@@ -86,10 +91,15 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
   const [entregas, setEntregas] = useState<Linha | null>(null)
   const [origem, setOrigem] = useState<Linha | null>(null)
   const itens: Linha[] = useMemo(() => {
-    if (!ctx.clienteId) return fixos
+    // Carteira: os documentos do setor de todos os clientes, com o nome de cada um (antes ficava sempre vazio).
+    if (!ctx.clienteId) {
+      const nomeDe = new Map(loja.clientes.map((c) => [c.id, c.nome]))
+      const daCarteira = loja.documentos.filter((d) => (setorDoTipo[d.tipo] ?? []).includes(ctx.setor))
+      return daCarteira.length ? daCarteira.map((d) => ({ ...paraLinha(d), cliente: d.clienteId ? nomeDe.get(d.clienteId) : undefined })) : fixos
+    }
     const reais = loja.documentos.filter((d) => d.clienteId === ctx.clienteId && (setorDoTipo[d.tipo] ?? []).includes(ctx.setor))
     return reais.length ? reais.map(paraLinha) : fixos
-  }, [loja.documentos, ctx.clienteId, ctx.setor, fixos])
+  }, [loja.documentos, loja.clientes, ctx.clienteId, ctx.setor, fixos])
   const fila = itens.filter((d) => d.semOrigem)
 
   const abrir = (d: Linha) => {
@@ -105,7 +115,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
       etapas: ['Achando o contato que recebe o assunto', 'Conferindo o hash do arquivo', 'Montando a mensagem'],
       seg: 0.8,
       texto: `Preparei o envio de ${d.nome} ao contato do assunto. Aprove para eu mandar.`,
-      cartao: { acao: { tipo: 'documento.enviar_cliente', docId: d.doc?.id ?? d.id, nome: d.nome, cliente: ctx.cliente, setor: ctx.setor }, resumo: `Enviar ${d.nome} ao cliente`, argumentos: [['Arquivo', d.nome], ['Hash', d.hash]] },
+      cartao: { acao: { tipo: 'documento.enviar_cliente', docId: d.doc?.id ?? d.id, nome: d.nome, cliente: ctx.cliente, setor: ctx.setor, canal: 'app' }, resumo: `Enviar ${d.nome} ao cliente`, argumentos: [['Arquivo', d.nome], { rotulo: 'Canal', valor: rotuloCanal.app, campo: 'canal', bruto: 'app', editavel: { tipo: 'escolha', opcoes: Object.entries(rotuloCanal).map(([valor, rotulo]) => ({ valor, rotulo })), outra: false } }, ['Hash', d.hash]] },
     })
   const forcar = (d: Linha) => {
     if (!d.doc) return
@@ -129,9 +139,20 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
       {origem?.doc && <GavetaOrigem d={origem} onFechar={() => setOrigem(null)} />}
     </>
   )
-  if (!itens.length) return <p className="text-muted-foreground py-2 text-sm">Nenhum documento desta aba.</p>
+  if (!itens.length)
+    return (
+      <VazioWidget
+        acao={
+          <Button size="sm" variant="outline" className="rounded-full" onClick={() => nav.irPara({ modulo: 'arquivos', aba: 'pastas', ...(ctx.clienteId ? { pasta: { clienteId: ctx.clienteId, caminho: [] } } : {}) })}>
+            Abrir Arquivos
+          </Button>
+        }
+      >
+        Nenhum documento desta aba. Os que chegam pelo app, e-mail ou portal entram aqui sozinhos.
+      </VazioWidget>
+    )
   const filaAviso = fila.length > 0 && (
-    <button type="button" onClick={() => setOrigem(fila[0])} className="bg-warning/10 flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-xs">
+    <button type="button" onClick={() => setOrigem(fila[0])} className="bg-warning/10 flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs">
       <SealQuestionIcon className="text-warning size-4 shrink-0" /> {fila.length} {fila.length === 1 ? 'arquivo da nuvem sem origem' : 'arquivos da nuvem sem origem'}: confirmar quem enviou
     </button>
   )
@@ -143,11 +164,12 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
         <ul className="divide-border/70 flex flex-col divide-y">
           {itens.slice(0, limite).map((d) => (
             <li key={d.id} className="flex items-center gap-2.5 py-1.5 first:pt-0 last:pb-0">
-              <button type="button" className="hover:bg-sunken flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[8px] text-left" onClick={() => abrir(d)}>
+              <button type="button" className="hover:bg-sunken flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left" onClick={() => abrir(d)}>
                 <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{d.nome}</span>
                   <span className="text-muted-foreground block truncate text-xs">
+                    {d.cliente && `${d.cliente} · `}
                     {d.competencia} · {d.origem} · {d.enviadoPor}
                   </span>
                 </span>
@@ -166,7 +188,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
     <div className="flex flex-col gap-2">
       {gavetas}
       {filaAviso}
-      <div className="-mx-1 overflow-x-auto px-1">
+      <AreaRolagem eixo="x">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="text-muted-foreground text-left text-xs">
@@ -185,7 +207,8 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
                     <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                     <div className="min-w-0">
                       <div className="truncate">{d.nome}</div>
-                      <div className="text-muted-foreground text-[11px]">
+                      <div className="text-muted-foreground text-xs">
+                        {d.cliente && `${d.cliente} · `}
                         {d.tipo} · <code>{d.hash}</code>
                       </div>
                     </div>
@@ -194,7 +217,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
                 <td className="py-2 pr-3 tabular-nums">{d.competencia}</td>
                 <td className="py-2 pr-3">
                   <div>{d.origem}</div>
-                  <div className="text-muted-foreground text-[11px]">{d.semOrigem ? 'sem origem: confirmar' : d.enviadoPor}</div>
+                  <div className="text-muted-foreground text-xs">{d.semOrigem ? 'sem origem: confirmar' : d.enviadoPor}</div>
                 </td>
                 <td className="py-2 pr-3">
                   <Tooltip conteudo={`Pasta: ${d.pasta}`}>
@@ -215,7 +238,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
             ))}
           </tbody>
         </table>
-      </div>
+      </AreaRolagem>
     </div>
   )
 }
@@ -266,7 +289,7 @@ function GavetaEntregas({ d, onFechar }: { d: Linha; onFechar: () => void }) {
       {lista.length ? (
         <ol className="flex flex-col gap-2 text-sm">
           {lista.map((e, i) => (
-            <li key={i} className="bg-sunken flex items-center gap-2 rounded-[12px] px-3 py-2">
+            <li key={i} className="bg-sunken flex items-center gap-2 rounded-md px-3 py-2">
               <span className="min-w-0 flex-1">
                 <strong className="font-medium">{e.quem}</strong> {e.acao === 'enviado' ? 'recebeu' : e.acao === 'visto' ? 'abriu' : e.acao === 'baixado' ? 'baixou' : 'confirmou'}
               </span>
@@ -310,11 +333,15 @@ function GavetaOrigem({ d, onFechar }: { d: Linha; onFechar: () => void }) {
 }
 
 /** S02-A07: aprovado o envio, fica no registro de entrega (o contato do assunto recebe). */
+/** Por onde o documento chega ao cliente; o cartão deixa trocar antes de aprovar. */
+const rotuloCanal = { app: 'App do cliente', whatsapp: 'WhatsApp', email: 'E-mail' }
+
 registrarExecutor('documento.enviar_cliente', (acao, { loja, quem }) => {
   const docId = String(acao.docId)
   const nome = String(acao.nome)
   const doc = loja.documentos.find((d) => d.id === docId)
   if (doc) loja.ajustarDocumento(docId, { entregas: [...(doc.entregas ?? []), { quem: String(acao.cliente ?? 'cliente'), acao: 'enviado', quando: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }] })
-  loja.registrar(quem, `Aprovou o envio de ${nome} a ${String(acao.cliente ?? 'cliente')}`)
-  loja.toast(`${nome} enviado ao cliente. O registro de entrega acompanha quando abrir.`)
+  const canal = rotuloCanal[String(acao.canal ?? 'app') as keyof typeof rotuloCanal] ?? rotuloCanal.app
+  loja.registrar(quem, `Aprovou o envio de ${nome} a ${String(acao.cliente ?? 'cliente')} (${canal})`)
+  loja.toast(`${nome} enviado ao cliente (${canal}). O registro de entrega acompanha quando abrir.`)
 })

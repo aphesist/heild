@@ -87,8 +87,8 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
 
   const lista = aba === 'recentes' ? recentes : resultados
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-72">
             <h1 className="text-2xl font-light tracking-tight sm:text-3xl">{aba === 'recentes' ? 'Recentes' : 'Arquivos'}</h1>
@@ -131,9 +131,10 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
             )}
           </Caixa>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-            <Caixa className="max-h-[70vh] overflow-hidden">
-              <ul className="area-rolagem-dupla -mx-1 flex min-h-0 flex-col overflow-y-auto px-1 text-sm">
+          // A-1: a árvore tem a altura da pasta aberta (no mínimo 20rem) e rola por dentro; nenhum vão ao lado da árvore alta.
+          <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-stretch">
+            <Caixa className="max-h-[70vh] overflow-hidden lg:h-0 lg:max-h-none lg:min-h-[max(100%,20rem)]">
+              <AreaRolagem as="ul" className="-mx-1 flex flex-col px-1 text-sm">
                 {raizes.map((r) => {
                   const aberto = abertos.includes(r.id)
                   return (
@@ -144,31 +145,31 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
                           setAbertos((xs) => (aberto && raiz === r.id ? xs.filter((x) => x !== r.id) : xs.includes(r.id) ? xs : [...xs, r.id]))
                           irPara(r.id, [])
                         }}
-                        className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] px-1.5 py-1.5 text-left', raiz === r.id && caminho.length === 0 && 'bg-sunken font-medium')}
+                        className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left', raiz === r.id && caminho.length === 0 && 'bg-sunken font-medium')}
                       >
                         {aberto ? <CaretDownIcon className="size-3.5 shrink-0" /> : <CaretRightIcon className="size-3.5 shrink-0" />}
-                        {aberto ? <FolderOpenIcon className="text-muted-foreground size-4 shrink-0" weight="duotone" /> : <FolderIcon className="text-muted-foreground size-4 shrink-0" weight="duotone" />}
+                        {aberto ? <FolderOpenIcon className="text-muted-foreground size-4 shrink-0" /> : <FolderIcon className="text-muted-foreground size-4 shrink-0" />}
                         <span className="min-w-0 flex-1 truncate">{r.nome}</span>
                       </button>
                       {aberto && raiz === r.id && <Ramo base={[]} filhas={filhas} caminho={caminho} onIr={(c) => irPara(r.id, c)} />}
                     </li>
                   )
                 })}
-              </ul>
+              </AreaRolagem>
             </Caixa>
 
-            <Caixa className="min-h-[24rem]">
+            <Caixa>
               <nav aria-label="Pasta atual" className="flex flex-wrap items-center gap-1 text-sm">
                 {[pastaDoCliente(clienteId), ...caminho].map((p, i) => (
                   <span key={i} className="flex items-center gap-1">
                     {i > 0 && <CaretRightIcon className="text-muted-foreground size-3" />}
-                    <button type="button" onClick={() => setCaminho(caminho.slice(0, i))} className={cn('cursor-pointer rounded-[8px] px-1.5 py-0.5', i === caminho.length ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}>
+                    <button type="button" onClick={() => setCaminho(caminho.slice(0, i))} className={cn('cursor-pointer rounded-sm px-1.5 py-0.5', i === caminho.length ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}>
                       {p}
                     </button>
                   </span>
                 ))}
                 {clienteId && caminho.length > 0 && (
-                  <span className={cn('ml-auto flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]', pastaVisivel(caminho) ? 'bg-success/15' : 'bg-sunken text-muted-foreground')}>
+                  <span className={cn('ml-auto flex items-center gap-1 rounded-full px-2 py-0.5 text-xs', pastaVisivel(caminho) ? 'bg-success/15' : 'bg-sunken text-muted-foreground')}>
                     {pastaVisivel(caminho) ? <EyeIcon className="size-3.5" /> : <LockSimpleIcon className="size-3.5" />}
                     {pastaVisivel(caminho) ? 'visível no app do cliente' : 'privada do escritório'}
                   </span>
@@ -177,8 +178,8 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
               <ul className="divide-border/70 flex flex-col divide-y">
                 {filhas(caminho).map((p) => (
                   <li key={p.join('/')}>
-                    <button type="button" onClick={() => setCaminho(p)} className="hover:bg-sunken/50 -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-[10px] px-2 py-2 text-left text-sm">
-                      <FolderIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
+                    <button type="button" onClick={() => setCaminho(p)} className="hover:bg-sunken/50 -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-left text-sm">
+                      <FolderIcon className="text-muted-foreground size-5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{p[p.length - 1]}</span>
                       {clienteId && pastaVisivel(p) && <EyeIcon className="text-success size-4 shrink-0" aria-label="visível ao cliente" />}
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{contagem(p)} arquivo(s)</span>
@@ -235,10 +236,10 @@ function Ramo({ base, filhas, caminho, onIr }: { base: string[]; filhas: (b: str
             <button
               type="button"
               onClick={() => onIr(p)}
-              className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] py-1 pr-1.5 text-left', ativo && 'bg-sunken font-medium')}
+              className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-center gap-1.5 rounded-md py-1 pr-1.5 text-left', ativo && 'bg-sunken font-medium')}
               style={{ paddingLeft: 10 + p.length * 14 }}
             >
-              {dentro ? <FolderOpenIcon className="text-muted-foreground size-4 shrink-0" weight="duotone" /> : <FolderIcon className="text-muted-foreground size-4 shrink-0" weight="duotone" />}
+              {dentro ? <FolderOpenIcon className="text-muted-foreground size-4 shrink-0" /> : <FolderIcon className="text-muted-foreground size-4 shrink-0" />}
               <span className="min-w-0 flex-1 truncate">{p[p.length - 1]}</span>
               {pastaVisivel(p) && p.length <= 2 && <EyeIcon className="text-success size-3.5 shrink-0" aria-label="visível ao cliente" />}
             </button>
@@ -290,12 +291,12 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta }: { itens: Documen
         const con = conectorDe(d.conector)
         return (
           <MenuContexto key={d.id} acoes={acoesDe(d)} rotulo={`Ações de ${d.nome}`}>
-          <li data-doc={d.nome} className="hover:bg-sunken/50 -mx-2 flex items-center gap-3 rounded-[10px] px-2 py-2 text-sm">
-            <FileTextIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
+          <li data-doc={d.nome} className="hover:bg-sunken/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-2 text-sm">
+            <FileTextIcon className="text-muted-foreground size-5 shrink-0" />
             <button type="button" onClick={() => onAbrir(d)} className="min-w-0 flex-1 cursor-pointer text-left">
               <span className="block truncate">{d.nome}</span>
               <span className="text-muted-foreground block truncate text-xs">
-                {rotuloTipoDoc[d.tipo]}
+                {rotuloTipoDoc[d.tipo] ?? rotuloTipoDoc.outro}
                 {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]} · {d.por} · {d.quando}
               </span>
             </button>
@@ -305,19 +306,19 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta }: { itens: Documen
               </button>
             )}
             {con?.situacao === 'somente_leitura' && (
-              <span className="bg-sunken text-muted-foreground flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]">
+              <span className="bg-sunken text-muted-foreground flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs">
                 <CloudIcon className="size-3.5" /> {con.nome}
               </span>
             )}
-            {d.s09?.semOrigem && <span className="bg-warning/15 hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] sm:inline">origem a confirmar</span>}
-            {d.s09?.conflito && !d.s09.conflito.resolvido && <span className="bg-warning/15 hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] sm:inline">conflito</span>}
+            {d.s09?.semOrigem && <span className="bg-warning/15 hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">origem a confirmar</span>}
+            {d.s09?.conflito && !d.s09.conflito.resolvido && <span className="bg-warning/15 hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">conflito</span>}
             {d.s09?.indisponivelDesde && (
-              <span className="bg-destructive/15 text-destructive flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]">
+              <span className="bg-destructive/15 text-foreground flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs">
                 <CloudSlashIcon className="size-3.5" /> sem bytes
               </span>
             )}
-            {d.s09?.conferencia && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] sm:inline">em conferência</span>}
-            {repetidos.has(d.id) && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] sm:inline">repetido</span>}
+            {d.s09?.conferencia && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">em conferência</span>}
+            {repetidos.has(d.id) && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">repetido</span>}
             {d.clienteId && visivelAoCliente(d) && <EyeIcon className="text-success size-4 shrink-0" aria-label="visível ao cliente" />}
             <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums sm:block">{d.tamanho}</span>
             <BotaoAcoes acoes={acoesDe(d)} rotulo={`Ações de ${d.nome}`} />

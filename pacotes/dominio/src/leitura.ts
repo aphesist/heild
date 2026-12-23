@@ -5,3 +5,5 @@
  */
 export * from '@/nucleo/permissoes/leitura'
 export * from '@/nucleo/permissoes/documentos'
+export * from '@/nucleo/permissoes/regras-leitura'
+export * from '@/nucleo/permissoes/regras-escrita'

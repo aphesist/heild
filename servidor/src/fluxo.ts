@@ -151,7 +151,7 @@ export class Fluxo {
     if (mudancas.some((m) => TABELAS_DO_PERFIL.has(m.tabela))) {
       invalidarEscritorio(esc)
       for (const c of e.conexoes) await this.remontar(c)
-    } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna')) {
+    } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna' || m.tabela === 'conversa')) {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
     // Conta do app do cliente mudou (acesso dado, revogado): o evento avisa, e a conexão daquele login se refaz ou fecha.

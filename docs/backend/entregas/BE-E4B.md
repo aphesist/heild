@@ -7,7 +7,8 @@ Heild guarda índice, texto e miniaturas. Desenho: `docs/planos/apis/ARMAZENAMEN
 
 A segunda revisão de segurança liberou integrar no `backend`, mas **não instalar**. Os itens
 dela [anteriores à primeira instalação](#antes-da-primeira-instalação-segunda-revisão) e os da
-[terceira revisão](#terceira-revisão) foram tratados; a última rodada ainda não foi revista.
+[terceira revisão](#terceira-revisão) e das [sobras dela](#sobras-da-terceira-revisão) foram
+tratados; a última rodada ainda não foi revista.
 Falta, antes de instalar:
 
 - **Gerar a chave de publicação** (`heild-assinar chave`) e compilar com ela o programa que vai
@@ -126,11 +127,15 @@ agente-heild pastas --host-arquivo balde.s3.sa-east-1.amazonaws.com
 O `config.json` é do root (Linux) ou de Administradores (Windows) e o serviço só o lê; se o
 dono for outro, ou se mais alguém puder gravar nele, o serviço não sobe. Quem editar na mão
 precisa manter o dono e a permissão. `instalar`, `pastas` e `vincular` também não leem um
-`config.json` que não seja do administrador: apague-o e vincule de novo.
+`config.json` que não seja do administrador: pare o serviço, apague-o e vincule de novo.
 
 No Linux, instalado, `/var/lib/heild-agente` é `root:heild-agente` com o bit *sticky* (1770): o
-serviço cria e troca o que é dele e não apaga nem substitui o `config.json`. No Windows,
-`vincular` para o serviço enquanto refaz a pasta de dados e o religa no fim.
+serviço cria e troca o que é dele e não apaga nem substitui um `config.json` do root **que já
+exista**. Onde não existe, ele pode criar um, que ninguém aceita: apague-o e vincule de novo,
+**parando o serviço antes** (`sudo systemctl stop heild-agente`). O `instalar` para o serviço
+enquanto refaz a pasta, e `pastas` recusa uma pasta que o `instalar` ainda não fechou. No
+Windows, `vincular` para o serviço enquanto refaz a pasta de dados e o religa no fim; se não
+conseguir, avisa.
 
 Só se gravam documentos, dados fiscais e imagens (PDF, XML, TXT, CSV, JSON, RTF, DOC/X, ODT,
 XLS/X, ODS, imagens, OFX, OFC, QIF, REC, DEC, DBK, P7S, ZIP). Outro tipo é recusado; a lista
@@ -346,7 +351,20 @@ Sobre `1fac762`. M4 e M6 tinham fechado **em parte**.
 | 5. M2: cadeia quebrada publicada sem aviso | `--confia` obrigatória, cada elo conferido; o documento diz que a troca não revoga | ver M2 |
 | 7. B1 falhava aberto e em silêncio | Ver B1; o aviso vai na saúde do agente | ver B1 |
 | 9. `garantirPasta` | Abre com `FILE_LIST_DIRECTORY` e confere o dono também na pasta recém-criada | `dados_windows_test.go` (CI Windows) |
-| link físico na pasta de dados | A instalação recusa arquivo com mais de um nome | `TestProtegerDadosRecusaLinkFisico` (CI Windows) |
+| link físico na pasta de dados | No Windows, a instalação recusa arquivo com mais de um nome; no Linux isso depende de `fs.protected_hardlinks=1`, o padrão das distribuições | `TestProtegerDadosRecusaLinkFisico` (CI Windows) |
+
+### Sobras da terceira revisão
+
+A leitura do que entrou no #75 liberou e deixou estes itens, todos anteriores a qualquer
+instalação em Linux.
+
+| Achado | O que foi feito | Teste |
+| --- | --- | --- |
+| Sem `config.json`, o `instalar` fechava pelo caminho o que o serviço plantasse | Só se fecha arquivo que já é do root, pelo mesmo descritor em que foi conferido; o serviço para durante o `instalar`; `pastas` exige a pasta fechada | `TestProtegerSoOQueEDoAdministrador`, `TestPastaNaoFechadaERecusada`, passo do CI no Linux |
+| `instalar` e `pastas` falhavam se um temporário sumisse | O que some é ignorado, temporário não muda de dono e o `config.json` é fechado antes | `TestHerdarDonoComOServicoTrabalhando` |
+| Testes de root pulados no CI | Passo com `sudo`, que falha se algum for pulado; testes para o erro da marca na cópia e para `--cadeia` na linha de comando | `…ComoRoot`, `TestCopiaSemMarcaNaoFica`, `TestCadeiaQuebradaNaoEPublicada` |
+| `vincular` podia deixar o serviço parado sem aviso | Ctrl+C cancela o pedido e o serviço é religado; falha ao religar é avisada | `TestInterromperOVinculoReligaOServico` |
+| `--confia` com a própria chave nova publica sem cadeia | Avisa quando publica sem `--cadeia` | `TestCadeiaQuebradaNaoEPublicada` |
 
 **Não feitos, baixos:**
 

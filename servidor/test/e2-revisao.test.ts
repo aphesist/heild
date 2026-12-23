@@ -5,7 +5,7 @@ import { sha256Hex, canonizar } from '@heild/dominio'
 import { avisarGravacoesParadas, TETO_SEM_ARMAZENAMENTO, varrer, type Base } from '@heild/arquivos'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
-import { CAMPOS_DO_LOGIN } from '../src/executor/campos-do-cliente.ts'
+import { CAMPOS_DO_CLIENTE } from '@heild/dominio'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
@@ -259,14 +259,15 @@ describe('app do cliente: área, BPO e portas', () => {
     for (const t of [l.rogerio!.token, l.rh!.token]) {
       const s = await sinc(t)
       expect(JSON.stringify(s)).not.toMatch(/INADIMPLENTE|NOTA-INTERNA|arq:/)
-      const extras = new Set(['extras', 'checklist', 'prioridade', 'risco', 'quem_conclui', 'aguardando_detalhe', 'cancelada_motivo'])
+      const extras = new Set(['extras', 'aguardando_detalhe', 'configuracao'])
       for (const [tabela, ls] of Object.entries(s)) {
         if (!ls.length) continue
-        const campos = CAMPOS_DO_LOGIN[tabela as keyof typeof CAMPOS_DO_LOGIN]
+        const campos = CAMPOS_DO_CLIENTE[tabela as keyof typeof CAMPOS_DO_CLIENTE]
         expect(campos, tabela).toBeTruthy()
-        for (const x of ls) expect(Object.keys(x).filter((k) => !campos!.includes(k) && !(k === 'extras' || (tabela === 'tarefa' && extras.has(k)))), tabela).toEqual([])
+        for (const x of ls) expect(Object.keys(x).filter((k) => !campos!.includes(k) && !(k === 'extras' || (tabela === (k === 'configuracao' ? 'escritorio' : 'tarefa') && extras.has(k)))), tabela).toEqual([])
       }
       expect(s.usuario!.length).toBeGreaterThan(0)
+      expect(s.escritorio![0]!.configuracao).toEqual({})
       expect(s.integrante ?? []).toEqual([])
     }
   })
@@ -296,7 +297,11 @@ describe('cartão que guarda uma ação', () => {
       ferramenta: 'conta.usuario.salvar', argumentos: { rotulo: 'usuarios.atualizar', comando, confiavel: true }, argumentos_hash: sha256Hex(canonizar({ rotulo: 'usuarios.atualizar', comando })), resumo_humano: 'Conferir nota',
       pedido_por_tipo: 'integrante', pedido_por_id: 'i-fiscal', usuario_dono_id: 'u1', pode_aprovar: ['u-rev-fiscal'], status: 'pendente', expira_em: new Date(Date.now() + 3_600_000).toISOString(),
     }
-    for (const r of [await linha(fiscal, 'cartao_aprovacao', { id: 'ca-forjado', ...forjado }), await op(fiscal, 'cartoes.criar', { id: 'ca-forjado', ...forjado }), await linha(adm, 'cartao_aprovacao', { id: 'ca-forjado', ...forjado })]) expect(r.corpo.codigo, JSON.stringify(r.corpo)).toBe('USE_FERRAMENTA_TIPADA')
+    for (const t of [fiscal, adm]) {
+      const r = await linha(t, 'cartao_aprovacao', { id: 'ca-forjado', ...forjado })
+      expect([r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual(['IMUTAVEL', 'cartao_aprovacao.argumentos_hash'])
+    }
+    expect((await op(fiscal, 'cartoes.criar', { id: 'ca-forjado', ...forjado })).corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
     expect(await banco()`select 1 from cartao_aprovacao where id = 'ca-forjado'`).toHaveLength(0)
     // Nem muda o que um cartão de verdade guarda, nem quem decide.
     const sql = banco()

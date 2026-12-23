@@ -36,6 +36,7 @@ export interface AtorCliente {
   tipo: 'pessoa_cliente'
   nome: string
   cliente_id?: string
+  pessoa_id?: string
   login_id?: string
   /** Sem a lista (login de demonstração por empresa), vale como sócio. */
   areas?: Area[]

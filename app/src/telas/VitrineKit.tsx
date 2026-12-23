@@ -28,7 +28,7 @@ export function VitrineKit() {
     <AreaRolagem className="from-background to-background-end text-foreground h-dvh bg-gradient-to-b">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
         <header className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 grow basis-40">
             <Button variant="ghost" size="sm" className="-ml-2 rounded-full" onClick={() => irParaPagina('sistema')}>
               <ArrowLeftIcon /> Voltar ao sistema
             </Button>
@@ -61,9 +61,9 @@ export function VitrineKit() {
 
 function Secao({ titulo, descricao, acao, children, className }: { titulo: string; descricao?: string; acao?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section aria-label={titulo} className={cn('bg-surface shadow-painel flex min-w-0 flex-col gap-3 rounded-[24px] p-4', className)}>
+    <section aria-label={titulo} className={cn('bg-surface shadow-painel flex min-w-0 flex-col gap-3 rounded-campo p-4', className)}>
       <header className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 grow basis-40">
           <h2 className="text-base font-medium">{titulo}</h2>
           {descricao && <p className="text-muted-foreground text-xs">{descricao}</p>}
         </div>
@@ -248,7 +248,7 @@ function ConversaInterna() {
     <Secao titulo="Conversa interna · Geral" descricao="Mensagem interna nunca se apaga (nem pelo Administrador). Editar guarda a versão anterior, visível para quem participa.">
       <ul className="flex flex-col gap-2">
         {doGeral.map((m) => (
-          <li key={m.id} className="bg-raised shadow-cartao flex flex-col gap-1 rounded-[14px] p-2.5 text-sm">
+          <li key={m.id} className="bg-raised shadow-cartao flex flex-col gap-1 rounded-md p-2.5 text-sm">
             <div className="flex items-center gap-2 text-xs">
               <span className="font-medium">{nome(m.autor_id)}</span>
               {m.editada_em && (
@@ -307,7 +307,7 @@ function Obrigacoes() {
         desabilitado={!repos.obrigacoes.pode('atualizar', { gera_tarefa_para_setor: 'fiscal' })}
         onReordenar={(ids) => executar(() => repos.obrigacoes.reordenar(ids))}
         render={(o) => (
-          <div className={cn('bg-raised shadow-cartao flex items-center gap-2 rounded-[12px] px-3 py-2 text-sm', o.cancelada_em && 'opacity-60')}>
+          <div className={cn('bg-raised shadow-cartao flex items-center gap-2 rounded-md px-3 py-2 text-sm', o.cancelada_em && 'text-muted-foreground grayscale')}>
             <span className="min-w-0 flex-1">
               <span className={cn('block', o.cancelada_em && 'line-through')}>{o.nome}</span>
               <span className="text-muted-foreground block text-xs">
@@ -361,7 +361,7 @@ function Convites() {
       {convites.length ? (
         <ul className="flex flex-col gap-1.5">
           {convites.map((c) => (
-            <li key={c.id} className="bg-raised shadow-cartao flex items-center gap-2 rounded-[12px] px-3 py-2 text-sm" data-convite={c.destino}>
+            <li key={c.id} className="bg-raised shadow-cartao flex items-center gap-2 rounded-md px-3 py-2 text-sm" data-convite={c.destino}>
               <span className="min-w-0 flex-1 truncate">{c.destino}</span>
               <Badge variant="outline">{c.setores_propostos?.map((s) => rotuloSetorCurto[s as SetorIntegrante] ?? s).join(', ') || 'sem setor'}</Badge>
               <SePode ferramenta="conta.usuario.salvar">
@@ -417,7 +417,7 @@ function Estados() {
           </button>
         ))}
       </div>
-      <div className="bg-raised/60 rounded-[16px]">
+      <div className="bg-raised/60 rounded-lg">
         {qual === 'vazio' && <EstadoVazio icone={TrayIcon} titulo="Nada por aqui" descricao="Quando houver itens, eles aparecem nesta lista." acao={<Button size="sm" variant="outline" className="rounded-full">Criar o primeiro</Button>} />}
         {qual === 'carregando' && <Carregando linhas={3} className="p-4" />}
         {qual === 'erro' && <EstadoErro descricao="O serviço não respondeu (falha simulada)." onTentar={() => setQual('carregando')} />}
@@ -463,7 +463,7 @@ function ServicosSimulados() {
         {catalogoServicos.map((s) => {
           const r = resultados[s.id]
           return (
-            <li key={s.id} className="bg-raised shadow-cartao flex flex-col gap-2 rounded-[16px] p-3 text-sm" data-servico={s.id}>
+            <li key={s.id} className="bg-raised shadow-cartao flex flex-col gap-2 rounded-lg p-3 text-sm" data-servico={s.id}>
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{s.nome}</span>
@@ -473,18 +473,18 @@ function ServicosSimulados() {
                   Testar
                 </Button>
               </div>
-              <p className="text-muted-foreground text-[11px]">
+              <p className="text-muted-foreground text-xs">
                 <span className="font-mono">{s.api}</span> · Para ligar: {s.requisito}
               </p>
               {r?.carregando && <Carregando rotulo="Chamando" className="py-2" />}
-              {r?.erro && <p className="text-destructive text-xs">{r.erro}</p>}
+              {r?.erro && <p className="text-destructive-text text-xs">{r.erro}</p>}
               {r?.r && (
-                <div className="bg-sunken/70 flex flex-col gap-1 rounded-[10px] p-2">
+                <div className="bg-sunken/70 flex flex-col gap-1 rounded-sm p-2">
                   <div className="flex items-center gap-2">
                     {r.r.demonstracao && <SeloDemonstracao fonte={r.r.fonte} />}
-                    <span className="text-muted-foreground text-[11px]">{r.r.latencia_ms} ms</span>
+                    <span className="text-muted-foreground text-xs">{r.r.latencia_ms} ms</span>
                   </div>
-                  <pre className="max-h-32 overflow-auto font-mono text-[11px] leading-snug whitespace-pre-wrap">{JSON.stringify(r.r.dados, null, 1)}</pre>
+                  <AreaRolagem eixo="ambos" as="pre" className="max-h-32 font-mono text-xs leading-snug whitespace-pre-wrap">{JSON.stringify(r.r.dados, null, 1)}</AreaRolagem>
                 </div>
               )}
             </li>
@@ -500,21 +500,38 @@ function ServicosSimulados() {
 function Eventos() {
   // Classe 3 (B5): pela consulta paginada, não pela tabela inteira.
   const { linhas: eventos } = useConsulta('evento', { visivel_na_linha_do_tempo: true })
-  const recentes = useMemo(() => [...eventos].filter((e) => e.visivel_na_linha_do_tempo).sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 12), [eventos])
+  const [busca, setBusca] = useState('')
+  // Sem busca: os 12 mais recentes. Com busca: procura em todos os eventos (a janela dos recentes muda
+  // o tempo todo com o trabalho simulado dos integrantes, então achar um evento antigo é pela busca).
+  const recentes = useMemo(() => {
+    const termo = busca.trim().toLowerCase()
+    return [...eventos]
+      .filter((e) => e.visivel_na_linha_do_tempo && (!termo || e.texto.toLowerCase().includes(termo) || e.nome.toLowerCase().includes(termo)))
+      .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+      .slice(0, 12)
+  }, [eventos, busca])
   return (
-    <Secao titulo="Eventos" descricao="Tudo o que muda gera um evento com autor, data e ferramenta (Fundações 5). É de onde saem a auditoria, a linha do tempo e o timesheet.">
+    <Secao
+      titulo="Eventos"
+      descricao="Tudo o que muda gera um evento com autor, data e ferramenta (Fundações 5). É de onde saem a auditoria, a linha do tempo e o timesheet."
+      acao={
+        <div className="w-60">
+          <CampoTexto aria-label="Buscar nos eventos" valor={busca} onMudar={setBusca} placeholder="Buscar em todos os eventos" />
+        </div>
+      }
+    >
       {recentes.length ? (
         <ol className="flex flex-col gap-1 text-sm">
           {recentes.map((e) => (
             <li key={e.id} className="flex items-baseline gap-2">
               <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{new Date(e.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
               <span className="min-w-0 flex-1">{e.texto}</span>
-              <span className="text-muted-foreground hidden shrink-0 font-mono text-[11px] sm:inline">{e.nome}</span>
+              <span className="text-muted-foreground hidden shrink-0 font-mono text-xs sm:inline">{e.nome}</span>
             </li>
           ))}
         </ol>
       ) : (
-        <EstadoVazio titulo="Nenhum evento ainda" descricao="Mude algo acima e o evento aparece aqui." compacto />
+        <EstadoVazio titulo={busca.trim() ? 'Nenhum evento com esse texto' : 'Nenhum evento ainda'} descricao={busca.trim() ? undefined : 'Mude algo acima e o evento aparece aqui.'} compacto />
       )}
     </Secao>
   )

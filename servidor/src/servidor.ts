@@ -15,7 +15,8 @@ const processos = await ligarProcessos(sqlApi()).catch((e: Error) => {
 const app = criarApp({ processos })
 app
   .listen({ port: config.porta, host: config.host })
-  .then((url) => app.log.info(`API da Heild em ${url} (demonstração ${config.demonstracao ? 'ligada' : 'desligada'})`))
+  // Em `warn`: o modo aparece mesmo com `HEILD_LOGS=warn`.
+  .then((url) => app.log.warn(`API da Heild em ${url} (demonstração ${config.demonstracao ? 'ligada' : 'desligada'})`))
   .catch((e) => {
     app.log.error(e)
     process.exit(1)

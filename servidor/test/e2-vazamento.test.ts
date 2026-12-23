@@ -270,7 +270,7 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
     // O que é interno vai vazio (ou nem vai).
     expect([por.get(pend)!.checklist ?? [], por.get(pend)!.extras ?? {}]).toEqual([[], {}])
     for (const k of ['descricao', 'responsavel_id', 'origem_ref', 'concluida_por_id']) expect(por.get(pend), k).not.toHaveProperty(k)
-    expect(por.get(pedido)!.extras).toEqual({ pedido: { tipo: 'outro', campos: { detalhe: 'meu texto' }, por: 'Vera' } })
+    expect(por.get(pedido)!.extras).toEqual({ pedido: { tipo: 'outro' } })
     // A equipe continua recebendo a linha inteira.
     expect((await sinc(andrade)).tabelas.tarefa!.find((t) => t.id === pend)).toMatchObject({ descricao: `${SEGREDO} descrição`, risco: true })
   })
@@ -289,7 +289,8 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
       expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
     }
     const p = await ferramenta(m.app, login.c2!.token, 'pedido.cancelar', { pedido_id: pedido, motivo: 'Não preciso mais' })
-    expect(p.corpo.linhas.tarefa[0]).toMatchObject({ id: pedido, status: 'cancelada', cancelada_motivo: 'Não preciso mais' })
+    expect(p.corpo.linhas.tarefa[0]).toMatchObject({ id: pedido, status: 'cancelada' })
+    expect((await banco()`select cancelada_motivo from tarefa where escritorio_id = ${ESC} and id = ${pedido}`)[0]!.cancelada_motivo).toBe('Não preciso mais')
     expect(JSON.stringify(p.corpo)).not.toContain(SEGREDO)
   })
 
@@ -302,6 +303,41 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
     expect(t).toMatchObject({ titulo: 'Extrato do mês (novo)', descricao: `${SEGREDO} descrição`, prioridade: 'urgente', risco: true, responsavel_id: 'u7' })
     expect(t!.checklist).toHaveLength(1)
     expect(t!.extras.nota).toBe(`${SEGREDO} extra`)
+  })
+
+  it('pela porta da demonstração, o cliente só grava nas tabelas do app, só liga documento que vê e não apaga o que não vê', async () => {
+    const sql = banco()
+    const c2 = await entrar(m.app, { escritorio_id: ESC, cliente_id: 'c2' })
+    const linha = (tabela: string, l: object) => operacao(m.app, c2, { tipo: 'linhas', gravar: [{ tabela, linha: { criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), escritorio_id: ESC, cliente_id: 'c2', ...l } }], remover: [] })
+    // Da empresa dele, mas não é o app que escreve ali: a permissão barra a maioria, e a lista, o que ela deixa passar.
+    for (const [tabela, l, codigo] of [
+      ['obrigacao', { nome: 'X' }, 'FORA_DO_APP_CLIENTE'],
+      ['bpo_documento', { nome_arquivo: 'x.pdf', origem: 'app_cliente', situacao: 'recebido' }, 'NEGADO'],
+    ] as const) {
+      const r = await linha(tabela, { id: `x-${tabela}`, ...l })
+      expect([r.status, r.corpo.codigo], `${tabela}: ${JSON.stringify(r.corpo)}`).toEqual([403, codigo])
+      expect(await sql`select 1 from ${sql(tabela)} where id = ${`x-${tabela}`}`).toHaveLength(0)
+    }
+    // O documento novo é um envio dele, e à vista.
+    const novo = { tipo: 'outro', nome_arquivo: 'x.pdf', mime: 'application/pdf', tamanho_bytes: 1, hash_sha256: 'x', caminho: 'x', backend_id: 'x', visivel_ao_cliente: true, origem: 'upload_cliente_app' }
+    for (const l of [{ origem: 'upload_equipe' }, { visivel_ao_cliente: false }]) {
+      const r = await linha('documento', { id: 'x-doc', ...novo, ...l })
+      expect([r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual(['NEGADO', 'documento'])
+    }
+    // Entrega de documento que ele não vê: nem dizendo que baixou.
+    await sql`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, visivel_ao_cliente, backend_id, caminho) values (${ESC}, 'dc-oculto', 'c2', 'outro', 'oculto.pdf', 'application/pdf', 1, 'x', 'upload_equipe', false, 'x', 'x')`
+    const e = await linha('registro_entrega', { id: 'x-entrega', cliente_id: undefined, documento_id: 'dc-oculto', tipo: 'baixado', meio: 'app', quando: new Date().toISOString() })
+    expect([e.corpo.codigo, e.corpo.campo], JSON.stringify(e.corpo)).toEqual(['NEGADO', 'registro_entrega.documento_id'])
+    // A operação que a tela monta do que recebeu (sem `extras`) não apaga a anotação do escritório.
+    const nota = { id: 'x-nota', cliente_id: 'c2', extras: { nota: { numero: '7', situacao: 'emitida' } } }
+    const extrasDaNota = { ...nota.extras, nota_interna: `${SEGREDO} da nota` }
+    await sql`insert into nota_emitida ${sql({ escritorio_id: ESC, id: nota.id, cliente_id: 'c2', numero: 7, situacao: 'emitida', extras: extrasDaNota } as never)}`
+    const dono = await entrar(m.app, { escritorio_id: ESC, cliente_id: nota.cliente_id })
+    const r = await operacao(m.app, dono, { tipo: 'operacao', operacao: 'notas.atualizar', argumentos: [nota.id, { situacao: 'cancelada', extras: { nota: { situacao: 'cancelada' } } }, { ferramenta: 'nfse.cancelar' }] })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
+    const [depois] = await sql`select situacao, extras from nota_emitida where escritorio_id = ${ESC} and id = ${nota.id}`
+    expect(depois).toMatchObject({ situacao: 'cancelada', extras: { nota: { numero: '7', situacao: 'cancelada' }, nota_interna: `${SEGREDO} da nota` } })
   })
 
   it('a observação da ficha, o resumo da conversa e o aviso da equipe também ficam de fora', async () => {

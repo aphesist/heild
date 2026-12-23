@@ -95,6 +95,10 @@ describe('nada se apaga sozinho', () => {
 })
 
 describe('decisão humana com autor e data', () => {
+  beforeAll(async () => {
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status) values ('esc-andrade', 'ca-imutavel', 'aprovacao.decidir', 'Cartão do teste', 'integrante', '{u1}', 'pendente')`
+  })
+
   it('integrante não decide cartão', async () => {
     const r = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'ca-lt1', decisao: 'aprovado' }, { integrante: 'i-bpo' })
     expect(r.status).toBe(422)
@@ -102,17 +106,17 @@ describe('decisão humana com autor e data', () => {
   })
 
   it('pessoa decide uma vez, com autor e data; a segunda decisão é recusada', async () => {
-    const r = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'ca-lt2', decisao: 'recusado', comentario: 'valor errado' })
+    const r = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'ca-imutavel', decisao: 'recusado', comentario: 'valor errado' })
     expect(r.status).toBe(200)
     const c = r.corpo.linhas.cartao_aprovacao[0]
     expect(c).toMatchObject({ status: 'recusado', decidido_por: 'u1', comentario: 'valor errado' })
     expect(Date.parse(c.decidido_em)).toBeGreaterThan(Date.now() - 60_000)
-    const de_novo = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'ca-lt2', decisao: 'aprovado' })
+    const de_novo = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'ca-imutavel', decisao: 'aprovado' })
     expect(de_novo.status).toBe(422)
     expect(de_novo.corpo.codigo).toBe('JA_DECIDIDO')
   })
 
   it('no banco: cartão decidido não troca de decisão', async () => {
-    await expect(banco()`update cartao_aprovacao set status = 'aprovado', decidido_por = 'u2' where escritorio_id = 'esc-andrade' and id = 'ca-lt2'`).rejects.toThrow(/já foi decidido/)
+    await expect(banco()`update cartao_aprovacao set status = 'aprovado', decidido_por = 'u2' where escritorio_id = 'esc-andrade' and id = 'ca-imutavel'`).rejects.toThrow(/já foi decidido/)
   })
 })

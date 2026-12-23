@@ -37,8 +37,9 @@ const neueTexto = "'PP Neue Montreal Text', 'PP Neue Montreal', ui-sans-serif, s
 /**
  * Escala de areia do tema de fábrica: um matiz só (OKLCH h 63), do quase branco
  * ao quase preto. Passa exatamente pelas duas cores do Figma: 300 = #d9d2cc
- * (fim do fundo) e 650 = #696665 (texto suave). Todas as cores neutras dos
- * dois modos saem daqui; nenhuma é escolhida solta.
+ * (fim do fundo) e 650 = #696665 (o texto suave do Figma). O texto suave do
+ * claro desceu para 700 (proposta 6, aprovada: 4,95:1 sobre o fim do fundo).
+ * Todas as cores neutras dos dois modos saem daqui; nenhuma é escolhida solta.
  */
 export const areia = {
   50: '#fefbf9',
@@ -68,7 +69,7 @@ export const areia = {
  * | superfície   | 100            | 850            |
  * | elevada      | 50             | 800            |
  * | borda        | 300            | 800            |
- * | texto suave  | 650            | 400            |
+ * | texto suave  | 700            | 400            |
  * | texto        | 850            | 100            |
  * | primária     | 900            | 100            |
  */
@@ -92,10 +93,15 @@ export const temaFabrica: Tema = {
     rebaixada: areia[200],
     rebaixada_fim: areia[300],
     borda: areia[300],
-    texto_suave: areia[650],
+    texto_suave: areia[700],
     fundo_fim: areia[300],
     lateral: areia[150],
     lateral_fim: areia[400],
+    // Texto de estado do design system (tokens.json: erro-texto, sucesso-texto, atencao-texto, destaque-texto).
+    erro_texto: '#ba3c2c',
+    sucesso_texto: '#237554',
+    atencao_texto: '#8f5e18',
+    destaque_texto: '#4a56e6',
   },
   modo_escuro: {
     primaria: areia[100],
@@ -110,6 +116,10 @@ export const temaFabrica: Tema = {
     fundo_fim: areia[950],
     lateral: areia[850],
     lateral_fim: areia[925],
+    erro_texto: '#dd8a80',
+    sucesso_texto: '#59b18e',
+    atencao_texto: '#e2a845',
+    destaque_texto: '#9098f9',
   },
   integrantes_padrao: {
     ...integrantesBase,
