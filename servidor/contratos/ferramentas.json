@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "509a9e5f29dff0c4",
+  "catalogo_hash": "d293d758c4eb18a2",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4125,9 +4125,52 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "documento_marcar_do_escritorio",
+      "nome": "documento.marcar_do_escritorio",
+      "description": "Diz que o documento é modelo do próprio escritório, e que por isso pode ser anexado à conversa de qualquer cliente; ou tira essa marca. Só uma pessoa, na tela. O documento não pode ter cliente, ter vindo de uma mensagem nem estar fora da pasta _escritorio.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "do_escritorio": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documento_id",
+          "do_escritorio"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "documento_mover",
       "nome": "documento.mover",
-      "description": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta que mostraria o documento ao cliente fica como sugestão, e a troca de cliente espera uma pessoa confirmar. Com `cliente_id: null`, uma pessoa diz que o documento é do escritório. O arquivo do escritório fica onde está.",
+      "description": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta que mostraria o documento ao cliente fica como sugestão, e a troca de cliente espera uma pessoa confirmar. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7207,7 +7250,8 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
-        "ENTRADA_INVALIDA"
+        "ENTRADA_INVALIDA",
+        "REGRA_DE_NEGOCIO"
       ],
       "x-heild-origem": "catalogo"
     },

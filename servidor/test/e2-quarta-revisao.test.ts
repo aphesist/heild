@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { lerDocumento, LeitorForaDoAr, retomarLeituras, soltarDocumentosDaConversa, varrer, type Base, type Leitor, type Lido } from '@heild/arquivos'
+import { conferirDocumento, lerDocumento, LeitorForaDoAr, recalcular, retomarLeituras, soltarDocumentosDaConversa, varrer, type Base, type Leitor, type Lido } from '@heild/arquivos'
 import { comEscritorio, contextoDePessoa } from '@heild/processos'
+import { executar } from '../src/executor/executor.ts'
+import { sqlApi } from '../src/banco/pg.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
-/** Os achados da quarta leitura da E2 (docs/backend/entregas/BE-E2.md, "Quarta leitura"). */
+/** Os achados da quarta e da quinta leituras da E2 (docs/backend/entregas/BE-E2.md, seções 2.5 e 2.6). */
 const ESC = 'esc-andrade'
 const INTEGRANTE = { integrante: 'i-atendimento' }
 let m: Mundo
@@ -32,6 +34,13 @@ async function conversa(cliente_id: string | null, extras: object = {}) {
   await banco()`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo, extras) values (${ESC}, ${`ms-${id}`}, ${`cv-${id}`}, 'entrada', 'email', 'pessoa', 'segue', ${banco().json(extras as never)})`
   return { conversa_id: `cv-${id}`, mensagem_id: `ms-${id}` }
 }
+/** A sessão de uma pessoa, chamando pelo MCP: o executor recebe a mesma pessoa com a origem `api_externa`. */
+async function peloMcp(nome: string, e: Record<string, unknown>) {
+  const sub = JSON.parse(Buffer.from(adm.split('.')[1]!, 'base64url').toString()).sub as string
+  const ctx = await comEscritorio(m.worker.sql, ESC, (tx) => contextoDePessoa(tx, ESC, sub, 'mcp'))
+  const comando = { tipo: 'operacao', operacao: `arquivos.${nome.replace(/[._]([a-z])/g, (_x, l: string) => l.toUpperCase())}`, argumentos: [e], ids: [] }
+  return executar(sqlApi(), { sessao: { claims: { sub, escritorio_id: ESC }, ctx: { ...ctx, origem: 'api_externa' } }, comando, rotulo: nome, confiavel: true, chave: randomUUID(), validarApenas: false, entradaOriginal: e } as never) as Promise<{ status: number; corpo: any }>
+}
 async function raiz() {
   const [ja] = await banco()`select id from raiz_armazenamento where escritorio_id = ${ESC} and localizacao = 'Quarta'`
   if (ja) return String(ja.id)
@@ -55,7 +64,7 @@ describe('integrante não mostra documento ao cliente nem o troca de cliente sem
     expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: false, arq: { dono_confirmado: false, conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'c3', cliente_anterior: 'c2' } } })
     // Nem o próprio integrante desfaz a espera, nem ela se abre por outra porta.
     expect((await confirmar(d.id, 'c3', INTEGRANTE)).status).toBe(422)
-    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id, mensagem: 'Segue a guia' })).status).toBeGreaterThanOrEqual(400)
+    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id })).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('Confirme primeiro') })
     expect(ok(await confirmar(d.id, 'c3')).visivel_ao_cliente).toBe(true)
   })
 
@@ -116,15 +125,117 @@ describe('integrante não mostra documento ao cliente nem o troca de cliente sem
     await banco()`update documento set visivel_ao_cliente = false where escritorio_id = ${ESC} and id = ${d.id}`
     ok(await mover(d.id, { competencia: '2026-10' }, INTEGRANTE))
     expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
-    expect(ok(await mover(d.id, { competencia: '2026-11' })).visivel_ao_cliente).toBe(true)
+    // Fica preso também para o recálculo das pastas, até uma pessoa escolher a pasta.
+    expect((await doc(d.id)).arq).toMatchObject({ visibilidade_forcada: false, visibilidade_por: 'sistema' })
+    expect(ok(await mover(d.id, { pasta: 'Entregáveis' })).visivel_ao_cliente).toBe(true)
   })
 
   it('pelo MCP, a sessão de uma pessoa vale como integrante', async () => {
     const d = await subir({ pasta: 'Interno' })
-    const sub = JSON.parse(Buffer.from(adm.split('.')[1]!, 'base64url').toString()).sub as string
-    const ctx = await comEscritorio(m.worker.sql, ESC, (tx) => contextoDePessoa(tx, ESC, sub, 'mcp'))
-    await m.api.registro.chamar(ctx, 'documento.mover', { documento_id: d.id, pasta: 'Entregáveis' }).catch(() => undefined)
-    expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
+    expect(ok(await peloMcp('documento.mover', { documento_id: d.id, pasta: 'Entregáveis' }))).toMatchObject({ visivel_ao_cliente: false, pasta_sugerida: 'Entregáveis' })
+    expect(await doc(d.id)).toMatchObject({ visivel_ao_cliente: false, extras: { pasta_sugerida: 'Entregáveis' } })
+  })
+})
+
+describe('antes de o arquivo ser conferido, integrante também não publica', () => {
+  const j = (id: string) => ({ escritorio_id: ESC, documento_id: id })
+  /** Volta o documento ao instante entre registrar e conferir, para o integrante chegar antes do trabalhador. */
+  async function esperando(e: Record<string, unknown>) {
+    const d = await subir(e)
+    await banco()`update documento_arquivo set estado = 'aguardando_conferencia', pasta_fixada = ${Boolean(e.pasta)} where escritorio_id = ${ESC} and id = ${d.id}`
+    await banco()`update documento set visivel_ao_cliente = false, hash_sha256 = 'em_conferencia' where escritorio_id = ${ESC} and id = ${d.id}`
+    return d.id as string
+  }
+  const depois = async (id: string) => {
+    await conferirDocumento(base, j(id))
+    const d = await doc(id)
+    expect(d.arq.estado).toBe('disponivel')
+    // O recálculo das pastas também não o solta.
+    await recalcular(base, { escritorio_id: ESC, cliente_id: 'c2' })
+    expect((await doc(id)).visivel_ao_cliente).toBe(d.visivel_ao_cliente)
+    return d
+  }
+  const forcar = (id: string, visivel: boolean | null, o = {}) => ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: id, visivel, motivo: 'teste da regra' }, o)
+
+  it('a pessoa registra em pasta interna; o integrante move, classifica ou força, e nada aparece', async () => {
+    const movido = await esperando({ pasta: 'trabalho interno' })
+    expect(ok(await mover(movido, { pasta: 'Entregáveis' }, INTEGRANTE))).toMatchObject({ pasta_sugerida: 'Entregáveis' })
+    const classificado = await esperando({ tipo: 'outro' })
+    expect(ok(await ferramenta(m.app, adm, 'documento.classificar', { documento_id: classificado, tipo: 'guia' }, INTEGRANTE)).pasta_sugerida).toContain('Entregáveis')
+    const forcado = await esperando({ pasta: 'trabalho interno' })
+    expect((await forcar(forcado, true, INTEGRANTE)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('documento.enviar_cliente') })
+    const mcp = await esperando({ pasta: 'trabalho interno' })
+    expect((await peloMcp('documento.forcar_visibilidade', { documento_id: mcp, visivel: true, motivo: 'pelo MCP' })).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO' })
+    for (const id of [movido, classificado, forcado, mcp]) expect((await depois(id)).visivel_ao_cliente, id).toBe(false)
+  })
+
+  it('o que o próprio integrante registrou em pasta visível não sai por ele forçar', async () => {
+    const id = await esperando({ tipo: 'guia', pasta: 'Entregáveis' })
+    await banco()`update envio_arquivo set automatico = true where escritorio_id = ${ESC} and documento_id = ${id}`
+    expect((await forcar(id, true, INTEGRANTE)).status).toBe(422)
+    expect((await depois(id)).visivel_ao_cliente).toBe(false)
+  })
+
+  it('a pessoa decide antes da conferência, e vale: o que ela mostrou aparece', async () => {
+    const pasta = await esperando({ tipo: 'guia', pasta: 'Entregáveis' })
+    expect((await depois(pasta)).visivel_ao_cliente).toBe(true)
+    const movido = await esperando({ pasta: 'trabalho interno' })
+    ok(await mover(movido, { pasta: 'Entregáveis' }))
+    expect((await depois(movido)).visivel_ao_cliente).toBe(true)
+  })
+
+  it('a pasta só fica visível por uma pessoa na tela', async () => {
+    const marcar = { pasta: 'trabalho interno/Prévia', visivel: true, cliente_id: 'c2' }
+    expect((await peloMcp('pasta.definir_visibilidade', marcar)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO' })
+    ok(await peloMcp('pasta.definir_visibilidade', { ...marcar, visivel: false }))
+    ok(await ferramenta(m.app, adm, 'pasta.definir_visibilidade', marcar))
+  })
+})
+
+describe('a porta genérica não decide quem vê o documento', () => {
+  const atualizar = (id: string, e: object, o = {}) => operacao(m.app, adm, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [id, e] }, o)
+  const recusado = async (id: string, e: object, campo: string, o = {}) => expect((await atualizar(id, e, o)).corpo, campo).toMatchObject({ codigo: 'USE_FERRAMENTA_TIPADA', campo: `documento.${campo}` })
+  async function doCrm(cliente_id: string | null, mensagem_id: string | null) {
+    const id = `dc-${randomUUID()}`
+    await banco()`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, backend_id, caminho, mensagem_id)
+      values (${ESC}, ${id}, ${cliente_id}, 'outro', 'a.pdf', 'application/pdf', 1, 'x', 'email', 'pessoa', 'crm:teste', 'a.pdf', ${mensagem_id})`
+    return id
+  }
+
+  it('do índice: login que enviou, área, mensagem, tipo de pessoal e arquivamento', async () => {
+    const e = await conversa('c2')
+    const d = await subir({ mensagem_id: e.mensagem_id, pasta: 'Interno', tipo: 'guia' })
+    for (const o of [{}, INTEGRANTE]) {
+      await recusado(d.id, { extras: { ...d.extras, enviado_por_login: 'lc-qualquer' } }, 'extras.enviado_por_login', o)
+      await recusado(d.id, { extras: { ...d.extras, area: 'chat' } }, 'extras.area', o)
+      await recusado(d.id, { mensagem_id: null }, 'mensagem_id', o)
+      await recusado(d.id, { arquivado_em: new Date().toISOString() }, 'arquivado_em', o)
+    }
+    const h = await subir({ tipo: 'holerite' })
+    await recusado(h.id, { tipo: 'outro', extras: { ...h.extras, area: null } }, 'extras.area')
+    await banco()`update documento set extras = extras - 'area' where escritorio_id = ${ESC} and id = ${h.id}`
+    await recusado(h.id, { tipo: 'outro' }, 'tipo')
+    // A tela regrava `extras` sem as chaves que ela não conhece: elas ficam.
+    expect((await atualizar(d.id, { extras: { pasta: 'x' } })).status).toBe(200)
+    expect((await doc(d.id)).extras).toMatchObject({ area: 'guias', pasta: 'x' })
+  })
+
+  it('fora do índice, o anexo do CRM: só pessoa na tela mostra ou troca o cliente, e ninguém solta da mensagem', async () => {
+    const e = await conversa('c2')
+    const id = await doCrm('c2', e.mensagem_id)
+    await recusado(id, { visivel_ao_cliente: true }, 'visivel_ao_cliente', INTEGRANTE)
+    await recusado(id, { cliente_id: 'c3' }, 'cliente_id', INTEGRANTE)
+    await recusado(id, { extras: { enviado_por_login: 'lc-qualquer' } }, 'extras.enviado_por_login')
+    await recusado(id, { extras: { area: 'chat' } }, 'extras.area', INTEGRANTE)
+    await recusado(id, { mensagem_id: null }, 'mensagem_id')
+    expect(await doc(id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, mensagem_id: e.mensagem_id })
+    expect((await atualizar(id, { visivel_ao_cliente: true })).status).toBe(200)
+    // Nem nasce visível pela mão de integrante.
+    const { arq: _a, ...linha } = await doc(id)
+    void _a
+    const novo = { ...JSON.parse(JSON.stringify(linha)), id: `dc-${randomUUID()}`, mensagem_id: null, visivel_ao_cliente: true }
+    expect((await operacao(m.app, adm, { tipo: 'linhas', gravar: [{ tabela: 'documento', linha: novo }], remover: [] }, INTEGRANTE)).corpo.codigo).not.toBeUndefined()
+    expect(await doc(novo.id)).toBeUndefined()
   })
 })
 
@@ -154,14 +265,22 @@ describe('a mensagem de que o arquivo veio', () => {
 
 describe('documento do escritório', () => {
   const marca = async (id: string) => (await doc(id)).metadados?.do_escritorio
+  const marcar = (id: string, do_escritorio = true, o = {}) => ferramenta(m.app, adm, 'documento.marcar_do_escritorio', { documento_id: id, do_escritorio }, o)
 
   it('só uma pessoa marca, e a marca sai com o cliente', async () => {
     const d = await subir({}, { cliente_id: null })
     expect(await marca(d.id)).toBeUndefined()
     ok(await mover(d.id, { cliente_id: null }, INTEGRANTE))
     expect(await marca(d.id)).toBeUndefined()
+    // Tirar o cliente diz que o documento não é daquele cliente, e não que serve a todos.
     ok(await mover(d.id, { cliente_id: null }))
+    expect(await marca(d.id)).toBeUndefined()
+    expect((await marcar(d.id, true, INTEGRANTE)).status).toBeGreaterThanOrEqual(400)
+    ok(await marcar(d.id))
     expect(await marca(d.id)).toBe(true)
+    ok(await marcar(d.id, false))
+    expect(await marca(d.id)).toBeUndefined()
+    ok(await marcar(d.id))
     ok(await mover(d.id, { cliente_id: 'c2' }))
     expect(await marca(d.id)).toBeUndefined()
   })
@@ -169,7 +288,8 @@ describe('documento do escritório', () => {
   it('o que veio de uma mensagem não é do escritório, e a marca não entra pelas outras portas', async () => {
     const e = await conversa(null)
     const anexo = await subir({ mensagem_id: e.mensagem_id }, { cliente_id: null })
-    ok(await mover(anexo.id, { cliente_id: null }))
+    expect((await marcar(anexo.id)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    for (const x of [await subir({}), await subir({ tipo: 'holerite' }, { cliente_id: null })]) expect((await marcar(x.id)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect(await marca(anexo.id)).toBeUndefined()
     const d = await subir({}, { cliente_id: null })
     expect((await ferramenta(m.app, adm, 'documento.atualizar', { documento_id: d.id, metadados: { do_escritorio: 'true' } })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
@@ -193,7 +313,8 @@ describe('documento do escritório', () => {
     const achar = async (nome: string) => String((await banco()`select d.id from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and a.raiz_id = ${raiz_id} and d.nome_arquivo = ${nome}`)[0]!.id)
     const [modelo, solto] = [await achar('modelo.csv'), await achar('solto.csv')]
     expect(await marca(modelo)).toBeUndefined()
-    for (const id of [modelo, solto]) ok(await mover(id, { cliente_id: null }))
+    ok(await marcar(modelo))
+    expect((await marcar(solto)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect([await marca(modelo), await marca(solto)]).toEqual([true, undefined])
     await varrer(base, { escritorio_id: ESC, raiz_id })
     expect(await marca(modelo)).toBe(true)
@@ -220,11 +341,17 @@ describe('a conversa religada a outro cliente solta os documentos dela', () => {
     expect(await soltar('c2')).toEqual([])
     expect((await soltar('c3')).sort()).toEqual([d.id, cru].sort())
     for (const id of [d.id, cru]) expect(await doc(id), id).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, arq: { dono_confirmado: false, conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'c3', conversa_id: e.conversa_id } } })
+    // Estavam à vista do cliente anterior: a trilha diz, e a equipe recebe um aviso só, sem o nome dos arquivos.
+    const trilha = await banco()`select argumentos_resumo as r from evento where escritorio_id = ${ESC} and nome = 'documento.cliente_mudou' and resultado_ref = ${d.id}`
+    expect(trilha[0]!.r).toMatchObject({ estava_visivel: true, ja_aberto: false })
+    const avisos = async () => (await banco()`select corpo, destinatario_ids from notificacao where escritorio_id = ${ESC} and id like 'nt-dono-%'`) as unknown as { corpo: string; destinatario_ids: string[] }[]
+    expect(await avisos()).toEqual([{ corpo: expect.stringContaining('2 documentos dela estavam à vista do cliente anterior.'), destinatario_ids: expect.arrayContaining([expect.any(String)]) }])
     const eventos = async () => Number((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'documento.cliente_mudou' and resultado_ref = any(${[d.id, cru]})`)[0]!.n)
     expect(await eventos()).toBe(2)
     await soltar('c3')
     expect(await eventos()).toBe(2)
-    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id, mensagem: 'Segue' })).status).toBeGreaterThanOrEqual(400)
+    expect(await avisos()).toHaveLength(1)
+    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id })).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('Confirme primeiro') })
     expect(ok(await confirmar(d.id, 'c3')).visivel_ao_cliente).toBe(true)
     expect((await doc(d.id)).cliente_id).toBe('c3')
     // O já confirmado no novo cliente fica; o que a conta do cliente enviou nunca entra.

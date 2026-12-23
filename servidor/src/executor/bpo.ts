@@ -30,6 +30,11 @@ const PODE = /^(?:bpo\.contas\.(?:capturar|conferir|cancelar|atualizar)|bpo\.per
 const DE_CONTROLE = ['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'versao_linha', 'ordem']
 const CONTA_NOVA = [...PAGAMENTO, 'categoria', 'origem', 'etapa', 'digitado_por_id', 'digitado_por_nome', 'conferencias', 'alerta', 'lancar_no_erp']
 const PERFIL = ['responsavel_nome', 'analista_nome', 'onboarding', 'sla', 'volume', 'honorario', 'horas_mes']
+/** Pedido e rotina não levam dinheiro a lugar nenhum: `valor` é o que a pessoa escreveu no pedido, e só ao abrir. */
+const ITEM_FILA = ['responsavel_nome', 'situacao', 'bola', 'faltando', 'sla_inicio', 'extras', 'prazo', 'detalhe', 'departamento']
+const ITEM_NOVO = [...ITEM_FILA, 'cliente_id', 'subinquilino_id', 'cliente_final', 'tipo', 'texto', 'codigo', 'canal', 'prazo_legal', 'sla_meta_h', 'valor', 'visibilidade']
+const ROTINA = ['nome', 'quando', 'cadencia', 'ativa', 'feita_em', 'feita_por', 'extras']
+const ROTINA_NOVA = [...ROTINA, 'cliente_id', 'codigo']
 /** Antes de qualquer conferência; depois dela, o que será pago não muda mais. */
 const SEM_CONFERENCIA = new Set(['capturada', 'aberta', 'atrasada'])
 
@@ -54,8 +59,9 @@ function recusarBpoDesligado(bs: BancoServidor, p: Pedido) {
     const antes = bs.antes(e.tabela, e.id) as Linha | undefined
     const linha = e.linha as Linha | null
     if (e.tabela === 'cliente') conferirAlcadaDaFicha(antes, linha)
-    if (!doBpo(e.tabela) || e.tabela === 'bpo_item_fila' || e.tabela === 'bpo_rotina') continue
-    const campo = !linha ? 'id' : e.tabela === 'bpo_conta' ? foraDaConta(op, antes, linha, idDoAtor(p.sessao.ctx.ator)) : e.tabela === 'bpo_perfil' ? (antes ? foraDaLista(PERFIL, antes, linha) : 'id') : e.tabela === 'bpo_documento' ? mudou(['conta_id', 'lancado_por'], antes ?? {}, linha) : 'id'
+    if (!doBpo(e.tabela)) continue
+    const lista = { bpo_item_fila: [ITEM_NOVO, ITEM_FILA], bpo_rotina: [ROTINA_NOVA, ROTINA] }[e.tabela as string]
+    const campo = !linha ? 'id' : lista ? foraDaLista(lista[antes ? 1 : 0]!, antes ?? {}, linha) : e.tabela === 'bpo_conta' ? foraDaConta(op, antes, linha, idDoAtor(p.sessao.ctx.ator)) : e.tabela === 'bpo_perfil' ? (antes ? foraDaLista(PERFIL, antes, linha) : 'id') : e.tabela === 'bpo_documento' ? mudou(['conta_id', 'lancado_por'], antes ?? {}, linha) : 'id'
     if (campo) throw bpoDesligado(`${e.tabela}.${campo}`)
   }
 }
@@ -80,10 +86,16 @@ function conferirAlcadaDaFicha(antes: Linha | undefined, linha: Linha | null) {
     const c = l?.extras?.ficha?.contatos
     return (Array.isArray(c) ? c : []).map((x: Linha) => ({ nome: String(x?.nome), alcada: canonizar([x?.alcadaPagamento ?? null, x?.reforcada ?? null]) }))
   }
-  // Contato a contato: um segundo com o mesmo nome também não entra com outra alçada.
+  // Contato a contato, cada um gastando um de antes com o mesmo nome e a mesma alçada: nem o homônimo leva a
+  // alçada do outro. Quem não estava na ficha entra sem nenhuma.
   const tinha = contatos(antes)
+  const nomes = new Set(tinha.map((x) => x.nome))
   const nenhuma = canonizar([null, null])
-  if (contatos(linha).some((c) => c.alcada !== (tinha.find((x) => x.nome === c.nome)?.alcada ?? nenhuma))) throw bpoDesligado('cliente.extras.ficha.contatos')
+  for (const c of contatos(linha)) {
+    const i = tinha.findIndex((x) => x.nome === c.nome && x.alcada === c.alcada)
+    if (i >= 0) tinha.splice(i, 1)
+    else if (c.alcada !== nenhuma || nomes.has(c.nome)) throw bpoDesligado('cliente.extras.ficha.contatos')
+  }
 }
 
 const mudou = <K extends string>(campos: readonly K[], antes: Linha, linha: Linha): K | undefined => campos.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null))

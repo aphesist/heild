@@ -194,6 +194,11 @@ describe('app do cliente em produção', () => {
     const antes = await retrato()
     const gravar = (tabela: string, linha: object) => operacao(app, gestor, { tipo: 'linhas', gravar: [{ tabela, linha: { escritorio_id: ESC, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), ...linha } }], remover: [] })
     const [perfil] = await banco()`select * from bpo_perfil where escritorio_id = ${ESC} and cliente_id = 'c8'`
+    // Duas pessoas com o mesmo nome e alçadas diferentes na ficha.
+    const homonimo = (alcadaPagamento: number) => ({ nome: 'Ana Souza', papel: 'financeiro', assuntos: [], alcadaPagamento })
+    await banco()`update cliente set extras = jsonb_set(extras, '{ficha,contatos}', ${banco().json([homonimo(100), homonimo(9000)])} || (extras->'ficha'->'contatos')) where escritorio_id = ${ESC} and id = 'c8'`
+    const [item] = await banco()`select id from bpo_item_fila where escritorio_id = ${ESC} and situacao = 'aberto' order by id limit 1`
+    const [rotina] = await banco()`select id from bpo_rotina where escritorio_id = ${ESC} order by id limit 1`
     const [ficha] = await banco()`select * from cliente where escritorio_id = ${ESC} and id = 'c8'`
     const comContatos = (muda: (c: Record<string, any>, i: number) => object) => ({ extras: { ...ficha!.extras, ficha: { ...ficha!.extras.ficha, contatos: ficha!.extras.ficha.contatos.flatMap(muda) } } })
     const naFicha = (campos: object) => gravar('cliente', { ...JSON.parse(JSON.stringify(ficha)), ...campos })
@@ -232,6 +237,10 @@ describe('app do cliente em produção', () => {
       'equipe sobe a alçada na ficha': () => naFicha(comContatos((x) => (x.alcadaPagamento ? { ...x, alcadaPagamento: x.alcadaPagamento * 10 } : x))),
       'equipe dá alçada a outro contato': () => naFicha(comContatos((x, i) => (i ? [x] : [x, { nome: 'Outra Pessoa', papel: 'financeiro', assuntos: [], alcadaPagamento: 5 }]))),
       'equipe repete um contato com outra alçada': () => naFicha(comContatos((x) => [{ ...x, alcadaPagamento: 1 }, x])),
+      'equipe dá a alçada do homônimo ao outro': () => naFicha({ extras: { ...ficha!.extras, ficha: { ...ficha!.extras.ficha, contatos: [homonimo(9000), homonimo(9000), ...ficha!.extras.ficha.contatos.slice(2)] } } }),
+      'equipe muda o valor do pedido na fila': () => op(gestor, 'bpo.fila.atualizar', item!.id, { valor: 9 }),
+      'equipe troca o cliente do pedido na fila': () => op(gestor, 'bpo.fila.atualizar', item!.id, { cliente_id: 'c2' }),
+      'equipe troca o cliente da rotina': () => op(gestor, 'bpo.rotinas.atualizar', rotina!.id, { cliente_id: 'c2' }),
       'equipe põe alguém na aprovação reforçada': () => naFicha(comContatos((x) => ({ ...x, reforcada: !x.reforcada }))),
       'equipe troca o nome de quem tem alçada': () => naFicha(comContatos((x) => ({ ...x, nome: `${x.nome} Neto` }))),
       'tabela: lote': () => gravar('bpo_lote', { id: aberto, situacao: 'aprovado' }),
@@ -258,7 +267,7 @@ describe('app do cliente em produção', () => {
     const simulado = await operacao(app, gestor, { tipo: 'operacao', operacao: 'bpo.lotes.expirar', argumentos: [aberto] }, { validar_apenas: true, chave: null })
     expect(simulado.corpo).toMatchObject({ resultado: 'validado', erros: [{ codigo: 'DEMONSTRACAO_DESLIGADA' }] })
     expect(await retrato()).toEqual({ ...antes, ...velho })
-    // O que não decide nem move dinheiro segue valendo.
+    // O que não decide nem move dinheiro segue valendo, e tirar um dos homônimos da ficha também.
     expect((await op(gestor, 'bpo.contas.atualizar', 'bp-3', { alerta: 'conferir dados bancários' })).status).toBe(200)
     expect((await op(gestor, 'bpo.perfis.atualizar', perfil!.id, { sla: 'no dia' })).status).toBe(200)
     expect((await op(gestor, 'bpo.contas.atualizar', 'bp-4', { valor: 60 })).status).toBe(200)
@@ -269,9 +278,14 @@ describe('app do cliente em produção', () => {
       const r = await op(gestor, n, ...argumentos)
       expect(r.status, `${n}: ${JSON.stringify(r.corpo)}`).toBe(200)
     }
+    for (const [n, ...argumentos] of [['bpo.fila.reatribuir', item!.id, 'Outra Pessoa'], ['filaOperacao.comentar', item!.id, 'Liguei'], ['filaOperacao.resolver', item!.id, 'Feito'], ['bpo.rotinas.atualizar', rotina!.id, { ativa: false }]] as [string, ...unknown[]][]) {
+      const r = await op(gestor, n, ...argumentos)
+      expect(r.status, `${n}: ${JSON.stringify(r.corpo)}`).toBe(200)
+    }
     // O resto da ficha muda, com a alçada de cada um como estava.
     const daFicha = await naFicha(comContatos((x) => ({ ...x, whatsapp: '+55 11 90000-0000' })))
     expect(daFicha.status, JSON.stringify(daFicha.corpo)).toBe(200)
+    expect((await naFicha(comContatos((x, i) => (i === 0 ? [] : [x])))).status).toBe(200)
     expect((await sessao(cliente)).statusCode).toBe(200)
   })
 

@@ -1,5 +1,5 @@
-import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, projetarParaCliente, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, temArea, type Area, type AtorCliente } from '@heild/arquivos'
+import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, projetarParaCliente, regraDoDocumento, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, porAutomacao, temArea, type Area, type AtorCliente } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
 import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
@@ -136,8 +136,10 @@ export function conferirPorta(p: Pedido): void {
  *    só se decide por `aprovacao.decidir`: por outra porta, alguém escreveria o próprio pedido e aprovaria;
  *  - o lote, a conta e a alçada do BPO seguem a trava de `bpo.ts`;
  *  - documento de folha não muda pela mão de quem não o lê;
- *  - o documento do índice (`backend_id` `arq:`) só muda de dono, visibilidade, hash, versão ou lugar
- *    pela ferramenta tipada, que confere o motivo e a regra da pasta.
+ *  - o documento do índice (`backend_id` `arq:`) só muda de dono, visibilidade, hash, versão, lugar ou
+ *    arquivamento pela ferramenta tipada, que confere o motivo e a regra da pasta;
+ *  - em qualquer documento, o que decide quem o vê (mensagem de origem, login que enviou, área) não muda
+ *    por aqui, e só uma pessoa na tela mostra ao cliente ou troca o cliente.
  */
 export async function conferirRecorte(tx: Tx, bs: BancoServidor, p: Pedido): Promise<void> {
   const ferramentaDaE2 = daE2(p)
@@ -149,7 +151,7 @@ export async function conferirRecorte(tx: Tx, bs: BancoServidor, p: Pedido): Pro
     if (e.tabela === 'cartao_aprovacao') conferirCartao(antes, linha)
     if (e.tabela === 'evento' && linha && !ferramentaDaE2) fecharEvento(bs, linha)
     if (e.tabela === 'documento' && antes && !podeLerDocumento(p.sessao.ctx, antes)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'documento', mensagem: `Não encontrei ${e.id}.` })
-    if (e.tabela === 'documento' && !ferramentaDaE2) conferirIndice(antes, linha)
+    if (e.tabela === 'documento' && !ferramentaDaE2) conferirIndice(antes, linha, porAutomacao(p.sessao.ctx))
     if (a) await conferirCliente(tx, bs, a, e.tabela, antes, linha, ferramentaDaE2)
   }
 }
@@ -172,7 +174,9 @@ function fecharEvento(bs: BancoServidor, evento: Linha) {
 }
 
 const escritasDaE2 = new Set(nomesDasEscritas())
-const PROTEGIDOS = ['visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem'] as const
+const PROTEGIDOS = ['visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem', 'arquivado_em'] as const
+/** Em `extras`: quem enviou (vê sempre), a área (que logins veem) e o palpite de documento de pessoal (quem lê). */
+const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido'] as const
 
 const DA_ACAO = ['argumentos', 'argumentos_hash', 'execucao_id', 'tipo', 'ferramenta', 'status', 'pode_aprovar', 'pedido_por_tipo', 'pedido_por_id', 'usuario_dono_id', 'expira_em'] as const
 function conferirCartao(antes: Linha | undefined, linha: Linha | null) {
@@ -182,14 +186,26 @@ function conferirCartao(antes: Linha | undefined, linha: Linha | null) {
   if (mudou) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `cartao_aprovacao.${mudou}`, mensagem: 'Cartão que guarda uma ação só nasce do pedido do integrante e só se decide por aprovacao.decidir.' })
 }
 
-function conferirIndice(antes: Linha | undefined, linha: Linha | null) {
+function conferirIndice(antes: Linha | undefined, linha: Linha | null, automatico: boolean) {
+  if (!linha) return
+  const recusar = (campo: string) => new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `documento.${campo}`, mensagem: `documento.${campo} não muda por esta porta: use documento.registrar, documento.mover, documento.classificar, documento.arquivar ou documento.forcar_visibilidade.` })
   // A marca libera o documento para a conversa de qualquer cliente: só a ferramenta que a confere grava.
   const doEscritorio = (l: Linha | null | undefined) => (l?.metadados as { do_escritorio?: unknown } | null | undefined)?.do_escritorio
-  if (linha && doEscritorio(linha) !== undefined && canonizar(doEscritorio(antes) ?? null) !== canonizar(doEscritorio(linha))) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'documento.metadados', mensagem: 'Quem diz que o documento é do escritório é uma pessoa, por documento.mover com cliente_id nulo.' })
+  if (doEscritorio(linha) !== undefined && canonizar(doEscritorio(antes) ?? null) !== canonizar(doEscritorio(linha))) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'documento.metadados', mensagem: 'Quem diz que o documento é do escritório é uma pessoa, por documento.marcar_do_escritorio.' })
   const doIndice = (l: Linha | null | undefined) => String(l?.backend_id ?? '').startsWith('arq:')
-  if (!linha || (!doIndice(antes) && !doIndice(linha))) return
+  const extras = (l: Linha | null | undefined) => (l?.extras ?? {}) as Solto
+  const noIndice = doIndice(antes) || doIndice(linha)
+  // A tela regrava `extras` com o que ela conhece: a chave que ela não mandou volta a ser a de antes.
+  for (const k of DO_ACESSO) if (antes && extras(linha)[k] === undefined && extras(antes)[k] !== undefined) linha.extras = { ...extras(linha), [k]: extras(antes)[k] }
+  const mexida = DO_ACESSO.find((k) => canonizar(extras(antes)[k] ?? null) !== canonizar(extras(linha)[k] ?? null))
+  if (mexida && (noIndice || automatico || mexida === 'enviado_por_login')) throw recusar(`extras.${mexida}`)
+  if (antes && canonizar(antes.mensagem_id ?? null) !== canonizar(linha.mensagem_id ?? null)) throw recusar('mensagem_id')
+  if (antes && (noIndice || automatico) && regraDoDocumento(antes) && !regraDoDocumento(linha)) throw recusar('tipo')
+  if (automatico && linha.visivel_ao_cliente && !antes?.visivel_ao_cliente) throw recusar('visivel_ao_cliente')
+  if (automatico && antes && (antes.cliente_id ?? null) !== (linha.cliente_id ?? null)) throw recusar('cliente_id')
+  if (!noIndice) return
   const mudou = antes ? PROTEGIDOS.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null)) : 'backend_id'
-  if (mudou) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `documento.${mudou}`, mensagem: `documento.${mudou} não muda por esta porta: use documento.registrar, documento.mover ou documento.forcar_visibilidade.` })
+  if (mudou) throw recusar(mudou)
 }
 
 /** O navegador regrava a linha que recebeu, já cortada: o que o cliente não vê fica como estava. */
