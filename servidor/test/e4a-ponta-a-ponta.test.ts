@@ -229,8 +229,8 @@ describe('E4A pela API', () => {
   })
 
   it('o cofre não sobe com a Data API alcançando as tabelas dele, nem o depósito de verdade com a demonstração ligada', async () => {
-    // As tabelas da lista são as da migração: nenhuma fica de fora sem alguém notar.
-    const minhas = await adm`select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('worker_executor', c.oid, 'select') and (c.relname like 'cone%' or c.relname like 'credencial%' or c.relname in ('nota', 'nota_evento')) and c.relname <> 'conector_core' order by 1`
+    // As tabelas da lista são as da migração: nenhuma fica de fora sem alguém notar. `conexao_armazenamento` é da E2.
+    const minhas = await adm`select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('worker_executor', c.oid, 'select') and (c.relname like 'cone%' or c.relname like 'credencial%' or c.relname in ('nota', 'nota_evento')) and c.relname not in ('conector_core', 'conexao_armazenamento') order by 1`
     expect([...TABELAS_FECHADAS].sort()).toEqual(minhas.map((l) => l.t))
     for (const sql of [sqlCofre, sqlDeposito]) await expect(conferirBancoFechado(sql)).resolves.toBeUndefined()
     await adm`grant select on public.nota to service_role`

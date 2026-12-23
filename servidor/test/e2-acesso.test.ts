@@ -486,7 +486,8 @@ it('o SQL direto em documento está só onde se sabe', () => {
   for (const p of readdirSync(path.join(raiz, 'pacotes'))) andar(path.join(raiz, 'pacotes', p, 'src'))
   andar(path.join(raiz, 'servidor/src'))
   expect(achados.sort()).toEqual(Object.keys(SABIDOS).sort())
-  // Com o nome da tabela numa variável, a lista acima não pega: só o executor (que passa por `conferirRecorte`) e a semente.
+  // Com o nome da tabela numa variável, a lista acima não pega: só o executor (que passa por `conferirRecorte`), a semente
+  // e duas cargas que escolhem entre tabelas delas (a do CNPJ e o ritmo das conexões).
   const dinamico: string[] = []
   const procurar = (dir: string) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -497,7 +498,7 @@ it('o SQL direto em documento está só onde se sabe', () => {
   }
   for (const p of readdirSync(path.join(raiz, 'pacotes'))) procurar(path.join(raiz, 'pacotes', p, 'src'))
   procurar(path.join(raiz, 'servidor/src'))
-  expect(dinamico.sort()).toEqual(['pacotes/conectores-abertos/src/cnpj/carga.ts', 'servidor/src/banco/semear.ts', 'servidor/src/executor/executor.ts'])
+  expect(dinamico.sort()).toEqual(['pacotes/conectores-abertos/src/cnpj/carga.ts', 'pacotes/conectores/src/limites.ts', 'servidor/src/banco/semear.ts', 'servidor/src/executor/executor.ts'])
   // Função ou gatilho de migração que escrevesse em documento passaria por fora de tudo: não há nenhum.
   const migracoes = path.join(raiz, 'app/supabase/migrations')
   for (const a of readdirSync(migracoes)) expect(readFileSync(path.join(migracoes, a), 'utf8'), a).not.toMatch(/(insert\s+into|update|delete\s+from)\s+(only\s+)?(public\.)?"?(documento|documento_arquivo)"?\s/i)
