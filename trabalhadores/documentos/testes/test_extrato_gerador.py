@@ -598,18 +598,36 @@ def partir(c: int, r) -> str:
     return n[:i] + " " + n[i + (n[i] in ".," and r.random() < 0.3) :]
 
 
+PARECIDAS = {"0": "Oo", "1": "Il|", "2": "Z", "5": "S", "6": "G", "8": "B"}
+
+
+def estragar(c: int, r) -> str:
+    """O número de todo jeito que ele chega: partido, sem a vírgula, com espaço no lugar dela, sem o ponto, com letra no lugar de algarismo."""
+    n, jeito = br(c), r.choice(["partir", "partir", "colado", "espaco", "sem_ponto", "letra", "letra_e_colado"])
+    if jeito == "partir":
+        return partir(c, r)
+    if jeito.startswith("letra"):
+        onde = [i for i, a in enumerate(n) if a in PARECIDAS]
+        if onde:
+            i = r.choice(onde)
+            n = n[:i] + r.choice(PARECIDAS[n[i]]) + n[i + 1 :]
+    if jeito in ("colado", "letra_e_colado"):
+        return n.replace(",", "") if r.random() < 0.5 else n.replace(",", "").replace(".", "")
+    return n.replace(",", " ") if jeito == "espaco" else n.replace(".", "") if jeito == "sem_ponto" else n
+
+
 @pytest.mark.parametrize("conta", CONTAS)
 @pytest.mark.parametrize("ordem", ["antigo", "novo", "dias"])
 def test_o_numero_partido_nao_estraga_a_linha_vizinha(conta, ordem):
-    """O valor ou o saldo partido, em qualquer posição: a linha sai marcada ou contada. As outras saem certas ou marcadas."""
+    """O valor ou o saldo estragado, de todo jeito, com e sem milhar: a linha sai marcada ou contada. As outras saem certas ou marcadas."""
     partidas = provadas = 0
     for semente, valor, saldo, onde, redondo in product(range(12), ["nada", "menos", "dc"], ["nada", "menos", "dc"], ["linha", "dia", "propria"], [True, False]):
         r = random.Random(f"partido-{semente}")
         inicial, ls = razao(conta, semente, 14, "claro", redondo=redondo)
-        # Os valores do razão são pequenos: o partido ganha o seu milhar, e o saldo de baixo acompanha.
+        # Os valores do razão são pequenos: parte dos estragados ganha o seu milhar, e o saldo de baixo acompanha.
         a_mais, novas, quais = 0, [], set(r.sample(range(len(ls)), 3))
         for i, (dia, d, v, s) in enumerate(ls):
-            v2 = v + (1 if v > 0 else -1) * r.choice([100_000, 200_000, 1_000_000]) if i in quais else v
+            v2 = v + (1 if v > 0 else -1) * r.choice([0, 0, 100_000, 200_000, 1_000_000]) if i in quais else v
             a_mais += v2 - v
             novas.append((dia, f"{d} L{chr(65 + i)}", v2, s + a_mais))
         if conta != "cruza" and any((s > 0) != (inicial > 0) for *_, s in novas):
@@ -622,9 +640,9 @@ def test_o_numero_partido_nao_estraga_a_linha_vizinha(conta, ordem):
             alvo, s = f"{d} {escrito(v, valor)}", novas[i][3]
             # Uma em três parte o saldo da linha, e não o valor.
             if inteira.endswith(f"{alvo} {escrito(s, saldo)}") and r.random() < 0.33:
-                nova = inteira[: -len(escrito(s, saldo))] + escrito(s, saldo).replace(br(s), partir(s, r))
+                nova = inteira[: -len(escrito(s, saldo))] + escrito(s, saldo).replace(br(s), estragar(s, r))
             else:
-                nova = inteira.replace(alvo, f"{d} {escrito(v, valor).replace(br(v), partir(v, r))}")
+                nova = inteira.replace(alvo, f"{d} {escrito(v, valor).replace(br(v), estragar(v, r))}")
             texto = texto.replace(inteira, nova)
         for imagem in (False, True):
             e = ler_texto(texto, imagem)
@@ -717,3 +735,68 @@ def test_o_que_veio_de_imagem_so_sai_provado_pela_conta():
 def test_csv_a_coluna_tipo_nao_diz_o_lado_da_venda():
     assert _ls(ler_csv("Data;Descrição;Tipo;Valor\n02/10/2026;VENDA;Débito;100,00\n"))[0][2] == "sem_sinal"
     assert _ls(ler_csv("Data;Descrição;D/C;Valor\n02/10/2026;ALUGUEL;Débito;100,00\n")) == [("2026-10-02", -10000, None)]
+
+
+def _do_dia(semente: int):
+    """Um extrato pequeno, com a data só na primeira linha do dia (ou em todas) e até três linhas estragadas, no valor ou no saldo."""
+    r = random.Random(f"do-dia-{semente}")
+    inicial, ls = razao(r.choice(list(CONTAS)), semente, r.choice([3, 6, 14]), "claro", redondo=r.random() < 0.5)
+    ls = [(dia, f"{d} L{chr(65 + i)}", v, s) for i, (dia, d, v, s) in enumerate(ls)]
+    valor, saldo, onde = r.choice(["nada", "menos", "dc"]), r.choice(["nada", "menos", "dc"]), r.choice(["linha", "dia", "propria", "nada"])
+    linhas = pdf(inicial, ls, valor, saldo, onde, r.choice(["antigo", "novo", "dias"]), r.choice(["primeira", "primeira", "toda"]), r.random() < 0.7).splitlines()
+    for _, d, v, s in r.sample(ls, min(3, len(ls))):
+        k = next(j for j, x in enumerate(linhas) if f"{d} " in x)
+        antes, resto = linhas[k].split(d + " ", 1)
+        if resto == escrito(v, valor) or r.random() < 0.7:
+            resto = resto.replace(br(v), estragar(v, r), 1)
+        else:
+            i = resto.rfind(br(s))
+            resto = resto[:i] + estragar(s, r) + resto[i + len(br(s)) :]
+        linhas[k] = f"{antes}{d} {resto}"
+    return "\n".join(linhas) + "\n", ls
+
+
+def test_com_a_data_so_na_primeira_linha_do_dia_nada_some():
+    lidas = 0
+    for semente in range(3_000):
+        texto, ls = _do_dia(semente)
+        certo = {d: (v, dia) for dia, d, v, _ in ls}
+        for imagem in (False, True):
+            e = ler_texto(texto, imagem)
+            for x in e["lancamentos"]:
+                v, dia = next(c for d, c in certo.items() if x["descricao"].startswith(d))
+                assert x["conferir"] or (x["valor_centavos"], x["data"]) == (v, f"2026-10-{dia:02d}"), f"{semente}: {x}\n{texto}"
+                lidas += not x["conferir"]
+            fora = sum(x["linhas"] for x in e["descartadas"] if x["motivo"] != "saldo")
+            assert len(e["lancamentos"]) + fora >= len(ls), f"{semente}: sumiu linha\n{texto}"
+            assert e["saldo_final_centavos"] in (None, ls[-1][3]), f"{semente}: {e['saldo_final_centavos']}\n{texto}"
+    assert lidas > 1_000
+
+
+@pytest.mark.parametrize("linha", ["TED RECEBIDA CLIENTE 407 76 C", "TED RECEBIDA CLIENTE 40776 C", "TED RECEBIDA CLIENTE 40776", "TED RECEBIDA CLIENTE 4O7,76 C", "TED RECEBIDA CLIENTE -40776"])
+@pytest.mark.parametrize("depois", ["", "\n04/10/2026 X 2OO,OO C 1.000,00 C"])
+def test_o_saldo_nao_vira_o_valor_que_perdeu_a_virgula(linha, depois):
+    for imagem in (False, True):
+        e = ler_texto(f"01/10/2026 SALDO ANTERIOR 10.000,00 C\n02/10/2026 PIX RECEBIDO ANA 500,00 C 10.500,00 C\n03/10/2026 {linha} 10.907,76 C{depois}", imagem)
+        assert e["lancamentos"][0]["conferir"] is None and all(x["conferir"] for x in e["lancamentos"][1:]) and len(e["lancamentos"]) >= 2 and e["saldo_final_centavos"] is None
+
+
+def test_pag_e_valor_partido_antes_do_primeiro_lancamento_sao_contados():
+    fim = "03/10/2026 VENDA BALCAO 500,00 C\n"
+    for linha in ("02/10/2026 PAG 200", "PAG 200 D", "TARIFA 10, 00 D", "TARIFA 1O OO D", "TARIFA 10 ,00"):
+        assert sum(x["linhas"] for x in ler_texto(f"BANCO X\nExtrato\n{linha}\n{fim}")["descartadas"]) == 1, linha
+    for linha in ("05/11/2026 Pagina 1", "05/11/2026 Pag. 1", "05/11/2026 Pag 1/3", "Pag 1 de 3", "Agencia 1234 Conta 12345-6", "Rua das Flores, 120", "Emitido em 05/11/2026 as 14:30"):
+        assert ler_texto(f"BANCO X\nExtrato\n{linha}\n{fim}")["descartadas"] == [], linha
+    # A última linha partida e sem data: o saldo final não é o da linha de cima.
+    e = ler_texto("01/10/2026 SALDO ANTERIOR 100,00 C\n03/10/2026 X 10,00 C 110,00 C\nTARIFA 10, 00 D 100, 00 C\n")
+    assert e["saldo_final_centavos"] is None and e["descartadas"][-1]["motivo"] == "formato"
+
+
+@pytest.mark.parametrize("onde", ["linha", "dia", "propria", "nada"])
+def test_o_numero_do_documento_no_fim_da_descricao_nao_e_valor(onde):
+    """O extrato comum, com o documento antes do valor e o D/C escrito: a dúvida do valor sem vírgula não chega nele."""
+    for semente in range(40):
+        r = random.Random(f"documento-{semente}")
+        inicial, ls = razao("positiva", semente, 30)
+        ls = [(dia, d + (f" {r.randint(1000, 999999)}" if r.random() < 0.6 else ""), v, s) for dia, d, v, s in ls]
+        assert conferir(ler_texto(pdf(inicial, ls, "dc", "dc", onde, "antigo", "toda")), ls) == 0

@@ -396,3 +396,32 @@ def test_avisos_de_futuros_e_de_duas_contas(tmp_path):
     conta = "<STMTRS><BANKACCTFROM><ACCTID>{}</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261002<TRNAMT>-1.00</STMTTRN></BANKTRANLIST></STMTRS>"
     _, r, _ = ler(tmp_path, f"<OFX>{conta.format(1)}{conta.format(2)}</OFX>".encode(), "application/x-ofx", "ofx")
     assert len(r["extrato"]["lancamentos"]) == 1 and "2 contas" in r["avisos"][0]
+
+
+def test_a_digitalizacao_com_texto_por_baixo_vale_como_ocr(tmp_path):
+    """O aplicativo do celular grava a foto com o texto que ele mesmo reconheceu: o número pode ter perdido a vírgula."""
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    linhas = ["Extrato de conta corrente", "Periodo de 01/10/2026 a 31/10/2026", "01/10/2026 SALDO ANTERIOR 10.000,00 C", "02/10/2026 PIX RECEBIDO ANA 500,00 C 10.500,00 C", "03/10/2026 TED RECEBIDA CLIENTE 40776 10.907,76 C"]
+
+    def montar(com_foto):
+        b = io.BytesIO()
+        c = canvas.Canvas(b, pagesize=A4)
+        if com_foto:
+            c.drawImage(ImageReader(io.BytesIO(ex.foto(["."]))), 0, 0, width=A4[0], height=A4[1])
+        t = c.beginText(50, 780)
+        t.setTextRenderMode(3 if com_foto else 0)
+        for l in linhas:
+            t.textLine(l)
+        c.drawText(t)
+        c.save()
+        return b.getvalue()
+
+    _, r, _ = ler(tmp_path, montar(True), "application/pdf")
+    assert "pagina_de_imagem" in r["faltou"] and r["extrato"]["lancamentos"][-1]["conferir"]
+    _, r, _ = ler(tmp_path, montar(False), "application/pdf")
+    assert r["faltou"] == [] and r["extrato"]["lancamentos"][0]["conferir"] is None and r["extrato"]["lancamentos"][-1]["conferir"]

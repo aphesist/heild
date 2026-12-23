@@ -218,6 +218,9 @@ class Linha:
         self.perdida, self.rodape, self.nome, self.turva, self.n, self.sem_data = x is None and saldo is None, False, None, False, 0, False
         # Rodapé com a data do último lançamento: com as linhas do dia no outro sentido, ele fica no meio da conta.
         self.fim = False
+        # `em_numero`: um valor só, e a descrição acaba em número. `de_lado`: o valor traz o D/C ou o mais (só o menos
+        # não basta: ali o crédito vem sem nada).
+        self.em_numero = self.de_lado = self.talvez = False
         self.data_incerta, self.dia = data_incerta, dia if x is None else x["data"]
 
 
@@ -240,8 +243,10 @@ class Grupo:
         self.outra = any(self._conta(a * de.com_sinal, b * ate.com_sinal)[0] for a, b in self._trocas() if a != b)
         self.turva = any(y.turva or y.duvida in DO_VALOR for y in ys)
         # Com um valor duvidoso no meio, fechar é coincidência: o erro dele cai inteiro na linha vizinha.
-        contagia = len(ys) > 1 and any(y.duvida in DE_VALOR for y in ys)
-        if (self.fecha and self.outra and de.centavos and ate.centavos) or (self.turva and not self.fecha) or contagia or any(y.turva for y in ys):
+        duvidoso = any(y.duvida in DE_VALOR for y in ys)
+        contagia = len(ys) > 1 and duvidoso
+        # E não fechar também não é erro desta ordem: o valor é que pode estar mal lido.
+        if (self.fecha and self.outra and de.centavos and ate.centavos) or ((self.turva or duvidoso) and not self.fecha) or contagia or any(y.turva for y in ys):
             self.fecha = None
 
     def _trocas(self):
@@ -923,7 +928,7 @@ PARECE = re.compile(r"(?<![\d.,/\-])(?:\d[\d.,]*[.,]\d{2}|\d{1,3}(?:\.\d{3})+)(?
 # O que não é dinheiro numa linha: data, hora, CNPJ, CPF, porcentagem e o número comprido de um documento.
 NAO_E_VALOR = re.compile(r"(?<![\d.,])(?:\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}(?![\d,.])|\d{4}[/.\-]\d{2}[/.\-]\d{2}(?![\d,.])|\d{1,2}[/\-]\d{1,2}(?![\d,.])|\d{1,2}/\d{4}(?![\d,.])|\d{1,2}[:h]\d{2}(?::\d{2})?|[\d*x]{2,3}\.?[\d*x]{3}\.?[\d*x]{3}(?:/\d{4})?-?[\d*x]{2}(?![\d,.])|\d+(?:,\d+)?\s*%|\d{5,}(?:-[\dx])?(?![\d,.])|0\d*(?![\d,.]))", re.I)
 # O cabeçalho e o rodapé que se repetem em toda página.
-DA_PAGINA = re.compile(r"^\W*(?:(?:pag(?:ina)?|folha|fl)\b\.?\W*\d+(?:\W*(?:de|/)\W*\d+)?\W*$|\d+\W*(?:de|/)\W*\d+\W*$|\d{1,3}\W*$|(?:periodo|emitid[oa]|emissao|data d[ae] emissao|agencia|ag|conta(?: corrente)?|c/c|cnpj|cpf|sac|ouvidoria|central de atendimento|telefones?)\b(?!.*(?:pix|ted|doc|pagto|tarifa|compra|boleto)))")
+DA_PAGINA = re.compile(r"^\W*(?:(?:pagina\b|pag[.:]|folha\b|fl\b)\.?\W*\d+(?:\W*(?:de|/)\W*\d+)?\W*$|pag\W*\d+\W*(?:de|/)\W*\d+\W*$|\d+\W*(?:de|/)\W*\d+\W*$|\d{1,3}\W*$|(?:periodo|emitid[oa]|emissao|data d[ae] emissao|agencia|ag|conta(?: corrente)?|c/c|cnpj|cpf|sac|ouvidoria|central de atendimento|telefones?)\b(?!.*(?:pix|ted|doc|pagto|tarifa|compra|boleto)))")
 # O menos solto entre a descrição e o valor: `JOAO DA SILVA - 150,00`. Pode ser sinal ou só um traço.
 SOLTO = re.compile(r"^-\s")
 # O traço depois do valor, com espaço: `100,25 -` pode ser o menos ou a coluna de débito vazia.
@@ -973,8 +978,9 @@ def _data_curta(dia_mes: str, periodos, palpite):
 
 
 # A linha com data que não traz lançamento: o período, a hora da emissão, a página.
-SO_DATA = re.compile(r"^(?:\W|\b(?:a|as|ate|e)\b)*(?:$|pag(?:ina)?\b|\d{1,2}[:h]\d{2}|(?<=\w )\d{2}[/.]\d{2})")
-PAGINA = re.compile(r"\bpag(?:ina)?\b\.?\W*\d+(?:\W*(?:de|/)\W*\d+)?", re.I)
+# `PAG 200` pode ser um pagamento: é página quando se escreve por inteiro, com ponto ou `2/3`.
+SO_DATA = re.compile(r"^(?:\W|\b(?:a|as|ate|e)\b)*(?:$|pagina\b|pag(?:[.:]|\W*\d+\W*(?:de|/)\W*\d)|\d{1,2}[:h]\d{2}|(?<=\w )\d{2}[/.]\d{2})")
+PAGINA = re.compile(r"\b(?:pagina\b|pag[.:]|pag\b(?=\W*\d+\W*(?:de|/)\W*\d))\W*\d+(?:\W*(?:de|/)\W*\d+)?", re.I)
 # O número que se apresenta: `NF 1234`, `AG 1234`, `DOC 1234`. Com vírgula, ponto ou D/C depois, pode ser dinheiro.
 DO_PAPEL = re.compile(r"\b(?:nfs?(?:-?e)?|ag(?:encia)?|doc(?:to|umento)?)\b\.?\s*(?:n[ro.º°]*\s*)?:?\s*\d+(?![\d.,])(?!\s*(?:CR|DB|C|D|[-+])(?:\s|$))", re.I)
 # A linha que começa por uma data mal lida (`04/10/2O26`) é do extrato, não do cabeçalho.
@@ -986,6 +992,32 @@ MILHAR = re.compile(r"(?<!\d)(?<!\d[/\-])\d{1,3}[.,]?$")
 # E a que acaba em número com ponto ou vírgula (`1.332, 25 C`, `123.272 ,39`, `1.3`) ficou com o valor, ou com parte
 # dele: o que sobrou para a coluna do valor pode ser o saldo.
 QUEBRADO = re.compile(r"(?<![\d/\-])(?=[\d\s]*[.,])[\d.,][\d.,\s]*[-+)]?\s*(?:CR|DB|C|D)?$", re.I)
+
+# O valor que perdeu a vírgula ou trocou algarismo por letra ainda traz o lado: `407 76 C`, `4O776 D`, `-40776`, `407,G6`.
+COM_LADO = re.compile(r"(?:^|\s)(?:[-+(]\s?\S*\d\S*|\S*\d\S*\s*(?:[-+)]|(?<=\s)(?:CR|DB|C|D)|(?<=\d)(?:CR|DB|C|D)))$|(?:^|\s)[\dOoQIl|SBZG]*\d[\dOoQIl|SBZG]*[.,][\dOoQIl|SBZG]{1,3}$|(?:^|\s)[OoQIl|SBZG]+[.,][\dOoQIl|SBZG]*\d$", re.I)
+# Sem o lado, `CLIENTE 40776` pode ser o número do documento: só levanta dúvida onde as outras linhas têm o saldo ao lado.
+# O valor partido numa linha sem data, antes de qualquer lançamento: `TARIFA 10, 00 D`. Não é linha de cabeçalho.
+PARTIDO = re.compile(r"[^\W\d_].*\s[\d.]*\d(?:\s+,\s*|,\s+|,\d\s+)\d{1,2}\s*(?:CR|DB|C|D|[-+)])?$|[^\W\d_].*\s\d[\dOoQIl|SBZG.,\s]*\s(?:CR|DB|C|D)$", re.I)
+EM_NUMERO = re.compile(r"(?:^|\s)[\dOoQIl|SBZG.,]*\d[\dOoQIl|SBZG.,]*$")
+
+
+def _saldo_no_lugar(linhas: list, coluna: bool) -> bool:
+    """
+    Em `CLIENTE 40776 10.907,76`, o 40776 pode ser o valor sem a vírgula, e o que está na coluna dele, o saldo? Só onde
+    as linhas trazem o saldo ao lado (ou o cabeçalho diz que trazem), sem o lado escrito no valor, e a descrição não
+    costuma acabar no número do documento.
+    """
+    xs = [y for y in linhas if y.x]
+    dois = [y for y in xs if y.saldo is not None]
+    if not dois and (not coluna or any(y.x is None and y.saldo is not None and not y.abre for y in linhas)):
+        return False
+    if dois and all(y.saldo is not None or y.em_numero or y.duvida for y in xs):
+        # Todas as outras trazem o saldo: a que só tem um valor perdeu o outro.
+        return True
+    base = dois or xs
+    numeradas = sum(1 for y in base if re.search(r"(?:^|\s)\d{4,}$", y.x["descricao"]))
+    limpas = [y for y in base if not y.em_numero and not y.duvida]
+    return not (limpas and all(y.de_lado for y in limpas)) and not (numeradas >= (2 if dois else 4) and numeradas * 4 >= len(base))
 
 
 def ler_texto(texto: str, imagem: bool = False):
@@ -1002,6 +1034,8 @@ def ler_texto(texto: str, imagem: bool = False):
     achadas, fora, acima, parte, com_data, totais = [], Descarte(), None, Parte(periodos), 0, []
     # As colunas de crédito e de débito, sem a do saldo: o segundo valor da linha não é saldo.
     duas = any("credito" in l and "debito" in l and "saldo" not in l and not re.search(r"\d", l) for l in t.splitlines()[:2_000])
+    # O cabeçalho da tabela diz que o saldo vem ao lado, mesmo que nenhuma linha o traga inteiro.
+    coluna = any("saldo" in l and re.search(r"\bvalor|historico|descricao|lancamento", l) and not re.search(r"\d", l) for l in t.splitlines()[:2_000])
     comecou = False
     for n, linha in enumerate(texto.splitlines(), 1):
         # Um caractere por um: as posições da descrição valem na linha original.
@@ -1011,7 +1045,8 @@ def ler_texto(texto: str, imagem: bool = False):
                 fora.linha("formato", n)
                 achadas.append(_lacuna())
             continue
-        comecou = comecou or any(y.x for y in achadas[-1:])
+        # A linha do extrato que não se entendeu também o começa: a de baixo, sem data, não some por ela.
+        comecou = comecou or any(y.x or (not y.rodape and (y.perdida or y.saldo is not None)) for y in achadas[-1:])
         com = COM_DATA.match(reta)
         inicio = com.end() if com else 0
         d, incerta = (None, True) if not com else (_data(com[1]), False) if com[1].count("/") == 2 else _data_curta(com[1], periodos, palpite)
@@ -1032,14 +1067,17 @@ def ler_texto(texto: str, imagem: bool = False):
                 acima = None if parte.dentro else acima
             # Depois do primeiro lançamento, linha com algarismo não some calada. A que pode ter um valor numa forma
             # que não se entende (`200,00-D`, `2OO,00`, `200`) deixa lacuna; o número do documento só é contado.
-            if comecou and re.search(r"\d", reta):
+            if (comecou or PARTIDO.search(resto)) and re.search(r"\d", reta):
                 sobra, sem_acento = NAO_E_VALOR.sub(" ", DO_PAPEL.sub(" ", resto)), simples(reta)
                 da_pagina = DA_PAGINA.match(sem_acento) and not re.search(r"\d[.,]", sobra)
-                if re.search(r"\d", sobra) and not da_pagina:
+                if (re.search(r"\d", sobra) or COM_LADO.search(DO_PAPEL.sub(" ", resto))) and not da_pagina:
                     fora.linha("formato", n)
                     achadas.append(_lacuna(d, parte.dentro or not acima))
                 else:
                     fora.linha("pagina" if da_pagina or SO_DATA.match(sem_acento) else "texto", n)
+                    if not da_pagina and re.search(r"[^\W\d_].*\s\d{5,}$", DO_PAPEL.sub(" ", resto)):
+                        achadas.append(_lacuna(d, parte.dentro or not acima))
+                        achadas[-1].talvez = True
             continue
         if len(achadas) >= TETO:
             fora.linha("limite", n)
@@ -1092,7 +1130,7 @@ def ler_texto(texto: str, imagem: bool = False):
             saldo = None
         if OUTRA_MOEDA.search(descricao):
             duvida = "outra_moeda"
-        elif re.search(r"\d,\d{2}(?!\d)", descricao) or QUEBRADO.search(descricao):
+        elif re.search(r"\d,\d{2}(?!\d)", descricao) or QUEBRADO.search(descricao) or COM_LADO.search(descricao):
             # Três valores na linha, ou um deles partido: não se sabe qual é o do lançamento.
             duvida = "mais_de_um_valor"
         elif nome:
@@ -1105,7 +1143,16 @@ def ler_texto(texto: str, imagem: bool = False):
         achadas.append(Linha(x, dito, saldo, duvida, com is None or incerta))
         achadas[-1].nome, achadas[-1].n = nome if nome in ("conta", "resumo") else None, n
         achadas[-1].sem_data = com is None
+        achadas[-1].em_numero = saldo is None and not vazia and bool(EM_NUMERO.search(descricao))
+        achadas[-1].de_lado = bool(re.search(r"[cd+]", m[2], re.I))
         com_data += com is not None
+    if _saldo_no_lugar(achadas, coluna):
+        for y in achadas:
+            if y.em_numero:
+                y.duvida = y.duvida or "leitura_incerta"
+    if not any(y.x and y.sem_data for y in achadas):
+        # `TARIFA 20000` só pode ser lançamento sem vírgula onde há lançamento sem data. Senão, é a continuação da linha de cima.
+        achadas = [y for y in achadas if not y.talvez]
     # Uma coluna vazia impressa como `0,00` parece saldo zerado. Se o zero não explica nem uma linha em que
     # aparece duas vezes seguidas, ou se em outra linha ele está na coluna do valor, não é saldo em nenhuma.
     ys = [y for y in achadas if y.x]

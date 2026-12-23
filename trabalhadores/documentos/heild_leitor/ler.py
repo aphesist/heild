@@ -245,7 +245,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     if tipo == "application/pdf":
         texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos, faltou)
         campos, tipo_doc, confianca = extrair(texto)
-        lido = ler_texto(texto, imagem=origem == "ocr")
+        lido = ler_texto(texto, imagem=origem == "ocr" or "pagina_de_imagem" in faltou)
         linhas = lido["com_data"] if lido else 0
         topo = simples(texto[:1500])
         pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, lido["lancamentos"] if lido else (), bool(DO_BANCO.search(topo)) and (linhas >= 1 or len(re.findall(r"(?m)^\s*\d\d[/.]\d\d\b.*,\d\d\b", texto)) >= 3))

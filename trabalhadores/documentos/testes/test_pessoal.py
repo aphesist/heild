@@ -13,13 +13,17 @@ sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(_
 import conjunto_pessoal_2
 import conjunto_pessoal_3
 import conjunto_pessoal_4
+import conjunto_pessoal_5
 import exemplos as ex
 from conjunto_pessoal import BANCO, COMUM, CONTA, DE_PESSOAL, GUIA
 from test_leitor import ler
 
 # Os três foram escritos por quem não viu a regra. Na primeira medida de cada um, antes de qualquer ajuste, ela achou 35 de 50,
 # 34 de 60 e 48 de 60 de pessoal, e deixou abertos 57 de 60, 68 de 70 e 67 de 70 comuns: é o que esperar de papel novo.
-CEGOS = {2: conjunto_pessoal_2, 3: conjunto_pessoal_3, 4: conjunto_pessoal_4}
+# O quinto é o da revisão, escrito por quem leu a regra: no `36668fcc` fechavam 27 de 50, e 49 de 50 comuns ficavam abertos.
+# O que continua sem fechar é o limite declarado, e não se conserta por palavra: não traz o nome do lado do valor.
+CEGOS = {2: conjunto_pessoal_2, 3: conjunto_pessoal_3, 4: conjunto_pessoal_4, 5: conjunto_pessoal_5}
+NAO_FECHA = {"02 holerite sem titulo colunas soltas", "16 comprovante pix salario individual", "21 pro labore email", "33 pensao alimenticia oficio", "36 horas extras lista"}
 TIPO = {"pdf": "application/pdf", "csv": "text/csv", "txt": "text/plain"}
 
 
@@ -44,7 +48,26 @@ def test_comum(tmp_path, caso):
 def test_os_conjuntos_cegos(tmp_path, n, caso):
     dele = caso in CEGOS[n].DE_PESSOAL
     r = _le(tmp_path, (CEGOS[n].DE_PESSOAL if dele else CEGOS[n].COMUM)[caso])
+    if caso in NAO_FECHA:
+        return check_nao_fecha(r)
     assert bool(r["pessoal"]) == dele and (dele or r["tipo"] not in ("folha", "holerite")), r
+
+
+def check_nao_fecha(r):
+    # Aberto para a equipe, mas sem tipo: ao acesso parcial do cliente ele não aparece (`tipoIncerto`).
+    assert r["pessoal"] is None and not (r["tipo"] and r["confianca"] >= 0.8), r
+
+
+def test_o_placar_da_revisao():
+    m = conjunto_pessoal_5
+    assert (len(m.DE_PESSOAL), len(m.COMUM), len(NAO_FECHA)) == (50, 50, 5)
+    assert sum(m.ANTES[c] != "aberto" for c in m.DE_PESSOAL) == 27 and sum(m.ANTES[c] == "aberto" for c in m.COMUM) == 49
+    assert all(m.ANTES[c] == "aberto" for c in (*NAO_FECHA, *m.ITEM1))
+
+
+@pytest.mark.parametrize("caso", conjunto_pessoal_5.ITEM1)
+def test_os_tres_da_pasta_confirmada(tmp_path, caso):
+    assert _le(tmp_path, conjunto_pessoal_5.ITEM1[caso])["sinal_de_pessoal"] == "duvida"
 
 
 def test_o_extrato_da_folha_tem_os_lancamentos_lidos(tmp_path):
