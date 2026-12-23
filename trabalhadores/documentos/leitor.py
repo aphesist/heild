@@ -20,12 +20,24 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def limitar():
-    """Tetos do próprio processo (e dos filhos): memória, CPU, tamanho de arquivo e núcleo morto."""
+    """Tetos do próprio processo (e dos filhos): memória, CPU, tamanho de arquivo, núcleo morto e quantos processos."""
     giga = 1024**3
-    for qual, teto in ((resource.RLIMIT_AS, 3 * giga), (resource.RLIMIT_CPU, 110), (resource.RLIMIT_FSIZE, 200 * 1024**2), (resource.RLIMIT_CORE, 0)):
+    tetos = [(resource.RLIMIT_AS, 3 * giga), (resource.RLIMIT_CPU, 110), (resource.RLIMIT_FSIZE, 200 * 1024**2), (resource.RLIMIT_CORE, 0)]
+    # O teto de processos conta por usuário: só vale quando o usuário é da leitura.
+    if os.getuid() >= 20_000:
+        tetos.append((resource.RLIMIT_NPROC, 256))
+    for qual, teto in tetos:
         _, maximo = resource.getrlimit(qual)
         novo = teto if maximo == resource.RLIM_INFINITY else min(teto, maximo)
         resource.setrlimit(qual, (novo, novo))
+
+
+def limpo(v):
+    if isinstance(v, str):
+        return v.replace("\0", "").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(v, list):
+        return [limpo(x) for x in v]
+    return {k: limpo(x) for k, x in v.items()} if isinstance(v, dict) else v
 
 
 def principal() -> int:
@@ -44,7 +56,8 @@ def principal() -> int:
         return 3
     except (NaoLeu, MemoryError, RecursionError, ValueError, OSError):
         return 2
-    json.dump(r, sys.stdout, ensure_ascii=False)
+    # Byte nulo e metade de par não cabem no banco, e viriam do arquivo.
+    sys.stdout.write(json.dumps(limpo(r)))
     return 0
 
 

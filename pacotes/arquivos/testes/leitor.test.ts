@@ -1,12 +1,12 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { chmod, cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, cp, link, mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { recursosDoAmbiente } from '../src/ambiente.ts'
 import { iniciarObjetosLocais, type ObjetosLocais } from '../src/objetos/local.ts'
-import { type Isolamento, isolamentoDaMaquina, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
+import { type Isolamento, isolamentoDaMaquina, lerDoFilho, LeitorOcupado, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
 
 /** O leitor abre arquivo de fora: aqui se prova que, tomado, ele não alcança segredo nem rede. */
 const raiz = path.resolve(import.meta.dirname, '../../..')
@@ -26,6 +26,7 @@ const exemplo = (n: string) => readFile(path.join(base, 'exemplos', n))
 
 beforeAll(async () => {
   base = await mkdtemp(path.join(tmpdir(), 'heild-leitor-teste-'))
+  await chmod(base, 0o711) // o leitor roda com outro usuário
   execFileSync('python3', [path.join(raiz, 'trabalhadores/documentos/testes/exemplos.py'), path.join(base, 'exemplos')])
   objetos = await iniciarObjetosLocais({ pasta: path.join(base, 'objetos') })
   const [k] = [new URL((await objetos.objetos.assinarGet({ chave: 'tmp/processamento/esc/x', validade_s: 60 })).url)]
@@ -102,7 +103,76 @@ print(json.dumps(r))`
   })
 })
 
+describe('leitor tomado: o que ele deixa na pasta é de fora', () => {
+  const RESPOSTA = JSON.stringify({ versao: 1, origem_texto: 'arquivo', paginas: 1, paginas_lidas: 1, tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, codigo_barras: null, numero: null }, extrato: null, miniatura: true, avisos: [] })
+  /** Um programa no lugar do leitor: faz o que quiser com a pasta e responde certo. */
+  async function atacante(corpo: string) {
+    const p = path.join(await mkdtemp(path.join(base, 'atacante-')), 'leitor.py')
+    await writeFile(p, `import os, sys\nsaida = sys.argv[sys.argv.index("--saida") + 1]\nos.chdir(saida)\nsegredo = ${JSON.stringify(path.join(base, 'segredo.txt'))}\n${corpo}\nprint(${JSON.stringify(RESPOSTA)})\n`)
+    await chmod(path.dirname(p), 0o755)
+    return leitorPython({ python: 'python3', programa: p, tempo_ms: 20_000 })
+  }
+  const PDF = pedido(Buffer.from('%PDF-1.4'), 'application/pdf', 'x.pdf')
+
+  it('atalho, FIFO, pasta, dois nomes e arquivo gigante não são lidos', async () => {
+    process.env.HEILD_TESTE_SEGREDO = 'segredo-que-nao-pode-vazar'
+    await writeFile(path.join(base, 'segredo.txt'), 'segredo-que-nao-pode-vazar', { mode: 0o600 })
+    const antes = (await readdir(tmpdir())).filter((x) => x.startsWith('heild-leitor-') && !x.startsWith('heild-leitor-teste-'))
+    try {
+      for (const [nome, corpo] of Object.entries({
+        'ambiente do worker': 'for n in ("texto.txt", "miniatura.webp"): os.symlink("/proc/self/environ", n)',
+        'segredo do disco': 'for n in ("texto.txt", "miniatura.webp"): os.symlink(segredo, n)',
+        fifo: 'for n in ("texto.txt", "miniatura.webp"): os.mkfifo(n)',
+        pasta: 'for n in ("texto.txt", "miniatura.webp"): os.mkdir(n)',
+        'dois nomes': 'open("a", "w").write("x"); [os.link("a", n) for n in ("texto.txt", "miniatura.webp")]',
+        gigante: 'for n in ("texto.txt", "miniatura.webp"): open(n, "w").truncate(1 << 40)',
+      })) {
+        const r = await (await atacante(corpo)).ler(PDF)
+        expect([r!.texto, r!.miniatura], nome).toEqual(['', null])
+      }
+      // Trocar a pasta de trabalho inteira por um atalho: a de fora não é dele.
+      const troca = await (await atacante('try:\n  os.rename(saida, saida + "2"); os.symlink("/proc/self", saida)\nexcept OSError: open("texto.txt", "w").write("nao trocou")')).ler(PDF)
+      expect(troca!.texto).not.toContain('segredo')
+      if (process.getuid?.() === 0) expect(troca!.texto).toBe('nao trocou')
+      // O caminho bom continua, sem byte nulo nem metade de par.
+      const bom = await (await atacante('open("texto.txt", "wb").write(b"ol\\xc3\\xa1\\x00 mundo \\xed\\xa0\\x80")')).ler(PDF)
+      expect(bom!.texto).toMatch(/^olá mundo \uFFFD+$/)
+    } finally {
+      delete process.env.HEILD_TESTE_SEGREDO
+    }
+    expect((await readdir(tmpdir())).filter((x) => x.startsWith('heild-leitor-') && !x.startsWith('heild-leitor-teste-') && !antes.includes(x))).toEqual([])
+  })
+
+  it('a leitura do arquivo do filho, uma regra por vez', async () => {
+    const d = path.join(base, 'filho')
+    await mkdir(d)
+    const em = (n: string) => path.join(d, n)
+    await writeFile(em('bom'), 'texto')
+    await writeFile(em('alvo'), 'segredo')
+    await symlink(em('alvo'), em('atalho'))
+    await link(em('alvo'), em('outro-nome'))
+    await mkdir(em('pasta'))
+    execFileSync('mkfifo', [em('fifo')])
+    await writeFile(em('grande'), '')
+    await truncate(em('grande'), 101)
+    expect((await lerDoFilho(em('bom'), 100))!.toString()).toBe('texto')
+    for (const n of ['atalho', 'outro-nome', 'alvo', 'pasta', 'fifo', 'grande', 'nao-existe']) expect(await lerDoFilho(em(n), 100), n).toBeNull()
+  })
+})
+
 describe('serviço de leitura (produção)', () => {
+  it('ocupado é diferente de quebrado: a leitura volta à fila sem gastar tentativa', async () => {
+    let status = 503
+    const s = createServer((_q, r) => void r.writeHead(status, { 'content-type': 'application/json' }).end('{"motivo":"ocupado"}'))
+    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
+    const l = leitorRemoto({ endereco: `http://127.0.0.1:${(s.address() as { port: number }).port}` })
+    const p = pedido(Buffer.from('%PDF-1.4'), 'application/pdf', 'x.pdf')
+    await expect(l.ler(p)).rejects.toBeInstanceOf(LeitorOcupado)
+    status = 502
+    await expect(l.ler(p)).rejects.not.toBeInstanceOf(LeitorOcupado)
+    await new Promise((ok) => s.close(ok))
+  })
+
   it('recebe só a URL do arquivo e devolve o mesmo que o processo filho', async () => {
     const p = pedido(await exemplo('das-10-2026.pdf'), 'application/pdf', 'das-10-2026.pdf')
     const [a, b] = [await leitorRemoto({ endereco }).ler({ ...p, bytes: () => Promise.reject(new Error('o serviço não recebe os bytes daqui')) }), await leitorPython({ python: 'python3', programa }).ler(p)]

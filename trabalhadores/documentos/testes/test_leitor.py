@@ -9,7 +9,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 import exemplos as ex  # noqa: E402
 from heild_leitor.campos import achar_cnpjs, cnpj_valido, cpf_valido, digitos_do_cnpj, extrair, normalizar_cnpj, tipo_do_texto  # noqa: E402
-from heild_leitor.extrato import _centavos, _centavos_ofx, ler_csv, ler_ofx  # noqa: E402
+from heild_leitor.extrato import _centavos, _centavos_ofx, ler_csv, ler_ofx, ler_texto  # noqa: E402
 
 
 def ler(tmp_path, dados, tipo, extensao=""):
@@ -42,7 +42,8 @@ def test_extrato_ofx(tmp_path):
     c, r, _ = ler(tmp_path, ex.OFX, "application/x-ofx", "ofx")
     e = r["extrato"]
     assert c == 0 and r["tipo"] == "extrato" and (e["banco"], e["agencia"], e["conta"], e["inicio"], e["fim"], e["saldo_final_centavos"]) == ("Banco Fictício", "1234", "567890", "2026-10-01", "2026-10-31", 146410)
-    assert e["lancamentos"] == [{"data": "2026-10-02", "descricao": "PIX RECEBIDO · Cliente A & Filhos", "valor_centavos": 50000, "id": "A1"}, {"data": "2026-10-05", "descricao": "TARIFA", "valor_centavos": -3590, "id": "A2"}]
+    assert e["lancamentos"] == [{"data": "2026-10-02", "descricao": "PIX RECEBIDO · Cliente A & Filhos", "valor_centavos": 50000, "id": "A1", "conferir": None}, {"data": "2026-10-05", "descricao": "TARIFA", "valor_centavos": -3590, "id": "A2", "conferir": None}]
+    assert e["descartadas"] == [] and r["avisos"] == []
 
 
 def test_extrato_csv(tmp_path):
@@ -65,6 +66,58 @@ def test_csv_com_valor_e_coluna_de_debito_ou_credito():
     # A coluna não diz o lado: vale o sinal do próprio valor.
     e = ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;Venda;-500,00;PIX\n03/10/2026;Compra;20,00;Documento\n")
     assert [x["valor_centavos"] for x in e["lancamentos"]] == [-50000, 2000]
+
+
+def _linhas(e):
+    return [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]]
+
+
+def test_csv_o_lado_pelo_comeco_da_palavra():
+    lados = {"Débito automático": -1, "DEB. AUTOM.": -1, "Debitado": -1, "D": -1, "DB": -1, "Saída de caixa": -1, "Crédito em conta": 1, "CRED": 1, "CR": 1, "Creditado": 1, "Entrada": 1}
+    for tipo, lado in lados.items():
+        assert _linhas(ler_csv(f"Data;Histórico;Valor;Tipo\n02/10/2026;x;100,00;{tipo}\n")) == [(lado * 10000, None)], tipo
+    # Parecem, e não são: não dizem o lado, e a linha vai para conferência.
+    for tipo in ("Debênture", "Credenciadora", "C/C", "Cartão de crédito", "Documento", "Débito/Crédito"):
+        assert _linhas(ler_csv(f"Data;Histórico;Valor;Tipo\n02/10/2026;x;100,00;{tipo}\n")) == [(10000, "sem_sinal")], tipo
+
+
+def test_csv_sinal_escrito_no_valor_e_respeitado():
+    for menos in ("-", "\u2212", "\u2013", "\ufe63", "\uff0d"):
+        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;x;{menos}100,00\n03/10/2026;y;5,00\n")) == [(-10000, None), (500, None)], repr(menos)
+    e = ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;a;-100,00;Crédito\n02/10/2026;b;+100,00;Débito\n02/10/2026;c;-100,00;Débito\n02/10/2026;d;100,00 D;C\n02/10/2026;e;30,00;Tarifa\n")
+    # O valor diz uma coisa e a coluna diz outra: ninguém adivinha.
+    assert _linhas(e) == [(-10000, "sinal_contraditorio"), (10000, "sinal_contraditorio"), (-10000, None), (-10000, "sinal_contraditorio"), (3000, None)]
+
+
+def test_csv_colunas_separadas_e_estorno():
+    e = ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;Estorno;-50,00;\n03/10/2026;Compra;;-150,00\n03/10/2026;Compra;;150,00\n04/10/2026;Venda;80,00;0,00\n05/10/2026;Os dois;10,00;4,00\n")
+    assert _linhas(e) == [(-5000, None), (-15000, None), (-15000, None), (8000, None), (600, "credito_e_debito")]
+
+
+def test_arquivo_sem_nenhum_sinal_vai_todo_para_conferencia():
+    assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;10,00\n03/10/2026;b;20,00\n")) == [(1000, "sem_sinal"), (2000, "sem_sinal")]
+    assert _linhas(ler_texto("02/10/2026 PIX 10,00\n03/10/2026 Tarifa 5,00\n")) == [(1000, "sem_sinal"), (500, "sem_sinal")]
+    e = ler_texto("02/10/2026 PIX – Ana 10,00\n03/10/2026 Tarifa \u22125,00\n")
+    assert _linhas(e) == [(1000, None), (-500, None)] and e["lancamentos"][0]["descricao"] == "PIX – Ana"
+
+
+def test_linha_descartada_e_contada(tmp_path):
+    csv = "Data;Histórico;Valor\n02/10/2026;a;-10,00\nontem;b;1,00\n03/10/2026;c;dez reais\n\n03/10/2026;Saldo do dia;9,00\nTotal;;\n"
+    assert ler_csv(csv)["descartadas"] == [{"motivo": "data", "linhas": 2, "primeiras": [3, 7]}, {"motivo": "valor", "linhas": 1, "primeiras": [4]}, {"motivo": "saldo", "linhas": 1, "primeiras": [6]}]
+    # Nada se entendeu: ainda assim diz o que havia.
+    assert ler_csv("Data;Valor\nontem;1,00\n")["descartadas"] == [{"motivo": "data", "linhas": 1, "primeiras": [2]}]
+    assert ler_ofx("<OFX><STMTTRN><DTPOSTED>x<TRNAMT>1</STMTTRN><STMTTRN><DTPOSTED>20261002<TRNAMT>y</STMTTRN>")["descartadas"] == [{"motivo": "data", "linhas": 1, "primeiras": [1]}, {"motivo": "valor", "linhas": 1, "primeiras": [2]}]
+    assert ler_texto("02/10/2026 a -1,00\n04/10 boleto 3x10,00\n")["descartadas"] == [{"motivo": "formato", "linhas": 1, "primeiras": [2]}]
+    grande = "Data;Histórico;Valor\n" + "02/10/2026;x;-1,00\n" * 20_300
+    e = ler_csv(grande)
+    assert len(e["lancamentos"]) == 20_000 and e["descartadas"][0]["motivo"] == "limite" and e["descartadas"][0]["linhas"] == 300
+    _, r, _ = ler(tmp_path, csv.encode(), "text/csv", "csv")
+    assert r["avisos"] == ["3 linhas do extrato não foram entendidas"]
+
+
+def test_byte_nulo_nao_sai_na_leitura(tmp_path):
+    c, r, _ = ler(tmp_path, b"<OFX><STMTTRN><DTPOSTED>20261002<TRNAMT>-1.00<NAME>PIX\0 FULANO</STMTTRN></BANKTRANLIST>", "application/x-ofx", "ofx")
+    assert c == 0 and r["extrato"]["lancamentos"][0]["descricao"] == "PIX FULANO"
 
 
 def test_ofx_o_ponto_e_sempre_decimal():

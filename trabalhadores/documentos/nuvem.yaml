@@ -1,0 +1,145 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  O leitor de documentos da Heild (trabalhadores/documentos): a tarefa sem segredo e sem papel, com
+  disco so de leitura, e a rede que so deixa sair para o S3. Ainda nao aplicado em conta nenhuma.
+
+Parameters:
+  Imagem:
+    Type: String
+    Description: Imagem do Dockerfile desta pasta, pelo digest (repositorio@sha256:...).
+    AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Subredes:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Sub-redes privadas so do leitor, sem NAT e sem internet gateway.
+  TabelasDeRota:
+    Type: CommaDelimitedList
+    Description: As tabelas de rota dessas sub-redes, para o endpoint do S3.
+  GrupoDoWorker:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: O grupo de seguranca do worker, o unico que chama o leitor.
+  ListaDePrefixosDoS3:
+    Type: String
+    Description: A lista gerenciada com.amazonaws.sa-east-1.s3 (pl-...).
+  FaixaDosEndpoints:
+    Type: String
+    Description: A faixa das interfaces de ECR e de logs, para puxar a imagem e gravar o log.
+  Bucket:
+    Type: String
+  PapelDeExecucao:
+    Type: String
+    Description: So puxa a imagem e grava o log. O conteiner nao o recebe.
+  Agrupamento:
+    Type: String
+  GrupoDeLog:
+    Type: String
+
+Resources:
+  Tarefa:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: heild-leitor
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '1024'
+      Memory: '4096'
+      ExecutionRoleArn: !Ref PapelDeExecucao
+      # Sem TaskRoleArn: nao ha credencial da AWS para um documento malicioso roubar.
+      EphemeralStorage:
+        SizeInGiB: 21
+      Volumes:
+        - Name: trabalho
+      ContainerDefinitions:
+        - Name: leitor
+          Image: !Ref Imagem
+          Essential: true
+          ReadonlyRootFilesystem: true
+          # root dentro do conteiner, so com o que troca de usuario, muda o dono da pasta e mata a leitura.
+          User: root
+          LinuxParameters:
+            InitProcessEnabled: true
+            Capabilities:
+              Drop: [AUDIT_WRITE, FOWNER, FSETID, MKNOD, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETPCAP, SYS_CHROOT]
+          MountPoints:
+            - SourceVolume: trabalho
+              ContainerPath: /trabalho
+          PortMappings:
+            - ContainerPort: 8791
+          Environment:
+            - Name: HEILD_LEITOR_HOSTS
+              Value: !Sub '${Bucket}.s3.${AWS::Region}.amazonaws.com'
+            - Name: HEILD_LEITURAS_SIMULTANEAS
+              Value: '1'
+          HealthCheck:
+            Command: [CMD, python3, -I, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8791/saude', timeout=3)"]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref GrupoDeLog
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: leitor
+
+  Servico:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: !Ref Agrupamento
+      TaskDefinition: !Ref Tarefa
+      LaunchType: FARGATE
+      DesiredCount: 1
+      EnableExecuteCommand: false
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref Subredes
+          SecurityGroups: [!Ref GrupoDoLeitor]
+
+  GrupoDoLeitor:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Leitor de documentos - entra o worker, sai para o S3
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8791
+          ToPort: 8791
+          SourceSecurityGroupId: !Ref GrupoDoWorker
+      # Declarar a saida tira a regra padrao, que deixa sair para qualquer lugar.
+      SecurityGroupEgress:
+        - Description: S3, pelo endpoint
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationPrefixListId: !Ref ListaDePrefixosDoS3
+        - Description: ECR e logs, pelas interfaces
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref FaixaDosEndpoints
+
+  EndpointDoS3:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      RouteTableIds: !Ref TabelasDeRota
+      # So ler, e so do nosso bucket: um leitor tomado nao leva documento para o bucket de outra conta.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: LerOQueFoiAssinado
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/tmp/*'
+          - Sid: CamadasDaImagem
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::prod-${AWS::Region}-starport-layer-bucket/*'

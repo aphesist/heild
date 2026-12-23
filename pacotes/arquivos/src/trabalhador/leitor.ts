@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { chmod, chown, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { chmod, chown, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
@@ -17,7 +18,9 @@ import { TipoDocumentoEsquema } from '../regras.ts'
  * Nos dois, o que volta é entrada de fora: passa pelo esquema antes de qualquer uso.
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(300), valor_centavos: z.number().int(), id: z.string().max(100).nullable() })
+/** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal, e o leitor não adivinha. */
+export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito'])
+export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(600), valor_centavos: z.number().int(), id: z.string().max(200).nullable(), conferir: ConferirEsquema.nullable() })
 export const LeituraEsquema = z.object({
   versao: z.literal(1),
   origem_texto: z.enum(['pdf', 'ocr', 'arquivo', 'nenhuma']),
@@ -45,6 +48,8 @@ export const LeituraEsquema = z.object({
       fim: Data.nullable(),
       saldo_final_centavos: z.number().int().nullable(),
       lancamentos: z.array(LancamentoEsquema).max(20_000),
+      /** Linhas do arquivo que não viraram lançamento, por motivo, com o número das primeiras. */
+      descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'limite']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
     })
     .nullable(),
   miniatura: z.boolean(),
@@ -69,6 +74,8 @@ export interface PedidoLeitura {
   url(): Promise<string>
 }
 export class LeituraFalhou extends Error {}
+/** O serviço está com outra leitura: não é falha do documento, e a vez dele volta logo. */
+export class LeitorOcupado extends Error {}
 
 const LEGIVEIS = new Set(['application/pdf', 'application/xml', 'application/x-ofx', 'text/csv', 'text/plain', 'image/png', 'image/jpeg', 'image/webp', 'image/tiff'])
 export const legivel = (tipo: string) => LEGIVEIS.has(tipo)
@@ -77,12 +84,19 @@ const TETO_TEXTO = 5_000_000
 const extensao = (nome: string) => path.extname(nome).slice(1).replace(/[^A-Za-z0-9]/g, '')
 const FALHAS: Record<string, string> = { com_senha: 'O arquivo está protegido por senha.', nao_leu: 'O arquivo não pôde ser lido.', tempo: 'A leitura passou do tempo.', grande: 'A resposta do leitor passou do tamanho.' }
 
+/** Byte nulo e metade de par: o `jsonb` recusa os dois, e a leitura ficaria pendente para sempre. */
+export const limparCaracteres = (t: string) => t.replaceAll('\u0000', '').replace(/\p{Surrogate}/gu, '\uFFFD')
+function limparTudo(v: unknown): unknown {
+  if (typeof v === 'string') return limparCaracteres(v)
+  if (Array.isArray(v)) return v.map(limparTudo)
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, limparTudo(x)])) : v
+}
 function conferirLeitura(bruta: unknown): Leitura {
-  const r = LeituraEsquema.safeParse(bruta)
+  const r = LeituraEsquema.safeParse(limparTudo(bruta))
   if (!r.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
   return r.data
 }
-const limparTexto = (t: string) => t.slice(0, TETO_TEXTO).replaceAll('\u0000', '')
+const limparTexto = (t: string) => limparCaracteres(t.slice(0, TETO_TEXTO))
 const MINIATURA_MAXIMA = 2_000_000
 
 /** O serviço de leitura (`trabalhadores/documentos/servico.py`). Só a URL do arquivo sai daqui. */
@@ -92,11 +106,12 @@ export function leitorRemoto(o: { endereco: string; tempo_ms?: number }): Leitor
     async ler({ url, tipo_conteudo, nome }) {
       if (!legivel(tipo_conteudo)) return null
       // Sem seguir redirecionamento; o que não for resposta do serviço volta para a fila.
-      const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: await url(), tipo: tipo_conteudo, extensao: extensao(nome) }), signal: AbortSignal.timeout(o.tempo_ms ?? 180_000) })
+      const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: await url(), tipo: tipo_conteudo, extensao: extensao(nome) }), signal: AbortSignal.timeout(o.tempo_ms ?? 240_000) })
       if (r.status === 422) {
         const { motivo } = (await r.json().catch(() => ({}))) as { motivo?: string }
         throw new LeituraFalhou(FALHAS[motivo ?? ''] ?? FALHAS.nao_leu)
       }
+      if (r.status === 503) throw new LeitorOcupado('O serviço de leitura está ocupado.')
       if (!r.ok) throw new Error(`O serviço de leitura respondeu ${r.status}.`)
       const corpo = await lerCorpo(r, 20_000_000)
       const c = Resposta.safeParse(corpo)
@@ -159,12 +174,15 @@ export function leitorPython(o: { python: string; programa: string; tempo_ms?: n
       if (!legivel(tipo_conteudo)) return null
       const conteudo = await bytes()
       if (!conteudo) throw new Error('A cópia do arquivo sumiu antes da leitura.')
-      const pasta = await mkdtemp(path.join(tmpdir(), 'heild-leitor-'))
+      // A pasta de fora é daqui: o leitor não a renomeia nem a troca por outra coisa.
+      const fora = await realpath(await mkdtemp(path.join(tmpdir(), 'heild-leitor-')))
+      const pasta = path.join(fora, 'trabalho')
       try {
         const i = await isolamentoDaMaquina(o.programa)
+        await chmod(fora, 0o711)
+        await mkdir(pasta, { mode: 0o700 })
         const entrada = path.join(pasta, 'entrada')
         await writeFile(entrada, conteudo, { mode: 0o600 })
-        await chmod(pasta, 0o700)
         if (i.uid !== null) await Promise.all([pasta, entrada].map((p) => chown(p, i.uid!, i.uid!)))
         const json = await rodarIsolado(i, [o.python, '-I', '-B', o.programa, '--entrada', entrada, '--saida', pasta, '--tipo', tipo_conteudo, '--extensao', extensao(nome)], pasta, o.tempo_ms ?? 120_000)
         let bruta: unknown
@@ -174,14 +192,30 @@ export function leitorPython(o: { python: string; programa: string; tempo_ms?: n
           throw new LeituraFalhou('O leitor não devolveu uma resposta válida.')
         }
         const leitura = conferirLeitura(bruta)
-        const arquivo = path.join(pasta, 'texto.txt')
-        const texto = (await stat(arquivo).catch(() => null)) ? limparTexto(await readFile(arquivo, 'utf8')) : ''
-        const mini = leitura.miniatura ? await readFile(path.join(pasta, 'miniatura.webp')).catch(() => null) : null
-        return { leitura, texto, miniatura: mini && mini.length <= MINIATURA_MAXIMA ? mini : null }
+        const texto = limparTexto((await lerDoFilho(path.join(pasta, 'texto.txt'), TETO_TEXTO * 4))?.toString('utf8') ?? '')
+        return { leitura, texto, miniatura: leitura.miniatura ? await lerDoFilho(path.join(pasta, 'miniatura.webp'), MINIATURA_MAXIMA) : null }
       } finally {
-        await rm(pasta, { recursive: true, force: true })
+        await rm(fora, { recursive: true, force: true })
       }
     },
+  }
+}
+
+/**
+ * Um arquivo que o leitor deixou, ou nulo. A pasta é de quem não se confia: sem seguir atalho (ele
+ * apontaria para um segredo daqui), sem travar em FIFO, só arquivo comum, com um nome só, até o teto.
+ */
+export async function lerDoFilho(arquivo: string, teto: number): Promise<Buffer | null> {
+  const f = await open(arquivo, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null)
+  if (!f) return null
+  try {
+    const i = await f.stat()
+    if (!i.isFile() || i.nlink !== 1 || i.size > teto) return null
+    const b = Buffer.alloc(i.size)
+    const { bytesRead } = await f.read(b, 0, i.size, 0)
+    return b.subarray(0, bytesRead)
+  } finally {
+    await f.close()
   }
 }
 
