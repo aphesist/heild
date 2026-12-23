@@ -11,13 +11,14 @@ import {
   type Ator,
   type Contexto,
   type Decisao,
+  type EdicaoDoCartao,
   type Ferramenta,
   type Modulo,
   type Nivel,
   type Perfil,
 } from '@heild/dominio'
 
-export type { Ator, Contexto, Decisao, Ferramenta, Modulo, Nivel, Perfil }
+export type { Ator, Contexto, Decisao, EdicaoDoCartao, Ferramenta, Modulo, Nivel, Perfil }
 export { autorizarPerfil, campoDeId, campoNaoEditavel }
 
 const noCatalogo = new Set(catalogo.map((f) => f.nome))

@@ -16,7 +16,7 @@
 export * from '@/nucleo/modelo/entidades'
 export { autorizar, autorizarPerfil, ErroPermissao, ErroRegra, type Alvo, type Decisao } from '@/nucleo/permissoes/autorizar'
 export { alvoDoCartao, estaNaLista, motivoParaNaoDecidir, type CartaoADecidir } from '@/nucleo/permissoes/decisao'
-export { ferramentas as catalogo, ferramenta as ferramentaDoCatalogo, type Ferramenta } from '@/nucleo/permissoes/ferramentas'
+export { ferramentas as catalogo, ferramenta as ferramentaDoCatalogo, type EdicaoDoCartao, type Ferramenta } from '@/nucleo/permissoes/ferramentas'
 export { permissoesDoPerfil, type Permissoes } from '@/nucleo/permissoes/telas'
 export { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
 export { acharCnpjs, cnpjValido, digitosDoCnpj, formatarCnpj, localizarCnpjs, mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, raizDoCnpj, type CnpjNoTexto } from '@/nucleo/cnpj'

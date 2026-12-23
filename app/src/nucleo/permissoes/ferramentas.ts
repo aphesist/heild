@@ -9,6 +9,15 @@ import { ferramentasFinanceiro } from './ferramentas-financeiro'
  * Para criar ferramenta nova: acrescente aqui (nome `entidade.acao`), use o
  * nome no repositório e, se a tela tiver botão, cheque com `usePode`.
  */
+/**
+ * O que a tela oferece para corrigir num cartão (`extras.edicao`, gravado por quem cria o cartão): os caminhos
+ * declarados em `editaveis` e, no que é escolha, as opções. Serve só para mostrar: quem decide confere de novo.
+ */
+export interface EdicaoDoCartao {
+  editaveis: string[]
+  opcoes?: Record<string, string[]>
+}
+
 export interface Ferramenta {
   nome: string
   modulo: Modulo | 'plataforma'

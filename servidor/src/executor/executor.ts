@@ -1,6 +1,7 @@
 import {
   autorizar,
   canonizar,
+  catalogo,
   codigoDaNegacao,
   codigoDaRegra,
   comBanco,
@@ -13,6 +14,7 @@ import {
   ErroPermissao,
   ErroRegra,
   ferramentaDoCatalogo,
+  ferramentaTipada,
   nomeDoAtor,
   podeLerLinha,
   novoIdPadrao,
@@ -471,6 +473,10 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   return r
 }
 
+/** O que quem aprova pode corrigir: o que a ferramenta tipada pedida declara no catálogo ou, sem ela, a do cartão. */
+export const editaveisDoPedido = (rotulo: string, entrada: unknown, ferramenta: string): string[] =>
+  catalogo.find((x) => x.nome === (entrada && ferramentaTipada(rotulo) ? rotulo : ferramenta))?.editaveis ?? []
+
 /** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
 export interface CartaoDeFora {
   resumo_humano: string
@@ -540,7 +546,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               ...(alcada ? { alcada } : {}),
               ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
-            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, extras: { ...deFora?.extras, edicao: { editaveis: editaveisDoPedido(p.rotulo, p.confiavel ? p.entradaOriginal : null, e.ferramenta) } }, usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )

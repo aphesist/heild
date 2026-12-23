@@ -182,6 +182,27 @@ let pagina = null
     ok(fim.tipo === 'concluido', 'aprovar retomou a execução até o fim')
     ok((await cartao(doMotor)).decidido_por === 'u1', 'quem decidiu fica no cartão')
   }
+
+  /* ---------- 3b. A edição é fechada por padrão: só vira campo o que o servidor declarou no cartão ---------- */
+  const daTriagem = `ca-triagem-${vez}`
+  const [umaExecucao] = await sql`select id from execucao where escritorio_id = ${ESC} order by criado_em desc limit 1`
+  await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo, extras)
+    values (${ESC}, ${daTriagem}, 'conversa.rotear', ${sql.json({ conversa_id: conversa.id, setor: 'fiscal', resumo: 'Cliente pergunta da guia.', valor: 120.5, prazo: '2026-12-20', titulo: 'Guia do DAS' })}, 'Rotear a conversa ao Fiscal', 'integrante', 'i-atendimento', ${['u1']}, 'pendente', ${umaExecucao.id}, 'aprovacao',
+    ${sql.json({ edicao: { editaveis: ['setor', 'resumo'], opcoes: { setor: ['contabil', 'fiscal', 'dp'] } } })})`
+  const triagem = naCentral(daTriagem)
+  ok(await visivel(triagem), 'o cartão da triagem aparece na central')
+  const campos = await triagem.getByRole('button').allInnerTexts()
+  const temCampo = async (nome) => (await triagem.getByRole('button', { name: new RegExp(`^${nome}`) }).count()) > 0
+  ok((await temCampo('Setor')) && (await temCampo('Resumo')), `setor e resumo, declarados, se corrigem (${campos.join(' | ')})`)
+  ok(!(await temCampo('Valor')) && !(await temCampo('Prazo')) && !(await temCampo('Título')) && /120,5/.test(await triagem.innerText()), 'valor, data e título, não declarados, só se leem')
+  await triagem.getByRole('button', { name: /^Setor/ }).click()
+  ok((await p.getByRole('option').count()) === 3, 'o setor oferece só as opções que o servidor aceita')
+  await p.getByRole('option', { name: 'DP' }).click()
+  ok(await visivel(triagem.getByRole('button', { name: 'Aprovar com a correção' })), 'trocar o setor vira correção')
+  await sql.begin(async (tx) => {
+    await tx`select set_config('heild.cartao', 'decisao', true)`
+    await tx`update cartao_aprovacao set status = 'cancelado' where escritorio_id = ${ESC} and id = ${daTriagem}`
+  })
   await p.keyboard.press('Escape')
   await espera(400)
 
