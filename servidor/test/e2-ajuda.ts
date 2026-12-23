@@ -10,7 +10,7 @@ import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
-import { banco, entrar, ferramenta } from './ajuda.ts'
+import { entrar, ferramenta } from './ajuda.ts'
 
 /** A E2 inteira numa máquina: objetos locais, pasta do escritório, caixa de saída, worker com o leitor Python e a API. */
 export interface Mundo {
@@ -28,10 +28,6 @@ export interface Mundo {
 
 const raiz = path.resolve(import.meta.dirname, '../..')
 export async function montarMundo(): Promise<Mundo> {
-  // Todos os arquivos usam o mesmo banco: a pasta raiz e os objetos do anterior já saíram do disco.
-  await banco()`update raiz_armazenamento set situacao = 'pausada'`
-  await banco()`update documento_arquivo set gravacao = 'nao_pedida' where gravacao in ('pendente', 'falhou')`
-  await banco()`update documento set arquivado_em = now() where arquivado_em is null and id in (select id from documento_arquivo)`
   const base = await mkdtemp(path.join(tmpdir(), 'heild-e2-'))
   const pasta = path.join(base, 'escritorios')
   const exemplos = path.join(base, 'exemplos')
@@ -96,5 +92,13 @@ export async function convidarEAceitar(m: Mundo, equipe: string, e: { cliente_id
 export async function tokenDoConvite(m: Mundo, para: string, n = 1): Promise<string> {
   const cs = await esperar(async () => (await m.email.caixa()).filter((x) => x.para === para && x.texto.includes('/convite#')), (l) => l.length >= n)
   return /\/convite#([\w-]+)/.exec(cs.at(-1)!.texto)![1]!
+}
+/** O que a tela mostra do lote a este login, no formato que `pagamento_lote.aprovar` pede. */
+export async function lerLote(m: Mundo, token: string, lote_id: string, tirar: string[] = []) {
+  const t = (await m.app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${token}` } })).json().tabelas as Record<string, Record<string, any>[]>
+  const l = t.bpo_lote!.find((x) => x.id === lote_id)!
+  const removidos = [...l.removidos, ...tirar] as string[]
+  const contas = (l.conta_ids as string[]).filter((id) => !removidos.includes(id)).map((id) => t.bpo_conta!.find((x) => x.id === id)!)
+  return { lote_id, total_centavos: contas.reduce((s, c) => s + Math.round(c.valor * 100), 0), contas: contas.map((c) => ({ conta_id: c.id as string, versao_linha: Number(c.versao_linha) })), removidos }
 }
 export { entrar, ferramenta }

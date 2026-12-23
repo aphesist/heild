@@ -7,7 +7,7 @@ import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { CAMPOS_DO_LOGIN } from '../src/executor/campos-do-cliente.ts'
 import { banco, operacao } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
 /** Os achados da revisão do PR da E2, um a um (docs/backend/entregas/BE-E2.md, "Achado → o que foi feito"). */
 const ESC = 'esc-andrade'
@@ -191,7 +191,9 @@ describe('app do cliente: área, BPO e portas', () => {
   })
 
   it('a aprovação de duas pessoas pede dois logins, e o nome sai da sessão', async () => {
-    const aprovar = (t: string, e: object = {}) => ferramenta(m.app, t, 'pagamento_lote.aprovar', { lote_id: 'lt3', ...e })
+    await banco()`update bpo_lote set expira_em = now() + interval '1 day' where escritorio_id = ${ESC} and id = 'lt3'`
+    const visto = await lerLote(m, l.rogerio!.token, 'lt3')
+    const aprovar = (t: string, e: object = {}) => ferramenta(m.app, t, 'pagamento_lote.aprovar', { ...visto, ...e })
     // Pela porta genérica, com o nome de outra pessoa: não passa.
     expect((await op(l.rogerio!.token, 'bpo.lotes.aprovar', 'lt3', 'Patrícia Almeida')).corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
     expect((await aprovar(l.rogerio!.token, { nome: 'Patrícia Almeida' })).status).toBe(400)
@@ -201,9 +203,13 @@ describe('app do cliente: área, BPO e portas', () => {
     const a = await aprovar(l.rogerio!.token)
     expect(a.corpo, JSON.stringify(a.corpo)).toMatchObject({ resultado: 'ok', dados: { situacao: 'parcial', aprovacoes: 1, aprovadores_necessarios: 2 } })
     // O mesmo login, mesmo que o nome dele mude no meio, não é a segunda pessoa.
-    await banco()`update login_cliente set nome = 'Patrícia Almeida' where escritorio_id = ${ESC} and id = ${l.rogerio!.login_id}`
-    expect((await aprovar(l.rogerio!.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
-    await banco()`update login_cliente set nome = 'Rogério Almeida' where escritorio_id = ${ESC} and id = ${l.rogerio!.login_id}`
+    const nomes = (r: string, p: string) => banco()`update login_cliente set nome = case id when ${l.rogerio!.login_id} then ${r} else ${p} end where escritorio_id = ${ESC} and id in (${l.rogerio!.login_id}, ${l.patricia!.login_id})`
+    await nomes('Patrícia Almeida', 'Patrícia de Outro Nome')
+    expect((await aprovar(l.rogerio!.token)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('já aprovou') })
+    // Com dois acessos de mesmo nome, nenhum dos dois decide.
+    await nomes('Patrícia Almeida', 'Patrícia Almeida')
+    expect((await aprovar(l.rogerio!.token)).corpo.codigo).toBe('NEGADO')
+    await nomes('Rogério Almeida', 'Patrícia Almeida')
     expect((await lote()).situacao).toBe('parcial')
     expect((await aprovar(l.patricia!.token)).corpo.dados).toMatchObject({ situacao: 'aprovado', aprovacoes: 2 })
     expect((await lote()).aprovacoes).toMatchObject([{ nome: 'Rogério Almeida', login_id: l.rogerio!.login_id }, { nome: 'Patrícia Almeida', login_id: l.patricia!.login_id }])

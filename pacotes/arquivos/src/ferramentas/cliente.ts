@@ -15,6 +15,7 @@ const Texto = (n: number) => z.string().trim().min(1).max(n)
 export const idDoLogin = (email: string) => `lc${resumo(email.trim().toLowerCase())}`
 export const idDaConta = (login_id: string, cliente_id: string, servico: string) => `cc${resumo(`${login_id}\u0000${cliente_id}\u0000${servico}`)}`
 const VALIDADE_CONVITE = 7 * DIA
+const contasDoLogin = (login_id: string) => (bancoAtual().ler('conta_cliente' as never) as unknown as Linha[]).filter((x) => x.login_id === login_id)
 
 const CONTAS = { modulo: 'plataforma' as const, papel_minimo: 'gestor' as const }
 
@@ -64,6 +65,8 @@ definirEscrita({
       const ativo = antes?.situacao === 'ativo'
       const login = { ...base, ...antes, id: antes?.id ?? idDoLogin(e.email), pessoa_id, nome: antes?.nome ?? e.nome, email: e.email, situacao: ativo ? 'ativo' : 'convidado', cliente_ativo_id: antes?.cliente_ativo_id ?? e.cliente_id } as Linha
       gravar(tx, 'login_cliente', login)
+      // Volta de um login revogado: só a empresa deste convite. As outras não voltam junto.
+      if (antes?.situacao === 'revogado') for (const x of contasDoLogin(login.id)) if (x.id !== conta_id && x.situacao !== 'revogada') gravar(tx, 'conta_cliente', { ...x, situacao: 'revogada', atualizado_em: quando })
       gravar(tx, 'conta_cliente', { ...base, ...contaAntes, id: conta_id, login_id: login.id, cliente_id: e.cliente_id, servico: e.servico, papel_cliente: e.papel, areas, situacao: ativo ? 'ativa' : 'convidada' })
       const expira_em = ativo ? null : novoConvite(tx, c, login, e.cliente_id)
       if (ativo && !contaAntes) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: esc, modelo: 'empresa_nova', referencia: conta_id, login_id: login.id } })
@@ -108,7 +111,7 @@ definirEscrita({
     if (!e.cliente_id && p?.carteira_ligada && p.papel !== 'administrador') throw new ErroPermissao('conta_cliente.revogar', 'Sua conta atende só a sua carteira: diga de qual empresa tirar o acesso.')
     const l = obter('login_cliente', e.login_id)
     if (!l) throw naoEncontrei('esse acesso')
-    const contas = e.cliente_id ? SERVICOS.filter((s) => !e.servico || s === e.servico).map((s) => obter('conta_cliente', idDaConta(l.id, e.cliente_id!, s))).filter((x): x is Linha => !!x) : []
+    const contas = e.cliente_id ? SERVICOS.filter((s) => !e.servico || s === e.servico).map((s) => obter('conta_cliente', idDaConta(l.id, e.cliente_id!, s))).filter((x): x is Linha => !!x) : contasDoLogin(l.id)
     if (e.cliente_id && !contas.length) throw naoEncontrei('esse acesso')
     return bancoAtual().transacao((tx) => {
       for (const x of contas) gravar(tx, 'conta_cliente', { ...x, situacao: 'revogada' })

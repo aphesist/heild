@@ -128,6 +128,27 @@ describe('app do cliente em produção', () => {
     expect(await banco()`select 1 from conta_auth where login_id = ${c.login_id}`).toHaveLength(0)
   })
 
+  it('acesso de antes do app, sem login: convidada e ligada à mão, a pessoa aceita com o login que já tinha', async () => {
+    const auth_id = await auth.criar('antiga@exemplo.test')
+    await banco()`insert into conta_auth (auth_id, escritorio_id, tipo, cliente_id) values (${auth_id}, 'esc-andrade', 'cliente', 'c3')`
+    expect((await sessao((await entrarNoSupabase(auth_id)).jwt)).statusCode).toBeGreaterThanOrEqual(401)
+    config.demonstracao = true
+    const c = await convidar('c3', 'antiga@exemplo.test')
+    config.demonstracao = false
+    const aceitar = () => post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: 'senha-de-teste-1' })
+    // Sem a ligação, o convite não passa por cima de um login que ele não criou.
+    expect((await aceitar()).statusCode).toBe(422)
+    // O passo do roteiro (docs/backend/entregas/BE-E2.md, "Acesso de antes do app").
+    const ligadas = await banco()`update conta_auth a set login_id = l.id from login_cliente l
+      where a.auth_id = ${auth_id} and a.tipo = 'cliente' and a.login_id is null and l.escritorio_id = a.escritorio_id and l.email = 'antiga@exemplo.test' returning a.auth_id`
+    expect(ligadas).toHaveLength(1)
+    // Ligada e sem aceitar, ainda não entra.
+    expect((await sessao((await entrarNoSupabase(auth_id)).jwt)).statusCode).toBeGreaterThanOrEqual(401)
+    expect((await aceitar()).statusCode).toBe(200)
+    expect(auth.senhas.get(auth_id)).toBe('senha-de-teste-1')
+    expect((await sessao((await entrarNoSupabase(auth_id)).jwt)).json().ator).toMatchObject({ tipo: 'pessoa_cliente', cliente_id: 'c3', login_id: c.login_id })
+  })
+
   it('senha fraca e token torto não passam da porta', async () => {
     expect((await post('/v1/app-cliente/convite/aceitar', { token: 'x'.repeat(43), senha: 'senha-de-teste-1' })).json().codigo).toBe('CODIGO_INVALIDO')
     expect((await post('/v1/app-cliente/convite/aceitar', { token: 'x'.repeat(43), senha: '123' })).statusCode).toBe(400)

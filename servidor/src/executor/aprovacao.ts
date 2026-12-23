@@ -5,6 +5,7 @@ import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { conferirRecorte } from './recorte.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -160,6 +161,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       if (e instanceof ErroAprovacao) throw new ErroApi('EXIGE_APROVACAO', { mensagem: `O comando também usa ${e.ferramenta}, que pede outra aprovação.` })
       throw e
     }
+    // A aprovação libera a ferramenta, não as travas: as mesmas de um pedido direto.
+    await conferirRecorte(tx, bs, p)
     executado = { aplicado: await aplicar(tx, bs, p), retorno }
   }
 

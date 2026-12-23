@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "f932729b279d68ca",
+  "catalogo_hash": "3197393fe6b996e7",
   "ferramentas": [
     {
       "name": "alcada_aceitar",
@@ -5994,7 +5994,7 @@
     {
       "name": "pagamento_lote_aprovar",
       "nome": "pagamento_lote.aprovar",
-      "description": "A pessoa do cliente aprova o lote de pagamentos pelo app, inteiro ou tirando contas. Acima da segunda faixa, são duas pessoas: o mesmo login não aprova duas vezes.",
+      "description": "A pessoa do cliente aprova o lote de pagamentos pelo app, inteiro ou tirando contas. A chamada diz o que ela viu: o total em centavos e cada conta aprovada com a versão. Se algo mudou, recusa. Acima da segunda faixa, são duas pessoas, do mesmo conjunto de contas; o mesmo login não aprova duas vezes.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6005,8 +6005,42 @@
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
           },
+          "total_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "A soma das contas aprovadas, em centavos, como a pessoa viu."
+          },
+          "contas": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "conta_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                },
+                "versao_linha": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "conta_id",
+                "versao_linha"
+              ],
+              "additionalProperties": false
+            },
+            "description": "As contas aprovadas, com a versão que a tela mostrou."
+          },
           "removidos": {
             "default": [],
+            "description": "As contas que a pessoa tirou. Com `contas`, tem de dar o lote inteiro.",
             "maxItems": 500,
             "type": "array",
             "items": {
@@ -6018,7 +6052,9 @@
           }
         },
         "required": [
-          "lote_id"
+          "lote_id",
+          "total_centavos",
+          "contas"
         ],
         "additionalProperties": false
       },
@@ -6039,6 +6075,8 @@
         "NAO_ENCONTRADO",
         "NEGADO",
         "REGRA_DE_NEGOCIO",
+        "VERSAO_DESATUALIZADA",
+        "ENTRADA_INVALIDA",
         "FORA_DO_APP_CLIENTE"
       ],
       "x-heild-origem": "catalogo"

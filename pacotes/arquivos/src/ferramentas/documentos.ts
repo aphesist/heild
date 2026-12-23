@@ -90,6 +90,8 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
     ...doc, cliente_id, tipo, visivel_ao_cliente: v.visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
     extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
+  // Virou documento de pessoal: o trecho lido sai de `metadados`, que os procedimentos leem.
+  if (regraDoDocumento(novo) && novo.metadados?.texto_extraido) novo.metadados = { ...novo.metadados, texto_extraido: undefined }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
   return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta }
@@ -167,7 +169,9 @@ definirEscrita({
     // Mostrar ao cliente é decisão de uma pessoa: classificação de integrante só sugere a pasta.
     const revelaria = c.ctx.ator.tipo !== 'pessoa' && !d.visivel_ao_cliente && posicaoAtual({ ...estadoAtual(d, arq), tipo: e.tipo, pasta }).visivel
     return bancoAtual().transacao((tx) => {
-      if (triar) gravar(tx, 'documento', { ...d, extras: { ...d.extras, triar: true, tipo_sugerido: e.tipo }, atualizado_em: agora() })
+      // Um palpite não tira o documento de pessoal da regra dele: isso é de quem classifica com certeza.
+      const sugerido = regraDoDocumento(d) && !regraDoDocumento({ tipo: e.tipo }) ? (d.extras?.tipo_sugerido ?? null) : e.tipo
+      if (triar) gravar(tx, 'documento', { ...d, extras: { ...d.extras, triar: true, tipo_sugerido: sugerido }, ...(regraDoDocumento({ tipo: sugerido }) && d.metadados?.texto_extraido ? { metadados: { ...d.metadados, texto_extraido: undefined } } : {}), atualizado_em: agora() })
       const r = triar
         ? { documento_id: d.id, visivel_ao_cliente: d.visivel_ao_cliente }
         : reposicionar(tx, d, arq, {

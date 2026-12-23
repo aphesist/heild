@@ -7,7 +7,7 @@ import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../f
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
 import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
-import { legivel, LeituraFalhou } from './leitor.ts'
+import { legivel, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
 const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
@@ -63,6 +63,10 @@ export async function conferir(b: Base, j: JobDocumento) {
 
 /* ---------- 2. Ler: texto, campos e miniatura ---------- */
 
+/** Pelas três da fila e pelas do relógio: depois disso o documento segue sem leitura, em vez de tentar para sempre. */
+const TENTATIVAS_LEITURA = 12
+const OCUPADO_S = 20
+
 export async function ler(b: Base, j: JobDocumento) {
   const x = await em(b, j.escritorio_id, (tx) => carregarDocumento(tx, j.documento_id))
   if (!x || x.arq.estado !== 'disponivel' || x.arq.leitura_estado !== 'pendente') return
@@ -77,6 +81,8 @@ export async function ler(b: Base, j: JobDocumento) {
     if (arq.raiz_id && arq.id_externo) await buscarOrigem(b, { ...j, para: 'leitura' })
     return
   }
+  // Conta antes de ler: a leitura que derruba o processo também gasta a tentativa.
+  const [conta] = await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set leitura_tentativas = leitura_tentativas + 1 where id = ${doc.id} returning leitura_tentativas as n`)
   let lido: Awaited<ReturnType<Base['leitor']['ler']>> = null
   let falha: string | null = null
   try {
@@ -86,8 +92,17 @@ export async function ler(b: Base, j: JobDocumento) {
       url: async () => (await b.objetos.assinarGet({ chave, validade_s: VALIDADE.url_s, tipo_conteudo: doc.mime })).url,
     })
   } catch (e) {
-    if (!(e instanceof LeituraFalhou)) throw e
-    falha = e.message
+    if (e instanceof LeitorOcupado) {
+      // Outro documento está na vez: volta para a fila, sem gastar tentativa.
+      await em(b, j.escritorio_id, async (tx) => {
+        await tx`update documento_arquivo set leitura_tentativas = leitura_tentativas - 1 where id = ${doc.id}`
+        await pedir(b, tx, F.ler, j, { singleton: doc.id, depois: OCUPADO_S })
+      })
+      return
+    }
+    if (e instanceof LeituraFalhou) falha = e.message
+    else if (Number(conta?.n) >= TENTATIVAS_LEITURA) falha = 'O leitor não conseguiu terminar este arquivo.'
+    else throw e
   }
   // O nome leva o hash: reprocessar grava por cima do mesmo objeto.
   const chaveTexto = lido?.texto ? chaveDoObjeto('texto', j.escritorio_id, `${doc.id}/${doc.hash_sha256.slice(0, 16)}.txt`) : null
@@ -115,22 +130,25 @@ export async function ler(b: Base, j: JobDocumento) {
     const visivel = r.doc.visivel_ao_cliente && p.visivel
     // Parece de pessoal, mas sem certeza: vale o acesso mais fechado até alguém classificar.
     const talvezPessoal = l?.tipo && deduzido && l.tipo !== tipo && l.confianca >= 0.5 && regraDoDocumento({ tipo: l.tipo }) ? l.tipo : null
+    // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
+    // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
+    const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
     const campos = l && {
       ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), ...(l.campos.valor_centavos !== null ? { valor_centavos: l.campos.valor_centavos } : {}),
-      ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto ? { texto_extraido: lido!.texto.slice(0, 2000) } : {}),
+      ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto && !setor ? { texto_extraido: limparCaracteres(lido!.texto.slice(0, 2000)) } : {}),
     }
     await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha }) as never)}, lida_em = now(), pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : {}) })} where id = ${doc.id}`
-    const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
-      argumentos_resumo: { origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0 },
+      argumentos_resumo: { origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
     })
     // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
-    // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez.
-    if (doc.cliente_id && !competencia && r.doc.origem !== 'nuvem_escritorio') {
+    // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez. E nunca o
+    // de pessoal, que não é do Contábil.
+    if (!setor && doc.cliente_id && !competencia && r.doc.origem !== 'nuvem_escritorio') {
       await b.eventos.gravar(tx, sistema(j.escritorio_id), { setor, nome: 'documento.criar', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Recebeu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { documento_id: doc.id } })
     }
   })
@@ -205,7 +223,7 @@ export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null
   }
   if (!arq.raiz_id || !arq.id_externo) return null
   const processamento = j.para === 'leitura'
-  const chave = chaveDoObjeto(processamento ? 'processamento' : 'entrega', j.escritorio_id, `${doc.id}/${randomUUID()}`)
+  const chave = chaveDoObjeto(processamento ? 'leitura' : 'entrega', j.escritorio_id, `${doc.id}/${randomUUID()}`)
   try {
     const c = await conectorDaRaiz(b, j.escritorio_id, arq.raiz_id)
     if (!c) throw new ErroConector('ORIGEM_INDISPONIVEL', 'A conexão com o armazenamento está pausada.')
@@ -256,9 +274,13 @@ export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
   let mudados = 0
   for (;;) {
     const n = await em(b, j.escritorio_id, async (tx) => {
+      // Trava primeiro e lê depois, em duas consultas: numa só, a parte física viria de antes da espera, e
+      // o arquivo que acabou de ser conferido seria escondido como se ainda não tivesse sido.
+      const ids = (await tx`select d.id from documento d where d.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``}
+        and exists (select 1 from documento_arquivo a where a.escritorio_id = d.escritorio_id and a.id = d.id) order by d.id limit 500 for update of d`).map((l) => String(l.id))
+      if (!ids.length) return 0
       const ls = await tx`select a.id, a.pasta, a.estado, a.conferencia, a.dono_confirmado, a.visibilidade_forcada, d.cliente_id, d.tipo, d.origem, d.arquivado_em, d.visivel_ao_cliente, d.extras from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
-        where a.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``} order by a.id limit 500 for update of d`
-      if (!ls.length) return 0
+        where a.id = any(${ids}) and d.cliente_id is not null and d.arquivado_em is null`
       const marcas = await carregarMarcas(tx, ls.map((l) => ({ pasta: l.pasta, cliente_id: l.cliente_id })))
       const grupos = new Map<string, { ids: string[]; visivel: boolean; area: string }>()
       for (const l of ls) {
@@ -273,8 +295,8 @@ export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
         await tx`update documento set visivel_ao_cliente = ${g.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: g.area })} where id = any(${g.ids})`
         mudados += g.ids.length
       }
-      depois = ls.at(-1)!.id
-      return ls.length
+      depois = ids.at(-1)!
+      return ids.length
     })
     if (n < 500) break
   }

@@ -51,12 +51,15 @@ export interface ArmazenamentoObjetos {
 export class ObjetoGrande extends Error {}
 
 /**
- * Prefixos do bucket. Regra de ciclo de vida do S3 só em `tmp/entrega/`. Em `tmp/processamento/`
- * nunca: a cópia que ainda não chegou à pasta do escritório é o único exemplar, e quem apaga as
- * outras é a limpeza do worker.
+ * Prefixos do bucket. Regra de ciclo de vida do S3 em `tmp/entrega/` e `tmp/leitura/`: são cópias do
+ * que está na pasta do escritório, e a regra é a rede de segurança se a limpeza do worker falhar.
+ * Em `tmp/processamento/` nunca: ali fica o que subiu por aqui, e até chegar à pasta do escritório é o
+ * único exemplar. Toda chave de lá nasce anotada em `envio_arquivo`, e a limpeza só esquece a chave
+ * depois de apagar o objeto: não há órfão para a regra recolher.
  */
 export const PREFIXOS = {
   processamento: 'tmp/processamento',
+  leitura: 'tmp/leitura',
   entrega: 'tmp/entrega',
   texto: 'textos',
   miniatura: 'miniaturas',

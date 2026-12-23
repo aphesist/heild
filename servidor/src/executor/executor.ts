@@ -201,7 +201,8 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
   } else {
-    const linhas = await tx`select * from ${tx(e.tabela)} order by ordem nulls last, criado_em, id`
+    // A ordem da tela só existe nas tabelas do app.
+    const linhas = await tx`select * from ${tx(e.tabela)} order by ${colunas.get(e.tabela)!.has('ordem') ? tx`ordem nulls last,` : tx``} criado_em, id`
     bs.carregarTabela(e.tabela, linhas.map((l) => paraJson(l) as unknown as Registro))
   }
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "f932729b279d68ca",
+    "version": "3197393fe6b996e7",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -75298,7 +75298,7 @@
     "/v1/ferramentas/pagamento_lote.aprovar": {
       "post": {
         "operationId": "pagamento_lote_aprovar",
-        "summary": "A pessoa do cliente aprova o lote de pagamentos pelo app, inteiro ou tirando contas. Acima da segunda faixa, são duas pessoas: o mesmo login não aprova duas vezes.",
+        "summary": "A pessoa do cliente aprova o lote de pagamentos pelo app, inteiro ou tirando contas. A chamada diz o que ela viu: o total em centavos e cada conta aprovada com a versão. Se algo mudou, recusa. Acima da segunda faixa, são duas pessoas, do mesmo conjunto de contas; o mesmo login não aprova duas vezes.",
         "tags": [
           "bpo"
         ],
@@ -75337,8 +75337,42 @@
                     "maxLength": 120,
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
                   },
+                  "total_centavos": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "A soma das contas aprovadas, em centavos, como a pessoa viu."
+                  },
+                  "contas": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "conta_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120,
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                        },
+                        "versao_linha": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "conta_id",
+                        "versao_linha"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "As contas aprovadas, com a versão que a tela mostrou."
+                  },
                   "removidos": {
                     "default": [],
+                    "description": "As contas que a pessoa tirou. Com `contas`, tem de dar o lote inteiro.",
                     "maxItems": 500,
                     "type": "array",
                     "items": {
@@ -75354,7 +75388,9 @@
                   }
                 },
                 "required": [
-                  "lote_id"
+                  "lote_id",
+                  "total_centavos",
+                  "contas"
                 ],
                 "additionalProperties": false
               }
@@ -76166,6 +76202,8 @@
           "NAO_ENCONTRADO",
           "NEGADO",
           "REGRA_DE_NEGOCIO",
+          "VERSAO_DESATUALIZADA",
+          "ENTRADA_INVALIDA",
           "FORA_DO_APP_CLIENTE"
         ],
         "x-heild-origem": "catalogo"

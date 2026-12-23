@@ -16,7 +16,9 @@ export default defineConfig({
   test: {
     env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO ?? 'heild_teste', HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
     globalSetup: ['./test/preparar.ts'],
-    // Um arquivo por vez: todos dividem o mesmo banco (a cadeia e a idempotência são estado).
+    // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
+    setupFiles: ['./test/banco-por-arquivo.ts'],
+    // E um arquivo por vez: o worker, o leitor e o OCR disputariam a mesma máquina.
     fileParallelism: false,
     // Contra o projeto de São Paulo (CI na nuvem), cada ida ao banco tem a latência do runner: teto maior.
     testTimeout: Number(process.env.HEILD_TESTE_TEMPO_MS ?? 30_000),

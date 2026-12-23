@@ -6,6 +6,7 @@ import {
   nomeDoAtor,
   podeLerDocumento,
   registrarEvento,
+  regraDoDocumento,
   Repositorio,
   setorDoDocumento,
   type CodigoErro,
@@ -53,11 +54,16 @@ export const quemFez = (ctx: Contexto): string => {
 /** O dispositivo da extensão de navegador que fez a chamada, em nome da pessoa dona dele. */
 export const dispositivoDe = (ctx: object): string | null => (ctx as { dispositivo_id?: string }).dispositivo_id ?? null
 
-/** O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. */
+/**
+ * O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. Folha
+ * e holerite pedem a área de folha, diga a pasta o que disser, e a suspeita conta como certeza até
+ * alguém classificar.
+ */
 export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
   if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
   if (a.login_id && d.extras?.enviado_por_login === a.login_id) return true
   if (!d.visivel_ao_cliente && d.origem !== 'upload_cliente_app') return false
+  if (regraDoDocumento(d)) return temArea(a, 'folha')
   return temArea(a, (d.extras?.area as Area | undefined) ?? areaDoTipo(d.tipo))
 }
 

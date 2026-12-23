@@ -1,4 +1,4 @@
-import { normalizarCnpj } from '@heild/dominio'
+import { normalizarCnpj, regraDoDocumento } from '@heild/dominio'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -96,7 +96,8 @@ export const idsDasMarcas = (pasta: string, cliente_id: string | null) => pastaE
 
 export function visibilidade(o: { cliente_id: string | null; tipo: string; origem: string; pasta: string; forcada: boolean | null }, obter: (id: string) => Marca | undefined): { visivel: boolean; area: Area } {
   const m = marcaDaPasta(o.pasta, o.cliente_id, obter)
-  const area = AREAS.includes(m.area as Area) ? (m.area as Area) : areaDoTipo(o.tipo)
+  // Documento de pessoal nunca herda da pasta uma área mais aberta.
+  const area = regraDoDocumento({ tipo: o.tipo }) ? 'folha' : AREAS.includes(m.area as Area) ? (m.area as Area) : areaDoTipo(o.tipo)
   if (!o.cliente_id) return { visivel: false, area }
   // O que o cliente enviou ele sempre vê.
   return { visivel: o.origem === 'upload_cliente_app' || (o.forcada ?? m.visivel), area }

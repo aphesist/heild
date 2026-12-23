@@ -1,4 +1,4 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -39,6 +39,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const colunas = await colunasDe(tx)
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
+  const lePessoal = podeLerDocumento(sessao.ctx, { tipo: 'holerite' }) && podeLerDocumento(sessao.ctx, { tipo: 'folha' })
   let versao = o.desde ?? 0
   for (const t of nomesTabelas as NomeTabela[]) {
     if (!colunas.has(t) || !classes.includes(classeDaTabela(t))) continue
@@ -50,7 +51,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         ? tx`and (status not in ('concluida', 'cancelada') or atualizado_em >= ${limite})`
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
-          : tx``
+          : // Quem abriu o holerite, quando e com qual hash é de quem lê holerite.
+            t === 'registro_entrega' && !lePessoal
+            ? tx`and not exists (select 1 from documento d where d.escritorio_id = registro_entrega.escritorio_id and d.id = registro_entrega.documento_id
+                and (d.tipo = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or d.extras->>'tipo_sugerido' = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or d.extras->>'area' = any(${Object.keys(QUEM_LE_AREA)})))`
+            : tx``
     const linhas =
       o.desde != null
         ? await tx`select * from ${tx(t)} where versao_linha > ${o.desde} ${janela} order by ordem nulls last, criado_em, id`

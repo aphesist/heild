@@ -3,13 +3,18 @@ import type { BaseExtensao } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobEmail, type JobPacote, type JobRaiz, type JobRecalcular } from '../filas.ts'
-import { DIA, em, sistema } from './comum.ts'
+import { exigirChaveDoEscritorio } from '../objetos/contrato.ts'
+import { DIA, em, pedir, sistema } from './comum.ts'
 import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, type JobBuscar } from './documentos.ts'
 import { enviarEmail } from './email.ts'
 import { varrer } from './indice.ts'
 import { montarPacote } from './pacote.ts'
 
-/** Apaga as cópias vencidas: primeiro a referência no banco, depois o objeto. */
+/**
+ * Apaga as cópias vencidas. Com a linha travada: confere, apaga o objeto e só então esquece a chave. Se
+ * o armazenamento falhar no meio, a chave continua anotada e a volta seguinte tenta de novo (apagar o
+ * que já saiu não é erro). Uma cópia que não sai não segura as outras.
+ */
 export async function limpar(b: Base, agora = new Date()): Promise<number> {
   let n = 0
   for (;;) {
@@ -17,16 +22,25 @@ export async function limpar(b: Base, agora = new Date()): Promise<number> {
     const vencidas = await b.sql`select * from heild_interno.copias_vencidas(${agora.toISOString()}, 200)`
     let tirou = 0
     for (const v of vencidas) {
-      const r = await em(b, v.escritorio_id, async (tx) => {
+      tirou += await em(b, v.escritorio_id, async (tx) => {
         const quando = agora.toISOString()
-        if (v.tipo === 'processamento') return tx`update documento_arquivo set chave_processamento = null, processamento_expira_em = null where id = ${v.id} and chave_processamento = ${v.chave} and processamento_expira_em < ${quando} and (gravacao in ('nao_pedida', 'gravado') or estado = 'recusado') returning id`
-        if (v.tipo === 'entrega') return tx`update documento_arquivo set chave_entrega = null, entrega_expira_em = null where id = ${v.id} and chave_entrega = ${v.chave} and entrega_expira_em < ${quando} returning id`
-        if (v.tipo === 'envio') return tx`update envio_arquivo set chave = '' where id = ${v.id} and chave = ${v.chave} and documento_id is null returning id`
-        return tx`update pacote_documentos set chave = null, estado = 'falhou', erro = 'vencido' where id = ${v.id} and chave = ${v.chave} and expira_em < ${quando} returning id`
+        const vale =
+          v.tipo === 'processamento' ? tx`select id from documento_arquivo where id = ${v.id} and chave_processamento = ${v.chave} and processamento_expira_em < ${quando} and (gravacao in ('nao_pedida', 'gravado') or estado = 'recusado') for update`
+          : v.tipo === 'entrega' ? tx`select id from documento_arquivo where id = ${v.id} and chave_entrega = ${v.chave} and entrega_expira_em < ${quando} for update`
+          : v.tipo === 'envio' ? tx`select id from envio_arquivo where id = ${v.id} and chave = ${v.chave} and documento_id is null for update`
+          : tx`select id from pacote_documentos where id = ${v.id} and chave = ${v.chave} and expira_em < ${quando} for update`
+        if (!(await vale).length) return 0
+        exigirChaveDoEscritorio(v.chave, v.escritorio_id)
+        await b.objetos.apagar(v.chave)
+        if (v.tipo === 'processamento') await tx`update documento_arquivo set chave_processamento = null, processamento_expira_em = null where id = ${v.id}`
+        else if (v.tipo === 'entrega') await tx`update documento_arquivo set chave_entrega = null, entrega_expira_em = null where id = ${v.id}`
+        else if (v.tipo === 'envio') await tx`update envio_arquivo set chave = '' where id = ${v.id}`
+        else await tx`update pacote_documentos set chave = null, estado = 'falhou', erro = 'vencido' where id = ${v.id}`
+        return 1
+      }).catch((e: unknown) => {
+        console.error(JSON.stringify({ nivel: 'erro', tarefa: 'limpar_copias', tipo: v.tipo, id: v.id, erro: e instanceof Error ? e.name : 'desconhecido' }))
+        return 0
       })
-      if (!r.length) continue
-      await b.objetos.apagar(v.chave)
-      tirou++
     }
     n += tirou
     if (!tirou) return n
@@ -57,10 +71,24 @@ export async function avisarGravacoesParadas(b: Base, agora = new Date()): Promi
   return n
 }
 
+/** Pede de novo a leitura parada há meia hora. Quem já está na fila não entra duas vezes. */
+export async function retomarLeituras(b: Base, agora = new Date()): Promise<number> {
+  const paradas = await b.sql`select * from heild_interno.leituras_paradas(${new Date(agora.getTime() - 30 * 60_000).toISOString()}, 500)`
+  for (const p of paradas) {
+    await em(b, p.escritorio_id, async (tx) => {
+      // A marca de hora põe o documento no fim da lista da próxima volta.
+      await tx`update documento_arquivo set atualizado_em = now() where id = ${p.id}`
+      await pedir(b, tx, F.ler, { escritorio_id: p.escritorio_id, documento_id: p.id }, { singleton: p.id })
+    })
+  }
+  return paradas.length
+}
+
 /** O relógio: cópias vencidas e as raízes que passaram do intervalo da varredura. */
 export async function relogio(b: Base, agora = new Date()) {
   await limpar(b, agora)
   await avisarGravacoesParadas(b, agora)
+  await retomarLeituras(b, agora)
   const raizes = await b.sql`select * from heild_interno.raizes_para_varrer(${new Date(agora.getTime() - LIMITES_CONECTOR.varredura_ms).toISOString()})`
   for (const r of raizes) await b.boss.send(F.varrer, { escritorio_id: r.escritorio_id, raiz_id: r.id }, { singletonKey: `${r.escritorio_id}:${r.id}` })
   return raizes.length
@@ -96,8 +124,8 @@ export async function iniciarWorkers(b: Base, intervalo?: number, o: { relogio?:
     })
   }
   await ouvir<JobDocumento>(F.conferir, (j) => conferir(b, j), 4)
-  // O OCR ocupa um núcleo inteiro por documento: poucos ao mesmo tempo.
-  await ouvir<JobDocumento>(F.ler, (j) => ler(b, j), Number(process.env.HEILD_LEITURAS_SIMULTANEAS ?? 2))
+  // O OCR ocupa um núcleo inteiro por documento. O padrão é o do serviço de leitura (servico.py): um por vez.
+  await ouvir<JobDocumento>(F.ler, (j) => ler(b, j), Number(process.env.HEILD_LEITURAS_SIMULTANEAS ?? 1))
   await ouvir<JobDocumento>(F.gravarOrigem, (j) => gravarOrigem(b, j), 4)
   await ouvir<JobBuscar>(F.buscarOrigem, (j) => buscarOrigem(b, j), 4)
   await ouvir<JobRecalcular>(F.recalcular, (j) => recalcular(b, j), 1)

@@ -1,7 +1,8 @@
-import { canonizar, podeLerDocumento, podeLerLinha, projetarParaCliente, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, projetarParaCliente, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, temArea, type Area, type AtorCliente } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
+import { conferirBpo } from './bpo.ts'
 import { CAMPOS_DO_LOGIN, TABELAS_DA_DEMONSTRACAO } from './campos-do-cliente.ts'
 import { ErroApi } from './erro.ts'
 import type { Pedido } from './executor.ts'
@@ -27,6 +28,8 @@ export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   // `usuario` e `todos` são a equipe; o aviso do cliente é o da pessoa dele.
   if (t === 'notificacao' && l.destinatario_tipo !== 'pessoa') return false
   if (t === 'tarefa' && !ehPedido(l) && !ehPendencia(l)) return false
+  // O item interno da fila do BPO é anotação da equipe. Sem a marca, também não vai.
+  if (t === 'bpo_item_fila' && l.visibilidade !== 'compartilhada') return false
   // Com login próprio, só as tabelas da lista fechada.
   if (a.login_id && !CAMPOS_DO_LOGIN[t]) return false
   if (!a.areas) return true
@@ -130,6 +133,7 @@ export function conferirPorta(p: Pedido): void {
  *  - a pessoa do cliente só grava linha da empresa dela, qualquer que seja a porta;
  *  - o cartão que guarda uma ação (`argumentos_hash` ou `execucao_id`) só nasce no executor e no motor, e
  *    só se decide por `aprovacao.decidir`: por outra porta, alguém escreveria o próprio pedido e aprovaria;
+ *  - o lote, a conta e a alçada do BPO seguem a trava de `bpo.ts`;
  *  - documento de folha não muda pela mão de quem não o lê;
  *  - o documento do índice (`backend_id` `arq:`) só muda de dono, visibilidade, hash, versão ou lugar
  *    pela ferramenta tipada, que confere o motivo e a regra da pasta.
@@ -137,13 +141,32 @@ export function conferirPorta(p: Pedido): void {
 export async function conferirRecorte(tx: Tx, bs: BancoServidor, p: Pedido): Promise<void> {
   const ferramentaDaE2 = daE2(p)
   const a = atorCliente(p.sessao.ctx)
+  conferirBpo(bs, p)
   for (const e of bs.escritas) {
     const antes = bs.antes(e.tabela, e.id) as Linha | undefined
     const linha = e.linha as Linha | null
     if (e.tabela === 'cartao_aprovacao') conferirCartao(antes, linha)
+    if (e.tabela === 'evento' && linha && !ferramentaDaE2) fecharEvento(bs, linha)
     if (e.tabela === 'documento' && antes && !podeLerDocumento(p.sessao.ctx, antes)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'documento', mensagem: `Não encontrei ${e.id}.` })
     if (e.tabela === 'documento' && !ferramentaDaE2) conferirIndice(antes, linha)
     if (a) await conferirCliente(tx, bs, a, e.tabela, antes, linha, ferramentaDaE2)
+  }
+}
+
+/**
+ * O evento da porta genérica leva o nome do arquivo na frase. O de folha e holerite fica com o setor
+ * dono; o de documento ainda sem tipo não diz o nome, porque a trilha não se reescreve depois.
+ */
+function fecharEvento(bs: BancoServidor, evento: Linha) {
+  const id = String(evento.resultado_ref ?? '')
+  const depois = bs.escritas.filter((x) => x.tabela === 'documento' && x.id === id).at(-1)?.linha as Linha | null | undefined
+  const antes = bs.antes('documento', id) as Linha | undefined
+  for (const d of [antes, depois]) {
+    if (!d) continue
+    const setor = setorDoDocumento(d)
+    if (setor) evento.setor_id = setor
+    const nome = nomeNaTrilha(d)
+    if (nome !== d.nome_arquivo && typeof evento.texto === 'string') evento.texto = evento.texto.replaceAll(String(d.nome_arquivo), nome)
   }
 }
 

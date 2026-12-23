@@ -23,6 +23,13 @@ export default async function preparar() {
   if (!/^heild_teste(_[a-z0-9]+)?$/.test(banco)) throw new Error('HEILD_TESTE_BANCO tem de ser heild_teste ou heild_teste_<nome>.')
   await adm.unsafe(`drop database if exists ${banco} with (force)`)
   await adm.end()
+  // Os de cada arquivo (banco-por-arquivo.ts): os que uma rodada interrompida deixou, e os desta no fim.
+  const limpar = async () => {
+    const sql = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {}, max: 1 })
+    for (const { datname } of await sql`select datname from pg_database where starts_with(datname, ${`${banco}__`})`) await sql.unsafe(`drop database if exists "${datname}" with (force)`)
+    await sql.end()
+  }
+  await limpar()
   process.env.HEILD_PG_BANCO = banco
   const { migrar } = await import('../src/banco/migrar.ts')
   await migrar(`postgres://postgres@127.0.0.1:${porta}/${banco}`, { silencioso: true })
@@ -36,6 +43,7 @@ export default async function preparar() {
     console.log = log
     await fecharConexoes()
   }
+  return limpar
 }
 
 async function prepararRemoto(url: string) {

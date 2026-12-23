@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
-import { nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO } from '@heild/dominio'
+import { nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento } from '@heild/dominio'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
@@ -49,6 +49,9 @@ const comCursor = (ls: L[], limite: number, filtro: string) => {
   return { pagina, proxima: { cursor: mais && u ? codificar([filtro, String(u.quando), u.id]) : null, ha_mais: mais } }
 }
 
+/** `regraDoDocumento` em SQL: o tipo, a suspeita do leitor ou a área dizem que é de pessoal. */
+const dePessoal = (tx: Tx) => tx`(d.tipo = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or coalesce(d.extras->>'tipo_sugerido', '') = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or coalesce(d.extras->>'area', '') = any(${Object.keys(QUEM_LE_AREA)}))`
+
 /** O recorte do cliente em SQL: a mesma regra de `clienteVeDocumento`, para a página vir certa. */
 function recorteDoCliente(tx: Tx, a: AtorCliente) {
   if (!a.cliente_id) return tx`and false`
@@ -58,8 +61,9 @@ function recorteDoCliente(tx: Tx, a: AtorCliente) {
   if (!a.areas) return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')`
   const tipos = a.areas.flatMap((x) => porArea.get(x) ?? [])
   const semArea = a.areas.includes('documentos') ? tx`or not (d.tipo = any(${Object.keys(AREA_POR_TIPO)}))` : tx``
+  const naArea = tx`(d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))`
   return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or ((d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
-    and (d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))))`
+    and case when ${dePessoal(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end))`
 }
 /** O recorte da equipe: a carteira e, para folha e holerite, a tabela de quem lê (`podeLerDocumento`). */
 function recorteDaEquipe(tx: Tx, ctx: ContextoExec) {
@@ -171,7 +175,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const acao = baixou ? 'baixado' : 'visto'
     const [login] = a.login_id ? await tx`select pessoa_id from login_cliente where id = ${a.login_id}` : []
     await tx`insert into registro_entrega ${tx({ escritorio_id: ctx.escritorio_id, id: `re${randomUUID().replaceAll('-', '')}`, documento_id: doc.id, pessoa_id: login?.pessoa_id ?? null, acao, em: new Date().toISOString(), hash_no_momento: doc.hash_sha256, extras: tx.json({ nome: a.nome, login_id: a.login_id ?? null }) })}`
-    await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', texto: `${a.nome} ${baixou ? 'baixou' : 'abriu'} ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { acao, hash: doc.hash_sha256 } })
+    await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', setor: setorDoDocumento(doc), texto: `${a.nome} ${baixou ? 'baixou' : 'abriu'} ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { acao, hash: doc.hash_sha256 } })
   }
 
   def({
@@ -222,7 +226,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       }
       return ok({
         ...compacto(doc, arq, a), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, paginas: l?.paginas ?? null, campos: l?.campos ?? null,
-        extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length } : null,
+        extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(a ? {} : { metadados: doc.metadados, origem: { caminho: arq.caminho_origem, raiz_id: arq.raiz_id, gravacao: arq.gravacao, gravacao_erro: arq.gravacao_erro }, visibilidade: { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo } }),
       })

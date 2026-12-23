@@ -51,6 +51,9 @@ export function perfilLe(p: Perfil, r: LeitoresDoTipo | null): boolean {
 /** Quem age pode ler este documento, pelo tipo dele? O integrante nunca passa do dono (R4). */
 export function podeLerDocumento(ctx: Contexto, d: DocumentoParaLer): boolean {
   const a = ctx.ator
+  const regra = regraDoDocumento(d)
+  // Integrante que age sozinho não herda a leitura de ninguém: folha e holerite, não.
+  if (a.tipo === 'integrante' && !a.dono) return !regra
   const p = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
-  return p ? perfilLe(p, regraDoDocumento(d)) : true
+  return p ? perfilLe(p, regra) : true
 }
