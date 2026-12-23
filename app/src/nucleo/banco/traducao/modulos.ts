@@ -8,6 +8,8 @@ import type { Obter, Traducao } from '../traducao'
 export interface OperacaoDoModulo {
   /** Os argumentos que a tela passou viram a ferramenta e a entrada. `null`: segue como operação (só na demonstração). */
   traduzir: (argumentos: unknown[], obter?: Obter) => Traducao[] | null
+  /** Quando a tradução pode sair vazia (`[]`), por que nada vai ao servidor. A tela não pode dizer que gravou. */
+  semEnvio?: string
   /** Uma chamada como a tela faz: o teste comum traduz e confere no esquema da ferramenta. */
   exemplo: unknown[]
 }

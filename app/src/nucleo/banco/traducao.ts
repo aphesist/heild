@@ -27,6 +27,12 @@ export interface Traducao {
   texto?: string
 }
 
+/** O corpo que o adaptador `api` manda para a ferramenta: a entrada e o envelope da tela. A bancada dos módulos usa o mesmo. */
+export const corpoDaFerramenta = (c: { entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }) => ({
+  ...c.entrada,
+  heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) },
+})
+
 /** Métodos genéricos do `Repositorio`: nas tabelas da F1, só por ferramenta tipada. */
 export const METODOS_GENERICOS = new Set(['criar', 'atualizar', 'arquivar', 'desarquivar', 'excluir', 'reordenar', 'mover', 'reverter', 'desfazerCriacao'])
 

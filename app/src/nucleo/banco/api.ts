@@ -4,7 +4,8 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
-import { traduzirOperacao, type Traducao } from './traducao'
+import { avisoDeRecusa, recusaParaPessoa, SEM_RESPOSTA, SESSAO_CAIU } from './recusa'
+import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 
 /**
  * Adaptador da API do backend real (branch `backend`; servidor/). Liga com
@@ -164,7 +165,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** Última pessoa da equipe de cada escritório (age pelo "Sistema" do motor da demonstração). */
   const ultimaPessoa = new Map<Id, string>()
   let corrente: Promise<void> = Promise.resolve()
-  const recusas: string[] = []
+  const recusas: { tecnica: string; pessoa: string }[] = []
   const geracao = new Map<Id, number>()
   let banco: Banco | null = null
   /** Última versão sincronizada de cada escritório (para o delta). */
@@ -321,7 +322,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const cabecalhos = { ...(await cabecalhosDe(escritorio, item.ator)), 'idempotency-key': item.chave }
         r =
           c.tipo === 'ferramenta'
-            ? await chamar('POST', `/v1/ferramentas/${c.ferramenta}`, { ...c.entrada, heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) } }, cabecalhos)
+            ? await chamar('POST', `/v1/ferramentas/${c.ferramenta}`, corpoDaFerramenta(c), cabecalhos)
             : await chamar('POST', '/v1/operacoes', { comando: c }, cabecalhos)
       } catch (e) {
         // Login recusado (conta inativa, escritório errado) não é rede: o comando é recusado
@@ -333,24 +334,24 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         }
         if (status && status >= 400 && status < 500) {
           guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
-          recusas.push(`${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`)
+          recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`, pessoa: SESSAO_CAIU })
           continue
         }
         // Rede: fica na fila (mesma chave) para a próxima tentativa.
-        throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`)
+        throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`, SEM_RESPOSTA)
       }
       // Limite de taxa não é recusa: a escrita fica na fila e vai de novo, com a mesma chave.
       if (r.status === 429) {
         await esperarNaFila(escritorio, minha, esperaDoLimite(r.json))
         continue
       }
-      if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`)
+      if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`, SEM_RESPOSTA)
       guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
       if (r.status === 200 || r.status === 202) {
         const { linhas, removidas } = linhasDaResposta(r.json)
         if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, removidas)
       } else {
-        recusas.push(`${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`)
+        recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, pessoa: recusaParaPessoa(r.json) })
       }
     }
   }
@@ -539,7 +540,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // A verdade é a do servidor: relê o escritório e desfaz o otimista recusado.
         const foto = await sincronizar(escritorioId).catch(() => null)
         if (foto && banco?.escritorioId === escritorioId) banco.recarregarDe(foto)
-        throw new ErroAdaptador('api', `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.join(' | ')}`)
+        throw new ErroAdaptador('api', `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.tecnica).join(' | ')}`, avisoDeRecusa(lista.map((x) => x.pessoa)))
       }
     },
 

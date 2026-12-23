@@ -554,6 +554,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     setTimeout(() => despacharVolatil({ t: 'fecharToast', id }), quem || extra?.acao ? 8000 : 6000)
   }, [])
 
+  // A tela mostra o feito antes da resposta. Se o servidor recusa, a mudança sai: a pessoa precisa saber.
+  useEffect(() => banco.aoErro((texto) => toast(texto, undefined, undefined, undefined, { erro: true })), [toast])
+
   /** Toda ação passa por aqui: o que é de tela fica no estado; o resto vira escrita no banco (com permissão e evento). */
   const despachar = useCallback(
     (a: Acao) => {

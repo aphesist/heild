@@ -366,6 +366,29 @@ let pagina = null
   await espera(500)
   await daSaida.soltar()
   ok(daSaida.c.presas > 0 && (await convite.count()) === 1, 'a exclusão que chega atrasada não apaga o que o desfazer trouxe de volta')
+
+  /* ---------- 7c. A recusa do servidor chega à pessoa, em palavras dela ---------- */
+  const recusar = async (codigo, mensagem) => {
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+      if (rota.request().method() !== 'POST' || !rota.request().headers()['idempotency-key']) return rota.continue()
+      const origem = rota.request().headers().origin
+      await rota.fulfill({ status: 422, headers: { 'access-control-allow-origin': origem, 'content-type': 'application/json' }, body: JSON.stringify({ resultado: 'erro', codigo, campo: null, mensagem, acao_sugerida: null }) })
+    })
+    await cancelar()
+    await visivel(p.getByText(/^Não foi gravado:/).first(), 8000)
+    const aviso = await p.getByText(/^Não foi gravado:/).allInnerTexts()
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await visivel(convite, 8000)
+    return aviso.join(' | ')
+  }
+  ok(/Não foi gravado: Este convite não pode sair\./.test(await recusar('REGRA_DE_NEGOCIO', 'Este convite não pode sair.')) && (await convite.count()) === 1, 'recusa por regra: a tela diz o motivo e o convite volta')
+  await espera(6500)
+  const deSistema = await recusar('USE_FERRAMENTA_TIPADA', 'convite.situacao não se grava pela porta genérica')
+  ok(/ainda não funciona por esta tela/.test(deSistema) && !/porta genérica|convite\./.test(deSistema), 'recusa de sistema: a pessoa lê uma frase comum, sem nome de tabela')
+  // As duas recusas provocadas também vão ao console, com o texto técnico: não são defeito desta tela.
+  const provocadas = erros.filter((e) => /Este convite não pode sair|convite\.situacao/.test(e))
+  ok(provocadas.length === 2, 'o texto técnico das duas recusas fica no console')
+  for (const e of provocadas) erros.splice(erros.indexOf(e), 1)
   await p.goto(`${base}#/timesheet/meu`)
   await visivel(p.getByRole('button', { name: 'Pausar' }), 10000)
 

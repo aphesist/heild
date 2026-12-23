@@ -27,8 +27,8 @@ export async function colunasDe(tx: Tx): Promise<Map<string, Map<string, string>
 }
 
 /**
- * Recusa a linha sem campo que o banco exige, ou com texto que não é texto, antes das regras do
- * repositório: elas contam com o campo lá. Depois de `colunasDe`, que toda leitura de linha chama.
+ * Diz o campo que o banco exige e a linha não trouxe, ou que não é texto. Depois de `colunasDe`, que
+ * toda leitura de linha chama.
  */
 export function conferirObrigatorias(tabela: string, linha: Record<string, unknown>) {
   for (const c of obrigatorias.get(tabela) ?? []) {

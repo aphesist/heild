@@ -332,11 +332,15 @@ A tela não muda: ela segue chamando `repos.sessoes.confirmar(...)`, e o traduto
 2. **Comece pela lista do módulo** em `npm run conferir:escrita -- --inventario` (em `app/`). O módulo está ligado quando a coluna "Só na demonstração" dele fica vazia ou só com o que o passo 6 explica.
 3. **Um ato da tela, uma ferramenta.** Várias chamadas vão em ordem, mas cada uma é uma transação: se a segunda for recusada, a primeira fica. Se o ato precisa ser inteiro, a ferramenta é que tem de fazer tudo.
 4. **Não mande quem fez, quando, nem o estado.** Autor, hora, situação e versão são do servidor. Se o repositório recebe um deles como argumento, a tradução deixa de fora.
-5. **Os ids que a tela gerou vão no envelope** (`heild_tela.ids`), não na entrada. A ferramenta que passa pelo executor já os usa e devolve `linhas` e `removidas`. A que grava por fora do executor tem de fazer os dois, senão a linha provisória fica ao lado da verdadeira até recarregar.
+5. **Os ids que a tela gerou vão no envelope** (`heild_tela.ids`), não na entrada. O servidor tira o envelope num lugar só, para toda rota `/v1/ferramentas/...`, e o deixa em `req.tela`; rota de módulo não precisa saber dele. A ferramenta que passa pelo executor já os usa e devolve `linhas` e `removidas`. A que grava por fora do executor tem de fazer os dois, senão a linha provisória fica ao lado da verdadeira até recarregar.
 6. **A tradução vale também na demonstração.** O que só o motor simulado grava (uma captura, uma leitura de documento) a ferramenta recusaria, com razão: devolva `null` nesse caso, e ele segue pela porta genérica, que só a demonstração aceita.
 7. **Campo que só o servidor calcula** não aparece na hora: a tela aplica o que o repositório fez e troca pela linha da resposta.
+8. **Ou a chamada envia, ou a tela não diz que gravou.** A tradução só sai vazia (`[]`) com `semEnvio` dizendo o motivo, e a frase de sucesso da tela muda junto. A recusa de um sinal automático pode não virar aviso, mas vai ao console: nunca some.
+9. **A recusa relê o escritório.** Tudo o que está no banco do navegador passa a ser o do servidor, e o que só existia na tela some. O que o servidor não guarda (um rascunho, a sessão ao vivo) fica no estado do componente, não numa tabela.
+10. **Escreva a recusa para a pessoa.** Regra de negócio aparece na tela com o texto do servidor. Erro de sistema (tabela, campo, ferramenta) vira uma frase comum, e o texto técnico fica no console (`app/src/nucleo/banco/recusa.ts`).
+11. **Ponha um caso por operação na bancada:** um arquivo em `servidor/test/telas/` e uma linha em `CASOS`. O caso diz quem está na tela, os argumentos e como a linha tem de ficar. A bancada traduz, manda o corpo que o adaptador manda, com login de produção e a demonstração desligada, e lê a linha no banco. O esquema sozinho aceita campo trocado.
 
-**Pronto quando:** `servidor/test/traducao-modulos.test.ts` passa (a operação existe, a ferramenta é de escrita e o `exemplo` cabe no esquema dela), a suíte da tela passa nos dois modos, e o script do módulo passa com `HEILD_PORTA_GENERICA_FECHADA=1` nas gravações que ele ligou.
+**Pronto quando:** `servidor/test/traducao-modulos.test.ts` passa, com um caso para cada operação ligada; a suíte da tela passa nos dois modos; e o script do módulo passa inteiro no modo `api` com `HEILD_PORTA_GENERICA_FECHADA=1`.
 
 ### Tabela nova: três linhas
 
@@ -408,13 +412,17 @@ Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarre
 - `NODE_ENV` que começa com `prod` conta como produção.
 - O preparo da B2 e da B3 cria um banco de nome sorteado e apaga só ele. Duas rodadas ao mesmo tempo não se encontram.
 
+### A recusa chega à pessoa
+
+A tela mostra o feito antes da resposta. Quando o servidor recusava, a mudança saía e só o console dizia por quê: a pessoa lia "confirmado" e o registro voltava ao que era. Agora a loja mostra a recusa, no sistema e no app do cliente. Sem resposta do servidor, ela diz que a gravação ficou guardada no navegador.
+
 ### Conta e vínculo arquivados
 
 A sessão comum lia conta, vínculo, exceção e carteira sem olhar `arquivado_em`: arquivar não tirava o acesso. Agora tira, na API e na tela, como a B2 já fazia. Fora da demonstração, a exceção também só vale entre `vigente_de` e `vigente_ate`; antes, a vencida continuava valendo. As consultas de `pacotes/timesheet` que listam a equipe de um setor ainda não olham `arquivado_em` do vínculo: fica para a BE-E7A.
 
 ### Linha sem campo obrigatório
 
-Em `/v1/operacoes` com `linhas`, faltar um texto obrigatório respondia 500: a `validar` do repositório contava com o campo. Acontecia em 22 tabelas. Agora o servidor confere antes o que o banco exige e responde 422 `CAMPO_OBRIGATORIO`, com o nome do campo. O teste passa por toda tabela que tem repositório.
+Em `/v1/operacoes` com `linhas`, faltar um texto obrigatório respondia 500: a `validar` do repositório contava com o campo. Acontecia em 22 tabelas. Agora responde 422 `CAMPO_OBRIGATORIO`, com o nome do campo; quem não tem permissão continua ouvindo isso primeiro. O teste passa por toda tabela que tem repositório.
 
 ### O que ainda falta
 
