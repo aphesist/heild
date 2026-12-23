@@ -20,13 +20,24 @@ export interface RegistroS02 {
   atualizado_em?: string
 }
 
+/**
+ * A semente é do escritório de demonstração: em outro escritório, o registro de
+ * um cliente que ele não tem não aparece (era "c4" no lugar do nome).
+ */
+function daCasa<T extends RegistroS02>(semente: () => T[]): () => T[] {
+  return () => {
+    const clientes = new Set(banco.ler('cliente').map((c) => c.id))
+    return semente().filter((x) => !x.cliente_id || clientes.has(x.cliente_id))
+  }
+}
+
 const chave = (nome: string) => `s02:${nome}`
 
 /** Lê a coleção (com a semente, se nunca foi gravada). */
 export function lerColecao<T extends RegistroS02>(nome: string, semente: () => T[]): T[] {
   const r = banco.ler('registro_tela').find((x) => x.id === chave(nome))
   // A semente passa pelo cenário do UI Lab (fora do Lab, é a própria semente).
-  return (r?.valor as T[] | undefined) ?? comCenarioLista(`colecao:${nome}`, semente)
+  return (r?.valor as T[] | undefined) ?? comCenarioLista(`colecao:${nome}`, daCasa(semente))
 }
 
 export function gravarColecao<T extends RegistroS02>(nome: string, itens: T[]) {

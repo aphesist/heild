@@ -297,7 +297,7 @@ function Permissoes() {
           </tr>
         ))}
       </Tabela>
-      <p className="text-muted-foreground text-xs">E executa · L lê · · sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
+      <p className="text-muted-foreground text-xs">E executa, L lê, ponto é sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
       {sel && (
         <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-xs" aria-label={`O que ${sel.nome} vê`}>
           <span className="text-sm font-medium">O que {sel.nome} vê</span>

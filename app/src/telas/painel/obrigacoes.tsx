@@ -91,15 +91,18 @@ export function useOcorrencias(clienteId?: string, opcoes: { todasCompetencias?:
   const [competencia] = usePersistente(CHAVE_COMPETENCIA, '10/2026')
   const [faixa] = usePersistente<Faixa>(CHAVE_FAIXA, null)
   const todas = useMemo(() => itensDeObrigacao(tarefas, clientes, regras), [tarefas, clientes, regras])
-  const doEscopo = todas.filter((i) => visiveis.includes(i.setor) && (!clienteId || i.clienteId === clienteId) && (opcoes.todasCompetencias || i.competencia === competencia || (!!i.eventual && i.status !== 'entregue')))
+  const doEscopo = todas.filter((i) => visiveis.includes(i.setor) && (!clienteId || i.clienteId === clienteId) && (opcoes.todasCompetencias || i.competencia === competencia || (!i.competencia && aberta(i)) || (!!i.eventual && i.status !== 'entregue')))
   const filtradas = opcoes.semFaixa || !faixa ? doEscopo : doEscopo.filter((i) => naFaixa(i, faixa))
   return { itens: filtradas, doEscopo, competencia, faixa, regras, tarefas, clientes }
 }
 
 const aberta = (i: ItemObrigacao) => !['entregue', 'cancelada', 'dispensada'].includes(i.status)
+/** Sem prazo legal vale o interno, a mesma regra do status: o contador e o selo nunca discordam. */
+const prazoDe = (i: ItemObrigacao) => i.legal ?? i.interno
 function naFaixa(i: ItemObrigacao, f: Exclude<Faixa, null>) {
-  if (!aberta(i) || !i.legal) return false
-  const d = diasEntre(HOJE_DEMO, i.legal)
+  const prazo = prazoDe(i)
+  if (!aberta(i) || !prazo) return false
+  const d = diasEntre(HOJE_DEMO, prazo)
   return f === 'vencido' ? d < 0 : f === '7' ? d >= 0 && d <= 7 : d >= 0 && d <= 30
 }
 
@@ -424,7 +427,7 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
   const [faixa, setFaixa] = usePersistente<Faixa>(CHAVE_FAIXA, null)
   const fluxos = useFluxos()
   const conta = (f: Exclude<Faixa, null>) => doEscopo.filter((i) => naFaixa(i, f)).length
-  const urgentes = doEscopo.filter(aberta).sort((a, b) => (a.legal ?? '9').localeCompare(b.legal ?? '9')).slice(0, 3)
+  const urgentes = doEscopo.filter(aberta).sort((a, b) => (prazoDe(a) ?? '9').localeCompare(prazoDe(b) ?? '9')).slice(0, 3)
   return (
     <div className="flex h-full flex-col gap-2 sm:flex-row sm:items-center">
       <div className="flex gap-2">
@@ -447,7 +450,7 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
             <li key={i.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(i.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left text-sm">
                 <span className="min-w-0 flex-1 truncate">
-                  {i.nome} <span className="text-muted-foreground">· {clienteId ? `legal ${ddmm(i.legal)}` : i.cliente}</span>
+                  {i.nome} <span className="text-muted-foreground">· {clienteId ? (i.legal ? `legal ${ddmm(i.legal)}` : i.interno ? `interno ${ddmm(i.interno)}` : 'sem prazo') : i.cliente}</span>
                 </span>
                 <SeloStatusObrigacao status={i.status} />
               </button>
@@ -533,7 +536,7 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
                   {o.nome} {o.regerada && <Badge variant="outline">regerada</Badge>}
                 </span>
                 <span className="text-muted-foreground block truncate text-xs">
-                  {rotuloSetorCurto[o.setor]} · legal {ddmm(o.legal)} · interno {ddmm(o.interno)}
+                  {rotuloSetorCurto[o.setor]} · {[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
                 </span>
               </button>
               <SeloStatusObrigacao status={o.status} />
@@ -995,7 +998,7 @@ function SemanaCarteira() {
               return (
                 <td key={n} className="py-1 text-center">
                   {i ? (
-                    <Tooltip conteudo={`${n} · ${i.status} · legal ${ddmm(i.legal)}`}>
+                    <Tooltip conteudo={`${n} · ${i.status} · ${i.legal ? `legal ${ddmm(i.legal)}` : i.interno ? `interno ${ddmm(i.interno)}` : 'sem prazo'}`}>
                       <button type="button" aria-label={`${n} de ${c}: ${i.status}`} onClick={() => fluxos.abrirTarefa(i.id)} className={cn('inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-xs font-medium', i.status === 'entregue' && 'bg-success/15', i.status === 'atrasada' && 'bg-destructive/12 text-foreground', (i.status === 'em risco' || i.status === 'vence hoje') && 'bg-warning/15', ['pendente', 'cancelada', 'dispensada'].includes(i.status) && 'bg-sunken text-muted-foreground')}>
                         {simbolo[i.status]}
                       </button>

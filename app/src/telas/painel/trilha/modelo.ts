@@ -85,7 +85,7 @@ export const moldes: Record<IdMolde, Molde> = {
   },
   mei: {
     id: 'mei',
-    nome: 'MEI (c1 a c4)',
+    nome: 'MEI',
     tipo: 'entrada',
     raiz: 'GES-106',
     horas: 4,
@@ -93,7 +93,7 @@ export const moldes: Record<IdMolde, Molde> = {
   },
   pf: {
     id: 'pf',
-    nome: 'pessoa física (c5 a c8)',
+    nome: 'pessoa física',
     tipo: 'entrada',
     raiz: 'GES-106',
     horas: 5,

@@ -1102,6 +1102,7 @@ function LicencasCarteira() {
   const clientes = useTabela('cliente')
   const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
   const ordenadas = useMemo(() => [...lista].sort((a, b) => a.validade.localeCompare(b.validade)), [lista])
+  if (!ordenadas.length) return <VazioWidget>Nenhuma licença com validade na carteira. Elas entram pela ficha de cada cliente.</VazioWidget>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {ordenadas.map((l) => (

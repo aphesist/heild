@@ -1004,12 +1004,16 @@ const carteira: DefWidget = {
   tamanhos: ['XL'],
   conteudo: () => <Carteira />,
 }
+/** Os clientes com folha que este escritório tem (a semente do DP é da demonstração). */
+const clientesComFolha = () => ['c1', 'c2', 'c3', 'c5', 'c7'].filter((id) => repos.clientes.obter(id))
+
 function Carteira() {
   useTabela('registro_tela')
   const integrante = useIntegranteDP()
-  const ids = ['c1', 'c2', 'c3', 'c5', 'c7']
+  const ids = clientesComFolha()
   const linhas = ids.map((id) => ({ id, nome: nomeCliente(id), e: lerDP(id), empregados: dpDe(id).quadro.ativos }))
   const faltando = linhas.filter((l) => l.e.variaveis.some((v) => !v.recebido))
+  if (!linhas.length) return <EstadoVazio compacto titulo="Nenhum cliente com folha" descricao="A folha aparece aqui quando um cliente contrata o DP e tem empregados." />
   return (
     <div className="flex flex-col gap-2">
       <Tabela colunas={[{ rotulo: 'Cliente' }, { rotulo: 'Empregados', direita: true }, { rotulo: 'Variáveis' }, { rotulo: 'Prévia' }, { rotulo: 'eSocial' }, { rotulo: 'Guias' }]} minimo={640}>
@@ -1059,7 +1063,7 @@ const carteiraRescisao: DefWidget = {
 }
 function CarteiraRescisao() {
   useTabela('registro_tela')
-  const ids = ['c1', 'c2', 'c3', 'c5', 'c7']
+  const ids = clientesComFolha()
   const itens = ids.flatMap((id) => {
     const e = lerDP(id)
     return [...e.rescisoes.filter((r) => !r.desligamento).map((r) => ({ k: r.id + id, t: `${r.nome} · ${nomeCliente(id)}`, d: `rescisão · pagamento até ${diaMes(r.prazo)}`, dias: dias(r.prazo) })), ...e.simulados.filter((s) => s.status !== 'respondido').map((s) => ({ k: s.id + id, t: `${s.nome} · ${nomeCliente(id)}`, d: `simulado ${s.status}`, dias: 99 }))]

@@ -103,7 +103,7 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
                     {o.nome} {o.competencia && <span className="text-muted-foreground">{o.competencia}</span>}
                   </span>
                   <span className="text-muted-foreground block truncate text-xs">
-                    {clienteId ? '' : `${o.cliente} · `}legal {ddmm(o.legal)} · interno {ddmm(o.interno)}
+                    {clienteId ? '' : `${o.cliente} · `}{[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
                     {dias !== undefined && dias >= 0 && dias <= 7 ? ` · em ${dias} ${dias === 1 ? 'dia' : 'dias'}` : ''}
                     {o.falta ? ` · falta ${o.falta}` : ''}
                   </span>
