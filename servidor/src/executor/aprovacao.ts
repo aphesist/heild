@@ -162,6 +162,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       comando = { ...a.comando, argumentos: [{ ...original, ...editados }, ...a.comando.argumentos.slice(1)] }
     }
   }
+  // Pedido do sistema (a régua): o texto pode mudar, o alvo não. Outro cliente ou outra cobrança é outro pedido.
+  const alvoEditado = c.pedido_por_tipo === 'sistema' && diferenca ? Object.keys(diferenca).find((k) => /(^|_)ids?$/.test(k)) : undefined
+  if (alvoEditado) throw new ErroApi('ENTRADA_INVALIDA', { campo: `argumentos_editados.${alvoEditado}`, mensagem: 'O alvo de um pedido do sistema não se edita: recuse este cartão e faça o pedido certo.' })
   // Editar pode levar o registro para outro setor ou cliente: a alçada vale para o alvo novo.
   if (aprovar && diferenca && a.alcada && !porAlcada) {
     const e = await rodar(tx, new BancoServidor(s.claims.escritorio_id), pedidoDoIntegrante(comando, [])).then(() => null, (x: unknown) => x)

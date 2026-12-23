@@ -1,7 +1,8 @@
 import { agora, somarMeses, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
 import { autorizado, banco, politica, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
-import { descontoDoAditivo, setorDe, valeNa } from '../regras.ts'
+import { descontosJaDados } from './cobranca.ts'
+import { descontoDoAditivo, passaDoLimite, pctTexto, setorDe, valeNa } from '../regras.ts'
 
 /** Contrato, aditivo, reajuste, avulso e despesa. Mudança de contrato é aditivo, daqui para a frente (09, 4). */
 const mesDeHoje = () => hoje().slice(0, 7)
@@ -99,9 +100,11 @@ export const contratos = {
     if (a.situacao !== 'proposto' || a.tipo === 'reajuste') recusar('Este aditivo não está para enviar.')
     // Desconto acima do percentual da política é do Administrador, e quem pede não aprova (09, 4.2).
     const d = descontoDoAditivo(itensDe(c.id).filter((i) => valeNa(i as never, a.vigente_de)) as never, a.extras.mudanca as Mudanca, a.tipo)
-    const acima = d.desconto > percentual(d.base, Number(politica().acordo_desconto_max))
-    const x = exigirCartao({ ferramenta: 'contrato.enviar_aditivo', papel: acima ? 'administrador' : 'financeiro', outraPessoa: d.desconto > 0, cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Enviar para assinatura o aditivo de ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}${d.desconto ? `. Desconto de ${emReais(d.desconto)} por mês sobre ${emReais(d.base)}` : ''}` })
-    gravar([['aditivo', { ...a, situacao: 'aguardando_assinatura', comunicado_em: agora().toISOString() }]], { nome: 'contrato.enviar_aditivo', ferramenta: 'contrato.enviar_aditivo', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou o envio do aditivo de ${c.numero}`, dados: { ...(d.desconto ? { desconto_centavos: d.desconto } : {}), ...x } })
+    // Os doze meses do cliente somam, em aditivos e acordos: três descontos pequenos são um grande.
+    const jaDado = descontosJaDados(c.cliente_id, a.id)
+    const acima = passaDoLimite({ desconto: d.desconto, base: d.base, antes: jaDado, maximo: Number(politica().acordo_desconto_max) })
+    const x = exigirCartao({ ferramenta: 'contrato.enviar_aditivo', papel: acima ? 'administrador' : 'financeiro', outraPessoa: d.desconto > 0, cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Enviar para assinatura o aditivo de ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}${d.desconto ? `. ${d.reducao === d.desconto ? 'Redução' : 'Desconto'} de ${emReais(d.desconto)} por mês sobre ${emReais(d.base)}${jaDado ? `, e o cliente já teve ${pctTexto(jaDado)} em doze meses` : ''}` : ''}` })
+    gravar([['aditivo', { ...a, situacao: 'aguardando_assinatura', comunicado_em: agora().toISOString(), extras: { ...a.extras, ...(d.desconto ? { concessao: { em: hoje(), base_centavos: d.base, desconto_centavos: d.desconto } } : {}) } }]], { nome: 'contrato.enviar_aditivo', ferramenta: 'contrato.enviar_aditivo', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou o envio do aditivo de ${c.numero}`, dados: { ...(d.desconto ? { desconto_centavos: d.desconto } : {}), ...x } })
     return { id: a.id }
   },
 

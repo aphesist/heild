@@ -5,7 +5,7 @@ import { novoId } from './banco-pedido.ts'
 import { atrasadoAntesDe, comPrazo, deReais, dia, emReais, hoje, paraReais, percentual, somar, somarDias, somarMeses } from './dinheiro.ts'
 import { Comp, Data, Id } from './entradas.ts'
 import { importarExtrato } from './extrato.ts'
-import { aceitaPagamento, alcadaQueFalta, normalizar, encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
+import { aceitaPagamento, alcadaQueFalta, descontosDaDivida, descontosDoCliente, MESES_DO_ACUMULADO, normalizar, passaDoLimite, encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
 import { agrupar, aprovadoresSql, centavos, inserir, type L } from './sql.ts'
 import { faturasDaCompetencia } from './trabalho.ts'
 
@@ -93,7 +93,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const [ps, es, rs, ns, reg, [pol]] = await Promise.all([
         tx`select * from parcela where cobranca_id = ${c.id} order by numero limit 200`,
         tx`select * from emissao_cobranca where cobranca_id = ${c.id} order by criado_em desc limit 200`,
-        tx`select * from recebimento where cobranca_id = ${c.id} order by pago_em desc limit 200`,
+        tx`select * from recebimento where (cobranca_id = ${c.id} or (cliente_id = ${c.cliente_id} and sugestao_cobranca_id = ${c.id})) and arquivado_em is null order by pago_em desc limit 200`,
         tx`select * from nota_servico_escritorio where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select passo, dias, situacao, cartao_id, criado_em from passo_regua where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`,
@@ -107,7 +107,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         hoje: { falta_centavos: falta, multa_centavos: enc.multa, juros_centavos: enc.juros, total_centavos: falta + enc.total, dias_de_atraso: enc.dias },
         parcelas: ps.map((p) => ({ id: p.id, numero: p.numero, vencimento: dia(p.vencimento), valor_centavos: deReais(p.valor), pago_centavos: deReais(p.valor_pago), situacao: p.situacao, linha_digitavel: p.linha_digitavel, pix_copia_cola: p.pix_copia_cola })),
         vias: es.map((x) => ({ id: x.id, parcela_id: x.parcela_id, via: x.via, situacao: x.situacao, valor_centavos: centavos(x.valor_centavos), vencimento: dia(x.vencimento), url: x.url, erro_codigo: x.erro_codigo, erro: x.erro })),
-        recebimentos: rs.map((r) => ({ id: r.id, valor_centavos: deReais(r.valor), pago_em: dia(r.pago_em), meio: r.meio, situacao: r.situacao, origem: r.origem, excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa) })),
+        recebimentos: rs.map((r) => ({ id: r.id, valor_centavos: deReais(r.valor), pago_em: dia(r.pago_em), meio: r.meio, situacao: r.situacao, origem: r.origem, excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a })),
         notas: ns.map((n) => ({ id: n.id, numero: n.numero, servico: n.servico, codigo: n.codigo, valor_centavos: deReais(n.valor), situacao: n.situacao, emissao: n.emissao, motivo: n.motivo })),
         regua: reg.map((r) => ({ ...r })),
       }
@@ -117,10 +117,10 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const ls = await tx`select *, criado_em::text as _quando from emissao_cobranca where situacao in ('pendente','emitindo','em_duvida','cancelar','falhou') and (situacao <> 'falhou' or not exists (select 1 from emissao_cobranca n where n.escritorio_id = emissao_cobranca.escritorio_id and n.parcela_id = emissao_cobranca.parcela_id and n.via > emissao_cobranca.via)) ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (x) => ({ id: x.id, cobranca_id: x.cobranca_id, cliente_id: x.cliente_id, situacao: x.situacao, erro_codigo: x.erro_codigo, erro: x.erro, tentativas: x.tentativas, valor_centavos: centavos(x.valor_centavos), ...BRL }))
     }),
-    ler('recebimento.listar', 'Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança.', z.object({ situacao: z.enum(['informado', 'confirmado', 'estornado', 'nao_localizado']).optional(), ...pagina }).strict(), async (tx, e) => {
+    ler('recebimento.listar', 'Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança; com `talvez_igual_a`, o que pode ser uma baixa manual e espera resposta.', z.object({ situacao: z.enum(['informado', 'confirmado', 'estornado', 'nao_localizado']).optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
       const ls = await tx`select *, criado_em::text as _quando from recebimento where arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
-      return fatiar(ls, e.limite, (r) => ({ id: r.id, cobranca_id: r.cobranca_id, sugestao_cobranca_id: r.sugestao_cobranca_id, valor_centavos: deReais(r.valor), excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), ...BRL, pago_em: dia(r.pago_em), meio: r.meio, pagador: r.pagador, origem: r.origem, situacao: r.situacao, motivo: r.motivo }))
+      return fatiar(ls, e.limite, (r) => ({ id: r.id, cobranca_id: r.cobranca_id, sugestao_cobranca_id: r.sugestao_cobranca_id, valor_centavos: deReais(r.valor), excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), ...BRL, pago_em: dia(r.pago_em), meio: r.meio, pagador: r.pagador, origem: r.origem, situacao: r.situacao, motivo: r.motivo, entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a }))
     }),
     ler('conta_pagar.listar', 'Contas a pagar do escritório, mais novas primeiro.', z.object({ situacao: z.enum(['capturada', 'classificada', 'aguardando_aprovacao', 'aprovada', 'agendada', 'paga', 'contestada', 'cancelada']).optional(), competencia: Comp.optional(), vence_ate: Data.optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
@@ -150,7 +150,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       return f ? { contrato_id: f.contrato.id, numero: f.contrato.numero, competencia: e.competencia, linhas: f.linhas.map((l) => ({ tipo: l.tipo, descricao: l.descricao, valor_centavos: deReais(l.valor) })), total_centavos: f.total, ...BRL, vencimento: f.vencimento, problema: f.problema, aviso: f.aviso } : { contrato_id: null, competencia: e.competencia, linhas: [], total_centavos: 0, ...BRL, problema: 'O cliente não tem contrato valendo nesta competência.' }
     }),
     ler('contrato.conferir_cobranca', 'Compara o que foi cobrado com o que o contrato manda, por cliente, numa competência.', z.object({ competencia: Comp }).strict(), async (tx, e) => {
-      const fs = await tx`select k.id, k.cliente_id, c.nome, k.politica_13o, k.vigente_de, k.decimo_na_entrada from contrato_honorarios k join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id where (k.situacao = 'ativo' or (k.situacao = 'encerrado' and k.vigente_ate > ${e.competencia})) and k.vigente_de <= ${e.competencia} and k.arquivado_em is null order by c.nome limit 5000`
+      const fs = await tx`select k.id, k.cliente_id, c.nome, k.politica_13o, k.decimo_na_entrada, (select min(x.vigente_de) from contrato_honorarios x where x.escritorio_id = k.escritorio_id and x.cliente_id = k.cliente_id and x.situacao in ('ativo','suspenso','encerrado') and x.arquivado_em is null) as vigente_de from contrato_honorarios k join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id where (k.situacao = 'ativo' or (k.situacao = 'encerrado' and k.vigente_ate > ${e.competencia})) and k.vigente_de <= ${e.competencia} and k.arquivado_em is null order by c.nome limit 5000`
       const itens = await tx`select * from item_contrato where contrato_id = any(${fs.map((f) => f.id)}) and arquivado_em is null`
       const cobradas = await tx`select id, cliente_id, linhas from cobranca where competencia = ${e.competencia} and situacao not in ('cancelada','substituida','rascunho','aguardando_aprovacao')`
       const porContrato = agrupar(itens, 'contrato_id')
@@ -185,7 +185,14 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const devidos = somar(abertas.map((x) => encargos(x.falta, x.v, hoje(), { juros_mes: Number(p!.juros_mes), multa: Number(p!.multa) }).total))
       const enc = e.cobrar_encargos ? devidos : 0
       const desconto = percentual(saldo + enc, e.desconto_pct)
-      return { saldo_centavos: saldo, encargos_centavos: enc, desconto_centavos: desconto, total_centavos: saldo + enc - desconto, parcelas: e.parcelas, ...BRL, quem_aprova: e.desconto_pct > Number(p!.acordo_desconto_max) || e.parcelas > Number(p!.acordo_parcelas_max) ? 'administrador' : 'financeiro', outra_pessoa: desconto > 0 || devidos > enc }
+      // A mesma conta do pedido: o que já se descontou desta dívida e o que o cliente teve em doze meses.
+      const cobrancas = await tx`select id, origem, situacao, linhas, extras from cobranca where cliente_id = ${c.cliente_id} and origem = 'acordo'`
+      const aditivos = await tx`select a.situacao, a.extras from aditivo a join contrato_honorarios k on k.escritorio_id = a.escritorio_id and k.id = a.contrato_id where k.cliente_id = ${c.cliente_id}`
+      const jaDado = descontosDoCliente({ aditivos: [...aditivos], cobrancas: [...cobrancas], desde: `${somarMeses(hoje().slice(0, 7), -MESES_DO_ACUMULADO)}${hoje().slice(7)}` })
+      const antes = descontosDaDivida(c, (id) => cobrancas.find((x) => x.id === id))
+      const maximo = Number(p!.acordo_desconto_max)
+      const acima = passaDoLimite({ desconto: desconto + devidos - enc, base: saldo + devidos, antes: jaDado, maximo }) || (antes?.desconto ?? 0) + desconto > percentual(antes?.divida ?? saldo + enc, maximo) || e.parcelas > Number(p!.acordo_parcelas_max)
+      return { saldo_centavos: saldo, encargos_centavos: enc, desconto_centavos: desconto, total_centavos: saldo + enc - desconto, parcelas: e.parcelas, ...BRL, desconto_em_doze_meses_pct: Math.round(jaDado * 10) / 10, quem_aprova: acima ? 'administrador' : 'financeiro', outra_pessoa: desconto > 0 || devidos > enc }
     }),
 
     /* ---------- Gestão ---------- */
@@ -294,7 +301,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         // Vencimento apertado (lote preparado tarde) vai para dali a cinco dias, e a linha diz isso.
         const vencimento = comPrazo(f.vencimento)
         const atrasado = vencimento !== f.vencimento
-        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? ([f.aviso, atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null].filter(Boolean).join(' ') || null), extras: { hash: f.hash } }
+        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? ([f.aviso, atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null].filter(Boolean).join(' ') || null), extras: { hash: f.hash, ...(f.aviso && !f.problema ? { aviso: f.aviso } : {}) } }
       })
       for (const c of semContrato) itens.push({ id: novoId('li'), lote_id, cliente_id: c.id, linhas: [], valor_centavos: 0, situacao: 'excecao', motivo: 'Cliente ativo sem contrato de honorários.' })
       const dentro = itens.filter((i) => i.situacao === 'incluido')

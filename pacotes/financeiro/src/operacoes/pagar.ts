@@ -2,8 +2,8 @@ import { ErroAlcada } from '@heild/dominio'
 import { deReais, dia, emReais, hoje, paraReais, agora, somar } from '../dinheiro.ts'
 import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
-import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, mesmoDinheiro, normalizar, SETOR } from '../regras.ts'
-import { baixa, pessoaOuDecisao } from './cobranca.ts'
+import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, creditoDoCliente as creditoEmNomeDoCliente, creditoDoProvedor, mesmoDinheiro, normalizar, normalizarDocumento, raizDoDocumento, SETOR } from '../regras.ts'
+import { baixa, creditoDoCliente, pessoaOuDecisao, recebimentosDe, temAberta } from './cobranca.ts'
 
 /** Contas a pagar do escritório e conciliação (09, 6). O dinheiro sai no banco: aqui se aprova e se registra. */
 function contaDoEscritorio(id: string): Reg {
@@ -31,13 +31,31 @@ function pagar(c: Reg, o: { pago_em: string; comprovante?: string | null; lancam
   return { ...c, situacao: 'paga', pago_em: o.pago_em, comprovante: o.comprovante ?? c.comprovante ?? null, lancamento_id: o.lancamento_id ?? null }
 }
 
-/** O dinheiro deste crédito já foi registrado (pelo aviso do provedor ou à mão), em qualquer cobrança do cliente? */
-function jaRecebido(c: Reg, l: Reg, valor: number): Reg | undefined {
+/** O dinheiro deste crédito já foi registrado (pelo aviso do provedor ou à mão), em qualquer cobrança do cliente? `doProvedor`: por onde este crédito entrou. */
+function jaRecebido(c: Reg, l: Reg, valor: number, resposta?: boolean): { ja?: Reg; doProvedor: boolean } {
+  const k = exigirLinha('cliente', c.cliente_id, 'o cliente')
+  const cliente = { documento: normalizarDocumento(k.documento), cliente_nome: String(k.nome) }
+  const credito = { descricao: String(l.descricao_extrato), conta_id: String(l.conta_id) }
+  const doProvedor = creditoDoProvedor(credito, { nome: null }, cliente)
   const indicado = (l.extras as { recebimento_id?: string } | null)?.recebimento_id
-  const candidatos = new Map([...banco().lerPor('recebimento', 'cobranca_id', c.id), ...banco().lerPor('recebimento', 'cliente_id', c.cliente_id), ...(indicado ? [exigirLinha('recebimento', indicado, 'o recebimento')] : [])].map((r) => [r.id, r]))
-  const servem = [...candidatos.values()].filter((r) => !r.lancamento_id && !r.arquivado_em && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && mesmoDinheiro({ bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) }, { valor, data: dia(l.data) }))
+  const candidatos = new Map([...recebimentosDe(c), ...(indicado ? [exigirLinha('recebimento', indicado, 'o recebimento')] : [])].map((r) => [r.id, r]))
+  const servem = [...candidatos.values()].filter((r) => !r.lancamento_id && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && mesmoDinheiro({ bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) }, { valor, data: dia(l.data) }))
+  if (servem.some((r) => r.talvez_igual_a)) recusar('O provedor avisou um pagamento deste valor que pode ser uma baixa manual já feita: responda isso antes de conciliar.')
+  if (resposta === false) return { doProvedor }
+  const conexoes = servem.some((r) => r.conexao_id) ? banco().ler('conexao_cobranca') : []
+  // Pagamento pelo boleto chega ao banco como repasse do provedor. Crédito em nome do cliente é outro dinheiro.
+  const e = (r: Reg): 'mesmo' | 'outro' | 'duvida' => {
+    if (resposta || r.id === indicado) return 'mesmo'
+    if (r.entrou_por !== 'provedor' && !r.conexao_id) return r.entrou_por === 'fora' && doProvedor ? 'outro' : 'mesmo'
+    const cx = conexoes.find((x) => x.id === r.conexao_id)
+    if (creditoDoProvedor(credito, { nome: cx?.provedor ?? null, conta_id: cx?.conta_bancaria_id ?? null }, cliente)) return 'mesmo'
+    return creditoEmNomeDoCliente(credito, cliente) || doProvedor ? 'outro' : 'duvida'
+  }
+  const mesmos = servem.filter((r) => e(r) === 'mesmo')
+  const duvida = servem.find((r) => e(r) === 'duvida')
+  if (!mesmos.length && duvida) recusar(`Já há ${emReais(deReais(duvida.valor))} recebidos pelo provedor em ${dia(duvida.pago_em)}, e o extrato não diz de quem é este crédito. Diga em \`mesmo_dinheiro\` se é o repasse dele ou se é outro pagamento.`)
   // A cobrança escolhida primeiro; depois o que a importação indicou.
-  return servem.find((r) => r.cobranca_id === c.id) ?? servem.find((r) => r.id === indicado) ?? servem[0]
+  return { ja: mesmos.find((r) => r.cobranca_id === c.id) ?? mesmos.find((r) => r.id === indicado) ?? mesmos[0], doProvedor }
 }
 
 export const pagarContas = {
@@ -81,7 +99,7 @@ export const pagarContas = {
     const valor = deReais(c.valor)
     // Contas do mesmo fornecedor em datas próximas somam: dividir por nome ou por vencimento não reduz a alçada.
     const comoConta = (x: Reg) => ({ fornecedor: x.fornecedor as string, fornecedor_documento: x.fornecedor_documento as string | null, vencimento: dia(x.vencimento) })
-    const candidatas = new Map([...banco().lerPor('conta_pagar', 'grupo_alcada', grupoDeAlcada({ fornecedor: c.fornecedor })), ...(c.fornecedor_documento ? banco().lerPor('conta_pagar', 'fornecedor_documento', c.fornecedor_documento) : [])].map((x) => [x.id, x]))
+    const candidatas = new Map([...banco().lerPor('conta_pagar', 'grupo_alcada', grupoDeAlcada({ fornecedor: c.fornecedor })), ...(raizDoDocumento(c.fornecedor_documento) ? banco().lerPor('conta_pagar', 'fornecedor_raiz', raizDoDocumento(c.fornecedor_documento)!) : [])].map((x) => [x.id, x]))
     const irmas = [...candidatas.values()].filter((x) => x.id !== c.id && somaNaAlcada(comoConta(c), comoConta(x)) && x.titular_tipo === 'escritorio' && x.situacao !== 'cancelada' && x.situacao !== 'contestada')
     const soma = valor + somar(irmas.map((x) => deReais(x.valor)))
     const eu = pessoaAtual()
@@ -144,15 +162,23 @@ export const pagarContas = {
     if (tipo === 'cobranca') {
       if (valor <= 0) recusar('Saída do banco não paga cobrança.')
       const c = exigirLinha('cobranca', id!, 'a cobrança')
-      const ja = jaRecebido(c, l, valor)
+      const { ja, doProvedor } = jaRecebido(c, l, valor, e.mesmo_dinheiro)
+      const entrou_por = doProvedor ? 'provedor' : 'fora'
       // O provedor já tinha avisado: o extrato confirma o mesmo dinheiro, não entra outro.
       if (ja?.cobranca_id && ja.cobranca_id !== c.id) {
         const outra = banco().obter('cobranca', ja.cobranca_id)
         recusar(`Este dinheiro já entrou: ${emReais(deReais(ja.valor))} em ${dia(ja.pago_em)}, na cobrança ${outra?.numero ?? ja.cobranca_id}. Concilie com ela; ${c.numero} continua em aberto.`)
       }
-      if (ja?.cobranca_id) linhas.push(['recebimento', { ...ja, lancamento_id: l.id }])
+      if (ja?.cobranca_id) linhas.push(['recebimento', { ...ja, lancamento_id: l.id, entrou_por: ja.entrou_por ?? entrou_por }])
+      // Crédito do cliente que o banco confirma: segue crédito.
+      else if (ja && !temAberta(c)) linhas.push(['recebimento', { ...ja, lancamento_id: l.id }])
       else if (ja) linhas.push(...baixa(c, { parcela_id: null, valor: deReais(ja.valor), pago_em: dia(ja.pago_em), meio: ja.meio, pagador: ja.pagador, origem: ja.origem, lancamento_id: l.id }, ja).linhas)
-      else linhas.push(...baixa(c, { parcela_id: null, valor, pago_em: dia(l.data), meio: 'Extrato', pagador: l.descricao_extrato, origem: 'conciliacao', lancamento_id: l.id }).linhas)
+      else if (temAberta(c)) linhas.push(...baixa(c, { parcela_id: null, valor, pago_em: dia(l.data), meio: 'Extrato', pagador: l.descricao_extrato, origem: 'conciliacao', lancamento_id: l.id, entrou_por }).linhas)
+      else {
+        // A cobrança já não tem o que receber: este é outro pagamento, e o dinheiro é crédito do cliente.
+        const r: Reg = { id: novoId('rc'), cobranca_id: null, sugestao_cobranca_id: c.id, cliente_id: c.cliente_id, valor: paraReais(valor), moeda: 'BRL', pago_em: dia(l.data), meio: 'Extrato', tarifa: 0, pagador: l.descricao_extrato, origem: 'conciliacao', situacao: 'nao_localizado', lancamento_id: l.id, entrou_por }
+        linhas.push(['recebimento', r], creditoDoCliente(c, r))
+      }
       fim.categoria ??= 'Honorários mensais'
       texto = `a cobrança ${c.numero}`
     } else if (tipo === 'conta_pagar') {

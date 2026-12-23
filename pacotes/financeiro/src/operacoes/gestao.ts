@@ -20,10 +20,13 @@ export const gestao = {
     exigirMesAberto(l.competencia)
     const itens = banco().lerPor('lote_item', 'lote_id', l.id).filter((i) => i.situacao === 'incluido')
     if (!itens.length) recusar('O lote não tem cliente para faturar: prepare de novo.')
-    exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${(l.excecoes as unknown[]).length} exceções ficam de fora` })
+    // O que a preparação mandou conferir vai no cartão: quem aprova pode não ter aberto o lote.
+    const conferir = itens.filter((i) => i.extras?.aviso)
+    const avisos = conferir.slice(0, 10).map((i) => `${exigirLinha('cliente', i.cliente_id, 'o cliente').nome}: ${i.extras!.aviso}`).join(' ')
+    exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${(l.excecoes as unknown[]).length} exceções ficam de fora${conferir.length ? `. Atenção, ${conferir.length} para conferir antes: ${avisos}${conferir.length > 10 ? ` E mais ${conferir.length - 10}, na lista do lote.` : ''}` : ''}` })
     pedir(FILAS_FIN.lote, { lote_id: l.id })
     // Aprovado dias depois de preparado: nenhum boleto sai vencido, nem em cima da hora.
-    const adiados = itens.filter((i) => comPrazo(dia(i.vencimento)) !== dia(i.vencimento)).map((i) => ['lote_item', { ...i, vencimento: comPrazo(dia(i.vencimento)), motivo: `Vencimento ajustado na aprovação: era ${dataCurta(dia(i.vencimento))}.` }] as [string, Reg])
+    const adiados = itens.filter((i) => comPrazo(dia(i.vencimento)) !== dia(i.vencimento)).map((i) => ['lote_item', { ...i, vencimento: comPrazo(dia(i.vencimento)), motivo: [i.extras?.aviso, `Vencimento ajustado na aprovação: era ${dataCurta(dia(i.vencimento))}.`].filter(Boolean).join(' ') }] as [string, Reg])
     gravar([...adiados, ['lote_faturamento', { ...l, situacao: 'aprovado', cartao_id: banco().decisao?.cartao_id ?? null, extras: { ...(l.extras ?? {}), aprovado_por: quem(), aprovado_por_id: quemId() } }]], { nome: 'faturamento.aprovar_lote', ferramenta: 'aprovacao.decidir_lote', ref: l.id, texto: `${quem()} aprovou o faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}`, dados: { quantidade: l.quantidade, total_centavos: deReais(l.total), vencimentos_ajustados: adiados.length } })
     return { id: l.id }
   },
@@ -65,6 +68,9 @@ export const gestao = {
     // Contado no banco: o mês pode ter milhares de movimentos, e o extrato do BPO não entra nem é travado.
     const soltos = banco().contar('lancamento', { igual: { titular_tipo: 'escritorio' }, em: { coluna: 'situacao', valores: ['nao_conciliado', 'sugerido'] }, entre: { coluna: 'data', de: `${e.competencia}-01`, ate: `${somarMeses(e.competencia, 1)}-01` } })
     if (soltos && !e.aceitar_pendencias) recusar(`Há ${soltos} lançamentos sem conciliar em ${e.competencia}. Concilie, ou feche aceitando as pendências com um motivo.`)
+    // O caixa do mês não se fecha com dinheiro que talvez já esteja registrado.
+    const duvidas = banco().contar('recebimento', { igual: { competencia_caixa: e.competencia }, em: { coluna: 'situacao', valores: ['nao_localizado'] }, presente: 'talvez_igual_a' })
+    if (duvidas) recusar(`Há ${duvidas} ${duvidas === 1 ? 'pagamento' : 'pagamentos'} de ${e.competencia} que ${duvidas === 1 ? 'pode' : 'podem'} ser a baixa manual já feita: responda antes de fechar.`)
     exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
     const seguinte = somarMeses(e.competencia, 1)
@@ -104,8 +110,9 @@ export const gestao = {
     if (antes && antes.provedor !== e.provedor) recusar('Trocar de provedor é outra conexão: as cobranças desta continuam ligadas a ela.')
     // A credencial diz de que conta do provedor se fala. Trocada, a consulta não acha os boletos da antiga (e emitiria outros), e o cancelamento lá não os alcança.
     const trocou = antes && (e.ambiente !== antes.ambiente || (!!antes.conexao_ref && !!e.conexao_ref && e.conexao_ref !== antes.conexao_ref))
-    const vivas = trocou ? banco().contar('emissao_cobranca', { igual: { conexao_id: antes.id }, em: { coluna: 'situacao', valores: ['emitindo', 'em_duvida', 'emitida', 'cancelar'] } }) : 0
-    if (vivas) recusar(`Esta conexão tem ${vivas} ${vivas === 1 ? 'boleto ou Pix valendo ou em dúvida' : 'boletos ou Pix valendo ou em dúvida'}: a credencial e o ambiente dela não mudam. Pause esta e crie uma conexão nova; os antigos continuam sendo tratados por aqui.`)
+    const desligou = antes && e.situacao === 'desligada' && antes.situacao !== 'desligada'
+    const vivas = trocou || desligou ? banco().contar('emissao_cobranca', { igual: { conexao_id: antes.id }, em: { coluna: 'situacao', valores: ['emitindo', 'em_duvida', 'emitida', 'cancelar'] } }) : 0
+    if (vivas) recusar(`Esta conexão tem ${vivas} ${vivas === 1 ? 'boleto ou Pix valendo ou em dúvida' : 'boletos ou Pix valendo ou em dúvida'}: ${desligou ? 'desligada, o pagamento deles se perderia. Pause-a: ela para de emitir e continua ouvindo os avisos.' : 'a credencial e o ambiente dela não mudam. Pause esta e crie uma conexão nova; os antigos continuam sendo tratados por aqui.'}`)
     const cfg = p.conector.configuracao!.safeParse(e.configuracao)
     if (!cfg.success) recusar(`Configuração inválida: ${cfg.error.issues[0]?.path.join('.') || 'campo'} não é aceito pelo ${p.conector.nome}.`, 'ENTRADA_INVALIDA')
     if (Object.keys(e.configuracao).some((k) => /senha|secret|token|chave_api|client/i.test(k))) recusar('Segredo não entra aqui: ele mora no cofre.', 'ENTRADA_INVALIDA')

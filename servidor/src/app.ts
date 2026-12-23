@@ -27,7 +27,7 @@ import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCo
 import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
-import { consumir, esgotou, LIMITES } from './limites.ts'
+import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import type { Processos } from '@heild/processos'
 import { operacaoGenericaDoFinanceiro, receberWebhook, TETO_CORPO } from '@heild/financeiro'
@@ -321,10 +321,11 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       // todos chegam com o IP do proxy, e quem sorteia endereços pararia os provedores.
       const endereco = (req.params as { endereco: string }).endereco
       const ip = `webhook-ip:${req.ip}`
-      if (esgotou(ip, LIMITES.webhookErrado) || consumir(`webhook:${createHash('sha256').update(endereco).digest('hex')}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
+      if (consumir(`webhook:${createHash('sha256').update(endereco).digest('hex')}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
       if (!b2) return rep.code(503).send({ recebido: false })
       const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })
-      if (r.status === 401) consumir(ip, LIMITES.webhookErrado)
+      // O segredo é conferido antes do teto: quem erra do mesmo IP (outro cliente do provedor) não para o aviso legítimo.
+      if (r.status === 401 && consumir(ip, LIMITES.webhookErrado)) return rep.code(429).send({ recebido: false })
       return rep.code(r.status).send(r.corpo)
     })
   })

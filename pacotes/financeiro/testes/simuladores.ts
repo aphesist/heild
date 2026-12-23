@@ -13,7 +13,8 @@ const resposta = (status: number, corpo: unknown, cabecalhos: Record<string, str
 const corpoDe = (p: Pedido) => JSON.parse(typeof p.corpo === 'string' ? p.corpo : new TextDecoder().decode(p.corpo)) as unknown
 const DataIso = z.string().regex(/^\d{4}-\d\d-\d\d$/)
 
-export type Falha = 'cair_depois' | 'cair_antes' | 'recusar' | 'limite' | 'credencial' | 'fora_do_formato' | 'cair_no_boleto'
+/** `criar_tarde`: a conexão cai, e o provedor só cria a cobrança quando o teste chama `criarTarde()`. */
+export type Falha = 'cair_depois' | 'criar_tarde' | 'cair_antes' | 'recusar' | 'limite' | 'credencial' | 'fora_do_formato' | 'cair_no_boleto'
 
 export class AsaasSimulado {
   clientes = new Map<string, { id: string; cpfCnpj: string }>()
@@ -22,8 +23,12 @@ export class AsaasSimulado {
   falhas: Falha[] = []
   /** Falhas da consulta pela nossa chave (`GET /payments`). */
   naConsulta: ('limite' | 'credencial' | 'cair_antes')[] = []
+  /** O cancelamento (`DELETE /payments`) responde 500 enquanto isto for verdade. */
+  semCancelar = false
   /** Segura a resposta de `POST /payments`: a cobrança só passa a existir no provedor quando isto se resolve. */
   segurar: Promise<void> | null = null
+  private tarde: (() => void)[] = []
+  criarTarde = () => this.tarde.splice(0).forEach((f) => f())
   private n = 0
   private readonly Novo = z.object({
     customer: z.string(), billingType: z.enum(['BOLETO', 'PIX']), value: z.number().positive(), dueDate: DataIso, description: z.string().max(500), externalReference: z.string(),
@@ -60,6 +65,10 @@ export class AsaasSimulado {
       if (v.data.dueDate < hoje()) return resposta(400, { errors: [{ code: 'invalid_dueDate', description: 'O vencimento não pode ser anterior a hoje' }] })
       const id = `pay_${String(++this.n).padStart(12, '0')}`
       const c = { object: 'payment', ...v.data, id, status: 'PENDING', netValue: v.data.value - 1.99, deleted: false, invoiceUrl: `https://www.asaas.com/i/${id}`, bankSlipUrl: v.data.billingType === 'BOLETO' ? `https://www.asaas.com/b/pdf/${id}` : null, nossoNumero: v.data.billingType === 'BOLETO' ? String(1000 + this.n) : null }
+      if (falha === 'criar_tarde') {
+        this.tarde.push(() => void this.cobrancas.set(id, c))
+        throw new Error('ETIMEDOUT')
+      }
       this.cobrancas.set(id, c)
       if (falha === 'cair_depois') throw new Error('ETIMEDOUT')
       if (falha === 'fora_do_formato') return resposta(200, { mudou: true })
@@ -69,6 +78,7 @@ export class AsaasSimulado {
     const c = m && this.cobrancas.get(m[2]!)
     if (!m || !c) return resposta(404, {})
     if (m[1] === 'DELETE') {
+      if (this.semCancelar) return resposta(500, {})
       c.deleted = true
       return resposta(200, { deleted: true, id: c.id })
     }

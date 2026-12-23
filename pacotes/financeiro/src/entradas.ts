@@ -21,7 +21,7 @@ const Pct = z.number().min(0).max(100)
 
 export const entradas = {
   // Contratos, reajuste, avulsos e despesas
-  'contrato.criar': o({ cliente_id: Id, vigente_de: Comp, dia_vencimento: z.number().int().min(1).max(28), meio_pagamento: Meio, indice: z.enum(['IPCA', 'INPC', 'IGP-M', 'salário mínimo', 'sem reajuste']), data_base: z.number().int().min(0).max(12), politica_13o: z.enum(['nenhum', 'dezembro', 'duas_parcelas', 'diluido']), decimo_na_entrada: z.enum(['proporcional', 'integral']).default('proporcional'), retencoes: lista(z.string().max(20), 10).default([]), itens: lista(ItemContrato, 30).min(1), moeda: Moeda }),
+  'contrato.criar': o({ cliente_id: Id, vigente_de: Comp, dia_vencimento: z.number().int().min(1).max(28), meio_pagamento: Meio, indice: z.enum(['IPCA', 'INPC', 'IGP-M', 'salário mínimo', 'sem reajuste']), data_base: z.number().int().min(0).max(12), politica_13o: z.enum(['nenhum', 'dezembro', 'duas_parcelas', 'diluido']), decimo_na_entrada: z.enum(['proporcional', 'integral']).default('integral'), retencoes: lista(z.string().max(20), 10).default([]), itens: lista(ItemContrato, 30).min(1), moeda: Moeda }),
   'contrato.registrar_assinatura': o({ contrato_id: Id, assinatura_ref: Texto }),
   'contrato.aditar': o({ contrato_id: Id, tipo: z.enum(['escopo', 'faixa', 'desconto', 'vencimento']), vigente_de: Comp, resumo: Texto, incluir: lista(ItemContrato, 30).default([]), alterar: lista(o({ item_id: Id, valor_centavos: Valor }), 30).default([]), encerrar_itens: lista(Id, 30).default([]), dia_vencimento: z.number().int().min(1).max(28).optional(), moeda: Moeda }),
   'contrato.enviar_aditivo': o({ aditivo_id: Id }),
@@ -49,7 +49,8 @@ export const entradas = {
   'cobranca.resolver_emissao': o({ emissao_id: Id, saiu: z.boolean(), id_externo: z.string().min(1).max(100).optional(), linha_digitavel: z.string().max(80).optional() }),
   'suspensao.aplicar': o({ cobranca_id: Id, medida: z.enum(['aviso_formal', 'pausa_parcial']) }),
   'recebimento.informar': o({ cobranca_id: Id, pago_em: Data, meio: Texto, pagador: Texto, valor_centavos: Valor.optional(), moeda: Moeda, comprovante: Texto.optional() }),
-  'recebimento.baixar': o({ cobranca_id: Id, parcela_id: Id.optional(), valor_centavos: Valor, moeda: Moeda, pago_em: Data, meio: Texto, pagador: Texto, comprovante: Texto }),
+  'recebimento.baixar': o({ cobranca_id: Id, parcela_id: Id.optional(), valor_centavos: Valor, moeda: Moeda, pago_em: Data, meio: Texto, pagador: Texto, comprovante: Texto, entrou_por: z.enum(['provedor', 'fora']).describe('Por onde o dinheiro entrou. `provedor`: pelo boleto ou Pix da cobrança, visto no repasse. `fora`: TED, Pix direto na conta, dinheiro ou cheque.'), confirmar_outro: Motivo.optional() }),
+  'recebimento.resolver_duvida': o({ recebimento_id: Id, resposta: z.enum(['mesmo', 'outro']), motivo: Motivo.optional() }),
   'recebimento.vincular': o({ recebimento_id: Id, cobranca_id: Id, parcela_id: Id.optional() }),
   'recebimento.estornar': o({ recebimento_id: Id, motivo: Motivo }),
   'nfse.escritorio.emitir': o({ cobranca_id: Id }),
@@ -62,7 +63,7 @@ export const entradas = {
   'conta_pagar.baixar': o({ conta_id: Id, pago_em: Data, comprovante: Texto }),
   'conta_pagar.cancelar': o({ conta_id: Id, motivo: Motivo }),
   'conta_pagar.contestar': o({ conta_id: Id, motivo: Motivo }),
-  'conciliacao.confirmar': o({ lancamento_id: Id, vinculo: o({ tipo: z.enum(['cobranca', 'conta_pagar', 'transferencia', 'nenhum']), id: Id.optional() }), categoria: Texto.optional(), centro_custo_id: Id.optional() }),
+  'conciliacao.confirmar': o({ lancamento_id: Id, vinculo: o({ tipo: z.enum(['cobranca', 'conta_pagar', 'transferencia', 'nenhum']), id: Id.optional() }), mesmo_dinheiro: z.boolean().describe('Só quando já há recebimento deste valor e o extrato não diz de quem é o crédito: true se é o mesmo dinheiro, false se é outro pagamento.').optional(), categoria: Texto.optional(), centro_custo_id: Id.optional() }),
   'conciliacao.ajustar': o({ lancamento_id: Id, valor_centavos: z.number().int().min(-1_000_000_000).max(1_000_000_000).refine((v) => v !== 0, 'O ajuste não pode ser zero.'), moeda: Moeda, data: Data, categoria: Texto, motivo: Motivo }),
   'regra_categorizacao.propor': o({ padrao: z.string().trim().min(4).max(120), categoria: Texto, centro_custo_id: Id.optional(), exemplo: Texto.optional() }),
   'regra_categorizacao.aprovar': o({ regra_id: Id, decisao: z.enum(['ativa', 'pausada']) }),

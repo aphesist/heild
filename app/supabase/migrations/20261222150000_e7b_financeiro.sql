@@ -25,9 +25,9 @@ alter table public.cobranca
   -- A cobrança que ficou no lugar desta (substituição ou acordo): quem se cobra é ela, e pagamento desta segue para ela.
   add column sucessora_id text;
 
--- 13º no ano em que o contrato começou: por avos (padrão, proposta ao dono) ou inteiro.
+-- 13º no ano em que o cliente entrou: inteiro (padrão, como sempre foi) ou por avos, por escolha no contrato.
 alter table public.contrato_honorarios
-  add column decimo_na_entrada text not null default 'proporcional' check (decimo_na_entrada in ('proporcional','integral'));
+  add column decimo_na_entrada text not null default 'integral' check (decimo_na_entrada in ('proporcional','integral'));
 
 alter table public.parcela
   add column valor_pago numeric(14,2) not null default 0 check (valor_pago >= 0);
@@ -45,6 +45,10 @@ alter table public.recebimento
   add column lancamento_id text,
   -- O que passou do devido (com juros e multa): fica à vista, para devolver ou abater.
   add column excedente numeric(14,2) not null default 0 check (excedente >= 0),
+  -- Por onde o dinheiro entrou: pelo boleto ou Pix do provedor, ou por fora dele (TED, Pix na conta, dinheiro). Nulo: baixa antiga, sem a informação.
+  add column entrou_por text check (entrou_por in ('provedor','fora')),
+  -- O provedor avisou um pagamento que pode ser o desta baixa manual: enquanto uma pessoa não responde, ele não conta no caixa.
+  add column talvez_igual_a text,
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
   add column competencia_caixa text,
   add column estornado_em date,
@@ -68,6 +72,8 @@ alter table public.conta_pagar
   add column hash_duplicidade text,
   -- O nome do fornecedor, sem acento nem pontuação: com o documento e a janela de dias, acha as contas que somam para a alçada.
   add column grupo_alcada text,
+  -- A raiz do CNPJ (matriz e filial são o mesmo fornecedor) ou o CPF. Quem preenche é o gatilho.
+  add column fornecedor_raiz text,
   add column pago_em date,
   add column lancamento_id text,
   add constraint conta_pagar_dois_aprovadores check (primeiro_aprovador_id is null or aprovador_id is null or primeiro_aprovador_id <> aprovador_id);
@@ -134,6 +140,8 @@ create table public.emissao_cobranca (
   emitida_em timestamptz,
   -- Há uma chamada de emissão no ar desde este instante. Nulo: ninguém está falando com o provedor.
   reivindicada_em timestamptz,
+  -- Desde quando espera o cancelamento no provedor: depois de algumas horas, uma pessoa é avisada.
+  cancelar_desde timestamptz,
   primary key (escritorio_id, id)
 );
 
@@ -194,7 +202,7 @@ create table public.passo_regua (
   passo text not null,
   dias integer not null,
   vencimento date not null,
-  situacao text not null check (situacao in ('enviado','cartao','avisado','sem_conversa','desligado','recusado','cancelado')),
+  situacao text not null check (situacao in ('enviado','cartao','avisado','sem_conversa','desligado','recusado','cancelado','expirado')),
   cartao_id text,
   mensagem_id text,
   primary key (escritorio_id, id)
@@ -335,10 +343,12 @@ language sql stable set search_path = public as $$
   ), natureza as (select natureza, sum(c) as c from classificados group by 1),
   caixa as (
     -- Caixa é o que entrou, na data em que entrou, ligado a uma cobrança ou não. Ligar depois muda o
-    -- contas a receber, nunca o caixa. O pagamento só informado não entrou.
-    select coalesce(sum(round(valor * 100)), 0) as recebido,
-           coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado'), 0) as nao_identificado,
-           coalesce(sum(round(tarifa * 100)) filter (where situacao <> 'estornado'), 0) as tarifas
+    -- contas a receber, nunca o caixa. O pagamento só informado não entrou, e o que talvez já esteja
+    -- registrado à mão fica à parte até alguém responder.
+    select coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is null), 0) as recebido,
+           coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado' and talvez_igual_a is null), 0) as nao_identificado,
+           coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is not null), 0) as a_confirmar,
+           coalesce(sum(round(tarifa * 100)) filter (where situacao <> 'estornado' and talvez_igual_a is null), 0) as tarifas
     from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null
   ), estornos as (
     select coalesce(sum(round(valor * 100)), 0) as c from recebimento
@@ -355,6 +365,7 @@ language sql stable set search_path = public as $$
     'gastos_no_custo_hora_centavos', coalesce((select sum(c) from classificados where no_custo_hora), 0),
     'recebido_centavos', (select recebido from caixa) - (select c from estornos),
     'nao_identificado_centavos', (select nao_identificado from caixa),
+    'a_confirmar_centavos', (select a_confirmar from caixa),
     'estornado_centavos', (select c from estornos),
     'tarifas_centavos', (select tarifas from caixa),
     'resultado_centavos', coalesce((select sum(c) from receita), 0) - coalesce((select sum(c) from natureza where natureza not in ('receita','distribuicao')), 0)
@@ -443,7 +454,9 @@ begin
     new.cliente_id := (select c.cliente_id from public.cobranca c where c.escritorio_id = new.escritorio_id and c.id = new.cobranca_id);
   end if;
   if tg_op = 'UPDATE' then
-    if new.valor <> old.valor or (new.id_externo is distinct from old.id_externo and old.id_externo is not null) then
+    -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto.
+    if (new.valor <> old.valor and not (old.id_externo is null and new.id_externo is not null and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
+       or (new.id_externo is distinct from old.id_externo and old.id_externo is not null) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
     end if;
     if new.competencia_caixa is not distinct from old.competencia_caixa then return new; end if;
@@ -456,6 +469,17 @@ begin
   new.competencia_caixa := comp;
   return new;
 end $$;
+
+-- A mesma conta de `raizDoDocumento` (pacotes/financeiro/src/regras.ts).
+create or replace function public.conta_pagar_raiz() returns trigger
+language plpgsql as $$
+declare
+  d text := upper(regexp_replace(coalesce(new.fornecedor_documento, ''), '[^0-9A-Za-z]', '', 'g'));
+begin
+  new.fornecedor_raiz := case when length(d) = 14 then left(d, 8) when length(d) = 11 then d end;
+  return new;
+end $$;
+create trigger fornecedor_raiz before insert or update of fornecedor_documento on public.conta_pagar for each row execute function public.conta_pagar_raiz();
 
 create trigger mes_aberto before insert or update on public.cobranca for each row
   when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.cobranca_mes_aberto();
@@ -508,7 +532,7 @@ create unique index evento_provedor_unico on public.evento_provedor (escritorio_
 create index evento_provedor_a_fazer on public.evento_provedor (escritorio_id, criado_em) where situacao in ('recebido','falhou');
 create unique index lote_item_unico on public.lote_item (escritorio_id, lote_id, cliente_id);
 create index lote_item_recentes on public.lote_item (escritorio_id, lote_id, criado_em desc, id desc);
-create unique index passo_regua_unico on public.passo_regua (escritorio_id, cobranca_id, passo, vencimento);
+create unique index passo_regua_unico on public.passo_regua (escritorio_id, cobranca_id, passo, vencimento) where situacao <> 'expirado';
 create unique index orcamento_unico on public.orcamento (escritorio_id, ano, versao);
 create unique index orcamento_linha_unica on public.orcamento_linha (escritorio_id, orcamento_id, competencia, categoria, coalesce(centro_custo_id, ''));
 create unique index repasse_custo_unico on public.repasse_custo (escritorio_id, competencia, cliente_id, origem, descricao);
@@ -517,7 +541,8 @@ create unique index cobranca_do_lote_unica on public.cobranca (escritorio_id, cl
 create index cobranca_aberta_por_vencimento on public.cobranca (escritorio_id, vencimento, id) where situacao in ('emitida','paga_parcial','em_acordo');
 create index cobranca_por_competencia on public.cobranca (escritorio_id, competencia);
 create index cobranca_recentes on public.cobranca (escritorio_id, criado_em desc, id desc);
-create unique index recebimento_externo_unico on public.recebimento (escritorio_id, id_externo) where id_externo is not null;
+create unique index recebimento_externo_unico on public.recebimento (escritorio_id, id_externo) where id_externo is not null and arquivado_em is null;
+create index recebimento_a_confirmar on public.recebimento (escritorio_id, talvez_igual_a) where talvez_igual_a is not null;
 create index recebimento_por_cobranca on public.recebimento (escritorio_id, cobranca_id);
 create index recebimento_por_cliente on public.recebimento (escritorio_id, cliente_id) where cliente_id is not null;
 create index recebimento_sem_extrato on public.recebimento (escritorio_id, pago_em) where lancamento_id is null;
@@ -532,7 +557,7 @@ create index lancamento_por_data on public.lancamento (escritorio_id, data);
 create index lancamento_recentes on public.lancamento (escritorio_id, criado_em desc, id desc);
 create index conta_pagar_por_competencia on public.conta_pagar (escritorio_id, competencia);
 create index conta_pagar_duplicada on public.conta_pagar (escritorio_id, hash_duplicidade) where hash_duplicidade is not null;
-create index conta_pagar_por_documento on public.conta_pagar (escritorio_id, fornecedor_documento) where fornecedor_documento is not null;
+create index conta_pagar_por_raiz on public.conta_pagar (escritorio_id, fornecedor_raiz) where fornecedor_raiz is not null;
 create index conta_pagar_grupo on public.conta_pagar (escritorio_id, grupo_alcada) where grupo_alcada is not null;
 create index conta_pagar_recentes on public.conta_pagar (escritorio_id, criado_em desc, id desc);
 create index contrato_honorarios_recentes on public.contrato_honorarios (escritorio_id, criado_em desc, id desc);

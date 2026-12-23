@@ -33,12 +33,6 @@ export function consumir(chave: string, limite: Limite, agora = Date.now()): str
   return null
 }
 
-/** A chave já gastou a janela dela? Só olha: não conta. */
-export function esgotou(chave: string, limite: Limite, agora = Date.now()): boolean {
-  const j = janelas.get(chave)
-  return !!j && agora - j.inicio < 60_000 && j.usados >= limite.porMinuto
-}
-
 // Limpa janelas velhas a cada minuto, sem segurar o processo aberto.
 setInterval(() => {
   const agora = Date.now()

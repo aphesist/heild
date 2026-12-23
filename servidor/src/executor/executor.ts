@@ -207,10 +207,11 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
   } else if (e.contagem) {
-    const { igual, em, entre } = e.contagem
-    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    const { igual, em, entre, presente } = e.contagem
+    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : []), ...(presente ? [presente] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
     let onde = tx`${tx(em.coluna)} = any(${em.valores})`
     if (entre) onde = tx`${onde} and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
+    if (presente) onde = tx`${onde} and ${tx(presente)} is not null`
     for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
     const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
     bs.carregarContagem(e.tabela, e.contagem, n!.n)

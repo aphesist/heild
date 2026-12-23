@@ -102,9 +102,9 @@ async function baseDeConciliacao(tx: Tx, ls: { data: string; id_externo: string 
   const datas = ls.map((l) => l.data).sort()
   const [de, ate] = [datas[0]!, datas.at(-1)!]
   const [recebimentos, cobrancas, contas, soltos, regras] = await Promise.all([
-    tx`select r.id, r.id_fonte, r.e2e_id, r.cobranca_id, r.valor, r.tarifa, r.pago_em, coalesce(k.nome, r.pagador) as nome, coalesce(k.documento, r.pagador_documento) as documento
-       from recebimento r left join cobranca c on c.escritorio_id = r.escritorio_id and c.id = r.cobranca_id left join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
-       where r.lancamento_id is null and r.arquivado_em is null and r.situacao in ('confirmado','nao_localizado') and r.pago_em between ${de}::date - 10 and ${ate}::date + 2 order by r.pago_em, r.id limit 5000`,
+    tx`select r.id, r.entrou_por, r.conexao_id, x.provedor, x.conta_bancaria_id, r.id_fonte, r.e2e_id, r.cobranca_id, r.valor, r.tarifa, r.pago_em, coalesce(k.nome, r.pagador) as nome, coalesce(k.documento, r.pagador_documento) as documento
+       from recebimento r left join cobranca c on c.escritorio_id = r.escritorio_id and c.id = r.cobranca_id left join cliente k on k.escritorio_id = c.escritorio_id and k.id = coalesce(c.cliente_id, r.cliente_id) left join conexao_cobranca x on x.escritorio_id = r.escritorio_id and x.id = r.conexao_id
+       where r.lancamento_id is null and r.talvez_igual_a is null and r.arquivado_em is null and r.situacao in ('confirmado','nao_localizado') and r.pago_em between ${de}::date - 10 and ${ate}::date + 2 order by r.pago_em, r.id limit 5000`,
     tx`select c.id, k.nome, k.documento, c.valor, c.valor_pago, coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago) as falta, coalesce(p.vencimento, c.vencimento) as vencimento from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
        left join lateral (select valor, valor_pago, vencimento from parcela p where p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' order by numero limit 1) p on true
        where c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null order by c.vencimento limit 5000`,
@@ -113,7 +113,7 @@ async function baseDeConciliacao(tx: Tx, ls: { data: string; id_externo: string 
     tx`select id, padrao, categoria, centro_custo_id from regra_categorizacao where situacao = 'ativa' and arquivado_em is null order by id limit 1000`,
   ])
   return {
-    recebimentos: recebimentos.map((r) => ({ id: r.id, ids: [r.id_fonte, r.e2e_id].filter((x): x is string => !!x), cobranca_id: r.cobranca_id, cliente_nome: r.nome ?? '', documento: normalizarDocumento(r.documento), bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) })),
+    recebimentos: recebimentos.map((r) => ({ id: r.id, ids: [r.id_fonte, r.e2e_id].filter((x): x is string => !!x), provedor: r.conexao_id || r.entrou_por === 'provedor' ? { nome: r.provedor ?? null, conta_id: r.conta_bancaria_id ?? null } : null, cobranca_id: r.cobranca_id, cliente_nome: r.nome ?? '', documento: normalizarDocumento(r.documento), bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) })),
     cobrancas: cobrancas.map((c) => ({ id: c.id, cliente_nome: c.nome, documento: normalizarDocumento(c.documento), valor: deReais(c.falta), vencimento: dia(c.vencimento) })),
     contas: contas.map((c) => ({ id: c.id, fornecedor: c.fornecedor, codigo_barras: c.codigo_barras, valor: deReais(c.valor), vencimento: dia(c.vencimento), categoria: c.categoria, aprovada: c.situacao === 'aprovada' || c.situacao === 'agendada' })),
     soltos: soltos.map((l) => ({ id: l.id, conta_id: l.conta_id, data: dia(l.data), valor: deReais(l.valor), descricao: l.descricao_extrato })),

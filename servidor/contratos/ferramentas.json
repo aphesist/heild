@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4c68f867d215a4c6",
+  "catalogo_hash": "7a4cb20ab0bd25b1",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3382,6 +3382,10 @@
             ],
             "additionalProperties": false
           },
+          "mesmo_dinheiro": {
+            "type": "boolean",
+            "description": "Só quando já há recebimento deste valor e o extrato não diz de quem é o crédito: true se é o mesmo dinheiro, false se é outro pagamento."
+          },
           "categoria": {
             "type": "string",
             "minLength": 1,
@@ -4356,7 +4360,7 @@
             ]
           },
           "decimo_na_entrada": {
-            "default": "proporcional",
+            "default": "integral",
             "type": "string",
             "enum": [
               "proporcional",
@@ -8776,7 +8780,7 @@
     {
       "name": "recebimento_baixar",
       "nome": "recebimento.baixar",
-      "description": "Baixa manual com comprovante.",
+      "description": "Baixa manual com comprovante, dizendo por onde o dinheiro entrou (pelo provedor ou por fora). Em acordo, diga a parcela.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8820,6 +8824,19 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300
+          },
+          "entrou_por": {
+            "type": "string",
+            "enum": [
+              "provedor",
+              "fora"
+            ],
+            "description": "Por onde o dinheiro entrou. `provedor`: pelo boleto ou Pix da cobrança, visto no repasse. `fora`: TED, Pix direto na conta, dinheiro ou cheque."
+          },
+          "confirmar_outro": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
           }
         },
         "required": [
@@ -8828,7 +8845,8 @@
           "pago_em",
           "meio",
           "pagador",
-          "comprovante"
+          "comprovante",
+          "entrou_por"
         ],
         "additionalProperties": false
       },
@@ -8981,7 +8999,7 @@
     {
       "name": "recebimento_listar",
       "nome": "recebimento.listar",
-      "description": "Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança.",
+      "description": "Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança; com `talvez_igual_a`, o que pode ser uma baixa manual e espera resposta.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9024,6 +9042,61 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "recebimento_resolver_duvida",
+      "nome": "recebimento.resolver_duvida",
+      "description": "Responde se o pagamento que o provedor avisou é o mesmo da baixa manual ou se são dois. Se são dois, o segundo é crédito do cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "mesmo",
+              "outro"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "resposta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "recebimento_vincular",

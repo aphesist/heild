@@ -14,7 +14,7 @@ interface BancoPedido {
   /** Só os filhos de um registro (extensão da E7-B no BancoServidor). */
   lerPor(t: string, coluna: string, valor: string): Reg[]
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
-  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string } }): number
+  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string }; presente?: string }): number
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
   cancelamentos: { cartao_ids: string[]; motivo: string }[]
@@ -89,11 +89,8 @@ function quemPediu(ferramenta: string): string | null {
   const a = contextoAtual().ator
   return a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? (a.dono?.usuario_id ?? null) : null
 }
-/** O dia em que a conta do cartão foi feita: aprovar amanhã executa o total que a pessoa viu, não o de amanhã. */
-export const diaDoCalculo = (ferramenta: string): string => {
-  const em = (cartaoEmExecucao(ferramenta)?.argumentos as { congelado?: { calculado_em?: string } } | undefined)?.congelado?.calculado_em
-  return em ?? hoje()
-}
+/** O que a conta do cartão usou (o dia, a multa, os juros, o total): aprovar amanhã executa o que a pessoa viu, mesmo que a política tenha mudado. */
+export const congelado = <T extends Fila>(ferramenta: string): T | null => ((cartaoEmExecucao(ferramenta)?.argumentos as { congelado?: T } | undefined)?.congelado ?? null)
 
 export const quem = () => nomeDoAtor(contextoAtual().ator)
 export const quemId = () => idDoAtor(contextoAtual().ator)
@@ -114,7 +111,7 @@ export function gravar(linhas: [string, Reg][], ev: { nome: string; ferramenta: 
 export function politica(): Reg {
   return banco().ler('politica_financeira').find((p) => !p.arquivado_em) ?? recusar('O escritório ainda não tem política financeira: configure o Financeiro.')
 }
-const mesFechado = (comp: string) => banco().ler('fechamento_financeiro').some((f) => f.competencia === comp && f.situacao === 'fechado')
+export const mesFechado = (comp: string) => banco().ler('fechamento_financeiro').some((f) => f.competencia === comp && f.situacao === 'fechado')
 /** O mês de hoje, ou o primeiro ainda aberto depois dele. */
 export function primeiroMesAberto(): string {
   let m = hoje().slice(0, 7)
@@ -124,6 +121,11 @@ export function primeiroMesAberto(): string {
 export function exigirMesAberto(comp: string) {
   if (mesFechado(comp)) recusar(`A competência ${comp} está fechada. Reabra o mês com motivo.`, 'COMPETENCIA_FECHADA')
 }
+/** Aviso no sino da gestão do Financeiro, gravado junto com a operação. */
+export const avisoDaGestao = (a: { id: string; titulo: string; corpo: string; cliente_id: string | null; acao: Fila }): [string, Reg] => [
+  'notificacao',
+  { ...a, destinatario_tipo: 'usuario', destinatario_ids: aprovadores().map((x) => x.id), setor_id: SETOR, categoria: 'financeiro', prioridade: 'alta', publicada_por_tipo: 'sistema', quando: 'agora' },
+]
 export const FILAS_FIN = { emitir: 'financeiro.emitir', aviso: 'financeiro.aviso', lote: 'financeiro.lote', nota: 'financeiro.nota', regua: 'financeiro.regua', rotina: 'financeiro.rotina', varrer: 'financeiro.varrer', reguaDiaria: 'financeiro.regua_diaria' } as const
 export const pedir = (fila: string, dados: Record<string, unknown>) => pedirJob({ fila, dados: { escritorio_id: banco().escritorioId, ...dados }, prioridade: 20 })
 export const historico = (c: Reg, texto: string) => [...((c.historico as unknown[]) ?? []), { quando: agora().toISOString(), texto }]

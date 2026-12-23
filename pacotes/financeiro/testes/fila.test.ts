@@ -74,7 +74,7 @@ describe('fila de verdade, com dois workers', () => {
     // Como ficaria se o processo tivesse caído com a chamada no ar, há dez minutos.
     await sql.begin(async (tx) => {
       await tx`set local session_replication_role = replica`
-      await tx`update emissao_cobranca set situacao = 'emitindo', atualizado_em = now() - interval '10 minutes' where id = 'em-morto'`
+      await tx`update emissao_cobranca set situacao = 'emitindo', atualizado_em = now() - interval '10 minutes', reivindicada_em = now() - interval '10 minutes' where id = 'em-morto'`
     })
     await varrerEscritorio(base, { escritorio_id: 'fa' })
     await esperar('recuperar', async () => (await sql`select situacao from emissao_cobranca where id = 'em-morto'`)[0]!.situacao === 'emitida')
