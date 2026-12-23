@@ -13,7 +13,7 @@
 - **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão e os domínios de cada portal em lista (`portais[].dominios`).
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
-Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql`. Nada foi aplicado na nuvem.
+Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` `20261223130000_e7a_vigencia_custo_hora.sql` e `20261223130001_e7a_travas_marca_no_fim.sql`. Nada foi aplicado na nuvem.
 
 ## Como rodar
 
@@ -242,7 +242,7 @@ Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas
 
 - **Leitura:** vale a estrutura da fundação (`regras-leitura.ts`). Por cima dela ficaram quatro regras do Timesheet, em `leitura.ts`: o evento do tempo e da ausência de alguém é dado da pessoa (e `extensao.pausar`, só dela); o custo-hora restrito (`veCustoHora`); o estado da extensão só da pessoa (mais estrito que o `pessoa` declarado: nem o Administrador lê o dos outros); e o Gestor lê a linha sem setor (pulso, ausência) só de quem é de setor que ele gere. A ausência do colega segue como `ausente`.
 - **Recorte por campo:** o do custo restrito passou para `projetarLinha`, um lugar só para sincronização, leituras e resposta da escrita.
-- **Janela:** passou a ser a `JANELA_FORA_DA_DEMO` da fundação (acrescentei `ausencia`: 90 dias); na demonstração vai tudo. O Colaborador continua buscando só o próprio.
+- **Janela:** passou a ser a `JANELA_FORA_DA_DEMO` da fundação (acrescentei `ausencia`: 90 dias); na demonstração vai tudo. O Colaborador continua buscando só o próprio. `pulso_portal` é classe 3 (ARQUITETURA 6.1) e não vai na sincronização: os tempos nos portais de "Meu tempo" precisam de uma leitura por página, que ainda não existe.
 - **App do cliente:** tabela que ele nunca lê não é buscada, e o delta não cita os ids dela (vale para todas as `nunca`, como já valia neste PR).
 - **Tabelas só do servidor:** as sete do módulo estão em `TABELAS_DO_SERVIDOR`.
 - **Cartão e aviso:** o módulo não abre cartão. O único aviso (descarte na revisão) é `destinatario_tipo: 'usuario'`.
@@ -251,11 +251,197 @@ Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas
 
 ## O que o adaptador `api` da tela precisa chamar
 
-**Falta na tela (achado na junção):** o tradutor (`app/src/nucleo/banco/traducao.ts`, da BE-SYNC) não mapeia nenhuma operação do Timesheet, e fora da demonstração `/v1/operacoes` recusa as tabelas do módulo (`USE_FERRAMENTA_TIPADA`). Toda escrita da tabela abaixo precisa ser trocada antes de a tela do Timesheet funcionar em produção.
+**Ligado no PR da tela, no padrão da BE-SYNC** ("Como ligar a tela de um módulo"): o mapa está em `app/src/nucleo/banco/traducao/timesheet.ts`, com a linha em `MODULOS`. Nas telas só mudou um texto: a sessão "recusada por…" diz também quando o Gestor a ajustou depois (`contestacao.ajuste`) ou desfez o descarte (`contestacao.volta`); conferido pelos tipos, não no navegador.
 
-Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+Testes da tela:
 
-Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparece hoje como "recusada por…", sem falar do ajuste; a tela precisa mostrar `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
+| Arquivo | O que confere |
+| --- | --- |
+| `servidor/test/telas/timesheet.ts` (na bancada) | um caso por operação: a chamada da tela, traduzida e enviada com a demonstração desligada, e a linha gravada |
+| `timesheet-tela.test.ts` | a lista de chamadas de escrita sai do código das telas: chamada nova sem tradução derruba o teste; e o que o servidor passou a fazer por elas |
+| `timesheet-tela-envio.test.ts` | o que a bancada não passa: a captura e a fila do próprio adaptador (envelope, validade do sinal, recusas, o que a tela não pode dar por feito) |
+
+O tradutor precisou de três coisas que o servidor não fazia, agora feitas no módulo: `timesheet.nao_era_esta` ("Não era esta", do assistente); o item que pede à pessoa para conferir a sessão anômala quando quem revisa escolhe "pedir correção"; e `core.equivalencia` com `nao_medido`. Também: o lançamento aceita o id que a tela gerou, o esquema de atividade aceita as internas (`INT-…`), e o item cuja sessão já foi resolvida se encerra no lote em vez de ficar marcado.
+
+No adaptador (`api.ts`, da BE-SYNC), marcas opcionais da tradução: `provisorias` (o que a tela criou e o servidor não devolveu sai do cache), `silenciosa` (a recusa do sinal de presença vai só ao console), `reler` e `vale_ms`. O que o lote pula (`recusados`) vira aviso. Tradução que sai vazia diz o motivo (`semEnvio`); `semLinha` tira do cache o item de espera, que o servidor cria ao derivar.
+
+Escolhas do tradutor: onde a tela não pergunta, a sobreposição vai `manter` (aceito pela coordenação; nada se apaga, e sobre hora confirmada o servidor recusa), inclusive no lote e no lançamento sem captura à vista. O "o meu substitui a capturada" vai como `substituir_capturada` com os ids do que a tela mostrou (`capturas_vistas`), e recusa em vez de apagar um lançamento digitado, que a tela não lista, ou uma hora confirmada que ela ainda não tinha. A confirmar (a tela não pergunta): o motivo de quem descarta na revisão é o texto da própria anomalia; portal pedido sem motivo vai como "sem motivo informado".
+
+**O que não vai ao servidor não passa por feito.** A ação da pessoa sem ferramenta é recusada na própria tradução, antes de a tela mudar, com o porquê: "Ler agora" (a leitura é do conector) e o vínculo simulado da extensão. Com o servidor, a gaveta "Vincular a extensão" só explica que o vínculo se faz pela extensão. A ciência do Timesheet vai por `extensao.termo.aceitar` (ferramenta nova, não oferecida a modelo). Sem chamada e sem aviso ficam só `fecharAoVivo` e o item de espera, que a captura faz sozinha e o servidor deriva dos sinais. **A sessão ao vivo, que só existe na tela, não se ajusta** (corrigir, "não era esta", confirmar, contestar, descartar): a tela a carimba com o "hoje" fixo dela, e o ajuste gravaria a mesma hora outra vez, em outro dia. Vale até a tela usar o relógio de verdade.
+
+### Leitura do #83: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | `heild_tela` recusado nas ferramentas diretas: nenhum sinal gravado, sem aviso | `direta` tira o campo, como as rotas de pausar e revogar; o teste manda o corpo do adaptador |
+| 2 | O minuto do sinal se gastava sem envio; recusa parava a presença; sinal velho chegava com a hora da chegada | O minuto só se gasta quando há o que enviar, um por pessoa; a captura abre outra sessão ao vivo quando a releitura leva a dela; o sinal vale 2 min na fila (`vale_ms`) |
+| 3 | Sem vínculo com a Gestão não se registrava hora interna nem só com o cliente | O tradutor não manda o setor nesses casos, e o servidor usa o da pessoa |
+| 4 | O lote encerrava como confirmado item com tempo sem decisão | Só encerra o descartado, o confirmado e o corrigido; o cortado, o recalculado e o substituído por lançamento ficam abertos, com o motivo |
+| 5 | "O meu substitui a capturada" apagava hora digitada | `substituir_capturada` recusa e diz quais |
+| 6 | A sobreposição `manter` não ia no lançamento nem no lote | Vai; `confirmar_lote` ganhou o campo |
+| 7 | Um item de mês fechado derrubava o lote | É pulado, com o motivo |
+| 8 | Ciência e vínculo davam sucesso sem gravar | Ver o parágrafo acima |
+| 9 | "Não era esta" sobre sessão já decidida criava item sem saída | Exige sessão decidível |
+| 10 | A correção da sessão ao vivo se perdia | Recusada, como as outras ações sobre ela (ver a leitura do delta) |
+| — | Recusa da porta genérica em texto técnico | "Esta ação ainda não vai ao servidor por aqui. Nada foi gravado." |
+| — | Custo-hora de mês fechado | A gaveta avisa que o valor vale só para os meses abertos, e o histórico marca a definição que não entrou no fechamento |
+| BE-SYNC | `rotulo`/`faturavel` nulos; um só "último sinal" por navegador; `sessoes.criar` de outra origem | Saem quando vazios; um por pessoa; comentado no tradutor |
+
+### Leitura do delta (`3071c0d..83d51412`): achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | Corrigir a ao vivo gravava a hora em dobro, no dia do relógio da tela | Toda ação sobre ela é recusada: "ainda está sendo medida". Sai junto a correção em partes, que não era atômica |
+| 2 | Depois de corrigida ou substituída a ao vivo, a presença parava | A captura solta a linha que deixou de estar ao vivo (`captura-linha.ts`) e abre outra |
+| 3 | "O meu substitui" trocava a captura inteira sem dizer quanto, e o lote dava o item por confirmado | `lancar` e `lancamento.duplicar` respondem `minutos_que_saem` e `minutos_que_entram`; o item substituído por lançamento fica aberto. A tela ainda não mostra os minutos |
+| 4 | Oito traduções trocadas passavam no teste | Um caso com hora confirmada no caminho para cada `manter`; `tarefa_id`, `descricao` e a pausa "até religar" conferidos na linha |
+| 5 | Substituía captura confirmada que a tela ainda não tinha | `capturas_vistas` |
+| 6 | Repetir a ciência trocava a data do aceite | Fica a primeira da versão; o evento registra a repetição |
+| 7 | O aviso do lote trazia só o primeiro motivo | Todos, sem repetir |
+
+O "não era esta" que vem da ficha da tarefa (S04) é recusado do mesmo jeito, e a pessoa lê o aviso. A ficha, porém, já terá dito "Sessão corrigida: confirme no Timesheet": o texto é da S04.
+
+**Fora do meu alcance:** a recusa que só o servidor conhece chega ao adaptador, que relê o escritório, mas nenhuma tela assina `aoErro` do banco: a pessoa vê o dado voltar e a mensagem fica no console. É da casca do app (todos os módulos).
+
+Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo"), com o recorte das outras leituras do tempo: a pessoa, o Gestor da equipe que gere e o Administrador. Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), que pede só os de quem está na tela; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa). O `s06` retira `pulso_portal` da resposta da sincronização (como fora da demonstração) e confere que "Meu tempo" mostra os portais; sem a leitura, a checagem falha.
+
+### Ordem das travas na escrita genérica e conferência do vínculo
+
+| Achado | O que foi feito |
+| --- | --- |
+| `sessoes.decidirContestacao` pela operação genérica grava sem a trava da pessoa (409 de vez em quando) | Confirmado. Valia para todo `sessoes.*` e `itensConfirmacao.*` e para a gravação por linhas nas duas tabelas (só a demonstração aceita essas portas; as ferramentas `timesheet.*` já travavam). Agora a própria pessoa e os donos do que o comando cita são travados, em ordem, antes de carregar qualquer linha; `sessoes.reconstruir` trava todos, porque reescreve o período de todo mundo |
+| `vincular_dispositivo` ignora `validarApenas` e grava | A conferência só lê o código: não o gasta, não revoga navegador e não cria dispositivo |
+
+Testes em `servidor/test/timesheet-travas.test.ts`: cada um faz o que a derivação faz (pessoa, marca do dia, linhas) com o pedido disparado no meio e exige que ele espere **pela pessoa**. Sem o conserto, os cinco casos falham (409 nas ordens de trava; a conferência grava).
+
+### Uma ordem de travas só (`sessao_trabalho`, `item_confirmacao`, `derivacao_pendente`)
+
+A ordem: **trava de fechar** (só o fechamento e a reconstrução) → **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **mês** (o gatilho pega compartilhada; só o fechamento pega exclusiva) → **cadeia** do escritório → **marca do dia**, no commit. A derivação pega a marca antes das linhas; isso só é seguro porque quem trava linha de uma pessoa o faz com a trava dela e só pede a marca no commit.
+
+| Caminho | Ordem que segue |
+| --- | --- |
+| Derivação do relógio, por pessoa (`derivarPendentes`) | pessoa → marcas dela → sessões e itens dela |
+| Derivação de integrante | `integrante:<id>` → marcas dele → sessões dele |
+| Limpeza do relógio (`limparTimesheet`) | donos dos itens a vencer → itens |
+| `timesheet.confirmar_lote`, `marcar`, e `confirmar`/`descartar` de item | donos dos itens → itens → sessões dos dias → cadeia → marca |
+| `timesheet.confirmar`/`descartar` de sessão, `contestar`, `decidir_contestacao`, `revisar_anomalia`, `cronometro.parar` | dono da sessão → sessões do dia → cadeia → marca |
+| `timesheet.atribuir_artefato` | quem recebe e dono atual → item |
+| `timesheet.nao_era_esta` | quem pede e dono da sessão → sessões → itens |
+| `timesheet.lancar`, `lancamento.editar`, `lancamento.duplicar` | a própria pessoa → sessões → cadeia → marca |
+| `timesheet.fechar_mes` | trava de fechar → pessoas com marca no mês e donas de cronômetro esquecido → marcas → linhas (derivação) → mês (exclusiva) → encerra os esquecidos → cadeia |
+| `timesheet.reconstruir` de uma pessoa | trava de fechar → pessoa → itens a vencer → derivação → cadeia → marca |
+| `timesheet.reconstruir` do escritório | trava de fechar → todas as pessoas que vai marcar e as donas dos itens a vencer → itens → cadeia → marcas, por pessoa e dia |
+| Sinal de presença e pulsos da extensão | pessoa → marcas, em ordem de dia |
+| Genéricas `sessoes.*`, `itensConfirmacao.*` e gravação por linhas (só demonstração) | a própria pessoa e os donos citados → linhas → cadeia → marca |
+| Gatilhos de `evento` e `execucao` (qualquer ação) | cadeia → marca, no commit |
+| Restaurar a demonstração (`semearEscritorio`) | todas as pessoas e integrantes, os que há e os da semente → exclusão em cascata → inserções → cadeia → marca |
+
+| Impasse achado | O que foi feito |
+| --- | --- |
+| Lote do `s06` contra o relógio (rodada da BE-SYNC): no `backend` a tela manda `itensConfirmacao.confirmarLote` pela operação genérica, que travava o item sem a pessoa | A trava da genérica (seção acima). O caso "o relógio começa primeiro" dessa operação falha sem ela |
+| Gravar no próprio tempo contra qualquer outra ação da mesma pessoa: um lado marcava o dia e pedia a cadeia, o outro o contrário | Migração `20261223130001_e7a_travas_marca_no_fim.sql`: os três gatilhos `timesheet_pendente` viram gatilhos de restrição adiados |
+| Reconstrução do escritório, mesmo ciclo (grava a marca direto) | Trava a cadeia antes das marcas |
+| Fechamento contra reconstrução: um apagava a marca e pedia a cadeia no fim, a outra trancava a cadeia e esperava a marca | A reconstrução pega a trava do fechamento antes de tudo |
+| Relógio que refaz a véspera (marca no commit) contra reconstrução do escritório | A reconstrução trava as pessoas que vai marcar, antes da cadeia, e só marca quem travou |
+| Limpeza vencia itens sem a pessoa; fechamento encerrava cronômetro de conta desativada sem a pessoa | As duas travam antes; o fechamento também deixa de encerrar quando vai responder que ainda calcula |
+| Sinal de presença e pulsos marcavam sem a pessoa | Travam. Custo: o sinal espera enquanto o relógio deriva aquela pessoa |
+
+Custo: enquanto a reconstrução do escritório roda (um pedido), quem grava tempo ou manda sinal das pessoas do período espera por ela; uma reconstrução de uma pessoa espera o fechamento ou a reconstrução em andamento.
+
+**Limites conhecidos, sem mudança agora:**
+
+- O `statement_timeout` não corta gatilho adiado: um commit com 27 mil marcas da mesma pessoa e dia levou 12 s (medida da leitura independente). Nenhum caminho de hoje chega perto; uma importação futura grava em lotes.
+- Dois impasses que já existiam continuam (o banco recusa um dos lados, "tente de novo"): ação comum que trava a linha de `escritorio` contra o relógio da mesma pessoa; e o de três no dia 1º (fechamento, relógio e ação da pessoa).
+
+**Teste de outra trilha tocado:** `pacotes/cofre/testes/seguranca.test.ts` (BE-E4A), o caso "com o Timesheet". Ele provava que o mês fechado vale para `api_executor` e `worker_executor` inserindo `custo_hora` no mês fechado, que hoje passa por decisão. Passa a provar com `update` e `delete` de `custo_hora` e com inserção, mudança e exclusão em `sessao_trabalho`, e registra que a definição nova entra.
+
+**Restaurar a demonstração:** `semearEscritorio` (`servidor/src/banco/semear.ts`, arquivo da fundação, a pedido da coordenação) trava as pessoas e os integrantes, os que há e os da semente, antes de tudo, e o relógio passa a travar também o integrante. Há teste nas duas ordens. A repetição da rota no impasse vem com a leva 3 (#86).
+
+**Fechamento:** deriva no próprio pedido até 60 dias pendentes (eram 200, cerca de 19 s), por proposta da BE-SYNC: acima disso responde que ainda está calculando e o relógio termina.
+
+**Proposta, não feita: a semente não deveria marcar dia.** Depois de restaurar há 55 marcas; o relógio não cria nem muda sessão, mas cria 184 itens de confirmação sobre os 44 da semente. Isso já acontecia antes (a marca era imediata). Proposta: no fim de `semearEscritorio`, `set constraints all immediate` e apagar as marcas do escritório.
+
+**As genéricas e onde cada uma trava.** Nenhuma operação `sessoes.*` ou `itensConfirmacao.*` tinha preparação própria no `backend`; todas recebem a mesma (`travarDonos`, em `servidor/src/timesheet.ts`), chamada pelo executor dentro da transação e **antes de carregar qualquer linha**. Ela trava a própria pessoa e os donos das sessões e dos itens citados nos argumentos; `sessoes.reconstruir` trava todas. São elas:
+
+- `sessoes.`: `abrirAoVivo`, `arquivar`, `atualizar`, `confirmar`, `contestar`, `corrigir`, `criar`, `decidirContestacao`, `desarquivar`, `descartar`, `desfazerCriacao`, `duplicarManual`, `editarManual`, `estender`, `excluir`, `fecharAoVivo`, `lancarManual`, `mover`, `pararCronometro`, `reconstruir`, `reordenar`, `reverter`, `revisarAnomalia`, `sobrepostas`, `substituir`;
+- `itensConfirmacao.`: `arquivar`, `atribuir`, `atualizar`, `confirmar`, `confirmarLote`, `criar`, `desarquivar`, `descartar`, `desfazerCriacao`, `excluir`, `marcar`, `mover`, `reordenar`, `reverter`.
+
+A gravação por linhas trava do mesmo jeito (`prepararLinhasDoTimesheet`). `timesheet-travas.test.ts` confere que nenhuma genérica das duas famílias fica sem preparação.
+
+Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do relógio de verdade contra o lote (ferramenta e genérica) e contra o lançamento manual, **nas duas ordens**; um evento qualquer no meio do lançamento e da reconstrução; limpeza, fechamento e sinal. Tirando cada conserto, o caso dele falha.
+
+### Junção com a leva 2 (`backend` d7025fc4)
+
+- **Tela do módulo:** o mapa virou `traducao/timesheet.ts`, com a linha em `MODULOS`, e `CASOS` ganhou o primeiro arquivo de casos. A remoção do envelope `heild_tela` na rota direta saiu: a fundação tira num lugar só.
+- **Sincronização:** a linha provisória que o servidor não devolveu sai com `versao: 0`; o `porId` respeita `limpo` e continua guardando o que a fotografia traz (`pulso_portal`).
+- **Recusa:** o texto para a pessoa é o da fundação (`recusa.ts`); o que o lote pula diz quantos itens e o porquê, sem afirmar que nada foi gravado dos demais.
+- **Restauração:** a migração da fundação troca, sozinha, a marca antiga no gatilho de mês fechado deste módulo (conferido num banco recém-migrado). As migrações daqui não mudaram por isso.
+- **No que é da BE-SYNC (acréscimos):** `modulos.ts` ganhou `semLinha` e `cache` (o que a tradução do exemplo lê); a bancada passou a achar por `onde` a linha que nasce no servidor e a comparar só as chaves citadas de um campo JSON; `traducao-modulos.test.ts` usa o `cache`, põe a operação de mentira **na frente** e prova "sem tradução" com `pulsos.criar`, porque agora há um módulo de verdade em `MODULOS`.
+
+### Junção com o #65 (`backend` 1e1bd11d)
+
+- À mão só os contratos (`ferramentas.json`, `openapi.json`), gerados de novo pelo script.
+- A migração `20261223120000_e4a` reescreve `marcar_dia_da_sessao` e `recusar_competencia_fechada` a partir da definição que está no banco: a troca da marca de restauração da leva 2 se mantém, e as travas passam a valer também para `worker_executor`.
+- Nenhuma genérica `sessoes.*` ou `itensConfirmacao.*` tinha `preparar` próprio (conferido de novo aqui): as 39 recebem a que trava.
+- As duas migrações novas passaram a `20261223130000` e `20261223130001`, depois das que o `backend` já aplicou: a ordem é a mesma em banco novo e em banco já migrado. Regra para as próximas: carimbo posterior à última do `backend`.
+- **Marca que falha no commit** (os gatilhos são adiados): a escrita inteira se desfaz e a resposta é 409 `VERSAO_DESATUALIZADA`, "Outra gravação acontecia ao mesmo tempo: tente de novo". Há teste.
+- **Quem lê `derivacao_pendente` na transação em que escreve:** o fechamento do mês lê e apaga as marcas antes de qualquer escrita sua que marque dia, e não relê; a reconstrução insere as marcas direto; o relógio apaga e não relê. Nenhum caminho depende de ver a marca do gatilho antes do commit.
+
+### Rótulo da pausa da extensão
+
+`extensao.pausar` gravava "30 minutos" e "até religar"; a tela escreve "pausada por 30 min" e "até eu religar". Depois da releitura, "Meu tempo" mostrava "pausada 30 minutos". O servidor passou a gravar os rótulos da tela. Apareceu com a porta genérica fechada, em que a releitura chega antes (S06-A45).
+
+### Testes que dependiam da hora ou da data
+
+Varridos com o relógio do Node e do Postgres deslocado (14 momentos: almoço, virada do dia, do mês e do ano). Três testes mudaram, todos vindos do #66, sem tocar em código de produção:
+
+| Teste | O que dependia do relógio | Como ficou |
+| --- | --- | --- |
+| `timesheet-derivacao`, "o relógio de um passo demorado…" | trabalho em "agora + 2 a 8 min": falhava das 12h às 13h | começo do passo injetado, às 9h da véspera |
+| `timesheet-horas`, "cada corte volta só no trecho que cortou" | `dia(36)` e `dia(44)` contam para trás de hoje e, a partir de 24/12, caíam no dia fixo da semente | sai o tempo da semente dos usuários do arquivo |
+| `timesheet-api`, "o mês fechado vira fotografia…" | novembro de 2026 fixo saía dos 90 dias da reconstrução (01/02/2027) | o mês passado |
+
+### Vínculo de setor arquivado
+
+As consultas do módulo que listam a equipe de um setor passaram a ignorar o vínculo arquivado (`arquivado_em`), além do encerrado (`vigente_ate`), com teste. Dependiam disso:
+
+- os relatórios de cobertura e de integrantes (quem aparece na equipe);
+- o que o Gestor lê das linhas sem setor, ausência e pulsos, na sincronização e nas leituras;
+- registrar e cancelar ausência pelo Gestor;
+- o setor que a derivação e o lançamento atribuem à pessoa, que decide qual Gestor lê o tempo novo.
+
+**Fora do módulo:** o perfil da conta (`contaParaTela`, em `app/src/nucleo/mapeadores`) também não olhava `arquivado_em`; a leva 2 da BE-SYNC passa a ignorar o arquivado. `pacotes/processos/src/contexto.ts` já filtrava.
+
+### Custo-hora com vigência em mês fechado
+
+Decisão da coordenação: `custo_hora.definir` aceita. A fotografia do mês (`fechamento_timesheet`) guarda o custo-hora que usou, e relatório de mês fechado lê só a fotografia; muda o que está aberto. O evento diz quem definiu e desde que mês vale ("…definiu o custo-hora do escritório, com vigência desde 2026-09"), sem o valor. A migração `20261222140000_e7a_vigencia_custo_hora.sql` tira a inclusão do gatilho `competencia_fechada` de `custo_hora`; alterar ou apagar a definição de um mês fechado segue recusado. Prova em `timesheet-tela.test.ts`: rentabilidade e fotografia iguais antes e depois de duas definições novas.
+
+### Roteiros `s06` e `s06b` no modo `api`
+
+Passam inteiros nos dois modos (números na descrição do PR). Com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração), todas as checagens do Timesheet passam e os dois roteiros **param no último passo**, "Resetar o ambiente": o motor simulado do app (`app/src/ambiente/loja.tsx`) grava `item_fila` e `mensagem_integrante` ao abrir, a porta fechada recusa, e o aviso "Não foi gravado" (leva 2) cobre o botão. Não é do Timesheet; está em "O que falta" da BE-SYNC.
+
+Dois ajustes de roteiro vieram com o mapa da tela ligado:
+
+| Roteiro | O que era | Ajuste |
+| --- | --- | --- |
+| `s06`, "não era esta" (S06-A22) | o clique caía na sessão que a captura acabou de abrir, que só existe na tela: com o servidor ela é recusada, como a leitura do delta pediu | no modo `api`, o roteiro confere a recusa (nenhum item) e repete sobre a sessão que o servidor conhece |
+| `api-tela-ligada` (BE-SYNC), pausar e religar | esperava a chamada pela operação genérica (`vinculosExtensao`) | reconhece também `POST /v1/ferramentas/extensao.pausar`, que é o que a tela manda agora |
+
+As três que falhavam antes:
+
+| Checagem | O que era | Ajuste |
+| --- | --- | --- |
+| `s06` custo-hora | vigência em mês fechado | servidor (acima) |
+| `s06b` "lançar de novo o de ontem" | o roteiro copiava um lançamento para ontem e repetia por cima do original; o servidor não conta a hora duas vezes | **roteiro** (proposta): a cópia vai para um horário livre antes de repetir |
+| `s06b` "cronômetro conta" | a tela media do dia fixo da demonstração um início com a data real, e o intervalo de um segundo recomeçava a cada render | **tela** (proposta): só o cálculo e a dependência do efeito, em `lancamento.tsx` |
+
+A sessão "ao vivo" que a tela abre é só dela: ao servidor vai o sinal de presença, e a sessão de verdade sai da derivação. Até recarregar, as duas podem aparecer juntas.
+
+O que só o laboratório da extensão grava (`sessoes.atualizar`, os pulsos e os itens de portal e de conflito) não tem ferramenta: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
+
+Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados` (com `encerrado: true` o item só se encerrou, porque o tempo já estava resolvido, e o adaptador não avisa erro); `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+
+Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparecia como "recusada por…", sem falar do ajuste; a tela agora mostra `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
 
 Da quinta revisão: `contestacao` pode vir com `anteriores[]`, `ajuste` e `so_gestor`; uma sessão ajustada continua com `status: 'recusada'` (o pedido foi recusado) e a tela deve mostrar também o `ajuste`. `decidir_contestacao` numa sessão já ajustada exige `ajuste`.
 
@@ -278,10 +464,11 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `itensConfirmacao.confirmarLote`, `.marcar`, `.atribuir` | `timesheet.confirmar_lote`, `.marcar`, `.atribuir_artefato` |
 | `sessoes.descartar`, `itensConfirmacao.descartar` | `timesheet.descartar` |
 | `sessoes.contestar`, `.decidirContestacao`, `.revisarAnomalia` | `timesheet.contestar`, `.decidir_contestacao`, `.revisar_anomalia` |
-| `sessoes.criar`/`.atualizar` do lançamento manual (s06b) | `timesheet.lancar`, `.lancamento.editar`, `.lancamento.duplicar`, `.cronometro.parar` |
+| `sessoes.lancarManual`, `.editarManual`, `.duplicarManual`, `.pararCronometro`, `sessoes.criar` (classificar intervalo) | `timesheet.lancar`, `.lancamento.editar`, `.lancamento.duplicar`, `.cronometro.parar` |
 | `sessoes.reconstruir` | `timesheet.reconstruir` (do escritório inteiro, só agenda) |
+| Leitura dos pulsos | `timesheet.listar_pulsos` |
 | `sessoes.abrirAoVivo`, `.estender`, `.fecharAoVivo` (`captura.tsx`) | **Desligar no modo `api`** e mandar `atividade.pulso` (`tela`, `cliente_id?`, `tarefa_id?`), no máximo 1 por minuto, com ação nos últimos 60 s |
-| `itensConfirmacao.criar` | Nada: os itens saem da derivação |
+| `itensConfirmacao.criar` | `timesheet.nao_era_esta` para o "Não era esta"; os outros tipos saem da derivação |
 | `ausencias.criar`, `ausencias.atualizar`/arquivar | `ausencia.registrar`, `ausencia.cancelar` |
 | `custosHora.criar` | `custo_hora.definir` |
 | `duracoesPadrao.atualizar`, ajustes do módulo | `timesheet.configurar` (e `timesheet.calibrar`) |
@@ -309,10 +496,24 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `pacotes/dominio/src/index.ts` | exporta `atividadeTs` (o setor de cada atividade) |
 | `pacotes/dominio/src/portais.ts` (novo), `index.ts`, `package.json` e `package-lock.json` | a regra de domínio de portal e a dependência `tldts` (lista de sufixos públicos) |
 | `pacotes/dominio/src/index.ts` e `ferramentas.ts` | exporta `configTimesheet`; `registrarFerramentaTipada` aceita leitura |
-| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `HE001` → `COMPETENCIA_FECHADA`; a violação de `e7a_horas_sem_sobreposicao` → `REGRA_DE_NEGOCIO`; evento do custo-hora sem o valor |
+| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `prepararLinhasDoTimesheet` antes da gravação por linhas; `HE001` → `COMPETENCIA_FECHADA`; a violação de `e7a_horas_sem_sobreposicao` → `REGRA_DE_NEGOCIO`; evento do custo-hora sem o valor |
 | `servidor/src/app.ts` e `contratos.ts` | rotas, relógio e ferramentas diretas; operações internas fora da lista e dos contratos |
 | `servidor/tsconfig.json`, `package.json`, `package-lock.json` | o pacote novo |
 | `servidor/contratos/*.json` | regenerados |
+| `app/src/nucleo/banco/traducao.ts` (BE-SYNC) | marcas opcionais em `Traducao` e o tipo `Obter` exportado |
+| `app/src/nucleo/banco/traducao/modulos.ts` (BE-SYNC) | a linha do Timesheet em `MODULOS`; `semLinha` e `cache` na operação |
+| `servidor/test/telas/{bancada.ts, casos.ts}` e `traducao-modulos.test.ts` (BE-SYNC) | `onde` e recorte de JSON na bancada; a linha do Timesheet em `CASOS`; o teste comum pronto para um módulo de verdade |
+| `app/src/nucleo/banco/api.ts` (BE-SYNC) | as três marcas na fila; a linha que o servidor não devolveu sai do cache; `recusados` do lote vira aviso; `pulso_portal` em `LISTA_DA_TABELA`, sem perder o que a fotografia da demonstração já trouxe |
+| `pacotes/dominio/src/index.ts` | exporta `novoId` |
+| `app/src/telas/timesheet/{dados.ts, acoes.tsx, MeuTempoTela.tsx}` e `modelo/entidades.ts` | o texto do ajuste depois da recusa (`contestacao.ajuste` e `.volta`) |
+| `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo" |
+| `app/scripts/s06b-lancamento-manual.cjs` | a cópia de ontem vai para um horário livre antes de repetir |
+| `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro |
+| `app/src/nucleo/banco/api.ts` e `traducao.ts` (BE-SYNC), na leitura do #83 | validade na fila (`vale_ms` → `vence`); a recusa da tradução (`ErroRegra`) chega à tela; mensagem da porta genérica |
+| `app/src/telas/timesheet/{captura.tsx, captura-linha.ts, configuracao.tsx, lancamento.tsx}` | reabrir a ao vivo que deixou de contar; o aviso do "não era esta" recusado; a gaveta de vínculo com o servidor; o aviso do custo-hora de mês fechado; os ids das capturas mostradas |
+| `app/src/nucleo/banco/api.ts` (BE-SYNC), na leitura do delta | o aviso do lote leva todos os motivos |
+| `app/scripts/s06-timesheet.cjs`, na leitura do #83 | no modo `api`, confere a explicação do vínculo em vez dos passos simulados |
+| `app/scripts/s06-timesheet.cjs` e `api-tela-ligada.cjs` (BE-SYNC), na junção | ver "Roteiros `s06` e `s06b`": o "não era esta" da sessão que só existe na tela e a chamada de pausar |
 
 ## Desvios do desenho e propostas
 
@@ -322,12 +523,12 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 2 | A derivação roda num relógio do processo da API, não num trabalhador do pg-boss | Menos peça; é repetível e trava por linha. Trocar quando houver mais de uma instância pesada |
 | 3 | Onde há sinal, o tempo é medido e para pela inatividade configurada. Onde só há eventos, iniciar até concluir vira sessão `estimada` (teto de 6 h, fora do almoço; sobra menor que 10 min ao lado do medido é pausa), fora de custo até a confirmação | Aceito pela coordenação e revisto no achado 7. **Proposta:** não estimar no almoço. A tela calcula o mês aberto no navegador e ainda soma as estimadas: no modo `api`, usar `timesheet.relatorio.rentabilidade` |
 | 4 | Pausar a extensão não grava evento nem guarda histórico: fica só a pausa atual | Aceito pela coordenação: pausa é direito, não dado de desempenho |
-| 5 | A escrita genérica de sessão e item continua valendo **só na demonstração** | A fundação fecha a porta genérica fora dela; as telas do Timesheet ainda não foram traduzidas |
+| 5 | A escrita genérica de sessão e item continua valendo **só na demonstração** | A fundação fecha a porta genérica fora dela; as telas chamam as ferramentas, e só o laboratório da extensão segue por ela |
 | 6 | Na demonstração, as outras tabelas do módulo seguem na escrita genérica, com trava por setor e papel | A trava de período fechado é do banco e vale por este caminho também |
 | 7 | **A confirmar com o dono** (a coordenação leva): o Gestor lê `custo_hora` pela sincronização; o plano propõe só o Administrador (adendo de 15/11 do subplano 05) | A restrição está pronta atrás da configuração. Recomendo ligar |
 | 8 | Ausência inteira: a pessoa, o Administrador e o Gestor do setor dela. O colega recebe só as datas, como `ausente` | Decisão da coordenação na terceira revisão |
 | 9 | A renovação sucessiva estende o prazo de 30 dias | É o que dá sentido ao giro: aparelho em uso não pede vínculo novo |
-| 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 200 dias na fila | Não cabem no tempo de um pedido |
+| 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 60 dias na fila | Não cabem no tempo de um pedido |
 | 11 | **Proposta, aceita pela coordenação, a conferir no piloto:** `portais[].dominios` das SEFAZ leva `portal.fazenda.sp.gov.br`, `*.fazenda.sp.gov.br`, `*.fazenda.mg.gov.br`, `*.fazenda.pr.gov.br`, `*.sef.sc.gov.br` e `*.sefaz.rs.gov.br`; a NFS-e, `www.nfse.gov.br` e `*.nfse.gov.br` | Os demais portais da semente: `cav.receita.fazenda.gov.br`, `www8.receita.fazenda.gov.br`, `login.esocial.gov.br` e `fgtsdigital.sistema.gov.br`. SEFAZ e NFS-e são a mesma lista que a extensão embute |
 | 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
 | 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
@@ -336,9 +537,10 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 ## O que falta
 
-- **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado.
+- **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado. **Resíduo ligado a isso (pendência do dono):** a sessão contestada que cruza a virada e fica fora do fechamento deixa o trecho dela no mês aberto sem como lançar (desvio 15).
 
-- **Tela:** traduzir as operações do Timesheet para as ferramentas (tabela acima) e a página `extensao/vincular`.
+- **O "hoje" fixo das telas:** elas usam 18/11/2026 também fora da demonstração (em todos os módulos). No Timesheet, o cronômetro parado cai na data real e não aparece em "hoje". Pede uma decisão da fundação.
+- **Aviso de recusa na tela:** ninguém assina `aoErro` do banco (casca do app).
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.
