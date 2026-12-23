@@ -192,6 +192,21 @@ const { chromium } = require('playwright')
   ok(/Bruno Costa/.test(await p.getByTestId('ts-manual-equipe').innerText()), 'Gestor vê na Equipe a proporção entre manual e automático')
   await shot('equipe')
 
+  // 9b. Tempo interno nunca é faturável: travado, com o motivo, e gravado como não faturável
+  await ir('timesheet/meu?cliente=todos')
+  await p.getByRole('button', { name: 'Lançar tempo' }).first().click()
+  await espera(300)
+  const faturavel = dialogo().getByRole('switch', { name: 'Faturável' })
+  await dialogo().getByLabel('Cliente', { exact: true }).selectOption('c1')
+  await escolher(dialogo().getByLabel('Atividade', { exact: true }), /Emissão de guia no portal/)
+  ok(await faturavel.isEnabled(), 'com cliente e atividade de cliente, "Faturável" pode ser ligado')
+  await escolher(dialogo().getByLabel('Cliente', { exact: true }), /[Ii]nterno/)
+  await espera(200)
+  ok(!(await faturavel.isEnabled()) && (await faturavel.getAttribute('aria-checked')) === 'false', 'sem cliente, "Faturável" fica desligado e travado')
+  ok(await dialogo().getByText(/Tempo interno nunca é faturável/).count(), 'e a tela diz por quê')
+  await p.keyboard.press('Escape')
+  await espera(300)
+
   // 10. Persistência, Membro e celular
   await p.reload()
   await pronto()

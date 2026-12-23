@@ -4,7 +4,7 @@
 // largura × densidade de cada ficha (lida do próprio Lab, window.__fichasLab),
 // por amostragem combinatória por pares (todo par de valores de dois eixos
 // aparece em pelo menos um caso, então todo estado aparece em toda largura).
-// Telas: as 67 rotas do qa-interface.cjs, em cinco larguras e quatro variantes
+// Telas: as 67 rotas do qa-interface.cjs, em seis larguras e quatro variantes
 // (demonstração; escritório pequeno, com as listas quase vazias; "ver como"
 // Membro; modo escuro).
 //
@@ -17,7 +17,7 @@
 //   URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs <pasta-fora-do-git> [opções]
 //     --frente=lab|telas|widgets|ambas|tudo   (padrão: ambas = lab e telas; tudo = as três)
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
-//     --larguras=390,1440        (padrão: 390,768,1024,1440,1920)
+//     --larguras=390,1440        (padrão: 390,768,1024,1080,1440,1920)
 //     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
 //     --variantes=cen:i50,cen:i15.tl.ve:escuro   telas reais com um cenário de dados (semente/cenario.ts): abre o
 //                                escritório `esc-cenario:<nome>` só em memória, com a moldura e as rotas de verdade
@@ -49,8 +49,8 @@ const opcao = (nome, padrao) => {
 const frente = opcao('frente', 'ambas')
 const filtro = opcao('filtro', '') ? new RegExp(opcao('filtro', '')) : null
 const base = process.env.URL_APP || 'http://localhost:6300/'
-const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1440: { h: 900 }, 1920: { h: 1080 } }
-const larguras = opcao('larguras', '390,768,1024,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
+const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1080: { h: 810 }, 1440: { h: 900 }, 1920: { h: 1080 } }
+const larguras = opcao('larguras', '390,768,1024,1080,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
 const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro').split(',')
 const escreverDoc = process.argv.includes('--doc')
 const temas = ['fabrica', 'horizonte', 'verde-campo', 'condesp', 'requinte']
@@ -387,12 +387,16 @@ async function frenteTelas(navegador) {
           if (r.app && !entrouApp) {
             await entrarApp(p, base).catch(() => {})
             entrouApp = true
-            // Quem não entrou mede a tela de entrada, e não as abas: o relatório diz.
-            if (await p.getByLabel('WhatsApp ou e-mail').count()) resultado.telas.semPasso = [...(resultado.telas.semPasso ?? []), `#/app#entrar · ${variante} · ${largura}`]
           }
           erros.length = 0
           await p.goto(base + r.rota)
           await espera(p, 1700)
+          // Prova de que entrou: o menu do app à vista. Sem ele, o que está na tela é a entrada (ou outra tela), não a aba:
+          // não conta, e a rodada falha com a lista.
+          if (r.app && !(await p.getByRole('navigation', { name: 'Menu do app' }).count())) {
+            resultado.telas.naoMedidas = [...(resultado.telas.naoMedidas ?? []), `${r.rota} · ${variante} · ${largura}`]
+            continue
+          }
           if (r.contratante !== undefined && r.contratante !== contexto) {
             // A frente e o contexto ficam lembrados: só troca quando muda.
             if (!(await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).count())) continue
@@ -454,7 +458,7 @@ async function frenteTelas(navegador) {
 
 /* ---------- Frente 3: os widgets reais com os cenários de dados ---------- */
 
-const PESO = { sobreposicao: 4, 'dado-cru': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
+const PESO = { sobreposicao: 4, 'dado-some': 4, 'lista-sem-teto': 3, 'dado-cru': 4, plural: 2, 'botao-editar': 2, 'corte-livre': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
 
 async function frenteWidgets(navegador) {
   const { ctx, p } = await novoContexto(navegador, 1440)
@@ -462,7 +466,7 @@ async function frenteWidgets(navegador) {
   await p.waitForFunction(() => Array.isArray(window.__widgetsLab) && window.__widgetsLab.length > 0, null, { timeout: 60000 })
   const widgets = (await p.evaluate(() => window.__widgetsLab)).filter((w) => !filtro || filtro.test(w.chave))
   await ctx.close()
-  const principais = larguras.filter((l) => [390, 1024, 1440].includes(l))
+  const principais = larguras.filter((l) => [390, 1024, 1080, 1440].includes(l))
   const extras = larguras.filter((l) => !principais.includes(l))
   const porLargura = Object.fromEntries(larguras.map((l) => [l, []]))
   for (const w of widgets) {
@@ -642,7 +646,7 @@ function resumo() {
           '',
         ]
       : []),
-    `Erros de página (JavaScript): ${resultado.errosDePagina.length}.`,
+    `Erros de página (JavaScript): ${resultado.errosDePagina.length}. Casos sem medir: ${(telas.naoMedidas ?? []).length}.`,
   ].join('\n')
 }
 
@@ -684,6 +688,11 @@ function resumo() {
   const md = resumo()
   fs.writeFileSync(path.join(pasta, 'resumo.md'), md + '\n')
   console.log('\n' + md)
+  const naoMedidas = resultado.telas.naoMedidas ?? []
+  if (naoMedidas.length) {
+    console.error(`\nFALHA: o app do cliente não abriu e ${naoMedidas.length} ${naoMedidas.length === 1 ? 'caso ficou' : 'casos ficaram'} sem medir:\n${naoMedidas.map((x) => '  ' + x).join('\n')}`)
+    process.exitCode = 1
+  }
   if (escreverDoc) {
     const doc = path.join(__dirname, '..', '..', 'docs', 'wireframe', 'UI_LAB_QA.md')
     const atual = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : '# QA do UI Lab\n\n<!-- contagem:inicio -->\n<!-- contagem:fim -->\n'

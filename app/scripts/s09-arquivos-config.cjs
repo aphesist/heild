@@ -196,7 +196,7 @@ const { chromium } = require('playwright')
   await ir('#/inicio/time?integrante=i-geral')
   await shot('cartao-importacao')
   await p.getByRole('button', { name: /^Aprovar os/ }).last().click({ timeout: 8000 })
-  ok(await visivel(/cliente\(s\) importado\(s\)/, 5000), 'aprovar o cartão grava os clientes importados')
+  ok(await visivel(/clientes? importados?/, 5000), 'aprovar o cartão grava os clientes importados')
 
   // 7. Usuários: convite com modelo e cancelamento com desfazer
   await ir('#/config/usuarios')

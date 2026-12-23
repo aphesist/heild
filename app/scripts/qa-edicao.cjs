@@ -6,16 +6,20 @@
 //   - Esc fecha e o foco volta ao gatilho;
 //   - sem erro no console;
 //   - hora, limpar na data e cor livre gravam o que devem por teclado, toque e escrita.
-// Uso: node scripts/qa-edicao.cjs [--larguras=390,768,1440] [--saida=pasta]
+// E, nas telas reais, em todo valor editável do sistema (lib/desfazer-e-voltar.cjs):
+//   - editar e desfazer deixa as linhas idênticas às de antes, o registro inteiro;
+//   - editar, sair da tela, recarregar e voltar mostra o valor novo.
+// Uso: node scripts/qa-edicao.cjs [--larguras=390,768,1440] [--saida=pasta] [--so=lab|telas] [--filtro=<regex da tela>]
 // Variável URL_APP (padrão http://localhost:6300/). Sai com código 1 se achar falha.
 const fs = require('fs')
 const path = require('path')
 const { chromium } = require('playwright')
 const { entrar } = require('./lib/entrar.cjs')
+const { conferirRoteiro } = require('./lib/desfazer-e-voltar.cjs')
 
-const opcao = (n, padrao) => (process.argv.find((a) => a.startsWith(`--${n}=`)) ?? `=${padrao}`).split('=')[1]
+const opcao = (n, padrao) => (process.argv.find((a) => a.startsWith(`--${n}=`)) ?? `--${n}=${padrao}`).slice(n.length + 3)
 const base = process.env.URL_APP || 'http://localhost:6300/'
-const alturas = { 390: 844, 768: 1024, 1024: 768, 1440: 900 }
+const alturas = { 390: 844, 768: 1024, 1024: 768, 1080: 810, 1440: 900 }
 const larguras = opcao('larguras', '390,768,1440').split(',').map(Number).filter((l) => alturas[l])
 const saida = opcao('saida', path.join(__dirname, '..', '..', 'docs', 'wireframe', 'qa-edicao'))
 const tipos = ['escolha', 'multipla', 'intervalo', 'numero', 'dinheiro', 'data', 'competencia', 'entidade', 'cor', 'texto', 'plano', 'hora', 'data-limpar', 'cor-livre']
@@ -236,7 +240,27 @@ async function comportamento(p, largura, registrar) {
           }
     await ctx.close()
   }
-  await Promise.all(larguras.flatMap((largura) => [usar(largura), medir(largura)]))
+  const so = opcao('so', '')
+  if (so !== 'telas') await Promise.all(larguras.flatMap((largura) => [usar(largura), medir(largura)]))
+  if (so !== 'lab') {
+    let telas = 0
+    const notas = []
+    await conferirRoteiro({
+      navegador,
+      base,
+      filtro: opcao('filtro', '') ? new RegExp(opcao('filtro', '')) : null,
+      registrar: (nome, problema, nota) => {
+        casos++
+        telas++
+        if (nota) notas.push(`${nome}: ${nota}`)
+        if (!problema) return
+        falhas.push({ nome, problemas: [problema] })
+        console.log(`- ${nome}: ${problema}`)
+      },
+    })
+    console.log(`Desfazer e voltar nas telas: ${telas} casos`)
+    if (process.argv.includes('--notas')) for (const n of notas) console.log(`  nota: ${n}`)
+  }
   await navegador.close()
   const resumo = { geradoEm: new Date().toISOString(), casos, falhas: falhas.length, lista: falhas }
   fs.writeFileSync(path.join(saida, 'resumo.json'), JSON.stringify(resumo, null, 2))
