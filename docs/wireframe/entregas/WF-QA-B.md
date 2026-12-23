@@ -34,6 +34,8 @@ Branch `wf-qa-b`, a partir do `wireframe`, com o `wf-qa-a` junto (seletor de hor
 ### Pedidos da coordenação depois da entrega
 
 - **Borda esmaecida da `ListaRolavel`:** vem da `AreaRolagem` (`lib/esmaecer-rolagem.ts` e `index.css`), que esmaece só o lado que tem mais conteúdo. A ficha "Lista com teto" do Lab mostra 0, 1, 8 (teto exato), 9 e 200 itens; o `qa-financeiro-bpo` confere todos em claro, em escuro e no toque. No fim da lista, o dedo passa a rolar a página.
+- **Última linha cortada e rodapé:** havendo mais do que cabe, o teto recua até dois terços da última linha, que aparece esmaecendo, e o rodapé diz "8 de 200". A regra `rolagem-sem-esmaecido` do `lib/detector.cjs` passou a exigir conteúdo sob o esmaecido, e acusa a versão anterior da lista.
+- **Cenário de 0 itens:** as autorizações de Pix Automático saem dos contratos do cenário (antes, 41 fixas); com 0, a tela diz "nenhum cliente autorizou ainda".
 - **Botão apagado diz o que falta:** `Falta` (`financeiro/comum.tsx`) lista o que falta acima do botão; nos formulários longos o aviso fica junto do campo obrigatório. Campos que nasciam em vermelho (motivo, comprovante, dados do banco) agora mostram ajuda.
 - **Avisos flutuantes:** o `ui-lab-qa.cjs` espera os avisos pararem e, se dois aparecem sobrepostos, mede de novo. O cenário de 200 itens passou de 9 para 0.
 

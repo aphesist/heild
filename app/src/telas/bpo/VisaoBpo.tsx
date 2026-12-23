@@ -642,7 +642,7 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
             </>
           ) : (
             <Caixa className="gap-0 p-0 sm:p-0">
-              <ListaRolavel principal className="mx-0 max-h-[70vh] px-0">
+              <ListaRolavel principal rente className="max-h-[70vh]">
                 <ul className="divide-border/70 flex flex-col divide-y" aria-label="Empresas do BPO">
                   {lista.map((e) => {
                     const acoes: AcaoMenu[] = [

@@ -81,6 +81,9 @@ async function vazio(p) {
     // Nenhum card só com o título e a descrição: ou tem conteúdo ou explica o vazio.
     ok(t.trim().length > 60, `vazio ${r}: a tela se explica`)
   }
+  await ir(p, '#/financeiro/cobranca')
+  const pix = await p.locator('main').innerText()
+  ok(!/\b41\b/.test(pix) && /nenhum cliente autorizou ainda/i.test(pix), 'vazio: sem contratos, nenhuma autorização de Pix Automático')
   await ir(p, '#/financeiro/conciliacao')
   ok(await p.getByText(/Nenhuma regra ainda/).count(), 'vazio: Regras de categorização explicam de onde vem a primeira')
 }
@@ -205,7 +208,12 @@ const lista = (modo) => async (p) => {
     p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el) => {
       const e = getComputedStyle(el)
       const n = (v) => parseFloat(e.getPropertyValue(v)) || 0
-      return { rola: el.scrollHeight - el.clientHeight, topo: Math.max(n('--esmaecer'), n('--esmaecer-js-topo')), fim: Math.max(n('--esmaecer-fim'), n('--esmaecer-js-fim')), mascara: e.maskImage !== 'none' }
+      const borda = el.getBoundingClientRect().bottom
+      const cortada = [...el.querySelectorAll('li')].some((l) => {
+        const r = l.getBoundingClientRect()
+        return Math.abs(r.top + (r.height * 2) / 3 - borda) < 2
+      })
+      return { rola: el.scrollHeight - el.clientHeight, topo: Math.max(n('--esmaecer'), n('--esmaecer-js-topo')), fim: Math.max(n('--esmaecer-fim'), n('--esmaecer-js-fim')), mascara: e.maskImage !== 'none', cortada, conta: document.querySelector('[data-conta-lista]')?.textContent ?? '' }
     })
   const rolar = (y) => p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el, y) => el.scrollTo(0, y < 0 ? el.scrollHeight : y), y)
   for (const n of [0, 1, 8, 9, 200]) {
@@ -216,7 +224,7 @@ const lista = (modo) => async (p) => {
     }
     const m = await medir()
     const cabe = n <= 8
-    ok(cabe ? m.rola === 0 && !m.topo && !m.fim : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo só o fim esmaece'}`, JSON.stringify(m))
+    ok(cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
     if (cabe) continue
     await rolar(n === 9 ? 24 : 2000)
     await espera(p, 200)
@@ -225,7 +233,7 @@ const lista = (modo) => async (p) => {
     await rolar(-1)
     await espera(p, 200)
     const fim = await medir()
-    ok(fim.topo > 0 && fim.fim < 1, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
+    ok(fim.topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
   }
 }
 

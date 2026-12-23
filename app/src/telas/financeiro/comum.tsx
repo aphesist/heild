@@ -1,5 +1,5 @@
 import { ArrowsClockwiseIcon, BankIcon, DownloadSimpleIcon, GavelIcon, GearSixIcon, ListBulletsIcon, ReceiptIcon, ScalesIcon, TableIcon, UploadSimpleIcon } from '@phosphor-icons/react'
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -33,14 +33,79 @@ export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-
 /** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
 export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
 
+/** Onde a última linha é cortada. Na metade exata o esmaecido (44px) apagaria o texto; a dois terços ele ainda se lê sumindo. */
+const CORTE = 2 / 3
+
+/** As linhas da lista: os filhos do primeiro elemento (`ul`, `ol` ou a pilha de cartões). */
+const linhasDe = (el: HTMLElement) => [...(el.firstElementChild?.children ?? [])] as HTMLElement[]
+
 /**
  * Lista que pode crescer muito: até o teto, a altura do que carrega; além dele,
  * rola dentro do card, com o esmaecido (nunca empurra a página nem corta seco).
- * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro.
+ * O teto recua até dois terços da última linha que cabe: a linha cortada e esmaecida
+ * mostra que há mais, mesmo quando o teto cairia no fim exato de uma linha. O
+ * rodapé diz até qual item a pessoa vê e quantos são ("8 de 200").
+ * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro; `rente`
+ * é para a lista que já vai de borda a borda do card.
  */
-export function ListaRolavel({ children, principal, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; className?: string }) {
-  // No toque, a área de 44px do último botão passa do fim da lista: sem esta folga ela rolaria alguns pixels à toa, com o esmaecido aceso.
-  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh] pointer-coarse:max-h-[calc(72vh+0.875rem)] sm:pointer-coarse:max-h-[calc(60vh+0.875rem)]' : 'max-h-96 pointer-coarse:max-h-[calc(24rem+0.875rem)]', className)}>{children}</AreaRolagem>
+export function ListaRolavel({ children, principal, rente, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; rente?: boolean; className?: string }) {
+  const area = useRef<HTMLElement | null>(null)
+  const [conta, setConta] = useState<{ ate: number; total: number } | null>(null)
+  const contar = useCallback(() => {
+    const el = area.current
+    if (!el) return
+    const linhas = linhasDe(el)
+    const rola = el.scrollHeight > el.clientHeight + 1 && linhas.length > 1
+    const fim = el.getBoundingClientRect().bottom - 4
+    const ate = rola ? linhas.filter((l) => l.getBoundingClientRect().top < fim).length : 0
+    setConta((c) => (!rola ? null : c?.ate === ate && c.total === linhas.length ? c : { ate, total: linhas.length }))
+  }, [])
+  const ajustar = useCallback(() => {
+    const el = area.current
+    if (!el) return
+    const rolado = el.scrollTop
+    el.style.maxHeight = ''
+    const teto = parseFloat(getComputedStyle(el).maxHeight)
+    if (el.scrollHeight > teto + 1) {
+      const topo = el.getBoundingClientRect().top - el.scrollTop
+      let altura = 0
+      for (const l of linhasDe(el)) {
+        const r = l.getBoundingClientRect()
+        const y = r.top + r.height * CORTE - topo
+        // Com menos de 60px escondidos o esmaecido encolhe e cai no respiro: fica na linha anterior.
+        if (y > teto || (altura && el.scrollHeight - y < 60)) break
+        altura = y
+      }
+      if (altura) el.style.maxHeight = `${altura}px`
+    }
+    if (el.scrollTop !== rolado) el.scrollTop = rolado
+    contar()
+  }, [contar])
+  useLayoutEffect(() => {
+    ajustar()
+    const lista = area.current?.firstElementChild
+    if (!lista || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(ajustar)
+    ro.observe(lista)
+    window.addEventListener('resize', ajustar)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', ajustar)
+    }
+  }, [ajustar, children])
+  return (
+    <>
+      {/* No toque, a área de 44px do último botão passa do fim da lista: sem a folga de 14px ela rolaria à toa, com o esmaecido aceso. */}
+      <AreaRolagem ref={area} onScroll={contar} className={cn(!rente && '-mx-2 px-2', 'pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh] pointer-coarse:max-h-[calc(72vh+0.875rem)] sm:pointer-coarse:max-h-[calc(60vh+0.875rem)]' : 'max-h-96 pointer-coarse:max-h-[calc(24rem+0.875rem)]', className)}>
+        {children}
+      </AreaRolagem>
+      {conta && (
+        <p data-conta-lista="" className={cn('text-muted-foreground pt-1 text-xs tabular-nums pointer-coarse:pt-4.5', rente && 'px-4 pb-3 sm:px-5')}>
+          {conta.ate.toLocaleString('pt-BR')} de {conta.total.toLocaleString('pt-BR')}
+        </p>
+      )}
+    </>
+  )
 }
 
 /**

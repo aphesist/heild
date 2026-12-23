@@ -1451,7 +1451,7 @@ Formato de cada registro:
 
 #### 2026-12-22 · WF-QA-B · Listas longas com teto e "Mostrar mais"; cartões em pilhas
 
-- **Decisão:** no Financeiro e no BPO, lista dentro de card rola por dentro a partir de um teto (`ListaRolavel`) e lista de cards cresce por etapas (`MostrarMais`). Cards de alturas diferentes ficam em pilhas (`DuasPilhas` ou `Colunas`), com a ordem de leitura por linha. Nenhum card estica para igualar o vizinho. A borda da lista esmaece só do lado que tem mais conteúdo, e no fim dela a rolagem passa para a página (ficha "Lista com teto" no Lab).
+- **Decisão:** no Financeiro e no BPO, lista dentro de card rola por dentro a partir de um teto (`ListaRolavel`) e lista de cards cresce por etapas (`MostrarMais`). Cards de alturas diferentes ficam em pilhas (`DuasPilhas` ou `Colunas`), com a ordem de leitura por linha. Nenhum card estica para igualar o vizinho. Quando há mais do que cabe, a última linha aparece cortada e esmaecida e um rodapé diz quantos são ("8 de 200"). A borda da lista esmaece só do lado que tem mais conteúdo, e no fim dela a rolagem passa para a página (ficha "Lista com teto" no Lab).
 - **Por quê:** com 200 itens a página passava de dezenas de telas, e a grade deixava vão sob o card mais curto.
 - **Telas e ações:** todas as abas do Financeiro e do BPO.
 - **Impacto no plano:** nenhum (só desenho).

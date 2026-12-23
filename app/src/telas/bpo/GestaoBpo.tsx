@@ -648,7 +648,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
             </div>
           </Caixa>
           <Caixa className="gap-0 p-0 sm:p-0">
-            <ListaRolavel principal className="mx-0 max-h-[70vh] px-0">
+            <ListaRolavel principal rente className="max-h-[70vh]">
               <ul className="divide-border/70 flex flex-col divide-y" aria-label="Volume por empresa">
                 {lista.map((e) => {
                   const exc = excedenteDe(e)

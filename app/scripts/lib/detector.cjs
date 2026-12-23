@@ -2,7 +2,7 @@
 // roda dentro da página (page.evaluate) e devolve os achados por regra:
 //   texto-cortado          texto cortado sem reticências, ou com reticências e sem título
 //   sobreposicao           dois irmãos que se cobrem (inclui o conteúdo que vaza para o vizinho)
-//   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada)
+//   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada, ou esmaecendo o vazio entre duas linhas)
 //   rolagem-lateral        a página rola de lado, ou o conteúdo é mais largo que a área e some
 //   toque                  alvo de toque menor que 44px (só nas larguras com toque)
 //   contraste              texto abaixo do AA (4,5:1; 3:1 no texto grande)
@@ -262,6 +262,23 @@ function detectar(opcoes) {
         const abaixo = el.scrollHeight - el.clientHeight - el.scrollTop > 4
         const fim = Math.max(px(s.getPropertyValue('--esmaecer-fim')), px(s.getPropertyValue('--esmaecer-js-fim')))
         if (abaixo && fim < 1) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o fim não esmaece: ${desc(el)}`, el)
+        // Lista dentro da página: o esmaecido precisa cair sobre algo que se vê. Se cai no respiro entre duas linhas, nada diz que há mais.
+        // Vale a metade de baixo da faixa: na de cima o texto ainda está quase inteiro e não parece cortado.
+        else if (abaixo && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
+          const b = el.getBoundingClientRect()
+          const naFaixa = (r) => r.width > 2 && Math.min(r.bottom, b.bottom - 4) - Math.max(r.top, b.bottom - fim / 2) >= 4
+          const visto = [...el.querySelectorAll('*')].some((f) => {
+            if (!naFaixa(f.getBoundingClientRect())) return false
+            if (/^(svg|IMG|CANVAS|INPUT|BUTTON)$/.test(f.tagName)) return true
+            return [...f.childNodes].some((t) => {
+              if (t.nodeType !== 3 || !t.data.trim()) return false
+              const faixa = document.createRange()
+              faixa.selectNodeContents(t)
+              return [...faixa.getClientRects()].some(naFaixa)
+            })
+          })
+          if (!visto) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o esmaecido cai no vazio entre as linhas: ${desc(el)}`, el)
+        }
       }
       if (x) {
         const direita = el.scrollWidth - el.clientWidth - el.scrollLeft > 4

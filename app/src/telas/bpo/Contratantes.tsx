@@ -128,7 +128,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
           <span className="text-right">Margem</span>
           <span />
         </div>
-        <ListaRolavel principal className="mx-0 px-0">
+        <ListaRolavel principal rente>
           <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contratantes">
             {contratantes.map((c) => (
               <li key={c.id} className="grid grid-cols-2 items-center gap-3 px-4 py-3 text-sm sm:px-5 lg:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_11rem]">
