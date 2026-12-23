@@ -13,11 +13,11 @@ const out = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[
 const base = process.env.URL_APP || 'http://localhost:6100/'
 /**
  * Prova de data: estes blocos rodam de novo com o relógio do navegador em
- * 15/06/2027, às 3h da manhã. As mesmas conferências têm de dar o mesmo
+ * 15/06/2027, às 3h da manhã, e dois deles também num sábado. As mesmas conferências têm de dar o mesmo
  * resultado, porque a tela segue o dia da demonstração.
  */
-const MADRUGADA = '2027-06-15T03:00:00-03:00'
-const comRelogio = ['numeros', 'triagem', 'chatbot', 'horario', 'envio']
+const relogios = { madrugada: '2027-06-15T03:00:00-03:00', sabado: '2027-06-19T12:00:00-03:00' }
+const comRelogio = [...['numeros', 'triagem', 'chatbot', 'horario', 'envio'].map((n) => `${n}@madrugada`), 'triagem@sabado', 'horario@sabado']
 const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
 let falhas = 0
 
@@ -257,6 +257,18 @@ const blocos = {
     await porHora('Hora do teste', '17:30')
     ok((await teste.getAttribute('data-teste-horario')) === 'fechado' && /começa no dia seguinte, às 8h/.test(await teste.innerText()), 'na hora de fechar: fechado, e a tela diz quando abre')
     await shot('30-horario')
+    // Fim de semana, por escolha: sábado, 21/11, ao meio-dia.
+    await p.getByRole('button', { name: /^Dia do teste/ }).click()
+    await espera(250)
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('sábado, 21/11', { exact: true }).click()
+    await espera(300)
+    await porHora('Hora do teste', '12h')
+    ok((await teste.getAttribute('data-teste-horario')) === 'fechado' && /sábado, 21\/11/.test(await teste.innerText()) && /começa segunda, às 8h/.test(await teste.innerText()), 'no sábado: fechado, e abre na segunda')
+    await p.getByRole('button', { name: /^Dia do teste/ }).click()
+    await espera(250)
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('quarta, 18/11', { exact: true }).click()
+    await espera(300)
+    await porHora('Hora do teste', '17:30')
     await demo('Cliente escreve no número compartilhado')
     await espera(1900)
     const hist = await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()
@@ -375,7 +387,7 @@ const blocos = {
 
 ;(async () => {
   const b = await chromium.launch()
-  const nomes = [...Object.keys(blocos), ...comRelogio.map((n) => `${n}@madrugada`)].filter((n) => !so.length || so.includes(n))
+  const nomes = [...Object.keys(blocos), ...comRelogio].filter((n) => !so.length || so.includes(n))
   const saidas = {}
   const fila = [...nomes]
   const rodar = async () => {
@@ -384,7 +396,7 @@ const blocos = {
       const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })
       const [bloco, relogio] = nome.split('@')
       const p = await ctx.newPage()
-      if (relogio) await p.clock.install({ time: new Date(MADRUGADA) })
+      if (relogio) await p.clock.install({ time: new Date(relogios[relogio]) })
       p.setDefaultTimeout(8000)
       const erros = []
       p.on('pageerror', (e) => erros.push(e.message))
@@ -395,7 +407,7 @@ const blocos = {
       }
       const espera = (ms = 400) => p.waitForTimeout(ms)
       const visivel = async (loc) => (await loc.count()) > 0 && (await loc.first().isVisible())
-      const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}${relogio ? '-madrugada' : ''}.png` })
+      const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}${relogio ? `-${relogio}` : ''}.png` })
       /** Botão do painel Demonstração; abre a conversa que ele cria pelo aviso "Ver". */
       const demo = async (rotulo, abrir = true) => {
         if (!(await p.getByRole('button', { name: /Demonstração/ }).count())) await p.keyboard.press('Control+Shift+D')

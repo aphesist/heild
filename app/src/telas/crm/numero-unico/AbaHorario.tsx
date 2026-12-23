@@ -4,6 +4,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { SeloDemonstracao, usePode, ValorEditavel } from '@/components/kit'
 import { CabecalhoSecao, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, feriados as feriadosIniciais, horarios as horariosIniciais, type DiaSemana } from '@/dados/crm'
+import { HOJE_TS, somarDias } from '@/dados/timesheet-tempo'
 import { registrar } from '@/nucleo/repositorios'
 import { Horario } from '../config/Atendimento'
 import { useNumeros } from './canais'
@@ -11,8 +12,11 @@ import { diasPorExtenso, estaAberto, horarioPorExtenso, janelaDoSetor, proximaAb
 import { dataDoMomento, useMomento } from './relogio'
 
 const rotuloDia: Record<DiaSemana, string> = { seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sab: 'sábado', dom: 'domingo' }
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+/** Uma semana a partir do dia da demonstração (com o fim de semana e o feriado de 20/11), mais o dia em que o relógio está. */
+const diasDoTeste = (atual: string) => [...new Set([...Array.from({ length: 7 }, (_, i) => somarDias(HOJE_TS, i)), atual])].sort()
 /** '2026-11-18' → 'quarta, 18/11'. */
-const diaFalado = (iso: string) => `${rotuloDia[diasSemana[(new Date(`${iso}T12:00:00`).getDay() + 6) % 7]]}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+const diaFalado = (iso: string) => `${rotuloDia[diasSemana[(new Date(`${iso}T12:00:00`).getDay() + 6) % 7]]}, ${ddmm(iso)}`
 
 /**
  * CRM › Números › Horário (04, A.12): desligado por padrão, e aí o atendimento
@@ -34,7 +38,7 @@ export function AbaHorario() {
   // Quem escreve no compartilhado cai no setor de entrada: é o horário dele que vale.
   const setor = numeros.find((n) => n.modo === 'compartilhado')?.setor_entrada_id
   const aberto = estaAberto(h, quando, setor, porSetor, feriados)
-  const feriado = feriados.find((f) => f.data === momento.dia.slice(5).split('-').reverse().join('/'))
+  const feriado = feriados.find((f) => f.data === ddmm(momento.dia))
   const hora = (rotulo: string, campo: 'inicio' | 'fim') => (
     <ValorEditavel
       rotulo={rotulo}
@@ -104,7 +108,7 @@ export function AbaHorario() {
             </div>
             <p className="text-sm leading-relaxed">
               Se um cliente escrever{' '}
-              <ValorEditavel rotulo="Dia do teste" valor={momento.dia} config={{ tipo: 'data' }} formatar={(v) => diaFalado(v as string)} onMudar={(v) => setMomento((m) => ({ ...m, dia: v }))} /> às{' '}
+              <ValorEditavel rotulo="Dia do teste" valor={momento.dia} config={{ tipo: 'escolha', opcoes: diasDoTeste(momento.dia).map((d) => ({ valor: d, rotulo: diaFalado(d), detalhe: feriados.find((f) => f.data === ddmm(d))?.nome })) }} onMudar={(v) => setMomento((m) => ({ ...m, dia: v }))} /> às{' '}
               <ValorEditavel rotulo="Hora do teste" valor={momento.hora} className="tabular-nums" config={{ tipo: 'hora' }} onMudar={(v) => setMomento((m) => ({ ...m, hora: v }))} />,{' '}
               {aberto ? (
                 <>

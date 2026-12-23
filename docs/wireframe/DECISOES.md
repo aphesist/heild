@@ -1473,7 +1473,7 @@ Formato de cada registro:
 - **Telas e ações:** CRM › Números › Respostas do integrante; Configurações › Integrantes.
 - **Impacto no plano:** A.10 precisa dizer a quem o piloto se aplica.
 - **Arquivos compartilhados:** `telas/config/integrantes-s09.tsx` (só o bloco de envio ao cliente).
-- **Situação:** proposta; pergunta de produto enviada à coordenação.
+- **Situação:** aceita pela coordenação em 23/12/2026.
 
 #### 2026-12-22 · WF-CRM · Envio por categoria no lugar da liberação no atendimento
 
