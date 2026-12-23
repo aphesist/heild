@@ -10,6 +10,7 @@ import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Segmentad
 import { rotuloSetor } from '@/dados/crm'
 import { convitesPendentes as convIniciais, telasSistema, type ExcecaoTela, type Papel, type UsuarioCfg, type Vinculo } from '@/dados/configuracoes'
 import { clientes } from '@/dados/exemplo'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CabecalhoConfig } from './EscritorioTela'
@@ -127,8 +128,8 @@ export function UsuariosTela() {
             <TituloBloco descricao="Convites valem 7 dias. Aceitar cria a conta e grava os setores.">Convites pendentes</TituloBloco>
             <ul className="flex flex-col gap-2">
               {convites.map((c) => {
-                const vencido = new Date(c.expira_em).getTime() < Date.now()
-                const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.now()) / 86_400_000))
+                const vencido = new Date(c.expira_em).getTime() < Date.parse(agoraDemo())
+                const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.parse(agoraDemo())) / 86_400_000))
                 return (
                   <li key={c.id} data-convite={c.destino} className="flex flex-wrap items-center gap-3 text-sm">
                     <span className="min-w-0 grow basis-40">
@@ -143,7 +144,7 @@ export function UsuariosTela() {
                       variant="ghost"
                       className="rounded-full"
                       onClick={() => {
-                        repos.convites.atualizar(c.id, { expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString() }, { texto: `Reenviou o convite para ${c.destino}` })
+                        repos.convites.atualizar(c.id, { expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86_400_000).toISOString() }, { texto: `Reenviou o convite para ${c.destino}` })
                         loja.toast(`Convite reenviado para ${c.destino}; vale por mais 7 dias.`)
                       }}
                     >
@@ -185,7 +186,7 @@ export function UsuariosTela() {
           onConvidar={(u) => {
             setUsuarios((xs) => [...xs, u])
             try {
-              repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString(), enviado_por: usuario.id }, { texto: `Convidou ${u.email}` })
+              repos.convites.criar({ tipo: 'usuario_escritorio', destino: u.email, papel_proposto: u.papel, setores_propostos: u.vinculos.map((v) => v.setor), expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86_400_000).toISOString(), enviado_por: usuario.id }, { texto: `Convidou ${u.email}` })
               loja.toast(`Convite enviado para ${u.email}. Vale 7 dias.`)
             } catch (e) {
               loja.toastErro(e instanceof Error ? e.message : String(e))
