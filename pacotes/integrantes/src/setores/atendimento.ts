@@ -21,6 +21,8 @@ export interface PerguntaFrequente {
   pergunta: string
   palavras: string[]
   resposta: string
+  /** Outras redações da mesma pergunta, já aprovadas. */
+  variantes?: string[]
 }
 
 export const BASE_PADRAO: PerguntaFrequente[] = [
@@ -85,85 +87,29 @@ const CONTA_O_QUE_HOUVE = /(?<!\b(?:se|caso|quando|quem|que)\b[^.!?,;]*)\b(?!(?:
  */
 export const respostaPedePessoa = (resposta: string) => pedeDadoDoCliente(resposta) || /\p{N}/u.test(resposta) || [...RESPOSTA_COM_DADO, CONTA_O_QUE_HOUVE].some((r) => r.test(normalizar(resposta)))
 
-/** O que, junto de um "como", mostra que a pessoa também quer saber do caso dela. */
-const PEDE_MAIS = [
-  /\p{N}/u,
-  /\b(sei|saber|descubro|descobrir|vejo|ver|verifico|verificar|confiro|conferir|consulto|consultar) (se|quando|quanto|qual)\b|\bse (eu )?(sou|estou|tenho|devo|deu)\b/,
-  /\bonde (que )?(esta|ta|anda|andam|foi|parou|ficou)\b/,
-  // Outro assunto na mesma frase: "as notas e o alvará". Em "qual é o jeito", o "e" é o verbo.
-  /(?<!\b(qual|quais|que|q|quem|como|onde) )\be (o|a|os|as|meu|minha|meus|minhas)\b/,
-  // Também sem artigo ("notas e boleto"), com "mais" ou "também". "É" escrito sem acento segue sendo o verbo; dois verbos ("emitir e enviar") são uma coisa só.
-  /\bmais (o|a|os|as)\b|\btambem\b|&|\b(bem|assim) como\b|\balem d[aeo]s?\b/,
-  // Lista sem "e": "as notas, a certidão". O que vem com preposição ("as notas, pelo app") ainda é a mesma pergunta.
-  /\b(como|onde|que|q|qual)\b[^.!?;\n]*,\s*(?!(por|pelo|pela|no|na|em|de|do|da|para|pra|pro|se|que|quando|via|com|sem)\b)[a-z]/,
-  /(?<!\b(qual|quais|que|q|quem|como|onde) )\be (?!(o|a|os|as|necessari[oa]s?|precis[oa]|possivel|feit[oa]|que|quem|como|onde|depois)\b)(?![a-z]+[aei]r\b)[a-z]{3,}/,
-  // O documento ou o pedido dela, não o assunto em geral.
-  /\b(meu|minha|meus|minhas) ([a-z]+ ){0,2}(certid|cnd|alvara|processo|pedido|protocolo|contrato|licenc|inscric|cnpj|cadastro|restitu|declarac|balanc|abertura|alterac|caso|empresa|situac|solicitac|registro|requeriment)/,
-  /\b(expir|venc|caduc|bloque|neg|indefer|recus|aprov)(ou|aram|eu|eram|iu|iram)\b/,
-  /\b(ta|tao|esta|estao|ficou|ficaram|foi|foram|consta|constam|liberad[oa]s?|quando|qdo|porque|pq|por que|quem)\b/,
-  /\bdevo\b(?!\s+[a-z]+[aei]r\b)|\b(regulariz|quit|acert|negoci|devolv|cancel)[a-z]*/,
-]
-const OUTRA_LINGUA = [/[¿¡ñ]|cómo|cuánd|cuánt|dónde/i, /\b(mi|mis|el|los|las|es|y|yo|cuando|cuanto|donde|hola|gracias|necesito|puedo|quiero|hacer|usted|factura|impuesto|how|what|where|when|the|my|is|are|can|you|your|please|invoice|tax|hello|thanks|bonjour|merci|comment)\b/]
 const CORTESIA = /\b(muito |mto )?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|grat[oa]|agradeco|desde ja|bom dia|boa tarde|boa noite|oi|ola|por favor|pfv|pf|abracos?|abs|att|tudo bem|td bem|tudo bom)\b/g
-/* ---------- A frase inteira é a pergunta ---------- */
-
-/** O que se faz com documento, em infinitivo. A pergunta da base acrescenta os dela. */
-const FAZER = 'enviar|mandar|entregar|anexar|subir|pegar|obter|conseguir|tirar|emitir|gerar|baixar|acessar|abrir|achar|encontrar|solicitar|pedir|receber|ver'
-/** O mesmo, dito por quem pergunta ("como envio", "como a gente envia"). Só vale logo depois do "como" ou do "onde". */
-const FACO = 'envio|mando|entrego|anexo|subo|pego|obtenho|consigo|tiro|emito|gero|baixo|acesso|abro|acho|encontro|solicito|peco|recebo|vejo'
-const FAZEMOS = 'envia|manda|entrega|anexa|sobe|pega|obtem|consegue|tira|emite|gera|baixa|acessa|abre|acha|encontra|solicita|pede|recebe|ve'
-/** O que liga as palavras e o que é de todo escritório. Nenhum verbo, nenhum "me", nenhum "que". */
-const LIGACAO = new Set('o a os as um uma de do da dos das no na nos nas em por pelo pela pelos pelas para pra pro ao aos com sem via meu minha meus minhas este esta esse essa deste desta desse dessa neste nesta nesse nessa aqui mes app aplicativo site portal sistema email whatsapp zap celular computador internet foto fotos pdf arquivo arquivos escritorio contador contadora'.split(' '))
-/** Pedido a quem lê. Nem que a pergunta da base tenha a palavra: no meio da frase, é outra oração. */
-const PEDIDO = /^(me|mim|lhe|nao|quero|queria|gostaria|preciso|precisa|precisamos|pode|podem|poderia|podia|liga|ligue|ligar|retorna|retorne|retornar|chama|chame|chamar|fala|fale|falar|passa|passe|manda|mande|mandem|envia|envie|enviem|responde|responda|avisa|avise|ajuda|ajude|resolve|resolva|verifica|verifique|ve|veja|faz|faca|encerra|encerrar|cancela|cancelar)$/
-const palavrasDe = (s: string) => normalizar(s).replace(/\be-mail\b/g, 'email').match(/[a-z]+/g) ?? []
-const singular = (p: string) => p.replace(/oes$/, 'ao').replace(/ais$/, 'al').replace(/s$/, '')
+/**
+ * A frase como se compara: minúsculas, sem acento, sem pontuação e sem a cortesia. O que não é letra, número
+ * nem pontuação ("+", "/", emoji) fica, e faz da frase outra.
+ */
+export const fraseDe = (texto: string) => normalizar(texto).replace(/[.,;:!?…"'“”‘’()–—-]+/g, ' ').replace(CORTESIA, ' ').replace(/\s+/g, ' ').trim()
 
 /**
- * Tirada a cortesia, a frase inteira é a pergunta da base? Começa por "como", "onde", "o que preciso" ou "qual
- * o jeito", diz o que se faz, e o resto só tem palavra da própria pergunta ou do escritório em geral. Palavra
- * que a trava não conhece, sinal, outro verbo ou outra frase, antes ou depois: vai a uma pessoa. Assim, o segundo
- * pedido não precisa ser reconhecido ("e me liga", "+ o contrato social"); basta não ser a pergunta.
+ * A mensagem é a pergunta da base, ou uma redação dela que o escritório aprovou? A trava compara com texto
+ * aprovado, não com gramática: qualquer outra redação, por mais parecida, passa por uma pessoa, que ao
+ * aprovar pode guardá-la (`base_perguntas.guardar_variante`) para a próxima sair sozinha.
  */
-function fraseEhAPergunta(t: string, base: Pick<PerguntaFrequente, 'pergunta' | 'palavras'>) {
-  const frases = t.replace(CORTESIA, ' ').replace(/\be-mail\b/g, 'email').replace(/\bnegativas? de debitos?\b/g, 'negativa').replace(/\b(notas?) fisca(l|is)\b/g, '$1').split(/[.!?;\n]+/).map((x) => x.replace(/^[\s,]+|[\s,]+$/g, '')).filter(Boolean)
-  // Sinal ("+", "/", "(", emoji) também é o que a trava não conhece.
-  if (frases.length !== 1 || /[^a-z\s,]/.test(frases[0]!)) return false
-  const frase = frases[0]!.replace(/[\s,]+/g, ' ')
-  const daPergunta = palavrasDe(`${base.pergunta} ${base.palavras.join(' ')}`)
-  const [, verbo = 'faco'] = /^(?:como|onde) (?:eu )?([a-z]+)/.exec(palavrasDe(base.pergunta).join(' ')) ?? []
-  const fazer = [FAZER, ...daPergunta.filter((p) => /^[a-z]{2,}[aei]r$/.test(p))].join('|')
-  const quem = '(?:eu |a gente |se )?'
-  const acao = `(?:${fazer})(?: e (?:${fazer}))?`
-  const comeco = new RegExp([
-    `^(?:como|onde)(?: (?:e )?(?:que|q))? (?:${quem}(?:(?:faco|faz|fazer|posso|pode|devo|deve|consigo|consegue|preciso|e possivel) (?:para |pra |pro )?${acao}|${FACO}|${verbo})|(?:a gente |se )(?:${FAZEMOS}))\\b`,
-    `^o (?:que|q) ${quem}(?:preciso|precisa|precisamos|devo|tenho que|e preciso|e necessario)(?: (?:fazer |ter )?(?:para |pra |pro )?${acao})?\\b`,
-    `^qual (?:e )?(?:o |a )?(?:jeito|forma|maneira|caminho|passo|procedimento) (?:de |para |pra )${acao}\\b`,
-  ].join('|'))
-  const inicio = comeco.exec(frase)
-  if (!inicio) return false
-  const conhecidas = new Set(daPergunta.filter((p) => !PEDIDO.test(p) && !new RegExp(`^(${FACO}|${FAZEMOS}|${verbo}|como|onde|que|qual)$`).test(p) && !/[aei]r$/.test(p)).map(singular))
-  return palavrasDe(frase.slice(inicio[0].length)).every((p) => LIGACAO.has(p) || MES.test(p) || conhecidas.has(singular(p)))
-}
-const MES = new RegExp(`^(${MESES})$`)
-/**
- * "Como", "onde", "o que preciso para": o que é igual para todo cliente. Só isto sai sozinho, e só se a
- * mensagem é a pergunta escolhida na base e mais nada, em português; na dúvida, o resto passa por uma pessoa.
- */
-export const perguntaDeProcesso = (texto: string, base: Pick<PerguntaFrequente, 'pergunta' | 'palavras'>) => {
-  const t = normalizar(texto)
-  // Sem juntar os espaços, "e por favor o alvará" vira "e   o alvará", que as regras não reconhecem.
-  const pergunta = t.replace(CORTESIA, ' ').replace(/\s+/g, ' ')
-  return !pedeDadoDoCliente(texto) && fraseEhAPergunta(t, base) && !PEDE_MAIS.some((r) => r.test(pergunta)) && !OUTRA_LINGUA.some((r) => r.test(t)) && !OUTRA_LINGUA[0]!.test(texto)
-}
+export const perguntaDeProcesso = (texto: string, base: Pick<PerguntaFrequente, 'pergunta' | 'variantes'>) =>
+  !pedeDadoDoCliente(texto) && fraseDe(texto) !== '' && [base.pergunta, ...(base.variantes ?? [])].some((p) => fraseDe(p) === fraseDe(texto))
 
 /** As candidatas por sobreposição de palavras (código), as quatro melhores, mais "nenhuma". */
 export function candidatasFaq(texto: string, base: PerguntaFrequente[]) {
   const t = normalizar(texto)
   return base
-    .map((f) => ({ id: f.id, pontos: f.palavras.filter((p) => t.includes(normalizar(p))).length }))
+    // A redação aprovada vem primeiro, mesmo sem nenhuma palavra da pergunta original.
+    .map((f) => ({ id: f.id, pontos: perguntaDeProcesso(texto, f) ? Infinity : f.palavras.filter((p) => t.includes(normalizar(p))).length }))
     .filter((x) => x.pontos > 0)
-    .sort((a, b) => b.pontos - a.pontos || a.id.localeCompare(b.id))
+    .sort((a, b) => (a.pontos === b.pontos ? 0 : b.pontos - a.pontos) || a.id.localeCompare(b.id))
     .slice(0, 4)
     .map((x) => x.id)
 }
@@ -182,9 +128,9 @@ export const contratoFaq = definirContrato({
 })
 
 const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
-  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500), aprovada: z.object({ em: z.string() }).loose().optional() }).loose()).safeParse(memoria.faq)
+  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500), variantes: z.array(z.object({ texto: z.string(), aprovada: z.unknown().optional() }).loose()).default([]), aprovada: z.object({ em: z.string() }).loose().optional() }).loose()).safeParse(memoria.faq)
   // Rascunho não vale. Pergunta que pede dado do cliente também não, mesmo aprovada antes desta regra.
-  return (m.success ? m.data : []).flatMap((f) => (f.aprovada && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta }] : []))
+  return (m.success ? m.data : []).flatMap((f) => (f.aprovada && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta, variantes: f.variantes.filter((v) => v.aprovada).map((v) => v.texto) }] : []))
 }
 
 const daBase = (e: Escolha, l: Lido) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)
@@ -249,7 +195,8 @@ export const gesFaqV2 = procedimentoDeEscolha(opcoesFaqV2)
 /**
  * v3: a resposta ao cliente segue o modo da categoria `resposta_factual` escolhido pelo escritório
  * (cartão por padrão, envio automático ou desligado); o texto é o da base aprovada. Em automático, só
- * sai sozinha a resposta sem número, data, valor nem situação, e a uma pergunta só, de como se faz.
+ * sai sozinha a resposta sem número, data, valor nem situação, e só a quem escreveu a pergunta da base ou uma
+ * redação dela que o escritório aprovou.
  */
 const opcoesFaqV3 = {
   ...opcoesFaqV2,
@@ -259,7 +206,7 @@ const opcoesFaqV3 = {
     exigida: 'por_categoria',
     categoria: 'resposta_factual',
     // O texto lido tem até 2.000 letras: numa mensagem maior, o resto não foi conferido.
-    cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho, daBase(e, l) ?? { pergunta: '', palavras: [] }) || respostaPedePessoa(respostaDe(e, l)),
+    cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho, daBase(e, l) ?? { pergunta: '' }) || respostaPedePessoa(respostaDe(e, l)),
     mensagem_ao_cliente: respostaDe,
   },
 } satisfies OpcoesEscolha

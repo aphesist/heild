@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { ErroRegra, type Tx } from '@heild/processos'
-import { BASE_PADRAO, pedeDadoDoCliente, respostaPedePessoa } from './setores/atendimento.ts'
+import { BASE_PADRAO, fraseDe, pedeDadoDoCliente, respostaPedePessoa } from './setores/atendimento.ts'
 import { CATEGORIAS_DE_ENVIO, configurarEnvio, modosDeEnvio } from './envio.ts'
 
 /**
@@ -11,9 +11,12 @@ import { CATEGORIAS_DE_ENVIO, configurarEnvio, modosDeEnvio } from './envio.ts'
  * A memória genérica (`memoria.propor`) não escreve nesta chave: gravaria a aprovação junto.
  */
 const Aprovacao = z.object({ por: z.string(), nome: z.string(), em: z.string() }).strict()
-const Pergunta = z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string(), versao: z.number().int().default(1), aprovada: Aprovacao.optional() }).strict()
+/** Outra redação da mesma pergunta, que o cliente usou ou a equipe escreveu. Só a aprovada dispensa o cartão. */
+const Variante = z.object({ texto: z.string(), aprovada: Aprovacao.optional() }).strict()
+const Pergunta = z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string(), versao: z.number().int().default(1), aprovada: Aprovacao.optional(), variantes: z.array(Variante).default([]) }).strict()
 export type PerguntaDaBase = z.infer<typeof Pergunta>
 const MAXIMO = 200
+const MAXIMO_DE_VARIANTES = 50
 
 export async function lerBasePerguntas(tx: Tx): Promise<PerguntaDaBase[]> {
   const [m] = await tx`select valor from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq'`
@@ -21,7 +24,7 @@ export async function lerBasePerguntas(tx: Tx): Promise<PerguntaDaBase[]> {
 }
 
 /** Como a tela lê: a situação de cada uma e se, com o envio em automático, ela ainda pede cartão. */
-export const paraTela = (p: PerguntaDaBase) => ({ id: p.id, pergunta: p.pergunta, resposta: p.resposta, versao: p.versao, situacao: p.aprovada ? ('aprovada' as const) : ('rascunho' as const), aprovada: p.aprovada ?? null, pede_dado_do_cliente: pedeDadoDoCliente(p.pergunta), sempre_com_cartao: respostaPedePessoa(p.resposta) })
+export const paraTela = (p: PerguntaDaBase) => ({ id: p.id, pergunta: p.pergunta, resposta: p.resposta, versao: p.versao, situacao: p.aprovada ? ('aprovada' as const) : ('rascunho' as const), aprovada: p.aprovada ?? null, pede_dado_do_cliente: pedeDadoDoCliente(p.pergunta), sempre_com_cartao: respostaPedePessoa(p.resposta), variantes: p.variantes.map((v) => ({ texto: v.texto, situacao: v.aprovada ? ('aprovada' as const) : ('rascunho' as const), aprovada: v.aprovada ?? null })) })
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 const soPalavras = (s: string) => normalizar(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -41,7 +44,7 @@ async function mudar(tx: Tx, fazer: (base: PerguntaDaBase[]) => PerguntaDaBase[]
   return true
 }
 /** Os exemplos como se o escritório os tivesse aprovado: só para medir o modelo e para os testes. */
-export const exemplosAprovados = (base = BASE_PADRAO) => base.map((p) => ({ ...p, versao: 1, aprovada: { por: 'avaliacao', nome: 'Avaliação', em: '2026-11-15T12:00:00.000Z' } }))
+export const exemplosAprovados = (base = BASE_PADRAO) => base.map((p) => ({ ...p, versao: 1, variantes: [], aprovada: { por: 'avaliacao', nome: 'Avaliação', em: '2026-11-15T12:00:00.000Z' } }))
 const achar = (base: PerguntaDaBase[], id: string) => {
   const p = base.find((x) => x.id === id)
   if (!p) throw new ErroRegra('NAO_ENCONTRADO', 'Esta pergunta não está mais na base.', 'id')
@@ -49,16 +52,22 @@ const achar = (base: PerguntaDaBase[], id: string) => {
 }
 export const VOLTOU_AO_CARTAO = `Sem pergunta aprovada, "${CATEGORIAS_DE_ENVIO.resposta_factual.nome}" voltou ao cartão`
 
-/** Escreve ou corrige. Texto novo é outro texto: fica em rascunho até alguém aprovar. */
+/** O texto é, sem contar pontuação e cortesia, esta pergunta ou uma redação dela? */
+const ehRedacaoDe = (p: PerguntaDaBase, texto: string) => [p.pergunta, ...p.variantes.map((v) => v.texto)].some((x) => fraseDe(x) === fraseDe(texto))
+
+/**
+ * Escreve ou corrige. Texto novo é outro texto: fica em rascunho até alguém aprovar. Mudou a pergunta, as
+ * redações dela também voltam a rascunho: podem não dizer mais a mesma coisa.
+ */
 export async function salvarPergunta(tx: Tx, e: { id?: string; pergunta: string; resposta: string }) {
   const id = e.id ?? randomUUID()
   let salva!: PerguntaDaBase
   const voltou = await mudar(tx, (base) => {
     const atual = e.id ? achar(base, e.id) : null
-    if (base.some((p) => p.id !== id && soPalavras(p.pergunta) === soPalavras(e.pergunta))) throw new ErroRegra('PERGUNTA_REPETIDA', 'Esta pergunta já está na base.', 'pergunta')
+    if (base.some((p) => p.id !== id && (soPalavras(p.pergunta) === soPalavras(e.pergunta) || ehRedacaoDe(p, e.pergunta)))) throw new ErroRegra('PERGUNTA_REPETIDA', 'Esta pergunta já está na base.', 'pergunta')
     if (!atual && base.length >= MAXIMO) throw new ErroRegra('BASE_CHEIA', `A base tem o limite de ${MAXIMO} perguntas.`)
     if (atual && atual.pergunta === e.pergunta && atual.resposta === e.resposta) { salva = atual; return base }
-    salva = { id, pergunta: e.pergunta, palavras: palavrasDe(e.pergunta), resposta: e.resposta, versao: (atual?.versao ?? 0) + 1 }
+    salva = { id, pergunta: e.pergunta, palavras: palavrasDe(e.pergunta), resposta: e.resposta, versao: (atual?.versao ?? 0) + 1, variantes: (atual?.variantes ?? []).map((v) => (atual!.pergunta === e.pergunta ? v : { texto: v.texto })) }
     return atual ? base.map((p) => (p.id === id ? salva : p)) : [...base, salva]
   })
   return { pergunta: salva, voltou }
@@ -84,6 +93,40 @@ export async function tirarPergunta(tx: Tx, id: string) {
     return base.filter((p) => p.id !== id)
   })
   return { pergunta: tirada, voltou }
+}
+
+/**
+ * Guarda outra redação da pergunta, escrita ou vista por uma pessoa. De quem gere o setor, já nasce aprovada; dos
+ * outros, espera a aprovação, como as respostas. Não muda a versão da pergunta nem o que um cartão mostra.
+ */
+export async function guardarVariante(tx: Tx, quem: { id: string; nome: string; aprova: boolean }, e: { id: string; texto: string }) {
+  let salva!: PerguntaDaBase
+  await mudar(tx, (base) => {
+    const p = achar(base, e.id)
+    if (fraseDe(e.texto).length < 3) throw new ErroRegra('CAMPO_OBRIGATORIO', 'Escreva a pergunta como o cliente a faz.', 'texto')
+    if (pedeDadoDoCliente(e.texto)) throw new ErroRegra('PEDE_DADO_DO_CLIENTE', 'Pergunta que pede data, valor ou situação de um cliente não entra na base: a resposta muda de um para outro.', 'texto')
+    const dona = base.find((x) => ehRedacaoDe(x, e.texto))
+    if (dona && dona.id !== p.id) throw new ErroRegra('PERGUNTA_REPETIDA', `Esta redação já é da pergunta "${dona.pergunta}".`, 'texto')
+    const aprovada = quem.aprova ? { aprovada: { por: quem.id, nome: quem.nome, em: new Date().toISOString() } } : {}
+    const ja = p.variantes.find((v) => fraseDe(v.texto) === fraseDe(e.texto))
+    // Guardar de novo é o mesmo gesto: de quem gere, aprova a que esperava.
+    if (dona && (!ja || ja.aprovada || !quem.aprova)) { salva = p; return base }
+    if (!ja && p.variantes.length >= MAXIMO_DE_VARIANTES) throw new ErroRegra('BASE_CHEIA', `Cada pergunta tem o limite de ${MAXIMO_DE_VARIANTES} redações.`)
+    salva = { ...p, variantes: [...p.variantes.filter((v) => v !== ja), { texto: ja?.texto ?? e.texto, ...aprovada }] }
+    return base.map((x) => (x.id === p.id ? salva : x))
+  })
+  return salva
+}
+
+export async function tirarVariante(tx: Tx, e: { id: string; texto: string }) {
+  let salva!: PerguntaDaBase
+  await mudar(tx, (base) => {
+    const p = achar(base, e.id)
+    salva = { ...p, variantes: p.variantes.filter((v) => fraseDe(v.texto) !== fraseDe(e.texto)) }
+    if (salva.variantes.length === p.variantes.length) throw new ErroRegra('NAO_ENCONTRADO', 'Esta redação não está mais na pergunta.', 'texto')
+    return base.map((x) => (x.id === p.id ? salva : x))
+  })
+  return salva
 }
 
 /** A resposta que o cartão mostra ainda é a aprovada? Senão, o porquê. */

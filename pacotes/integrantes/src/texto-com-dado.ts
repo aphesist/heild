@@ -27,8 +27,11 @@ export const temTexto = (texto: string) => /[\p{L}\p{N}]/u.test(texto.replace(/[
  * desenho (largura zero, hífen opcional, enchimento do hangul, braile e nota em branco) não contam.
  */
 export const temAlgoVisivel = (texto: string) => texto.replace(/[\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/gu, '') !== ''
-/** Chave que ninguém preencheu: "Olá, {cliente}". */
-export const temChave = (texto: string) => /\{[^{}\n]*\}/.test(texto)
+/**
+ * Chave que ninguém preencheu: "Olá, {cliente}". Vale qualquer chave, também sem fechar, de largura inteira ou
+ * com quebra de linha dentro: num texto pronto para o cliente, ela só está ali porque sobrou.
+ */
+export const temChave = (texto: string) => /[{}\u2774\u2775\u2983\u2984]/.test(texto.normalize('NFKC'))
 
 /** Data sem dia: festa, feriado e o tempo que falta. */
 export const DATA_SEM_DIA = /\b(carnaval|pascoa|natal|reveillon|ano novo|feriad\w*|festas?|recesso|ferias|vesperas?)\b|\b(horas?|minutos?|instantes?|em breve)\b|\b(bi|tri|quadri|se)mestr\w*/

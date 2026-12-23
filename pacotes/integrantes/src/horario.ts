@@ -43,6 +43,9 @@ export function preencherTexto(texto: string, v: { nome: string | null; escritor
     .replace(/\{hor[aá]rio\}/gi, () => v.horario ?? 'a qualquer hora')
 }
 
+/** O texto ainda diz algo quando quem escreve não tem nome e o resto falta? "{nome}" sozinho chegaria vazio. */
+export const semVariaveis = (texto: string) => preencherTexto(texto, { nome: null, escritorio: '', horario: '' })
+
 /** O texto próprio do escritório para fora do horário (`horario_atendimento.mensagem`), ou null: vale o fixo de cada fluxo. */
 export function mensagemForaDoHorario(configuracao: unknown): string | null {
   const m = (configuracao as { horario_atendimento?: { mensagem?: unknown } } | null)?.horario_atendimento?.mensagem

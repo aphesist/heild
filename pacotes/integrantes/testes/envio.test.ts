@@ -45,7 +45,8 @@ const configurar = async (s: Semente, usuario: string, categoria: string, modo: 
 const COMO = 'Como pego a segunda via do boleto?'
 
 /** Uma pergunta da base que fala de tudo: o que não sai com ela não sai com nenhuma. */
-const TODAS = { pergunta: 'Como mando as notas?', palavras: [...BASE_PADRAO.flatMap((f) => [f.pergunta, ...f.palavras]), 'extratos', 'fiscal', 'filial', 'alvará', 'contrato social', 'rescisão'] }
+/** A pergunta da base e as redações dela que o escritório aprovou. */
+const DOCS = { pergunta: 'Como envio os documentos?', variantes: ['onde mando as notas?', 'Como mando o extrato'] }
 
 /** A base aprovada pelo escritório: sem ela, a pergunta frequente não sai nem no cartão. */
 const baseDoEscritorio = (s: Semente, faq = BASE_PADRAO) => comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados(faq) as never)}, 1) on conflict (escritorio_id, setor, chave) do update set valor = excluded.valor`)
@@ -210,7 +211,7 @@ describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     await pilotos(s, ['c-1'])
     await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
-    const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
+    const { conversa_id, doc } = await perguntaNaConversa(s, BASE_PADRAO[0]!.pergunta)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     expect(ex.estado).toBe('concluida')
     expect(await admin`select 1 from cartao_aprovacao where execucao_id = ${ex.id} and tipo = 'aprovacao'`).toHaveLength(0)
@@ -305,9 +306,6 @@ describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     // Escrito com pressa, abreviado ou sem dizer de quê: também pede dado do cliente.
     for (const t of ['até que dia posso pagar', 'qual o dia do pagamento', 'qual meu saldo', 'quando pago o simples?', 'vcto do simples', 'valro da giua', 'das de novembro', 'saiu?', 'tem alguma coisa em aberto?', 'minha certidão saiu?', 'chegou o extrato que mandei?', 'vocês receberam o pagamento do boleto?', 'qual o prazo do boleto?', 'quais documentos ainda faltam enviar?', 'Meu boleto está pronto?', 'qual a data do vencto', 'preciso pagar?', 'já paguei', 'cadê o pagto de vocês']) expect(pedeDadoDoCliente(t), t).toBe(true)
     for (const t of ['Onde posso pegar o boleto?', 'Não recebi o boleto deste mês dos honorários.', 'Como mando as notas de outubro?', 'Vocês atendem das 8 às 18?', 'Tenho um filho chamado Aldo, como incluo no plano?']) expect(pedeDadoDoCliente(t), t).toBe(false)
-    // Sozinha, só a pergunta de como se faz.
-    for (const t of [COMO, 'Onde mando o extrato?', 'O que preciso para tirar a CND?', 'Qual o jeito de enviar as notas?']) expect(perguntaDeProcesso(t, TODAS), t).toBe(true)
-    for (const t of ['Pode me mandar a segunda via do boleto?', 'Perdi o boleto da mensalidade', 'Como está a minha certidão?', 'Como pago a guia?', 'Vocês tiram CND?']) expect(perguntaDeProcesso(t, TODAS), t).toBe(false)
     // Resposta com data, dia, valor ou número de documento só sai com uma pessoa lendo.
     for (const t of ['Dia 10.', 'Até o dia dez de cada mês.', 'Todo 5º dia útil.', 'Em 20/01.', 'Em março.', 'Custa R$ 50.', 'São cinquenta reais.', 'O valor é 150,00.', 'Nosso CNPJ é 12.345.678/0001-95.', 'O protocolo é 20264512.', 'São 3 passos: abra o app, toque em Enviar e escolha o arquivo.']) expect(respostaPedePessoa(t), t).toBe(true)
     for (const t of ['Fica no app, em Arquivos › Enviar.', 'Sim, a chave Pix está no boleto.', 'Abra o app, toque em Enviar e escolha um arquivo.', 'Ela fica no app assim que for emitida.', 'A segunda via fica no app.']) expect(respostaPedePessoa(t), t).toBe(false)
@@ -326,41 +324,41 @@ describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
   ]
   it.each(SAIAM)('resposta com número, data, dinheiro ou situação pede uma pessoa: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(true))
   it.each(['Como regularizo? dia 20 é o ultimo?', 'Como faço o pix da mensalidade? é 350 mesmo?', 'como envio as notas? e o alvará, tá liberado?', 'Como q ta minha certidao?', '¿Cómo sé cuándo caduca mi impuesto?', 'como acerto o q devo',
-    'O alvará foi liberado? Como envio as notas?', 'como envio as notas? e o alvará', 'como mando as notas e quando vocês fecham', 'como faço para quitar', 'how do I send the invoices, como faço'])('pergunta com mais de um assunto, do caso dela ou em outra língua pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, TODAS)).toBe(false))
-  it.each(['Bom dia! Tudo bem? Como envio as notas? Obrigada!', 'o que eu devo mandar?', 'Oi, como consigo a certidão negativa de débitos, por favor?', 'o q preciso pra abrir filial'])('a pergunta simples de como se faz continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t, TODAS)).toBe(true))
+    'O alvará foi liberado? Como envio as notas?', 'como envio as notas? e o alvará', 'como mando as notas e quando vocês fecham', 'como faço para quitar', 'how do I send the invoices, como faço'])('pergunta com mais de um assunto, do caso dela ou em outra língua pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, DOCS)).toBe(false))
+  it.each(['Bom dia! Tudo bem? Como envio as notas? Obrigada!', 'o que eu devo mandar?', 'Oi, como consigo a certidão negativa de débitos, por favor?', 'o q preciso pra abrir filial'])('a pergunta que ninguém aprovou pede uma pessoa, mesmo simples: "%s"', (t) => expect(perguntaDeProcesso(t, DOCS)).toBe(false))
 
   /** As da quinta leitura: data sem dia, número disfarçado, situação dita de outro jeito e a segunda pergunta sem "?". */
   it.each(['Só depois do carnaval.', 'Depois das festas', 'Logo após o feriado', 'Dentro de uma hora', 'Todo trimestre', 'Vence no ５', 'Toque no item ５', '½ da taxa', 'Veja o anexo Ⅴ', 'Um e meio por mês', 'um e meio', 'Só ｈｏｊｅ', 'Consta no sistema da prefeitura', 'Você é da faixa de cima',
     'Consta em atraso.', 'Está tudo certo com a sua empresa', 'Há restrição no seu CNPJ', 'Você é isento', 'Você é optante do MEI', 'Tem restituição a receber', 'Já enviamos', 'A Receita negou o pedido', 'Deu certo o pedido'])('a resposta da quinta leitura pede uma pessoa: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(true))
   it.each(['como envio as notas e o alvará', 'Como mando as notas. E a minha certidão', 'Como mando as notas. Tem novidade', 'como sei se sou isento', 'como sei se deu certo', 'onde anda minha certidão', 'onde anda a certidão', 'como faço, meu alvará expirou', 'como faço, o acesso expirou', 'como sei se o app abriu', 'qual o caminho do meu processo',
     // Da sexta: o segundo assunto sem artigo, ou com "mais" e "também".
-    'Como envio notas e extratos?', 'como mando as notas mais o alvará', 'como envio as notas, também o alvará'])('a pergunta da quinta leitura pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, TODAS)).toBe(false))
+    'Como envio notas e extratos?', 'como mando as notas mais o alvará', 'como envio as notas, também o alvará'])('a pergunta da quinta leitura pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, DOCS)).toBe(false))
   it.each(['Pelo app, em Arquivos.', 'A segunda via fica no app, em Financeiro > Boletos.', 'Se você mudou de celular, entre de novo com o seu e-mail.', 'Envie por aqui mesmo, em PDF ou foto.', 'Por meio do app, em Arquivos.', 'Os arquivos podem ser em PDF ou XML.'])('a resposta útil continua saindo: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(false))
-  it.each(['Qual é o jeito de mandar as notas?', 'Como pego a minha segunda via do boleto?', 'Como faço para emitir e enviar a nota?', 'O que é necessário para abrir filial?', 'Boa tarde.\nComo mando as notas fiscais?'])('a pergunta útil continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t, TODAS)).toBe(true))
+  it.each(['Qual é o jeito de mandar as notas?', 'Como pego a minha segunda via do boleto?', 'Como faço para emitir e enviar a nota?', 'O que é necessário para abrir filial?', 'Boa tarde.\nComo mando as notas fiscais?'])('a redação útil que ninguém aprovou pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, DOCS)).toBe(false))
 
   /** Da sétima: o segundo pedido não é reconhecido um a um; a frase inteira é que tem de ser a pergunta. */
   it.each(['Como envio os documentos e por favor me manda o contrato social de novo?', 'Obrigado me manda o contrato social de novo, como envio os documentos', 'Como envio os documentos e me liga', 'Como envio os documentos + o contrato social', 'Como envio os documentos / contrato social', 'Como envio os documentos e um contador me liga', 'quero encerrar o contrato com vocês e como envio os documentos',
     // As que inventamos contra a própria regra.
     'como envio os documentos, manda o contrato social', 'como envio os documentos manda o boleto', 'como envio os documentos (e o contrato social)', 'como envio os documentos - contrato social', 'como envio os documentos: contrato social', 'como envio os documentos → contrato', 'como envio os documentos 📞', 'como envio os documentos ou o boleto cancela', 'como envio os documentos do João', 'como envio os documentos que a Receita pediu', 'como envio os documentos para vocês encerrarem a empresa',
-    'como não envio os documentos', 'me explica como envio os documentos', 'como envio os documentos preciso do contrato social', 'como envio os documentos enviar o boleto', 'como envio os documentos como pego o boleto', 'como envio os documentos onde pego o boleto', 'gostaria de saber como envio os documentos', 'sou da padaria, como envio os documentos', 'como envio os documentos de demissão', 'como faço para encerrar o envio de documentos', 'como peço para vocês cancelarem', 'como envio os documentos retorna por favor', 'Como envio os documentos?\nContrato social', 'como envio os documentos urgente', 'como envio os documentos seu incompetente', 'como mando vocês embora', 'como envio os documentos fala comigo'])('o pedido junto da pergunta vai a uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, TODAS)).toBe(false))
-  it('só responde a pergunta escolhida: a palavra de outra pergunta da base vai a uma pessoa', () => {
-    const [boleto, documentos, certidao] = BASE_PADRAO as [(typeof BASE_PADRAO)[0], (typeof BASE_PADRAO)[0], (typeof BASE_PADRAO)[0]]
+    'como não envio os documentos', 'me explica como envio os documentos', 'como envio os documentos preciso do contrato social', 'como envio os documentos enviar o boleto', 'como envio os documentos como pego o boleto', 'como envio os documentos onde pego o boleto', 'gostaria de saber como envio os documentos', 'sou da padaria, como envio os documentos', 'como envio os documentos de demissão', 'como faço para encerrar o envio de documentos', 'como peço para vocês cancelarem', 'como envio os documentos retorna por favor', 'Como envio os documentos?\nContrato social', 'como envio os documentos urgente', 'como envio os documentos seu incompetente', 'como mando vocês embora', 'como envio os documentos fala comigo'])('o pedido junto da pergunta vai a uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t, DOCS)).toBe(false))
+  it('só sai sozinha a pergunta da base ou a redação dela que o escritório aprovou', () => {
     for (const f of BASE_PADRAO) expect(perguntaDeProcesso(f.pergunta, f), f.pergunta).toBe(true)
-    for (const [t, f] of [['Como envio os documentos do mês pelo app?', documentos], ['Oi, bom dia! Como faço pra mandar o extrato por e-mail? Obrigada', documentos], ['onde eu envio as notas de outubro', documentos], ['Como a gente manda as notas pelo WhatsApp?', documentos], ['Como posso pegar a segunda via da mensalidade?', boleto], ['Como tiro a CND?', certidao]] as const) expect(perguntaDeProcesso(t, f), t).toBe(true)
-    for (const [t, f] of [['Como envio o boleto?', documentos], ['Como consigo a certidão?', documentos], ['Como pego as notas?', boleto]] as const) expect(perguntaDeProcesso(t, f), t).toBe(false)
-    // Nem que a pergunta da base tenha a palavra do pedido.
-    for (const t of ['Como envio os documentos, me liga', 'Como envio os documentos e o banco liga']) expect(perguntaDeProcesso(t, { pergunta: 'Como envio os documentos se o banco me liga?', palavras: ['me ajuda'] }), t).toBe(false)
-    // A pergunta que o escritório escreveu traz o verbo e as palavras dela, não um pedido.
-    const plano = { pergunta: 'Como incluo um dependente no plano de saúde?', palavras: ['plano', 'dependente', 'me ajuda', 'quero'] }
-    expect(perguntaDeProcesso('como incluo meu dependente no plano', plano)).toBe(true)
-    for (const t of ['como incluo dependente no plano, me ajuda', 'como incluo dependente no plano quero', 'como incluo dependente no plano incluo', 'quero incluir dependente']) expect(perguntaDeProcesso(t, plano), t).toBe(false)
-    expect(perguntaDeProcesso('Como envio os documentos?', { pergunta: '', palavras: [] })).toBe(false)
+    for (const t of ['como envio os documentos', 'COMO ENVIO OS DOCUMENTOS??', 'Bom dia! Tudo bem? Como envio os documentos? Obrigada!', 'Oi, como envio os documentos, por favor?', 'Onde mando as notas', 'boa tarde, como mando o extrato?']) expect(perguntaDeProcesso(t, DOCS), t).toBe(true)
+    // As seis da décima leitura: a gramática dizia sim.
+    for (const t of ['como faço para enviar e receber os documentos?', 'Como emito as notas?', 'o que preciso enviar este mês?', 'Como envio a certidão negativa?', 'como recebo os documentos?', 'como mando o boleto para o meu contador?']) for (const f of [DOCS, ...BASE_PADRAO]) expect(perguntaDeProcesso(t, f), t).toBe(false)
+    // O que não é letra nem pontuação faz da frase outra, e a base vazia não responde a nada.
+    for (const t of ['como envio os documentos 📞', 'como envio os documentos + contrato', 'como envio os documentos\u200b x', '', 'Bom dia!', 'obrigada']) expect(perguntaDeProcesso(t, DOCS), t).toBe(false)
+    for (const t of ['', 'bom dia', '?']) expect(perguntaDeProcesso(t, { pergunta: '' }), t).toBe(false)
+    // Nem aprovada passa a que pede dado do cliente.
+    expect(perguntaDeProcesso('Quando vence o DAS?', { pergunta: 'Quando vence o DAS?' })).toBe(false)
+    // A redação aprovada põe a pergunta dela à frente, sem nenhuma palavra-chave.
+    expect(candidatasFaq('Onde mando as notas?', [{ id: 'a', pergunta: 'Outra?', palavras: ['notas', 'mando'], resposta: 'x' }, { id: 'b', ...DOCS, palavras: ['zzz'], resposta: 'y' }] as never)[0]).toBe('b')
   })
 
   it('texto grande demais não passa pela trava: vai a uma pessoa', () => {
     const grande = 'a certidao fica no app '.repeat(900)
     expect([respostaPedePessoa(grande.slice(0, 1000)), pedeDadoDoCliente(grande.slice(0, 1000))]).toEqual([false, false])
-    expect([respostaPedePessoa(grande), pedeDadoDoCliente(grande), perguntaDeProcesso(`como envio${' '.repeat(5000)}`, TODAS)]).toEqual([true, true, false])
+    expect([respostaPedePessoa(grande), pedeDadoDoCliente(grande), perguntaDeProcesso(`como envio${' '.repeat(5000)}`, DOCS)]).toEqual([true, true, false])
   })
 
   const liberada = async (s: Awaited<ReturnType<typeof semear>>, metadados: Record<string, unknown>) => {

@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, ErroPermissao, integranteDoSetor, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type ExtensaoProcessos, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, ErroPermissao, ErroRegra, integranteDoSetor, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type ExtensaoProcessos, type Tx } from '@heild/processos'
 import { Assistente, FILA_ROTEAR } from './assistente.ts'
 import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
 import { observadorDeDecisoes } from './decisoes.ts'
 import { temChave, temTexto } from './texto-com-dado.ts'
-import { aprovarPergunta, lerBasePerguntas, paraTela, salvarPergunta, tirarPergunta, VOLTOU_AO_CARTAO } from './base-perguntas.ts'
+import { aprovarPergunta, guardarVariante, lerBasePerguntas, paraTela, salvarPergunta, tirarPergunta, tirarVariante, VOLTOU_AO_CARTAO } from './base-perguntas.ts'
 import { FORMATOS_RESPOSTA } from './resposta.ts'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, configurarEnvio, definirPilotos, ModoEnvio, modosDeEnvio, pilotosDoEscritorio } from './envio.ts'
 import { integrantesContabil } from './integrantes.ts'
@@ -226,6 +226,47 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
             const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
               const p = await aprovarPergunta(tx, { id: quem.usuario_id, nome: quem.nome }, e)
               await daBase(tx, ctx, 'base_perguntas.aprovar', `Aprovou a pergunta frequente "${p.pergunta}"`, p.id)
+              return paraTela(p)
+            })
+            return { resultado: 'ok', dados }
+          },
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.guardar_variante',
+          versao: 1,
+          descricao_modelo: 'Guarda outra redação de uma pergunta frequente, para a próxima mensagem escrita assim ter a mesma resposta sem cartão. Diga o texto, ou o documento da mensagem que o cliente mandou (o do cartão). De quem gere o setor, ou do Administrador, já sai aprovada; dos outros, espera a aprovação de quem gere, com esta mesma ferramenta.',
+          entrada: z.object({ id: z.string().min(1).max(80), texto: z.string().trim().min(3).max(200).optional(), documento_id: z.string().min(1).max(80).optional() }).strict().refine((e) => (e.texto === undefined) !== (e.documento_id === undefined), { path: ['texto'], message: 'Diga o texto ou o documento da mensagem, um dos dois.' }),
+          meta: meta('base_perguntas.guardar_variante'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            const quem = soPessoa(ctx, 'base_perguntas.guardar_variante')
+            const aprova = autorizarFerramenta(ctx, meta('base_perguntas.aprovar'), { setor_id: 'gestao_atendimento' }).permitido
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              // Só a mensagem que chegou ao cartão da pergunta frequente: por aqui não se lê a conversa de outro setor.
+              const [doc] = e.documento_id ? await tx`select btrim(metadados->>'texto_extraido') as texto from documento where id = ${e.documento_id} and tipo = 'mensagem' and exists (select 1 from execucao x where x.procedimento_id = 'GES-FAQ-RESPONDER' and x.entrada->>'documento_id' = documento.id)` : []
+              const texto = e.texto ?? (doc?.texto as string | null | undefined)
+              if (!texto || texto.length > 200) throw new ErroRegra('MENSAGEM_INVALIDA', texto ? 'A mensagem é longa demais para ser uma pergunta. Escreva a pergunta dela.' : 'Mensagem do cliente não encontrada.', 'documento_id')
+              const p = await guardarVariante(tx, { id: quem.usuario_id, nome: quem.nome, aprova }, { id: e.id, texto })
+              await daBase(tx, ctx, 'base_perguntas.guardar_variante', `${aprova ? 'Aprovou' : 'Guardou, para aprovar,'} outra redação da pergunta frequente "${p.pergunta}"`, p.id)
+              return paraTela(p)
+            })
+            return { resultado: 'ok', dados }
+          },
+        }),
+        definirFerramenta({
+          nome: 'base_perguntas.tirar_variante',
+          versao: 1,
+          descricao_modelo: 'Tira uma das outras redações de uma pergunta frequente. Quem escrever assim volta a esperar o cartão.',
+          entrada: z.object({ id: z.string().min(1).max(80), texto: z.string().trim().min(1).max(200) }).strict(),
+          meta: meta('base_perguntas.tirar_variante'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            soPessoa(ctx, 'base_perguntas.tirar_variante')
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              const p = await tirarVariante(tx, e)
+              await daBase(tx, ctx, 'base_perguntas.tirar_variante', `Tirou uma redação da pergunta frequente "${p.pergunta}"`, p.id)
               return paraTela(p)
             })
             return { resultado: 'ok', dados }

@@ -270,7 +270,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             let enviada = false
             let motivo: string | null = null
             if (o.aprovacao.mensagem_ao_cliente && modo !== 'desligado') {
-              const [cv] = await tx`select m.conversa_id from documento d join mensagem m on m.id = d.mensagem_id where d.id = ${s.entrada.documento_id}`
+              const [cv] = await tx`select m.conversa_id, case when m.direcao = 'entrada' then m.id end as motivada_por from documento d join mensagem m on m.id = d.mensagem_id where d.id = ${s.entrada.documento_id}`
               if (cv) {
                 const [integ] = await tx`select id, nome_exibido from integrante where setor = ${o.setor} and tipo = 'padrao_setor' and situacao = 'ativo' order by criado_em limit 1`
                 const quem = { tipo: 'integrante' as const, nome: String(integ?.nome_exibido ?? o.setor) }
@@ -279,7 +279,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
                 const registro = await o.aprovacao.registro?.(tx, decisao, lido(s), s.entrada, modo === 'automatico')
                 const r = await falarAoCliente(tx, {
                   escritorio_id: s.execucao.escritorio_id, conversa_id: String(cv.conversa_id), quem, autor: { tipo: 'integrante', id: (integ?.id as string | undefined) ?? null }, corpo, cliente_id: s.entrada.cliente_id, aviso: true,
-                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id, conferencia: { documento_id: s.entrada.documento_id, chave: o.chave_metadados }, ...(aprovou ? { aprovada_por: aprovou } : {}), ...(registro ? { registro: { tipo: 'documento', id: s.entrada.documento_id, ...registro } } : {}) },
+                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id, ...(cv.motivada_por ? { motivada_por: String(cv.motivada_por) } : {}), conferencia: { documento_id: s.entrada.documento_id, chave: o.chave_metadados }, ...(aprovou ? { aprovada_por: aprovou } : {}), ...(registro ? { registro: { tipo: 'documento', id: s.entrada.documento_id, ...registro } } : {}) },
                 })
                 enviada = r.enviada
                 if (!r.enviada) motivo = r.motivo

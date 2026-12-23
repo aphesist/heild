@@ -31,6 +31,9 @@ export const metasB3: Ferramenta[] = [
   { nome: 'base_perguntas.listar', modulo: 'crm', nivel: 'ler', setor: 'gestao_atendimento' },
   { nome: 'base_perguntas.salvar', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
   { nome: 'base_perguntas.tirar', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
+  // As outras redações de uma pergunta: guardar é da equipe do setor, e de quem gere já sai aprovada.
+  { nome: 'base_perguntas.guardar_variante', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
+  { nome: 'base_perguntas.tirar_variante', modulo: 'crm', nivel: 'rascunhar', setor: 'gestao_atendimento' },
   { nome: 'base_perguntas.aprovar', modulo: 'crm', nivel: 'executar', setor: 'gestao_atendimento', gestao: true, papel_minimo: 'gestor' },
 ]
 

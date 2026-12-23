@@ -4,6 +4,7 @@ import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type
 import { resolverCom } from '../metas.ts'
 import { comQuemFala, NOME_DO_SETOR, type QuemFala } from '../identificacao.ts'
 import { dentroDoHorario, horarioDe, mensagemForaDoHorario, preencherTexto, primeiroNome, proximaAbertura, saudacao, textoDoHorario } from '../horario.ts'
+import { temChave, temTexto } from '../texto-com-dado.ts'
 import { DESCRICAO, DIAS_RESPOSTA_A_ENVIO, LIMIAR_ROTEIA, SETORES_DE_DESTINO, setoresPorPalavras, type SetorDestino } from './triagem.ts'
 
 /**
@@ -300,6 +301,12 @@ async function responsavelNoSetor(tx: Tx, cliente_id: string | null, setor: Seto
   return { responsavel_id: (cart?.usuario_id as string | undefined) ?? (set?.responsavel_padrao_id as string | null | undefined) ?? null, integrante_id: (integ?.id as string | undefined) ?? null }
 }
 
+/** Preenchido, o texto do escritório ainda se sustenta? Senão, vale o fixo. */
+const foraOuFixo = (...p: Parameters<typeof preencherTexto>) => {
+  const t = preencherTexto(...p)
+  return temTexto(t) && !temChave(t) ? t : null
+}
+
 /** A fala da triagem, pela porta de saída (o CRM confere e envia). Devolve o motivo quando não saiu. */
 async function falar(tx: Tx, s: Estado, quem: QuemFala, autor: { tipo: 'integrante' | 'sistema'; id: string | null }, corpo: string, extras: Record<string, unknown>): Promise<string | null> {
   const r = await falarAoCliente(tx, { escritorio_id: s.execucao.escritorio_id, conversa_id: s.entrada.conversa_id, quem, autor, corpo, extras: { ...extras, execucao_id: s.execucao.id } })
@@ -368,7 +375,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         executar: async (s, { tx }): Promise<Lida> => {
           const setor_entrada = (s.entrada.setor_entrada ?? 'gestao_atendimento') as SetorDestino
           const agora = s.entrada.agora ? new Date(s.entrada.agora) : new Date()
-          const [c] = await tx`select c.id, c.cliente_id, c.pessoa_id, c.setor_id, c.etiquetas, k.nome as numero, p.nome as contato from conversa c left join canal k on k.id = c.canal_id left join pessoa p on p.id = c.pessoa_id where c.id = ${s.entrada.conversa_id}`
+          const [c] = await tx`select c.id, c.cliente_id, c.pessoa_id, c.setor_id, c.etiquetas, k.nome as numero, case when p.extras->>'nome_de_integrante' = p.nome then null else p.nome end as contato from conversa c left join canal k on k.id = c.canal_id left join pessoa p on p.id = c.pessoa_id where c.id = ${s.entrada.conversa_id}`
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'Conversa não encontrada.', 'conversa_id')
           if (c.setor_id !== setor_entrada || (c.etiquetas as string[]).includes('triada')) throw new ErroRegra('JA_TRIADA', 'A conversa já foi repassada a um setor.')
           const msgs = await tx`
@@ -463,7 +470,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             identificado_por,
             escritorio: String(esc?.nome_fantasia ?? 'Escritório'),
             assina_automatica: String(c.numero ?? esc?.nome_fantasia ?? 'Escritório'),
-            texto_fora: fora && textoProprio ? preencherTexto(textoProprio, { nome: primeiroNome(c.contato as string | null), escritorio: String(esc?.nome_fantasia ?? 'Escritório'), horario: textoDoHorario(horario!) }) : null,
+            texto_fora: fora && textoProprio ? foraOuFixo(textoProprio, { nome: primeiroNome(c.contato as string | null), escritorio: String(esc?.nome_fantasia ?? 'Escritório'), horario: textoDoHorario(horario!) }) : null,
             fora_do_horario: fora,
             retomar_em: fora ? proximaAbertura(agora, horario!, fuso).toISOString() : null,
             ja_avisou_fora: avisos.length > 0,
