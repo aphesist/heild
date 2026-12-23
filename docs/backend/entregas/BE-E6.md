@@ -85,7 +85,7 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 418 de 418, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 454 de 454, em três rodadas completas seguidas |
 | API (`npm test`) | 518 de 518, com 2 pulados, em três rodadas completas seguidas. Entre 12h e 13h de Brasília, 1 falha: veja abaixo |
 | Motor (`test:b2`) | 55 de 55 |
 | Integrantes (`test:b3`) | 214 de 214 |
@@ -128,19 +128,21 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`). Ao salvar o modelo de uma categoria no automático: `MODELO_COM_VARIAVEL_LIVRE` e `MODELO_COM_NUMERO`. Com `nome_externo`, uma redação só (`MODELO_DA_META`) |
 | Mostrar o modelo antes de enviar | `mensagem.enviar_modelo` com `validar_apenas: true` devolve `texto` e `assunto` como o cliente vai receber, e nada sai. **A tela precisa mostrar isso antes do envio:** `{servico}` é o título interno da tarefa, e só a pessoa sabe se ele pode ir |
 | Cliente arquivado | `cliente_arquivado` em `conversa.obter` e `conversa.listar` (`visao: "tela"`). A tela avisa na conversa e deixa só a resposta escrita à mão; o resto volta `CLIENTE_ARQUIVADO`. A mensagem dele chega e a equipe recebe um aviso |
-| Texto recusado | `TEXTO_VAZIO` (nada que se veja) e `TEXTO_COM_LACUNA` (campo entre chaves por preencher), em toda resposta, modelo e e-mail |
-| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita, também na mensagem aprovada ou agendada), `DADO_DE_INTEGRANTE`, `TITULO_INTERNO`, `ANEXO_PEDE_PESSOA` e `NAO_E_CONTATO`. `CLIENTE_ARQUIVADO` (só sai o que uma pessoa escreve à mão depois do arquivamento). `PESSOA_ASSUMIU` e `PERDEU_A_HORA` também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
+| Texto recusado | `TEXTO_VAZIO` (nada que se veja) e `TEXTO_COM_LACUNA` (qualquer chave no texto), em toda resposta, modelo e e-mail. O assunto segue a mesma regra, com `ENTRADA_INVALIDA` no campo `assunto`. No construtor do fluxo, os problemas `TEXTO` e `LINK` |
+| Assunto do e-mail em `conversa.criar` | Só de pessoa. Do integrante, volta `ASSUNTO_DE_INTEGRANTE` |
+| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita, também na mensagem aprovada ou agendada), `DADO_DE_INTEGRANTE`, `TITULO_INTERNO`, `ANEXO_PEDE_PESSOA` e `NAO_E_CONTATO`. `CLIENTE_ARQUIVADO` (só sai o que uma pessoa escreve à mão depois do arquivamento). `CLIENTE_FUNDIDO` (o cadastro foi fundido em outro antes de sair), `CLIENTE_ESCREVEU_DE_NOVO` (a resposta automática virou cartão) e `TEXTO_COM_LACUNA` (o assunto ou o texto não passou na última conferência). `PESSOA_ASSUMIU` e `PERDEU_A_HORA` também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar` (com `assunto`, nulo quando vai o da categoria), `whatsapp_cloud.janela`. Em `modelo_mensagem.salvar`, `assunto` é opcional: sem ele, o que havia é apagado |
-| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. O assunto está em `argumentos.para.texto.assunto`, vazio no WhatsApp. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`); se o assunto mudou, `ASSUNTO_MUDOU`; se o cliente foi arquivado, `CLIENTE_ARQUIVADO` (na pergunta frequente e na guia, `CARTAO_DESATUALIZADO`). Os campos que se corrigem vêm em `extras.edicao.editaveis`. No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir pede `argumentos_editados`, só com `texto` e `variaveis`: outro campo que mude é `CAMPO_NAO_EDITAVEL` (422), com o nome em `campo`. Repetir o pedido inteiro vale, e editar sem mudar nada é aprovar. No cartão da pergunta frequente, o texto da resposta está em `argumentos.texto` e é o único que se corrige; no da guia, nada se corrige: errado o tributo ou a competência, recuse. Com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
+| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. O assunto está em `argumentos.para.texto.assunto`, vazio no WhatsApp. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`); se o assunto mudou, `ASSUNTO_MUDOU`; se o arquivo, ou o nome dele, mudou, `ANEXO_MUDOU`; se o cliente foi arquivado, `CLIENTE_ARQUIVADO` (na pergunta frequente e na guia, `CARTAO_DESATUALIZADO`). Os campos que se corrigem vêm em `extras.edicao.editaveis`. No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir pede `argumentos_editados`, só com `texto` e `variaveis`: outro campo que mude é `CAMPO_NAO_EDITAVEL` (422), com o nome em `campo`. Repetir o pedido inteiro vale, e editar sem mudar nada é aprovar. No cartão da pergunta frequente, o texto da resposta está em `argumentos.texto` e é o único que se corrige; no da guia, nada se corrige: errado o tributo ou a competência, recuse. Com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
 | Pausar, desconectar | `canal.pausar`, `canal.desconectar` |
 | Construtor do fluxo | `fluxo.obter` (campo `tela`) → `fluxo.editar` com `tela` → `fluxo.simular` → `fluxo.publicar` com a `versao` devolvida. Números: `fluxo.metricas` |
 | Horário | `atendimento.configurar_horario` |
 | Envio por categoria e clientes-piloto | `envio_cliente.listar`, `envio_cliente.configurar`, `envio_cliente.pilotos`, `envio_cliente.definir_pilotos` (B3) |
-| Base de perguntas frequentes | `base_perguntas.listar` (perguntas, com situação, versão e quem aprovou; e os três exemplos para "Começar com 3 exemplos"), `base_perguntas.salvar` (cria ou corrige; sempre em rascunho), `base_perguntas.aprovar` (`id` e a `versao` que a pessoa leu), `base_perguntas.tirar` (B3) |
+| Base de perguntas frequentes | `base_perguntas.listar` (perguntas, com situação, versão e quem aprovou; e os três exemplos para "Começar com 3 exemplos"), `base_perguntas.salvar` (cria ou corrige; sempre em rascunho), `base_perguntas.aprovar` (`id` e a `versao` que a pessoa leu), `base_perguntas.tirar` (B3). Cada pergunta traz `variantes` (`texto`, `situacao`, `aprovada`) |
+| "Guardar esta pergunta", junto do Aprovar no cartão da pergunta frequente | `aprovacao.decidir` e, em seguida, `base_perguntas.guardar_variante` com `id` (o `argumentos.faq_id` do cartão) e `documento_id` (o do cartão). Na tela da base, `id` e `texto`. Para aprovar a que espera, quem gere o setor chama a mesma ferramenta com o mesmo texto. Tirar: `base_perguntas.tirar_variante` (`id`, `texto`). Se voltar `PEDE_DADO_DO_CLIENTE`, `PERGUNTA_REPETIDA` ou `MENSAGEM_INVALIDA` (mensagem longa demais), a aprovação do cartão continua valendo: a tela só avisa que a frase não foi guardada (nomes propostos) |
 | Leads | `lead.listar`, `lead.criar`, `lead.atualizar`, `lead.avancar`, `lead.perder`, `lead.fechar_contrato`, `lead.fundir_com_cliente` |
 
 ### Diferenças entre a tela e o backend
@@ -199,13 +201,14 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 - Registro escrito por integrante vai com cartão: criado, alterado ou concluído por ele, ou com a competência escolhida pelo modelo de IA. Também vai a tarefa que não nasceu de obrigação, trilha ou core.
 - **Falta o valor da guia nos modelos.** `documento` não tem coluna de valor, então nenhum modelo com valor sai sozinho. Quando a BE-E2 gravar esse campo, ele entra na lista.
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português, sem outra frase junto além de cumprimento e sem um segundo assunto ("mais o", "também", "bem como", "&", "e extratos" ou uma lista só com vírgula; por isso "Como envio notas e extratos?" vai a cartão). Texto com mais de 4.000 letras vai sempre a uma pessoa. **E o texto da base não pode ter número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem ou moeda, contar o que já aconteceu nem afirmar a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a quem escreveu a pergunta da base ou uma redação dela que o escritório aprovou** (`perguntaDeProcesso`). A comparação é com o texto, em minúsculas, sem acento, pontuação e cortesia. Qualquer outra redação vai a cartão. Texto com mais de 4.000 letras vai sempre a uma pessoa. **E o texto da base não pode ter número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem ou moeda, contar o que já aconteceu nem afirmar a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
 
 **A base é do escritório, pergunta a pergunta** (decisão da coordenação, igual à tela):
 
 - Toda pergunta nasce em rascunho. Só quem gere o setor ou o Administrador aprova, e fica registrado quem e quando. Mudar o texto volta a rascunho.
 - **Sem pergunta aprovada que trate do assunto, nada é proposto, nem no cartão:** uma pessoa responde, e o modelo nem é chamado. Os exemplos da Heild são só ponto de partida e nunca vão ao cliente como estão.
 - Pergunta que pede dado do cliente não se aprova (`PEDE_DADO_DO_CLIENTE`). Se o texto mudou enquanto a pessoa lia, a aprovação é recusada (`TEXTO_MUDOU`).
+- **Outras redações da pergunta** (decisão da coordenação): o automático nasce pequeno e cresce pelo uso. Ao aprovar o cartão, a pessoa pode guardar a frase do cliente como redação da pergunta, e a próxima igual sai sozinha. De quem gere o setor, já nasce aprovada; dos outros, espera a aprovação. Redação que pede dado do cliente não entra (`PEDE_DADO_DO_CLIENTE`), nem a que já é de outra pergunta (`PERGUNTA_REPETIDA`). Mudar a pergunta devolve as redações dela a rascunho; mudar só a resposta, não. Guardar ou tirar uma redação não muda a versão da pergunta nem o cartão que espera.
 - Cartão à espera cuja resposta voltou a rascunho, mudou ou saiu da base não se aprova (`CARTAO_DESATUALIZADO`). Dá para recusar.
 - O automático só liga com ao menos uma aprovada (`SEM_BASE_PROPRIA`) e volta ao cartão quando a última sai.
 - Guardada na memória do setor (`gestao_atendimento`, chave `faq`), que a proposta genérica `memoria.propor` não escreve mais: ela gravaria a aprovação junto. Base gravada antes disto conta como rascunho.
@@ -443,7 +446,43 @@ Testes em `pacotes/crm/testes/nona-revisao.test.ts`, com o motor, o cartão e a 
 | 5. O assunto do cartão podia não ser o que sai | O cartão congela o assunto que vai: o da conversa de e-mail aberta (com "Re:" se o cliente já escreveu nela) ou, sem conversa, o do modelo. Se ele muda enquanto o cartão espera, aprovar é recusado (`ASSUNTO_MUDOU`). |
 | Pessoa enviava modelo sem ver o valor de `{servico}` | `validar_apenas` em `mensagem.enviar_modelo` devolve `texto` e `assunto` já resolvidos, sem enviar nada. No cartão, o texto já vinha pronto. |
 
-**O custo do item 3:** mais perguntas vão a cartão. Uma pergunta comum com uma palavra fora da base ("como envio os documentos da obra?") espera uma pessoa. Escrever essa palavra na pergunta da base, e aprovar de novo, resolve.
+O item 3 mudou na leitura seguinte: a trava deixou de ser gramática.
+
+## Sétima leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/decima-revisao.test.ts`, com o motor, o cartão e a fila de verdade, salvo onde a linha diz outro lugar. O pedido foi corrigir a classe de cada achado, não o caso. Retirei cada correção, uma por vez, e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. O integrante escrevia o assunto, e ele saía sem cartão | O que chega ao cliente é texto aprovado ou aparece, congelado, no cartão: a tabela abaixo diz de onde vem cada campo, e um teste cai se aparecer campo novo. `conversa.criar` de integrante recusa assunto (`ASSUNTO_DE_INTEGRANTE`). A conversa que ele abriu leva uma marca, que segue na transferência, e o assunto dela nunca dispensa cartão, ao pedir nem ao sair. |
+| 1. O cartão da resposta não mostrava o assunto | `conversa.responder`, `mensagem.enviar_modelo` e `email.enviar` mostram e congelam assunto e anexos, com o nome de cada arquivo; o de responder mostra também a mensagem citada. Se mudam antes de aprovar, o cartão não vale. Se mudam depois, sai o que foi aprovado. |
+| 1. Outros textos de integrante que chegavam pelo cadastro | O nome do contato que ele cadastra não entra em mensagem automática. O nome do cliente ou do arquivo que ele escreveu leva a guia automática a cartão. O nome do contato saiu do pedido ao provedor de e-mail. |
+| 2. Assunto invisível ou com chave | A regra do corpo vale no assunto, ao escrever e ao sair. Qualquer chave é lacuna: sem fechar, de largura inteira, com quebra de linha. O texto é conferido depois de preenchido, dentro de `falar`. O de fora do horário e o do chatbot feitos só de variáveis não se salvam; os já gravados dão lugar ao texto fixo. |
+| 3. Contato que só responde por arquivados | Sem cliente na conversa, vale quem escreve: se todos os clientes por quem ele responde estão arquivados, a regra é a do arquivado. Uma conta só (`arquivadoDesde`), usada ao pedir, na entrada e na saída. |
+| 4. A resposta pronta saía para outra pergunta | A trava compara com texto aprovado: a pergunta da base ou uma redação dela que o escritório aprovou. As seis frases do achado estão no teste. |
+| 5. E-mail de cliente arquivado era triado e podia sumir | Não entra na fila da triagem; se já estava nela, não é triado. No e-mail e no WhatsApp, o aviso vai ao dono da conversa, se ainda trabalha no escritório, ou a quem gere o setor. |
+| 6. Fundir cliente deixava o contato preso ao arquivado | Fundir leva os contatos e as conversas para o cliente que fica. É um gatilho em `cliente`: vale para a ferramenta, a tela e a sincronização. |
+| 7. Arquivar não cancelava o agendado | O mesmo gatilho cancela na hora o que está na fila ou agendado. O worker avisa quem escreveu ou aprovou na volta seguinte dele. Desarquivar não solta mensagem velha. Na fusão, também (`CLIENTE_FUNDIDO`). |
+| 8. Pergunta seguida de outro pedido | Se o cliente escreveu depois da mensagem que motivou a resposta automática, ela não sai e vira cartão. No chat do app, que não tem fila, ela não é escrita e a equipe é avisada. |
+| 9. Mensagem de conversa inexistente | O banco recusa, também a nota interna. |
+
+**De onde vem cada campo que vai ao provedor:**
+
+| Campo | Origem |
+| --- | --- |
+| Texto, legenda, nome do modelo, idioma e variáveis | Modelo aprovado, base aprovada, registro do cliente ou pessoa. De integrante, só com cartão |
+| Assunto | Modelo, categoria, o próprio cliente ou pessoa. De integrante, só com cartão |
+| Anexo e nome do arquivo | Documento do cliente, com o nome congelado ao escrever. Escolhido por integrante, só com cartão, salvo o próprio documento do registro |
+| Citação, fio e identificadores | O que o provedor mandou e o que o sistema gera |
+| Remetente | O endereço da caixa, sem nome. Quem fala vai no texto: nome da pessoa ou do integrante, do cadastro |
+| Responder para, botões e nome do contato | Não existem em nenhum pedido |
+
+**Exceção declarada:** as perguntas da triagem conversando são escritas pelo integrante e saem sem cartão, por decisão do dono.
+
+**Limites do item 8:**
+
+- Quando um integrante envia um modelo por fora de um procedimento, não se sabe qual mensagem o motivou: conta a que chegar depois de ele escrever.
+- O relógio do provedor marca só os segundos. Duas mensagens do cliente no mesmo segundo levam a resposta a cartão.
 
 ## Junção com a fundação (BE-SYNC)
 
@@ -601,6 +640,10 @@ Segui com estas decisões para não parar:
 19. **Emoji e pontuação contam como texto:** uma pessoa pode responder só com "👍". O que é recusado é o que não aparece no balão.
 20. **Cliente reconhecido pelo contato, e não confirmado,** também conta: se ele está arquivado, a conversa fica sem resposta automática.
 
+21. **Cliente fundido com mensagem na fila:** ela é cancelada, com aviso, em vez de seguir para o cliente que fica. O texto foi escrito com o cadastro antigo.
+22. **Quem guarda redação sem gerir o setor** deixa em rascunho. Só quem gere, ou o Administrador, faz a frase valer na hora.
+23. **Assunto que o cliente escreveu e não passa na regra** dá lugar ao padrão, para não travar a resposta.
+
 ## O que falta
 
 **Depende de outra trilha**
@@ -643,12 +686,14 @@ Segui com estas decisões para não parar:
   - `src/escolha.ts` e `src/setores/fiscal.ts`: a mensagem automática da guia leva o registro de onde saiu; sem código de receita ou sem liberação ao cliente, vai a cartão.
   - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
   - `src/escolha.ts`, `src/setores/atendimento.ts` e `src/integrantes.ts`: o campo `texto`, `editaveis` e a v4 da pergunta frequente.
+  - `src/base-perguntas.ts`, `src/setores/atendimento.ts`, `src/metas.ts` e `src/extensao.ts`: as outras redações da pergunta e as duas ferramentas delas; a trava por comparação no lugar da gramática.
+  - `src/escolha.ts`: a mensagem leva o id da que a motivou. `src/horario.ts`: `semVariaveis`. `src/setores/triagem-conversa.ts`: o nome de contato escrito por integrante não é usado, e o texto de fora do horário ruim dá lugar ao fixo.
   - `testes/envio.test.ts`, `testes/setores.test.ts` e `testes/triagem.test.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; em `falhar`, o aviso a quem aprovou ou, se já saiu, a quem gere o setor, que vale para todo procedimento; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria.
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
 - `pacotes/processos/src/fila.ts` (BE-E4A): a mensagem de quem esqueceu de publicar cita também a publicação do CRM.
 - `servidor/contratos/*`: gerados pelo script.
-- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento`, descrito abaixo.
+- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e dois gatilhos em tabelas da fundação: um em `documento`, descrito abaixo, e `saiu` em `cliente`, que ao arquivar ou fundir cancela a fila e, ao fundir, leva contatos e conversas.
 - **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.
 
 ### O gatilho `remetente_provado` em `documento` (interessa à BE-E2)
