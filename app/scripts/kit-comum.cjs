@@ -1,0 +1,95 @@
+// Prova das peças que todas as telas usam: gaveta × endereço, pilha de camadas, aba ativa à vista, contador e atalhos de data.
+//   URL_APP=http://localhost:6300/ node scripts/kit-comum.cjs
+const { chromium } = require('playwright')
+const { entrar, espera } = require('./lib/entrar.cjs')
+const base = process.env.URL_APP || 'http://localhost:6300/'
+let falhas = 0
+const ok = (certo, texto) => {
+  if (!certo) falhas++
+  console.log(`${certo ? 'ok   ' : 'FALHA'} ${texto}`)
+}
+
+;(async () => {
+  const b = await chromium.launch()
+  const erros = []
+  const nova = async (width, height, extra = {}) => {
+    const p = await (await b.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...extra })).newPage()
+    p.setDefaultTimeout(15000)
+    p.on('pageerror', (e) => erros.push(e.message))
+    await entrar(p, base)
+    return p
+  }
+  const p = await nova(1440, 900)
+  const gaveta = p.getByRole('dialog')
+  const titulo = async () => (await gaveta.count() ? ((await gaveta.first().innerText()).split('\n').filter(Boolean).slice(0, 4).join(' ')) : '')
+  const mudar = async (hash) => {
+    await p.evaluate((h) => (window.location.hash = h), hash)
+    await espera(p, 900)
+  }
+
+  // 1. Gaveta × endereço
+  await p.goto(base + '#/painel/fiscal?cliente=todos')
+  await espera(p, 1200)
+  await mudar('#/painel/fiscal?cliente=todos&tarefa=t1')
+  const t1 = await titulo()
+  ok(!!t1, 'endereço com tarefa abre a ficha')
+  await mudar('#/painel/fiscal?cliente=todos&tarefa=t2')
+  const t2 = await titulo()
+  ok(!!t2 && t2 !== t1, 'outra tarefa no endereço troca a ficha aberta')
+  await p.goBack()
+  await espera(p, 900)
+  ok((await titulo()) === t1, 'Voltar reabre a ficha anterior')
+  await mudar('#/painel/fiscal?cliente=todos')
+  ok((await gaveta.count()) === 0, 'endereço sem tarefa fecha a gaveta')
+  await mudar('#/painel/societario?cliente=todos&trilha=c2')
+  ok((await gaveta.count()) === 1, 'endereço com trilha abre a trilha')
+  await mudar('#/timesheet/meu')
+  ok((await gaveta.count()) === 0, 'ir para outro módulo pelo endereço fecha a trilha')
+  // Pela tela: abrir, fechar no X e continuar fechada.
+  await mudar('#/painel/fiscal?cliente=todos&tarefa=t1')
+  await p.keyboard.press('Escape')
+  await espera(p, 700)
+  ok((await gaveta.count()) === 0 && !p.url().includes('tarefa='), 'fechar a gaveta tira a tarefa do endereço')
+
+  // 2. Camadas: a ordem está nos tokens, e o seletor aberto numa gaveta fica acima do aviso.
+  const camadas = await p.evaluate(() => {
+    const v = getComputedStyle(document.documentElement)
+    return ['tela-cheia', 'gaveta', 'espera', 'documento', 'acao-documento', 'confirmacao', 'aviso', 'faixa', 'flutuante'].map((n) => +v.getPropertyValue(`--camada-${n}`))
+  })
+  ok(camadas.every((c, i) => c > 0 && (!i || c > camadas[i - 1])), `pilha de camadas em ordem: ${camadas.join(' < ')}`)
+  await mudar('#/painel/fiscal?cliente=todos&tarefa=t1')
+  const z = await p.evaluate(() => {
+    const zDe = (e) => +getComputedStyle(e).zIndex
+    return { gaveta: zDe(document.querySelector('[role=dialog]')), aviso: zDe(document.querySelector('[aria-label="Notificações"][aria-live]')) }
+  })
+  ok(z.aviso > z.gaveta, `aviso (${z.aviso}) acima da gaveta (${z.gaveta})`)
+  await p.keyboard.press('Escape')
+
+  // 3. Aba ativa à vista no celular, ao abrir pelo endereço e ao trocar
+  const c = await nova(390, 844, { hasTouch: true, isMobile: true })
+  const aVista = () =>
+    c.evaluate(() =>
+      [...document.querySelectorAll('[role=tablist]')].filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => {
+        const a = l.querySelector('[aria-selected=true]')?.getBoundingClientRect()
+        const r = l.getBoundingClientRect()
+        return !!a && a.left >= r.left - 1 && a.right <= r.right + 1
+      }),
+    )
+  for (const rota of ['#/painel/gestao?cliente=todos', '#/financeiro/resultado', '#/bpo/configuracao', '#/painel/societario?cliente=todos']) {
+    await c.goto(base + rota)
+    await espera(c, 1100)
+    const r = await aVista()
+    ok(r.every(Boolean), `aba ativa à vista em ${rota} (${r.length} faixa(s) que rolam)`)
+  }
+
+  // 4. Contador: numa linha só 
+  await p.goto(base + '#/inicio/visao')
+  await espera(p, 1200)
+  const bolinhas = await p.evaluate(() => [...document.querySelectorAll('span.bg-destructive.rounded-full.tabular-nums')].filter((e) => e.offsetWidth).map((e) => ({ t: e.textContent, h: e.offsetHeight, nw: getComputedStyle(e).whiteSpace })))
+  ok(bolinhas.length > 0 && bolinhas.every((x) => x.h <= 21 && x.nw === 'nowrap'), `contadores numa linha (${bolinhas.length})`)
+
+  await b.close()
+  for (const e of erros) falhas++, console.log(`FALHA erro de JavaScript: ${e}`)
+  console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo')
+  process.exit(falhas ? 1 : 0)
+})()

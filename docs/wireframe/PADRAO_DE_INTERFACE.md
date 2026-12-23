@@ -174,6 +174,7 @@ Nunca um card em branco, nem enquanto carrega.
 - **Menu inferior** (< 768px): Início, Tarefas, Pendências, Chat, Mais. O conteúdo sobe a altura do menu (`ALTURA_MENU_INFERIOR`).
 - **Kanban** em colunas de 85% com encaixe (`snap-x`), a próxima aparecendo na borda; **calendário** no dia; **tabela** vira lista de linhas (ou rola de lado com a borda esmaecida).
 - **Alvo de toque ≥ 44px** com ponteiro grosso (área invisível, `--alvo-toque`, `index.css`); campos com 44px; caixa e rádio com 24px e rótulo completando o alvo.
+- **Linha com ação tem 44px no toque.** A área invisível de um botão pequeno passa da linha: em linhas mais baixas que isso, ela cobre o botão da linha vizinha e o toque acerta o errado. Dê respiro à linha (`pointer-coarse:py-*`) ou use 44px de altura; entre fileiras de filtros, `gap-y` de pelo menos 10px. O detector acusa `controle coberto`. Bloco de gráfico que repete uma linha da lista leva `data-espelho`.
 - Ações principais com pelo menos `size="default"`, decisão em um toque; edição e configuração "no computador" (`SoLeituraNoCelular`).
 - Ícone sem texto sempre com `aria-label`.
 
