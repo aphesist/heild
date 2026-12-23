@@ -312,8 +312,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (r.status === 200 || r.status === 202) {
         const { linhas, removidas } = linhasDaResposta(r.json)
         if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)])
-        // Lote: o que o servidor pulou a tela já mostrava como feito.
-        const pulados = (r.json.dados as { recusados?: { motivo?: string }[] } | undefined)?.recusados
+        // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
+        // estava resolvido) não é erro.
+        const pulados = (r.json.dados as { recusados?: { motivo?: string; encerrado?: boolean }[] } | undefined)?.recusados?.filter((x) => !x.encerrado)
         if (pulados?.length) recusas.push(`${rotuloDe(item.comando)}: ${pulados.length} não entraram · ${String(pulados[0].motivo ?? '')}`)
         if (item.reler) aReler.add(escritorio)
       } else if (!item.silenciosa) {

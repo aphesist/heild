@@ -261,6 +261,17 @@ Escolhas do tradutor, **a confirmar** (a tela não pergunta): a sobreposição v
 
 Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo"), com o recorte das outras leituras do tempo: a pessoa, o Gestor da equipe que gere e o Administrador. Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), que pede só os de quem está na tela; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa). O `s06` retira `pulso_portal` da resposta da sincronização (como fora da demonstração) e confere que "Meu tempo" mostra os portais; sem a leitura, a checagem falha.
 
+### Vínculo de setor arquivado
+
+As consultas do módulo que listam a equipe de um setor passaram a ignorar o vínculo arquivado (`arquivado_em`), além do encerrado (`vigente_ate`), com teste. Dependiam disso:
+
+- os relatórios de cobertura e de integrantes (quem aparece na equipe);
+- o que o Gestor lê das linhas sem setor, ausência e pulsos, na sincronização e nas leituras;
+- registrar e cancelar ausência pelo Gestor;
+- o setor que a derivação e o lançamento atribuem à pessoa, que decide qual Gestor lê o tempo novo.
+
+**Fora do módulo, a ver com a dona:** o perfil da conta (`contaParaTela`, em `app/src/nucleo/mapeadores`) e `pacotes/processos/src/contexto.ts` também não olham `arquivado_em`. Sessão e item têm setor próprio e usam os vínculos desse perfil: um Gestor cujo vínculo de gestão foi arquivado sem data de fim continuaria lendo por ali.
+
 ### Roteiros `s06` e `s06b` no modo `api`
 
 Rodados com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração) e também com a porta aberta. **Não passam inteiros.** O que sobra do Timesheet é o mesmo nos dois:
@@ -277,9 +288,9 @@ Com a porta fechada, há ainda a recusa de `item_fila` (motor de processos) e `m
 
 A sessão "ao vivo" que a tela abre é só dela: ao servidor vai o sinal de presença, e a sessão de verdade sai da derivação. Até recarregar, as duas podem aparecer juntas.
 
-Na demonstração em modo `api`, a simulação da extensão (laboratório) deixa de gravar os pulsos e os itens que ela inventa: quem os cria, de verdade, é o servidor.
+O que só o laboratório da extensão grava (`sessoes.atualizar`, os pulsos e os itens de portal e de conflito) não tem ferramenta: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
 
-Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados` (com `encerrado: true` o item só se encerrou, porque o tempo já estava resolvido, e o adaptador não avisa erro); `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
 
 Da sexta revisão, **para o encaixe das telas do Timesheet**: a sessão ajustada pelo Gestor aparecia como "recusada por…", sem falar do ajuste; a tela agora mostra `contestacao.ajuste` (e `contestacao.volta`, quando um descarte foi desfeito depois da recusa). Sessão estimada não se contesta. `timesheet.lancar` por cima de sessão que começou em mês fechado responde `COMPETENCIA_FECHADA` com a hora a partir da qual dá para lançar.
 

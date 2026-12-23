@@ -81,7 +81,7 @@ export const SETOR_PADRAO = 'gestao_atendimento'
 
 /** O setor da pessoa (o em que executa, antes do que só gere): é o do Gestor que precisa ver o tempo dela. */
 export async function setorDaPessoa(tx: Tx, usuarioId: string): Promise<string> {
-  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
+  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null and arquivado_em is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
   return v ? String(v.setor_id) : SETOR_PADRAO
 }
 

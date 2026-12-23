@@ -541,7 +541,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     executar: (a: { item_ids: string[] }) => {
       const x = preparado.get(a) as Conferencia
       const confirmados: string[] = []
-      const recusados: { item_id: string; motivo: string }[] = []
+      const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
         if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
@@ -549,6 +549,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         const resolvida = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id)?.substituida_por : null
         if (resolvida && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
           repos.itensConfirmacao.atualizar(id, { situacao: resolvida === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
+          recusados.push({ item_id: id, motivo: 'O tempo deste item já foi resolvido na sessão: o item foi encerrado.', encerrado: true })
           continue
         }
         let conferido: ReturnType<typeof conferirItem>
@@ -1228,7 +1229,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ ausencia_id: string }>(p)
       const linhas = await p.tx`select * from ausencia where id = ${a.ausencia_id} and arquivado_em is null for update`
-      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null`).map((v) => String(v.setor_id)) : []
+      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id)) : []
       preparado.set(a, { setores })
       p.bs.carregarTabela('ausencia', linhas as unknown as Registro[])
     },
@@ -1249,7 +1250,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
       const a = arg<{ usuario_id: string; substituto_id?: string }>(p)
       const [u] = await p.tx`select id from usuario where id = ${a.usuario_id}`
       const [s] = a.substituto_id ? await p.tx`select id from usuario where id = ${a.substituto_id}` : [{ id: null }]
-      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null`).map((v) => String(v.setor_id))
+      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id))
       preparado.set(a, { existe: !!u, substituto: !!s, setores })
       p.bs.carregarTabela('ausencia', (await p.tx`select * from ausencia where usuario_id = ${a.usuario_id}`) as unknown as Registro[])
     },

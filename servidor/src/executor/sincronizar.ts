@@ -48,7 +48,7 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
     tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
     tx`select id, setor from integrante`,
     tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
-    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and setor_id in ${tx(geridos)}` : [],
+    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and arquivado_em is null and setor_id in ${tx(geridos)}` : [],
   ])
   return {
     ctx: sessao.ctx,

@@ -9,6 +9,9 @@ import type { Obter, Traducao } from './traducao'
  * Onde a tela não pergunta o que fazer com a sobreposição (confirmar, corrigir, editar e
  * parar o cronômetro), vai `manter`: nada se apaga, a captura fica como registro no trecho
  * coberto, e sobre hora já confirmada o servidor continua recusando.
+ *
+ * O que só o laboratório da extensão grava (`sessoes.atualizar`, pulsos, itens de portal e de
+ * conflito) não tem entrada: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
  */
 
 type Args = unknown[]
@@ -122,11 +125,6 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
   'sessoes.abrirAoVivo': (a) => pulso(objeto(a[0])),
   'sessoes.estender': (a, obter) => pulso(linha(obter, 'sessao_trabalho', a[0]) ?? {}),
   'sessoes.fecharAoVivo': () => [],
-  // Só o laboratório da extensão chama (demonstração).
-  'sessoes.atualizar': () => [],
-  'pulsos.criar': () => [],
-  'pulsos.atualizar': () => [],
-
   'itensConfirmacao.confirmar': (a) =>
     chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), sobreposicao: 'manter' }),
   'itensConfirmacao.confirmarLote': (a) => {
@@ -139,7 +137,9 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
   'itensConfirmacao.atribuir': (a) => chamada('timesheet.atribuir_artefato', { item_id: String(a[0]), usuario_id: String(a[1]) }),
   'itensConfirmacao.criar': (a, obter) => {
     const d = objeto(a[0])
-    // Os demais itens (espera, portal, conflito, sessão longa) o servidor cria: ao derivar ou ao pedir correção.
+    // Portal e conflito só o laboratório da extensão cria (demonstração): seguem por `/v1/operacoes`.
+    if (d.tipo === 'portal' || d.tipo === 'conflito') return null
+    // Os demais (a espera da captura) o servidor cria ao derivar.
     if (d.tipo !== 'nao_era_esta') return []
     // Sessão só da tela (ainda sem versão do servidor) não se cita: vai o intervalo.
     const ref = d.sessao_ref_id ? linha(obter, 'sessao_trabalho', d.sessao_ref_id) : undefined
@@ -197,4 +197,4 @@ function lancamentoEHoras(d: Dados): Dados {
 }
 
 /** O que a tela cria e o servidor não vai criar: sai do cache na hora, sem chamada. */
-export const SEM_LINHA_NO_SERVIDOR = new Set(['itensConfirmacao.criar', 'pulsos.criar'])
+export const SEM_LINHA_NO_SERVIDOR = new Set(['itensConfirmacao.criar'])

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ferramentaTipada, traduzirOperacao } from '@heild/dominio'
 import { ferramentaDireta } from '@heild/timesheet'
+import { setorDaPessoa } from '../../pacotes/timesheet/src/base.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
 /**
@@ -75,8 +76,11 @@ const DA_TELA: Record<string, unknown[][]> = {
   'pulsos.atualizar': [['pp-1', { minutos: 3 }]],
 }
 
+/** Só a simulação da extensão chama: sem ferramenta, porque quem grava isso de verdade é o servidor. */
+const SO_DO_LABORATORIO = ['sessoes.atualizar', 'pulsos.criar', 'pulsos.atualizar']
+
 describe('a lista de chamadas da tela', () => {
-  it('toda chamada de escrita das telas tem exemplo aqui e tradução', () => {
+  it('toda chamada de escrita das telas tem exemplo aqui', () => {
     const daTela = chamadasDaTela()
     expect(daTela.length).toBeGreaterThan(25)
     expect(daTela.filter((c) => !DA_TELA[c])).toEqual([])
@@ -86,6 +90,7 @@ describe('a lista de chamadas da tela', () => {
     const recusadas: string[] = []
     for (const [operacao, exemplos] of Object.entries(DA_TELA))
       for (const args of exemplos) {
+        if (SO_DO_LABORATORIO.includes(operacao)) continue
         const traducoes = traduzirOperacao(operacao, JSON.parse(JSON.stringify(args)), obter)
         if (!traducoes) {
           recusadas.push(`${operacao}: sem tradução`)
@@ -100,10 +105,12 @@ describe('a lista de chamadas da tela', () => {
     expect(recusadas).toEqual([])
   })
 
-  it('o que só existe na demonstração não vai ao servidor, e o lote vai de 50 em 50', () => {
-    for (const operacao of ['sessoes.fecharAoVivo', 'sessoes.atualizar', 'pulsos.criar', 'pulsos.atualizar']) expect(traduzirOperacao(operacao, DA_TELA[operacao][0], obter), operacao).toEqual([])
-    expect(traduzirOperacao('itensConfirmacao.confirmarLote', DA_TELA['itensConfirmacao.confirmarLote'][0])).toHaveLength(2)
+  it('o laboratório segue pela porta da demonstração; o que a captura faz sozinha não vai; o lote vai de 50 em 50', () => {
+    for (const operacao of SO_DO_LABORATORIO) expect(traduzirOperacao(operacao, DA_TELA[operacao][0], obter), operacao).toBeNull()
+    for (const tipo of ['portal', 'conflito']) expect(traduzirOperacao('itensConfirmacao.criar', [{ tipo }]), tipo).toBeNull()
+    expect(traduzirOperacao('sessoes.fecharAoVivo', DA_TELA['sessoes.fecharAoVivo'][0])).toEqual([])
     expect(traduzirOperacao('itensConfirmacao.criar', [{ tipo: 'espera' }])).toEqual([])
+    expect(traduzirOperacao('itensConfirmacao.confirmarLote', DA_TELA['itensConfirmacao.confirmarLote'][0])).toHaveLength(2)
   })
 
   it('editar manda só o que mudou; sessão que só existe na tela não é citada', () => {
@@ -179,7 +186,7 @@ describe('o que a tela pede ao servidor', () => {
     await banco()`insert into item_confirmacao ${banco()({ escritorio_id: ESC, id: 'ic-velho', usuario_id: 'u7', setor_id: 'fiscal', dia: '2026-12-17', inicio: h('17', '09:00'), fim: h('17', '10:00'), tipo: 'sessao_longa', texto: 'x', pista: 'x', sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', minutos: 60 }, sessao_ref_id: 'ss-resolvida', situacao: 'marcado', expira_em: h('30', '09:00') } as never)}`
     const r = await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-velho'] })
     ok(r)
-    expect(r.corpo.dados).toMatchObject({ confirmados: [], recusados: [] })
+    expect(r.corpo.dados).toMatchObject({ confirmados: [], recusados: [{ item_id: 'ic-velho', encerrado: true }] })
     expect((await banco()`select situacao, resultado from item_confirmacao where id = 'ic-velho'`)[0]).toMatchObject({ situacao: 'descartado', resultado: 'já resolvido na sessão' })
   })
 
@@ -202,6 +209,22 @@ describe('o que a tela pede ao servidor', () => {
     expect(await ids(adm)).toEqual(['pp-tela-adm', 'pp-tela-bpo', 'pp-tela-raf'])
     // O aquecimento do adaptador pede só os de quem está na tela.
     expect(await ids(adm, { usuario_id: 'u1' })).toEqual(['pp-tela-adm'])
+  })
+
+  it('vínculo arquivado não conta: quem saiu do setor não aparece, o Gestor de lá não lê e o tempo novo não vai para lá', async () => {
+    // O u7 já foi do BPO; o vínculo está arquivado, sem data de fim.
+    await banco()`insert into vinculo_setor ${banco()({ escritorio_id: ESC, id: 'vs-arquivado-u7', usuario_id: 'u7', setor_id: 'bpo_financeiro', modo: 'execucao', vigente_de: '2020-01-01', arquivado_em: h('01', '09:00') } as never)}`
+    const pulsos = await ferramenta(app, gestor, 'timesheet.listar_pulsos', { usuario_id: 'u7', visao: 'tela' })
+    ok(pulsos)
+    expect(pulsos.corpo.dados.linhas).toEqual([])
+    const equipe = await ferramenta(app, gestor, 'timesheet.relatorio.cobertura', { de: '2026-12-01', ate: '2026-12-31', limite: 50 })
+    ok(equipe)
+    const nomes = (equipe.corpo.dados.linhas as { usuario_id: string }[]).map((l) => l.usuario_id)
+    expect(nomes).toContain('u9')
+    expect(nomes).not.toContain('u7')
+    const ausencia = await ferramenta(app, gestor, 'ausencia.registrar', { usuario_id: 'u7', tipo: 'folga', inicio: '2027-02-01', fim: '2027-02-01' })
+    expect(ausencia.status, JSON.stringify(ausencia.corpo)).toBeGreaterThanOrEqual(400)
+    expect(await setorDaPessoa(banco() as never, 'u7')).not.toBe('bpo_financeiro')
   })
 
   it('a tarefa do core pode ficar como não medida', async () => {
