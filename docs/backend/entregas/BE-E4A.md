@@ -4,7 +4,7 @@ O cofre de credenciais, a estrutura de conectores e a captura automática de not
 
 Para o cliente, o caminho é enviar o A1, aceitar o termo e responder uma pergunta: outro sistema já busca as notas deste CNPJ? Com "não", a captura liga sozinha. Até o ensaio real confirmar os formatos, só a NF-e chama o órgão; CT-e, NFS-e e Consulta CNPJ paga nascem desligados.
 
-As sete revisões de segurança independentes do PR #65 estão respondidas achado por achado, de "Revisão de segurança" a "Sétima revisão". O que a junção com o #58 mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
+As oito revisões de segurança independentes do PR #65 estão respondidas achado por achado, de "Revisão de segurança" a "Oitava revisão". O que a junção com o #58 e com a leva 2 da BE-SYNC (#84) mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
 
 ## O que foi feito
 
@@ -34,7 +34,7 @@ export HEILD_COFRE_URL=http://127.0.0.1:8789
 
 # Um terminal para cada um. No desenvolvimento, o cofre junta as duas portas: 8788 pública, 8789 interna.
 HEILD_COFRE_LOCAL=1 npm run cofre -w @heild/servidor
-HEILD_COFRE_TOKEN=$HEILD_COFRE_TOKEN_WORKER npm run worker -w @heild/notas
+HEILD_WORKER_LOCAL=1 HEILD_COFRE_TOKEN=$HEILD_COFRE_TOKEN_WORKER npm run worker -w @heild/notas
 HEILD_COFRE_TOKEN=$HEILD_COFRE_TOKEN_API npm run dev -w @heild/servidor
 ```
 
@@ -60,7 +60,8 @@ O worker entra no banco com o login `app_worker`, que não é dono de nada. Por 
 | `HEILD_PG_SENHA_WORKER`, `HEILD_PG_SENHA_COFRE`, `HEILD_PG_SENHA_DEPOSITO` | Só ao aplicar as migrações num projeto novo: criam os logins do worker e das duas metades do cofre |
 | `HEILD_DEMONSTRACAO` | `0` fora da demonstração. O depósito com o KMS de verdade não sobe com ela ligada |
 | `HEILD_CARTAO_CHAVE_PRIVADA` | Só na API: assina a decisão de cada cartão. Obrigatória nos mesmos casos do `HEILD_SEGREDO_CARTAO` (fora da demonstração, e na demonstração fora da máquina local): sem ela a API não sobe |
-| `HEILD_CARTAO_CHAVE_PUBLICA` | No worker e no cofre de uso: confere a assinatura. Fora da máquina de desenvolvimento, sem ela eles não sobem, e também não sobem com a privada no ambiente |
+| `HEILD_CARTAO_CHAVE_PUBLICA` | No worker (processos, integrantes e notas) e no cofre de uso: confere a assinatura. Durante a troca do par, a nova e a anterior, separadas por vírgula. Fora do desenvolvimento declarado, sem ela eles não sobem, e também não sobem com a privada no ambiente |
+| `HEILD_WORKER_LOCAL` | `1` declara a máquina de desenvolvimento do worker: ele sobe sem a chave pública e não confere o selo. Só vale com o banco na própria máquina, sem `NODE_ENV` de produção e sem `HEILD_AMBIENTE` |
 | `HEILD_LIMITE_DEPOSITO`, `HEILD_LIMITE_WEBHOOK` | Por minuto (10 e 600) |
 
 O par do selo se sorteia uma vez por ambiente. A primeira linha é o segredo da API; a segunda vai ao worker e ao cofre:
@@ -70,7 +71,13 @@ PRIVADA=$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)         
 PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outform DER | base64 -w0)      # HEILD_CARTAO_CHAVE_PUBLICA
 ```
 
-Trocar o par invalida os cartões já aprovados que ainda não saíram: eles param com `CARTAO_SEM_SELO` e precisam de um pedido novo. Trocar com a fila vazia.
+**Trocar o par**, sem perder os cartões aprovados que ainda não saíram:
+
+1. No worker e no cofre, `HEILD_CARTAO_CHAVE_PUBLICA=nova,anterior`, e reiniciar os dois.
+2. Na API, a privada nova. O que for decidido daqui em diante leva o selo novo; o decidido antes segue valendo pela anterior.
+3. Tirar a anterior quando não houver execução, envio na fila ou parado, nem manifestação em dúvida de antes da troca.
+
+Tirar a anterior cedo demais prende esses casos: a execução para com `CARTAO_SEM_SELO`, e o que pode ter saído não se resolve com um pedido novo, que é recusado com `MANIFESTACAO_EM_DUVIDA`. Volta a andar quando a anterior volta para a lista. Se a privada anterior vazou, a pública dela sai na hora, e esses casos se conferem no portal, um a um.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
@@ -242,6 +249,23 @@ O código foi aprovado, com cinco ajustes.
 | D, E | Dois textos deste documento diziam menos do que acontece | Corrigidos: o resíduo de quem revogou mais de uma, abaixo, e o cartão novo depois do 217, acima | — |
 
 
+### Oitava revisão
+
+Leitura do `c1bddf4`.
+
+| # | Achado | O que mudou | Teste |
+| --- | --- | --- | --- |
+| 1 | Sem a chave pública o motor aceitava um cartão fabricado, e dois workers subiam assim fora da máquina local | A chave é exigida dentro de `criarProcessos`, no modo `worker`, antes de abrir conexão. O desenvolvimento é declarado (`HEILD_WORKER_LOCAL=1`), e não deduzido do endereço do banco. No motor, nos conectores e no cofre, sem chave nada passa: não conferir exige um `'dispensado'` escrito. Os conectores usam as chaves do motor | `notas/testes/subida.test.ts` roda os três workers; `cofre/testes/seguranca.test.ts` |
+| 2 | O `typecheck` da raiz perdeu `@heild/conectores` na junção | Voltou. A lista tem os pacotes do `backend` e os três daqui | |
+| 3 | `marcar_timesheet_pendente` roda como o dono, e qualquer papel podia pendurá-la numa tabela temporária | `revoke execute` de `public`, `anon`, `authenticated` e `service_role` | `cofre/testes/seguranca.test.ts` tenta o ataque |
+| 4 | Desistir valia para qualquer pessoa do setor, e quem aprovou não ficava sabendo | A regra de retomar: solicitante, responsável ou gestão. Quem aprovou recebe um aviso, com o motivo e o que estava aprovado | `processos/testes/desistir.test.ts` |
+| 5 | A desistência não cobria `rotina.reprocessar`: o ato podia sair depois dela | Desistir prende a linha do envio, depois o efeito, na ordem do conector, e encerra o envio parado, que assim não volta à fila | As duas ordens em `conectores/testes/chamada.test.ts` |
+| 6 | O conector respondia `null` ("não chegou") ao motor sem ter perguntado | `consultar` virou opcional na porta do motor, e a estrutura não a implementa: quem pergunta é o próprio envio, antes de repetir | `conectores/testes/chamada.test.ts` |
+| 7 | Trocar o par prendia os cartões em andamento | Lista de públicas no motor, nos conectores e no cofre; o roteiro da troca está em "Como rodar" | `processos/testes/selo.test.ts`, `cofre/testes/seguranca.test.ts` |
+| 8 | `administrador` e `gestor:<setor>` em `pode_aprovar` não têm quem os produza | Saíram, e com eles a leitura do papel, do vínculo e do setor. Do usuário, o cofre só lê que a conta existe | `cofre/testes/seguranca.test.ts` |
+
+Dois pontos saíram diferentes do pedido. No 4, o aviso vai com `destinatario_tipo: 'usuario'`: `'pessoa'` é a pessoa do cliente, e quem aprova é da equipe. No 6, o conector não lança erro na consulta: com ela obrigatória e lançando, a execução retomada nunca chegaria ao `executar`, que é onde a pergunta ao órgão é feita. Sem a porta, o motor vai direto a ele, e o `null` falso deixa de existir.
+
 ### O que cada processo pode, e o que resta
 
 | Processo | Token do cofre | Papel no banco | O que um atacante com o ambiente dele consegue |
@@ -286,13 +310,22 @@ O código foi aprovado, com cinco ajustes.
 
 ## Junção com o backend
 
-O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03de4`. O que foi resolvido ou escrito à mão:
+**Segunda junção: `d7025fc` (leva 2 da BE-SYNC, #84), no merge `2119903`.** Resolvido à mão:
+
+| Item | O que ficou |
+| --- | --- |
+| `aplicar-projeto.ts` e `migrar.ts` | As duas partes: os logins por processo daqui (`sqlDoLogin`) e a troca de marca com o sinal de demonstração de lá |
+| `executor/aprovacao.ts` | Só as importações |
+| Migração | Renomeada de `20261222180000` para `20261223120000`, depois da `sync_restauracao`. Nenhum gatilho dela lê `heild.restaurando` |
+| Contratos e `package-lock.json` | Gerados de novo |
+
+**Primeira junção.** O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03de4`. O que foi resolvido ou escrito à mão:
 
 | Item | O que ficou |
 | --- | --- |
 | `motor.ts` | A conferência do pedido e a edição fechada do #58. Por cima, na decisão e antes de sair: o esquema, os validadores do cartão (`revalidar`), quem podia decidir e o selo. Na manifestação nada é editável, e mudar qualquer campo é `CAMPO_NAO_EDITAVEL` |
 | Selo da decisão | Ligado: coluna, assinatura na API, conferência no motor, nos conectores e no cofre (acima) |
-| `cartaoAutoriza`, no cofre | Aceita `administrador` e `gestor:<setor>` em `pode_aprovar`, por quem a pessoa é na hora de usar. Compara com o que será executado, também no cartão editado. O cofre passou a ler o papel da conta, o vínculo com o setor e o código do setor |
+| `cartaoAutoriza`, no cofre | `pode_aprovar` são contas, e quem decidiu tem de estar entre elas. Compara com o que será executado, também no cartão editado |
 | Segredos | A API não sobe sem `HEILD_CARTAO_CHAVE_PRIVADA` (`exigirSegredos`). O worker e o cofre de uso exigem a pública e recusam a privada. **O worker não recebe `HEILD_SEGREDO_CARTAO`:** nada nele assina nem confere cartão do executor, e um segredo a mais ali daria a quem o tomasse o poder de forjar um pedido. `publicar.ts` não decide nem envia, e não pede nenhum dos dois |
 | `desistirDaExecucaoParada` | Operação do motor, em `pacotes/processos/src/desistir.ts` (abaixo) |
 | Extensões | `extensaoConectoresAbertos` no worker e na publicação. `fonte_aberta` ligada no worker e na API: a consulta de CNPJ passa pela base aberta do #59 antes da fonte paga |
@@ -302,13 +335,13 @@ O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03d
 
 **Avisos e cartões.** O aviso ao cliente já saía com `destinatario_tipo: 'pessoa'` e o `cliente_id`. Estes pacotes não criam cartão: todo cartão deles nasce no motor, com setor e cliente.
 
-**Timesheet.** O gatilho da E7A em `evento` marca o dia de quem agiu em `derivacao_pendente`. O cofre grava os próprios eventos e não tem direito nessa tabela: sem ajuste, nenhum depósito nem uso em nome de uma pessoa passaria. A função `marcar_timesheet_pendente` agora roda como o dono, e o cofre continua sem ler a fila nem o cadastro do escritório. As outras duas travas (mês fechado não muda; o dia mexido volta à derivação) só valiam para `api_executor`, e o worker agora entra com `worker_executor`: a migração as estende a ele, e para se o texto delas tiver mudado.
+**Timesheet.** O gatilho da E7A em `evento` marca o dia de quem agiu em `derivacao_pendente`. O cofre grava os próprios eventos e não tem direito nessa tabela: sem ajuste, nenhum depósito nem uso em nome de uma pessoa passaria. A função `marcar_timesheet_pendente` agora roda como o dono, e ninguém tem direito de chamá-la fora do gatilho. O cofre continua sem ler a fila nem o cadastro do escritório. As outras duas travas (mês fechado não muda; o dia mexido volta à derivação) só valiam para `api_executor`, e o worker agora entra com `worker_executor`: a migração as estende a ele, e para se o texto delas tiver mudado.
 
-**Desistir da execução parada.** `desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id, motivo })` cancela a execução, solta o envio reservado, cancela o cartão que ainda esperava e deixa o evento `execucao.desistir` com setor, cliente e ferramenta. Vale a regra de `execucao.retomar`: quem pediu ou responde por ela, ou a gestão do setor, e sempre uma pessoa. Só o que parou e só quando a marca do conector diz que nada saiu. Se pode ter saído, ou se a ferramenta não passa pela estrutura de conectores e por isso não deixa marca, recusa (`PODE_TER_SAIDO`), e o caminho é retomar.
+**Desistir da execução parada.** `desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id, motivo })` cancela a execução, solta o envio reservado, cancela o cartão que ainda esperava e deixa o evento `execucao.desistir` com setor, cliente e ferramenta. Vale a regra de `execucao.retomar`: quem pediu ou responde por ela, ou a gestão do setor, e sempre uma pessoa. Quem aprovou o ato é avisado. Só o que parou e só quando a marca do conector diz que nada saiu. Se pode ter saído, ou se a ferramenta não passa pela estrutura de conectores e por isso não deixa marca, recusa (`PODE_TER_SAIDO`), e o caminho é retomar.
 
-A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Quem desiste prende a linha do envio reservado antes de ler a marca. O conector prende a mesma linha, e confere que ela ainda é desta execução, na transação que grava a marca. Um dos dois chega primeiro, e o outro vê: ou o worker não manda, ou a desistência é recusada.
+A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Os dois prendem as mesmas linhas, na mesma ordem: a do envio (`conexao_execucao`) e depois a da reserva (`efeito_externo`). O conector grava a marca com elas presas; quem desiste lê a marca com elas presas, e encerra o envio que estava na fila morta. Um dos dois chega primeiro, e o outro vê: ou nada mais sai, nem por `rotina.reprocessar`, ou a desistência é recusada.
 
-**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral falta uma saída:** ele confere o cartão antes de consultar o órgão. Com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução para sem consultar, desistir é recusado (`PODE_TER_SAIDO`) e o pedido novo espera a reserva da antiga. Nenhum validador dos procedimentos de hoje provoca isso (o da ECD compara dados que não mudam); trocar o par de chaves do selo com um envio assim parado provoca. A solução é a da BE-MCP: com o envio reservado, consultar pela chave antes de parar.
+**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral falta uma saída:** ele confere o cartão antes de consultar o órgão. Com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução para sem consultar, desistir é recusado (`PODE_TER_SAIDO`) e o pedido novo espera a reserva da antiga. Nenhum validador dos procedimentos de hoje provoca isso (o da ECD compara dados que não mudam); tirar a chave pública anterior da lista com um envio assim parado provoca. A solução é a da BE-MCP: com o envio reservado, consultar pela chave antes de parar.
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 
@@ -435,6 +468,8 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 - Função `public.escritorio_atual()`, redefinida na migração: mesma regra e mesmo resultado, sem passar pelo esquema `auth`. Sem isso o cofre teria de herdar de `authenticated`, que lê todas as tabelas.
 - `pacotes/processos/src/eventos.ts`: `visivel` e `despachar`, opcionais. O padrão não muda.
 - `pacotes/processos/src/ferramentas.ts` e `index.ts`: o erro de ferramenta repetida diz quais são os dois pacotes. `servidor/src/b2.ts` faz a mesma conferência nas definições da API.
+- `pacotes/processos/scripts/worker.ts`, `pacotes/integrantes/scripts/worker.ts` e os `vitest.config.ts` de `processos`, `integrantes` e `servidor`: `HEILD_WORKER_LOCAL`. O comando do worker em `docs/backend/IMPLEMENTACAO.md` também precisa dela.
+- `app/scripts/api-tela-apoio.ts`: uma opção, `selo: { publicas: 'dispensado' }`, porque o worker de apoio da suíte da tela não sobe mais sem dizer isso.
 - `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`. `backend-nuvem.yml`: sorteia a chave privada do selo a cada rodada.
 - Testes: `servidor/test/cartao-assinatura.test.ts` e `config.test.ts` (a chave privada na partida); no motor, `selo.test.ts` e `desistir.test.ts`, novos; no MCP, `ponta-a-ponta.test.ts` (a chave do selo).
 - `servidor/contratos/*`: gerado. 31 ferramentas novas, nenhuma das 89 anteriores mudou.
@@ -452,7 +487,8 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 
 **Antes de usar um A1 verdadeiro:**
 
-- O par do selo sorteado: a chave privada só na API, a pública no worker e no cofre.
+- O par do selo sorteado: a chave privada só na API, a pública no worker e no cofre. `HEILD_WORKER_LOCAL` e `HEILD_COFRE_LOCAL` ausentes.
+- **Condição do piloto, para a manifestação conclusiva:** a saída da manifestação em dúvida ("O que falta", primeiro item).
 - TLS nas conexões do worker e da publicação, com o banco fora da máquina.
 - `HEILD_DEMONSTRACAO=0`, Data API desligada e a política do bucket exigindo `If-None-Match`.
 - O ensaio nesta ordem: só a captura; depois a ciência; a conclusiva por último, numa nota que o cliente de fato queira manifestar.
@@ -479,6 +515,7 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
 ## O que falta
 
+- **Condição do piloto: a saída da manifestação `em_duvida`.** Quando a conferência do cartão deixa de valer (prazo, selo), nenhum dos caminhos pergunta à SEFAZ: retomar para antes, o pedido novo dá `MANIFESTACAO_EM_DUVIDA`, e `rotina.reprocessar` volta a `em_duvida`. Falta uma consulta de verdade (os eventos da nota pela chave, com o certificado e sem cartão, porque é só pergunta) e, no motor, a regra "reservado por esta execução e a conferência não vale mais: só pergunta; chegou, conclui; não chegou, para". A segunda é a da BE-MCP. As duas viram uma implementação só, num PR depois deste, junto com o caso de dois atos no mesmo cartão que param no meio.
 - Decidir com a BE-SYNC a espera da fila quando a SEFAZ do estado está fora do ar (proposta na quinta revisão).
 - O ensaio real, e com ele a confirmação do CT-e, do ADN e do SERPRO.
 - Aprovar o texto do aceite da manifestação conclusiva que o cliente dá no app (`ACEITE_CONCLUSIVA`, em `conectores/src/ferramentas.ts`). É proposta nossa.

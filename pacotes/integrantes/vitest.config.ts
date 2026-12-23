@@ -17,7 +17,7 @@ export default defineConfig({
   },
   test: {
     include: ['testes/**/*.test.ts'],
-    env: { DATABASE_URL: `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? '54329'}/${process.env.HEILD_TESTE_BANCO}` },
+    env: { DATABASE_URL: `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? '54329'}/${process.env.HEILD_TESTE_BANCO}`, HEILD_WORKER_LOCAL: '1' },
     globalSetup: ['./testes/preparar.ts'],
     fileParallelism: false,
     testTimeout: 90_000,

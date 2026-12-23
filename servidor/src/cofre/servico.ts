@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { Cofre, redeDoAmbiente } from '@heild/cofre'
 import { confirmadosDoAmbiente, politicasDoCofre } from '@heild/conectores'
 import { conectoresDeNotas } from '@heild/notas'
-import { comPapel, conectar, exigirChaveDoSelo, PAPEL_DEPOSITO, PortaEventos } from '@heild/processos'
+import { comPapel, conectar, exigirChavesDoSelo, PAPEL_DEPOSITO, PortaEventos } from '@heild/processos'
 import { config } from '../config.ts'
 import { comTls, conectar as conectarDaApi } from '../banco/pg.ts'
 import { criarCofreInterno, criarCofrePublico } from './app.ts'
@@ -37,7 +37,7 @@ const cofre = new Cofre({
   // Conector sem ensaio não usa credencial nem que o worker peça: a mesma lista vale nos dois processos.
   confirmados: new Set(confirmadosDoAmbiente(env)),
   // Quem só recebe arquivo não confere cartão nenhum.
-  chave_do_selo: exigirChaveDoSelo({ desenvolvimento: papel === 'deposito' || desenvolvimento(env, url), quem: 'cofre' }, env),
+  chaves_do_selo: papel === 'deposito' ? null : exigirChavesDoSelo({ desenvolvimento: desenvolvimento(env, url), quem: 'cofre' }, env),
   aoPerderTrilha: (d) => console.error('[cofre] desfecho de uso sem gravar', d),
 })
 // A sessão de quem envia é a da API (datas em texto), com o login e o papel do depósito.

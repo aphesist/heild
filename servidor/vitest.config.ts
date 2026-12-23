@@ -24,7 +24,7 @@ export default defineConfig({
     },
   },
   test: {
-    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
+    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0', HEILD_WORKER_LOCAL: '1' },
     globalSetup: ['./test/preparar.ts'],
     // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
     setupFiles: ['./test/banco-por-arquivo.ts'],

@@ -180,7 +180,7 @@ export async function montar(m: Mundo, o: { workers?: boolean; conectores?: Defi
   let cofre: Cofre | null = null
   const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
   const p = await criarProcessos({ url: URL_BANCO, sql, fornecedor: new FornecedorDemonstracao(), extensoes: [ext], conectores: ext.paraOMotor })
-  cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], agora: relogio.agora, rede: m.rede })
+  cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', agora: relogio.agora, rede: m.rede })
   // Os outros arquivos não têm worker e deixam eventos na fila: aqui ela começa vazia.
   if (o.workers) await sql`delete from pgboss.job`
   if (o.workers) await p.iniciarWorkers({ intervalo: 0.5 })

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, ErroRegra, type ContextoExec } from '@heild/processos'
+import { comEscritorio, desistirDaExecucaoParada, ErroRegra, PortaEventos, type ContextoExec } from '@heild/processos'
 import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
 import { cartao, comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
@@ -305,6 +305,68 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     await desistencia
     expect(await worker).toBe('ENTRADA_INVALIDA')
     expect(f.recebidos.size).toBe(0)
+  })
+
+  /** Um ato aprovado cuja execução parou com o envio na fila morta, sem ter saído. */
+  async function paradoNaFilaMorta(id: string) {
+    const f = caixa()
+    const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'teste.transmitir', argumentos: { id }, execucao: 'falhou' })
+    const execucao_id = (await a.sql`select execucao_id from cartao_aprovacao where id = ${cartao_id}`)[0]!.execucao_id as string
+    await a.sql`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, argumentos_hash, estado, cartao_id) values (${s.esc}, ${id}, ${execucao_id}, 'teste.transmitir', 'x', 'reservado', ${cartao_id})`
+    const [l] = await a.sql`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, entrada, versao_adaptador, cartao_id, pode_ter_saido)
+      values (${s.esc}, ${conexao}, 'pago', 'transmitir', 'envio', 'morta', ${id}, ${a.sql.json({ id })}, '1', ${cartao_id}, false) returning id`
+    const desistir = (antes?: () => Promise<void>) => comEscritorio(a.sql, s.esc, async (tx) => {
+      const r = await desistirDaExecucaoParada(tx, new PortaEventos(a.boss), admin, { execucao_id, motivo: 'pediu errado' })
+      await antes?.()
+      return r
+    }).then(() => 'desistiu', (e: { codigo?: string }) => e.codigo ?? String(e))
+    const pedido = { escritorio_id: s.esc, execucao_id: l!.id as string }
+    return { f, desistir, pedido, reprocessar: () => codigo(a.c.reprocessar(admin, { id: `envio:${pedido.execucao_id}` })) }
+  }
+
+  it('desistir e mandar repetir da fila morta, a desistência primeiro: o reprocessar espera, não acha e nada sai', async () => {
+    const x = await paradoNaFilaMorta('q1')
+    let soltar!: () => void
+    const segurar = new Promise<void>((r) => (soltar = r))
+    let feita!: () => void
+    const pronta = new Promise<void>((r) => (feita = r))
+    const desistencia = x.desistir(() => (feita(), segurar))
+    await pronta
+    let acabou = false
+    const repetir = x.reprocessar().finally(() => (acabou = true))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(acabou).toBe(false)
+    soltar()
+    expect(await desistencia).toBe('desistiu')
+    expect(await repetir).toBe('NAO_ENCONTRADO')
+    expect(await a.c.pedido(x.pedido)).toBe('fora_da_vez')
+    expect(x.f.recebidos.size).toBe(0)
+  })
+
+  it('desistir e mandar repetir da fila morta, o reprocessar primeiro: na fila, saindo ou já saído, a desistência é recusada', async () => {
+    const x = await paradoNaFilaMorta('q2')
+    expect(await x.reprocessar()).toBe('passou')
+    expect(await x.desistir()).toBe('PODE_TER_SAIDO')
+    // O worker da fila com a linha presa, antes de gravar a marca: quem desiste espera por ela.
+    const saindo = a.c.pedido(x.pedido)
+    const desistencia = x.desistir()
+    expect(await saindo).toBe('ok')
+    expect(await desistencia).toBe('PODE_TER_SAIDO')
+    expect(await x.desistir()).toBe('PODE_TER_SAIDO')
+    expect(x.f.recebidos.get('q2')).toBe(1)
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'reservado' })
+  })
+
+  it('o conector não diz ao motor que nada chegou quando não sabe: não responde a consulta, e quem pergunta é o envio', async () => {
+    const c = a.c.paraOMotor('pago')
+    expect(c.consultar).toBeUndefined()
+    const f = caixa()
+    f.cair('depois')
+    const o = { chave: 'm9', escritorio_id: s.esc, execucao_id: await reservar('m9') }
+    await expect(c.executar('enviar', { id: 'm9' }, o)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    f.cair(null)
+    expect(await c.executar('enviar', { id: 'm9' }, o)).toMatchObject({ repetido: true })
+    expect(f.recebidos.get('m9')).toBe(1)
   })
 })
 

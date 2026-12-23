@@ -84,7 +84,7 @@ export function montarCofre(sql: Sql, o: Partial<OpcoesCofre> = {}) {
   const eventos = new PortaEventos(boss)
   const guarda = o.guarda ?? new GuardaMemoria()
   const politicas = o.politicas ?? POLITICAS
-  const cofre = new Cofre({ sql, eventos, kms: new KmsLocal(), guarda, politicas, autoridades: [AC_TESTE_PEM], ...o, rede: { ca: [AC_TESTE_PEM], ...o.rede } })
+  const cofre = new Cofre({ sql, eventos, kms: new KmsLocal(), guarda, politicas, autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', ...o, rede: { ca: [AC_TESTE_PEM], ...o.rede } })
   /** Como o worker pede. */
   const usar = <U extends UsoCofre>(p: PedidoUso<U>) => cofre.usar(p, CHAMADORES.worker)
   // A equipe e o cliente passam pela API; a ronda diária é do worker, com o papel dele.

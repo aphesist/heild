@@ -1,7 +1,7 @@
-import { createHmac, randomUUID, timingSafeEqual, type KeyObject } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { mesmaRaizDeCnpj } from '@heild/dominio'
-import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, PAPEL_DEPOSITO, papelDe, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, PAPEL_DEPOSITO, papelDe, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { cadeiaConfiavel } from './cadeia.ts'
 import { cartaoAutoriza } from './cartao.ts'
 import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
@@ -41,8 +41,8 @@ export interface OpcoesCofre {
   autoridades: string[] | 'dispensada'
   /** Conectores que já passaram pelo ensaio, pela configuração do PRÓPRIO cofre. Padrão: nenhum. */
   confirmados?: ReadonlySet<string> | 'todos'
-  /** Confere o selo da decisão dos cartões. Sem ela, valem as conferências do banco. */
-  chave_do_selo?: KeyObject | null
+  /** Conferem o selo da decisão dos cartões. Sem elas, nenhum ato com cartão usa a credencial. */
+  chaves_do_selo?: ChavesDoSelo | null
   rede?: OpcoesRede
   agora?: () => Date
   /** Onde cai o aviso de que o desfecho de um uso não gravou (o início dele está gravado). Nunca recebe material. */
@@ -238,7 +238,7 @@ export class Cofre {
 
   /** O cartão é desta ferramenta e desta entrada; e o que se vai assinar é o que está na entrada. */
   private async cartaoServe(tx: Tx, p: PedidoUso, cartao: { ferramenta: string }): Promise<boolean> {
-    if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cartao.ferramenta, cliente_id: p.cliente_id, entrada: p.entrada, chave_do_selo: this.#o.chave_do_selo }))) return false
+    if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cartao.ferramenta, cliente_id: p.cliente_id, entrada: p.entrada, chaves_do_selo: this.#o.chaves_do_selo }))) return false
     if (p.uso.tipo !== 'assinar_evento_nfe') return true
     const { evento } = p.uso
     return p.entrada!.chave === evento.chave && p.entrada!.evento === evento.nome && (p.entrada!.justificativa ?? null) === evento.justificativa

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
 import { comEscritorio, hashDe, papelDe, travarEfeito } from '../banco.ts'
 import { naDecisaoDoCartao } from '../cartao.ts'
-import { colunasDaDecisao, selarCartao, seloConfere, type DecisaoDoCartao, type Selo } from '../selo.ts'
+import { colunasDaDecisao, decisaoAssinada, selarCartao, type DecisaoDoCartao, type Selo } from '../selo.ts'
 import {
   ErroEntrada,
   ErroPassageiro,
@@ -35,8 +35,12 @@ const EM_VOO: EstadoExecucao[] = ['pendente', 'executando', 'aguardando_operario
 /** Conector externo (sessão futura). A B2 só define a forma; os testes usam um simulado. */
 export interface Conector {
   executar(metodo: string, argumentos: Record<string, unknown>, opcoes: { chave: string; escritorio_id: string; /** De quem é a reserva do efeito: o conector confere antes de mandar. */ execucao_id: string }): Promise<Record<string, unknown>>
-  /** Consulta pela chave antes de repetir: o envio anterior pode ter chegado ao órgão antes da queda. */
-  consultar(metodo: string, chave: string, opcoes: { escritorio_id: string }): Promise<Record<string, unknown> | null>
+  /**
+   * Consulta pela chave antes de repetir: o envio anterior pode ter chegado ao órgão antes da queda. `null` é
+   * "perguntei, e lá não chegou nada". Quem não sabe responder não implementa, e então é o `executar` dele
+   * que pergunta antes de repetir; quem não conseguiu perguntar agora lança erro. Nunca `null` por não saber.
+   */
+  consultar?(metodo: string, chave: string, opcoes: { escritorio_id: string }): Promise<Record<string, unknown> | null>
 }
 
 export interface LimitesPadrao {
@@ -751,7 +755,7 @@ export class Motor {
     const [pessoa] = c?.decidido_por ? await tx`select id from usuario where id = ${c.decidido_por}` : []
     if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || hashDe(aprovados ?? null) !== hashDe(argumentos) || !pessoa || !(c.pode_aprovar as string[]).includes(c.decidido_por))
       throw new ErroRegra('SEM_APROVACAO', `${f.nome} só sai com cartão aprovado por uma pessoa, com estes mesmos argumentos.`)
-    if (this.d.selo?.publica && !seloConfere(c as unknown as DecisaoDoCartao, c.selo, this.d.selo.publica)) throw new ErroRegra('CARTAO_SEM_SELO', `${f.nome}: a decisão do cartão não foi assinada pela API. Não executo; peça de novo.`)
+    if (!decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, this.d.selo?.publicas)) throw new ErroRegra('CARTAO_SEM_SELO', `${f.nome}: a decisão do cartão não foi assinada pela API. Não executo; peça de novo.`)
     const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
     if (passo?.tipo !== 'aprovacao' || !comoPreparado(c, preparado(passo, s)))
       throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: o cartão aprovado não é o que a execução preparou.`)
@@ -993,7 +997,7 @@ export class Motor {
     let resultado: Record<string, unknown> | null = null
     try {
       if (!conector) throw new ErroRegra('CONECTOR_AUSENTE', `Conector ${e.passo.conector} não configurado.`)
-      if (e.consultar) resultado = await conector.consultar(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })
+      if (e.consultar && conector.consultar) resultado = await conector.consultar(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })
       if (!resultado) resultado = await conector.executar(e.passo.metodo, e.argumentos, { chave: e.chave, escritorio_id: job.escritorio_id, execucao_id: job.execucao_id })
       // Resposta de terceiro é dado e passa pelo esquema antes de qualquer uso.
       const v = e.passo.resultado.safeParse(resultado)

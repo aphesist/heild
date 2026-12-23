@@ -1,6 +1,5 @@
-import type { KeyObject } from 'node:crypto'
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { chaveDoSelo, ErroRegra, papelDe, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { ErroRegra, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido } from './chamada.ts'
@@ -21,8 +20,8 @@ export interface OpcoesEstrutura {
   registrar?: (d: Record<string, unknown>) => void
   /** Conectores `a_confirmar` já ensaiados contra o serviço real. Padrão: nenhum. `todos` é para os testes. */
   confirmados?: Iterable<string> | 'todos'
-  /** Pública, para conferir a decisão dos cartões. Padrão: `HEILD_CARTAO_CHAVE_PUBLICA`. */
-  chave_do_selo?: KeyObject | null
+  /** Públicas, para conferir a decisão dos cartões. Sem elas, nenhum ato com cartão sai. */
+  chaves_do_selo?: ChavesDoSelo | null
 }
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
@@ -35,7 +34,7 @@ export class Conectores {
       conectores.set(c.id, c)
     }
     const agora = o.agora ?? (() => new Date())
-    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), chave_do_selo: o.chave_do_selo === undefined ? chaveDoSelo() : o.chave_do_selo, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
+    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), chaves_do_selo: o.chaves_do_selo ?? null, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
   }
 
   get credenciais() {
@@ -157,8 +156,8 @@ export class Conectores {
           return traduzir(e)
         }
       },
-      // A dúvida é resolvida pela chave natural dentro de `chamar`, que confere antes de repetir.
-      consultar: () => Promise.resolve(null),
+      // Sem `consultar`: a dúvida é resolvida dentro de `chamar`, que pergunta ao órgão antes de repetir. Um
+      // `null` aqui diria ao motor que ninguém recebeu nada, e isso esta porta não sabe.
     }
   }
 }

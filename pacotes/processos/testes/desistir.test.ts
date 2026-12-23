@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, comPapel, desistirDaExecucaoParada, PAPEL_WORKER, PortaEventos, type ContextoExec } from '../src/index.ts'
+import { comEscritorio, comPapel, desistirDaExecucaoParada, naDecisaoDoCartao, PAPEL_WORKER, PortaEventos, type ContextoExec } from '../src/index.ts'
 import { integrante, montar, pessoa, semear, sqlAdmin, type Semente } from './ambiente.ts'
 
 /**
@@ -56,6 +56,8 @@ describe('desistir da execução parada', () => {
       expect(await como(x)).toEqual({ estado: 'cancelada', codigo: 'DESISTIU', efeito: 'falhou' })
       expect((await admin`select status, comentario, decidido_por from cartao_aprovacao where id = ${x.cartao_id!}`)[0]).toEqual({ status: 'cancelado', comentario: 'a justificativa saiu errada', decidido_por: null })
       expect((await admin`select nome, ferramenta, setor_id, cliente_id, ator_id, execucao_id, texto from evento where id = ${evento_id}`)[0]).toMatchObject({ nome: 'execucao.desistir', ferramenta: FERRAMENTA, setor_id: 'contabil', cliente_id: s.cliente, ator_id: 'u-gestora', execucao_id: x.id, texto: expect.stringContaining('a justificativa saiu errada') })
+      // O envio parado se encerra junto: ninguém o devolve à fila depois.
+      expect((await admin`select situacao from conexao_execucao where chave = ${x.chave}`).map((l) => l.situacao)).toEqual(envio ? ['falhou'] : [])
       await expect(h.motor.retomar(gestora, x.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_RETOMAVEL' })
       await expect(desistir(x.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_PARADA' })
     }
@@ -108,14 +110,29 @@ describe('desistir da execução parada', () => {
     }
   })
 
+  it('quem aprovou o ato é avisado, e só ele; se é quem desiste, ninguém avisa', async () => {
+    const avisos = (id: string) => admin`select destinatario_tipo, destinatario_ids, cliente_id, setor_id, corpo from notificacao where escritorio_id = ${s.esc} and id like ${`desistencia:${id}:%`}`
+    for (const [decidiu, avisa] of [['u-ana', true], ['u-gestora', false]] as const) {
+      const x = await parada()
+      const [c] = await admin`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo) values (${s.esc}, ${FERRAMENTA}, '{}', 'x', 'Transmitir a ECD de 2025', 'usuario', 'u-ana', '{u-ana,u-gestora}', 'pendente', ${x.id}, 'aprovacao') returning id`
+      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidiu}, decidido_em = now() where id = ${c!.id}`))
+      await admin`update efeito_externo set cartao_id = ${c!.id} where chave = ${x.chave}`
+      await desistir(x.id)
+      const linhas = await avisos(x.id)
+      expect(linhas, decidiu).toHaveLength(avisa ? 1 : 0)
+      if (avisa) expect(linhas[0]).toEqual({ destinatario_tipo: 'usuario', destinatario_ids: ['u-ana'], cliente_id: s.cliente, setor_id: 'contabil', corpo: expect.stringMatching(/desistiu antes de sair: a justificativa saiu errada.*Transmitir a ECD de 2025/) })
+    }
+  })
+
   it('o worker que ainda está vivo gravou a marca no mesmo instante: quem desiste espera por ele, e vê', async () => {
     const x = await parada({ envio: { situacao: 'falhou', pode_ter_saido: false } })
     let soltar!: () => void
     const segurar = new Promise<void>((r) => (soltar = r))
     let presa!: () => void
     const pronta = new Promise<void>((r) => (presa = r))
-    // A posse do envio: prende o efeito, grava a marca e confirma.
+    // A posse do envio: prende a linha dele, depois o efeito, grava a marca e confirma.
     const worker = comEscritorio(comPapel(admin, PAPEL_WORKER), s.esc, async (tx) => {
+      await tx`select 1 from conexao_execucao where chave = ${x.chave} for update`
       await tx`select 1 from efeito_externo where chave = ${x.chave} and execucao_id = ${x.id} and estado = 'reservado' for update`
       await tx`update conexao_execucao set situacao = 'em_andamento', pode_ter_saido = true where chave = ${x.chave}`
       presa()

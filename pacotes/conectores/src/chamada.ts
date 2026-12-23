@@ -40,14 +40,15 @@ export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx
  * mesma entrada, conferido no banco (C7). O cofre confere de novo antes de usar o certificado.
  */
 async function exigirCartao(d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) {
-  if (!cap.cartao || (await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chave_do_selo: d.chave_do_selo }))) return
+  if (!cap.cartao || (await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chaves_do_selo: d.chaves_do_selo }))) return
   throw new ErroConector('DA_CIENCIA', cap.da_ciencia ? 'Esta consulta conta como ciência no órgão e precisa da aprovação de uma pessoa, para estes mesmos dados.' : 'Este envio não tem volta e precisa da aprovação de uma pessoa, para estes mesmos dados.')
 }
 
 /**
  * A reserva do motor ainda é desta execução? O job expirado na fila põe a execução em `falhou` com o worker
  * ainda vivo, e uma pessoa pode desistir dela nesse meio tempo. A linha fica presa até a posse gravar
- * `pode_ter_saido`: quem desiste (`desistirDaExecucaoParada`) prende a mesma linha antes de ler a marca.
+ * `pode_ter_saido`. Quem desiste (`desistirDaExecucaoParada`) prende as mesmas duas, na mesma ordem: a do
+ * envio e depois esta. O pedido da fila não tem reserva de quem conferir, e a do envio basta para ele.
  */
 async function exigirReserva(tx: Tx, p: PedidoChamada, chave: string) {
   if (!p.reserva) return

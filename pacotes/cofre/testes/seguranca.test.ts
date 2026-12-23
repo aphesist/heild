@@ -9,7 +9,7 @@ import forge from 'node-forge'
 import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SignedXml } from 'xml-crypto'
-import { bancoDeDesenvolvimento, chaveDoSelo, colunasDaDecisao, comEscritorio, comPapel, exigirChaveDoSelo, hashDe, PAPEL_COFRE, PAPEL_DEPOSITO, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, seloDoAmbiente, type ContextoExec, type DecisaoDoCartao, type Sql } from '@heild/processos'
+import { chavesDoSelo, colunasDaDecisao, comEscritorio, comPapel, exigirChavesDoSelo, hashDe, PAPEL_COFRE, PAPEL_DEPOSITO, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, seloDaApi, type ChavesDoSelo, type ContextoExec, type DecisaoDoCartao, type Sql } from '@heild/processos'
 import { atenderUso, avisarNaCarencia, chamadorDoToken, CHAMADORES, Cofre, cofreDoAmbiente, CofreRemoto, conferirTokens, GuardaMemoria, GuardaPasta, KmsAws, KmsLocal, AdministracaoAws, redeDoAmbiente, type ErroCofre, type EventoNfe, type PedidoUso } from '../src/index.ts'
 import { cifrar, decifrar } from '../src/envelope.ts'
 import { examinarPfx } from '../src/pfx-exame.ts'
@@ -491,18 +491,14 @@ describe('segunda revisão: o cartão vale para um ato, uma vez, e só como foi 
     expect(await pedir(m, id, doOutro, { cliente_id: 'c-2', entrada })).not.toBe('passou')
   })
 
-  it('na lista de quem decide, `administrador` e `gestor:<setor>` valem por quem é agora', async () => {
+  it('na lista de quem decide só valem contas', async () => {
     const m = montar()
     const id = await a1Ativo(m)
-    const com = async (pode_aprovar: string[], decidido_por: string) => pedir(m, id, await cartao(sql, s.esc, { ferramenta, argumentos: argumentosDe(s.cliente), pode_aprovar, decidido_por }))
-    expect(await com(['administrador'], 'u-admin')).toBe('passou')
-    expect(await com(['gestor:fiscal'], 'u-admin')).toBe('passou')
-    expect(await com(['gestor:contabil'], 'u-gestora')).toBe('passou')
-    for (const [lista, quem] of [[['administrador'], 'u-gestora'], [['gestor:fiscal'], 'u-gestora'], [['gestor:contabil'], 'u-ana'], [['administrador', 'gestor:contabil'], 'u-ana'], [[], 'u-admin']] as [string[], string][]) expect(await com(lista, quem), `${lista} ${quem}`).toBe('SEM_CARTAO')
+    for (const pode_aprovar of [['administrador'], ['gestor:contabil'], []]) expect(await pedir(m, id, await cartao(sql, s.esc, { ferramenta, argumentos: argumentosDe(s.cliente), pode_aprovar, decidido_por: 'u-admin' })), String(pode_aprovar)).toBe('SEM_CARTAO')
   })
 
   it('editado e aprovado autoriza a edição, e não o que tinha sido pedido', async () => {
-    const m = montar({ chave_do_selo: par.publicKey })
+    const m = montar({ chaves_do_selo: [par.publicKey] })
     const id = await a1Ativo(m)
     const pedido = { ...argumentosDe(s.cliente), nota_id: 'n-antes' }
     const c = await cartao(sql, s.esc, { ferramenta, argumentos: pedido, editados: argumentosDe(s.cliente), selar: par.privateKey })
@@ -512,7 +508,7 @@ describe('segunda revisão: o cartão vale para um ato, uma vez, e só como foi 
 
   it('linha do cartão alterada depois da decisão não autoriza: sem o selo, o hash; com o selo, nem recalculando o hash', async () => {
     const mesmo = { kms: new KmsLocal(), guarda: new GuardaMemoria() }
-    const [m, comSelo] = [montar(mesmo), montar({ ...mesmo, chave_do_selo: par.publicKey })]
+    const [m, comSelo] = [montar(mesmo), montar({ ...mesmo, chaves_do_selo: [par.publicKey] })]
     const id = await a1Ativo(m)
     const outros = { ...argumentosDe(s.cliente), nota_id: 'n-2' }
     const daOutra = { entrada: { ...entrada, nota_id: 'n-2' } }
@@ -547,20 +543,38 @@ describe('segunda revisão: o cartão vale para um ato, uma vez, e só como foi 
     await expect(sql`update cartao_aprovacao set selo_decisao = 'x' where id = ${sem}`).rejects.toThrow(/só entra pela decisão/)
   })
 
-  it('quem confere não sobe fora do desenvolvimento sem a chave pública, nem com a privada', () => {
-    const publica = par.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+  it('sem chave para conferir, não autoriza: não conferir é só com um `dispensado` escrito', async () => {
+    const mesmo = { kms: new KmsLocal(), guarda: new GuardaMemoria() }
+    const id = await a1Ativo(montar(mesmo))
+    const c = await cartao(sql, s.esc, { ferramenta, argumentos: argumentosDe(s.cliente), selar: par.privateKey })
+    for (const chaves_do_selo of [undefined, null, []]) expect(await pedir(montar({ ...mesmo, chaves_do_selo }), id, c), String(chaves_do_selo)).toBe('SEM_CARTAO')
+    expect(await pedir(montar({ ...mesmo, chaves_do_selo: 'dispensado' }), id, c)).toBe('passou')
+  })
+
+  it('troca do par: enquanto a pública anterior está na lista, o cartão decidido antes segue valendo', async () => {
+    const mesmo = { kms: new KmsLocal(), guarda: new GuardaMemoria() }
+    const novo = generateKeyPairSync('ed25519')
+    const id = await a1Ativo(montar(mesmo))
+    const [antes, depois] = [await cartao(sql, s.esc, { ferramenta, argumentos: argumentosDe(s.cliente), selar: par.privateKey }), await cartao(sql, s.esc, { ferramenta, argumentos: argumentosDe(s.cliente), selar: novo.privateKey })]
+    const com = async (chaves_do_selo: ChavesDoSelo) => [await pedir(montar({ ...mesmo, chaves_do_selo }), id, antes), await pedir(montar({ ...mesmo, chaves_do_selo }), id, depois)]
+    expect(await com([novo.publicKey, par.publicKey])).toEqual(['passou', 'passou'])
+    expect(await com([novo.publicKey])).toEqual(['SEM_CARTAO', 'passou'])
+  })
+
+  it('quem confere não sobe fora do desenvolvimento declarado sem a chave pública, nem com a privada', () => {
+    const [publica, outra] = [par.publicKey, generateKeyPairSync('ed25519').publicKey].map((k) => k.export({ format: 'der', type: 'spki' }).toString('base64')) as [string, string]
     const privada = par.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
     const fora = { desenvolvimento: false, quem: 'cofre' }
-    expect(() => exigirChaveDoSelo(fora, {})).toThrow(/Defina HEILD_CARTAO_CHAVE_PUBLICA/)
-    expect(() => exigirChaveDoSelo(fora, { HEILD_CARTAO_CHAVE_PUBLICA: publica, HEILD_CARTAO_CHAVE_PRIVADA: privada })).toThrow(/Tire HEILD_CARTAO_CHAVE_PRIVADA/)
-    expect(exigirChaveDoSelo(fora, { HEILD_CARTAO_CHAVE_PUBLICA: publica })?.asymmetricKeyType).toBe('ed25519')
-    expect(exigirChaveDoSelo({ ...fora, desenvolvimento: true }, {})).toBe(null)
+    expect(() => exigirChavesDoSelo(fora, {})).toThrow(/Defina HEILD_CARTAO_CHAVE_PUBLICA/)
+    expect(() => exigirChavesDoSelo(fora, { HEILD_CARTAO_CHAVE_PUBLICA: ' , ' })).toThrow(/Defina HEILD_CARTAO_CHAVE_PUBLICA/)
+    expect(() => exigirChavesDoSelo(fora, { HEILD_CARTAO_CHAVE_PUBLICA: publica, HEILD_CARTAO_CHAVE_PRIVADA: privada })).toThrow(/Tire HEILD_CARTAO_CHAVE_PRIVADA/)
+    expect(exigirChavesDoSelo(fora, { HEILD_CARTAO_CHAVE_PUBLICA: `${outra}, ${publica}` })).toHaveLength(2)
+    expect(exigirChavesDoSelo({ ...fora, desenvolvimento: true }, {})).toBe('dispensado')
     // Torta, de outro tipo ou de outro par: falha fechada.
-    expect(() => chaveDoSelo({ HEILD_CARTAO_CHAVE_PUBLICA: 'torta' })).toThrow()
-    expect(() => chaveDoSelo({ HEILD_CARTAO_CHAVE_PUBLICA: generateKeyPairSync('x25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64') })).toThrow(/Ed25519/)
-    expect(() => seloDoAmbiente({ HEILD_CARTAO_CHAVE_PUBLICA: publica, HEILD_CARTAO_CHAVE_PRIVADA: generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64') })).toThrow(/mesmo par/)
-    for (const [url, dev] of [['postgres://a:b@127.0.0.1:54329/heild', true], ['postgres://a:b@banco.exemplo.com/heild', false], ['postgres://a:b@127.0.0.1,10.0.0.5/heild', false], ['postgres:///heild', false]] as const) expect(bancoDeDesenvolvimento(url, {}), url).toBe(dev)
-    expect(bancoDeDesenvolvimento('postgres://a:b@127.0.0.1/heild', { NODE_ENV: 'production' })).toBe(false)
+    expect(() => chavesDoSelo({ HEILD_CARTAO_CHAVE_PUBLICA: `${publica},torta` })).toThrow()
+    expect(() => chavesDoSelo({ HEILD_CARTAO_CHAVE_PUBLICA: generateKeyPairSync('x25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64') })).toThrow(/Ed25519/)
+    expect(() => seloDaApi({ HEILD_CARTAO_CHAVE_PUBLICA: outra, HEILD_CARTAO_CHAVE_PRIVADA: privada })).toThrow(/mesmo par/)
+    expect(seloDaApi({ HEILD_CARTAO_CHAVE_PUBLICA: `${publica},${outra}`, HEILD_CARTAO_CHAVE_PRIVADA: privada }).privada?.asymmetricKeyType).toBe('ed25519')
   })
 
   it('depois que o órgão aceitou, o mesmo cartão não assina nem envia de novo', async () => {
@@ -734,12 +748,24 @@ describe('segunda revisão: cada processo grava só o que é dele', () => {
     expect(await tentar(PAPEL_COFRE, 'select id, nome, documento from cliente')).toBe(1)
   })
 
+  it('para conferir quem decidiu, o cofre lê que a conta existe, e não o papel, o vínculo nem o setor', async () => {
+    expect(await tentar(PAPEL_COFRE, 'select id from usuario')).not.toBe('negado')
+    for (const texto of ['select papel from usuario', 'select 1 from vinculo_setor', 'select 1 from setor']) expect(await tentar(PAPEL_COFRE, texto), texto).toBe('negado')
+  })
+
   it('com o Timesheet: o evento do cofre marca o dia de quem agiu sem dar acesso à fila, e o mês fechado vale para o worker', async () => {
     const m = montar()
     const antes = await sql`select marcado_em from derivacao_pendente where escritorio_id = ${s.esc} and usuario_id = 'u-admin'`
     await a1Ativo(m)
     const [depois] = await sql`select marcado_em from derivacao_pendente where escritorio_id = ${s.esc} and usuario_id = 'u-admin'`
     expect(depois!.marcado_em.getTime()).toBeGreaterThan(antes[0]?.marcado_em.getTime() ?? 0)
+    // A função do gatilho roda com o direito do dono: ninguém a pendura numa tabela temporária sua.
+    for (const papel of [PAPEL_COFRE, PAPEL_DEPOSITO, PAPEL_ESCRITA, PAPEL_WORKER, 'anon', 'authenticated', 'service_role']) expect((await sql`select has_function_privilege(${papel}, 'public.marcar_timesheet_pendente()', 'execute') as pode`)[0], papel).toEqual({ pode: false })
+    const pendurar = comEscritorio(comPapel(sql, PAPEL_COFRE), s.esc, async (tx) => {
+      await tx`create temp table evento (escritorio_id text, usuario_id text) on commit drop`
+      await tx`create trigger t after insert on pg_temp.evento for each row execute function public.marcar_timesheet_pendente()`
+    })
+    await expect(pendurar).rejects.toMatchObject({ code: '42501', message: expect.stringContaining('marcar_timesheet_pendente') })
     for (const papel of [PAPEL_COFRE, PAPEL_DEPOSITO]) for (const texto of ['select 1 from derivacao_pendente', `insert into derivacao_pendente (escritorio_id, usuario_id, dia) values ('${s.esc}', 'x', now())`]) expect(await tentar(papel, texto)).toBe('negado')
     await sql`insert into fechamento_timesheet (escritorio_id, competencia, cliente_id, pacote, horas, custo_hora) values (${s.esc}, '2025-03', ${s.cliente}, 'contabil', 1, 50)`
     const custo = (mes: string) => `insert into custo_hora (escritorio_id, competencia, modo, horas_produtivas, valor, definido_por) values ('${s.esc}', '${mes}', 'direto', 100, 50, 'x')`
@@ -811,6 +837,13 @@ describe('segunda revisão: cada processo grava só o que é dele', () => {
     await sql`update conexao_execucao set situacao = 'em_duvida' where escritorio_id = ${s.esc}`
     for (const mudanca of [`entrada = '{"a":1}'`, `situacao = 'ok'`, `situacao = 'na_fila', cartao_id = 'c'`, `situacao = 'na_fila', chave = 'k-2'`, `situacao = 'na_fila', resposta = '{}'`, `situacao = 'na_fila', pode_ter_saido = not pode_ter_saido`]) expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set ${mudanca}`), mudanca).toBe('negado')
     expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set situacao = 'na_fila', motivo = 'conferi'`)).toBe(1)
+    // Encerra só o que parou sem ter saído (é o que a desistência faz), e sem mexer em mais nada.
+    const parado = (pode_ter_saido: boolean) => sql`update conexao_execucao set situacao = 'morta', pode_ter_saido = ${pode_ter_saido} where escritorio_id = ${s.esc}`
+    await parado(true)
+    expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set situacao = 'falhou'`)).toBe('negado')
+    await parado(false)
+    expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set situacao = 'falhou', cartao_id = 'c'`)).toBe('negado')
+    expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set situacao = 'falhou'`)).toBe(1)
   })
 })
 

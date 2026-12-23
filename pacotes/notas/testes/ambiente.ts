@@ -34,7 +34,7 @@ export async function montar(m: Simulador, o: { workers?: boolean | 'retomando';
   let cofre: Cofre | null = null
   const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, registrar: (d) => void registros.push(d), cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
   const p = await criarProcessos({ url: URL_BANCO, sql, filas: o.filas, supervisaoSegundos: o.supervisaoSegundos, fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDeNotas, extensoes: [ext, extensaoNotas({ conectores: () => ext.conectores, fonte_aberta: o.fonte_aberta })], conectores: ext.paraOMotor })
-  cofre = new Cofre({ sql, eventos: p.eventos, kms: o.kms ?? new KmsLocal(), guarda: o.guarda ?? new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], agora: relogio.agora, rede: m.rede })
+  cofre = new Cofre({ sql, eventos: p.eventos, kms: o.kms ?? new KmsLocal(), guarda: o.guarda ?? new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', agora: relogio.agora, rede: m.rede })
   if (o.workers) {
     // `retomando`: pega o que outro worker deixou pela metade.
     if (o.workers === true && !process.env.HEILD_TESTE_FILHO) await sql`delete from pgboss.job`

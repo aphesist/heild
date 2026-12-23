@@ -549,10 +549,8 @@ grant select (escritorio_id, id, conector_id, ambiente, situacao) on public.cone
 grant select (escritorio_id, id, nome, documento) on public.cliente to cofre_executor;
 grant select on public.cartao_aprovacao to cofre_executor;
 grant select (escritorio_id, id, estado) on public.execucao to cofre_executor;
--- Quem decidiu o cartão tem de existir no escritório, e poder: pela conta, pelo papel ou por gerir o setor.
-grant select (escritorio_id, id, papel) on public.usuario to cofre_executor;
-grant select (escritorio_id, usuario_id, setor_id, modo, arquivado_em, vigente_de, vigente_ate) on public.vinculo_setor to cofre_executor;
-grant select (escritorio_id, id, codigo) on public.setor to cofre_executor;
+-- Quem decidiu o cartão tem de existir no escritório.
+grant select (escritorio_id, id) on public.usuario to cofre_executor;
 
 -- O selo da decisão: a API assina (Ed25519) o que a pessoa decidiu, e o worker e o cofre conferem com a
 -- chave pública. Como a decisão, só entra na escrita marcada; e entra uma vez.
@@ -581,6 +579,9 @@ grant select, insert, update on public.cadeia_evento to cofre_executor, deposito
 -- O gatilho do Timesheet em `evento` marca o dia de quem agiu numa fila que é dele. Roda como o dono: o cofre
 -- grava o próprio evento sem ganhar direito nenhum na fila nem no cadastro do escritório.
 alter function public.marcar_timesheet_pendente() security definer set search_path = '';
+-- Gatilho não pede este direito a quem escreve. Sem tirá-lo, qualquer papel penduraria a função numa tabela
+-- temporária dele e gravaria na fila em nome de qualquer escritório.
+revoke execute on function public.marcar_timesheet_pendente() from public, anon, authenticated, service_role;
 -- E as travas do Timesheet (mês fechado não muda; o dia mexido volta à derivação) valem para quem escreve
 -- pela API. O worker, que antes entrava com o papel dela, agora tem o próprio: valem para ele também.
 do $$
@@ -642,7 +643,8 @@ end $$;
 create trigger so_fecha before update on public.credencial_uso for each row execute function public.credencial_uso_so_fecha();
 
 -- A fila é do worker: o que está nela sai com o certificado. A API faz e fecha a própria consulta, na
--- hora, e no que já parou só devolve à fila, com o que a pessoa decidiu. Não põe nada novo na fila, não
+-- hora, e no que já parou só devolve à fila, com o que a pessoa decidiu, ou encerra o que não saiu e de que
+-- alguém desistiu. Não põe nada novo na fila, não
 -- troca o que vai sair, a chave, o cartão nem a resposta, e não apaga a dúvida de um envio.
 create or replace function public.conexao_execucao_da_api() returns trigger language plpgsql as $$
 declare
@@ -657,6 +659,7 @@ begin
   end if;
   if old.tipo = 'consulta' and old.situacao = 'em_andamento' and new.situacao in ('ok', 'falhou') and (to_jsonb(new) - do_fecho) = (to_jsonb(old) - do_fecho) then return new; end if;
   if old.situacao in ('morta', 'em_duvida') and new.situacao = 'na_fila' and (to_jsonb(new) - livres) = (to_jsonb(old) - livres) then return new; end if;
+  if old.situacao = 'morta' and not old.pode_ter_saido and new.situacao = 'falhou' and (to_jsonb(new) - array['situacao','atualizado_em']) = (to_jsonb(old) - array['situacao','atualizado_em']) then return new; end if;
   raise exception 'A API só devolve à fila o que já parou (%).', old.id using errcode = '42501';
 end $$;
 create trigger da_api before insert or update on public.conexao_execucao for each row execute function public.conexao_execucao_da_api();

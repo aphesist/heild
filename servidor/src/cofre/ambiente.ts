@@ -8,7 +8,7 @@ export type PapelCofre = 'deposito' | 'uso' | 'os_dois'
 
 /** A máquina de desenvolvimento, dita com todas as letras: sem `HEILD_COFRE_LOCAL=1` nada cai na chave local. */
 export const desenvolvimento = (env: NodeJS.ProcessEnv, urlBanco: string) =>
-  env.HEILD_COFRE_LOCAL === '1' && env.NODE_ENV !== 'production' && !env.HEILD_AMBIENTE && !env.HEILD_COFRE_BUCKET && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(urlBanco).hostname)
+  env.HEILD_COFRE_LOCAL === '1' && !/^prod/i.test(env.NODE_ENV ?? '') && !env.HEILD_AMBIENTE && !env.HEILD_COFRE_BUCKET && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(urlBanco).hostname)
 
 /**
  * Onde o cofre guarda, pela configuração. Na nuvem: AWS KMS e S3 (`HEILD_COFRE_BUCKET` e

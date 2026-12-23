@@ -1,8 +1,7 @@
-import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre, soDocumento } from '@heild/cofre'
 import type { TipoCredencial } from '@heild/cofre/contrato'
-import { comEscritorio, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento } from './contrato.ts'
 
 export const FILAS_CONECTORES = {
@@ -34,8 +33,8 @@ export interface Dependencias {
   rede: OpcoesRede
   /** Conectores `a_confirmar` que já passaram pelo ensaio. */
   confirmados: ReadonlySet<string> | 'todos'
-  /** Confere o selo da decisão dos cartões. Nula só no desenvolvimento. */
-  chave_do_selo: KeyObject | null
+  /** Conferem o selo da decisão dos cartões. Nulas, nenhum ato com cartão sai. */
+  chaves_do_selo: ChavesDoSelo | null
   /** Diagnóstico sem conteúdo: conector, capacidade e o nome do erro. */
   registrar: (d: Record<string, unknown>) => void
 }

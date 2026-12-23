@@ -69,10 +69,20 @@ const ed25519 = (k: KeyObject, nome: string) => {
   return k
 }
 
-/** A chave pública, em base64 (DER, SPKI). Presente e torta, o processo não sobe: falha fechada. */
-export function chaveDoSelo(env: NodeJS.ProcessEnv = process.env): KeyObject | null {
-  const texto = env.HEILD_CARTAO_CHAVE_PUBLICA?.trim()
-  return texto ? ed25519(createPublicKey({ key: Buffer.from(texto, 'base64'), format: 'der', type: 'spki' }), 'HEILD_CARTAO_CHAVE_PUBLICA') : null
+/**
+ * Com que chaves se confere: a pública de agora e, durante uma troca do par, a anterior (o cartão decidido
+ * antes da troca segue valendo). `dispensado` é a única forma de não conferir, e só a máquina de
+ * desenvolvimento diz isso. Sem nada, ninguém confere e nada passa.
+ */
+export type ChavesDoSelo = readonly KeyObject[] | 'dispensado'
+
+/** A API assinou esta decisão? Falha fechada: lista vazia ou ausente recusa. */
+export const decisaoAssinada = (c: DecisaoDoCartao, selo: string | null | undefined, chaves: ChavesDoSelo | null | undefined) => chaves === 'dispensado' || Boolean(chaves?.some((k) => seloConfere(c, selo, k)))
+
+/** As públicas, em base64 (DER, SPKI), separadas por vírgula. Uma torta e o processo não sobe. */
+export function chavesDoSelo(env: NodeJS.ProcessEnv = process.env): KeyObject[] {
+  const textos = (env.HEILD_CARTAO_CHAVE_PUBLICA ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  return textos.map((s) => ed25519(createPublicKey({ key: Buffer.from(s, 'base64'), format: 'der', type: 'spki' }), 'HEILD_CARTAO_CHAVE_PUBLICA'))
 }
 
 /** A chave privada, em base64 (DER, PKCS8), só no processo da API. O erro nunca leva o valor. */
@@ -88,30 +98,44 @@ export function chavePrivadaDoSelo(env: NodeJS.ProcessEnv = process.env): KeyObj
   return ed25519(k, 'HEILD_CARTAO_CHAVE_PRIVADA')
 }
 
-/** O selo como este processo o usa: assina, confere, ou nenhum dos dois (desenvolvimento). */
+/** O selo como este processo o usa: a API assina, o worker confere, e no desenvolvimento um só faz os dois. */
 export interface Selo {
   privada?: KeyObject | null
-  publica?: KeyObject | null
+  publicas?: ChavesDoSelo | null
 }
 
-export function seloDoAmbiente(env: NodeJS.ProcessEnv = process.env): Selo {
-  const s = { privada: chavePrivadaDoSelo(env), publica: chaveDoSelo(env) }
-  if (s.privada && s.publica && !createPublicKey(s.privada).equals(s.publica)) throw new Error('HEILD_CARTAO_CHAVE_PRIVADA e HEILD_CARTAO_CHAVE_PUBLICA não são do mesmo par.')
-  return s
+/** O da API: assina, e confere com a pública do próprio par (e com a anterior, se a lista vier). */
+export function seloDaApi(env: NodeJS.ProcessEnv = process.env): Selo {
+  const privada = chavePrivadaDoSelo(env)
+  const publicas = chavesDoSelo(env)
+  if (!privada) return { publicas }
+  if (!publicas.length) return { privada, publicas: [createPublicKey(privada)] }
+  if (!publicas.some((k) => createPublicKey(privada).equals(k))) throw new Error('HEILD_CARTAO_CHAVE_PRIVADA e HEILD_CARTAO_CHAVE_PUBLICA não são do mesmo par.')
+  return { privada, publicas }
 }
 
 /**
- * A partida de quem só confere (o worker e o cofre que usa a chave). Fora do desenvolvimento, sem a chave
- * pública ele aceitaria um cartão fabricado no banco: não sobe. E não sobe com a privada em lugar nenhum:
- * quem confere não pode assinar.
+ * A partida de quem só confere (o worker e o cofre que usa a chave). Fora do desenvolvimento DECLARADO, sem
+ * a chave pública ele aceitaria um cartão fabricado no banco: não sobe. E não sobe com a privada em lugar
+ * nenhum: quem confere não pode assinar.
  */
-export function exigirChaveDoSelo(o: { desenvolvimento: boolean; quem: string }, env: NodeJS.ProcessEnv = process.env): KeyObject | null {
-  const publica = chaveDoSelo(env)
-  if (o.desenvolvimento) return publica
+export function exigirChavesDoSelo(o: { desenvolvimento: boolean; quem: string }, env: NodeJS.ProcessEnv = process.env): ChavesDoSelo {
+  const publicas = chavesDoSelo(env)
+  if (o.desenvolvimento) return publicas.length ? publicas : 'dispensado'
   if (env.HEILD_CARTAO_CHAVE_PRIVADA) throw new Error(`Tire HEILD_CARTAO_CHAVE_PRIVADA de ${o.quem}: quem confere a decisão do cartão não pode assiná-la. Ela é só da API.`)
-  if (!publica) throw new Error(`Defina HEILD_CARTAO_CHAVE_PUBLICA em ${o.quem}: sem ela, um cartão aprovado direto no banco valeria como decisão de uma pessoa.`)
-  return publica
+  if (!publicas.length) throw new Error(`Defina HEILD_CARTAO_CHAVE_PUBLICA em ${o.quem}: sem ela, um cartão aprovado direto no banco valeria como decisão de uma pessoa. Na máquina de desenvolvimento, com o banco local, diga HEILD_WORKER_LOCAL=1 (no cofre, HEILD_COFRE_LOCAL=1).`)
+  return publicas
 }
 
-/** A máquina de desenvolvimento: o banco é daqui, e nada diz que é produção. */
-export const bancoDeDesenvolvimento = (url: string, env: NodeJS.ProcessEnv = process.env) => env.NODE_ENV !== 'production' && !env.HEILD_AMBIENTE && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)
+/**
+ * A máquina de desenvolvimento do worker, dita com todas as letras: `HEILD_WORKER_LOCAL=1`. O endereço do
+ * banco sozinho não prova nada (um proxy do banco também atende em 127.0.0.1), mas o de fora desmente.
+ */
+export const workerLocal = (url: string, env: NodeJS.ProcessEnv = process.env) =>
+  env.HEILD_WORKER_LOCAL === '1' && !/^prod/i.test(env.NODE_ENV ?? '') && !env.HEILD_AMBIENTE && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)
+
+/** O do worker: só confere. No desenvolvimento declarado, assina também o que ele mesmo decide. */
+export function seloDoWorker(url: string, env: NodeJS.ProcessEnv = process.env): Selo {
+  const desenvolvimento = workerLocal(url, env)
+  return { publicas: exigirChavesDoSelo({ desenvolvimento, quem: 'worker' }, env), privada: desenvolvimento ? chavePrivadaDoSelo(env) : null }
+}

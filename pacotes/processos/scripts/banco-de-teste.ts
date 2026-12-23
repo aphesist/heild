@@ -12,7 +12,7 @@ const porta = process.env.HEILD_PG_PORTA ?? '54329'
 const nome = (process.env.HEILD_TESTE_BANCO ??= `heild_teste_${randomUUID().slice(0, 8)}`)
 const url = (banco: string) => `postgres://postgres@127.0.0.1:${porta}/${banco}`
 /** Para o `env` do vitest. */
-export const AMBIENTE_DE_TESTE = { DATABASE_URL: url(nome) }
+export const AMBIENTE_DE_TESTE = { DATABASE_URL: url(nome), HEILD_WORKER_LOCAL: '1' }
 
 /** O `globalSetup` do vitest. */
 export default async function preparar() {

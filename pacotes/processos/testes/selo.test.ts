@@ -9,7 +9,8 @@ let h: Awaited<ReturnType<typeof montar>>
 const admin = sqlAdmin()
 
 beforeAll(async () => {
-  h = await montar({ selo: { privada, publica } })
+  // Como no meio de uma troca do par: a pública nova na frente, e a do cartão ainda na lista.
+  h = await montar({ selo: { privada, publicas: [generateKeyPairSync('ed25519').publicKey, publica] } })
 })
 afterAll(async () => {
   await h.parar()
@@ -28,7 +29,7 @@ async function comCartao() {
 }
 
 describe('selo da decisão', () => {
-  it('quem decide assina, e o que confere sai', async () => {
+  it('quem decide assina, e o que confere com uma das públicas da lista sai', async () => {
     const x = await comCartao()
     expect((await x.decisao()).selo).toBe(null)
     expect((await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })).resultado).toBe('ok')
