@@ -1564,7 +1564,7 @@ Formato de cada registro:
 - **Além do pedido:** "Tirar da base", com Desfazer, e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
 - **Impacto no plano:** a tela entra no 04 (A.15).
 - **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (duas linhas).
-- **Situação:** proposta da coordenação; espera o dono. Diferença a acertar no servidor: com a base vazia, a BE-E6 responde com exemplos da Heild no cartão; aqui, uma pessoa responde.
+- **Situação:** proposta da coordenação; espera o dono. Decidido pela coordenação: o servidor segue a tela. Sem pergunta aprovada pelo escritório, uma pessoa responde; os exemplos da Heild só existem como rascunho que o escritório adota.
 
 #### 2026-12-23 · WF-CRM · Quem escreveu não é contato do cliente
 
@@ -1582,4 +1582,5 @@ Formato de cada registro:
 - **Telas e ações:** Conversas; em Números › Horário, mudar o dia ou a hora de "Testar" solta a fila.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `dados/crm.ts` (campo opcional), `ambiente/lab-s05.tsx` (demonstração).
-- **Situação:** pedido da coordenação. O servidor também deixa sair fora do período o aviso a quem escreveu na última hora; a tela ainda não representa essa exceção.
+- **Quem escreveu na última hora:** a mensagem sai na hora, mesmo fora do período, porque é resposta, e não aviso iniciado pelo sistema. Não precisa de estado próprio na tela.
+- **Situação:** pedido da coordenação, que também decidiu o caso de quem escreveu na última hora.

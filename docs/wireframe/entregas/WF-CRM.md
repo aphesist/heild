@@ -68,7 +68,6 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (duas linhas: `memor
 ## O que falta
 
 - `conversa.confirmar_remetente` existe no branch `be-e6-crm`, ainda fora do `backend`. A ligação das telas ao servidor (adaptador `api`) fica para depois: até lá, a trava do remetente, a base de perguntas e a fila valem só na tela.
-- Base de perguntas vazia: o servidor responde com exemplos da Heild no cartão; a tela manda a uma pessoa. Falta escolher um dos dois.
-- O servidor deixa sair fora das 8h às 20h o aviso a quem escreveu na última hora; a tela não representa essa exceção.
+- Base de perguntas vazia: o servidor ainda responde com exemplos da Heild no cartão e vai seguir a tela, que manda a uma pessoa (decisão da coordenação).
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.
