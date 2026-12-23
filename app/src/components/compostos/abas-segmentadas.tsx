@@ -32,12 +32,24 @@ export function AbasSegmentadas({ abas, ativa, onTrocar, rotulo = 'Abas', classN
   const semMovimento = useReducedMotion()
   useEffect(() => {
     const el = area.current
-    const aba = el?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
-    if (!el || !aba) return
-    // Só a faixa rola (scrollIntoView moveria a página junto). Ao abrir, já nasce no lugar.
-    const centro = aba.offsetLeft - (el.clientWidth - aba.offsetWidth) / 2
-    el.scrollTo({ left: centro, behavior: primeira.current || semMovimento ? 'auto' : 'smooth' })
+    if (!el) return
+    const centrar = (behavior: ScrollBehavior) => {
+      const aba = el.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
+      // Só a faixa rola (scrollIntoView moveria a página junto).
+      if (aba) el.scrollTo({ left: aba.offsetLeft - (el.clientWidth - aba.offsetWidth) / 2, behavior })
+    }
+    // Ao abrir, já nasce no lugar; ao trocar, desliza.
+    centrar(primeira.current || semMovimento ? 'auto' : 'smooth')
     primeira.current = false
+    // A faixa mudou de largura (janela, barra lateral, painel ao lado): a ativa volta ao centro.
+    let largura = el.clientWidth
+    const observador = new ResizeObserver(() => {
+      if (el.clientWidth === largura) return
+      largura = el.clientWidth
+      centrar('auto')
+    })
+    observador.observe(el)
+    return () => observador.disconnect()
   }, [ativa, abas.length, semMovimento])
   return (
     <AreaRolagem eixo="x"

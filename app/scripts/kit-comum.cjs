@@ -81,6 +81,14 @@ const ok = (certo, texto) => {
     const r = await aVista()
     ok(r.every(Boolean), `aba ativa à vista em ${rota} (${r.length} faixa(s) que rolam)`)
   }
+  // A janela encolhe com a última aba aberta: ela continua à vista
+  await c.setViewportSize({ width: 1000, height: 844 })
+  await c.goto(base + '#/bpo/configuracao')
+  await espera(c, 1100)
+  await c.setViewportSize({ width: 390, height: 844 })
+  await espera(c, 600)
+  const encolhida = await aVista()
+  ok(encolhida.length > 0 && encolhida.every(Boolean), `aba ativa à vista depois de a janela encolher (${encolhida.length} faixa(s) que rolam)`)
 
   // 4. Contador: numa linha só 
   await p.goto(base + '#/inicio/visao')
