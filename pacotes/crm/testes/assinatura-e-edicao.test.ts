@@ -82,7 +82,9 @@ describe('no cartão do CRM só mudam o texto e as variáveis', () => {
     const c = await cenario()
     const modelo_id = (await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Aviso', textos: ['Aviso: {recado}.'] })).modelo_id
     const id = await pedir(c, 'mensagem.enviar_modelo', { conversa_id: c.cv.id, modelo_id, variaveis: { recado: 'chegou' } })
-    const { entrada } = (await cartao(id)).argumentos
+    const { argumentos: { entrada }, extras } = await cartao(id)
+    // A tela só oferece o que o cartão declara.
+    expect(extras.edicao).toEqual({ editaveis: ['variaveis'] })
     const editar = (mais: object) => decidir(m, c.esc, 'u-gestora', { cartao_id: id, decisao: 'editar', argumentos_editados: { ...entrada, ...mais } })
     for (const [campo, troca] of [['modelo_id', { modelo_id: 'outro' }], ['variaveis.cnpj', { variaveis: { recado: 'chegou', cnpj: '11222333000181' } }], ['documento_ids', { documento_ids: null }], ['registro_id', { registro_id: 'x' }]] as const)
       await expect(editar(troca), campo).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
@@ -93,6 +95,7 @@ describe('no cartão do CRM só mudam o texto e as variáveis', () => {
   it('editar sem mudar nada é aprovar', async () => {
     const c = await cenario()
     const id = await pedir(c, 'conversa.responder', { conversa_id: c.cv.id, texto: 'Bom dia' })
+    expect((await cartao(id)).extras.edicao).toEqual({ editaveis: ['texto'] })
     expect(await decidir(m, c.esc, 'u-gestora', { cartao_id: id, decisao: 'editar', argumentos_editados: { texto: 'Bom dia' } })).toMatchObject({ dados: { status: 'aprovado' } })
     expect((await cartao(id)).argumentos_editados).toBeNull()
   })

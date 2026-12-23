@@ -341,12 +341,14 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para }
   // `extras` repete o setor e o cliente porque é onde a tela os lê (BE-SYNC.md, seção 6); quem decide a leitura é `argumentos.alvo`.
+  // `edicao` diz à tela o que se corrige em `argumentos.entrada`; quem decide confere de novo.
+  const edicao = { editaveis: EDITAVEIS.filter((k) => (p.entrada as Record<string, unknown>)[k] !== undefined) }
   const [v] = await tx`select now() + make_interval(hours => ${HORAS_CARTAO}) as expira_em`
   // A assinatura cobre o id e o prazo: os dois são escolhidos antes de gravar.
   const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, pedido_por_tipo: 'integrante', pedido_por_id: idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
   await tx`
     insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
-    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${d.assinatura.assinar(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id })})`
+    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${d.assinatura.assinar(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id, edicao })})`
   await d.eventos.gravar(tx, ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
   return { resultado: 'aguardando_aprovacao', cartao_id: c.id, resumo_humano: p.resumo, expira_em: c.expira_em }
 }
