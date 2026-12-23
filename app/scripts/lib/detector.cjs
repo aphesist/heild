@@ -497,7 +497,7 @@ function detectar(opcoes) {
   }
 
   // Controle coberto por outro que flutua (o botão Chat sobre o "enviar"). Só conta onde rolar não resolve:
-  // o que está numa área com rolagem sai de baixo; gaveta, menu e aviso cobrem de propósito.
+  // o que está numa área com rolagem sai de baixo, a não ser que os dois rolem juntos; gaveta, menu e aviso cobrem de propósito.
   const controle = 'button, a[href], input, select, textarea'
   for (const el of document.querySelectorAll(controle)) {
     if (!visivel(el) || el.disabled) continue
@@ -508,8 +508,10 @@ function detectar(opcoes) {
     const cobre = document.elementFromPoint(x, y)?.closest(controle)
     if (!cobre || cobre === el || cobre.contains(el) || el.contains(cobre) || cobre.closest('label')?.contains(el)) continue
     if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [data-radix-popper-content-wrapper]')) continue
+    // Barra presa ao rolar (Confirmações): o que passa por baixo dela sai rolando.
     let rola = false
-    for (let a = el.parentElement; a && !rola; a = a.parentElement) rola = (/auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1) || (/auto|scroll/.test(cs(a).overflowX) && a.scrollWidth > a.clientWidth + 1)
+    for (let a = cobre; a && !a.contains(el) && !rola; a = a.parentElement) rola = /sticky|fixed/.test(cs(a).position)
+    for (let a = el.parentElement; a && !rola && !a.contains(cobre); a = a.parentElement) rola = (/auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1) || (/auto|scroll/.test(cs(a).overflowX) && a.scrollWidth > a.clientWidth + 1)
     if (!rola) add('sobreposicao', `controle coberto: ${desc(cobre)} sobre ${desc(el)}`, el)
   }
   return achados
