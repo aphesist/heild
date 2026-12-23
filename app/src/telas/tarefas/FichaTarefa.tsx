@@ -25,6 +25,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { rotuloStatusLongo } from '@/components/compostos/rotulos'
 import { ListaComTeto, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { DuasPilhas } from '@/components/kit/duas-pilhas'
@@ -684,7 +685,7 @@ function Ligacao({ icone, titulo, detalhe, rotulo, onClick }: { icone: ReactNode
       <span className="text-muted-foreground [&_svg]:size-4">{icone}</span>
       <span className="min-w-0 flex-1">
         <span className="block">{titulo}</span>
-        <span className="text-muted-foreground block truncate text-xs">{detalhe}</span>
+        <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
       </span>
       <Button type="button" size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={onClick}>
         {rotulo} <ArrowSquareOutIcon />

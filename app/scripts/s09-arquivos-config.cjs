@@ -196,6 +196,8 @@ const { chromium } = require('playwright')
   await p.locator('[data-convite="paula@contabilandrade.com.br"]').getByRole('button', { name: 'Cancelar' }).click()
   await confirmarDialogo('Cancelar convite')
   ok(!(await p.locator('[data-convite="paula@contabilandrade.com.br"]').count()), 'cancelar convite (S09-A30)')
+  // Outro aviso pode ter chegado por cima: o mouse na pilha abre todos, como a pessoa faz.
+  await p.locator('[data-pilha-avisos]').hover()
   await p.getByRole('button', { name: 'Desfazer' }).first().click()
   await espera(400)
   ok(await p.locator('[data-convite="paula@contabilandrade.com.br"]').count(), 'desfazer volta o convite')

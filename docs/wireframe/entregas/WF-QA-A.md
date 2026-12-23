@@ -36,6 +36,8 @@ Depois da primeira entrega, a coordenação autorizou os dez pedidos de componen
 | `ValorEditavel` | compara o valor pelo conteúdo: a lista montada na hora não repete mais o laço; depois de gravar, o campo e o aviso mostram o que ficou gravado, não o digitado |
 | Acesso negado | a pessoa fica onde pode, o endereço volta a dizer onde ela está e o Voltar não cai de novo no negado (`nucleo/rotas.ts`, `telas/Plataforma.tsx`) |
 | Número grande | fica numa linha só: se não cabe na coluna, a letra diminui o que falta (`hooks/useNumeroInteiro.ts`, no `Numero` do kit) |
+| Linha de lista | `TextoLinha` (`compostos/texto-linha.tsx`): nome e empresa terminam em reticências, data, hora, prazo e valor nunca somem; a linha quebra e só o pedaço sem dado é cortado |
+| Medidores | rótulo comprido fica em cima e o valor desce inteiro (antes virava uma letra por linha) |
 | Menus | sem espaço para cima nem para baixo, rolam por dentro em vez de sair da tela |
 | Menu da conta | o Gestor aparece uma vez, com todos os setores |
 | Grade de widgets | medir a altura não volta ao topo a lista que a pessoa rolou (conserto da BE-SYNC) |

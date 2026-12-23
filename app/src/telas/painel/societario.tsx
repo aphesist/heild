@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
 import { ArrowsClockwiseIcon, BuildingsIcon, CertificateIcon, ClockCounterClockwiseIcon, CopyIcon, DeviceMobileIcon, GavelIcon, HandshakeIcon, IdentificationCardIcon, KeyIcon, PackageIcon, PlusIcon, StampIcon, TreeStructureIcon, WarningIcon } from '@phosphor-icons/react'
@@ -690,7 +691,7 @@ function Ciclo({ t }: { t: TamanhoWidget }) {
         <span className="text-sm">
           Estado: <strong className="font-medium">{rotuloEstado[cliente.estado_ciclo]}</strong> <span className="text-muted-foreground text-xs">desde {ddmm(cliente.estado_ciclo_desde)}</span>
         </span>
-        {t !== 'M' && marcos.length > 0 && <span className="text-muted-foreground truncate text-xs">· {marcos.map((m) => m.texto).join(' · ')}</span>}
+        {t !== 'M' && marcos.length > 0 && <TextoLinha className="text-muted-foreground text-xs">{`· ${marcos.map((m) => m.texto).join(' · ')}`}</TextoLinha>}
         <span className="ml-auto flex gap-1">
           {(cliente.estado_ciclo === 'em_implantacao' || cliente.estado_ciclo === 'em_saida') && (
             <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', trilha: cliente.id })}>
@@ -754,7 +755,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
                 {[a.papeis.contabil && `Contábil: ${a.papeis.contabil}`, a.papeis.bpo_financeiro && `BPO: ${a.papeis.bpo_financeiro}`].filter(Boolean).join(' · ')}
               </span>
             </span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</span>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</TextoLinha>
             {podeSoc && a.situacao !== 'revogado' && (
               <BotaoAcoes
                 rotulo={`Ações de ${a.pessoa}`}

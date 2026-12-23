@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Contagem, Selo } from '@/components/compostos/painel-aba'
 import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { VazioWidget } from '@/components/widgets/widget'
@@ -559,7 +560,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm">{f.nome}</span>
-                <span className={cn('block truncate text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${f.programada.dias} dias${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</span>
+                <TextoLinha className={cn('text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${f.programada.dias} dias${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</TextoLinha>
               </span>
               {f.alerta && !f.programada && t !== 'M' && <Mini onClick={() => setProgramando(programando === f.nome ? null : f.nome)}>Programar</Mini>}
             </div>

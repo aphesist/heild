@@ -164,7 +164,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                           </span>
                           <span className="shrink-0">{quando(m.criado_em)}</span>
                         </span>
-                        <span className="line-clamp-2 text-sm">{m.corpo}</span>
+                        <span data-corte-livre className="line-clamp-2 text-sm">{m.corpo}</span>
                       </button>
                     </li>
                   )
@@ -215,7 +215,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                               <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums">{u ? quando(u.criado_em) : ''}</span>
                             </span>
                             <span className="flex items-center gap-2">
-                              <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{u ? `${extrasDe(u).sistema ? '' : `${nomeAutor(u)}: `}${u.corpo}` : 'Sem mensagens'}</span>
+                              <span data-corte-livre className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{u ? `${extrasDe(u).sistema ? '' : `${nomeAutor(u)}: `}${u.corpo}` : 'Sem mensagens'}</span>
                               {silenciada ? n > 0 && <span className="bg-sunken text-muted-foreground rounded-full px-1.5 text-xs tabular-nums">{n}</span> : <Contador valor={n} />}
                             </span>
                           </span>

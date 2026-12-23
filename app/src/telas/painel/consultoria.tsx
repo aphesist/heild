@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Carregando, EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CampoArea, CampoEscolha, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -357,7 +358,7 @@ function SegundaOpiniaoBloco({ cliente }: { cliente: Cliente }) {
         <li key={s.id} className={cn('rounded-md px-3 py-2 text-sm', s.resultado === 'confere' ? 'bg-raised' : 'bg-warning/10')}>
           <span className="flex items-center gap-2">
             {s.resultado === 'confere' ? <CheckIcon weight="bold" className="text-success size-4" /> : <WarningIcon weight="fill" className="text-warning size-4" />}
-            <span className="min-w-0 flex-1 truncate">{s.tarefa}</span>
+            <TextoLinha className="flex-1">{s.tarefa}</TextoLinha>
             <Rotulo tom={s.resultado === 'confere' ? 'ok' : 'atencao'}>{s.resultado}</Rotulo>
           </span>
           <span className="text-muted-foreground block pl-6 text-xs">

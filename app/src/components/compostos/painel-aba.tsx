@@ -98,7 +98,7 @@ export function CabecalhoAba({
             <Orb cor={t.cor} corOlhos={t.corOlhos} estado={integrante.estado} tamanho={40} animado modo="wander" cutucavel={false} />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium">{t.nome}</div>
-              <p className="text-muted-foreground line-clamp-2 text-xs">{statusIntegrante}</p>
+              <p className="text-muted-foreground line-clamp-4 text-xs text-pretty">{statusIntegrante}</p>
             </div>
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={onFalar}>
               Falar
@@ -384,9 +384,9 @@ export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: num
   const fmt = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{fmt(usado)}</strong>{' '}
           <span className="text-muted-foreground">
             de {fmt(teto)} · {pct}%

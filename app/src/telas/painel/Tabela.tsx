@@ -1,7 +1,8 @@
 import { CheckIcon, MinusIcon, WarningIcon, XCircleIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { Situacao } from '@/dados/painel-abas'
-import { cn, textoDoNo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
@@ -34,14 +35,8 @@ export function Linha({ inicio, titulo, detalhe, fim, className }: { inicio?: Re
     <li className={cn('flex items-center gap-3 py-2 first:pt-0 last:pb-0', className)}>
       {inicio}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm" title={textoDoNo(titulo) || undefined}>
-          {titulo}
-        </span>
-        {detalhe && (
-          <span className="text-muted-foreground block truncate text-xs" title={textoDoNo(detalhe) || undefined}>
-            {detalhe}
-          </span>
-        )}
+        <TextoLinha className="text-sm">{titulo}</TextoLinha>
+        {detalhe && <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>}
       </span>
       {/* O fim (selo, valor, ação) fica com no máximo 60% da linha: o título nunca some. O limite é daqui; o do filho seria 60% dele mesmo (cortava "2 dias"). */}
       {fim && <span className="flex max-w-[60%] min-w-0 shrink-0 items-center justify-end gap-3 *:max-w-full!">{fim}</span>}

@@ -25,6 +25,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Confianca } from '@/components/compostos/painel-aba'
 import { Carregando, EstadoErro, Quadro, SeloDemonstracao, useConfirmar, usePode, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -305,8 +306,8 @@ function ItemChegada({ chegou, nome, detalhe, onMarcar }: { chegou: boolean; nom
         {chegou ? 'chegou' : 'falta'}
       </Rotulo>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{nome}</span>
-        <span className="text-muted-foreground block truncate text-xs">{detalhe}</span>
+        <TextoLinha>{nome}</TextoLinha>
+        <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
       </span>
       {!chegou && (
         <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onMarcar} aria-label={`Marcar ${nome} como chegou`}>
@@ -944,7 +945,7 @@ function TravasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
             {!t.aberta ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="ok" /> : j ? <CheckIcon className="text-warning size-4 shrink-0" aria-label="justificada" /> : <WarningIcon weight="fill" className="text-destructive size-4 shrink-0" aria-label="trava aberta" />}
             <span className="min-w-0 flex-1">
               <span className="block truncate">{t.rotulo}</span>
-              <span className="text-muted-foreground block truncate text-xs">{j ? `justificada: ${j}` : t.detalhe}</span>
+              <TextoLinha className="text-muted-foreground text-xs">{j ? `justificada: ${j}` : t.detalhe}</TextoLinha>
             </span>
             {t.aberta && !j && (
               <Button size="sm" variant="ghost" onClick={() => (setJust(t.id), setTexto(''))}>

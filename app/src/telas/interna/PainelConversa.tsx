@@ -159,7 +159,7 @@ export function PainelConversa({ conversa, compacto, destaque, investigacao, onV
           {fixadas.map((m) => (
             <button key={m.id} type="button" className="flex cursor-pointer items-start gap-2 text-left text-xs" onClick={() => document.getElementById(`mi-${m.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
               <PushPinIcon weight="fill" className="text-warning mt-0.5 size-3.5 shrink-0" />
-              <span className="line-clamp-2">
+              <span data-corte-livre className="line-clamp-2">
                 <span className="font-medium">{acoes.nomeDe(m.autor_id)}:</span> {m.corpo}
               </span>
             </button>

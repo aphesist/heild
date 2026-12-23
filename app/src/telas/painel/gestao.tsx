@@ -771,7 +771,7 @@ function Auditoria() {
   if (!admin) return <EstadoVazio compacto titulo="Auditoria é do Administrador." descricao="Os relatórios dos seus setores estão em cada aba." />
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 text-xs @lg:grid-cols-4">
         <Kpi v="74%" r="clientes usando o app" />
         <Kpi v="61%" r="pendências resolvidas pelo app" />
         <Kpi v="1,4 dia" r="tempo até o cliente enviar" />

@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { MedidorSublimite } from '@/components/compostos/painel-aba'
 import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -162,7 +163,11 @@ function Dado({ rotulo, valor, detalhe }: { rotulo: string; valor: ReactNode; de
     <div className="bg-raised min-w-0 rounded-md px-3 py-2">
       <dt className="text-muted-foreground truncate text-xs">{rotulo}</dt>
       <dd className="truncate font-medium tabular-nums">{valor}</dd>
-      {detalhe && <dd className="text-muted-foreground truncate text-xs">{detalhe}</dd>}
+      {detalhe && (
+        <dd>
+          <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
+        </dd>
+      )}
     </div>
   )
 }

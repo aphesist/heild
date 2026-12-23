@@ -90,9 +90,9 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
   const min = Math.max(5, Math.round((agora - Date.parse(t.status_desde)) / 60000) % 600)
   const tempo = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`
   return (
-    <div className="bg-surface shadow-contorno flex w-fit max-w-full items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs">
+    <div className="bg-surface shadow-contorno rounded-campo flex w-fit max-w-full items-center gap-2 py-1 pr-1 pl-3 text-xs">
       <TimerIcon className="size-3.5 shrink-0" />
-      <button type="button" className="min-w-0 cursor-pointer truncate text-left hover:underline" onClick={() => fluxos.abrirTarefa(t.id)}>
+      <button type="button" className="min-w-0 cursor-pointer text-left text-pretty hover:underline" onClick={() => fluxos.abrirTarefa(t.id)}>
         trabalhando em: <strong className="font-medium">{t.atividade_id}</strong> · {t.titulo} · {tempo}
       </button>
       <Button

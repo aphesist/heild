@@ -152,7 +152,7 @@ function detectar(opcoes) {
     if (topos.size >= 3 && largura < em * 7 && (el.textContent || '').trim().split(/\s+/).length >= 3) add('texto-espremido', `${topos.size} linhas em ${Math.round(largura)}px: ${desc(el)}`, el)
   }
 
-  // Partido no meio: um número ("119980" e "0 min") ou uma palavra ("co", "ncl", "uir") cai em duas linhas.
+  // Partido no meio: um número ("119980" e "0 min"), uma palavra ("co", "ncl", "uir") ou um código ("FIS-" e "019") cai em duas linhas.
   for (const el of comTexto) {
     if (!visivel(el)) continue
     for (const n of el.childNodes) {
@@ -164,13 +164,49 @@ function detectar(opcoes) {
         return new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size
       }
       if (linhasDe(0, n.length) < 2) continue
-      for (const m of n.textContent.matchAll(/\d[\d.,]*\d|\p{L}{2,}/gu)) {
-        // Código ou palavra sem espaço muito comprida (chave de nota, linha digitável) quebra de propósito.
-        if (m[0].length > 18) continue
+      // Sequência sem espaço muito comprida (chave de nota, linha digitável, endereço) quebra de propósito.
+      const compridas = [...n.textContent.matchAll(/\S{25,}/g)].map((m) => [m.index, m.index + m[0].length])
+      for (const m of n.textContent.matchAll(/\p{Lu}{2,4}-\d{2,4}(?!\d)|\d[\d.,]*\d|\p{L}{2,}/gu)) {
+        if (m[0].length > 18 || compridas.some(([de, ate]) => m.index >= de && m.index < ate)) continue
         const linhas = linhasDe(m.index, m.index + m[0].length)
+        // Valor no meio de uma frase e mais largo que a coluna inteira: não há linha em que caiba.
+        const largo = [...r.getClientRects()].reduce((t, q) => t + q.width, 0) > el.getBoundingClientRect().width
+        if (largo && m[0].length > 12 && n.textContent.trim().split(/\s+/).length > 3) continue
         if (linhas > 1) add('texto-espremido', `"${m[0]}" partido em ${linhas} linhas: ${desc(el)}`, el)
       }
     }
+  }
+
+  // Corte que esconde dado: nome, empresa e e-mail podem terminar em reticências; data, hora, prazo e valor, nunca.
+  const DADO = /\d{1,2}\/\d{2,4}(?:\/\d{2,4})?|\d{1,2}:\d{2}|\d{1,2}h(?:\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/gu
+  for (const el of todos) {
+    const s = cs(el)
+    const linhas = s.webkitLineClamp && s.webkitLineClamp !== 'none'
+    const umaLinha = s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1
+    if (!umaLinha && !(linhas && el.scrollHeight > el.clientHeight + 2)) continue
+    // Texto livre que a pessoa abre para ler (prévia de mensagem) se marca com `data-corte-livre`.
+    if (el.closest('[data-corte-livre]') || !visivel(el)) continue
+    const b = el.getBoundingClientRect()
+    // As reticências ocupam o fim da linha: o que passa dali também some.
+    const fim = b.right - parseFloat(s.paddingRight) - (umaLinha ? parseFloat(s.fontSize) * 0.6 : 0)
+    const nos = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const r = document.createRange()
+    let visto = ''
+    let escondido = ''
+    while (nos.nextNode()) {
+      const n = nos.currentNode
+      if (n.parentElement.closest('.sr-only')) continue
+      for (const m of n.textContent.matchAll(/\S+/g)) {
+        r.setStart(n, m.index)
+        r.setEnd(n, m.index + m[0].length)
+        const q = r.getBoundingClientRect()
+        if (umaLinha ? q.right > fim : q.bottom > b.bottom + 2) escondido += m[0] + ' '
+        else visto += m[0] + ' '
+      }
+    }
+    const dados = escondido.match(DADO)
+    if (dados) add('corte-esconde-dado', `"${dados.slice(0, 2).join('", "')}" some no corte: ${desc(el)}`, el)
+    else if (escondido && /(?:^|\s)(até|às|desde)\s*$/i.test(visto)) add('corte-esconde-dado', `o corte cai depois de "${visto.trim().split(' ').pop()}": ${desc(el)}`, el)
   }
 
   // Botões, selos e campos que passam da borda do card.
@@ -579,6 +615,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'dado-cru', 'colunas-desalinhadas', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'dado-cru', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }

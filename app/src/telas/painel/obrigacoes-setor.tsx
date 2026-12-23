@@ -3,6 +3,7 @@ import { ArrowRightIcon, CalendarCheckIcon } from '@phosphor-icons/react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -99,14 +100,14 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
             <li key={o.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(o.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-3 rounded-lg py-1.5 text-left">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">
+                  <TextoLinha className="text-sm">
                     {o.nome} {o.competencia && <span className="text-muted-foreground">{o.competencia}</span>}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  </TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {clienteId ? '' : `${o.cliente} · `}{[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
                     {dias !== undefined && dias >= 0 && dias <= 7 ? ` · em ${dias} ${dias === 1 ? 'dia' : 'dias'}` : ''}
                     {o.falta ? ` · falta ${o.falta}` : ''}
-                  </span>
+                  </TextoLinha>
                 </span>
                 <SeloStatusObrigacao status={o.status} />
               </button>

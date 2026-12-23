@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { ArrowsClockwiseIcon, CalendarCheckIcon, CalendarPlusIcon, ChecksIcon, DownloadSimpleIcon, FunnelIcon, ListChecksIcon, MapTrifoldIcon, PaperPlaneTiltIcon, ReceiptIcon, SealQuestionIcon, SirenIcon, XIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
@@ -449,9 +450,9 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
           {urgentes.map((i) => (
             <li key={i.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(i.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left text-sm">
-                <span className="min-w-0 flex-1 truncate">
+                <TextoLinha className="flex-1">
                   {i.nome} <span className="text-muted-foreground">· {clienteId ? (i.legal ? `legal ${ddmm(i.legal)}` : i.interno ? `interno ${ddmm(i.interno)}` : 'sem prazo') : i.cliente}</span>
-                </span>
+                </TextoLinha>
                 <SeloStatusObrigacao status={i.status} />
               </button>
             </li>
@@ -535,9 +536,9 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
                 <span className="block truncate text-sm">
                   {o.nome} {o.regerada && <Badge variant="outline">regerada</Badge>}
                 </span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-muted-foreground text-xs">
                   {rotuloSetorCurto[o.setor]} · {[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
-                </span>
+                </TextoLinha>
               </button>
               <SeloStatusObrigacao status={o.status} />
               <BotaoAcoes acoes={acoes(o)} rotulo={`Ações de ${o.nome}`} />
@@ -692,7 +693,7 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
           <li key={p.item} className="flex items-center gap-2 text-sm">
             <ChecksIcon className="text-success size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{p.item}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{p.detalhe}</span>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{p.detalhe}</TextoLinha>
           </li>
         ))}
     </ul>

@@ -4,6 +4,7 @@ import { duracaoTrabalho, type Trabalho } from '@/ambiente/loja'
 import { Orb } from '@/components/ui/orb'
 import { useAparencia } from '@/hooks/useAparencia'
 import { integrantes } from '@/dados/exemplo'
+import { temDado } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
 
 /**
@@ -80,7 +81,8 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
 
 /** Dois textos na mesma célula: troca de um para o outro com um esmaecer, sem mudar a altura (a do mais alto dos dois). */
 function Troca({ ligado, antes, depois, linhas = 1, className }: { ligado: boolean; antes: string; depois: string; linhas?: 1 | 2; className?: string }) {
-  const corte = linhas === 2 ? 'line-clamp-2' : 'truncate'
+  // Título com data ou valor aparece inteiro: o corte esconderia o dado.
+  const corte = temDado(antes) || temDado(depois) ? 'text-pretty' : linhas === 2 ? 'line-clamp-2' : 'truncate'
   return (
     <div className={cn('grid', className)}>
       <span title={antes} aria-hidden={ligado || undefined} className={cn(corte, 'transition-[opacity,translate] duration-300 [grid-area:1/1]', ligado && '-translate-y-1 opacity-0')}>

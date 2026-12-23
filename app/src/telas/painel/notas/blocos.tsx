@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { useState, type ReactNode } from 'react'
 import { ArrowClockwiseIcon, ArrowsInLineHorizontalIcon, ChatsCircleIcon, CloudArrowDownIcon, FileArrowUpIcon, FileZipIcon, GearSixIcon, HandPointingIcon, MagnifyingGlassIcon, PackageIcon, PercentIcon, ReceiptIcon, SirenIcon } from '@phosphor-icons/react'
@@ -57,14 +58,14 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
                 <span className="font-heading text-xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="text-muted-foreground block truncate text-xs">{f.tipo}</span>
-                  <span className={cn('block truncate text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{paridade}</span>
+                  <TextoLinha className={cn('text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{paridade}</TextoLinha>
                 </span>
               </div>
             ) : (
               <div key={f.tipo} className="bg-raised flex min-w-0 flex-col justify-between rounded-md px-3 py-2">
                 <span className="text-muted-foreground truncate text-xs">{f.tipo}</span>
                 <span className="font-heading text-2xl font-light tabular-nums">{fmt(f.qtd)}</span>
-                <span className={cn('truncate text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</span>
+                <TextoLinha className={cn('text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</TextoLinha>
               </div>
             )
           })}
@@ -336,10 +337,10 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
           {semConclusao.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
               <span className="min-w-0 grow basis-40">
-                <span className="block truncate text-sm">{r.nota}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-sm">{r.nota}</TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
                   {r.emitente} · {r.valor}
-                </span>
+                </TextoLinha>
               </span>
               {r.cartao ? (
                 <Badge variant="outline">aguardando aprovação</Badge>
@@ -1095,10 +1096,10 @@ function EventosCarteira() {
           >
             <IconeSituacao s="atencao" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{x.nota}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{x.nota}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {nomeCliente(x.clienteId)} · {x.detalhe}
-              </span>
+              </TextoLinha>
             </span>
           </button>
         </li>

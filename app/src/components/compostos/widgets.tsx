@@ -30,9 +30,9 @@ export function Medidor({ rotulo, valor, total }: { rotulo: string; valor: numbe
   const pct = Math.round((valor / total) * 100)
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{valor}</strong>{' '}
           <span className="text-muted-foreground">
             de {total} · {pct}%

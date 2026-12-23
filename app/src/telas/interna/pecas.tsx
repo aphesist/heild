@@ -30,6 +30,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useAcoesInternas, usePresenca, rotuloPresenca, type DadosEnvio, type Presenca } from '@/ambiente/interna'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { FormularioModal, SeloDemonstracao, useFormulario } from '@/components/kit'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -130,7 +131,7 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       <span className="min-w-0">
         <span className="text-muted-foreground block text-xs tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
         <span className="block truncate font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</span>
-        {pode && tarefa && <span className="text-muted-foreground block truncate">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</span>}
+        {pode && tarefa && <TextoLinha className="text-muted-foreground">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</TextoLinha>}
       </span>
     </button>
   )
@@ -625,7 +626,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
                 <span className="text-muted-foreground flex size-5 items-center justify-center">{s.icone}</span>
                 <span className="min-w-0 flex-1 truncate">{s.rotulo}</span>
-                <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{s.detalhe}</span>
+                <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{s.detalhe}</TextoLinha>
               </button>
             </li>
           ))}

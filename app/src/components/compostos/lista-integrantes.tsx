@@ -180,7 +180,7 @@ function ItemColuna({ it, ativo, onClick }: { it: Integrante; ativo: boolean; on
         </span>
         {/* A coluna fica sobre o fundo rebaixado: texto secundário em texto (o suave fica abaixo de 4,5:1 ali; proposta 6). */}
         <span className="block truncate text-xs">{it.setorRotulo}</span>
-        <span className={cn('block truncate text-xs', it.estado === 'precisa_de_voce' && !pausado && 'font-medium')}>
+        <span className={cn('line-clamp-3 text-xs text-pretty', it.estado === 'precisa_de_voce' && !pausado && 'font-medium')}>
           {pausado ? 'Pausado · o chat responde' : (it.resumo ?? rotuloDoEstado[it.estado])}
         </span>
       </span>
