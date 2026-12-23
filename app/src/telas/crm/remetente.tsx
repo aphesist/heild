@@ -34,7 +34,7 @@ export function AvisoRemetente({ endereco, onConfirmar, className }: { endereco:
       <span className="flex flex-col items-start gap-x-4 gap-y-2 sm:flex-row">
         <span className="min-w-0">
           <strong className="font-medium">O endereço não foi confirmado;</strong> alguém pode estar se passando pelo cliente. Documento e cadastro ficam travados até a confirmação.
-          <span className="text-muted-foreground hidden text-xs break-words sm:block">{endereco}</span>
+          <span className="text-muted-foreground block text-xs wrap-anywhere">{endereco}</span>
         </span>
         {onConfirmar && (
           <Button size="sm" variant="outline" className="shrink-0 rounded-full sm:ml-auto" onClick={onConfirmar}>

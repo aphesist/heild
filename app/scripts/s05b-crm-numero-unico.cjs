@@ -533,6 +533,8 @@ const blocos = {
       await shot(`60-celular-${nome}`)
     }
     void demo
+    await demo('E-mail chega sem o endereço confirmado')
+    ok(await p.getByRole('region', { name: 'Conversa', exact: true }).getByText('marcos.andrade@metalurgica-andrade.example', { exact: true }).first().isVisible(), 'no celular, o aviso de remetente mostra o endereço a conferir')
   },
 }
 
