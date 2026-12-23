@@ -334,6 +334,8 @@ describe('o que já foi confirmado não conta de novo', () => {
 
   it('contestada espera o Gestor, e a decisão não vale sobre sessão já substituída nem sobre horário já confirmado', async () => {
     await sessao('ss-d2', 'contabil', h('07', '05:00'), h('07', '06:00'))
+    // Só hora que conta se contesta (estimativa se confirma, corrige ou descarta).
+    await banco()`update sessao_trabalho set confianca = 'automatica' where escritorio_id = ${ESC} and id = 'ss-d2'`
     ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: 'ss-d2', motivo: 'tempo', correcao: 'Foi mais tarde', correcao_dados: { inicio: h('07', '06:00'), fim: h('07', '07:00') } }))
     await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2' }, 'aguarda o Gestor')
     await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2', partes: [parte(h('07', '05:00'), h('07', '06:00'))] }, 'aguarda o Gestor')
