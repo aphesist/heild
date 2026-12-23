@@ -32,6 +32,8 @@ Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer 
 - [ ] **Holerite e folha no app e nos arquivos.** Proposta já aplicada: só DP, Gestor e Administrador.
 - [ ] **Captura de NF-e e CT-e quando outro sistema consulta o mesmo CNPJ na SEFAZ.** Proposta: não liga sozinha; no vínculo do certificado a pessoa responde se outro sistema consulta, e "sim" ou "não sei" deixa pausado (duas consultas concorrentes bloqueiam as duas por uma hora).
 - [ ] **CPF e telefone das pessoas dos clientes (sócios e contatos).** Hoje toda a equipe do escritório vê, mesmo com a carteira de clientes ligada. Proposta: com a carteira ligada, o CPF aparece inteiro só para quem tem o cliente na carteira, o Gestor e o Administrador, e mascarado para os demais; o telefone continua visível.
+- [ ] **Horário dos avisos automáticos ao cliente (WhatsApp e e-mail).** Hoje nada impede um aviso automático às 3 da manhã. Proposta já aplicada: aviso que o sistema inicia sozinho só sai entre 8h e 20h, no fuso do escritório; resposta a quem acabou de escrever não tem essa trava.
+- [ ] **Com o contador do piloto: desconto dado num acordo reduz a nota fiscal de serviço da cobrança de origem?** Hoje não reduz (o desconto é posterior e condicionado ao pagamento).
 - [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
 
 ## 1. Lista do dia 1 do piloto (caminho crítico)
