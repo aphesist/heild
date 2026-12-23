@@ -29,6 +29,7 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 - **Quem escreveu não é contato do cliente** (`nao_e_contato`): aviso e confirmação próprios e, depois, a oferta separada e opcional de adicionar como contato.
 - **Aviso automático fora das 8h às 20h:** "na fila: sai às 8h", com o dia quando não é hoje.
 - **Fim da conversa:** a última mensagem não fica mais atrás do botão do chat.
+- **Data, hora, prazo e valor não se cortam:** conferido em 320 e 390 px em Conversas (dezesseis abertas), Leads, Comunicados, Números e base de perguntas. Só havia um caso, corrigido: a próxima ação do lead ("enviada há 3 dias · vista ontem") agora quebra. A prévia da mensagem na lista de conversas segue cortada: é o começo do texto que alguém escreveu.
 
 Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `base_perguntas.listar`, `.salvar`, `.tirar` e `.aprovar`, os nomes do servidor), `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (três botões de demonstração). O arquivo do horário (`AbaHorario.tsx`) solta a fila quando o relógio de "Testar" anda.
 
@@ -62,9 +63,9 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `bas
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
 | `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 288 de 288, três vezes seguidas; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.100 verificações, nenhuma falha, com o `wireframe` (#71) já juntado |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.100 verificações, nenhuma falha, com o `wireframe` (`5ee0bbd`) já juntado |
 | `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.670 casos, 0 achados |
-| `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 1024 e 1440, quatro variantes | 60 casos, 0 achados |
+| `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 768, 1024 e 1440, quatro variantes | 80 casos, 0 achados |
 | Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro (rodada do segundo PR) | 228 telas, em seis larguras, 0 achados |
 | `ui-lab-qa.cjs --variantes=cen:…`, as quatro telas do CRM com 0, 1, 15, 50 e 200 itens e textos e valores extremos, em 390 e 1440 | 40 casos, 0 achados |
 | `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |

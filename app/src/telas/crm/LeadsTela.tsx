@@ -148,7 +148,7 @@ function CartaoLead({ lead: l, onClick, className }: { lead: Lead; onClick?: () 
         )}
       </span>
       <span className="text-muted-foreground truncate text-xs">{l.contato.toLowerCase().includes(l.origem) ? l.contato : `${l.contato} · ${l.origem}`}</span>
-      {l.qualificacao && <span className="truncate text-xs">{l.qualificacao}</span>}
+      {l.qualificacao && <span className="text-xs break-words">{l.qualificacao}</span>}
       {l.valor && <span className="font-heading text-base font-light tabular-nums">{l.valor}</span>}
       {l.trilha && (
         <span className="flex items-center gap-2 text-xs">
@@ -160,7 +160,7 @@ function CartaoLead({ lead: l, onClick, className }: { lead: Lead; onClick?: () 
       )}
       {l.motivoPerda && <Badge variant="outline">{l.motivoPerda}</Badge>}
       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        <span className="min-w-0 flex-1 truncate">{l.proxima ?? l.desde}</span>
+        <span className="min-w-0 flex-1 break-words">{l.proxima ?? l.desde}</span>
         {l.responsavel && <span className="shrink-0">{l.responsavel.split(' ')[0]}</span>}
       </span>
     </button>
