@@ -381,7 +381,7 @@ Fechada antes de qualquer sessão de cliente ou dado real, menos o que está em 
 - **`removidas`, na sincronização, e a exclusão no SSE levam uma marca:** o SHA-256 da tabela e do id. O navegador compara com as linhas que já tem. A resposta de uma escrita continua com o id, porque ali é o que a própria pessoa apagou.
 - **A saída leva a versão,** na leitura, no SSE e na resposta da escrita. A que chega atrasada não apaga a linha que voltou depois, e a leitura de antes da exclusão não traz de volta a que saiu. Antes, apagar e desfazer em seguida podia deixar a tela errada.
 - `eventos` e `evento_id` só voltam a quem pode ler o evento. O app do cliente recebe a lista vazia.
-- **A pessoa do cliente só recebe a marca do que é da empresa dela.** Antes ela recebia a de todas as linhas que mudavam: dava para contar e confirmar cliente, cobrança e tarefa de outra empresa. A exclusão guarda o `cliente_id` em `remocao`; sem ele, não vai a ela. Vale na sincronização e no SSE.
+- **A pessoa do cliente só recebe a marca do que é da empresa dela.** Antes ela recebia a de todas as linhas que mudavam: dava para contar e confirmar cliente, cobrança e tarefa de outra empresa. A exclusão guarda o `cliente_id` em `remocao`; sem ele, não vai a ela. Vale na sincronização e no SSE. Vale o mesmo `cliente_id` que `podeLerLinha` confere para ela. As três tabelas que dizem o cliente por `titular_cliente_id` (`conta_pagar`, `conta_bancaria` e `lancamento`) nunca vão ao cliente, também no #64: quem abrir uma delas muda as duas funções.
 - **Limite, na equipe:** a marca não é segredo. Quem adivinhar um id confirma que a linha saiu, e a quantidade de marcas aparece.
 
 ### Quem perde o acesso com a página aberta
@@ -441,6 +441,8 @@ Sigilo e acesso, primeiro na próxima leva e antes de qualquer cliente ou dado r
 - **O único Administrador** pode se desativar ou se rebaixar.
 - **Conta arquivada com a tela aberta:** o servidor recusa tudo, mas o que já estava na tela fica.
 - **O único aprovador que perde o setor** deixa o cartão sem ninguém para aprovar ou recusar até vencer. E a recusa fala da conta errada quando quem perdeu o setor foi quem pediu.
+- **Duas abas da mesma conta** dividem a fila de escrita, que é do navegador. O servidor não duplica (a chave é a mesma), mas se a outra aba envia e ele recusa, o aviso aparece na aba errada.
+- **`restaurar_demonstracao()` com a API no ar** pode entrar em impasse com a derivação do Timesheet: falta pegar as travas na mesma ordem de quem escreve. Por ora, só a linha de comando da semente repete.
 - **Menores:** `item_fila` sem alvo no cartão aparece a toda a equipe, e o setor de quem escreve vence o da execução; `mensagem_integrante` com `sessao_chave` numérica responde 500; `aplicar-projeto` não desfaz a marca de demonstração; a primeira leitura depois de recarregar, na demonstração, sai como Administradora.
 
 Depois deles:
@@ -486,6 +488,7 @@ Tudo rodou depois de juntar o #66. Um intermitente do `s09` no modo `api` (cance
 ### Fora de `app/`
 
 - `servidor/contratos/*`: regenerados pelo script.
+- `servidor/src/banco/semear.ts` e `servidor/test/semear.test.ts` (novo): a semente repete a transação no impasse.
 - `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.
 - `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
 - `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta; a porta genérica confere a declaração.
