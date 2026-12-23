@@ -7,6 +7,7 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Contador } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useMedia } from '@/hooks/useMedia'
+import { refDesvioJanela } from '@/lib/desvio-campo'
 import { PainelConversa } from './PainelConversa'
 
 export function useJanelaFlutuante() {
@@ -29,6 +30,7 @@ export function JanelaFlutuante() {
       {c && (
         <motion.div
           key={c.id}
+          ref={refDesvioJanela}
           role="dialog"
           aria-label={`Janela flutuante: ${rotulo(c)}`}
           initial={{ opacity: 0, y: 24 }}

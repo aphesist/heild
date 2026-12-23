@@ -48,8 +48,8 @@ export function Toasts() {
     loja.fecharToast(t.id)
   }
   return (
-    // Acima do campo de escrever (--desvio-campo) e do botão Chat (--espaco-chat); no celular, acima do menu inferior e só o mais novo.
-    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+var(--espaco-chat,0px)+1rem)] left-4 z-(--camada-aviso) max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
+    // Acima do campo de escrever (--desvio-campo), do botão Chat (--espaco-chat) e da janela flutuante (--desvio-janela); no celular, acima do menu inferior e só o mais novo.
+    <div className="pointer-events-none fixed right-4 bottom-[calc(max(var(--desvio-campo,0px)+var(--espaco-chat,0px),var(--desvio-janela,0px))+1rem)] left-4 z-(--camada-aviso) max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
       <div
         ref={pilha}
         data-pilha-avisos={aberta ? 'aberta' : 'repouso'}

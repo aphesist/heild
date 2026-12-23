@@ -10,13 +10,43 @@ import { useCallback } from 'react'
  * não apaga o desvio da tela ao fechar) e sai quando o último desmonta.
  */
 const registrados = new Set<HTMLElement>()
+let janela: HTMLElement | null = null
+
+function definir(nome: string, altura: number) {
+  const { style } = document.documentElement
+  if (altura > 0) style.setProperty(nome, `${Math.ceil(altura)}px`)
+  else style.removeProperty(nome)
+}
 
 function aplicar() {
-  const raiz = document.documentElement
   let maior = 0
-  for (const el of registrados) maior = Math.max(maior, Math.ceil(el.getBoundingClientRect().height))
-  if (maior) raiz.style.setProperty('--desvio-campo', `${maior}px`)
-  else raiz.style.removeProperty('--desvio-campo')
+  let naJanela: HTMLElement | null = janela
+  for (const el of registrados) {
+    if (janela?.contains(el)) naJanela = el
+    else maior = Math.max(maior, el.getBoundingClientRect().height)
+  }
+  definir('--desvio-campo', maior)
+  if (!janela || !naJanela) return definir('--desvio-janela', 0)
+  // A posição da janela sai do layout (offsetTop), e não da tela: ela entra deslizando.
+  const topo = (janela.offsetParent?.getBoundingClientRect().top ?? 0) + janela.offsetTop
+  definir('--desvio-janela', innerHeight - topo - (naJanela.getBoundingClientRect().top - janela.getBoundingClientRect().top))
+}
+
+/**
+ * `--desvio-janela`: a janela flutuante de conversa fica solta do canto, então conta a distância do
+ * campo dela (ou da barra, minimizada) até o fim da tela. Só os avisos usam; o botão Chat não sobe.
+ */
+export function refDesvioJanela(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  janela = el
+  aplicar()
+  const ro = new ResizeObserver(aplicar)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    if (janela === el) janela = null
+    aplicar()
+  }
 }
 
 /**
@@ -25,19 +55,17 @@ function aplicar() {
  */
 export function refEspacoChat(el: HTMLElement | null) {
   if (!el || typeof ResizeObserver === 'undefined') return
-  const raiz = document.documentElement
   const medir = () => {
-    const altura = Math.ceil(el.getBoundingClientRect().height)
+    const { height } = el.getBoundingClientRect()
     // 16px: a folga do botão até a borda é 8px maior que a dos avisos, e sobram 8px entre os dois.
-    if (altura) raiz.style.setProperty('--espaco-chat', `${altura + 16}px`)
-    else raiz.style.removeProperty('--espaco-chat')
+    definir('--espaco-chat', height && height + 16)
   }
   medir()
   const ro = new ResizeObserver(medir)
   ro.observe(el)
   return () => {
     ro.disconnect()
-    raiz.style.removeProperty('--espaco-chat')
+    definir('--espaco-chat', 0)
   }
 }
 
