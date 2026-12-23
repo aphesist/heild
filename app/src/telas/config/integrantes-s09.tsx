@@ -1,4 +1,5 @@
 import { FlaskIcon, WarningIcon } from '@phosphor-icons/react'
+import { useMemo } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
@@ -23,6 +24,9 @@ export function LiberacaoAtendimento() {
   const pode = usePode('integrante.configurar')
   // A lista é a mesma de CRM › Números.
   const pilotos = usePilotos()
+  // O valor editável compara por referência: a lista só muda de referência quando muda de conteúdo (senão renderiza sem parar).
+  const chavePilotos = pilotos.ids.join('|')
+  const idsPilotos = useMemo(() => (chavePilotos ? chavePilotos.split('|') : []), [chavePilotos])
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
 
   return (
@@ -39,7 +43,7 @@ export function LiberacaoAtendimento() {
           <p className="min-w-0 text-sm break-words" data-pilotos>
             <ValorEditavel
               rotulo="Clientes-piloto"
-              valor={pilotos.ids}
+              valor={idsPilotos}
               desabilitado={!pode}
               vazio="Nenhum escolhido: o envio automático não pode ser ligado."
               formatar={() => resumoNomes(pilotos.nomes)}
