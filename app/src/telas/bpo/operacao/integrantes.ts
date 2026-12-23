@@ -110,6 +110,7 @@ export function useTrabalhandoEm() {
 export function usePedirOperacao() {
   const loja = useLoja()
   return (p: { integrante: IntegranteOperacao; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoOperacao }) => {
+    if (!loja.podeSimular()) return
     const id = `s08b-${p.efeito.tipo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
     repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.4, fim: p.fim })

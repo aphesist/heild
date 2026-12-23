@@ -103,6 +103,7 @@ export function useEfeitosBpo() {
 export function usePedirBpo() {
   const loja = useLoja()
   return (p: { integrante: IntegranteBpo; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoBpo }) => {
+    if (!loja.podeSimular()) return
     const id = `s08-${p.efeito.tipo}-${Date.now().toString(36)}`
     repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.6, fim: p.fim })

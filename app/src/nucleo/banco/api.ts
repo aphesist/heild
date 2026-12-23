@@ -196,6 +196,8 @@ export interface AdaptadorApi extends Adaptador {
   consultar(ferramenta: string, entrada: Record<string, unknown>): Promise<PaginaConsulta>
   /** Avisa quando chega mudança de uma tabela da classe 3 (o useConsulta relê a primeira página). */
   aoMudarConsulta(ouvinte: (tabela: NomeTabela) => void): () => void
+  /** O trabalho simulado dos integrantes pode rodar aqui? Quem diz é o servidor; até ele dizer, não. */
+  simulacao(): boolean
   /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
   definirLeitor(quem: () => AtorComando): void
   /**
@@ -219,6 +221,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const recusas: { tecnica: string; pessoa: string }[] = []
   const geracao = new Map<Id, number>()
   let banco: Banco | null = null
+  let simulacao = false
   /** Última versão sincronizada de cada escritório (para o delta). */
   const versoes = new Map<Id, number>()
   const ouvintesConsulta = new Set<(tabela: NomeTabela) => void>()
@@ -482,6 +485,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (!tabelas.escritorio?.length) return null
     const versaoDaFoto = Number(r.json.versao ?? 0)
     versoes.set(escritorio, versaoDaFoto)
+    simulacao = r.json.simulacao === true
     leitorSincronizado = chaveDoLeitor()
     esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
@@ -521,6 +525,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         if (r.status >= 500) throw new Error(String(r.status))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         deltasPerdidos = 0
+        simulacao = r.json.simulacao === true
         if (r.json.completa) {
           // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
           await emSerie(() => enviarFila(escritorio))
@@ -656,11 +661,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const r = await pedirComo(escritorioId, { tipo: 'sistema' }, 'POST', '/v1/demonstracao/restaurar', {})
       if (r.status !== 200) throw new ErroAdaptador('api', `Não restaurou o escritório ${escritorioId} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
+      simulacao = r.json.simulacao === true
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
       const tabelas = { ...((r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>), ...(await aquecer(escritorioId)) }
       retomarDaFoto(escritorioId, Number(r.json.versao ?? 0))
       return paraFotografia(tabelas)
     },
+
+    simulacao: () => simulacao,
 
     async esquecer(escritorioId) {
       esquecerFilas(escritorioId)

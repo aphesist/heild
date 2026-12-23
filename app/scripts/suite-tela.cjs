@@ -30,7 +30,7 @@ if (!['local', 'api'].includes(modo)) throw new Error('--modo=local ou --modo=ap
 // Os mais longos primeiro: as faixas terminam juntas.
 const TODOS = ['s08d-bpo-gestao', 's10-app-cliente', 's08a-bpo-visao', 's06-timesheet', 's08b-operacao', 's07-financeiro', 's03-painel-b', 's08-bpo', 's06b-lancamento-manual', 's09-arquivos-config', 's09b-armazenamento', 's05-crm-interna', 's04-painel-c', 's01-inicio', 's02-painel-a', 's08c-aprovacoes', 'fundacao-fumaca']
 /** Só no modo api: a tela ligada ao servidor (executor, motor e Assistente) e quem fica como autor. */
-const SO_API = ['api-tela-ligada', 'identidade-da-sessao']
+const SO_API = ['api-tela-ligada', 'identidade-da-sessao', 'api-simulacao']
 const lista = [...(modo === 'api' ? SO_API.filter((s) => fs.existsSync(path.join(__dirname, `${s}.cjs`))) : []), ...TODOS].filter((s) => !so.length || so.some((x) => s === x || s.startsWith(`${x}-`)))
 const fila = Array.from({ length: repetir }, () => lista).flat()
 

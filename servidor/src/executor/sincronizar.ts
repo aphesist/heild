@@ -4,6 +4,7 @@ import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { config } from '../config.ts'
 import { colunasDe } from './colunas.ts'
+import { portaFechada } from './porta-generica.ts'
 
 /**
  * `GET /v1/sincronizar?desde=&classes=` (ARQUITETURA 6.3): as linhas das classes pedidas
@@ -39,6 +40,8 @@ export interface Fotografia {
   completa: boolean
   versao: number
   classes: Classe[]
+  /** O trabalho simulado dos integrantes (tela) pode gravar aqui: só na demonstração com a porta genérica aberta. */
+  simulacao: boolean
 }
 
 /**
@@ -189,5 +192,5 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }
-  return { tabelas, removidas, completa, versao, classes }
+  return { tabelas, removidas, completa, versao, classes, simulacao: !portaFechada() }
 }

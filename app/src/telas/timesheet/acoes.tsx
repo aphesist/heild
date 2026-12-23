@@ -445,6 +445,7 @@ export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custo
   const sugerido = Math.round(r.custo / (1 - Number(margem) / 100) / 50) * 50
   const atual = r.honorario ?? 0
   const pedir = () => {
+    if (!loja.podeSimular()) return
     loja.iniciarTrabalho({
       id: `s06-reajuste-${r.cliente_id}-${Date.now()}`,
       integrante: 'i-atendimento',
