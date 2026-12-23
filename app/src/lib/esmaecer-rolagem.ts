@@ -107,7 +107,7 @@ export function recuarCorte(el: HTMLElement) {
     el.style.maxHeight = `${corte}px`
     el.dataset.recuo = String(Math.round(altura - corte))
   }
-  if (el.scrollTop !== rolado) el.scrollTop = rolado
+  if (el.scrollTop !== rolado) el.scrollTo({ top: rolado, behavior: 'instant' })
 }
 
 /**
@@ -126,7 +126,7 @@ export function semRecuo<T>(raiz: HTMLElement, medir: () => T): T {
   } finally {
     areas.forEach((a, i) => {
       a.style.maxHeight = antes[i].altura
-      if (a.scrollTop !== antes[i].rolado) a.scrollTop = antes[i].rolado
+      if (a.scrollTop !== antes[i].rolado) a.scrollTo({ top: antes[i].rolado, behavior: 'instant' })
     })
   }
 }

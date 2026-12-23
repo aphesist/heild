@@ -83,6 +83,18 @@ const { chromium } = require('playwright')
   await espera(p, 800)
   ok(await p.getByText(/Nada a gerar/).first().isVisible(), 'gerar de novo diz "nada a gerar" (idempotente)')
 
+  // A grade se remede quando algo muda no widget: a lista que a pessoa rolou fica onde estava.
+  const rolada = await p.getByRole('article', { name: 'Calendário do cliente' }).evaluate(async (card) => {
+    const area = card.querySelector('.area-rolagem-ambos')
+    area.scrollTop = 150
+    const novo = card.appendChild(document.createElement('span'))
+    await new Promise((r) => setTimeout(r, 500))
+    novo.remove()
+    await new Promise((r) => setTimeout(r, 500))
+    return area.scrollTop
+  })
+  ok(rolada === 150, `a rolagem dentro do widget não volta ao topo quando a grade se remede (${rolada})`)
+
   // Reprogramar prazo interno (S02-A42)
   await p.getByRole('button', { name: 'Ações de PIS/COFINS (DARF)' }).first().click()
   await p.getByRole('menuitem', { name: 'Reprogramar prazo interno' }).click()
