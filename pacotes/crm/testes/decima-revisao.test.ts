@@ -451,6 +451,25 @@ describe('5. a mensagem de cliente arquivado chega a uma pessoa', () => {
     expect((await conversasDe(sql, c.esc))[0]).toMatchObject({ id: cv.id, status: 'nova' })
     expect(await quantos(c, 'u-gestora', DE_ARQUIVADO)).toBe(1)
   })
+  it('duas leituras da mesma caixa ao mesmo tempo: quem perde lê de novo, e o e-mail entra na hora', async () => {
+    const c = await caixa()
+    // O e-mail chega depois de a primeira leitura olhar a pasta e antes de ela gravar o cursor.
+    const local = m.d.adaptadores.get('email_local')!
+    let cruzou = false
+    const d = { ...m.d, adaptadores: new Map(m.d.adaptadores).set('email_local', { ...local, async buscar(x, cursor) {
+      const r = await local.buscar!(x, cursor)
+      if (!cruzou) {
+        cruzou = true
+        await sql`update canal set cursor_externo = ${sql.json({ lidos: ['outra.json'] })} where id = ${c.id}`
+      }
+      return r
+    } }) }
+    const pasta = path.join(m.raiz, 'email', c.endereco, 'entrada')
+    await mkdir(pasta, { recursive: true })
+    await sql`update canal set proxima_leitura_em = now() + interval '1 hour' where id = ${c.id}`
+    await writeFile(path.join(pasta, 'cruzado.json'), JSON.stringify({ id: 'cruzado', de: c.email, para: c.endereco, assunto: 'Guia', texto: 'oi', fio: 'fio-cruzado', em: new Date().toISOString() }))
+    expect(await lerCaixa(d, c.esc, c.id)).toBe(1)
+  })
   it('arquivado com o e-mail já na fila da triagem: também não', async () => {
     const c = await caixa()
     await c.chega({ assunto: 'Guia do Simples', texto: 'Preciso da guia' })

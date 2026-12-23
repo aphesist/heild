@@ -98,15 +98,17 @@ export async function lerCaixa(d: DepsCrm, escritorio_id: string, canal_id: stri
       if (c.situacao === 'caido' || e.codigo === 'CREDENCIAL') await conferirSaude(d, escritorio_id, canal_id)
       return novos
     }
-    novos += await comEscritorio(d.sql, escritorio_id, async (tx) => {
+    const n = await comEscritorio(d.sql, escritorio_id, async (tx) => {
       const atual = await lerCanal(tx, canal_id, true)
-      // Outro worker já andou com o cursor: esta página é velha; a deduplicação cuida, o cursor não volta.
-      if (JSON.stringify(atual.cursor_externo) !== JSON.stringify(c.cursor_externo)) return 0
+      // Outra leitura já andou com o cursor: esta página é velha e o cursor não volta. Lê de novo, a partir dele.
+      if (JSON.stringify(atual.cursor_externo) !== JSON.stringify(c.cursor_externo)) return null
       const n = await guardarItens(tx, escritorio_id, canal_id, c.conector, r.itens)
       await tx`update canal set cursor_externo = ${tx.json(r.cursor as never)} where id = ${canal_id}`
       if (atual.situacao === 'caido' || atual.situacao === 'conectando') await mudarSituacao(d, tx, atual, 'conectado', null)
       return n
     })
+    if (n === null) continue
+    novos += n
     if (!r.ha_mais) break
   }
   return novos
