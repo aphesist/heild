@@ -247,7 +247,7 @@ Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Conf
 | Medição | Antes (`wireframe` de partida) | Depois |
 | --- | --- | --- |
 | `ui-lab-qa`, telas do grupo (280 casos: 5 larguras; demo, horizonte, membro, escuro) | 0 achados | 0 achados, 0 erros de JavaScript |
-| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 123 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
+| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 122 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
 | `qa-interface`, 18 rotas (1440 / 1024 / 768 / 390) | 2 / 2 / 107 / 0 | 0 / 0 / 0 / 0 |
 | `qa-edicao` | — | 258 casos, 0 com falha |
 | Cenários `i0`, `i3`, `i15.tl.ve`, `i50.tl`, `i50.ts` (escuro) e `i200`, 300 casos | 30 achados nos de 3 e 50 itens | 0 |

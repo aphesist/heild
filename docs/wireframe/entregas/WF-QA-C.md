@@ -44,14 +44,14 @@ Testes novos: `s09d-volume-e-celular.cjs` (21 verificações), `lib/teste.cjs` e
 | Medição | Antes (`wireframe` de partida) | Depois |
 | --- | --- | --- |
 | `ui-lab-qa`, telas do grupo (280 casos: 5 larguras; demo, horizonte, membro, escuro) | 0 achados | 0 achados, 0 erros de JavaScript |
-| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 123 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
+| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 122 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
 | `qa-interface`, 18 rotas (1440 / 1024 / 768 / 390) | 2 / 2 / 107 / 0 | 0 / 0 / 0 / 0 |
 | `qa-edicao` | — | 258 casos, 0 com falha |
 | Cenários `i0`, `i3`, `i15.tl.ve`, `i50.tl`, `i50.ts` (escuro) e `i200`, 300 casos | 30 achados nos de 3 e 50 itens | 0 |
 
 Sobre os números:
 
-- **Lab:** os 123 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 50 na central de aprovações (45 vãos e 5 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
+- **Lab:** os 122 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 49 na central de aprovações (45 vãos e 4 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
 - **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script (já no `wireframe`) mede a área. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
 - **Suíte:** os 21 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
 
@@ -99,7 +99,7 @@ Sobre os números:
 | 13 | Os cenários somam aos dados do exemplo; pilotos na chave real (0, 1 e a carteira); saíram as chaves sem leitor. Com 200, a escolha múltipla ganhou busca e "Pronto" à vista (kit) |
 | 14 | `varrer` relata o botão que não recebe o clique e só pula aba e opção única; voltou o modo `cliente`; a árvore de Pastas perdeu o `data-pilha` e acompanha a rolagem |
 
-O `s09d` cobre os itens 3 a 7 e 9.
+O `s09d` cobre os itens 3 a 7, 9 e a escolha múltipla com 200. A bateria desta rodada: suíte 21 de 21, telas do grupo 280 e cenários 300 sem achados, `qa-edicao` 258 sem falha, `qa-interface` 0 nas rotas do grupo (7 itens em Início, Painel e Timesheet, iguais aos do `wireframe`) e `varrer` sem botão morto em Arquivos e Configurações.
 
 ## O que falta
 
