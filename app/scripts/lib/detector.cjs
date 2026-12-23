@@ -209,6 +209,8 @@ function detectar(opcoes) {
         const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
         if (ix <= 2 || iy <= 2) continue
         if (margemNegativa(filhos[i]) || margemNegativa(filhos[j])) continue
+        // Aviso ainda entrando ou saindo (a animação deixa um transform no próprio elemento): parado, não se cobrem.
+        if (filhos[i].closest('[aria-live]') && [filhos[i], filhos[j]].some((k) => k.style?.transform && k.style.transform !== 'none')) continue
         if (!temConteudo(filhos[i]) || !temConteudo(filhos[j])) continue
         // Pilha de propósito (o rótulo em negrito invisível sob o visível; o mesmo lugar da grade).
         const gi = cs(filhos[i]).gridArea
@@ -507,7 +509,7 @@ function detectar(opcoes) {
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
     const cobre = document.elementFromPoint(x, y)?.closest(controle)
     if (!cobre || cobre === el || cobre.contains(el) || el.contains(cobre) || cobre.closest('label')?.contains(el)) continue
-    if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [data-radix-popper-content-wrapper]')) continue
+    if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [aria-live], [data-radix-popper-content-wrapper]')) continue
     // Barra presa ao rolar (Confirmações): o que passa por baixo dela sai rolando.
     let rola = false
     for (let a = cobre; a && !a.contains(el) && !rola; a = a.parentElement) rola = /sticky|fixed/.test(cs(a).position)
