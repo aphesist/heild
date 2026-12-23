@@ -435,13 +435,15 @@ Em `/v1/operacoes` com `linhas`, faltar um texto obrigatório respondia 500: a `
 
 Sigilo e acesso, primeiro na próxima leva e antes de qualquer cliente ou dado real (achados da leitura independente desta):
 
+- **Duas abas da mesma conta** dividem a fila de escrita, que é do navegador. O servidor não duplica (a chave é a mesma), mas se a outra aba envia e ele recusa, o aviso aparece na aba errada.
 - **Perder o acesso sem que uma linha própria mude** não chega à tela: exceção ou vínculo que só venceu, integrante que troca de setor, pessoa que sai da equipe gerida, mudança de acesso confirmada fora de ordem. Proposta: o servidor devolve um resumo do acesso vigente, e responde `completa` quando ele difere do que o navegador mandou.
 - **Trocar de conta no mesmo navegador** com a rede fora, ou com uma leitura ainda a caminho, deixa na tela os dados da conta anterior. Proposta: marcar o leitor só depois de aplicar, e descartar a resposta pedida por outro.
 - **Vínculo com data de fim futura** vale no motor e não na API (`contaParaTela` descarta todo vínculo com `vigente_ate`); e a lista de pessoas do setor, no motor, não olha o prazo.
 - **O único Administrador** pode se desativar ou se rebaixar.
 - **Conta arquivada com a tela aberta:** o servidor recusa tudo, mas o que já estava na tela fica.
 - **O único aprovador que perde o setor** deixa o cartão sem ninguém para aprovar ou recusar até vencer. E a recusa fala da conta errada quando quem perdeu o setor foi quem pediu.
-- **Duas abas da mesma conta** dividem a fila de escrita, que é do navegador. O servidor não duplica (a chave é a mesma), mas se a outra aba envia e ele recusa, o aviso aparece na aba errada.
+- **Confirmar hora enquanto o relógio do Timesheet deriva** pode entrar em impasse no banco, e quem perde é a pessoa: recebe "tente de novo". Visto uma vez no `s06`. Proposta: o servidor repetir sozinho a escrita desfeita por impasse, e a derivação pegar as travas na ordem de quem escreve.
+- **O delta que falha** por rede ou por token vencido só avisa no console e espera o próximo aviso do servidor. Falta repetir.
 - **`restaurar_demonstracao()` com a API no ar** pode entrar em impasse com a derivação do Timesheet: falta pegar as travas na mesma ordem de quem escreve. Por ora, só a linha de comando da semente repete.
 - **Menores:** `item_fila` sem alvo no cartão aparece a toda a equipe, e o setor de quem escreve vence o da execução; `mensagem_integrante` com `sessao_chave` numérica responde 500; `aplicar-projeto` não desfaz a marca de demonstração; a primeira leitura depois de recarregar, na demonstração, sai como Administradora.
 
@@ -469,21 +471,24 @@ Depois deles:
 
 ### Resultado dos testes
 
-Contra o Postgres local, na segunda leva:
+Contra o Postgres local, na segunda leva, depois de juntar o #58, o #66 e o #81:
 
-| Conjunto | Resultado | Referência da B5 |
-| --- | --- | --- |
-| Tela, modo `api` | 19 de 19 scripts, 880 checagens, 0 falhas | s01 a s10 inteiros |
-| Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
-| `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 420 passaram, 2 pulados (precisam da nuvem) | 146 |
-| B2 / B3 | 38 / 78 | 38 / 78 |
-| Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
-| Fontes públicas (`test:abertos`) | 80 | veio com o #59 |
+| Conjunto | Resultado |
+| --- | --- |
+| Tela, modo `api` | 17 de 19 scripts inteiros, 884 checagens; 5 falhas, todas no `s06` e no `s06b` |
+| Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas |
+| `qa-edicao.cjs` | 198 casos, 0 falhas |
+| Servidor | 474 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 43 / 79 |
+| MCP aberto (`test:mcp`) | 170 |
+| Agente local (`test:e4b`) | 22 passaram, 1 pulado |
+| Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 59 e `identidade-da-sessao` 8 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
+A tela e o servidor rodaram no commit 71b33f8d. Os outros rodaram no 2275a50a: dali em diante só mudaram `api.ts` (modo `api`), a semente e os scripts da suíte.
 
-Tudo rodou depois de juntar o #66. Um intermitente do `s09` no modo `api` (cancelar convite e desfazer) levou a esse conserto; depois dele o script passou 9 vezes seguidas.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 73 (local 76), s06b 22 (local 24), s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 68 e `identidade-da-sessao` 8 (só no `api`). Typecheck, lint da raiz, build, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os 441 avisos que já tinha.
+
+**As falhas do Timesheet no modo `api`** vêm do #66, que passou a conferir a hora no servidor, e as telas só se ligam a ele no #83. O `s06` falha em 3 ou 4 checagens, conforme a rodada, e o `s06b` em 2. A diferença no `s06` é a confirmação em lote: recusada porque o horário já tem hora, ou por impasse no banco com o relógio da derivação ("Outra gravação acontecia ao mesmo tempo"). O impasse é defeito à parte e está em "O que ainda falta".
 
 ### Fora de `app/`
 
