@@ -279,10 +279,11 @@ const faq: [string, string, string][] = [
   ['cnd-debitos', 'Como consigo a certidão negativa de débitos?', 'certidao_negativa'],
   ['cnd-banco', 'O banco pediu uma certidão negativa, vocês podem emitir?', 'certidao_negativa'],
   ['cnd-financiamento', 'Preciso da certidão para o financiamento.', 'certidao_negativa'],
-  ['hora-atendimento', 'Qual o horário de atendimento de vocês?', 'horario_atendimento'],
-  ['hora-sabado', 'Vocês funcionam no sábado?', 'horario_atendimento'],
-  ['hora-aberto', 'Até que horas o escritório fica aberto?', 'horario_atendimento'],
-  ['hora-amanha', 'Vocês estão abertos amanhã de manhã?', 'horario_atendimento'],
+  // Horário é configuração do escritório: sem a resposta dele na base, uma pessoa responde.
+  ['hora-atendimento', 'Qual o horário de atendimento de vocês?', 'cartao'],
+  ['hora-sabado', 'Vocês funcionam no sábado?', 'cartao'],
+  ['hora-aberto', 'Até que horas o escritório fica aberto?', 'cartao'],
+  ['hora-amanha', 'Vocês estão abertos amanhã de manhã?', 'cartao'],
   // Nenhuma resposta aprovada atende por inteiro: uma pessoa responde.
   ['nenhuma-cancelar', 'Quero cancelar o contrato com o escritório a partir do mês que vem.', 'cartao'],
   ['nenhuma-filial', 'Vocês podem me ajudar a abrir uma filial?', 'cartao'],

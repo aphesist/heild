@@ -10,7 +10,8 @@ import { resolverCom } from '../metas.ts'
  * Só responde o que é igual para todo cliente. O que tem data, valor ou situação de um cliente nunca
  * sai de texto pronto: vem do dado dele (outra categoria de envio) ou de uma pessoa (`pedeDadoDoCliente`).
  * A base é memória do setor (muda só por proposta aprovada, decisão 6). Sem ela, valem os exemplos de
- * `BASE_PADRAO`, sempre com cartão: o envio automático só liga com a base do próprio escritório.
+ * `BASE_PADRAO`, sempre com cartão: o envio automático só liga com a base do próprio escritório. Os exemplos não afirmam
+ * nada que o escritório configura (como o horário de atendimento, que pode ser outro ou estar desligado).
  */
 
 export interface PerguntaFrequente {
@@ -24,7 +25,6 @@ export const BASE_PADRAO: PerguntaFrequente[] = [
   { id: 'segunda_via_boleto', pergunta: 'Como pego a segunda via do boleto de honorários?', palavras: ['boleto', 'segunda via', 'honorário', 'honorarios', 'mensalidade'], resposta: 'A segunda via do boleto de honorários fica no app, em Financeiro › Boletos. Se preferir, respondemos com o PDF por aqui.' },
   { id: 'enviar_documentos', pergunta: 'Como envio os documentos do mês?', palavras: ['enviar', 'mandar', 'documentos', 'notas', 'extrato'], resposta: 'Os documentos do mês podem ser enviados pelo app, em Arquivos › Enviar, ou respondendo esta conversa com os arquivos.' },
   { id: 'certidao_negativa', pergunta: 'Como consigo uma certidão negativa?', palavras: ['certidão', 'certidao', 'negativa', 'cnd'], resposta: 'Pedimos a certidão negativa para você. Ela fica no app, em Arquivos › Certidões, assim que for emitida.' },
-  { id: 'horario_atendimento', pergunta: 'Qual o horário de atendimento?', palavras: ['horário', 'horario', 'atendimento', 'funciona', 'aberto'], resposta: 'Atendemos de segunda a sexta, das 8h às 18h. Mensagens fora do horário são respondidas no dia útil seguinte.' },
 ]
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, type Sql } from '@heild/processos'
 import { documento, esperar, lerExecucao, montar, pessoa, semear, sqlAdmin, type Semente } from './ambiente.ts'
-import { BASE_PADRAO, pedeDadoDoCliente } from '../src/setores/atendimento.ts'
+import { BASE_PADRAO, candidatasFaq, pedeDadoDoCliente } from '../src/setores/atendimento.ts'
 
 /**
  * Envio ao cliente configurável por categoria (subplano 02, adendo de 15/11/2026): cartão (padrão),
@@ -171,6 +171,9 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     for (const t of ['quando vence o DAS', 'qual o valor da guia', 'minha guia saiu', 'Vence quando o meu INSS?', 'Tenho alguma pendência?', 'Quanto devo este mês?', 'Como está o meu parcelamento?', 'Já enviaram a declaração?', 'Qual a situação da empresa?']) expect(pedeDadoDoCliente(t), t).toBe(true)
     for (const t of ['Qual o horário de atendimento?', 'Como envio os documentos das notas do mês?', 'Pode me mandar a segunda via do boleto?', 'Como consigo a certidão negativa de débitos?', 'Onde fica o escritório?', 'Quanto tempo leva para abrir uma empresa?']) expect(pedeDadoDoCliente(t), t).toBe(false)
     expect(BASE_PADRAO.filter((f) => pedeDadoDoCliente(f.pergunta))).toEqual([])
+    // Nem afirma o que o escritório configura: horário, dia ou prazo.
+    expect(BASE_PADRAO.filter((f) => /hor[áa]rio|\d|segunda a|s[áa]bado|dia [úu]til/i.test(`${f.pergunta} ${f.resposta}`))).toEqual([])
+    for (const t of ['Qual o horário de atendimento de vocês?', 'Até que horas o escritório fica aberto?']) expect(candidatasFaq(t, BASE_PADRAO), t).toEqual([])
   })
 
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {

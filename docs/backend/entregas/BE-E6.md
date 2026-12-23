@@ -94,7 +94,7 @@ Os simuladores (`pacotes/crm/testes/simuladores.ts`) respondem no formato da doc
 
 ## O que o adaptador `api` da tela precisa chamar
 
-Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis das ferramentas, em `a26d9cc`. Leitura sem chave; escrita com `Idempotency-Key`.
+Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis das ferramentas, em `a26d9cc`. As categorias, o remetente e a mensagem editada, com o `wireframe` em `0603271` (#72). Leitura sem chave; escrita com `Idempotency-Key`.
 
 | Na tela | Ferramenta |
 | --- | --- |
@@ -104,7 +104,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Assumir, repassar a alguém, transferir de setor | `conversa.assumir`, `conversa.repassar`, `conversa.transferir` |
 | Aguardando, resolver, etiquetas, lembrete | `conversa.marcar_aguardando`, `conversa.resolver`, `conversa.etiquetar`, `conversa.agendar_lembrete` |
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
-| Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo |
+| Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo. Mensagem marcada nunca serve de prova em `conversa.registrar_autorizacao`, nem depois de confirmada |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -125,13 +125,13 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Dias do horário | `seg` a `dom` | 0 (domingo) a 6 | Adaptador |
 | Mensagem de fora do horário | Editável, com `{nome}` | `mensagem` em `atendimento.configurar_horario`; nulo volta ao padrão | Nada |
 | Horário por setor e feriados | Tem | Ainda não: um horário por escritório. Decidido deixar para depois; os feriados virão do calendário do escritório, que já existe | A tela não deve prometer os dois até lá |
-| Categorias de envio | Nove | As mesmas nove e mais `resposta_factual`, das perguntas frequentes (GES-FAQ-RESPONDER) | A tela precisa mostrar a décima, ou o escritório não a controla |
+| Categorias de envio | Dez | As mesmas dez. `resposta_factual` só fica automática com a base do escritório (`SEM_BASE_PROPRIA`) | A tela mostra esse motivo ao recusar |
 | Bloco Horário no fluxo | Um caminho | Dois (`dentro`, `fora`). O da tela vira os dois iguais | Nada |
 | Limite de 3 mensagens seguidas | Não conta o aviso de fora do horário | Conta | Nada: a API devolve o problema em `problemas` |
 | Clientes-piloto | O automático vale só para eles | Igual: `envio_cliente.pilotos` e `envio_cliente.definir_pilotos` (`cliente_ids`). Sem lista, ligar o automático é recusado (`SEM_CLIENTES_PILOTO`). A triagem vale para todos | A tela troca `cfg.pilotos` pelas duas ferramentas |
 | Operação de triagem | `atendimento.triar_numero_compartilhado` (A.7) | `atendimento.conversa.triar_e_repassar` (B3), nome decidido pela coordenação | A tela troca no catálogo |
-| E-mail sem remetente confirmado | Não mostra | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado`, `remetente_motivo` (`sem_prova`: o provedor não confirmou; `nao_e_contato`: outra pessoa entrou na conversa do cliente) e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | A tela precisa mostrar o aviso e a confirmação |
-| Saída editada no aparelho | Não mostra | `editada_no_aparelho` na mensagem; o texto original fica | A tela pode mostrar |
+| E-mail sem remetente confirmado | Mostra o aviso e a confirmação | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado`, `remetente_motivo` (`sem_prova`: o provedor não confirmou; `nao_e_contato`: outra pessoa entrou na conversa do cliente) e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | Adaptador. Falta na tela o caso `nao_e_contato`, cujo texto é outro |
+| Saída editada no aparelho | Mostra os dois textos | `editada_no_aparelho` na mensagem; o texto original fica | Nada |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
 
@@ -154,7 +154,7 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 
 **Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. **O automático só liga com a base do próprio escritório** (memória do setor `gestao_atendimento`, chave `faq`): sem ela, `envio_cliente.configurar` responde `SEM_BASE_PROPRIA`, e se ela sumir depois a resposta volta a pedir cartão. Os exemplos da Heild só saem com cartão. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
 
-A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. No gabarito, sete casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
+A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. O horário de atendimento também saiu da base de exemplo, porque é configuração do escritório: quem quiser essa resposta a escreve na própria base. No gabarito, onze casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
 
 ## Revisão independente: achado → o que foi feito
 

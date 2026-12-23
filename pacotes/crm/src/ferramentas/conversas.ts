@@ -477,9 +477,10 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       entrada: z.object({ conversa_id: Id, mensagem_id: Id, tarefa_id: Id, ato: z.string().trim().min(3).max(200) }),
       carregar: umaConversa,
       executar: async ({ tx, ctx, e, s: c, evento }) => {
-        const [m] = await tx`select id, corpo, criado_em, autor_id, extras ? 'remetente_nao_confirmado' and not extras ? 'remetente_confirmado' as sem_prova from mensagem where id = ${e.mensagem_id} and conversa_id = ${c.id} and direcao = 'entrada'`
+        const [m] = await tx`select id, corpo, criado_em, autor_id, extras ? 'remetente_nao_confirmado' as sem_prova from mensagem where id = ${e.mensagem_id} and conversa_id = ${c.id} and direcao = 'entrada'`
         if (!m) throw new ErroRegra('MENSAGEM_INVALIDA', 'A autorização é uma mensagem do cliente nesta conversa.', 'mensagem_id')
-        if (m.sem_prova) throw new ErroRegra('REMETENTE_NAO_CONFIRMADO', 'Não há prova de que o cliente mandou este e-mail: ele não serve de autorização.', 'mensagem_id')
+        // Nem depois de confirmado: a confirmação diz quem escreveu, na palavra de alguém da equipe. Prova é do provedor.
+        if (m.sem_prova) throw new ErroRegra('REMETENTE_NAO_CONFIRMADO', 'Este e-mail chegou sem prova de que foi o cliente que mandou. Ele não serve de autorização, nem com o remetente confirmado: peça a resposta por outro meio.', 'mensagem_id')
         if (!c.cliente_id || c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Confirme de qual cliente é a conversa antes de registrar a autorização.', 'conversa_id')
         await tarefaDaConversa(tx, c, e.tarefa_id, false)
         const prova = { mensagem_id: m.id, conversa_id: c.id, ato: e.ato, texto: cortar(String(m.corpo ?? ''), 500), recebida_em: m.criado_em, registrada_por: idDoAtor(ctx.ator), registrada_em: d.agora() }

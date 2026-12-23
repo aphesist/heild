@@ -214,6 +214,8 @@ describe('caixa local e e-mail que vira tarefa', () => {
     const depois = await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
     expect(depois).toMatchObject({ remetente_a_confirmar: false, mensagens: [{ remetente_nao_confirmado: true, remetente_confirmado: { por: 'u-gestora' } }] })
     expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBe('c-1')
+    // Confirmado, ainda não é prova de autorização.
+    expect(await chamar(w, c.esc, 'u-gestora', 'conversa.registrar_autorizacao', { conversa_id: cv.id, mensagem_id, tarefa_id: t!.id, ato: 'Pagar na conta nova' })).toMatchObject({ resultado: 'erro', codigo: 'REMETENTE_NAO_CONFIRMADO' })
     // Vale para o que já chegou: o e-mail seguinte volta a pedir a confirmação.
     await chega(c, { id: 'f2', assunto: 'Re: Guia', texto: 'E aí?', fio: 'fio-f1', em: new Date(Date.now() + 1000).toISOString(), autenticado: false })
     await esperar(() => sql`select 1 from mensagem where escritorio_id = ${c.esc} and direcao = 'entrada'`, (l) => l.length === 2, 60_000)
