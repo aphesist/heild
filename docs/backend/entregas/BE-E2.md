@@ -125,25 +125,41 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 | Ambiente | O preparo podia apagar um banco que não era dele | O banco da rodada tem nome sorteado, é criado sem apagar nada antes e some no fim. Se o nome já existe, a rodada para. A rodada interrompida à força deixa o banco dela para trás: apague à mão |
 | Plausível | O DNS da VPC não passa pelo grupo de segurança | Anotado no `nuvem.yaml` e na seção 8: falta um DNS Firewall antes de ligar |
 
-**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso):
+**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso). Vale desde a quarta leitura: um lançamento só sai sem marca quando o arquivo **prova** o lado dele, com o sinal escrito, D ou C, coluna própria de crédito e de débito, ou a conta do saldo corrente fechando. A descrição nunca prova; só levanta dúvida.
 
 | Situação no arquivo | Marca |
 | --- | --- |
-| Nenhuma linha diz o lado | `sem_sinal` em todas |
-| Usa D/C (coluna ou letra no valor) ou escreve o `+`, e esta linha não diz | `sem_sinal` |
-| Só marca o negativo, e a descrição desta linha diz o contrário do valor ("PIX enviado" 200,00) | `sinal_contraditorio` |
-| Valor e coluna D/C discordam; o `TRNTYPE` do OFX discorda do valor | `sinal_contraditorio` |
+| Nada diz o lado desta linha, e o saldo corrente não resolve | `sem_sinal` |
+| O `TRNTYPE` do OFX é neutro e o valor vem sem sinal | `sem_sinal` |
+| O arquivo parece fatura de cartão, em que o negativo é o pagamento: o sinal não prova nada | `sem_sinal` ou `sinal_contraditorio` |
+| Valor e coluna D/C discordam; o `TRNTYPE` do OFX discorda do valor; a descrição diz o contrário do valor | `sinal_contraditorio` |
 | A coluna de débito tem valores com e sem o menos: um deles pode ser estorno | `sinal_contraditorio` em todos os débitos |
+| Os lançamentos entre dois saldos não explicam a diferença | `saldo_nao_fecha` |
+| O valor está em outra moeda | `outra_moeda` |
 | Crédito e débito na mesma linha | `credito_e_debito` |
 | Mais de um número na célula (`10,00 20,00`) | `mais_de_um_valor`, com o primeiro |
 
-Limite: no arquivo que só marca o negativo, o valor sem sinal e com descrição neutra ("Cliente X" 9,00) é lido como entrada, sem marca. É assim que esses extratos são escritos; marcar tudo levaria todo crédito à conferência.
+O preço é a conferência: no extrato que só escreve o negativo e não traz saldo, todo crédito vai para uma pessoa.
 
 Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
 
 ### BPO: o que está desligado em produção
 
-Com `HEILD_DEMONSTRACAO=0`, tudo que manda dinheiro à decisão, decide ou dá como pago responde `404 DEMONSTRACAO_DESLIGADA`, "O BPO financeiro no servidor ainda não está disponível.": as quatro ferramentas do cliente, `bpo.lotes.*`, `bpo.alcadas.*` e `bpo.contas.marcarPaga`. A recusa vem duas vezes (`servidor/src/executor/bpo.ts`): antes de rodar, pelo nome da operação, e antes de gravar, pelo que mudou na linha. A segunda cobre a escrita de tabela e o cartão aprovado: lote, alçada, conta que entra ou sai das etapas do cliente, modo de pagamento e teto do M2. O resto do BPO (capturar, conferir, fila de pedidos) continua. O teste está em `servidor/test/e2-producao.test.ts`.
+Com `HEILD_DEMONSTRACAO=0`, o BPO aceita só o que está nesta lista. O resto responde `404 DEMONSTRACAO_DESLIGADA`, "O BPO financeiro no servidor ainda não está disponível.", também para operação, campo, etapa e tabela que ainda não existem:
+
+| Pode | Com o limite |
+| --- | --- |
+| `bpo.contas.capturar` | Sem conferência, em nome de quem está na sessão |
+| `bpo.contas.conferir` | Pela regra de sempre: quem digitou não confere |
+| `bpo.contas.cancelar` | Antes de ir ao cliente |
+| `bpo.contas.atualizar` | Categoria e alerta. Valor, vencimento, contraparte e fornecedor, só antes da primeira conferência |
+| `bpo.perfis.atualizar` | Responsável, analista, onboarding, SLA, volume, honorário e horas |
+| `bpo.fila.*`, `filaOperacao.*`, `bpo.rotinas.*` | Sem limite novo |
+| `documentosBpo.receber`, `.registrarLeitura`, `.anexar`, `.descartar` | Não viram conta |
+
+A recusa vem duas vezes (`servidor/src/executor/bpo.ts`): antes de rodar, pelo comando, sem gerar cartão, e antes de gravar, pelo que mudou na linha. Tabela `bpo_*` não se grava direto por `linhas`. A alçada de cada contato na ficha do cliente (`alcadaPagamento` e `reforcada`) também não muda, por porta nenhuma. O teste está em `servidor/test/e2-producao.test.ts`.
+
+Um integrante que mude a alçada pela ficha ainda pode gerar um cartão, porque a mudança só se conhece com a ficha carregada; aprovado, o cartão é recusado e nada muda.
 
 ### O que a entrega do BPO tem de fechar
 
@@ -180,6 +196,34 @@ Limites:
 - vale para bytes idênticos: um arquivo refeito, mesmo por um byte, tem outro hash;
 - um agente externo que use o token de sessão da própria pessoa conta como essa pessoa;
 - o arquivo enviado **antes** de o e-mail chegar não é marcado depois.
+
+## 2.5. Quarta leitura: achado → o que foi feito
+
+Os testes estão em `servidor/test/e2-quarta-revisao.test.ts`, salvo onde se diz outro.
+
+| Achado | O que foi feito |
+| --- | --- |
+| O extrato ainda deixava passar sinal sem prova | A regra virou: sem prova, há marca. A tabela está na seção 2.3 (`testes/test_leitor.py`) |
+| Um integrante mostrava documento ao cliente, ou o trocava de cliente, sem cartão | Fora de pessoa, a troca de cliente tira o documento da vista dos dois até alguém confirmar (`conferencia: 'cliente_mudou'`). A pasta que mostraria vira sugestão (`pasta_sugerida`). `documento.forcar_visibilidade` para mostrar é recusado e aponta `documento.enviar_cliente`, que pede cartão. Uma guarda central em `reposicionar` cobre o resto |
+| A mesma falha por outra porta: `documento.registrar` | O que um integrante registra numa pasta visível fica escondido até uma pessoa mover, mostrar ou aprovar o envio. Não foi pedido; é a mesma regra |
+| `documento.registrar` aceitava qualquer `mensagem_id` | A mensagem tem de existir e a conversa dela ser do mesmo cliente do envio |
+| `documento.confirmar_origem` não comparava o hash | Compara, como `documento.mover`: integrante não põe no cliente o anexo de remetente não confirmado |
+| Com o leitor fora do ar, `documento.criar` saía sem texto | O evento espera o texto e sai uma vez |
+| O arquivo que derruba o leitor voltava para sempre | O ciclo de umas seis horas em que **outro** documento foi lido conta contra ele. No segundo, a leitura dele acaba: "O leitor cai toda vez que abre este arquivo." Se o leitor caiu para todos, nenhum ciclo conta |
+| Resposta 400 ou 404 contava como culpa do arquivo | Só o 422 do serviço, com motivo conhecido, é do arquivo. O resto, e o que não é resposta do serviço, é leitor fora do ar (`pacotes/arquivos/testes/leitor.test.ts`) |
+| O valor da guia podia ser outro número do papel | O valor vem com `valor_conferir` quando há dúvida (`mais_de_um_valor`, `rotulo_generico` ou `outra_moeda`). Em dúvida, ele não vai a `documento.metadados`, de onde a conferência da guia o tomaria por certo |
+| A URL de escrita da cópia vinda da pasta servia mais de uma vez | `If-None-Match: *` também ali: o segundo `PUT` dá 412 |
+| O matador do leitor podia não nascer | Sem memória ou sem processo para matar, o serviço sai e o ECS o sobe de novo; a leitura não fica solta (`testes/test_servico.py`) |
+| `documento.obter` não dizia por que não havia texto | Traz `leitura_indisponivel` e `leitura_erro` |
+| BPO: sobravam caminhos em produção | Lista do que pode, no lugar da lista do que não pode (seção 2.3) |
+| O agente local não recebia as pastas | `armazenamento.configurar` repassa todas as pastas ativas da conexão, na mesma transação. Conexão pausada, ou dispositivo trocado, recebe a lista vazia. O teste é o da BE-E4B (`pacotes/agente-servidor/testes/gancho.test.ts`), que deixou de ser pulado |
+| Testes que afirmavam menos do que diziam | A espera da leitura é conferida até o teto de uma hora; "nenhuma porta do BPO" inclui receber, conciliação, ficha, fornecedor e integrante; o modo `espacos` confere o usuário; o teste da imagem lê uma guia pelo serviço final |
+
+### Encaixes novos com a BE-E6
+
+- **Documento do escritório.** `documento.metadados.do_escritorio = true` diz que o documento é do próprio escritório e pode ser anexado à conversa de qualquer cliente. Só uma pessoa, na tela, põe a marca: `documento.mover {cliente_id: null}` ou `documento.confirmar_origem {cliente_id: null}`. O documento tem de estar em `_escritorio`, sem cliente e sem mensagem de origem. Estar na pasta não basta, porque lá também cai o que chegou sem dono. A marca sai quando ele ganha cliente ou muda de pasta, e versão nova não a herda.
+- **Conversa que muda de cliente.** `soltarDocumentosDaConversa(b, tx, ctx, { conversa_id, cliente_id })`, exportada de `@heild/arquivos`, roda na transação de quem religa e devolve os ids. Os documentos daquela conversa que já estavam em outro cliente somem da vista dos dois e esperam `documento.confirmar_origem`. O cliente deles não muda ali. Fica de fora o que o próprio cliente enviou pelo app.
+- **Envio.** Toda saída de documento da BE-E6 precisa recusar o que tem `dono_confirmado = false` ou `conferencia` pendente em `documento_arquivo`.
 
 ## 3. Como rodar
 
@@ -245,7 +289,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 
   Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade; quem ligar a porta transforma esse teste em teste do repositório. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
-- **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse ao dispositivo: um gancho em `armazenamento.configurar` que entrega, na mesma transação, o dispositivo e todas as raízes ativas da conexão (assim o agente também para de indexar a pasta pausada). A E2 faz esse gancho depois que os PRs #62 e #68 entrarem.
+- **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. O repasse ao dispositivo está ligado (`servidor/src/agente.ts`): `armazenamento.configurar` entrega, na mesma transação, todas as raízes ativas da conexão, e o agente para de indexar a pasta pausada.
 - **BE-SYNC (quem lê o quê).** As duas correções se somam: a regra por tabela da BE-SYNC decide se a linha é de quem pede; `recorte.ts` tira, por cima dela, o que é da área, da visibilidade ou interno. A junção com o `be-sync` (`4e44976`) foi testada com as suítes das duas trilhas, todas verdes. Quem entrar por último faz:
   1. `sincronizar.ts`: fica `podeLer(escopo, t, l)` com `projetar(escopo, t, l)`; `podeLerLinha` continua importado, para o conjunto de conversas.
   2. `executor.ts`: sai a `comoAContaVe` de lá e fica a de `recorte.ts`.
@@ -264,7 +308,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | --- | --- |
 | Enviar arquivo | `documento.preparar_envio` → `PUT` na `url` com os `cabecalhos` devolvidos (o navegador põe o `content-length` sozinho) → `documento.registrar {envio_id}`. `412` no `PUT` significa que o arquivo já subiu: siga para o registro |
 | Arquivo igual ao de um e-mail não confirmado | `aviso` em `preparar_envio`, `registrar` e `documento.obter`: mostre a mensagem e o atalho para a conversa (`conversa_id`) |
-| Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura` |
+| Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura`. Sem texto, `leitura_erro` diz o motivo; com `leitura_indisponivel`, a leitura volta sozinha e não há o que a pessoa fazer |
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida` |
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
 | Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
@@ -276,8 +320,11 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pedidos e conversa | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito`, `servico_avulso.autorizar`, `conversa.responder` |
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
-| Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover` |
-| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho |
+| Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. `pasta_sugerida` também vem de integrante: aceitar é `documento.mover` por uma pessoa |
+| Cliente trocado por integrante ou por conversa religada | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
+| Dizer que o documento é do escritório | `documento.mover {cliente_id: null}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
+| Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
+| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha` |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
 | Compartilhar com terceiro | `documento.compartilhar` (a `url` vem na resposta), `.listar_links`, `.revogar_link`. A página `/compartilhado#<token>` chama `POST /v1/links/abrir` |
 | Trocar de empresa | `sessao.empresas` e `sessao.trocar_empresa`; com `renovar_sessao: true`, renove a sessão do Supabase |
@@ -305,7 +352,8 @@ O bucket precisa de:
 
 - acesso público bloqueado;
 - CORS: `npm run cors -w @heild/arquivos -- --aplicar`, com as duas variáveis de origem definidas. O app lê e envia; a extensão só envia. A credencial precisa de `s3:PutBucketCORS` só nessa hora;
-- ciclo de vida em `tmp/entrega/` (30 dias) e em `tmp/leitura/` (1 dia), como rede de segurança. **Nunca em `tmp/processamento/`:** a cópia ainda não gravada na pasta do escritório é o único exemplar, e a limpeza do worker já apaga as outras.
+- ciclo de vida em `tmp/entrega/` (30 dias) e em `tmp/leitura/` (1 dia), como rede de segurança. **Nunca em `tmp/processamento/`:** a cópia ainda não gravada na pasta do escritório é o único exemplar, e a limpeza do worker já apaga as outras;
+- política que recuse (`Deny`) `s3:PutObject` em `tmp/processamento/*` sem o cabeçalho `If-None-Match` (condição `"Null": {"s3:if-none-match": "true"}`), para a URL de escrita valer uma vez só mesmo se alguém a assinar sem ele. **Só nesse prefixo:** textos, miniaturas e pacotes são regravados pelo worker e parariam. Não foi testada na AWS: entra no ensaio.
 
 ### O leitor em produção
 
@@ -343,7 +391,7 @@ Sem o passo 2, o aceite é recusado: o convite não passa por cima de um login q
 
 Nada aqui rodou contra a AWS de verdade. Num bucket de ensaio, com arquivo fictício:
 
-1. `PUT` pré-assinado com os cabeçalhos devolvidos por `documento.preparar_envio`: o primeiro dá 200 e o segundo, com `if-none-match: *`, dá 412.
+1. Com a política do `If-None-Match` aplicada: `PUT` em `tmp/processamento/` sem o cabeçalho é recusado, e em `tmp/entrega/` passa. `PUT` pré-assinado com os cabeçalhos devolvidos por `documento.preparar_envio`: o primeiro dá 200 e o segundo, com `if-none-match: *`, dá 412.
 2. O mesmo `PUT` com um byte trocado e depois com outro tamanho: o S3 recusa pelo checksum e pela assinatura.
 3. `HEAD` no objeto: `x-amz-server-side-encryption` é `aws:kms` e a chave é a do alias do escritório.
 4. CORS a partir do app e de `chrome-extension://<id>`: conferir se o S3 aceita essa origem na regra e se devolve o cabeçalho.
@@ -367,7 +415,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 **Fica para outra entrega:**
 
 - O BPO no servidor, com os requisitos da seção 2.3.
-- Conectores de Drive, OneDrive, Dropbox e o agente local. A interface está em `src/armazenamento/contrato.ts`; cada um se registra com `registrarConector`.
+- Conectores de Drive, OneDrive e Dropbox; o agente local é da BE-E4B. A interface está em `src/armazenamento/contrato.ts`; cada um se registra com `registrarConector`.
 - Tratar devolução e reclamação do SES (avisos por SNS).
 - Do grupo do app do cliente na `API_INTERNA` 6.6: agenda e reuniões, certificado e credenciais, serviços extras, financeiro com o escritório, `atendimento.avaliar`, `cliente.perfil_em`, `pessoa.listar_da_empresa`, `acesso.listar` e `preferencia.salvar`. São de outros domínios ou dependem deles.
 - `documento.ocr` por fornecedor externo: o OCR é o Tesseract. Foto ruim e manuscrito leem mal.
@@ -387,5 +435,6 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
+| `servidor/src/agente.ts` | Liga `armazenamento.configurar` ao repasse de pastas do agente |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
 | `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint` |
