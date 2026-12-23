@@ -24,6 +24,11 @@ export const CATEGORIAS_DE_ENVIO = {
   prazo_chegando: { nome: 'Prazo chegando', usada_por: [] as string[] },
   tarefa_concluida: { nome: 'Serviço concluído (tarefa visível ao cliente)', usada_por: [] as string[] },
   admissao_feita: { nome: 'Admissão feita', usada_por: [] as string[] },
+  // As respostas que a tela separa (CRM com número único); `resposta_factual` segue com as perguntas frequentes.
+  resposta_guia: { nome: 'Guia já emitida', usada_por: [] as string[] },
+  resposta_prazo: { nome: 'Data de vencimento', usada_por: [] as string[] },
+  resposta_documento: { nome: 'Documento recebido', usada_por: [] as string[] },
+  resposta_andamento: { nome: 'Andamento de um serviço', usada_por: [] as string[] },
 } as const
 export type CategoriaEnvio = keyof typeof CATEGORIAS_DE_ENVIO
 export const CategoriaEnvio = z.enum(Object.keys(CATEGORIAS_DE_ENVIO) as [CategoriaEnvio, ...CategoriaEnvio[]])

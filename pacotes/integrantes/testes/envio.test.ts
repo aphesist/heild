@@ -46,7 +46,7 @@ describe('configuração do envio por categoria', () => {
     expect(lista).toMatchObject({ resultado: 'ok' })
     const dados = (lista as { dados: { categoria: string; modo: string }[] }).dados
     expect(dados.map((d) => d.modo)).toEqual(dados.map(() => 'cartao'))
-    expect(dados.map((d) => d.categoria)).toEqual(expect.arrayContaining(['guia_emitida', 'resposta_factual', 'tarefa_concluida']))
+    expect(dados.map((d) => d.categoria)).toEqual(expect.arrayContaining(['guia_emitida', 'resposta_factual', 'tarefa_concluida', 'resposta_guia', 'resposta_prazo', 'resposta_documento', 'resposta_andamento']))
 
     expect(await configurar(s, 'u-ana', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'negado' })
     expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok', dados: { categoria: 'resposta_factual', modo: 'automatico' } })
