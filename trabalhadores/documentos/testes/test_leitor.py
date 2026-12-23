@@ -173,7 +173,9 @@ def test_o_saldo_prova_o_lado():
     e = ler_texto("04/10/2026 TARIFA 10,00 1.390,00\n03/10/2026 CLIENTE X 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
     assert _linhas(e) == [(-1000, None), (5000, None), (-15000, None)] and e["saldo_final_centavos"] == 139000
     # Sem o saldo de antes, a primeira linha não tem prova.
-    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
+    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X RECEBIDO 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
+    # E, se nenhuma linha confirma que o saldo sem sinal é positivo, a conta podia ser negativa: ninguém tem prova.
+    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, "sem_sinal")]
     # Um saldo por dia: um lançamento sem lado se descobre; dois, não.
     assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b -5,00", "02/10/2026 SALDO DO DIA 85,00") == [(-1000, None), (-500, None)]
     assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b 5,00", "02/10/2026 SALDO DO DIA 85,00") == [(1000, "sem_sinal"), (500, "sem_sinal")]
@@ -187,7 +189,7 @@ def test_o_saldo_prova_o_lado():
     assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PIX RECEBIDO -10,00 90,00") == [(-1000, None)]
     assert _linhas(ler_csv("Data;Histórico;Crédito;Débito;Saldo\n01/10/2026;Saldo anterior;;;100,00\n02/10/2026;a;;150,00;-50,00\n03/10/2026;b;;-50,00;0,00\n")) == [(-15000, None), (5000, None)]
     # O saldo bloqueado não é o da conta.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "01/10/2026 SALDO BLOQUEADO 40,00", "02/10/2026 a 10,00 90,00") == [(-1000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "01/10/2026 SALDO BLOQUEADO 40,00", "02/10/2026 TARIFA 10,00 90,00") == [(-1000, None)]
 
 
 def test_linha_de_saldo_escrita_de_outro_jeito():
@@ -233,7 +235,7 @@ def test_linha_descartada_e_contada(tmp_path):
     e = ler_csv(grande)
     assert len(e["lancamentos"]) == 20_000 and e["descartadas"][0]["motivo"] == "limite" and e["descartadas"][0]["linhas"] == 300
     _, r, _ = ler(tmp_path, csv.encode(), "text/csv", "csv")
-    assert r["avisos"] == ["3 linhas do extrato não foram entendidas"]
+    assert r["avisos"] == ["3 linhas do extrato com dinheiro ficaram de fora", "Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar"]
 
 
 def test_byte_nulo_nao_sai_na_leitura(tmp_path):

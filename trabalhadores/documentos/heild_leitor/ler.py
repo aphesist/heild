@@ -178,7 +178,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         if tipo_doc in (None, "extrato"):
             extrato = ler_texto(texto)
             # Duas linhas soltas com data e valor não fazem um extrato.
-            if extrato and tipo_doc is None and len(extrato["lancamentos"]) < 3:
+            if extrato and tipo_doc is None and sum(1 for x in extrato["lancamentos"] if x["conferir"] != "data_incerta") < 3:
                 extrato = None
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
@@ -202,7 +202,9 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         if conferir:
             avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
-            avisos.append(f"{fora} linhas do extrato não foram entendidas")
+            avisos.append(f"{fora} linhas do extrato com dinheiro ficaram de fora")
+        if extrato["saldo_sem_sinal"]:
+            avisos.append("Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar")
     if campos["valor_conferir"]:
         avisos.append("O arquivo não deixa claro qual é o valor: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
