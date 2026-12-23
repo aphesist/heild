@@ -9,6 +9,13 @@ import { ctxSistema, type DepsCrm } from './nucleo.ts'
 /** Mensagens que a triagem e o atendimento automático mandam: não dizem que o setor "mandou algo". */
 export const TIPOS_AUTOMATICOS = ['pergunta_triagem', 'triagem_conversa', 'fora_do_horario', 'aviso_repasse', 'fluxo', 'aviso_transferencia']
 
+/**
+ * A mensagem (`m` é o apelido da tabela) saiu sem ninguém escrever nem aprovar e vale só na hora: as do
+ * próprio atendimento e as respostas da IA com a categoria em automático.
+ */
+export const ehAutomatica = (tx: Tx, m: string) => tx`(${tx(`${m}.autor_tipo`)} <> 'usuario' and (coalesce(${tx(`${m}.extras`)}->>'tipo', '') = any(${TIPOS_AUTOMATICOS})
+  or (coalesce(${tx(`${m}.extras`)}->>'categoria', '') like 'resposta\\_%' and not ${tx(`${m}.extras`)} ? 'aprovada_por' and coalesce(${tx(`${m}.extras`)}->>'modo', '') <> 'cartao')))`
+
 /* ---------- Rotear ---------- */
 
 export interface Rota {

@@ -301,13 +301,25 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     for (const t of [COMO, 'Onde mando o extrato?', 'O que preciso para tirar a CND?', 'Qual o jeito de enviar as notas?']) expect(perguntaDeProcesso(t), t).toBe(true)
     for (const t of ['Pode me mandar a segunda via do boleto?', 'Perdi o boleto da mensalidade', 'Como está a minha certidão?', 'Como pago a guia?', 'Vocês tiram CND?']) expect(perguntaDeProcesso(t), t).toBe(false)
     // Resposta com data, dia, valor ou número de documento só sai com uma pessoa lendo.
-    for (const t of ['Dia 10.', 'Até o dia dez de cada mês.', 'Todo 5º dia útil.', 'Em 20/01.', 'Em março.', 'Custa R$ 50.', 'São cinquenta reais.', 'O valor é 150,00.', 'Nosso CNPJ é 12.345.678/0001-95.', 'O protocolo é 20264512.']) expect(respostaPedePessoa(t), t).toBe(true)
-    for (const t of ['Fica no app, em Arquivos › Enviar.', 'Sim, a chave Pix está no boleto.', 'São 3 passos: abra o app, toque em Enviar e escolha o arquivo.']) expect(respostaPedePessoa(t), t).toBe(false)
+    for (const t of ['Dia 10.', 'Até o dia dez de cada mês.', 'Todo 5º dia útil.', 'Em 20/01.', 'Em março.', 'Custa R$ 50.', 'São cinquenta reais.', 'O valor é 150,00.', 'Nosso CNPJ é 12.345.678/0001-95.', 'O protocolo é 20264512.', 'São 3 passos: abra o app, toque em Enviar e escolha o arquivo.']) expect(respostaPedePessoa(t), t).toBe(true)
+    for (const t of ['Fica no app, em Arquivos › Enviar.', 'Sim, a chave Pix está no boleto.', 'Abra o app, toque em Enviar e escolha um arquivo.', 'Ela fica no app assim que for emitida.', 'A segunda via fica no app.']) expect(respostaPedePessoa(t), t).toBe(false)
     expect(BASE_PADRAO.filter((f) => respostaPedePessoa(f.resposta))).toEqual([])
     // Nem afirma o que o escritório configura: horário, dia ou prazo.
     expect(BASE_PADRAO.filter((f) => /hor[áa]rio|\d|segunda a|s[áa]bado|dia [úu]til/i.test(`${f.pergunta} ${f.resposta}`))).toEqual([])
     for (const t of ['Qual o horário de atendimento de vocês?', 'Até que horas o escritório fica aberto?']) expect(candidatasFaq(t, BASE_PADRAO), t).toEqual([])
   })
+
+  /** As frases da quarta leitura: cada uma saía sozinha. */
+  const SAIAM = [
+    'A segunda via fica no app; a mensalidade é de 350.', 'Mandamos tudo até a segunda-feira da semana que vem.', 'Sua empresa está regular: a certidão já foi emitida.', 'O boleto novo sai no mês que vem.',
+    'Vence sempre no 20', 'Vence em jan.', 'O valor é 150', 'Sua empresa está em dia com a Receita',
+    // Variações da mesma família.
+    'A mensalidade é trezentos e cinquenta.', 'Respondemos amanhã.', 'Enviamos no fim do mês.', 'Cobramos 2% ao mês.', 'Fica pronto na quinta.', 'Seu pedido foi aceito.', 'A empresa consta como ativa.', 'O imposto já saiu.', 'São vinte euros.', 'Atendemos de novo na terça.', 'Atendemos de novo na segunda.', 'Fica para o mês que vem.', 'O arquivo vai para o app em jan.',
+  ]
+  it.each(SAIAM)('resposta com número, data, dinheiro ou situação pede uma pessoa: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(true))
+  it.each(['Como regularizo? dia 20 é o ultimo?', 'Como faço o pix da mensalidade? é 350 mesmo?', 'como envio as notas? e o alvará, tá liberado?', 'Como q ta minha certidao?', '¿Cómo sé cuándo caduca mi impuesto?', 'como acerto o q devo',
+    'O alvará foi liberado? Como envio as notas?', 'como envio as notas? e o alvará', 'como mando as notas e quando vocês fecham', 'como faço para quitar', 'how do I send the invoices, como faço'])('pergunta com mais de um assunto, do caso dela ou em outra língua pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(false))
+  it.each(['Bom dia! Tudo bem? Como envio as notas? Obrigada!', 'o que eu devo mandar?', 'Oi, como consigo a certidão negativa de débitos, por favor?', 'o q preciso pra abrir filial'])('a pergunta simples de como se faz continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(true))
 
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)

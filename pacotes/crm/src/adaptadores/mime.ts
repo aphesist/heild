@@ -60,8 +60,8 @@ export const lerRemetente = (v: string) => lerEnderecos(v).lista.at(-1) ?? null
  * topo, que é o do próprio provedor (os de baixo podem ter vindo com o e-mail), com um único
  * `dmarc=pass` para o domínio exato do From. `servidor`: quem assina o resultado (Gmail); nulo quando ele
  * não se identifica (Microsoft 365 começa direto pelos resultados). O cabeçalho repete dados de quem
- * mandou (o MAIL FROM): resultado entre aspas ou em comentário não conta (o Gmail resume ali o que o
- * servidor anterior viu, no `arc=`), dois resultados ou parte local entre aspas anulam a prova. Mais de um From, ou mais de um endereço nele: não há de quem provar.
+ * mandou (o MAIL FROM): resultado entre aspas ou em comentário não conta e só é aceito no `arc=` (o Gmail
+ * resume ali o que o servidor anterior viu); dois resultados ou parte local entre aspas anulam a prova. Mais de um From, ou mais de um endereço nele: não há de quem provar.
  */
 export function remetenteAutenticado(cabecalhos: { name: string; value: string }[], remetente: string, servidor: string | null): boolean {
   const de = (nome: string) => cabecalhos.filter((h) => h.name.toLowerCase() === nome)
@@ -74,6 +74,13 @@ export function remetenteAutenticado(cabecalhos: { name: string; value: string }
   }
   const fora = semTextoLivre(topo)
   if (fora === null || /"\s*@/.test(topo) || fora.match(/dmarc\s*=/gi)?.length !== 1) return false
+  // `fora` tem o mesmo tamanho: dá para ver, parte a parte, o que estava em comentário ou aspas.
+  let ate = 0
+  for (const p of fora.split(';')) {
+    const escondidos = (topo.slice(ate, ate + p.length).match(/dmarc\s*=/gi)?.length ?? 0) - (p.match(/dmarc\s*=/gi)?.length ?? 0)
+    if (escondidos && !/^\s*arc\s*=/i.test(p)) return false
+    ate += p.length + 1
+  }
   const partes = fora.split(';').map((p) => p.trim().toLowerCase()).filter(Boolean)
   if (servidor ? partes.shift() !== servidor : !/^(spf|dkim|dmarc|compauth)=/.test(partes[0] ?? '')) return false
   if (partes.some((p) => !/^[a-z0-9-]+=/.test(p))) return false

@@ -223,7 +223,10 @@ describe('9 a 11. a vez na fila', () => {
     const c = await cenario()
     const { cv, de } = await conversa(c)
     await ok(m, c.esc, 'u-ana', 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: await modelo(c), quando: new Date(Date.now() + 3_600_000).toISOString() })
-    await sql`update entrega_mensagem set sair_em = now() + interval '1 hour', erro_codigo = 'LIMITE_EXTERNO', esperas_do_limite = 7 where escritorio_id = ${c.esc}`
+    await vencer(c)
+    m.sim.falhar(/POST \/api\/sendText/, { ...recusa, cabecalhos: { 'retry-after': '3600' } })
+    await drenar(m, c.esc, c.id)
+    expect((await entregasDe(sql, c.esc))[0]).toMatchObject({ estado: 'na_fila', natureza: 'iniciada', erro_codigo: 'LIMITE_EXTERNO', esperas_do_limite: 1 })
     await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Resposta de agora' })
     await drenar(m, c.esc, c.id)
     expect(textos(de)).toEqual(['Resposta de agora'])
@@ -252,6 +255,10 @@ describe('9 a 11. a vez na fila', () => {
     await drenar(m, c.esc, c.id)
     await ok(m, c.esc, 'u-ana', 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: await modelo(c), quando: new Date(Date.now() + 3_600_000).toISOString() })
     await vencer(c)
+    // Mesmo a que já falhou por pouco: sem ritmo, ela não sai agora de qualquer jeito.
+    m.sim.falhar(/POST \/api\/sendText/, 'cai_antes')
+    await drenar(m, c.esc, c.id)
+    expect((await entregasDe(sql, c.esc)).at(-1)).toMatchObject({ estado: 'na_fila', natureza: 'iniciada', tentativas: 1 })
     await sql`update ritmo_canal set proxima_iniciada_em = now() + interval '10 minutes' where escritorio_id = ${c.esc}`
     await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Resposta de agora' })
     await drenar(m, c.esc, c.id)
@@ -362,9 +369,11 @@ describe('contato a partir do fio', () => {
 })
 
 describe('a marca de restauração', () => {
-  it('o papel da API não a usa para apagar nem reescrever o que foi dito', async () => {
+  it('o papel da API não a usa para apagar nem reescrever o que foi dito, nem trocar o anexo ou o cliente para quem foi escrito', async () => {
     const c = await cenario()
     const { cv } = await conversa(c)
+    const doc = await arquivo(m, sql, c)
+    const { mensagem_id } = await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Segue', documento_ids: [doc] })
     const [msg] = await mensagensDe(sql, c.esc, cv.id)
     const comMarca = (papel: 'api' | 'dono', fazer: (tx: Parameters<Parameters<typeof comEscritorio>[2]>[0]) => Promise<unknown>) => {
       const rodar = async (tx: Parameters<Parameters<typeof comEscritorio>[2]>[0]) => {
@@ -379,6 +388,7 @@ describe('a marca de restauração', () => {
     for (const t of ['mensagem', 'conversa']) await expect(comMarca('api', (tx) => tx`delete from ${tx(t)} where escritorio_id = ${c.esc}`), t).rejects.toThrow('não permitida')
     for (const papel of ['api', 'dono'] as const) {
       await expect(comMarca(papel, (tx) => tx`update mensagem set corpo = 'outra coisa' where id = ${msg.id} and escritorio_id = ${c.esc}`)).rejects.toThrow('não se reescreve')
+      for (const troca of [{ anexos: [] }, { cliente_id: 'c-9' }, { cliente_certo: false }]) await expect(comMarca(papel, (tx) => tx`update mensagem set extras = extras || ${tx.json(troca as never)} where id = ${mensagem_id} and escritorio_id = ${c.esc}`), JSON.stringify(troca)).rejects.toThrow('depois de gravada')
       await expect(comMarca(papel, (tx) => tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, corpo) values (${c.esc}, ${cv.id}, 'saida', 'whatsapp', 'usuario', 'x')`)).rejects.toThrow('só sai pelas ferramentas')
     }
     // A função de restaurar roda como o dono dela e apaga tudo.

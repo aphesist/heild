@@ -32,7 +32,7 @@ export class Simulador {
   numerosMeta = new Map<string, string>()
   midiasMeta = new Map<string, Buffer>()
   gmail = { caixa: '', historico: 1000, mensagens: new Map<string, any>(), novas: [] as { historico: number; id: string }[], enviadas: [] as { raw: string; threadId?: string }[], vencido: false }
-  graph = { caixa: '', entrada: [] as any[], enviados: [] as any[], anexos: new Map<string, any[]>(), rascunhos: [] as any[], enviadas: [] as string[], vencido: false }
+  graph = { caixa: '', entrada: [] as any[], enviados: [] as any[], anexos: new Map<string, any[]>(), rascunhos: [] as any[], enviadas: [] as string[], responder_a: null as string[] | null, vencido: false }
   private falhas: { casa: RegExp; falha: Falha }[] = []
 
   /** A próxima chamada que casar falha assim. `cai_depois`: o fornecedor fez, a resposta se perdeu; `depois`: fez e respondeu erro. */
@@ -200,11 +200,14 @@ export class Simulador {
     }
     if ((m = /^\/messages\/([^/]+)\/attachments\/[^/]+\/\$value$/.exec(p))) return new Response(new Uint8Array(this.graph.anexos.get(decodeURIComponent(m[1]!))![0].bytes))
     if ((m = /^\/messages\/([^/]+)\/attachments$/.exec(p))) return json({ value: (this.graph.anexos.get(decodeURIComponent(m[1]!)) ?? []).map(({ bytes: _b, ...a }) => a) })
+    if (c.metodo === 'DELETE' && /^\/messages\/rascunho-\d+$/.test(p)) { this.graph.rascunhos.at(-1)!.apagado = true; return new Response(null, { status: 204 }) }
     if ((m = /^\/messages\/([^/]+)\/send$/.exec(p))) { this.graph.enviadas.push(decodeURIComponent(m[1]!)); return json(null, 202) }
     if (p === '/messages' || /\/createReply$/.test(p)) {
       const id = `rascunho-${this.graph.rascunhos.length + 1}`
       this.graph.rascunhos.push({ id, resposta_a: p === '/messages' ? null : decodeURIComponent(p.split('/')[2]!), corpo: c.corpo })
-      return json({ id, conversationId: p === '/messages' ? `fio-${id}` : 'fio-resposta', isDraft: true }, 201)
+      // `responder_a`: o e-mail recebido trazia Reply-To, e o rascunho nasce para esses endereços.
+      const para = p !== '/messages' && this.graph.responder_a ? this.graph.responder_a.map((address) => ({ emailAddress: { address } })) : (c.corpo.message ?? c.corpo).toRecipients
+      return json({ id, conversationId: p === '/messages' ? `fio-${id}` : 'fio-resposta', isDraft: true, toRecipients: para, ccRecipients: [], bccRecipients: [] }, 201)
     }
     throw new Error(`Rota da Graph não simulada: ${c.metodo} ${p}`)
   }

@@ -312,9 +312,15 @@ describe('menu sem IA no número compartilhado', () => {
     await escreve(m, c.sessao, { de, texto: 'oi' })
     const saidas = async () => (await sql`select count(*)::int as n from mensagem where escritorio_id = ${c.esc} and direcao = 'saida'`)[0]!.n
     const n = await saidas()
+    // O menu ainda na fila: o cliente não viu, não há o que lembrar.
+    await sql`update execucao_fluxo set lembrar_em = now() - interval '1 second' where escritorio_id = ${c.esc}`
+    await vencerFluxos(m.d)
+    expect(await saidas()).toBe(n)
+    await drenar(m, c.esc, c.id)
     await sql`update execucao_fluxo set lembrar_em = now() - interval '1 second' where escritorio_id = ${c.esc}`
     await vencerFluxos(m.d); await vencerFluxos(m.d)
     expect(await saidas()).toBe(n + 1)
+    await drenar(m, c.esc, c.id)
     await sql`update execucao_fluxo set expira_em = now() - interval '1 second' where escritorio_id = ${c.esc}`
     await vencerFluxos(m.d)
     const [cv] = await conversasDe(sql, c.esc)

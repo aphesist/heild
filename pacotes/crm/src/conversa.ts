@@ -1,9 +1,9 @@
 import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
-import { ehEmail, lerCanal, type Canal } from './canal.ts'
+import { avisar, ehEmail, gestores, lerCanal, type Canal } from './canal.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
-import { chaveTelefone } from './texto.ts'
+import { chaveTelefone, cortar } from './texto.ts'
 
 export interface Conversa {
   id: string
@@ -86,7 +86,7 @@ export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: Quem
     const anterior = (u?.quem as string | null) ?? /^(\*[^*\n]+\*)\n/.exec(String(u?.corpo ?? ''))?.[1]
     corpo = anterior === nome ? texto : comQuemFala(quem, texto)
   }
-  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome } })
+  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: c.cliente_id !== null && !c.cliente_inferido } })
 }
 
 /** Quem fala, a partir do ator: a pessoa com o setor, ou o integrante com o "(IA)". */
@@ -118,14 +118,15 @@ export const remetenteAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`coal
   ${comCadeia(tx, conversa)} select u.extras ? 'remetente_nao_confirmado' and not u.extras ? 'remetente_confirmado' from mensagem u join cadeia k on k.id = u.conversa_id where u.direcao = 'entrada' order by u.criado_em desc, u.id desc limit 1), false)`
 
 /**
- * Os documentos ainda sem cliente que não podem sair por esta conversa: os que chegaram noutra conversa
- * (podem ser de outro cliente) e os de e-mail com o remetente por confirmar.
+ * Os documentos ainda sem cliente que não podem sair por esta conversa: os que não chegaram por ela
+ * (podem ser de outro cliente) e os de e-mail com o remetente por confirmar. Só passa sem ter chegado por
+ * ela o modelo do escritório, com a marca `metadados.do_escritorio`: estar sem dono não prova que é de todos.
  */
-export const ANEXO_SEM_CLIENTE = 'O anexo chegou por outra conversa, ou de um remetente não confirmado, e ainda não se sabe de qual cliente é.'
+export const ANEXO_SEM_CLIENTE = 'Ainda não se sabe de qual cliente é este anexo: ele não chegou por esta conversa ou veio de um remetente não confirmado.'
 export async function anexosDeFora(tx: Tx, conversa_id: string, ids: string[]): Promise<string[]> {
   const l = await tx`
-    ${comCadeia(tx, tx`${conversa_id}`)} select d.id from documento d join mensagem m on m.id = d.mensagem_id
-    where d.id = any(${ids}) and d.cliente_id is null and (m.conversa_id not in (select id from cadeia) or (coalesce(m.extras ? 'remetente_nao_confirmado', false) and not coalesce(m.extras ? 'remetente_confirmado', false)))`
+    ${comCadeia(tx, tx`${conversa_id}`)} select d.id from documento d left join mensagem m on m.id = d.mensagem_id
+    where d.id = any(${ids}) and d.cliente_id is null and ((m.id is null and not (d.mensagem_id is null and coalesce(d.metadados->'do_escritorio' = 'true'::jsonb, false))) or m.conversa_id not in (select id from cadeia) or (coalesce(m.extras ? 'remetente_nao_confirmado', false) and not coalesce(m.extras ? 'remetente_confirmado', false)))`
   return l.map((x) => String(x.id))
 }
 
@@ -208,14 +209,18 @@ export interface Contato {
   conhecido: boolean
 }
 
-/** Os clientes por quem a pessoa responde; vários: o do último atendimento, marcado para confirmar (5.1). */
+/**
+ * Os clientes por quem a pessoa responde; vários: o do último atendimento, marcado para confirmar (5.1).
+ * Sem ser contato de ninguém, o atendimento anterior é só palpite: quem ligou a conversa pode não ter
+ * cadastrado o contato (remetente sem prova), e o contato tirado não volta pelo histórico.
+ */
 export async function clienteDaPessoa(tx: Tx, pessoa_id: string): Promise<{ cliente_id: string | null; inferido: boolean; quantos: number }> {
   const l = await tx`select cliente_id from contato_cliente where pessoa_id = ${pessoa_id} and arquivado_em is null limit 50`
   if (l.length === 1) return { cliente_id: String(l[0]!.cliente_id), inferido: false, quantos: 1 }
   const ids = l.map((x) => String(x.cliente_id))
-  const hist = await tx`select cliente_id, max(ultima_mensagem_em) as em from conversa where pessoa_id = ${pessoa_id} and cliente_id is not null and not cliente_inferido ${ids.length ? tx`and cliente_id = any(${ids})` : tx``} group by cliente_id order by em desc limit 2`
+  const hist = await tx`select cliente_id, max(ultima_mensagem_em) as em from conversa where pessoa_id = ${pessoa_id} and cliente_id is not null and not cliente_inferido ${ids.length ? tx`and cliente_id = any(${ids})` : tx`and cliente_id not in (select cliente_id from contato_cliente where pessoa_id = ${pessoa_id})`} group by cliente_id order by em desc limit 2`
   if (!hist.length) return { cliente_id: null, inferido: false, quantos: ids.length }
-  return { cliente_id: String(hist[0]!.cliente_id), inferido: ids.length > 1 || hist.length > 1, quantos: Math.max(ids.length, hist.length) }
+  return { cliente_id: String(hist[0]!.cliente_id), inferido: true, quantos: Math.max(ids.length, hist.length) }
 }
 
 /** O documento do cadastro sem pontuação e em maiúsculas, com as letras do CNPJ. */
@@ -258,6 +263,18 @@ export async function contatoDaIdentidade(tx: Tx, identidade_id: string): Promis
 export const descadastro = (tx: Tx, identidade: ReturnType<Tx>) => tx`(
   select max(o.opt_out_em) from identidade i join identidade o on o.escritorio_id = i.escritorio_id and identidade_chave(o.tipo, o.valor) = identidade_chave(i.tipo, i.valor)
   where i.escritorio_id = escritorio_atual() and i.id = ${identidade})`
+
+/**
+ * "SAIR": o contato não recebe mais avisos por este número ou endereço. Vale só para o canal por onde o
+ * pedido veio (proposta ao dono), e a equipe combina com o cliente por onde ele recebe as guias.
+ */
+export async function descadastrar(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, p: { identidade_id: string; em: Date; texto: string; mensagem_id: string }) {
+  const [antes] = await tx`select ${descadastro(tx, tx`${p.identidade_id}`)} as em`
+  await tx`update identidade set opt_out_em = greatest(opt_out_em, ${p.em}::timestamptz), opt_out_texto = ${cortar(p.texto, 60)} where id = ${p.identidade_id}`
+  if (antes!.em) return
+  await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: p.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
+  await avisar(tx, c.escritorio_id, c.responsavel_id ? [c.responsavel_id] : await gestores(tx, [c.setor_id]), { categoria: 'conversa', prioridade: 'alta', titulo: 'O contato pediu para não receber avisos', corpo: `Nenhum aviso sai mais para este ${ehEmail(canal) ? 'e-mail' : 'número'}. Combine com o cliente por onde ele recebe as guias.`, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: p.mensagem_id } })
+}
 
 /** Busca pela chave normalizada: "+55 41 99812-3344" e "554198123344@c.us" são a mesma pessoa. */
 export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; email?: string | null; chat_id?: string | null }): Promise<string | null> {

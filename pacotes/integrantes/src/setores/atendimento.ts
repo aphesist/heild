@@ -62,19 +62,49 @@ export function pedeDadoDoCliente(texto: string) {
   return DADO_DO_CLIENTE.some((r) => r.test(t)) || (t.match(/[a-z]{3,}/g) ?? []).some((p) => COM_ERRO.some((c) => escritaErrada(p, c)))
 }
 
-const NUMERO_DO_DIA = 'um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|primeiro|ultimo'
+const NUMERO_POR_EXTENSO = 'dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes|meia|metade|dobro|primeir[oa]|terceir[oa]|quint[oa]|sext[oa]|setim[oa]|oitav[oa]|non[oa]|decim[oa]|vigesim[oa]|ultim[oa]'
+const MESES_CURTOS = 'jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez'
 const RESPOSTA_COM_DADO = [
-  /r\$|\breais\b|\d,\d{2}\b/,
-  new RegExp(`\\bdias?\\s+(\\d|(${NUMERO_DO_DIA})\\b)|\\b(${NUMERO_DO_DIA}|\\d{1,2}\\W?)\\s+dias?\\b|\\bdias? (util|uteis)\\b|\\b(${MESES})\\b`),
-  // Data, CNPJ, CPF, telefone, número de processo.
-  /\d{1,4}\s*[./-]\s*\d|\d{4,}/,
+  // Número, por extenso ou não ("um" só junto de dia ou de dinheiro: sozinho, é artigo), porcentagem e moeda.
+  new RegExp(`\\d|\\b(${NUMERO_POR_EXTENSO})\\b|%|\\bpor cento\\b|\\bpercentual\\b`),
+  /[$€£]|\b(reais|real|centavos?|dolar|dolares|euros?|pila|contos?)\b/,
+  /\bdias?\b|\bsemanas?\b|\bquinzenas?\b|\bfim de semana\b|\b(hoje|ontem|amanha|mensalmente|semanalmente|anualmente)\b/,
+  // "Segunda via" não é dia da semana.
+  /\bsegunda\b(?!\s+via)|\b(terca|quarta|quinta|sexta|sabado|domingo|seg|ter|qua|qui|sex|sab|dom)\b/,
+  new RegExp(`\\b(${MESES}|${MESES_CURTOS})\\b`),
+  /\b(mes|ano) (que vem|passad[oa]|seguinte|atual|corrente)\b|\b(proxim|segui?nte)\w*\b|\b(fim|final|inicio|comeco|meio|meados|virada) d[oea]s? (mes|ano)\b|\b(todo|cada|este|esse|neste|nesse|deste|desse) (mes|ano)\b/,
+  // Afirma algo sobre quem perguntou.
+  /\b(sua|seu|suas|seus|tua|teu)\b[^.!?]*\b(esta|estao|foi|foram|ficou|ficaram|consta|constam|continua|continuam|segue|seguem|encontra-se)\b|\b[ao]s? (?:[a-z-]+\s+){1,6}(esta|estao|foi|foram|ficou|ficaram|consta|constam)\b(?! n[ao]s?\b)|\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(esta|estao|tem|possui|deve|devem)\b/,
+  /\b(ir)?regular(es|izad[oa]s?)?\b|(?<!\bfor(em)? )\b(quitad|liberad|aprovad|emitid|vencid|cancelad|suspens|baixad)[oa]s?\b/,
 ]
-/** A resposta traz data, dia, valor em reais ou número de documento? Pode servir a uma pergunta e errar em outra: só sai com uma pessoa lendo. */
-export const respostaPedePessoa = (resposta: string) => RESPOSTA_COM_DADO.some((r) => r.test(normalizar(resposta)))
+/**
+ * A resposta traz número, data, dinheiro ou afirma a situação de alguém? Pode servir a uma pergunta e
+ * errar em outra: só sai com uma pessoa lendo. Na dúvida, cartão.
+ */
+export const respostaPedePessoa = (resposta: string) => RESPOSTA_COM_DADO.some((r) => r.test(normalizar(resposta))) || pedeDadoDoCliente(resposta)
 
-const PERGUNTA_DE_PROCESSO = /\bcomo\b(?! (esta|estao|ta|tao|anda|andam|ficou|ficaram|foi|vai|vao)\b)|\bonde\b|\bo que (eu |a gente )?(preciso|precisa|precisamos|devo|tenho que|e preciso|e necessario)\b|\bqual (e )?(o |a )?(jeito|forma|maneira|caminho|passo|procedimento)\b/
-/** "Como", "onde", "o que preciso para": o que é igual para todo cliente. Só isto sai sozinho; o resto passa por uma pessoa. */
-export const perguntaDeProcesso = (texto: string) => PERGUNTA_DE_PROCESSO.test(normalizar(texto)) && !pedeDadoDoCliente(texto)
+const PERGUNTA_DE_PROCESSO = /\bcomo\b(?!\s+((e\s+)?(que|q)\s+)?(esta|estao|ta|tao|anda|andam|ficou|ficaram|foi|vai|vao)\b)|\bonde\b|\bo (que|q) (eu |a gente )?(preciso|precisa|precisamos|devo|tenho que|e preciso|e necessario)\b|\bqual (e )?(o |a )?(jeito|forma|maneira|caminho|passo|procedimento)\b/
+/** O que, junto de um "como", mostra que a pessoa também quer saber do caso dela. */
+const PEDE_MAIS = [
+  /\d/,
+  /\b(ta|tao|esta|estao|ficou|ficaram|foi|foram|consta|constam|liberad[oa]s?|quando|qdo|porque|pq|por que|quem)\b/,
+  /\bdevo\b(?!\s+[a-z]+[aei]r\b)|\b(regulariz|quit|acert|negoci|devolv|cancel)[a-z]*/,
+]
+const OUTRA_LINGUA = [/[¿¡ñ]|cómo|cuánd|cuánt|dónde/i, /\b(mi|mis|el|los|las|es|y|yo|cuando|cuanto|donde|hola|gracias|necesito|puedo|quiero|hacer|usted|factura|impuesto|how|what|where|when|the|my|is|are|can|you|your|please|invoice|tax|hello|thanks|bonjour|merci|comment)\b/]
+const CORTESIA = /\b(muito |mto )?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|grat[oa]|agradeco|desde ja|bom dia|boa tarde|boa noite|oi|ola|por favor|pfv|pf|abracos?|abs|att|tudo bem|td bem|tudo bom)\b/g
+/** Uma pergunta só? Antes ou depois dela, só cumprimento e agradecimento. */
+function umaPerguntaSo(t: string) {
+  const [antes, ...resto] = t.replace(/\b(tudo bem|td bem|tudo bom)\s*\?+/g, ' ').split(/\?+/)
+  return PERGUNTA_DE_PROCESSO.test(antes!) && !/[a-z]/.test(resto.join(' ').replace(CORTESIA, ' '))
+}
+/**
+ * "Como", "onde", "o que preciso para": o que é igual para todo cliente. Só isto sai sozinho, e só se a
+ * mensagem é essa pergunta e mais nada, em português; o resto passa por uma pessoa.
+ */
+export const perguntaDeProcesso = (texto: string) => {
+  const t = normalizar(texto)
+  return umaPerguntaSo(t) && !pedeDadoDoCliente(texto) && ![...PEDE_MAIS, ...OUTRA_LINGUA].some((r) => r.test(t)) && !OUTRA_LINGUA[0]!.test(texto)
+}
 
 /** As candidatas por sobreposição de palavras (código), as quatro melhores, mais "nenhuma". */
 export function candidatasFaq(texto: string, base: PerguntaFrequente[]) {
@@ -164,7 +194,7 @@ export const gesFaqV2 = procedimentoDeEscolha(opcoesFaqV2)
 /**
  * v3: a resposta ao cliente segue o modo da categoria `resposta_factual` escolhido pelo escritório
  * (cartão por padrão, envio automático ou desligado); o texto é o da base aprovada. Em automático, só
- * sai sozinha a resposta sem data, valor nem número, e a uma pergunta de como se faz.
+ * sai sozinha a resposta sem número, data, valor nem situação, e a uma pergunta só, de como se faz.
  */
 export const gesFaqV3 = procedimentoDeEscolha({
   ...opcoesFaqV2,

@@ -4,11 +4,11 @@ import { setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
-import { criarConversa, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { marcarRitmo } from './ritmo.ts'
-import { cortar, ehOptOut } from './texto.ts'
+import { cortar, pedeParaSair } from './texto.ts'
 
 export const FILA_TRIAR = 'crm.triar'
 export const FILA_MIDIA = 'crm.midia'
@@ -209,14 +209,32 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
   if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
 }
 
+/** A pessoa que escreveu; sem pessoa por trás, o responsável da conversa ou quem gere o setor. */
+export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; setor_id?: unknown }): Promise<string[]> {
+  const id = m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id
+  return id ? [String(id)] : gestores(tx, [String(m.setor_id)])
+}
+
 /** Quem escreveu precisa saber que não chegou; sem pessoa por trás, avisa o responsável da conversa. */
 export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro: { codigo: string; mensagem: string }, calado = false) {
-  const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, m.extras->>'execucao_fluxo_id' as fluxo, coalesce(m.canal_id, c.canal_id) as canal_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   if (!m) return
   await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.falhar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'erro', texto: `Mensagem não entregue: ${erro.mensagem}`, cliente_id: m.cliente_id, setor: m.setor_id, resultado_ref: mensagem_id, argumentos_resumo: { conversa_id: m.conversa_id, codigo: erro.codigo } })
+  // O menu que não chegou não espera resposta: sem isto, o contato receberia o lembrete de algo que não viu.
+  if (m.fluxo) await tx`update execucao_fluxo set resultado = 'interrompido', encerrado_em = now(), lembrar_em = null, expira_em = null where id = ${m.fluxo} and resultado is null`
+  if (m.fluxo) await tx`update conversa set no_fluxo = false where id = ${m.conversa_id} and no_fluxo and not exists (select 1 from execucao_fluxo x where x.conversa_id = ${m.conversa_id} and x.resultado is null)`
   if (calado) return
-  let quem: (string | null)[] = [m.autor_tipo === 'usuario' ? (m.autor_id as string | null) : (m.responsavel_id as string | null)]
-  if (!quem[0]) quem = await gestores(tx, [String(m.setor_id)])
+  const quem = await quemEscreveu(tx, m)
+  if (erro.codigo === 'PERDEU_A_HORA') {
+    // A queda longa de um número descarta uma resposta por conversa: um aviso só, com a conta.
+    const [ja] = await tx`
+      select id, acao from notificacao where categoria = 'conversa' and destinatario_ids = ${quem} and acao->>'codigo' = ${erro.codigo} and acao->>'canal_id' = ${m.canal_id}
+        and not (lida_por && ${quem}) and criado_em > now() - interval '1 day' order by criado_em desc limit 1 for update`
+    const conversa_ids = [...new Set([...((ja?.acao?.conversa_ids as string[] | undefined) ?? []), String(m.conversa_id)])]
+    if (ja && conversa_ids.length > 1) return void (await tx`update notificacao set titulo = ${`${conversa_ids.length} conversas sem a resposta automática`}, corpo = 'As respostas automáticas não saíram a tempo e foram descartadas. Esses clientes estão sem resposta.', cliente_id = null, acao = ${tx.json({ tela: 'crm.conversa', conversa_id: m.conversa_id, conversa_ids, canal_id: m.canal_id, codigo: erro.codigo } as never)} where id = ${ja.id}`)
+    if (ja) return
+    return avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id, conversa_ids, canal_id: m.canal_id, codigo: erro.codigo } })
+  }
   await avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id } })
 }
 
@@ -341,7 +359,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const de_fora = email && !semProva && c.pessoa_id !== contato.pessoa_id && !(await tx`select 1 from contato_cliente where pessoa_id = ${contato.pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null`).length
   // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.
   const [cruzou] = await tx`select max(criado_em) + interval '1 millisecond' as em from mensagem where conversa_id = ${c.id} and direcao = 'saida' and criado_em > ${m.em} and criado_em < ${m.em}::timestamptz + interval '5 seconds'`
-  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(escolha.duvida ? { conversa_em_duvida: true } : {}) } })
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), identidade_id: contato.identidade_id, ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(escolha.duvida ? { conversa_em_duvida: true } : {}) } })
   await guardarMidias(d, tx, canal.escritorio_id, id, m)
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 
@@ -353,13 +371,12 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     }
   }
   if (suposto && !c.cliente_id) await tx`update conversa set extras = ${tx.json({ cliente_sugerido: { cliente_id: suposto, cnpj: null, mensagem_id: id, motivo: 'remetente_nao_confirmado' } } as never)}::jsonb || coalesce(extras, '{}'::jsonb) where id = ${c.id}`
-  // No e-mail vale a primeira linha (embaixo vêm a assinatura e a citação), e só de quem provou ser o dono do endereço.
-  const pediuParaSair = ehOptOut(email ? m.texto.trim().split('\n')[0]! : m.texto)
+  // Só vale de quem provou ser o dono do endereço.
+  const pediuParaSair = pedeParaSair(m.texto, email)
   if (pediuParaSair && semProva)
     await avisar(tx, canal.escritorio_id, c.responsavel_id ? [c.responsavel_id] : await gestores(tx, [c.setor_id]), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
   else if (pediuParaSair) {
-    await tx`update identidade set opt_out_em = greatest(opt_out_em, ${m.em}::timestamptz), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
-    if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
+    await descadastrar(d, tx, c, canal, { identidade_id: contato.identidade_id, em: m.em, texto: m.texto, mensagem_id: id })
     if (!email) {
       await interromperFluxo(tx, c.id)
       return null

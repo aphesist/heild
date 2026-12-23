@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "5166f6bd814b6a1c",
+  "catalogo_hash": "4fdf4425449aeced",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2816,7 +2816,7 @@
     {
       "name": "conversa_ligar_cliente",
       "nome": "conversa.ligar_cliente",
-      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente.",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3475,6 +3475,55 @@
         "required": [
           "conversa_id",
           "setor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_tirar_contato",
+      "nome": "conversa.tirar_contato",
+      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas abertas dela com esse cliente voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
         ],
         "additionalProperties": false
       },
@@ -7845,7 +7894,7 @@
     {
       "name": "mensagem_mover",
       "nome": "mensagem.mover",
-      "description": "Leva uma mensagem que caiu na conversa errada para outra conversa da mesma pessoa.",
+      "description": "Leva uma mensagem que caiu na conversa errada para outra conversa da mesma pessoa, com os documentos dela. Com a própria conversa como destino, confirma a mensagem marcada em dúvida.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

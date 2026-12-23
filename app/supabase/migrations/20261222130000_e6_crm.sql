@@ -334,14 +334,14 @@ begin
     raise exception 'mensagem só muda de conversa pela ferramenta mensagem.mover' using errcode = 'restrict_violation';
   end if;
   -- O que saiu, quem falou e quem aprovou: nem o CRM muda depois.
-  foreach chave in array array['anexos', 'quem_fala', 'aprovada_por', 'categoria', 'modo', 'modelo', 'natureza', 'em_lote', 'assunto', 'responde_a'] loop
+  foreach chave in array array['anexos', 'quem_fala', 'aprovada_por', 'categoria', 'modo', 'modelo', 'natureza', 'em_lote', 'assunto', 'responde_a', 'cliente_id', 'cliente_certo', 'identidade_id'] loop
     if new.extras->chave is distinct from old.extras->chave then
       raise exception 'a mensagem do CRM não muda de % depois de gravada', chave using errcode = 'restrict_violation';
     end if;
   end loop;
   -- Por onde saiu, o que o áudio diz e quem provou o remetente: só pelo CRM.
   if not do_crm and (row(new.canal_id, new.id_externo, new.transcricao) is distinct from row(old.canal_id, old.id_externo, old.transcricao)
-    or row(new.extras->'remetente_nao_confirmado', new.extras->'remetente_motivo', new.extras->'remetente_confirmado') is distinct from row(old.extras->'remetente_nao_confirmado', old.extras->'remetente_motivo', old.extras->'remetente_confirmado')) then
+    or row(new.extras->'remetente_nao_confirmado', new.extras->'remetente_motivo', new.extras->'remetente_confirmado', new.extras->'conversa_em_duvida') is distinct from row(old.extras->'remetente_nao_confirmado', old.extras->'remetente_motivo', old.extras->'remetente_confirmado', old.extras->'conversa_em_duvida')) then
     raise exception 'canal, transcrição e remetente de uma mensagem só mudam pelas ferramentas do CRM' using errcode = 'restrict_violation';
   end if;
   return new;
@@ -414,6 +414,7 @@ create table public.entrega_mensagem (
   tentativas integer not null default 0,
   -- Vezes em que o fornecedor pediu para esperar: não gastam tentativa, mas têm limite.
   esperas_do_limite integer not null default 0,
+  limite_desde timestamptz,
   enviando_desde timestamptz,
   erro_codigo text,
   erro_mensagem text,
@@ -524,13 +525,14 @@ create or replace function heild_interno.crm_fluxos_vencidos(p_limite integer)
 returns table (escritorio_id text, execucao_id text)
 language sql stable security definer set search_path = public as $$
   select x.escritorio_id, x.id from public.execucao_fluxo x
-  where x.resultado is null and least(x.lembrar_em, x.expira_em) <= now() order by least(x.lembrar_em, x.expira_em) limit p_limite
+  where x.resultado is null and least(x.lembrar_em, x.expira_em) <= now()
+    and exists (select 1 from public.conversa c where c.escritorio_id = x.escritorio_id and c.id = x.conversa_id and c.arquivado_em is null) order by least(x.lembrar_em, x.expira_em) limit p_limite
 $$;
 
 create or replace function heild_interno.crm_aguardando_vencidas(p_limite integer)
 returns table (escritorio_id text, conversa_id text)
 language sql stable security definer set search_path = public as $$
-  select c.escritorio_id, c.id from public.conversa c where c.aguardando_ate <= now() order by c.aguardando_ate limit p_limite
+  select c.escritorio_id, c.id from public.conversa c where c.aguardando_ate <= now() and c.arquivado_em is null order by c.aguardando_ate limit p_limite
 $$;
 
 create or replace function heild_interno.crm_canais(p_conectores text[])

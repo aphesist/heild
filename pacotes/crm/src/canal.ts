@@ -184,7 +184,7 @@ export async function restringir(d: DepsCrm, tx: Tx, c: Canal, codigo: string, a
 export async function gestores(tx: Tx, setores: string[]): Promise<string[]> {
   const l = await tx`
     select distinct u.id from usuario u where u.situacao = 'ativo' and u.arquivado_em is null and (u.papel = 'administrador' or exists (
-      select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = any(${setores}) and v.modo = 'gestao' and v.arquivado_em is null))`
+      select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = any(${setores}) and v.modo = 'gestao' and v.arquivado_em is null)) order by u.id`
   return l.map((x) => String(x.id))
 }
 export async function avisar(tx: Tx, escritorio_id: string, para: (string | null)[], n: { categoria: string; prioridade: 'urgente' | 'alta' | 'normal' | 'baixa'; titulo: string; corpo?: string; cliente_id?: string | null; setor_id?: string | null; acao?: Record<string, unknown> }) {

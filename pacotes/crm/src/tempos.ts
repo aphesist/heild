@@ -11,24 +11,29 @@ import { tirarDuvida } from './saida.ts'
 
 /** Lembrete e expiração do fluxo (10 e 30 min por padrão). */
 export async function vencerFluxos(d: DepsCrm): Promise<number> {
-  const l = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_fluxos_vencidos(100)`)
-  for (const x of l)
-    await comEscritorio(d.sql, String(x.escritorio_id), async (tx) => {
+  return cada(await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_fluxos_vencidos(100)`), (x) =>
+    comEscritorio(d.sql, String(x.escritorio_id), async (tx) => {
       const [e] = await tx`select conversa_id, canal_id, expira_em <= now() as expirou, lembrar_em <= now() as lembrar from execucao_fluxo where id = ${x.execucao_id} and resultado is null for update`
       if (!e || (!e.expirou && !e.lembrar)) return
       const canal = await lerCanal(tx, String(e.canal_id))
-      // Número fora do ar: o fluxo espera a volta, sem lembrar nem expirar ninguém por culpa nossa.
-      if (canal.situacao !== 'conectado') return void (await tx`update execucao_fluxo set lembrar_em = lembrar_em + interval '5 minutes', expira_em = expira_em + interval '5 minutes' where id = ${x.execucao_id}`)
+      // Número fora do ar, ou o menu ainda na fila: o fluxo espera, sem lembrar nem expirar ninguém por culpa nossa.
+      const [parada] = await tx`select 1 from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em where e.conversa_id = ${e.conversa_id} and e.estado in ('na_fila', 'enviando', 'em_duvida') and m.extras->>'execucao_fluxo_id' = ${x.execucao_id} limit 1`
+      if (canal.situacao !== 'conectado' || parada) return void (await tx`update execucao_fluxo set lembrar_em = lembrar_em + interval '5 minutes', expira_em = expira_em + interval '5 minutes' where id = ${x.execucao_id}`)
       await avancarFluxo(d, tx, await lerConversa(tx, String(e.conversa_id)), canal, { tipo: e.expirou ? 'expirar' : 'lembrar' })
-    })
+    }),
+  )
+}
+
+/** Um a um: o que tem defeito fica para a volta seguinte e não segura os outros. */
+async function cada<T extends object>(l: readonly T[], fn: (x: T) => Promise<unknown>) {
+  for (const x of l) await fn(x).catch((e: Error) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', ...x, erro: e.message.slice(0, 200) })))
   return l.length
 }
 
 /** "Aguardando até": a data chegou e a conversa volta a quem atende. */
 export async function vencerEsperas(d: DepsCrm): Promise<number> {
-  const l = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_aguardando_vencidas(100)`)
-  for (const x of l)
-    await comEscritorio(d.sql, String(x.escritorio_id), async (tx) => {
+  return cada(await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_aguardando_vencidas(100)`), (x) =>
+    comEscritorio(d.sql, String(x.escritorio_id), async (tx) => {
       const c = await lerConversa(tx, String(x.conversa_id))
       const responsavel_id = await responsavelValido(tx, c)
       const espera = c.status === 'aguardando_cliente' || c.status === 'aguardando_interno'
@@ -36,16 +41,13 @@ export async function vencerEsperas(d: DepsCrm): Promise<number> {
       if (!espera) return
       await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.retomar', ferramenta: 'conversa.retomar', nivel: 'executar', resultado: 'ok', texto: 'A espera da conversa venceu', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id })
       await avisarResponsavel(tx, { ...c, responsavel_id }, 'Conversa de volta: a espera venceu')
-    })
-  return l.length
+    }),
+  )
 }
 
 /** Envio que ficou no meio (worker caiu) ou em dúvida há tempo demais. */
 export async function resolverPresas(d: DepsCrm): Promise<number> {
-  const l = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_entregas_presas(100)`)
-  // Uma com defeito não segura as outras: fica para a volta seguinte.
-  for (const x of l) await tirarDuvida(d, String(x.escritorio_id), String(x.mensagem_id)).catch((e: Error) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', mensagem_id: x.mensagem_id, erro: e.message.slice(0, 200) })))
-  return l.length
+  return cada(await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_entregas_presas(100)`), (x) => tirarDuvida(d, String(x.escritorio_id), String(x.mensagem_id)))
 }
 
 /** Saúde das sessões e leitura das caixas, cada canal no seu relógio (60 s). */
@@ -165,10 +167,16 @@ export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensag
     const nome = (midia.nome ?? `${tipo.split('/')[0]}-${documento_id.slice(2, 10)}.${EXTENSAO[tipo] ?? 'bin'}`).replace(/[/\\\p{Cc}]/gu, '_').slice(0, 200)
     await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
       // Só vira documento do cliente quando se sabe de qual é e que foi ele quem mandou. Lido agora, com a
-      // conversa travada: enquanto o arquivo descia, alguém pode ter ligado o cliente ou confirmado o remetente.
-      const [a] = await tx`select c.cliente_id, c.cliente_inferido from conversa c where c.id = (select conversa_id from mensagem where id = ${j.mensagem_id}) for update`
-      const [dela] = await tx`select extras from mensagem where id = ${j.mensagem_id}`
-      const cliente_id = a!.cliente_inferido || semProva(dela!.extras) ? null : (a!.cliente_id as string | null)
+      // conversa travada: enquanto o arquivo descia, alguém pode ter ligado o cliente, confirmado o remetente
+      // ou levado a mensagem a outra conversa. A que não se sabe de qual conversa é também não tem cliente.
+      const ler = async () => (await tx`select conversa_id, extras from mensagem where id = ${j.mensagem_id}`)[0]!
+      let dela = await ler()
+      let c
+      do {
+        [c] = await tx`select id, cliente_id, cliente_inferido from conversa where id = ${dela.conversa_id} for update`
+        dela = await ler()
+      } while (dela.conversa_id !== c!.id)
+      const cliente_id = c!.cliente_inferido || semProva(dela.extras) || dela.extras?.conversa_em_duvida ? null : (c!.cliente_id as string | null)
       const [n] = await tx`
         insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, enviado_por_id, backend_id, caminho, mensagem_id, metadados)
         values (${j.escritorio_id}, ${documento_id}, ${cliente_id}, 'outro', ${nome}, ${tipo}, ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${canal.conector.startsWith('whatsapp') ? 'whatsapp' : 'email'}, ${m.direcao === 'entrada' ? 'pessoa' : 'usuario'}, ${m.autor_id}, ${g.backend_id}, ${g.caminho}, ${j.mensagem_id}, '{}'::jsonb)

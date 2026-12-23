@@ -46,7 +46,7 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
       const texto = semPrefixo(f.quem, f.corpo)
       conferirTexto(texto)
-      const natureza = canal ? await conferirEnvio(d, t, c, canal) : 'resposta'
+      const natureza = canal ? await conferirEnvio(d, t, c, canal, { categoria: f.extras?.categoria }) : 'resposta'
       return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, natureza })
     })
     return { enviada: true, mensagem_id: String(mensagem_id) }

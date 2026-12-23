@@ -45,6 +45,8 @@ export interface ConfigCrm {
   tentativas_envio: number
   /** Vezes que se espera o limite do fornecedor (429) por mensagem, com intervalo crescente até 1 h. */
   esperas_do_limite: number
+  /** E o tempo máximo que ela espera por esse limite, contado da primeira recusa. */
+  limite_max_horas: number
   /** Expediente dos envios em lote quando o escritório não ligou o horário de atendimento. */
   comercial: { inicio: string; fim: string; dias: number[] }
   /** Quando sai o que o sistema manda sozinho, no fuso do escritório (proposta da coordenação ao dono). */
@@ -66,6 +68,7 @@ export const CONFIG_PADRAO: ConfigCrm = {
   midia_max_bytes: 50 * 1024 * 1024,
   tentativas_envio: 5,
   esperas_do_limite: 24,
+  limite_max_horas: 24,
   comercial: { inicio: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5] },
   avisos: { inicio: '08:00', fim: '20:00', dias: [0, 1, 2, 3, 4, 5, 6] },
   conversando_min: 60,
@@ -137,7 +140,7 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<{ alvo: Alvo; s: S }>
   /** Conferência além de `autorizar` (ex.: só Gestor de Gestão e Atendimento). Lança `ErroPermissao`. */
   conferir?: (ctx: ContextoExec, e: z.output<E>, s: S) => void
-  resumo?: (e: z.output<E>, s: S) => string
+  resumo?: (e: z.output<E>, s: S, tx: Tx) => string | Promise<string>
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
   dispensa_cartao?: (tx: Tx, e: z.output<E>, s: S) => Promise<boolean>
   quem_aprova?: (s: S) => { responsavel_id: string | null; setor_id: string | null }
@@ -236,7 +239,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
         if (cartao) {
           if (validar_apenas) return { resultado: 'ok', dados: { validado: true, exige_aprovacao: true } }
           const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, resumo: o.resumo?.(e, s) ?? o.descricao, alvo, ...quem }))
+          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo, ...quem }))
         }
         const dados = await o.executar(acao(tx, ctx, e, s, r, alvo, null, null))
         // `validar_apenas` percorre tudo e desfaz: a regra conferida é exatamente a que vale.

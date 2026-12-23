@@ -21,6 +21,8 @@ export const cnpjCerto = (bruto: string): string | null => (cnpjValido(bruto) ? 
 
 /** "SAIR" e "PARAR" (WHATSAPP.md, 3): só a mensagem inteira conta; "parar de emitir nota" não é descadastro. */
 export const ehOptOut = (texto: string) => /^(sair|parar|pare|stop|descadastrar|descadastro)$/.test(normal(texto))
+/** No e-mail vale a primeira linha: embaixo vêm a assinatura e a citação. */
+export const pedeParaSair = (texto: string, email: boolean) => ehOptOut(email ? texto.trim().split('\n')[0]! : texto)
 
 const ENCURTADORES = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|cutt\.ly|encurtador\.com\.br|rebrand\.ly|shorturl\.at)$/i
 /** Links só HTTPS e sem encurtador (WHATSAPP.md, 3). Devolve o primeiro problema. */

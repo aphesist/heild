@@ -10,6 +10,7 @@ const PREFERE = 'IdType="ImmutableId", outlook.body-content-type="text"'
 const CAMPOS = 'id,conversationId,subject,from,toRecipients,receivedDateTime,sentDateTime,isDraft,hasAttachments,body,internetMessageHeaders'
 
 const Pessoa = z.looseObject({ emailAddress: z.looseObject({ name: z.string().nullish(), address: z.string() }) })
+const Destino = z.looseObject({ emailAddress: z.looseObject({ address: z.string().nullish() }) })
 const Anexo = z.looseObject({ '@odata.type': z.string().nullish(), id: z.string(), name: z.string().nullish(), contentType: z.string().nullish(), size: z.number().nullish(), isInline: z.boolean().nullish() })
 const Mensagem = z.looseObject({
   id: z.string().min(1),
@@ -23,12 +24,13 @@ const Mensagem = z.looseObject({
   body: z.looseObject({ contentType: z.string(), content: z.string() }).nullish(),
   internetMessageHeaders: z.array(z.looseObject({ name: z.string(), value: z.string() })).nullish(),
 })
+const Rascunho = z.looseObject({ id: z.string().min(1), conversationId: z.string().min(1), toRecipients: z.array(Destino).nullish(), ccRecipients: z.array(Destino).nullish(), bccRecipients: z.array(Destino).nullish() })
 const Guardada = z.looseObject({ mensagem: Mensagem, anexos: z.array(Anexo), enviada: z.boolean() })
 const Pagina = z.looseObject({ value: z.array(z.looseObject({ id: z.string() })), '@odata.nextLink': z.url().nullish(), '@odata.deltaLink': z.url().nullish() })
 const PASTAS = [['entrada', 'inbox'], ['enviados', 'sentitems']] as const
 
 export function adaptadorGraph(): AdaptadorCanal {
-  const pedir = (x: ContextoCanal, metodo: 'GET' | 'POST', url: string, corpo?: unknown, max_bytes?: number) =>
+  const pedir = (x: ContextoCanal, metodo: 'GET' | 'POST' | 'DELETE', url: string, corpo?: unknown, max_bytes?: number) =>
     x.http({ metodo, url, cabecalhos: { prefer: PREFERE, ...(corpo === undefined ? {} : { 'content-type': 'application/json' }) }, ...(corpo === undefined ? {} : { corpo: JSON.stringify(corpo) }), autenticacao: AUT, max_bytes, tempo_ms: 60_000 })
   const conferir = async (x: ContextoCanal) => {
     const p = lerJson(await pedir(x, 'GET', `${API}?$select=mail,userPrincipalName`), z.looseObject({ mail: z.string().nullish(), userPrincipalName: z.string().nullish() }))
@@ -52,7 +54,13 @@ export function adaptadorGraph(): AdaptadorCanal {
         ...(s.anexos.length ? { attachments: s.anexos.map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.nome, contentType: a.mime, contentBytes: Buffer.from(a.bytes).toString('base64') })) } : {}),
       }
       // Rascunho e envio em dois passos: o `sendMail` direto não devolve o id da mensagem.
-      const rascunho = await antesDeEnviar(async () => lerJson(await pedir(x, 'POST', s.responde_a ? `${API}/messages/${encodeURIComponent(s.responde_a)}/createReply` : `${API}/messages`, s.responde_a ? { message: mensagem } : mensagem), z.looseObject({ id: z.string().min(1), conversationId: z.string().min(1) })))
+      const rascunho = await antesDeEnviar(async () => lerJson(await pedir(x, 'POST', s.responde_a ? `${API}/messages/${encodeURIComponent(s.responde_a)}/createReply` : `${API}/messages`, s.responde_a ? { message: mensagem } : mensagem), Rascunho))
+      // A resposta nasce do e-mail recebido, e o Reply-To dele quem escreve é quem mandou: só sai para o contato.
+      const para = [rascunho.toRecipients, rascunho.ccRecipients, rascunho.bccRecipients].flatMap((l) => l ?? []).map((r) => r.emailAddress.address?.toLowerCase())
+      if (para.length !== 1 || para[0] !== s.chat_id.toLowerCase()) {
+        await pedir(x, 'DELETE', `${API}/messages/${encodeURIComponent(rascunho.id)}`).catch(() => null)
+        throw new ErroConector('RECUSADO', 'O provedor preparou a resposta para outro endereço. Ela não saiu.', { codigo_externo: 'OUTRO_DESTINATARIO' })
+      }
       const e = await pedir(x, 'POST', `${API}/messages/${encodeURIComponent(rascunho.id)}/send`)
       duvidaNoEnvio(e)
       if (e.status !== 202) lerJson(e, z.never())
