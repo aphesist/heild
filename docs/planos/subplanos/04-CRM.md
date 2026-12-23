@@ -951,3 +951,26 @@ Achados das sessões que constroem o CRM (tela e servidor), aceitos pela coorden
 - **Fora do horário (completa A.12).** A resposta automática usa o texto próprio do escritório e assina com o nome do número. Horário por setor e feriados já aparecem na tela; no servidor entram depois, com os feriados tirados do calendário do escritório.
 - **Conversa sem setor.** Enquanto está na triagem, só Gestão e Atendimento leem a conversa; depois do repasse, o setor de destino.
 
+### A.15 As dez categorias de envio e o remetente não confirmado (23/12/2026)
+
+Fechado pelas sessões de construção da tela e do servidor e aceito pela coordenação; completa A.11 e a P2.
+
+- **As categorias de envio ao cliente são dez, com os mesmos identificadores na tela e no servidor, e todas nascem em "aprovação no cartão".**
+
+  | Tipo | Identificador | Nome na tela |
+  | --- | --- | --- |
+  | Aviso | `guia_emitida` | Guia emitida |
+  | Aviso | `documento_faltando` | Documento faltando |
+  | Aviso | `prazo_chegando` | Prazo chegando |
+  | Aviso | `tarefa_concluida` | Serviço concluído |
+  | Aviso | `admissao_feita` | Admissão feita |
+  | Resposta | `resposta_guia` | Guia ou documento já emitido (cobre o reenvio de documento visível da P2) |
+  | Resposta | `resposta_prazo` | Data de vencimento |
+  | Resposta | `resposta_documento` | Documento recebido |
+  | Resposta | `resposta_andamento` | Andamento de um serviço |
+  | Resposta | `resposta_factual` | Pergunta frequente |
+
+- **Pergunta frequente não responde dado de cliente.** É texto fixo, escrito e aprovado pelo escritório, igual para todo cliente (endereço, horário, como enviar documento). Tudo o que tem data, valor ou situação de um cliente (vencimento, guia, parcela, pendência) sai de uma das outras quatro respostas, com o dado daquele cliente, ou vira rascunho com aprovação. A separação é travada em código, não deixada à escolha do modelo.
+- **E-mail de remetente não confirmado.** A mensagem fica marcada e a conversa mostra o aviso. Enquanto a marca existir, o sistema não envia resposta automática nem resposta de integrante com dado do cliente, e não deixa anexar documento ao cliente a partir dela. Uma pessoa (nunca um integrante) confirma o remetente pela operação `conversa.confirmar_remetente`, que registra quem confirmou e quando e vale só para as mensagens que já chegaram.
+- **Mensagem editada no aparelho.** Aparece como "editada", com o original guardado e à vista; nada se apaga.
+
