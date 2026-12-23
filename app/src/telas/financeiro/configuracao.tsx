@@ -6,11 +6,13 @@ import { EstadoErro, SeloDemonstracao, useAcao, useConfirmar, ValorEditavel } fr
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import { banco as bancoDeDados } from '@/nucleo/banco'
 import type { PassoRegua, PoliticaFinanceira } from '@/nucleo/modelo/financeiro'
 import { repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
+import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
 
@@ -183,58 +185,53 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
   )
 }
 
-/** S07-A46 · NFS-e do escritório: emissor, série, quando emitir, reembolso e `nfse_por_servico`. */
+const emissoresNfse = ['Emissor Nacional (NFS-e padrão nacional)', 'Integrador (município fora do padrão)'].map((x) => ({ valor: x, rotulo: x }))
+const enviosNfse = [
+  { valor: 'com_a_cobranca', rotulo: 'com a cobrança' },
+  { valor: 'apos_liquidacao', rotulo: 'após o pagamento' },
+]
+const reembolsosNfse = [
+  { valor: 'recibo_separado', rotulo: 'recibo separado, fora da nota' },
+  { valor: 'na_nota', rotulo: 'dentro da nota' },
+]
+
+/** S07-A46 · NFS-e do escritório: emissor, série, quando emitir, reembolso e `nfse_por_servico`, cada um editável no lugar. */
 export function ConfigNfse({ onFechar }: Fechar) {
-  const { politica, salvar } = usePolitica()
-  const [d, setD] = useState(politica?.nfse)
-  if (!politica || !d) return null
+  const { politica } = usePolitica()
+  const executar = useAcao()
+  if (!politica) return null
+  const d = politica.nfse
+  type Nfse = PoliticaFinanceira['nfse']
+  const gravar = (patch: Partial<Nfse>, texto: string) => repos.politicasFinanceiras.atualizar(politica.id, { nfse: { ...d, ...patch } }, { texto: `NFS-e do escritório: ${texto}` })
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo="NFS-e do escritório"
-      descricao="A nota de cada honorário, mensal e extra, pelo padrão nacional. Erro no emissor volta como cartão para corrigir e reemitir."
-      acao="Salvar"
-      onAcao={() => salvar({ nfse: d }, `NFS-e do escritório: ${d.nfse_por_servico ? 'uma nota por serviço' : 'vários itens na mesma nota'}, emissão ${d.envio === 'com_a_cobranca' ? 'com a cobrança' : 'após a liquidação'}`) && onFechar()}
-    >
-      <Campo rotulo="Onde emite">{(id) => <CampoEscolha id={id} valor={d.emissor} onMudar={(v) => setD({ ...d, emissor: v })} opcoes={['Emissor Nacional (NFS-e padrão nacional)', 'Integrador (município fora do padrão)'].map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
-      <div className="grid grid-cols-2 gap-3">
-        <Campo rotulo="Série">{(id) => <CampoTexto id={id} valor={d.serie} onMudar={(v) => setD({ ...d, serie: v })} />}</Campo>
-        <Campo rotulo="Última emitida">{() => <p className="text-sm tabular-nums">{d.serie}/{d.ultimo_numero}</p>}</Campo>
-      </div>
-      <Campo rotulo="Certificado">{() => <p className="text-sm">{d.certificado}</p>}</Campo>
-      <Campo rotulo="Quando emitir">
-        {() => (
-          <Segmentado
-            rotulo="Quando emitir"
-            valor={d.envio}
-            onMudar={(v) => setD({ ...d, envio: v })}
-            opcoes={[
-              { valor: 'com_a_cobranca', rotulo: 'Com a cobrança' },
-              { valor: 'apos_liquidacao', rotulo: 'Após o pagamento' },
-            ]}
-          />
-        )}
-      </Campo>
+    <GavetaFormulario aberta onFechar={onFechar} titulo="NFS-e do escritório" descricao="A nota de cada honorário, mensal e extra, pelo padrão nacional. Erro no emissor volta como cartão para corrigir e reemitir." acao="Fechar" onAcao={onFechar}>
+      <dl className="divide-border/70 divide-y">
+        <Propriedade rotulo="Onde emite">
+          <ValorEditavel rotulo="Onde emite" valor={d.emissor} config={{ tipo: 'escolha', opcoes: emissoresNfse, outra: false }} onMudar={(v) => gravar({ emissor: v }, `emissão por ${v}`)} />
+        </Propriedade>
+        <Propriedade rotulo="Série">
+          <ValorEditavel rotulo="Série" valor={d.serie} config={{ tipo: 'texto', validar: (v) => (v.trim() ? null : 'Escreva a série.') }} className="tabular-nums" onMudar={(v) => gravar({ serie: v.trim() }, `série ${v.trim()}`)} />
+        </Propriedade>
+        <Propriedade rotulo="Última emitida">
+          <span className="tabular-nums">
+            {d.serie}/{d.ultimo_numero}
+          </span>
+        </Propriedade>
+        <Propriedade rotulo="Certificado">{d.certificado}</Propriedade>
+        <Propriedade rotulo="Quando emitir">
+          <ValorEditavel rotulo="Quando emitir" valor={d.envio as string} config={{ tipo: 'escolha', opcoes: enviosNfse, outra: false }} onMudar={(v) => gravar({ envio: v as Nfse['envio'] }, `emissão ${enviosNfse.find((o) => o.valor === v)?.rotulo}`)} />
+        </Propriedade>
+        <Propriedade rotulo="Reembolso de despesas">
+          <ValorEditavel rotulo="Reembolso de despesas" valor={d.reembolso as string} config={{ tipo: 'escolha', opcoes: reembolsosNfse, outra: false }} onMudar={(v) => gravar({ reembolso: v as Nfse['reembolso'] }, `reembolso ${reembolsosNfse.find((o) => o.valor === v)?.rotulo}`)} />
+          <span className="text-muted-foreground block text-xs">Se entra na base do ISS depende do município [a confirmar]; o padrão é o recibo separado (09, 4.6).</span>
+        </Propriedade>
+      </dl>
       <Interruptor
         ligado={d.nfse_por_servico}
-        onMudar={(v) => setD({ ...d, nfse_por_servico: v })}
+        onMudar={(v) => executar(() => gravar({ nfse_por_servico: v }, v ? 'uma nota por serviço' : 'vários itens na mesma nota'), { sucesso: v ? 'Uma NFS-e por serviço.' : 'Vários itens na mesma nota.' })}
         rotulo="Uma NFS-e por serviço (nfse_por_servico)"
         detalhe={`Padrão ligado: a fatura é uma só, mas contábil (17.19) e BPO (17.02) saem em notas separadas, cada uma com a própria tributação. ${d.regra}.`}
       />
-      <Campo rotulo="Reembolso de despesas" ajuda="Se entra na base do ISS depende do município [a confirmar]; o padrão é recibo separado, fora da nota (09, 4.6).">
-        {() => (
-          <Segmentado
-            rotulo="Reembolso"
-            valor={d.reembolso}
-            onMudar={(v) => setD({ ...d, reembolso: v })}
-            opcoes={[
-              { valor: 'recibo_separado', rotulo: 'Recibo separado' },
-              { valor: 'na_nota', rotulo: 'Na nota' },
-            ]}
-          />
-        )}
-      </Campo>
     </GavetaFormulario>
   )
 }
@@ -242,26 +239,19 @@ export function ConfigNfse({ onFechar }: Fechar) {
 const rotuloTom: Record<PassoRegua['tom'], string> = { lembrete: 'lembrete', cordial: 'cordial', firme: 'firme', gestor: 'aviso ao Gestor', formal: 'aviso formal', pausa: 'pausa parcial' }
 const rotuloQuem: Record<PassoRegua['quem'], string> = { sozinho: 'integrante sozinho', gestor: 'cartão ao Gestor', administrador: 'cartão ao Administrador' }
 
-/** S07-A21 · Um passo da régua de honorários (dias e texto). */
-export function EditarPassoRegua({ p, onFechar, onSalvar, onExcluir }: Fechar & { p?: PassoRegua; onSalvar: (p: PassoRegua) => void; onExcluir?: () => void }) {
-  const [d, setD] = useState<PassoRegua>(p ?? { id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
+/** S07-A21 · Passo novo da régua de honorários (dias e texto); os que existem se editam no lugar. */
+export function NovoPassoRegua({ onFechar, onSalvar }: Fechar & { onSalvar: (p: PassoRegua) => void }) {
+  const [d, setD] = useState<PassoRegua>({ id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
   const quando = d.dias < 0 ? `${-d.dias} dias antes` : d.dias === 0 ? 'no vencimento' : `${d.dias} dias depois`
   return (
     <GavetaFormulario
       aberta
       onFechar={onFechar}
-      titulo={p ? 'Editar passo da régua' : 'Novo passo da régua'}
+      titulo="Novo passo da régua"
       descricao="Vale para todos os clientes; quem está em acordo, contestou ou informou pagamento sai da régua até resolver. Documento nunca é retido."
       acao="Salvar"
       acaoDesabilitada={!d.texto.trim()}
       onAcao={() => onSalvar(d)}
-      secundaria={
-        onExcluir ? (
-          <Button type="button" variant="ghost" className="text-destructive-text rounded-full" onClick={onExcluir}>
-            <TrashIcon /> Tirar da régua
-          </Button>
-        ) : undefined
-      }
     >
       <Campo rotulo={`Quando: ${quando} (${rotuloDia(d.dias)})`}>{(id) => <input id={id} type="range" min={-10} max={60} value={d.dias} onChange={(e) => setD({ ...d, dias: Number(e.target.value) })} className="accent-foreground w-full" />}</Campo>
       <Campo rotulo="Canal">{(id) => <CampoEscolha id={id} valor={d.canal} onMudar={(v) => setD({ ...d, canal: v })} opcoes={(['WhatsApp', 'e-mail', 'WhatsApp e e-mail', 'app'] as const).map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
@@ -273,6 +263,7 @@ export function EditarPassoRegua({ p, onFechar, onSalvar, onExcluir }: Fechar & 
         {(id) => <CampoArea id={id} valor={d.texto} onMudar={(v) => setD({ ...d, texto: v })} />}
       </Campo>
       <Interruptor ligado={d.ativo} onMudar={(v) => setD({ ...d, ativo: v })} rotulo="Passo ativo" />
+      <Falta itens={[!d.texto.trim() && 'a mensagem']} />
     </GavetaFormulario>
   )
 }
@@ -290,7 +281,7 @@ function gravarRegua(politica: PoliticaFinanceira, mudar: (regua: PassoRegua[]) 
  * edita no lugar e grava na política; o interruptor liga e desliga o passo e a
  * lixeira tira da régua (com "Desfazer"). Passo novo é no botão de quem usa.
  */
-export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceira; editavel: boolean; /** Antigo (lápis por passo): sem uso, a edição agora é no lugar. */ onEditar?: (p?: PassoRegua) => void }) {
+export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceira; editavel: boolean }) {
   const executar = useAcao()
   const mudar = (p: PassoRegua, patch: Partial<PassoRegua>, resumo: string) => gravarRegua(politica, (r) => r.map((x) => (x.id === p.id ? { ...x, ...patch } : x)), `Régua: passo ${rotuloDia(p.dias)} editado: ${resumo}`)
   return (
@@ -311,7 +302,8 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
               </span>
               <span className="text-muted-foreground block text-xs">
                 <ValorEditavel rotulo="Quem age" valor={p.quem} config={{ tipo: 'escolha', opcoes: (Object.keys(rotuloQuem) as PassoRegua['quem'][]).map((x) => ({ valor: x, rotulo: rotuloQuem[x] })), outra: false }} desabilitado={!editavel} onMudar={(v) => mudar(p, { quem: v }, rotuloQuem[v])} />
-                {' · '}
+              </span>
+              <span className="text-muted-foreground mt-0.5 block text-xs">
                 <ValorEditavel rotulo="Mensagem" valor={p.texto} vazio="escrever a mensagem" config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva a mensagem.') }} desabilitado={!editavel} onMudar={(v) => mudar(p, { texto: v.trim() }, 'mensagem')} />
               </span>
             </span>
@@ -346,7 +338,7 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
   const pct = (n: number) => `${n.toLocaleString('pt-BR')}%`
   if (novo)
     return (
-      <EditarPassoRegua
+      <NovoPassoRegua
         onFechar={() => setNovo(false)}
         onSalvar={(p) => {
           if (executar(() => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} criado`), { sucesso: `Passo ${rotuloDia(p.dias)} na régua.` })) setNovo(false)
@@ -418,10 +410,10 @@ export function ConectarConta({ onFechar, renovar }: Fechar & { renovar?: string
   }
   const concluir = () => {
     const ate = '2027-11-18'
-    if (conta) executar(() => repos.contasBancarias.atualizar(conta.id, { situacao: 'ativa', consentimento_ate: ate, saldo_em: new Date().toISOString() }, { texto: `Consentimento Open Finance de ${conta.nome} renovado até ${dataCurta(ate)}/2027` }), { sucesso: `${conta.nome}: consentimento renovado por 12 meses.` })
+    if (conta) executar(() => repos.contasBancarias.atualizar(conta.id, { situacao: 'ativa', consentimento_ate: ate, saldo_em: agoraDemo() }, { texto: `Consentimento Open Finance de ${conta.nome} renovado até ${dataCurta(ate)}/2027` }), { sucesso: `${conta.nome}: consentimento renovado por 12 meses.` })
     else
       for (const c of contas)
-        executar(() => repos.contasBancarias.criar({ titular_tipo: 'escritorio', nome: `${banco} ${c === 'cartão empresarial' ? 'Cartão' : 'PJ'}`, banco, tipo: c === 'cartão empresarial' ? 'cartao' : 'corrente', conta_mascarada: '•••' + String(Math.floor(Math.random() * 900) + 100), origem: 'open_finance', saldo: c === 'cartão empresarial' ? -1240 : 12_480, saldo_em: new Date().toISOString(), situacao: 'ativa', consentimento_ate: ate }), { sucesso: `${banco} conectado: os últimos 90 dias de extrato entram para conciliar.` })
+        executar(() => repos.contasBancarias.criar({ titular_tipo: 'escritorio', nome: `${banco} ${c === 'cartão empresarial' ? 'Cartão' : 'PJ'}`, banco, tipo: c === 'cartão empresarial' ? 'cartao' : 'corrente', conta_mascarada: '•••' + String(Math.floor(Math.random() * 900) + 100), origem: 'open_finance', saldo: c === 'cartão empresarial' ? -1240 : 12_480, saldo_em: agoraDemo(), situacao: 'ativa', consentimento_ate: ate }), { sucesso: `${banco} conectado: os últimos 90 dias de extrato entram para conciliar.` })
     onFechar()
   }
   return (
@@ -551,33 +543,35 @@ export function PlanoContas({ onFechar }: Fechar) {
   )
 }
 
-/** S07-A50 · Alçadas de aprovação: por valor e papel. */
-export function Alcadas({ onFechar }: Fechar) {
-  const { politica, salvar } = usePolitica()
-  const [gestor, setGestor] = useState(String(politica?.limite_gestor ?? 5000))
-  const [dois, setDois] = useState(String(politica?.limite_dois_aprovadores ?? 10000))
-  const g = numero(gestor)
-  const d = numero(dois)
-  const erro = d <= g ? 'O limite de dois aprovadores precisa ser maior que o do Gestor.' : undefined
+/**
+ * Os três degraus da alçada, com o valor editável no lugar (Administrador): a
+ * mesma peça na lateral de Contas a pagar e em Configurar. Os limites se
+ * seguram um no outro: o de dois aprovadores é sempre maior que o do Gestor.
+ */
+export function DegrausAlcada({ editavel }: { editavel: boolean }) {
+  const { politica } = usePolitica()
+  if (!politica) return null
+  const g = politica.limite_gestor
+  const d = politica.limite_dois_aprovadores
+  const gravar = (patch: Partial<PoliticaFinanceira>, texto: string) => repos.politicasFinanceiras.atualizar(politica.id, patch, { texto: `Alçadas: ${texto}` })
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo="Alçadas de aprovação"
-      descricao="Quem aprova cada conta, acordo e ajuste antes de executar. O integrante Financeiro captura e prepara; pagar é sempre de uma pessoa, e a liberação final é no banco."
-      acao="Salvar"
-      acaoDesabilitada={!!erro || g <= 0}
-      onAcao={() => salvar({ limite_gestor: g, limite_dois_aprovadores: d }, `Alçadas: Gestor do Financeiro até ${brl(g)}; dois aprovadores acima de ${brl(d)}`) && onFechar()}
-    >
-      <Campo rotulo="Gestor com o setor Financeiro aprova até (R$)">{(id) => <CampoTexto id={id} valor={gestor} onMudar={setGestor} />}</Campo>
-      <Campo rotulo="Acima disso, o Administrador. Dois aprovadores (Administrador + segundo sócio) acima de (R$)" erro={erro}>
-        {(id) => <CampoTexto id={id} valor={dois} onMudar={setDois} />}
-      </Campo>
-      <ul className="bg-sunken/60 flex flex-col gap-1 rounded-lg p-3 text-sm">
-        <li>até {brl(g)}: Gestor com o setor Financeiro (ou o Administrador)</li>
-        <li>até {brl(d)}: Administrador</li>
-        <li>acima de {brl(d)}: Administrador e segundo sócio</li>
-      </ul>
+    <dl className="divide-border/70 divide-y">
+      <Propriedade rotulo="Gestor do Financeiro">
+        até <ValorEditavel rotulo="Gestor com o setor Financeiro aprova até" valor={g} config={{ tipo: 'dinheiro', min: 1, max: d - 0.01 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravar({ limite_gestor: n }, `Gestor do Financeiro até ${brl(n)}`)} />
+      </Propriedade>
+      <Propriedade rotulo="Administrador">
+        até <ValorEditavel rotulo="Dois aprovadores acima de" valor={d} config={{ tipo: 'dinheiro', min: g + 0.01 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravar({ limite_dois_aprovadores: n }, `dois aprovadores acima de ${brl(n)}`)} />
+      </Propriedade>
+      <Propriedade rotulo="Acima disso">Administrador e segundo sócio</Propriedade>
+    </dl>
+  )
+}
+
+/** S07-A50 · Alçadas de aprovação: por valor e papel, cada limite editável no lugar. */
+export function Alcadas({ onFechar }: Fechar) {
+  return (
+    <GavetaFormulario aberta onFechar={onFechar} titulo="Alçadas de aprovação" descricao="Quem aprova cada conta, acordo e ajuste antes de executar. O integrante Financeiro captura e prepara; pagar é sempre de uma pessoa, e a liberação final é no banco." acao="Fechar" onAcao={onFechar}>
+      <DegrausAlcada editavel />
     </GavetaFormulario>
   )
 }

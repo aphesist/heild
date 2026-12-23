@@ -15,7 +15,9 @@ import { useTabela } from '@/nucleo/react'
 import { agora, eventoBpo, repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
 import { BancosEmpresa, FornecedoresEmpresa } from './BancosFornecedores'
-import { BotaoErp, brl, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
+import { Falta, BotaoErp, brl, plural, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
+import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, contaAberta, dataCurta, dataHora, hojeBpo, quando, rotuloModoErp, rotuloModoPagamento, rotuloSituacaoPerfil, useEmpresaBpo, type EmpresaVista } from './dados'
 import { ImplantacaoBpo, passosImplantacao, SaidaBpo } from './ImplantacaoBpo'
 import { textoCaptura, usePedirBpo } from './integrantes'
@@ -265,7 +267,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                   </Propriedade>
                   <Propriedade rotulo="A pagar em aberto">{`${e.contas.filter(contaAberta).length} contas · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
                   <Propriedade rotulo="Lotes com o cliente">{e.lotesAbertos.length ? e.lotesAbertos.map((l) => `${brl(l.total)} (expira ${quando(l.expira_em.slice(0, 10))})`).join(' · ') : 'nenhum'}</Propriedade>
-                  <Propriedade rotulo="Fila">{`${e.fila.length} itens · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
+                  <Propriedade rotulo="Fila">{`${plural(e.fila.length, 'item', 'itens')} · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
                   <Propriedade rotulo="SLA do mês">{`${perfil.sla.mes}% (meta ${perfil.sla.meta}%)`}</Propriedade>
                 </dl>
                 <div className="flex flex-wrap gap-2">
@@ -355,7 +357,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
               <Propriedade rotulo="Janela do lote">{`${perfil.janela.abertura} · ${perfil.janela.dias}`}</Propriedade>
               <Propriedade rotulo="Termo de dados">{perfil.termo_aceito_em ? `aceito em ${dataCurta(perfil.termo_aceito_em)}/${perfil.termo_aceito_em.slice(0, 4)}${x.termo?.aceito_por ? ` por ${x.termo.aceito_por}` : ''}` : x.termo ? 'enviado, aguardando o aceite' : 'pendente'}</Propriedade>
               <Propriedade rotulo="Paralelo até">
-                <ValorEditavel rotulo="Paralelo até" valor={perfil.paralelo_ate ?? ''} vazio="fora do paralelo" config={{ tipo: 'data' }} formatar={(v) => (v ? dataCurta(v) : 'fora do paralelo')} desabilitado={!editavel} className="tabular-nums" onMudar={(v) => gravarPerfil(`paralelo até ${dataCurta(v)}`, () => ({ paralelo_ate: v }))} />
+                <ValorEditavel rotulo="Paralelo até" valor={perfil.paralelo_ate ?? ''} vazio="fora do paralelo" config={{ tipo: 'data', limpar: 'Fora do paralelo' }} formatar={(v) => (v ? dataCurta(v) : 'fora do paralelo')} desabilitado={!editavel} className="tabular-nums" onMudar={(v) => (v ? gravarPerfil(`paralelo até ${dataCurta(v)}`, () => ({ paralelo_ate: v })) : gravarPerfil('fora do paralelo', (p) => ({ paralelo_ate: null, ...(p.situacao === 'paralelo' ? { situacao: 'onboarding' as const } : {}) })))} />
               </Propriedade>
               <Propriedade rotulo="Bancos">{e?.bancos.map((b) => b.nome).join(', ') || 'nenhum conectado'}</Propriedade>
             </dl>
@@ -453,7 +455,7 @@ export function HistoricoEmpresa({ clienteId }: { clienteId: string }) {
       <ol className="flex flex-col gap-1.5 text-sm" aria-label="Histórico da empresa">
         {visiveis.map((ev) => (
           <li key={ev.id} className="flex gap-3">
-            <span className="text-muted-foreground w-24 shrink-0 text-xs tabular-nums">{dataHora(ev.criado_em)}</span>
+            <span className="text-muted-foreground w-24 shrink-0 text-xs tabular-nums">{dataHora(noDiaDoRegistro(ev.criado_em))}</span>
             <span className="min-w-0 flex-1">
               {ev.texto}
               {ev.ator_nome && <span className="text-muted-foreground"> · {ev.ator_nome}</span>}
@@ -525,15 +527,29 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
   const equipe = useEquipeBpo()
   const executar = useAcao()
   const candidatos = tCliente.filter((c) => !c.arquivado_em && !tPerfil.some((p) => p.cliente_id === c.id && p.situacao !== 'encerrado'))
+  // O erro só aparece depois que a pessoa mexe no campo: formulário recém-aberto não acusa ninguém.
+  const [mexeu, setMexeu] = useState({ nome: false, documento: false })
   const [r, setR] = useState({ cliente: '', nome: '', documento: '', analista: '', responsavel: '', modo: 'M1' as BpoPerfil['modo_pagamento'] })
   useEffect(() => {
     if (aberta && inicial) setR((x) => ({ ...x, cliente: inicial }))
   }, [aberta, inicial])
   const novo = r.cliente === '' || r.cliente === '_novo'
   const erroNome = novo && !r.nome.trim() ? 'Informe a razão social.' : undefined
-  const doc = r.documento.replace(/\D/g, '')
-  const duplicado = novo && doc.length >= 11 ? tCliente.find((c) => c.documento.replace(/\D/g, '') === doc) : undefined
-  const erroDoc = novo && !r.documento.trim() ? 'Informe o CNPJ.' : novo && doc.length !== 14 && doc.length !== 11 ? 'CNPJ com 14 dígitos (ou CPF com 11).' : duplicado ? `Já cadastrado: ${duplicado.codigo} · ${duplicado.nome}. Escolha na lista acima (o cadastro é um só).` : undefined
+  // CNPJ pela regra única (numérico ou alfanumérico); o que não é CNPJ pode ser um CPF.
+  const cpf = (x: string) => (normalizarCnpj(x) || /[a-z]/i.test(x) ? '' : x.replace(/\D/g, ''))
+  const ehCpf = cpf(r.documento).length === 11
+  const duplicado = novo ? tCliente.find((c) => mesmoCnpj(c.documento, r.documento) || (ehCpf && cpf(c.documento) === cpf(r.documento))) : undefined
+  const erroDoc = !novo
+    ? undefined
+    : !r.documento.trim()
+      ? 'Informe o CNPJ.'
+      : duplicado
+        ? `Já cadastrado: ${duplicado.codigo} · ${duplicado.nome}. Escolha na lista acima (o cadastro é um só).`
+        : ehCpf || cnpjValido(r.documento)
+          ? undefined
+          : normalizarCnpj(r.documento)
+            ? 'Os dígitos verificadores do CNPJ não conferem.'
+            : 'CNPJ com 14 letras e números (ou CPF com 11 dígitos).'
   const analista = r.analista || equipe.find((u) => u.papel !== 'administrador')?.nome || equipe[0]?.nome || ''
   const responsavel = r.responsavel || equipe.find((u) => u.vinculos.some((v) => v.setor === 'bpo_financeiro' && v.modo === 'gestao'))?.nome || equipe[0]?.nome || ''
   return (
@@ -548,7 +564,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
         const id = executar(() => {
           let clienteId = r.cliente
           if (novo) {
-            const c = repos.clientes.criar({ tipo: 'pj', codigo: String(800 + tCliente.length), documento: r.documento.trim(), nome: r.nome.trim(), estado_ciclo: 'em_implantacao', estado_ciclo_desde: hojeBpo, regime: 'simples' as Regime, servicos_contratados: ['bpo'], extras: { servicos_definidos: true } }, { texto: `Cadastrou ${r.nome.trim()} para o BPO` })
+            const c = repos.clientes.criar({ tipo: 'pj', codigo: String(800 + tCliente.length), documento: formatarCnpj(r.documento), nome: r.nome.trim(), estado_ciclo: 'em_implantacao', estado_ciclo_desde: hojeBpo, regime: 'simples' as Regime, servicos_contratados: ['bpo'], extras: { servicos_definidos: true } }, { texto: `Cadastrou ${r.nome.trim()} para o BPO` })
             clienteId = c.id
           } else {
             const c = banco.obter('cliente', clienteId)!
@@ -590,11 +606,11 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
       </Campo>
       {novo && (
         <>
-          <Campo rotulo="Razão social" erro={erroNome}>
-            {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} />}
+          <Campo rotulo="Razão social" ajuda={erroNome && 'Obrigatória para começar.'} erro={mexeu.nome ? erroNome : undefined}>
+            {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => (setMexeu((m) => ({ ...m, nome: true })), setR((x) => ({ ...x, nome: v })))} />}
           </Campo>
-          <Campo rotulo="CNPJ" erro={erroDoc}>
-            {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => setR((x) => ({ ...x, documento: v }))} />}
+          <Campo rotulo="CNPJ" ajuda={erroDoc && 'Obrigatório para começar.'} erro={mexeu.documento ? erroDoc : undefined}>
+            {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => (setMexeu((m) => ({ ...m, documento: true })), setR((x) => ({ ...x, documento: v })))} />}
           </Campo>
         </>
       )}
@@ -623,6 +639,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
       <Badge variant="outline" className="w-fit">
         <BankIcon /> Bancos e ERP conectam na ficha, durante a implantação
       </Badge>
+      <Falta itens={[!!erroNome && 'a razão social', !!erroDoc && (r.documento.trim() ? 'corrigir o CNPJ' : 'o CNPJ'), !analista && 'o analista']} />
     </GavetaFormulario>
   )
 }
