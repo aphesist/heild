@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ErroConector, type ContextoConector, type DefinicaoConector, type PedidoChamada, type RespostaChamada } from '@heild/conectores'
+import type { Tx } from '@heild/processos'
+import type { NomeEscrita } from './entradas.ts'
 
 /**
  * As duas portas para fora. O Financeiro nunca fala HTTP: pede uma capacidade.
@@ -16,6 +18,17 @@ export interface PortaConectores {
 export const portaDaEstrutura = (chamar: (p: PedidoChamada & { conexao_id?: string }) => Promise<RespostaChamada>): PortaConectores => ({
   chamar: ({ conexao_ref, configuracao: _c, ambiente: _a, ...p }) => chamar({ ...p, ...(conexao_ref ? { conexao_id: conexao_ref } : {}) }),
 })
+
+/**
+ * Os cartões que a fila pede. Quem cria e quem cancela é o executor (servidor/src/cartoes-do-sistema.ts):
+ * nenhum arquivo deste pacote escreve em `cartao_aprovacao`.
+ */
+export interface PortaCartoes {
+  /** Pede `operacao` em nome do sistema, na transação da fila. `recusa`: a regra não deixa, ou não há quem decida. */
+  pedir(tx: Tx, escritorio_id: string, operacao: NomeEscrita, entrada: Record<string, unknown>): Promise<{ cartao_id: string } | { recusa: string; codigo: string }>
+  /** Só os que o sistema pediu e ninguém decidiu. */
+  cancelar(tx: Tx, escritorio_id: string, cartao_ids: string[], motivo: string): Promise<void>
+}
 
 /** Emissão da NFS-e do escritório. Encaixa em `pacotes/notas` quando ele existir (E4-A). */
 export interface PedidoNota {

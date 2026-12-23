@@ -8,6 +8,9 @@
  */
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
 import { extensaoFinanceiro } from '@heild/financeiro'
+// O cartão de aprovação só nasce pelo executor, que é do servidor.
+import { encaixarFila } from '../../../servidor/src/b2.ts'
+import { cartoesDoSistema } from '../../../servidor/src/cartoes-do-sistema.ts'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
@@ -20,8 +23,9 @@ const p = await criarProcessos({
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
   // E7-B: as portas (conectores e notas) entram aqui quando a E4-A ligar a execução.
-  extensoes: [extensaoIntegrantes(), extensaoFinanceiro()],
+  extensoes: [extensaoIntegrantes(), extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })],
 })
+encaixarFila(p)
 await p.iniciarWorkers()
 console.log(`Worker dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
 for (const sinal of ['SIGTERM', 'SIGINT'] as const) {

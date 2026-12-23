@@ -29,6 +29,7 @@ import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { cancelarCartoesDoSistema } from './cancelar-cartao.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
@@ -275,6 +276,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
       anotar(tabela, paraJson(nova))
     }
   }
+  for (const c of bs.cancelamentos) for (const l of await cancelarCartoesDoSistema(tx, esc, c.cartao_ids, c.motivo)) anotar('cartao_aprovacao', l)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
@@ -346,7 +348,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const dono = ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
   const { pode_aprovar, alcada } = await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
-  const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
+  // Pedido do sistema (a régua) atravessa o fim de semana; o de quem está trabalhando vale 48 horas.
+  const expira = new Date(Date.now() + (ator.tipo === 'sistema' ? 120 : 48) * 3600_000).toISOString()
   const resumo = e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {

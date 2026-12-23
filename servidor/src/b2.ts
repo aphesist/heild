@@ -61,6 +61,12 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
     extensoes: [extensaoIntegrantes(), extensaoFinanceiro()],
   })
+  encaixarFila(p)
+  return p
+}
+
+/** Os jobs e os eventos do executor na fila deste processo. A API e o worker que pede cartão (E7-B) usam. */
+export function encaixarFila(p: Processos) {
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
       await p.boss.send(j.fila, j.dados, {
@@ -72,7 +78,6 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     },
     aoGravarEvento: (tx: Tx, esc, id, resultado) => p.eventos.aoGravarEvento(tx as never, esc, id, resultado),
   })
-  return p
 }
 
 export async function desligarProcessos(p: Processos | null) {

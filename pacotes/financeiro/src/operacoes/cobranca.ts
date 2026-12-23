@@ -58,8 +58,7 @@ export function cancelarCartoesDaRegua(cobranca_id: string, motivo: string): [st
   const atual = banco().decisao?.cartao_id
   for (const p of banco().lerPor('passo_regua', 'cobranca_id', cobranca_id)) {
     if (p.situacao !== 'cartao') continue
-    const c = p.cartao_id && p.cartao_id !== atual ? banco().obter('cartao_aprovacao', p.cartao_id) : undefined
-    if (c?.status === 'pendente') r.push(['cartao_aprovacao', { ...c, status: 'cancelado', comentario: motivo }])
+    if (p.cartao_id && p.cartao_id !== atual) banco().cancelamentos.push({ cartao_ids: [p.cartao_id], motivo })
     r.push(['passo_regua', { ...p, situacao: 'cancelado' }])
   }
   return r
@@ -377,7 +376,7 @@ export const cobrancas = {
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto: a mensagem não sai.')
     if (passo.situacao !== 'cartao') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
-    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar ao cliente: ${e.texto}` })
+    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}): ${e.texto}` })
     const m = mensagemAoCliente(cv, c, e.texto)
     gravar([['mensagem', m], ['passo_regua', { ...passo, situacao: 'enviado', mensagem_id: m.id }], ['cobranca', { ...c, regua_etapa: passo.passo, historico: historico(c, `Régua ${passo.passo}: mensagem enviada`) }]], { nome: 'cobranca.enviar_lembrete', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `Régua ${passo.passo} de ${c.numero}: mensagem aprovada por ${quem()} e enviada` })
     return { id: m.id }
@@ -390,7 +389,7 @@ export const cobrancas = {
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
-    exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: pausa ? `Pausa parcial por ${c.numero}: pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito da cobrança ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))})` })
+    exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}` })
     const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
     // O aviso formal vai na conversa do cliente; sem conversa, quem aprovou entrega por outro meio.
     const cv = pausa ? undefined : conversaDe(c.cliente_id)
@@ -400,6 +399,7 @@ export const cobrancas = {
   },
 }
 
+const nomeDoCliente = (c: Reg) => String(exigirLinha('cliente', c.cliente_id, 'o cliente').nome)
 const conversaDe = (cliente_id: string) => banco().lerPor('conversa', 'cliente_id', cliente_id).sort((a, b) => String(b.ultima_mensagem_em).localeCompare(String(a.ultima_mensagem_em)))[0]
 const mensagemAoCliente = (cv: Reg, c: Reg, corpo: string): Reg => ({
   id: novoId('ms'), conversa_id: cv.id, direcao: 'saida', canal: canalDe(cv.canal_resposta_atual), autor_tipo: 'usuario', autor_id: pessoaAtual(), corpo, extras: { tipo: 'mensagem_padronizada', categoria: CATEGORIA_COBRANCA, modo: 'cartao', cobranca_id: c.id },

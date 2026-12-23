@@ -1,9 +1,8 @@
 import { ErroConector } from '@heild/conectores'
-import { hashDoComando } from './cartao.ts'
 import { comEscritorio, enfileirar, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, comPrazo, diaUtil, dataCurta, deReais, dia, emReais, hoje, paraReais, type Centavos } from './dinheiro.ts'
-import type { PortaConectores, PortaNotas } from './portas.ts'
+import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
 import { aceitaPagamento, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, SETOR, textoDoPasso, type Linha, type PassoRegua } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
@@ -17,6 +16,8 @@ import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela,
 export interface Portas {
   conectores: PortaConectores | null
   notas: PortaNotas | null
+  /** Sem ela a régua não anda: o cartão só nasce pelo executor. */
+  cartoes?: PortaCartoes | null
 }
 export type Base = Pick<BaseExtensao, 'sql' | 'boss' | 'eventos'> & Portas
 /** Reivindicação sem resposta depois disto é queda no meio: fica em dúvida. Passa dos 45 s do provedor. */
@@ -312,7 +313,7 @@ async function receber(b: Base, tx: Tx, esc: string, o: { recebimento: L; cobran
   await tx`update emissao_cobranca set situacao = 'cancelada' where parcela_id = any(${mexidas}) and situacao = 'pendente'`
   for (const e of await tx`update emissao_cobranca set situacao = 'cancelar' where parcela_id = any(${mexidas}) and situacao in ('emitindo','em_duvida','emitida') returning id`) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id })
   if (paga) {
-    await cancelarCartoes(tx, c.id, 'A cobrança foi paga.')
+    await cancelarCartoes(b, tx, esc, c.id, 'A cobrança foi paga.')
     await tx`update despesa_adiantada set situacao = 'reembolsada' where cobranca_id = ${c.id} and situacao = 'na_fatura'`
     if (pol?.nfse?.envio === 'apos_liquidacao') await criarNotas(b, tx, esc, c)
   }
@@ -321,9 +322,10 @@ async function receber(b: Base, tx: Tx, esc: string, o: { recebimento: L; cobran
   return `${c.numero}: ${plano.situacao}`
 }
 
-async function cancelarCartoes(tx: Tx, cobranca_id: string, motivo: string) {
-  await tx`update cartao_aprovacao set status = 'cancelado', comentario = ${motivo} where status = 'pendente' and id in (select cartao_id from passo_regua where cobranca_id = ${cobranca_id} and situacao = 'cartao')`
-  await tx`update passo_regua set situacao = 'cancelado' where cobranca_id = ${cobranca_id} and situacao = 'cartao'`
+/** O passo cancelado já basta para o cartão não rodar; cancelar o cartão tira da fila de quem decide. */
+async function cancelarCartoes(b: Base, tx: Tx, esc: string, cobranca_id: string, motivo: string) {
+  const ps = await tx`update passo_regua set situacao = 'cancelado' where cobranca_id = ${cobranca_id} and situacao = 'cartao' returning cartao_id`
+  await b.cartoes?.cancelar(tx, esc, ps.flatMap((p) => (p.cartao_id ? [p.cartao_id as string] : [])), motivo)
 }
 
 async function criarNotas(b: Base, tx: Tx, esc: string, c: L) {
@@ -476,6 +478,7 @@ export async function andarRegua(b: Base, j: { escritorio_id: string }) {
     return p?.regua_aprovada_em ? { regua: p.regua as PassoRegua[], modo: ['automatico', 'desligado'].includes(e?.modo) ? (e!.modo as string) : 'cartao', aprovadores: await aprovadoresSql(tx) } : null
   })
   if (!cfg) return 0
+  if (!b.cartoes) throw new Error('A régua precisa do executor para pedir cartão (extensaoFinanceiro com `cartoes`).')
   const d = hoje()
   const limite = new Date(Date.parse(`${d}T12:00:00Z`) - Math.min(0, ...cfg.regua.map((p) => p.dias)) * 864e5).toISOString().slice(0, 10)
   let feitos = 0
@@ -485,10 +488,18 @@ export async function andarRegua(b: Base, j: { escritorio_id: string }) {
       select id, vencimento::text as vencimento from cobranca where situacao in ('emitida','paga_parcial','em_acordo') and vencimento <= ${limite} and (vencimento, id) > (${apos.v}::date, ${apos.id})
       and situacao <> 'em_acordo' and (regua_pausada_ate is null or regua_pausada_ate < ${d}) order by vencimento, id limit 200`)
     if (!cs.length) break
-    for (const c of cs) if (passoDeHoje(cfg.regua, c.vencimento, d)) feitos += await comEscritorio(b.sql, esc, (tx) => darPasso(b, tx, esc, c.id, d, cfg))
+    for (const c of cs) if (passoDeHoje(cfg.regua, c.vencimento, d)) feitos += await comEscritorio(b.sql, esc, (tx) => darPasso(b, tx, esc, c.id, d, cfg)).catch((e) => passoRecusado(b, esc, c.id, d, e))
     apos = { v: cs.at(-1)!.vencimento, id: cs.at(-1)!.id }
   }
   return feitos
+}
+
+class PassoRecusado extends Error {}
+/** O passo volta inteiro e tenta de novo na próxima rodada; uma cobrança recusada não para as outras. */
+async function passoRecusado(b: Base, esc: string, cobranca_id: string, d: string, e: unknown): Promise<number> {
+  if (!(e instanceof PassoRecusado)) throw e
+  await comEscritorio(b.sql, esc, (tx) => avisar(tx, esc, { id: `fin-regua-recusada-${cobranca_id}-${d}`, titulo: 'A régua não conseguiu pedir aprovação', corpo: e.message, prioridade: 'normal', acao: { modulo: 'financeiro', cobranca_id } }))
+  return 0
 }
 
 async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: string, cfg: { regua: PassoRegua[]; modo: string; aprovadores: { id: string; papel: string }[] }): Promise<number> {
@@ -506,11 +517,18 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   const [novo] = await tx`insert into passo_regua (escritorio_id, id, cobranca_id, cliente_id, passo, dias, vencimento, situacao) values (${esc}, ${passo.id}, ${c.id}, ${c.cliente_id}, ${p.id}, ${p.dias}, ${vencimento}, 'avisado') on conflict (escritorio_id, cobranca_id, passo, vencimento) do nothing returning id`
   if (!novo) return 0
   // O passo novo toma o lugar do que ainda esperava decisão.
-  await tx`update cartao_aprovacao set status = 'cancelado', comentario = 'A régua andou para o passo seguinte.' where status = 'pendente' and id in (select cartao_id from passo_regua where cobranca_id = ${c.id} and situacao = 'cartao')`
-  await tx`update passo_regua set situacao = 'cancelado' where cobranca_id = ${c.id} and situacao = 'cartao'`
+  await cancelarCartoes(b, tx, esc, c.id, 'A régua andou para o passo seguinte.')
 
   const falta = deReais(c.valor) - deReais(c.valor_pago)
   const contar = (situacao: string, l: L = {}) => mudar(tx, 'passo_regua', passo.id, { situacao, ...l })
+  /** A operação roda no executor em nome do sistema e para na alçada: quem decide e o resumo saem da regra dela. */
+  const pedirCartao = async (operacao: 'suspensao.aplicar' | 'cobranca.enviar_lembrete', entrada: L) => {
+    await contar('cartao')
+    const r = await b.cartoes!.pedir(tx, esc, operacao, entrada)
+    if ('recusa' in r) throw new PassoRecusado(`${c.numero}: ${r.recusa}`)
+    await contar('cartao', { cartao_id: r.cartao_id })
+    return r.cartao_id
+  }
   const registrar = (texto: string, dados: L = {}) => evento(b, tx, esc, { nome: 'cobranca.regua', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, resultado_ref: c.id, texto: `Régua de ${c.numero} (${p.dias >= 0 ? `D+${p.dias}` : `D${p.dias}`}): ${texto}`, argumentos_resumo: { passo: p.id, ...dados } })
   const aviso = (titulo: string, corpo: string) => avisar(tx, esc, { id: `fin-regua-${passo.id}`, cliente_id: c.cliente_id, titulo, corpo, prioridade: 'normal', acao: { modulo: 'financeiro', cobranca_id: c.id } })
   await tx`update cobranca set regua_etapa = ${p.id} where id = ${c.id}`
@@ -518,9 +536,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   if (p.quem === 'administrador') {
     // A pausa parcial só depois do aviso formal; se ele não saiu, é ele que se propõe de novo.
     const medida = pausar ? 'pausa_parcial' : 'aviso_formal'
-    const resumo = medida === 'pausa_parcial' ? `Pausa parcial de ${c.cliente_nome} por ${c.numero} (${emReais(falta)} em aberto). Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${c.cliente_nome}: ${c.numero}, ${emReais(falta)} em aberto desde ${dataCurta(vencimento)}`
-    const cartao = await pedirCartao(tx, esc, { ferramenta: 'suspensao.aplicar', nome: 'suspensao.aplicar', entrada: { cobranca_id: c.id, medida }, resumo, pode_aprovar: adms, cliente_id: c.cliente_id })
-    await contar('cartao', { cartao_id: cartao })
+    const cartao = await pedirCartao('suspensao.aplicar', { cobranca_id: c.id, medida })
     await registrar(`${medida === 'pausa_parcial' ? 'pausa parcial' : 'aviso formal'} esperando o Administrador`, { cartao_id: cartao })
     return 1
   }
@@ -543,9 +559,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   const [pessoa] = cv!.pessoa_id ? await tx`select nome from pessoa where id = ${cv!.pessoa_id}` : []
   const texto = textoDoPasso({ texto: p.texto, contato: String(pessoa?.nome ?? c.cliente_nome).split(' ')[0]!, competencia: c.competencia, vencimento, linha_digitavel: pc!.linha_digitavel, pix_copia_cola: pc!.pix_copia_cola, url: pc!.url })
   if (modo === 'cartao') {
-    const quem = cfg.aprovadores.map((a) => a.id)
-    const cartao = await pedirCartao(tx, esc, { ferramenta: 'cobranca.pausar_regua', nome: 'cobranca.enviar_lembrete', entrada: { cobranca_id: c.id, passo_id: passo.id, texto }, resumo: `Enviar a ${c.cliente_nome} (${c.numero}, ${emReais(falta)}): ${texto}`, pode_aprovar: quem, cliente_id: c.cliente_id })
-    await contar('cartao', { cartao_id: cartao })
+    const cartao = await pedirCartao('cobranca.enviar_lembrete', { cobranca_id: c.id, passo_id: passo.id, texto })
     await registrar('mensagem esperando aprovação', { cartao_id: cartao })
     return 1
   }
@@ -554,16 +568,6 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   await contar('enviado', { mensagem_id: m.id })
   await registrar('mensagem enviada na conversa do cliente', { mensagem_id: m.id })
   return 1
-}
-
-/** Cartão no formato do executor: aprovar roda a ferramenta tipada com o perfil de quem aprovou. */
-async function pedirCartao(tx: Tx, esc: string, o: { ferramenta: string; nome: string; entrada: L; resumo: string; pode_aprovar: string[]; cliente_id: string }) {
-  const comando = { tipo: 'operacao', operacao: `financeiro.${o.nome}`, argumentos: [o.entrada], ids: [] }
-  const id = novoId('ca')
-  await tx`
-    insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pode_aprovar, status, expira_em)
-    values (${esc}, ${id}, ${o.ferramenta}, ${tx.json({ rotulo: o.nome, comando, alvo: { setor_id: SETOR, cliente_id: o.cliente_id }, confiavel: true, entrada: o.entrada, versoes: {}, alcada: { papel_minimo: 'gestor', fora: [] }, executa_como: 'decisor' } as never)}, ${hashDoComando(o.nome, comando)}, ${o.resumo}, 'sistema', ${o.pode_aprovar}, 'pendente', now() + interval '5 days')`
-  return id
 }
 
 /* ---------- Varredura ---------- */

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
+import { comEscritorio, criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
 import { andarRegua, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, type Base, type PortaNotas } from '@heild/financeiro'
 import { ErroConector } from '@heild/conectores'
 import { LIMITES } from '../src/limites.ts'
@@ -9,6 +9,7 @@ import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
+import { cartoesDoSistema } from '../src/cartoes-do-sistema.ts'
 import { chave, entrar, ferramenta, operacao, type Chamada } from './ajuda.ts'
 
 /**
@@ -76,7 +77,7 @@ beforeAll(async () => {
   p = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, processos: p, relogios: false })
   await extensaoFinanceiro().criarFilas!({ boss: dono.boss } as never)
-  base = { sql: p.sql, boss: p.boss, eventos: p.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null }
+  base = { sql: p.sql, boss: p.boss, eventos: p.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
   fernanda = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
   await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-fabia', 'p-fabia', 'Fábia Lima', 'gestor', 'fabia@teste.invalid', 'ativo')`
@@ -588,6 +589,37 @@ describe('régua', () => {
     await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave))
     expect((await um(adm`select status from cartao_aprovacao where id = ${passo!.cartao_id}`)).status).toBe('cancelado')
     expect((await f(fabia, 'aprovacao.decidir', { cartao_id: passo!.cartao_id, decisao: 'aprovado' })).status).not.toBe(200)
+  })
+  it('o cartão nasce pelo executor, em nome do sistema, também com a conexão do worker', async () => {
+    const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+    await andarRegua({ ...base, sql: dono.sql, boss: dono.boss, eventos: dono.eventos }, { escritorio_id: ESC })
+    const [k] = await adm`select k.* from cartao_aprovacao k join passo_regua r on r.escritorio_id = k.escritorio_id and r.cartao_id = k.id where r.cobranca_id = ${c.id}`
+    expect(k).toMatchObject({ status: 'pendente', pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, ferramenta: 'cobranca.pausar_regua' })
+    expect([...k!.pode_aprovar].sort()).toEqual(['u-fabia', 'u1'])
+    expect(k!.argumentos).toMatchObject({ rotulo: 'cobranca.enviar_lembrete', executa_como: 'decisor', alcada: { papel_minimo: 'gestor', fora: [] } })
+    expect(k!.resumo_humano).toContain(c.numero)
+    // A cobrança cancelada por uma pessoa derruba o cartão do sistema, pelo executor.
+    await comCartao(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Erro no valor' })
+    expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${k!.id}`)).status).toBe('cancelado')
+  })
+  it('o sistema só cancela cartão que ele pediu, e só no próprio escritório', async () => {
+    const c = await cobrar()
+    const r = await f(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Erro no valor' })
+    await comEscritorio(dono.sql, ESC, (tx) => cartoesDoSistema('Financeiro').cancelar(tx, ESC, [r.corpo.cartao_id], 'Não devia'))
+    expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${r.corpo.cartao_id}`)).status).toBe('pendente')
+  })
+  it('cobrança que a regra recusa não deixa passo gravado nem para as outras', async () => {
+    const ruim = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+    const boa = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+    const cartoes = cartoesDoSistema('Financeiro')
+    const recusa: Base = { ...base, cartoes: { ...cartoes, pedir: async (tx, esc, o, e) => (e.cobranca_id === ruim.id ? { recusa: 'Não há quem decida.', codigo: 'SEM_APROVADOR' } : cartoes.pedir(tx, esc, o, e)) } }
+    await andarRegua(recusa, { escritorio_id: ESC })
+    const passos = (id: string) => adm`select situacao from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`
+    expect(await passos(ruim.id)).toEqual([])
+    expect(await passos(boa.id)).toEqual([{ situacao: 'cartao' }])
+    expect(await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-recusada-${ruim.id}-%`}`).toHaveLength(1)
+    await andarRegua(base, { escritorio_id: ESC })
+    expect(await passos(ruim.id)).toEqual([{ situacao: 'cartao' }])
   })
 })
 

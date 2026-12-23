@@ -51,6 +51,8 @@ export class BancoServidor extends Banco {
   escritas: Escrita[] = []
   /** Jobs que a operação pediu (pedirJob), gravados na mesma transação do efeito. */
   jobs: PedidoJob[] = []
+  /** Cartões do sistema que perderam o motivo (E7-B): quem cancela é o executor, ao aplicar (cartoes-do-sistema.ts). */
+  cancelamentos: { cartao_ids: string[]; motivo: string }[] = []
   /** Filtros já carregados por `lerPor`: "tabela|coluna|valor". */
   private readonly filtrados = new Set<string>()
   /** O cartão que uma pessoa decidiu e que liberou este pedido (aprovacao.decidir). */
@@ -67,6 +69,7 @@ export class BancoServidor extends Banco {
     this.camada = new Map()
     this.escritas = []
     this.jobs = []
+    this.cancelamentos = []
   }
 
   carregarTabela(tabela: NomeTabela, linhas: Registro[]) {
