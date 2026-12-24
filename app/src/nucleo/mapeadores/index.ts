@@ -48,7 +48,7 @@ export const horaCurta = (iso: string) => new Date(iso).toLocaleTimeString('pt-B
 export interface Consulta {
   clientes: Cliente[]
   usuarios: Usuario[]
-  integrantes: { id: Id; setor: string }[]
+  integrantes: { id: Id; setor: string; nome_exibido?: string }[]
 }
 
 /* ---------- Cliente ---------- */
@@ -182,14 +182,46 @@ export function itemParaMensagem(conversaId: Id, item: ItemConversa, ordem: numb
   return { ...base, direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', corpo: 'texto' in item ? item.texto : item.tipo === 'cartao' ? item.titulo : undefined, origem_externa: false }
 }
 
-export function mensagemParaItem(m: Mensagem): ItemConversa {
-  const item = (m.extras?.item ?? { tipo: 'nota', id: m.id, autor: '', hora: '', texto: m.corpo ?? '' }) as ItemConversa
+/** Quem a tela sabe nomear: a mensagem que o servidor grava traz só o id de quem escreveu. */
+export type QuemFala = Partial<Consulta> & { /** A pessoa do outro lado da conversa. */ pessoa?: string }
+
+const vazia = (x: unknown) => (typeof x === 'string' && x ? x : undefined)
+
+/** A mensagem que o servidor gravou (app do cliente, WhatsApp, e-mail) não tem o item da tela: quem fala e por onde saem da linha. */
+function itemDoServidor(m: Mensagem, quem: QuemFala): ItemConversa {
+  const base = { id: m.id, hora: horaCurta(m.enviada_em ?? m.criado_em) }
+  const texto = m.corpo ?? ''
+  const integrante = m.autor_tipo === 'integrante' ? quem.integrantes?.find((i) => i.id === m.autor_id) : undefined
+  const autor = m.autor_tipo === 'integrante' ? (integrante?.nome_exibido ?? 'Integrante') : (quem.usuarios?.find((u) => u.id === m.autor_id)?.nome ?? 'equipe')
+  if (m.direcao === 'nota_interna') return { ...base, tipo: 'nota', autor, texto }
+  if (m.canal === 'sistema') return { ...base, tipo: 'marco', texto }
+  const x = (m.extras ?? {}) as { autor_nome?: unknown; assunto?: unknown; modelo?: { nome?: unknown }; anexos?: { nome?: string; tipo?: string }[] }
+  const anexos = (x.anexos ?? []).map((a) => ({ nome: a.nome ?? 'Anexo', tipo: a.tipo ?? a.nome?.split('.').pop() ?? 'arquivo' }))
+  const mensagem = { ...base, tipo: 'mensagem' as const, canal: canalTela(m.canal), texto, ...(vazia(x.assunto) ? { assunto: String(x.assunto) } : {}), ...(anexos.length ? { anexos } : {}), ...(m.status_entrega ? { entrega: m.status_entrega } : {}) }
+  if (m.direcao === 'entrada' || m.autor_tipo === 'pessoa') return { ...mensagem, de: 'cliente', autor: vazia(x.autor_nome) ?? vazia(quem.pessoa) ?? 'cliente' }
+  if (m.autor_tipo === 'integrante') return { ...mensagem, de: 'integrante', autor, ...(integrante ? { setor: integrante.setor as SetorIntegrante } : {}) }
+  if (m.autor_tipo === 'usuario') return { ...mensagem, de: 'atendente', autor }
+  return { ...mensagem, de: 'auto', ...(vazia(x.modelo?.nome) ? { modelo: String(x.modelo!.nome) } : {}) }
+}
+
+export function mensagemParaItem(m: Mensagem, quem: QuemFala = {}): ItemConversa {
+  if (!m.extras?.item) return itemDoServidor(m, quem)
+  const item = m.extras.item as ItemConversa
   if (item.tipo === 'mensagem') return { ...item, ...(m.corpo !== undefined ? { texto: m.corpo } : {}), ...(m.status_entrega ? { entrega: m.status_entrega } : {}) }
   if (item.tipo === 'nota') return { ...item, texto: m.corpo ?? item.texto }
   return item
 }
 
-export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCrm {
+/** As mensagens na ordem da conversa. A que o servidor gravou não tem `ordem`: entra pela data, depois da última que já existia. */
+export function emOrdem(mensagens: Mensagem[]): Mensagem[] {
+  const porData = (a: Mensagem, b: Mensagem) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id)
+  const semOrdem = (m: Mensagem) => m.ordem === undefined || m.ordem === null
+  const fila = mensagens.filter((m) => !semOrdem(m)).sort((a, b) => a.ordem! - b.ordem!)
+  for (const m of mensagens.filter(semOrdem).sort(porData)) fila.splice(fila.findLastIndex((x) => x.criado_em <= m.criado_em) + 1, 0, m)
+  return fila
+}
+
+export function conversaParaTela(c: Conversa, mensagens: Mensagem[], quem: QuemFala = {}): ConversaCrm {
   // À conta do cliente a conversa vem sem `extras` (a ficha é do escritório): a tela abre com o que há.
   const semFicha = { pessoa: { nome: String(c.extras?.pessoa_nome ?? ''), papel: '', contato: '' }, prazoMin: null, previa: '', janelaAberta: false }
   const tela = (c.extras?.tela ?? {}) as Omit<ConversaCrm, 'itens'>
@@ -197,13 +229,15 @@ export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCr
     ...semFicha,
     ...tela,
     id: c.id,
+    // A que nasceu no servidor não traz o nome da empresa: ele sai do cadastro.
+    cliente: tela.cliente ?? quem.clientes?.find((x) => x.id === c.cliente_id)?.nome,
     clienteId: c.cliente_id ?? undefined,
     setor: c.setor_id as SetorIntegrante,
     status: c.status,
     canal: tela.canal ?? canalTela(c.canal_resposta_atual),
     etiquetas: c.etiquetas,
     resumo: c.resumo ?? tela.resumo,
-    itens: mensagens.map(mensagemParaItem),
+    itens: emOrdem(mensagens).map((m) => mensagemParaItem(m, { pessoa: String(c.extras?.pessoa_nome ?? ''), ...quem })),
   }
 }
 

@@ -117,7 +117,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
       <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
         {t && <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={16} cutucavel={false} extras={false} />}
         {item.de === 'auto' && <GearSixIcon className="size-3.5" />}
-        <span>{item.de === 'auto' ? `mensagem automática · modelo ${item.modelo}` : item.de === 'integrante' ? `${t?.nome ?? item.autor} (integrante)` : (item.autor ?? 'cliente')}</span>
+        <span>{item.de === 'auto' ? `mensagem automática${item.modelo ? ` · modelo ${item.modelo}` : ''}` : item.de === 'integrante' ? `${t?.nome ?? item.autor} (integrante)` : (item.autor ?? 'cliente')}</span>
         <span>·</span>
         <IconeCanal canal={item.canal} />
         <span>{item.hora}</span>

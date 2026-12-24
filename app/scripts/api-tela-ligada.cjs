@@ -725,6 +725,67 @@ let pagina = null
   ok(perdeu.depois.doDp === 0 && !perdeu.depois.resta, 'tirado do DP com a página aberta: a tela relê tudo e o que era do DP sai dela')
   ok(perdeu.errosDela.length === 0, `e a página continua sem erro${perdeu.errosDela.length ? `: ${perdeu.errosDela[0]}` : ''}`)
 
+  /* ---------- 9. A conversa que o servidor gravou, aberta pela equipe ---------- */
+  const doCliente = await fetch(`${api}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: ESC, cliente_id: 'c2', nome: 'João Batista' }) }).then(async (r) => (await r.json()).token)
+  const escreve = async (corpo, onde = { setor: 'fiscal' }) => (await post('/v1/ferramentas/conversa.escrever_no_app', { ...onde, corpo }, { authorization: `Bearer ${doCliente}` })).corpo.dados?.conversa_id
+  const falas = { cliente: `A guia de novembro já saiu? (${vez})`, equipe: `Saiu hoje cedo (${vez}).`, sistema: `Recebemos a sua mensagem (${vez}).`, ia: `A guia vence no dia 20 (${vez}).`, nota: `Conferir o valor antes de mandar (${vez}).`, whatsapp: `Mandei pelo WhatsApp também (${vez}).` }
+  const fio = await escreve(falas.cliente)
+  // As que o CRM grava, com a marca e os campos dele (`gravarMensagem`): a tela não tem o item de nenhuma.
+  const doServidor = (corpo, m) =>
+    sql.begin(async (tx) => {
+      const id = randomUUID()
+      await tx`select set_config('heild.mensagem_do_crm', ${id}, true)`
+      await tx`insert into mensagem ${tx({ id, escritorio_id: ESC, criado_em: new Date(), conversa_id: fio, corpo, canal: 'whatsapp', direcao: 'saida', origem_externa: m.direcao === 'entrada', extras: null, ...m })}`
+    })
+  await doServidor(falas.equipe, { autor_tipo: 'usuario', autor_id: 'u1', extras: sql.json({ natureza: 'resposta', quem_fala: '*Fiscal*' }) })
+  await doServidor(falas.sistema, { autor_tipo: 'sistema', extras: sql.json({ natureza: 'resposta', tipo: 'fora_do_horario' }) })
+  await doServidor(falas.ia, { autor_tipo: 'integrante', autor_id: 'i-fiscal', extras: sql.json({ natureza: 'resposta', quem_fala: '*Fiscal (IA)*' }) })
+  await doServidor(falas.nota, { direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'usuario', autor_id: 'u1' })
+  await doServidor(falas.whatsapp, { direcao: 'entrada', autor_tipo: 'pessoa' })
+  const [{ nome: fernanda }] = await sql`select nome from usuario where escritorio_id = ${ESC} and id = 'u1'`
+  const noFio = () => sql`select id, corpo, direcao from mensagem where escritorio_id = ${ESC} and conversa_id = ${fio} order by criado_em, id`
+  const jaGravadas = await noFio()
+
+  await p.goto(`${base}#/crm/conversas?conversa=${fio}`)
+  await p.reload()
+  const historico = () => p.getByText(falas.whatsapp).last().locator('xpath=ancestor::div[contains(., "nota interna")][1]')
+  ok(!!fio && (await visivel(historico(), 45000)), 'a equipe abre a conversa em que o cliente escreveu pelo app')
+  /** O item em que a fala está, com o cabeçalho dele (quem, por onde, a que horas). */
+  const item = async (fala) => (await historico().locator(':scope > *', { hasText: fala }).last().innerText().catch(() => '')).replace(/\s+/g, ' ')
+  const lidas = {}
+  for (const k of Object.keys(falas)) lidas[k] = await item(falas[k])
+  await shot('conversa-do-servidor')
+  const nela = (k, quem) => lidas[k].startsWith(quem) && /\d\d:\d\d/.test(lidas[k]) && (k === 'nota') === lidas[k].includes('nota interna')
+  ok(nela('cliente', 'João Batista') && nela('whatsapp', 'João Batista'), `o que o cliente escreveu, no app ou no WhatsApp, é dele (${lidas.cliente} | ${lidas.whatsapp})`)
+  ok(nela('equipe', fernanda), `o que a pessoa da equipe respondeu leva o nome dela (${lidas.equipe})`)
+  ok(nela('sistema', 'mensagem automática ·') && !lidas.sistema.includes('undefined'), `a automática é do sistema (${lidas.sistema})`)
+  ok(/^\S+ \(integrante\)/.test(lidas.ia) && nela('ia', ''), `a do integrante é dele (${lidas.ia})`)
+  ok(nela('nota', `nota interna · ${fernanda}`), `e só a nota aparece como nota interna, com quem a escreveu (${lidas.nota})`)
+  const posicao = (await historico().innerText())
+  ok(Object.values(falas).every((f, i, l) => !i || posicao.indexOf(l[i - 1]) < posicao.indexOf(f)), 'na ordem em que chegaram')
+
+  const [{ nome: empresa }] = await sql`select nome from cliente where escritorio_id = ${ESC} and id = 'c2'`
+  ok(await visivel(p.getByText(new RegExp(`${empresa}.*Fiscal`)), 3000), `a conversa aberta diz de que empresa é (${empresa})`)
+
+  // Responder grava a resposta, e não as que já estavam lá.
+  const resposta = `Vou reenviar agora (${vez}).`
+  await p.getByPlaceholder(/^Responder /).fill(resposta)
+  await p.keyboard.press('Enter')
+  const comResposta = await ate(noFio, (l) => l.some((m) => m.corpo?.includes(resposta)))
+  const repetidas = Object.values(falas).filter((f) => comResposta.filter((m) => m.corpo?.includes(f)).length !== 1)
+  ok(comResposta.some((m) => m.corpo?.includes(resposta)) && !repetidas.length, `responder não grava de novo as mensagens que já estavam no servidor (${jaGravadas.length} antes, ${comResposta.length} depois)`)
+  // A que chega depois da resposta fica depois dela.
+  const denovo = `Obrigado, recebi (${vez}).`
+  await escreve(denovo, { conversa_id: fio })
+  const fim = await ate(() => historico().innerText(), (t) => t.includes(denovo))
+  ok(fim.indexOf(resposta) > fim.indexOf(falas.whatsapp) && fim.indexOf(denovo) > fim.indexOf(resposta), `e a mensagem que o cliente manda depois entra depois da resposta (${[falas.whatsapp, resposta, denovo].map((f) => fim.indexOf(f))})`)
+  await shot('conversa-de-volta')
+  // A conversa do WhatsApp, com o que o próprio CRM gravou ao aprovar o cartão.
+  await p.evaluate((id) => (location.hash = `#/crm/conversas?conversa=${id}`), crm)
+  ok(await visivel(p.getByText(fimDoTexto).last()), 'a conversa de WhatsApp mostra a mensagem que o CRM enviou')
+  ok(!(await p.getByText(fimDoTexto).last().locator('xpath=ancestor::div[3]').innerText()).includes('nota interna'), 'como mensagem, e não como nota')
+  await shot('conversa-do-crm')
+
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)
   await b.close()

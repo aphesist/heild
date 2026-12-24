@@ -278,6 +278,34 @@ describe('a conversa do pedido', () => {
     }
   })
 
+  it('a tela da equipe mostra a mensagem que o servidor gravou com quem a escreveu, e na ordem em que chegou', () => {
+    const base = { conversa_id: 'cv', escritorio_id: ESC, atualizado_em: '2026-01-05T10:00:00.000Z', origem_externa: false, canal: 'whatsapp' }
+    const em = (minuto: number) => `2026-01-05T10:0${minuto}:00.000Z`
+    const c = { id: 'cv', cliente_id: 'c9', setor_id: 'fiscal', status: 'nova', canal_resposta_atual: 'whatsapp', etiquetas: [], extras: { pessoa_nome: 'Rita Contato' } }
+    const quem = { clientes: [{ id: 'c9', nome: 'Empresa Nove' }], usuarios: [{ id: 'u9', nome: 'Ana Fiscal' }], integrantes: [{ id: 'i9', setor: 'fiscal', nome_exibido: 'Íris' }] }
+    const daTela = { tipo: 'mensagem', id: 't1', de: 'atendente', autor: 'Ana Fiscal', hora: '07:02', canal: 'app', texto: 'Da tela' }
+    const mensagens = [
+      { ...base, id: 'm6', criado_em: em(6), direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'integrante', autor_id: 'i9', corpo: 'Nota' },
+      { ...base, id: 'cv:t1', ordem: 1, criado_em: em(2), direcao: 'saida', autor_tipo: 'usuario', corpo: 'Da tela', extras: { item: daTela } },
+      { ...base, id: 'm1', criado_em: em(1), direcao: 'entrada', autor_tipo: 'pessoa', corpo: 'Do WhatsApp' },
+      { ...base, id: 'm0', criado_em: em(0), direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Do app', extras: { autor_nome: 'João Sócio', anexos: [{ documento_id: 'd', nome: 'nota.xml' }] } },
+      { ...base, id: 'm3', criado_em: em(3), direcao: 'saida', autor_tipo: 'usuario', autor_id: null, corpo: 'Do aparelho' },
+      { ...base, id: 'm5', criado_em: em(5), direcao: 'saida', autor_tipo: 'sistema', corpo: 'Automática', extras: { modelo: { nome: 'boas_vindas' } } },
+      { ...base, id: 'm4', criado_em: em(4), direcao: 'saida', autor_tipo: 'integrante', autor_id: 'i9', corpo: 'Da IA', status_entrega: 'lida' },
+    ]
+    const v = conversaParaTela(c as never, mensagens as never, quem as never)
+    expect(v.cliente).toBe('Empresa Nove')
+    expect(v.itens).toMatchObject([
+      { tipo: 'mensagem', id: 'm0', de: 'cliente', autor: 'João Sócio', canal: 'app', texto: 'Do app', anexos: [{ nome: 'nota.xml', tipo: 'xml' }] },
+      { tipo: 'mensagem', id: 'm1', de: 'cliente', autor: 'Rita Contato', canal: 'whatsapp' },
+      daTela,
+      { tipo: 'mensagem', id: 'm3', de: 'atendente', autor: 'equipe' },
+      { tipo: 'mensagem', id: 'm4', de: 'integrante', autor: 'Íris', setor: 'fiscal', entrega: 'lida' },
+      { tipo: 'mensagem', id: 'm5', de: 'auto', modelo: 'boas_vindas' },
+      { tipo: 'nota', id: 'm6', autor: 'Íris', texto: 'Nota' },
+    ])
+  })
+
   it('a conversa de WhatsApp ou e-mail não recebe mensagem do app: a do pedido ganha outra, e o vínculo fica', async () => {
     const cliente_id = (await tarefa('tk-conversa')).cliente_id
     await banco()`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setor_entrada_id, setores_atendidos) values (${ESC}, 'canal-tarefa', 'whatsapp_web', 'Principal', '554133330099', 'sessao-tarefa', 'conectado', 'fiscal', '{fiscal}')`

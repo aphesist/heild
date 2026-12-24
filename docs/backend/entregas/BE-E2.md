@@ -682,7 +682,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 252 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 253 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.561 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -844,7 +844,14 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 | Bolinha do CRM e linha da conversa, na tela | Contam: a ferramenta soma a mensagem por ler e troca a prévia (`extras.tela`) | O mesmo |
 | Sino | Não toca, até a entrada única da BE-E6 | O mesmo |
 
-Dois pontos ficam para os encaixes. A conversa que a equipe **transferiu** e que o cliente continua pelo `conversa_id` antigo reabre no setor de antes: a entrada única precisa seguir para a nova, como já faz no WhatsApp. E `mensagemParaItem` (`app/src/nucleo/mapeadores`) mostra como nota interna, sem autor, toda mensagem que o servidor gravou sem `extras.item`, a do app e a do CRM: a tela precisa ler `direcao` e `autor_tipo`.
+Um ponto fica para o encaixe com a BE-E6. A conversa que a equipe **transferiu** e que o cliente continua pelo `conversa_id` antigo reabre no setor de antes: a mensagem não se perde, mas a entrada única precisa seguir para a nova, como já faz no WhatsApp.
+
+**A tela da equipe mostra quem escreveu.** Até aqui, toda mensagem gravada pelo servidor (app do cliente, WhatsApp, integrante, automática) aparecia à equipe como nota interna, sem autor, com o aviso "nunca sai para o cliente". E responder na conversa gravava de novo as que já estavam lá: 6 viravam 12. Consertado em `mensagemParaItem`, `conversaParaTela` e `emOrdem` (`app/src/nucleo/mapeadores`) e em `crmSalvar` e `crmItemPatch` (`app/src/ambiente/loja.tsx`):
+
+- o que o cliente escreveu leva o nome dele, e o da equipe, o da pessoa; a automática é do sistema; só a nota é nota interna;
+- a mensagem do servidor entra pela data, a conversa diz de que empresa é, e responder grava só a resposta.
+
+Quem confere é a seção 9 do roteiro `api-tela-ligada` (modo api) e um teste em `e2-tarefa`. Fica de fora, e é da tela: o prazo de resposta da conversa que nasce no servidor aparece como "pausado", porque a tela ainda não o calcula.
 
 **A conversa é da empresa, não da pessoa.** O servidor manda a quem tem a área de conversa todas as da empresa nos setores que o login vê, e a tela só esconde as dos colegas. Se a conversa deve ser de cada um, com o sócio vendo tudo, o recorte precisa mudar no servidor. É decisão do dono.
 
@@ -958,6 +965,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; três funções exportadas (`evento`, `EntradaPrimeiroAcesso`, `idDoLogin`) |
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
+| `app/src/nucleo/mapeadores/index.ts`, `app/src/ambiente/loja.tsx`, `app/src/telas/crm/itens.tsx`, `app/scripts/api-tela-ligada.cjs` | A mensagem gravada pelo servidor com o autor certo na tela da equipe, por ordem da coordenação e com aviso à BE-SYNC |
 | `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; quatro tabelas que o cliente deixa de receber, e `bpo_fornecedor` só com o nome do recorrente; a pessoa do cliente nomeada pelo cadastro (pelo nome, só na demonstração) |
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava, a devolução do que ele não recebeu e o aviso da ferramenta à equipe |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
