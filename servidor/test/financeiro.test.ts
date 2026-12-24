@@ -2619,6 +2619,51 @@ describe('terceira leitura: um cenário por item', () => {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }
   })
+  it('10ª. o boleto pago e devolvido no mesmo aviso não encerra a contestação do cliente: ela volta com a pausa, e a gestão lê', async () => {
+    const dele = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
+    const contestada = async () => {
+      await zerarCreditos()
+      const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-10' })
+      ok(await f(dele, 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' }))
+      return c
+    }
+    const pausas = (id: string) => adm`select dono, ate::text as ate, encerrada_em, encerrada_por, extras from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`
+    const continua = async (c: { id: string; numero: string }, antes: unknown) => {
+      expect(await cobranca(c.id)).toMatchObject({ situacao: 'emitida', contestacao: { motivo: 'O valor veio duplicado' }, regua_pausa_motivo: 'contestada pelo cliente' })
+      expect(await pausas(c.id)).toEqual(antes)
+      const avisos = await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-estorno-%' and corpo like ${`%${c.numero}%`}`
+      expect(avisos).toHaveLength(1)
+      expect(avisos[0]!.corpo).toContain(`O cliente tinha contestado ${c.numero}`)
+      expect(avisos[0]!.corpo).toContain('a contestação continua')
+    }
+
+    // A devolução chega sem o pagamento, e a baixa de metade é ele: confirma, quita e devolve numa vez só.
+    const a = await contestada()
+    ok(await f(fabia, 'recebimento.baixar', { cobranca_id: a.id, valor_centavos: 50_000, pago_em: '2026-11-23', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por: 'provedor' }))
+    const deA = await pausas(a.id)
+    await aviso(asaas.evento('PAYMENT_REFUNDED', a.chave))
+    await continua(a, deA)
+
+    // O provedor conta o pagamento e a devolução juntos (a Efí): duas transações do mesmo aviso.
+    const b = await contestada()
+    const deB = await pausas(b.id)
+    const interpretar = provedores.asaas!.interpretar
+    const espia = vi.spyOn(provedores.asaas!, 'interpretar').mockImplementationOnce(async (...x) => {
+      const [volta] = await interpretar(...x)
+      return [{ ...volta!, tipo: 'pago' }, volta!]
+    })
+    await aviso(asaas.evento('PAYMENT_REFUNDED', b.chave))
+    expect(espia).toHaveBeenCalledTimes(1)
+    espia.mockRestore()
+    await continua(b, deB)
+
+    // Pago de verdade, ela acaba; e a devolução que vem depois, noutro aviso, não a traz.
+    const p = await contestada()
+    await aviso(asaas.evento('PAYMENT_RECEIVED', p.chave))
+    expect(await cobranca(p.id)).toMatchObject({ situacao: 'paga', contestacao: null })
+    await aviso(asaas.evento('PAYMENT_REFUNDED', p.chave))
+    expect(await cobranca(p.id)).toMatchObject({ situacao: 'emitida', contestacao: null })
+  })
   it('duas cobranças iguais aprovadas ao mesmo tempo: uma sai, a outra pede confirmação', async () => {
     const e = { cliente_id: 'c4', competencia: '2026-12', vencimento: '2026-12-10', meio: 'boleto', linhas: [{ descricao: 'Parecer simultâneo', valor_centavos: 70_000 }] }
     const [a, b] = [await f(fabia, 'cobranca.criar', e), await f(fabia, 'cobranca.criar', e)]

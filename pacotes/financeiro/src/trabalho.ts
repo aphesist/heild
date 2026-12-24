@@ -345,9 +345,11 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
     await segurarPelaMarca(b, tx, esc, { m: m ?? null, c, id: a.id_pagamento, corpo: `no painel do provedor marcaram ${emReais(a.valor_centavos)} como recebidos em dinheiro e também desmarcaram, e os avisos não dizem o que veio por último. Aqui ele não conta como pago` })
     return `${feito}: sem como saber a ordem, foi para uma pessoa`
   }
-  const registrarPago = (valor: Centavos, perguntar?: string) => {
+  const registrarPago = async (valor: Centavos, perguntar?: string) => {
     const base = { id: novoId('rc'), valor: paraReais(valor), moeda: 'BRL', pago_em: a.pago_em || hoje(), meio: a.meio, tarifa: paraReais(a.tarifa_centavos), pagador: a.pagador.nome ?? (c?.cliente_nome as string | undefined) ?? 'Não informado', pagador_documento: a.pagador.documento, origem: 'webhook', id_externo: a.id_pagamento, id_fonte: a.id_fonte, e2e_id: a.e2e_id, cliente_id: m?.cliente_id ?? null, conexao_id: cx.conexao_id, emissao_id: m?.id ?? null, entrou_por: a.em_dinheiro ? 'fora' : 'provedor' }
-    return receber(b, tx, esc, { perguntar, em_dinheiro: !!a.em_dinheiro, recebimento: base, cobranca: c, fila, parcela_id: c?.id === m?.cobranca_id ? (m?.parcela_id ?? null) : null, valor: valor, emissao_id: m?.id ?? null })
+    const feito = await receber(b, tx, esc, { perguntar, em_dinheiro: !!a.em_dinheiro, recebimento: base, cobranca: c, fila, parcela_id: c?.id === m?.cobranca_id ? (m?.parcela_id ?? null) : null, valor: valor, emissao_id: m?.id ?? null })
+    if (com_estorno) await marcarContestacao(tx, m?.cliente_id ?? null, a.id_pagamento)
+    return feito
   }
   /** O boleto foi mesmo pago (ou pago e devolvido), e o que está aqui com o id dele é a marca em dinheiro: ela sai, e o boleto entra pelo que é. */
   const trocarMarca = async (marca: L, nova = false): Promise<string | undefined> => {
@@ -436,7 +438,8 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
   const politica = encargosDe((await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`)[0])
   const { alvo, coberta, outras, devolvido } = await derrubar(tx, antes, politica, `O pagamento de origem (${antes.id}) foi estornado`)
   const renegociada = alvo?.sucessora_id ? `${alvo.numero} já tem outra cobrança no lugar, e o valor não voltou a ser cobrado: decida como cobrar` : alvo && !refazBaixa(alvo as never) ? `${alvo.numero} está ${String(alvo.situacao).replaceAll('_', ' ')}, e continua assim: decida como fica` : null
-  await avisar(tx, esc, { id: `fin-estorno-${antes.id}`, cliente_id: alvo?.cliente_id ?? antes.cliente_id ?? null, titulo: 'Pagamento estornado', corpo: `${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero} voltaram: ${renegociada ?? (coberta ? 'outro pagamento dela ficou no lugar, e nada voltou a ser cobrado' : 'a cobrança está em aberto de novo')}` : ' estornados no provedor'}.${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira, porque voltou a faltar.` : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
+  const contestadas = await voltarContestacao(tx, antes.cliente_id ?? null, a.id_pagamento)
+  await avisar(tx, esc, { id: `fin-estorno-${antes.id}`, cliente_id: alvo?.cliente_id ?? antes.cliente_id ?? null, titulo: 'Pagamento estornado', corpo: `${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero} voltaram: ${renegociada ?? (coberta ? 'outro pagamento dela ficou no lugar, e nada voltou a ser cobrado' : 'a cobrança está em aberto de novo')}` : ' estornados no provedor'}.${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira, porque voltou a faltar.` : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}${contestadas.length ? ` O cliente tinha contestado ${contestadas.join(' e ')}: o pagamento entrou e voltou no mesmo aviso, a contestação continua, e a régua segue parada. Responda ao cliente antes de cobrar.` : ''}`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
   await evento(b, tx, esc, { nome: 'recebimento.estornar', ferramenta: 'cobranca.ajustar', cliente_id: alvo?.cliente_id ?? null, resultado_ref: antes.id, texto: `O provedor estornou ${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero}` : ''}`, argumentos_resumo: { valor_centavos: deReais(antes.valor) } })
   return 'estornado'
 }
@@ -522,6 +525,21 @@ async function encerrarPausas(tx: Tx, esc: string, cliente_id: string, o: { cobr
   await darDono(tx, esc, cliente_id)
   await tx`update pausa_regua set encerrada_em = now(), encerrada_por = ${por} where cliente_id = ${cliente_id} and encerrada_em is null and ${'ref' in o ? tx`dono = 'marca' and ref = ${o.ref}` : tx`dono <> 'pessoa' and cobranca_id = ${o.cobranca_id}`}`
   await resumirPausas(tx, cliente_id)
+}
+/** O pagamento que o mesmo aviso devolve não responde à contestação do cliente. A que ele acabou de encerrar (nesta transação) fica marcada, e volta com a devolução. */
+async function marcarContestacao(tx: Tx, cliente_id: string | null, id_pagamento: string) {
+  await tx`update pausa_regua set extras = coalesce(extras, '{}') || ${tx.json({ entrou_e_voltou: id_pagamento })} where cliente_id = ${cliente_id} and dono = 'contestada' and encerrada_em = now() and encerrada_por = 'a cobrança foi paga'`
+}
+/** A contestação e a pausa dela voltam, com o mesmo prazo, se a cobrança reabriu. Devolve os números das cobranças. */
+async function voltarContestacao(tx: Tx, cliente_id: string | null, id_pagamento: string): Promise<string[]> {
+  const voltam = await tx`
+    update pausa_regua p set encerrada_em = null, encerrada_por = null, extras = p.extras - 'entrou_e_voltou' from cobranca c
+    where p.cliente_id = ${cliente_id} and p.dono = 'contestada' and p.encerrada_em is not null and p.extras->>'entrou_e_voltou' = ${id_pagamento}
+      and c.escritorio_id = p.escritorio_id and c.id = p.cobranca_id and c.situacao in ('emitida','paga_parcial')
+      and not exists (select 1 from pausa_regua x where x.escritorio_id = p.escritorio_id and x.cobranca_id = p.cobranca_id and x.dono = 'contestada' and x.encerrada_em is null)
+    returning c.numero`
+  if (voltam.length) await resumirPausas(tx, cliente_id!)
+  return voltam.map((x) => x.numero as string)
 }
 /** Não há mais dúvida sobre a marca deste pagamento: sai a pausa dela, e só ela. */
 const soltarPelaMarca = (tx: Tx, esc: string, cliente_id: string, id_pagamento: string) => encerrarPausas(tx, esc, cliente_id, { ref: id_pagamento }, 'o provedor disse o que valeu')

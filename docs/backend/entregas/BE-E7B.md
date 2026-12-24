@@ -248,7 +248,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
   - A chave dos cartões do sistema é uma para todos os escritórios. O cartão só é decidido por quem está em `pode_aprovar`.
   - O lembrete não confere o selo Ed25519 antes de sair: ele sai dentro da própria decisão.
   - "Nunca entrou" não se desfaz: se o dinheiro aparecer depois, é baixa nova.
-  - Marcada em dinheiro e desmarcada, ou com o boleto pago e devolvido, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
+  - Marcada em dinheiro e desmarcada, ou com o boleto pago num aviso e devolvido em outro, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
   - O caso da cobrança substituída (e não de acordo nem perda) segue a mesma regra do item 1 da seção 19, mas nenhuma leitura de fora o executou.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
@@ -284,7 +284,7 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 79 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 279 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 916 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 280 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 916 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 59 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
 | `npm run test:e4a`: cofre, conectores e notas | 98, 90 e 154 passam, 3 rodadas seguidas |
@@ -599,7 +599,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 | Dono | Vale para | Sai quando |
 |---|---|---|
 | `marca` | todas as cobranças do cliente, inclusive as que nascerem depois | o provedor diz o que valeu (boleto pago, ou marca ou desfazer com hora mais nova); a cobrança da dúvida fica paga; uma pessoa a retira; ou 90 dias |
-| `contestada` (seção 20) | a cobrança | ela fica paga inteira; uma pessoa a retira; ou 90 dias |
+| `contestada` (seção 20) | a cobrança | ela fica paga inteira (menos se o mesmo aviso a devolve); uma pessoa a retira; ou 90 dias |
 | `informado` | a cobrança | ela fica paga inteira (pagamento em parte não solta); uma pessoa a retira; ou o prazo da política |
 | `pessoa` | a cobrança | a data combinada, ou uma pessoa |
 
@@ -656,7 +656,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 - **A régua para.** Pausa própria em `pausa_regua`, de dono `contestada` e motivo "contestada pelo cliente", por 90 dias ou até alguém do escritório retomar. O lembrete e o aviso formal que esperavam aprovação caem, e outros não saem enquanto isso. O valor não muda.
 - **A gestão do Financeiro é avisada**, com o motivo. Contestar de novo enquanto vale responde `JA_DECIDIDO`.
 - **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo }`: quando e o que ele mesmo escreveu, para a tela mostrar "Contestação em análise". Fica vazia quando a pausa é encerrada, inclusive pelo pagamento. Se os 90 dias passam sem resposta, a régua volta a andar, a contestação continua à mostra e ele pode contestar de novo.
-- A pausa acaba sozinha se a cobrança for paga inteira. Na substituição, segue para a nova; no acordo, acaba.
+- A pausa acaba sozinha se a cobrança for paga inteira. O boleto pago e devolvido no mesmo aviso não conta: a cobrança volta a ficar em aberto com a contestação e a pausa, no mesmo prazo, e o aviso do estorno diz isso à gestão. Na substituição, segue para a nova; no acordo, acaba.
 
 Em arquivos comuns: `contestacao` em `CAMPOS_DO_CLIENTE` (`leitura.ts`) e no tipo `Cobranca`; a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
 
@@ -664,7 +664,7 @@ Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-
 
 ## 21. Décima leitura: item → o que foi feito
 
-Os três defeitos de dinheiro eram a falta das mesmas três regras. O código passou a cumpri-las num lugar só cada uma, e o modelo as confere contra o dinheiro do roteiro. As regressões estão em `financeiro.test.ts` ("10ª"): as quinze da leitura falham no código anterior (`aa56a374`), e as duas que o modelo trouxe depois caem sem a correção delas.
+Os três defeitos de dinheiro eram a falta das mesmas três regras. O código passou a cumpri-las num lugar só cada uma, e o modelo as confere contra o dinheiro do roteiro. As regressões estão em `financeiro.test.ts` ("10ª"): as quinze da leitura falham no código anterior (`aa56a374`), e as três que o modelo trouxe depois caem sem a correção delas.
 
 | Regra | Como se cumpre |
 |---|---|
@@ -709,13 +709,14 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 
 **O que ele achou nesta rodada, no sistema:**
 
+- 61003: o boleto pago e devolvido no mesmo aviso encerrava a contestação do cliente, e a régua voltava a cobrá-lo. Agora ela continua, por decisão da coordenação (regressão "10ª. o boleto pago e devolvido no mesmo aviso").
 - 41002 e 41004: a baixa que cobria também uma cobrança já em acordo caía com o boleto devolvido sem anotar a falta. Agora anota e avisa.
 
 **E na conta do próprio modelo,** onde o sistema estava certo:
 
 - 58006: a marca nova pode cobrir direto o que faltava na cobrança que não se refaz.
 - 61005 e 71003: a baixa que o escritório já devolveu fica com o valor que voltou ao cliente, mesmo que a marca caia ou a resposta se troque.
-- 61003 e 71005: paga por um momento, a cobrança encerra a contestação do cliente. É a regra da seção 20.
+- 71005: paga entre duas conferências do modelo, a cobrança encerra a contestação do cliente. É a regra da seção 20.
 - 71008: numa baixa que ainda não pagou nada, o valor inteiro está livre, e pode ficar retido.
 
 **O que a bateria achou no cartão.** Com duas conversas do mesmo cliente a menos de um segundo uma da outra, a fila e a API escolhiam conversas diferentes: o cartão do lembrete caducava ao ser aprovado, sem nada ter mudado. As duas agora escolhem a mais recente, com desempate pelo `id`.

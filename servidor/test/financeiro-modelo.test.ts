@@ -1081,9 +1081,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     if (como === 'devolvido') provedorDevolveu = true
     await avisar(como === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : como === 'boleto' ? 'PAYMENT_RECEIVED' : 'PAYMENT_REFUNDED')
     if (como !== 'desfeito') boleto = true
-    // O boleto pagou a cobrança inteira antes de ser devolvido, no mesmo aviso: paga, ela encerrou a contestação e o que o cliente informou.
+    // O boleto pagou a cobrança inteira antes de ser devolvido, no mesmo aviso: ela encerrou o que o cliente informou. A contestação dele continua.
     if (como === 'devolvido')
-      for (const x of await adm`select distinct cobranca_id as id from pausa_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} and cobranca_id = ${c.id} and encerrada_por = 'a cobrança foi paga'`) for (const m of [informada, contestada]) m.delete(x.id)
+      for (const x of await adm`select distinct cobranca_id as id from pausa_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} and cobranca_id = ${c.id} and dono = 'informado' and encerrada_por = 'a cobrança foi paga'`) informada.delete(x.id)
     const depois = new Map(((await recebimentos()) as Record<string, any>[]).map((r) => [r.id, dinheiro(r)]))
     const naoDeu = (await semVolta()) > avisos
     for (const r of antes) if (escrito.has(r.id) && r.cobranca && trancadas.has(r.cobranca)) expect(depois.get(r.id)?.cobranca, 'M5: a baixa saiu da cobrança que não se refaz').toBe(r.cobranca)
