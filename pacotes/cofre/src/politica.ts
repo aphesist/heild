@@ -1,7 +1,22 @@
-import { ErroCofre, type Ambiente, type PedidoHttps, type PedidoPermitido, type PoliticaCapacidade, type PoliticaConector } from './contrato.ts'
+import { ErroCofre, type Ambiente, type Autenticacao, type PedidoHttps, type PedidoPermitido, type PoliticaCapacidade, type PoliticaConector } from './contrato.ts'
 
 const TIPOS_CERTIFICADO = new Set(['a1_cliente', 'ecnpj_escritorio'])
 export const eCertificado = (tipo: string) => TIPOS_CERTIFICADO.has(tipo)
+/** Os que guardam campos, e podem trazer junto o certificado que o fornecedor emitiu. */
+const TIPOS_COM_CAMPOS = new Set(['token_api', 'oauth', 'chave_nuvem'])
+const doFornecedor = (a: Autenticacao) => a.forma === 'mtls' && a.emissor === 'fornecedor'
+/** Este pedido se apresenta com o certificado que o fornecedor emitiu? */
+export const pedeCertificadoDoFornecedor = (autenticacao: Autenticacao[]) => autenticacao.some(doFornecedor)
+
+/**
+ * O que o conector faz com o certificado que o fornecedor emite: `exige` (nenhum pedido anda sem ele),
+ * `aceita` (só parte dos pedidos usa) ou `nao_usa`.
+ */
+export function certificadoDoFornecedor(p: PoliticaConector, tipo: string): 'exige' | 'aceita' | 'nao_usa' {
+  const pedidos = Object.values(p.capacidades).filter((c) => c.tipos.some((t) => t === tipo)).flatMap((c) => c.pedidos)
+  const usam = pedidos.filter((q) => pedeCertificadoDoFornecedor(q.autenticacao)).length
+  return !usam ? 'nao_usa' : usam === pedidos.length ? 'exige' : 'aceita'
+}
 
 const enderecoLimpo = (u: string): URL | null => {
   const url = URL.canParse(u) ? new URL(u) : null
@@ -41,9 +56,10 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
       if (q.so_pergunta && (q.metodo === 'GET' || !/^[A-Za-z]\w*$/.test(q.so_pergunta.elemento) || !q.so_pergunta.campo)) erros.push(`${onde}: \`so_pergunta\` diz em que elemento do corpo está o que se pergunta`)
       // Pelo endereço o cofre separa a pergunta do ato: o mesmo não pode ser os dois.
       if (q.so_pergunta && c.pedidos.some((o) => !o.so_pergunta && o.metodo === q.metodo && o.url === q.url)) erros.push(`${onde}: ${q.url} está como pergunta e como ato`)
+      if (q.autenticacao.filter((a) => a.forma === 'mtls').length > 1) erros.push(`${onde}: a conexão leva um certificado só`)
       if (!q.autenticacao.length) erros.push(`${onde}: pedido autenticado sem forma de autenticação`)
       for (const a of q.autenticacao) {
-        if (a.forma === 'mtls' && !c.tipos.some(eCertificado)) erros.push(`${onde}: certificado na conexão sem credencial de certificado`)
+        if (a.forma === 'mtls' && !c.tipos.some(doFornecedor(a) ? (t) => TIPOS_COM_CAMPOS.has(t) : eCertificado)) erros.push(`${onde}: certificado na conexão sem credencial ${doFornecedor(a) ? 'que o guarde' : 'de certificado'}`)
         if (!('url_token' in a)) continue
         const t = enderecoLimpo(a.url_token)
         if (!t || !hosts.includes(t.hostname)) erros.push(`${onde}: o endereço do token não está nos hosts do conector`)

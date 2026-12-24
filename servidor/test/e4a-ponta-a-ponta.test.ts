@@ -283,6 +283,34 @@ describe('E4A pela API', () => {
     }
   })
 
+  it('o certificado que o fornecedor emite chega pela mesma porta, no arquivo único ou no par, e some da memória dela', async () => {
+    const recebidos: { visto: string[]; buffers: Buffer[] }[] = []
+    const falso = {
+      depositar: async (_ctx: unknown, d: { certificado?: Record<string, unknown> }) => {
+        const partes = Object.entries(d.certificado ?? {})
+        recebidos.push({ visto: partes.map(([k, v]) => `${k}=${Buffer.isBuffer(v) ? v.toString() : String(v)}`), buffers: partes.flatMap(([, v]) => (Buffer.isBuffer(v) ? [v] : [])) })
+        return { id: 'x' }
+      },
+    } as unknown as Cofre
+    const porta = criarCofrePublico({ cofre: falso, sql: comPapel(sessoes, PAPEL_DEPOSITO), logs })
+    const b64 = (x: string) => Buffer.from(x).toString('base64')
+    // Outra pessoa: o limite de envios é por pessoa, e os outros testes contam com o dele.
+    const deFora = await entrar(app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
+    const enviar = (certificado?: object) => porta.inject({ method: 'POST', url: '/cofre/v1/credenciais', payload: { tipo: 'oauth', destino: 'banco', campos: { client_id: 'i', client_secret: 's' }, ...(certificado ? { certificado } : {}) }, headers: { authorization: `Bearer ${deFora}` } })
+    const certos = [undefined, { pfx_b64: b64('arquivo'), senha: '' }, { certificado_b64: b64('o crt'), chave_b64: b64('a chave') }]
+    for (const c of certos) expect((await enviar(c)).statusCode).toBe(201)
+    expect(recebidos.map((r) => r.visto)).toEqual([[], ['pfx=arquivo', 'senha='], ['certificado=o crt', 'chave=a chave']])
+    for (const b of recebidos.flatMap((r) => r.buffers)) expect(b.every((x) => x === 0)).toBe(true)
+    // Metade de um e metade de outro não é nenhum dos dois, e a recusa não repete o que veio.
+    for (const c of [{ certificado_b64: b64('o crt') }, { pfx_b64: b64('arquivo'), senha: '', chave_b64: b64('chave-secreta') }]) {
+      const r = await enviar(c)
+      expect(r.statusCode).toBe(400)
+      expect(r.body).not.toContain(b64('chave-secreta'))
+    }
+    expect(recebidos).toHaveLength(3)
+    await porta.close()
+  })
+
   it('o segredo não vaza pelas portas HTTP: log, resposta e erro, no nível mais falante', async () => {
     const a1 = gerarA1({ cnpj })
     const corpo = { tipo: 'a1_cliente', cliente_id: CLIENTE, pfx_b64: a1.pfx.toString('base64'), senha: a1.senha }

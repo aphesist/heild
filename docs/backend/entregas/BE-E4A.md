@@ -10,7 +10,7 @@ As oito revisões independentes do PR #65 e as duas do #85 estão respondidas ac
 
 | Parte | O que faz | Onde |
 | --- | --- | --- |
-| Cofre | Recebe A1, e-CNPJ, token, chave ou OAuth. Confere senha, titular e validade, cifra com uma chave por escritório (KMS) e guarda. Depois só **usa**, e só no que a capacidade declara: conexão com o órgão, evento da NF-e montado e assinado por ele, HMAC. Nenhum método público devolve o segredo | `pacotes/cofre` |
+| Cofre | Recebe A1, e-CNPJ, token, chave ou OAuth, este com o certificado que o fornecedor emite, quando houver. Confere senha, titular e validade, cifra com uma chave por escritório (KMS) e guarda. Depois só **usa**, e só no que a capacidade declara: conexão com o órgão, evento da NF-e montado e assinado por ele, HMAC. Nenhum método público devolve o segredo | `pacotes/cofre` |
 | Processo do cofre | Dois processos: o que recebe (porta pública) e o que usa (porta interna, com um token por processo chamador). A faxina apaga o cifrado do que nunca ganhou termo e, depois de sete dias, o do que foi trocado, venceu ou foi revogado | `servidor/src/cofre` |
 | Estrutura de conectores | Definição declarativa, cursor que retoma, lacunas buscadas por número, ritmo e espera do órgão, retentativa, fila morta, teto de custo com aviso em 80%, cache, idempotência de envio, dúvida depois de queda, webhook assinado | `pacotes/conectores` |
 | Fonte pública | Conector `global`: sem conexão nem credencial, resposta e ritmo da plataforma, registro e teto por escritório | `pacotes/conectores` |
@@ -87,11 +87,11 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 84 |
+| Cofre | 94 |
 | Conectores | 90 |
 | Notas | 154 |
-| API, com a ponta a ponta da E4A (13) | 552, mais 2 que só rodam na nuvem |
-| Motor (B2), com os do selo e da desistência | 55 |
+| API, com a ponta a ponta da E4A (13) | 596, mais 2 que só rodam na nuvem |
+| Motor (B2), com os do selo, da desistência e do órgão fora do ar | 59 |
 | Integrantes (B3), sem mudança | 79 |
 
 As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
@@ -353,6 +353,8 @@ Os testes estão em `notas/testes/duvida.test.ts`, "releitura do c89d6b5"; cada 
 
 ## Junção com o backend
 
+**Quarta junção: leva 3 da BE-SYNC (#86).** Um conflito, só de importação, em `conectores/src/fila-morta.ts`. As escritas de pessoa em `cofre`, `conectores` e `notas` respeitam o prazo do pedido (`comEscritorioNoPrazo`); o #85 não criou nenhuma. A migração desta entrega virou `20261223205000`, para vir depois da última de lá. O que registra um envio continua sem corte.
+
 **Terceira junção: `ef095cf` (Timesheet, #83).** Sem conflito. O teste de quem escreve no mês fechado (`cofre/testes/seguranca.test.ts`) veio de lá com mais casos e continua provando a mesma coisa para o worker.
 
 **Segunda junção: `d7025fc` (leva 2 da BE-SYNC, #84), no merge `2119903`.** Resolvido à mão:
@@ -400,6 +402,36 @@ A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados
 | Dado vencido | A consulta declara `dado_vencido: { ate_segundos }` e quem chama pede `aceita_vencido: true`. Sem os dois, a queda da fonte é erro. A resposta sai com `obtido_em` e `vencido: { desde, motivo }` |
 
 Cálculo, captura e motor não pedem `aceita_vencido`: dado degradado não entra neles como se fosse atual. Quem mostra uma resposta com `vencido` tem de mostrar a data.
+
+## O certificado que o fornecedor emite (Efí Pix, Inter)
+
+Alguns bancos só atendem quem se apresenta com um certificado que **eles** emitem para a conta. Ele não é da ICP-Brasil e não identifica um cliente. Fica guardado junto do `client_id` e do `client_secret`, na mesma credencial `oauth`: troca, termo, revogação, carência e aviso de vencimento são os que já existiam. Sem migração e sem ferramenta nova.
+
+**Como o conector declara:** `{ forma: 'mtls', emissor: 'fornecedor' }` ao lado do OAuth, em cada pedido que o exige. O certificado vai também no pedido do token. `pedido_do_token` diz como esse pedido é feito:
+
+| Valor | `client_id` e `client_secret` | Corpo | Quem |
+| --- | --- | --- | --- |
+| `basic` (padrão) | No cabeçalho, codificados como a norma manda | Formulário | Como era |
+| `basic_json` | No cabeçalho, como são | JSON | Efí, nas duas APIs |
+| `formulario` | No corpo | Formulário | Inter, a confirmar |
+
+**Como chega:** `POST /cofre/v1/credenciais`, com `tipo: "oauth"`, `destino`, `campos` e `certificado`:
+
+- `{ "pfx_b64": "...", "senha": "" }`, o arquivo único. O da Efí vem sem senha: mandar vazia.
+- `{ "certificado_b64": "...", "chave_b64": "..." }`, os dois arquivos de texto, `.crt` e `.key`.
+
+**Regras**
+
+- Se todos os pedidos do conector exigem o certificado (Inter), a credencial sem ele é recusada no envio. Se só parte exige (na Efí, o Pix), ela entra, o boleto funciona, e o Pix é recusado antes de abrir o segredo, com a frase do que falta.
+- A credencial vence com o certificado, inteira: na Efí, o boleto também para. O aviso sai em 30, 15 e 5 dias.
+- Para acrescentar ou renovar o certificado, envia-se a credencial toda de novo, porque o cofre não devolve o que guardou.
+- Só o worker o apresenta. A API não emite Pix nem cancela.
+- Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade.
+- Certificado da ICP-Brasil é recusado aqui: ele entra como A1, com titular e termo, e o cliente consegue revogá-lo.
+
+**Fontes.** Efí: [credenciais da API Pix](https://dev.efipay.com.br/docs/api-pix/credenciais) e [da API Cobranças](https://dev.efipay.com.br/docs/api-cobrancas/credenciais/), lidas em 24/12/2026. O certificado é um `.p12` sem senha, da conta e de um ambiente só, exigido em toda a API Pix, inclusive no token; o token se pede em JSON nas duas. A validade não está escrita lá. Inter: a documentação oficial não abre sem navegador, e o par de arquivos e o formulário vêm de bibliotecas de terceiros. **Nenhum banco foi chamado:** os testes usam um servidor local que só aceita quem mostra certificado, e o `.p12` sem senha foi conferido também com arquivos feitos pelo OpenSSL, nos formatos antigo e novo.
+
+**Para a tela (não feito):** enviar o certificado ao vincular a conta do banco.
 
 ## CNPJ alfanumérico
 
@@ -598,7 +630,7 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 ## O que falta
 
 - No motor (BE-MCP): a execução cuja aprovação deixou de valer só pergunta, pela porta `consultar` daqui, e conclui se o envio chegou. Enquanto isso não entra, a nota se resolve, mas a execução parada continua `falhou`. Junto vai o caso de dois atos no mesmo cartão que param no meio.
-- Decidir com a BE-SYNC a espera da fila quando a SEFAZ do estado está fora do ar (proposta na quinta revisão).
+- Declarar `esperar_ate` no passo da manifestação (fim do 90º dia, em Brasília), para insistir enquanto a SEFAZ do estado está fora do ar. O motor já aceita, desde o #86. Fica para depois da BE-MCP, por dois motivos. O motor trata `INDISPONIVEL` como "nada saiu", e aqui ele também é a resposta que se perdeu: a primeira pergunta passaria de segundos para cinco minutos. E, com o prazo vencido, ele diria "Nada foi enviado" de um envio em dúvida.
 - O ensaio real, e com ele a confirmação do CT-e, do ADN e do SERPRO.
 - Aprovar o texto do aceite da manifestação conclusiva que o cliente dá no app (`ACEITE_CONCLUSIVA`, em `conectores/src/ferramentas.ts`). É proposta nossa.
 - Retificar a manifestação. A NT 2020.001 aceita duas de cada tipo e vale a última; aqui, depois da primeira conclusiva, a ferramenta recusa a segunda.

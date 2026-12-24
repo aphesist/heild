@@ -38,6 +38,19 @@ export const POLITICAS = new Map<string, PoliticaConector>([
     },
   }],
   ['outro', { hosts: ['api.asaas.com'], capacidades: { bearer: asaas([{ forma: 'bearer' }]) } }],
+  // Um banco como a Efí: o certificado que ele emite só vale numa das APIs, e o token se pede em JSON.
+  ['banco_a', {
+    hosts: ['pix.banco-a.com.br', 'boleto.banco-a.com.br'],
+    capacidades: {
+      pix: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://pix.banco-a.com.br/cob', autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: 'https://pix.banco-a.com.br/oauth/token', pedido_do_token: 'basic_json' }] }] },
+      boleto: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://boleto.banco-a.com.br/cob', autenticacao: [{ forma: 'oauth2_cliente', url_token: 'https://boleto.banco-a.com.br/token', pedido_do_token: 'basic_json' }] }] },
+    },
+  }],
+  // Um banco como o Inter: nada anda sem o certificado, e o id e o segredo vão no formulário.
+  ['banco_b', {
+    hosts: ['api.banco-b.com.br'],
+    capacidades: { cobrar: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://api.banco-b.com.br/cob', autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: 'https://api.banco-b.com.br/token', escopo: 'cobranca.ler cobranca.criar', pedido_do_token: 'formulario' }] }] } },
+  }],
   ['sem_ensaio', { hosts: ['www1.nfe.fazenda.gov.br'], a_confirmar: true, capacidades: { 'nfe.distribuir': { servico: 'captura', tipos: certificado, pedidos: naSefaz } } }],
 ])
 

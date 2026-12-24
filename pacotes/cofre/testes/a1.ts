@@ -15,8 +15,8 @@ const OTHER = (oid: string, valor: string) =>
   ])
 
 let serie = 1
-function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; chave: forge.pki.rsa.PrivateKey }; de?: Date; ate?: Date; extensoes: object[] }) {
-  const par = pki.rsa.generateKeyPair({ bits: 2048 })
+function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; chave: forge.pki.rsa.PrivateKey }; de?: Date; ate?: Date; bits?: number; extensoes: object[] }) {
+  const par = pki.rsa.generateKeyPair({ bits: o.bits ?? 2048 })
   const c = pki.createCertificate()
   c.publicKey = par.publicKey
   c.serialNumber = `0${(serie++).toString(16)}`
@@ -40,26 +40,30 @@ const acImpostora = () => (impostora ??= certificado({ cn: 'AC TESTE HEILD', ext
 export interface A1DeTeste {
   pfx: Buffer
   senha: string
+  /** O mesmo par em texto, como o Inter entrega. */
+  certificado_pem: string
+  chave_pem: string
   /** Trechos da chave privada e a senha: o que nenhum log, erro, evento ou resposta pode conter. */
   segredos: string[]
 }
 
-export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string; impostor?: boolean; iteracoes?: number }): A1DeTeste {
+export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string | null; bits?: number; impostor?: boolean; iteracoes?: number }): A1DeTeste {
   const ac = o.impostor ? acImpostora() : AC_TESTE
-  const senha = o.senha ?? `senha-secreta-${Math.random().toString(36).slice(2, 10)}`
+  const senha = o.senha === undefined ? `senha-secreta-${Math.random().toString(36).slice(2, 10)}` : o.senha
   const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
   const t = certificado({
     cn: o.sem_icp ? 'servidor qualquer' : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
     emissor: ac,
     de: o.de,
     ate: o.ate,
+    bits: o.bits,
     extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true }, { name: 'extKeyUsage', clientAuth: true, emailProtection: true }, ...(o.sem_icp ? [] : [{ id: '2.5.29.17', value: san }])],
   })
-  const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, ac.cert], senha, { algorithm: o.algoritmo ?? '3des', ...(o.iteracoes ? { count: o.iteracoes } : {}) })
+  const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, ac.cert], senha as string, { algorithm: o.algoritmo ?? '3des', ...(o.iteracoes ? { count: o.iteracoes } : {}) })
   const pem = pki.privateKeyToPem(t.chave)
   const miolo = pem.split('\n').filter((l) => !l.startsWith('-') && l.trim().length > 20).map((l) => l.trim())
   // As primeiras linhas são o módulo RSA, que é público e viaja no certificado: segredo é daí para a frente.
-  return { pfx: Buffer.from(asn1.toDer(p12).getBytes(), 'binary'), senha, segredos: [senha, miolo[9]!, miolo[14]!, t.chave.d.toString(16).slice(0, 40)] }
+  return { pfx: Buffer.from(asn1.toDer(p12).getBytes(), 'binary'), senha: senha ?? '', certificado_pem: pki.certificateToPem(t.cert), chave_pem: pem, segredos: [...(senha ? [senha] : []), miolo[9]!, miolo[14]!, t.chave.d.toString(16).slice(0, 40)] }
 }
 
 export interface PedidoRecebido {
