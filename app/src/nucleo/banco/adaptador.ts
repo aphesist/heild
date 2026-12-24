@@ -45,8 +45,17 @@ export class ErroAdaptador extends Error {
   readonly adaptador: NomeAdaptador
   /** A mesma falha em palavras de quem usa a tela. A `message` é a do console. */
   readonly paraPessoa?: string
-  constructor(adaptador: NomeAdaptador, mensagem: string, paraPessoa?: string) {
+  /** O aviso fica na tela até a pessoa fechar: algo que ela fez não entrou. */
+  readonly fica: boolean
+  /** Sem tela para mostrar, o aviso não fica no Banco: o adaptador o guarda e o diz quando houver, a quem ele é. */
+  readonly guardado: boolean
+  /** Quem mostrou o aviso avisa por aqui, e só então ele deixa de estar guardado. */
+  readonly mostrado?: () => void
+  constructor(adaptador: NomeAdaptador, mensagem: string, paraPessoa?: string, { fica = false, guardado = false, mostrado }: { fica?: boolean; guardado?: boolean; mostrado?: () => void } = {}) {
     super(mensagem)
+    this.fica = fica
+    this.guardado = guardado
+    this.mostrado = mostrado
     this.adaptador = adaptador
     this.paraPessoa = paraPessoa
   }

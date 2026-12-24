@@ -376,7 +376,8 @@ describe('restaurar a demonstração contra o relógio', () => {
       await soltar()
       ok(await pedido)
       await derivacao
-      expect(espera).toHaveLength(2)
+      // As duas esperas são por trava consultiva: a restauração na pausa, o relógio na pessoa.
+      expect(espera).toEqual(['pessoa', 'pessoa'])
     })
   })
 })
