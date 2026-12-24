@@ -629,6 +629,28 @@ describe('decisão de cartão não vai depois', () => {
     expect(guardado()).not.toContain('não foi enviada')
   })
 
+  it('no app do cliente aberto pelo sistema, a decisão vai na hora; presa quando a sessão acaba, não vai depois', async () => {
+    const { comoAtor } = await import('../../app/src/nucleo/repositorios')
+    const doCliente = (id: string) => comoAtor({ ator: { tipo: 'pessoa_cliente', cliente_id: 'c2', nome: 'João Batista' }, origem: 'app' } as never, () => api.enfileirar(ESC, { tipo: 'operacao', operacao: 'bpo.lotes.aprovar', argumentos: [id, 'João Batista', [], 'app'], ids: [] }, { tipo: 'pessoa_cliente', cliente_id: 'c2', nome: 'João Batista' }, undefined, { oque: `o lote ${id}` }))
+    const lotes = () => pedidos.filter((p) => JSON.stringify(p.corpo).includes('bpo.lotes.aprovar'))
+    doCliente('l-1')
+    void api.persistir(ESC, [], banco.exportar()).catch(() => undefined)
+    expect(await ate(() => lotes().length === 1)).toBe(true)
+    await ate(() => !guardado().includes('l-1'))
+    segurar = (p) => (p.caminho.endsWith('tela.lembrar') ? { json: { resultado: 'ok', dados: {} } } : null)
+    repos.telas.lembrar('na-frente', 1)
+    doCliente('l-2')
+    expect(await ate(() => presos.length > 0)).toBe(true)
+    passar('u2')
+    segurar = null
+    presos.splice(0).forEach((f) => f())
+    await pausa(500)
+    passar('u1')
+    await pausa(1200)
+    expect(lotes()).toHaveLength(1)
+    expect(guardado()).toMatch(/a sua decisão sobre o lote l-2 não foi enviada/)
+  }, 15_000)
+
   it('presa atrás de outra escrita, a pessoa sai: vira aviso para ela, e não vai nem quando ela volta', async () => {
     segurar = (p) => (p.caminho.endsWith('tela.lembrar') ? { json: { resultado: 'ok', dados: {} } } : null)
     repos.telas.lembrar('na-frente', 1)

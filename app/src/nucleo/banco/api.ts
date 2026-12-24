@@ -89,6 +89,8 @@ interface ItemFila {
   reler?: boolean
   /** O efeito de uma decisão de cartão, feito junto com ela na tela: a chave da decisão. Sem ela, não vai. */
   decorre?: string
+  /** Decisão de cartão: a sessão da tela em que foi feita. Só vai nela. */
+  decidida?: string
   /** Instante a partir do qual não se envia mais (sinal de presença). */
   vence?: number
   /**
@@ -551,7 +553,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const adotavel = (x: ItemFila) => daMao(x) || recusaDoApp(x)
   const adotar = async (escritorio: Id) => {
     const trouxe = await adotarFilas(escritorio, adotavel)
-    if (trouxe) pararDecisoes(escritorio, (x) => x.sessao !== nomeDaSessao(), DE_OUTRA_HORA)
+    if (trouxe) pararDecisoes(escritorio, (x) => x.decidida !== nomeDaSessao(), DE_OUTRA_HORA)
     return trouxe
   }
   /** O que ainda falta mandar por esta aba (a recusada só espera o aviso, e a de outra conta espera por ela). */
@@ -815,8 +817,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const de = nascer()
       const proximo = lerFila(escritorio).find((x) => !x.recusa && podeSair(x))
       if (!proximo || (geracao.get(escritorio) ?? 0) !== minha) return
-      if (ehDecisao(proximo) && (proximo.sessao !== nomeDaSessao() || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
-        pararDecisoes(escritorio, (x) => x.chave === proximo.chave, proximo.sessao === nomeDaSessao() ? 'sem rede' : DE_OUTRA_HORA)
+      if (ehDecisao(proximo) && (proximo.decidida !== nomeDaSessao() || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        pararDecisoes(escritorio, (x) => x.chave === proximo.chave, proximo.decidida === nomeDaSessao() ? 'sem rede' : DE_OUTRA_HORA)
         continue
       }
       // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
@@ -1518,6 +1520,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const item: ItemFila = { escritorio, chave: novaChave(), comando, ator: autor, feita_em: Date.now(), ...(toca?.length ? { toca } : {}), ...mais }
       // O que a tela faz em seguida, no mesmo instante, é efeito da decisão.
       if (ehDecisao(item)) {
+        // No app do cliente aberto pelo sistema, a escrita não leva o carimbo da sessão (abaixo), mas a decisão é dela.
+        if (daMao(item) || (item.ator.aberto_por && item.ator.aberto_por === pessoaGuardada(escritorio))) item.decidida = nomeDaSessao()
         decidindo ??= item.chave
         queueMicrotask(() => (decidindo = null))
       } else if (decidindo) item.decorre = decidindo
