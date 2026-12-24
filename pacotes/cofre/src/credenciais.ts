@@ -391,12 +391,12 @@ export async function avisarRevogacoesEmSerie(tx: Tx, agora: Date) {
   })
 }
 
-/** Notificação ao Administrador, uma vez por chave. */
-export async function avisar(tx: Tx, n: { chave: string; prioridade: 'urgente' | 'alta' | 'normal'; categoria: string; titulo: string; corpo: string; cliente_id: string | null; setor_id: string | null }) {
+/** Notificação ao Administrador, e a quem mais for do assunto (`para`), uma vez por chave. */
+export async function avisar(tx: Tx, n: { chave: string; prioridade: 'urgente' | 'alta' | 'normal'; categoria: string; titulo: string; corpo: string; cliente_id: string | null; setor_id: string | null; para?: string[] }) {
   const admins = await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null`
   await tx`
     insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-    values (escritorio_atual(), ${n.chave}, 'usuario', ${admins.map((a) => a.id as string)}, ${n.cliente_id}, ${n.setor_id}, ${n.categoria}, ${n.prioridade}, ${n.titulo}, ${n.corpo}, 'sistema', ${new Date().toISOString()})
+    values (escritorio_atual(), ${n.chave}, 'usuario', ${[...new Set([...admins.map((a) => a.id as string), ...(n.para ?? [])])]}, ${n.cliente_id}, ${n.setor_id}, ${n.categoria}, ${n.prioridade}, ${n.titulo}, ${n.corpo}, 'sistema', ${new Date().toISOString()})
     on conflict (escritorio_id, id) do nothing`
 }
 
