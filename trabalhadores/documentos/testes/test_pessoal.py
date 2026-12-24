@@ -16,6 +16,7 @@ import conjunto_pessoal_4
 import conjunto_pessoal_5
 import exemplos as ex
 from conjunto_pessoal import BANCO, COMUM, CONTA, DE_PESSOAL, GUIA
+from heild_leitor.pessoal import achar_pessoa
 from test_leitor import ler
 
 # Os três foram escritos por quem não viu a regra. Na primeira medida de cada um, antes de qualquer ajuste, ela achou 35 de 50,
@@ -198,3 +199,49 @@ def test_a_digitalizacao_em_tiras_e_a_anotacao_sao_parte_nao_lida(tmp_path):
     assert ler(tmp_path, _guia_com(tiras(2, 100, 80)), "application/pdf")[1]["faltou"] == []
     assert ler(tmp_path, _guia_com(lambda c: c.freeTextAnnotation("CNPJ 98.765.432/0001-98", DA="/Helv 12 Tf 0 g", Rect=(50, 500, 300, 550))), "application/pdf")[1]["faltou"] == ["anotacao"]
     assert ler(tmp_path, _guia_com(lambda c: c.linkURL("https://exemplo.com.br", (50, 500, 300, 550))), "application/pdf")[1]["faltou"] == []
+
+
+# ---- as escritas do CPF, e os números que têm onze algarismos seguidos e não são um
+
+ESCRITAS_DE_CPF = [
+    "CPF/MF 52998224725", "CPF sob o n. 52998224725", "CPF 529 982 247 25", "CPF nº 52998224725",
+    "CPF n° 529.982.24725", "C.P.F. 52998224725", "C.P.F.: 529.982.247/25", "CPF do titular: 52998224725",
+    "529982247-25", "529.982.247.25", "123 456 789 09", "LUZIA CAMPOS 52998224725",
+    "C P F 52998224725", "cpf52998224725", "CPF: 5 2 9 9 8 2 2 4 7 2 5", "5|2|9|9|8|2|2|4|7|2|5",
+    "CPF - 529-982-247-25", "CPF 529.982.247 - 25", "CPF 529 . 982 . 247 - 25", "CPF 529–982–247–25",
+    "529\u00a0982\u00a0247\u00a025", "CPFs: 52998224725 e 12345678909", "CPF/CNPJ: 52998224725", "CNPJ/CPF 529 982 247-25",
+    "CPF (somente números) 52998224725", "CPF do(a) empregado(a) nº 11122233344", "CPF 1º titular: 52998224725", "CPF ***.982.247-**",
+    "CPF ***982247**", "***982247**", "CPF xxx.982.247-xx", "CPF 529.98Z.247-2S",
+    "CPF S2998224725", "CPF: 12.345.678-90", "CPF 5299822472 5", "inscrita no C.P.F./M.F. sob o número 529.982.247-25",
+    "portadora do CPF de número 52998224725", "CPF\n52998224725", "NOME;CPF;VALOR\nLUZIA CAMPOS;52998224725;2.500,00", "CPF 529_982_247_25",
+    "529,982,247-25", "CPF 52998224725 2.500,00", "52998224725 01/10/2026 2.500,00", "CPF: 01234567890",
+    "CPF 1234567890",
+]
+NAO_SAO_CPF = [
+    "34191.79001 01043.510047 91020.150008 1 96610000015000", "34191790010104351004791020150008196610000015000", "85800000012-3 34560328263-1 32007202631-5 12345678901-2", "85800000012 3 34560328263 1 32007202631 5 12345678901 2",
+    "858000000123345603282631320072026315123456789012", "34191966100000150001790010104351009102015000", "12.345.678/0001-95", "12345678000195",
+    "CNPJ 12 345 678/0001-95", "3526 1012 3456 7800 0195 5500 1000 0001 2310 0000 1234", "35261012345678000195550010000001231000001234", "CPF/CNPJ: 12.345.678/0001-95",
+    "CPF/CNPJ 12345678000195 emissao 10/10/2026", "Numero do documento 07.20.26315.1234567-8", "(62) 99812-3456", "Fone 62 99812 3456",
+    "CNPJ 11.222.333/0001-81 IE 10.123.456-7", "CPF: nao informado. Vencimento 20/11/2026 Valor 1.234,56", "NSU 000123456789 AUT 123456", "Protocolo 2026.0001.2345.678",
+    "CPF nao informado 20/11/2026 100,00", "agencia 1234 conta 12345-6 valor 100,00", "12ABC34501DE35", "1.234,56 2.345,67 890,12",
+]
+
+
+@pytest.mark.parametrize("escrita", ESCRITAS_DE_CPF)
+def test_o_cpf_vale_seja_como_for_que_o_escreveram(escrita):
+    # O caso da releitura: o recibo sem uma palavra de trabalho, e a pessoa logo abaixo.
+    assert achar_pessoa("RECIBO\nRecebi a quantia de R$ 3.200,00\nreferente ao combinado na saida\nLUZIA CAMPOS\n" + escrita, "recibo") == "cpf"
+
+
+@pytest.mark.parametrize("numero", NAO_SAO_CPF)
+def test_o_numero_que_nao_e_cpf_nao_segura_o_papel(numero):
+    assert achar_pessoa("BOLETO DE COBRANCA\nPagavel em qualquer banco\n" + numero, "boleto") is None
+
+
+def test_o_imposto_pis_nao_e_sinal_de_trabalho():
+    """`PIS` é tributo e nome de campo. A pessoa aparece quando o número dela está ao lado."""
+    empresa = "CNPJ 12.345.678/0001-95 PADARIA EXEMPLO LTDA"
+    for papel in ("DARF\n{}\nCodigo 8109 PIS - Faturamento\nTotal 640,00", "Guia da Previdencia Social - GPS\n{}\n5 - Identificador CNPJ/CEI/NIT/PIS/PASEP 12.345.678/0001-95\nTotal 640,00", "Documento de Arrecadacao do Simples Nacional - DAS\n{}\nIRPJ 10,00 CSLL 10,00 PIS 5,00 INSS 20,00\nTotal 45,00"):
+        assert achar_pessoa(papel.format(empresa) + "\nContribuicao sobre a folha de pagamento", "guia") is None, papel
+    for numero in ("PIS 123.45678.90-1", "NIT/PIS/PASEP: 12345678901", "PIS do trabalhador: 123.45678.90-1"):
+        assert achar_pessoa(f"Guia da Previdencia Social - GPS\n{empresa}\n{numero}\nsalario de contribuicao 2.000,00", "guia") == "vocabulario", numero

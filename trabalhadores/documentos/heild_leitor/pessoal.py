@@ -8,7 +8,7 @@ fecha o acesso até uma pessoa do setor dizer que não é. `DUVIDA` é o que fec
 import csv
 import re
 
-from .campos import simples
+from .campos import _CNPJ_NO_TEXTO, _LINHA_DIGITAVEL, cpf_valido, simples
 
 DUVIDA = "duvida"
 LINHA_MAXIMA = 400
@@ -394,7 +394,56 @@ NAO_CITA = re.compile(_borrado("ponto") + r" (?:de (?:" + "|".join(_borrado(x) f
 ARRECADACAO = re.compile(r"documento de arrecadacao|\bdarf\b|\bdas\b|\bdae\b|\bgare\b|guia da previdencia social|\bgps\b|guia do fgts|\bfgts digital\b|\bgfd\b|\bgrf\b")
 # Quem paga é empresa: o CNPJ (numérico ou alfanumérico), inteiro ou só a raiz, ou a razão social. E não é o autônomo, que se identifica pelo NIT.
 DE_EMPRESA = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}|\b[0-9a-z]{2}\.[0-9a-z]{3}\.[0-9a-z]{3}/[0-9a-z]{4}-\d{2}\b|\bcnpj\b\D{0,30}\d{2}\.\d{3}\.\d{3}|\bcnpj\b\W{0,10}[0-9a-z]{2}\.[0-9a-z]{3}\.[0-9a-z]{3}\b|\b(?:ltda|eireli|epp|s[./]a)\b")
-DE_AUTONOMO = re.compile(r"\b(?:nit|pis|pasep|nis|autonomo|domestic\w*)\b")
+# `PIS` é também o tributo, e o campo da GPS se chama `NIT/PIS/PASEP`: só vale com o número da pessoa ao lado.
+DE_AUTONOMO = re.compile(r"\b(?:autonomo|domestic\w*)\b|\b(?:nit|pis|pasep|nis)\b\D{0,25}\d{3}\W?\d{5}\W?\d{2}\W?\d(?![\d/]|[.,-]\d)")
+
+
+# As escritas de um CPF que não são a do costume (`CPF_ESCRITO`). Só para `achar_pessoa`: ali o erro custa uma olhada.
+ROTULO_CPF = re.compile(r"(?<![a-z])c\W{0,2}p\W{0,2}f(?=[^a-z]|s\b|mf\b)")
+_ENTRE = r"[\W_]{0,3}"
+# Onze algarismos, juntos ou separados, que não são o pedaço de um número maior.
+ONZE = re.compile(rf"(?=(?<!\d)(?<!\d[.,/-])(\d(?:{_ENTRE}\d){{10}})(?!\d)(?![.,/-]\d))")
+# Depois de `CPF`, também com letra que o OCR trocou, ou com parte dele escondida.
+ONZE_LIDO = re.compile(rf"(?=(?<!\w)([\doilsbzgq|](?:{_ENTRE}[\doilsbzgq|]){{10}})(?!\w)(?![.,/-]\d))")
+MASCARADO = re.compile(rf"(?<![\w*])(?=[^\d]{{0,30}}\d)(?:[\d*#•x]{_ENTRE}){{10}}[\d*#•x](?![\w*])")
+SO_ESTRELA = re.compile(r"[*#•]{3}[\W_]?\d{3}[\W_]?\d{3}[\W_]?[*#•]{2}(?!\d)")
+CURTO_DE_CPF = re.compile(r"(?<![\d.,/-])(\d{1,2}\.?\d{3}\.?\d{3}-?\d{2})(?!\d|[.,/-]\d)")
+MAIOR_QUE_CPF = re.compile(r"\d{12,}|(?<!\d)(?:\d{4} ){10}\d{4}(?!\d)|(?<!\d)\d{2} ?\. ?\d{3} ?\. ?\d{3} ?/ ?\d{4} ?- ?\d{2}(?!\d)")
+
+
+def _como_cpf(s: str) -> bool:
+    """Os onze vêm juntos, partidos onde o CPF se parte (3, 6 e 9), ou um a um, como nos quadrinhos do formulário?"""
+    grupos = [len(g) for g in re.split(r"[\W_]+", s) if g]
+    ate, quebras = 0, set()
+    for g in grupos[:-1]:
+        ate += g
+        quebras.add(ate)
+    return quebras <= {3, 6, 9} or len(grupos) == 11
+
+
+def achar_cpf(corrido: str) -> bool:
+    """
+    Há um CPF aqui, seja como for que o escreveram? Com o rótulo por perto, basta a forma ou o dígito verificador; sem
+    ele, os dois. A linha digitável, a chave de nota, o CNPJ e o número comprido têm onze algarismos seguidos e não são.
+    """
+    if CPF_ESCRITO.search(corrido):
+        return True
+    s = re.sub(r"[\u2010-\u2015\u2212]", "-", corrido)
+    s = MAIOR_QUE_CPF.sub(" # ", _CNPJ_NO_TEXTO.sub(" # ", _LINHA_DIGITAVEL.sub(" # ", s).upper()).lower())
+    if SO_ESTRELA.search(s) or any(_como_cpf(m[1]) and cpf_valido(re.sub(r"\D", "", m[1])) for m in ONZE.finditer(s)):
+        return True
+    for r in ROTULO_CPF.finditer(s):
+        perto = s[r.end() : r.end() + 70]
+        for m in (*ONZE.finditer(perto), *ONZE_LIDO.finditer(perto)):
+            n = re.sub(r"[\W_]", "", m[1].replace("|", "1"))
+            if m.start() <= 30 and sum(c.isdigit() for c in n) >= 6 and (_como_cpf(m[1]) or cpf_valido(n)):
+                return True
+        if (m := MASCARADO.search(perto)) and m.start() <= 30 and _como_cpf(m[0]):
+            return True
+        # A planilha come o zero da frente.
+        if any(m.start() <= 30 and cpf_valido(re.sub(r"\D", "", m[1]).zfill(11)) for m in CURTO_DE_CPF.finditer(perto)):
+            return True
+    return False
 
 
 def achar_pessoa(texto: str, tipo) -> str | None:
@@ -404,7 +453,7 @@ def achar_pessoa(texto: str, tipo) -> str | None:
     """
     ls = _linhas(simples(texto))
     corrido = " ".join(ls)
-    if CPF_ESCRITO.search(corrido) or re.search(r"<cpf>\s*\d", texto, re.I):
+    if achar_cpf(corrido) or re.search(r"<cpf>\s*\d", texto, re.I):
         return "cpf"
     gente = [l for l in ls if _de_gente(l)]
     soltos = sum(1 for l in ls if re.fullmatch(rf"\W*{VALOR}\W*", l))
