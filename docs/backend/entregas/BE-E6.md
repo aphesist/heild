@@ -86,19 +86,19 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 521 de 521, em três rodadas completas seguidas |
-| API (`npm test`) | 633 de 633, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 521 de 521, em três rodadas completas seguidas, e em mais uma depois de juntar o #88 |
+| API (`npm test`) | 659 de 659, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 59 de 59 |
 | Integrantes (`test:b3`) | 214 de 214 |
 | Cofre, conectores e captura de notas | 98, 90 e 154, todos certos |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 21 de 21 roteiros, 972 checagens certas |
-| Tela no modo `local` (`--modo=local`) | 17 de 17 roteiros, 816 checagens certas |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 22 de 22 roteiros, 1.151 checagens certas |
+| Tela no modo `local` (`--modo=local`) | 17 de 17 roteiros, 817 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `136d453d`.** O que mudou está nas seções de junção; o #87 entrou sem nada mudado à mão.
+**Sobre o `backend` em `29cab568`.** O #87 e o #88 entraram sem conflito de texto. API, CRM e tela rodaram de novo depois do #88; motor, integrantes, cofre, conectores, notas, conectores abertos, agente e acesso de assistentes rodaram antes dele, que não os toca. Na bateria da tela, o `s10-app-cliente` e o `app-conta-do-cliente` não abriram: a junção deixou no primeiro duas variáveis de mesmo nome, a minha e a do #88. Renomeei a minha e rodei os dois de novo, certos.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 

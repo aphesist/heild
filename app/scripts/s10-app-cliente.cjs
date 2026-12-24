@@ -37,9 +37,9 @@ const { chromium } = require('playwright');
 
   // O status é efeito da mensagem que chega: o app não o muda.
   await ir('conversa/fiscal');
-  const esperava = await tem(/^aguardando você$/);
+  const esperavaMensagem = await tem(/^aguardando você$/);
   await p.getByLabel('Mensagem').fill('Mandei as notas agora.'); await p.getByRole('button', { name: 'Enviar', exact: true }).click(); await espera(600);
-  ok(esperava && await tem(/^em atendimento$/) && !(await tem(/^aguardando você$/)), 'A mensagem do cliente encerra a espera por ele');
+  ok(esperavaMensagem && await tem(/^em atendimento$/) && !(await tem(/^aguardando você$/)), 'A mensagem do cliente encerra a espera por ele');
 
   // S10-T04: envio com devolução e reenvio, recibo
   await ir('pendencias');
