@@ -665,12 +665,16 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 | Leitura inteira, com o histórico | Descartada; a sessão nova faz a dela |
 | Delta | Descartado, e só se pede depois da primeira leitura inteira da sessão |
 | Fluxo de eventos | Fechado na troca; o novo abre com a credencial nova |
-| Resposta de escrita e da fila que termina depois da saída | A escrita vale no servidor, em nome de quem fez; as linhas não entram |
-| Consulta e ferramenta | Quem chamou recebe erro, e nada entra |
+| Resposta de escrita | A escrita vale no servidor, em nome de quem fez. As linhas só entram se a sessão da tela é da conta que a fez |
+| Consulta e ferramenta | Quem chamou não recebe resposta nem erro: nenhum aviso ou escrita dela acontece na tela de outra pessoa |
 | Fila guardada no navegador | Só volta para a tela o que é da própria pessoa |
-| Respostas do Assistente e correções de cartão, fora do banco | Esquecidas na troca |
+| O que a tela guarda fora do banco (Assistente, correções de cartão, quem está digitando, empresa aberta no app, endereço, avisos) | Esquecido na troca |
+| Confirmação aberta | Fecha com a página, e a ação dela não roda |
 
-- **A tela espera.** Entre uma pessoa e outra aparece "Abrindo o escritório" até a leitura de quem entrou. Se o servidor não responde, ela diz isso e continua tentando. Antes, a entrada sem rede mostrava a lista lida pela pessoa anterior.
+- **A tela espera.** Entre uma pessoa e outra aparece "Abrindo o escritório" até a leitura de quem entrou. Se o servidor não responde, ela diz isso, continua tentando e mostra "Sair". Cada leitura tem prazo de 30 segundos. Antes, a entrada sem rede mostrava a lista lida pela pessoa anterior.
+- **Conta que o servidor não aceita** (sessão inválida, falta o segundo fator, sem vínculo): a pessoa volta à entrada e lê o motivo. Também ao recarregar, e com a tela já aberta.
+- **Conta desativada com uma escrita presa:** a releitura espera a fila por até 5 segundos, e não até a resposta vir. Sem isso, a pessoa seguia na tela enquanto a escrita não voltasse.
+- **O link com que a pessoa abriu o app** vale depois de entrar. A primeira versão desta correção o perdia, e o `s02-painel-a` pegou.
 - **Na tela de entrada** a memória só tem as contas da demonstração e a marca do escritório.
 - **De quem entra** fica só o que diz quem ela é: a conta, os vínculos, as exceções e a carteira dela.
 - **Recarregar a página** faz uma leitura inteira, e não duas: a primeira já é a da pessoa guardada.
@@ -678,7 +682,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 **Sair envia o que falta e depois encerra.** Vale para "Sair", trocar de conta e trocar de escritório, no modo `api`. A página fecha, a tela mostra "Enviando o que falta (N)" e espera até 5 segundos. Enviado ou não, a sessão acaba: o token é esquecido, os pedidos sem resposta são cortados, e nada mais sai com a credencial dela. O que não foi espera ela voltar. Com a conta desativada não há espera, porque a credencial já não vale.
 
-**A escrita que ainda não saiu.** Cada uma leva, desde que foi feita, a conta, o escritório, a sessão e a hora. Só sai com a credencial dessa conta, e não sai com outra conta na tela. "Sistema" e integrante sem dono são de quem estava na tela quando agiram; antes, eram de quem estivesse quando a escrita saía.
+**A escrita que ainda não saiu.** Cada uma leva, desde que foi feita, a conta, o escritório, a sessão e a hora. Só sai com a credencial dessa conta, e não sai com outra conta na tela. "Sistema", integrante sem dono e o app do cliente sem empresa dita vão com a conta que estava na tela quando agiram; antes, com a que estivesse quando a escrita saía. No app do cliente, uma escrita da Fernanda podia ser gravada como da Ana.
 
 | Caso | O que acontece |
 | --- | --- |
@@ -695,9 +699,13 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 - **Extensão do navegador e agente local** não passam por esta fila. Cada um tem fila e credencial próprias, do dispositivo, que não mudam com a conta aberta no app: a extensão fica com quem a vinculou, e o agente assina cada pedido como o dispositivo do escritório.
 - **Desligar a extensão ao sair** agora cabe nos mesmos 5 segundos. Se não deu, o app só tenta de novo quando a pessoa entrar outra vez, porque sem ela não há credencial. Antes, tentava a cada 30 segundos mesmo com outra conta aberta. **Consequência:** quem sai sem rede deixa a extensão ligada até voltar. A tela de entrada avisa.
 - **Portas provadas, esperando juntas:** fila tipada, operação, "sistema", integrante sem dono, decisão, pedido e lacuna. O app não envia arquivo à parte (manda o nome, na linha ou no pedido) e não usa `validar_apenas`.
-- **Banco de demonstração da nuvem:** pode ter autor trocado em decisão de cartão, pedido ao Assistente, lacuna e escrita do "sistema", se alguém trocou de conta com a fila andando. Não foi consultado. A linha gravada não diz quem estava antes, e por isso não dá para separar as erradas. Lá só há dados de exemplo.
+- **Banco de demonstração da nuvem:** pode ter autor trocado em decisão de cartão, pedido ao Assistente, lacuna escrita do "sistema" e escrita do app do cliente, se alguém trocou de conta com a fila andando. Não foi consultado. A linha gravada não diz quem estava antes, e por isso não dá para separar as erradas. Lá só há dados de exemplo.
 
-**Condição do piloto:** a escrita pendente fica em claro no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
+**Condições do piloto**
+
+- **Encerrar a sessão no servidor.** O "Sair" esquece o token no navegador. Na demonstração não há rota que o anule no servidor, e ele vale até 12 horas para quem o tiver copiado antes. Com o login de verdade, o "Sair" tem de encerrar a sessão no Supabase Auth.
+- **Armazenamento do navegador cheio.** Só nesse caso, a escrita pendente fica na memória da página até ela fechar, mesmo com outra conta na tela. Não aparece nem sai. A pessoa já leu que o armazenamento encheu.
+- **Escrita pendente em claro.** A escrita pendente fica no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
 
 **O que sobra no navegador depois de sair**
 
@@ -715,7 +723,16 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Não vi acontecer na tela, mas os dados estavam na memória do navegador dela. Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste é `app/scripts/troca-de-sessao.cjs`. Ele olha a memória da página a cada mudança, pelo depurador do Chromium, nos quatro caminhos e com leituras e escritas presas até a outra pessoa estar na tela. As 28 checagens da primeira versão dele rodaram também no código anterior, e seis falharam. A versão final confere ainda que, depois de sair, nenhum pedido leva a credencial da pessoa e o token não está na memória da página. Na demonstração, a tela de entrada lê com a conta de administrador do escritório; com login de verdade, ela não terá o que ler. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
+O teste é `app/scripts/troca-de-sessao.cjs`, com 76 checagens. Ele prende as respostas e as solta com a outra pessoa já na tela, e confere:
+
+- cada mudança da memória do app: nenhuma linha que a pessoa da vez não leia, inclusive as que chegam depois da troca;
+- a memória inteira da página, depois da coleta de lixo: nem o texto privado que a anterior leu, nem o que escreveu, nem o token dela;
+- os pedidos: nenhum com a credencial de quem não está na tela, e o fluxo de eventos dela fechado;
+- o endereço, o armazenamento, o IndexedDB, o cache e a confirmação aberta.
+
+No código anterior a esta correção (`29cab568`), falham sete checagens dos caminhos de troca, as duas da rede que volta e as duas do app do cliente. Na primeira versão da correção (`ca990627`), a escrita pendente da Fernanda saía com a Ana na tela, e a mensagem privada entrava na memória dela. O roteiro pega esse caso também.
+
+Na demonstração, a tela de entrada lê com a conta de administrador do escritório; com login de verdade, ela não terá o que ler. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
 ### A mudança que confirma fora de ordem
 
