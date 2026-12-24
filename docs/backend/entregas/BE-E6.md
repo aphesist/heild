@@ -840,9 +840,9 @@ O trabalho `crm` caiu uma vez, em "cada campo do pedido ao provedor tem origem d
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM | 627 de 627, em três rodadas completas seguidas |
-| API | 666 de 666 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
-| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 60, 105, 90, 155, 80, 170 e 23 (1 pulado, que já era), todos verdes |
+| CRM | 628 de 628, em três rodadas completas seguidas |
+| API | 668 de 668 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
+| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 60, 112, 90, 158, 80, 170 e 23 (1 pulado, que já era), todos verdes |
 | Tela, modo `api` | 22 de 22 roteiros, 1160 checagens |
 | Tela, modo `local` | 17 de 17 roteiros, 817 checagens |
 
