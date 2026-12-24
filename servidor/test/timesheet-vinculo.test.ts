@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setorDaPessoa } from '../../pacotes/timesheet/src/base.ts'
 import { valeNoDia } from '../../app/src/telas/timesheet/dados'
@@ -20,12 +21,11 @@ beforeAll(async () => {
 })
 afterAll(() => app.close())
 
-let n = 0
 /** Troca os vínculos da pessoa por um só, no setor contábil, com início e fim em dias a partir de hoje. */
 async function vinculo(usuario: string, inicio: number, fim: number | null) {
   await banco()`update vinculo_setor set arquivado_em = now() where escritorio_id = ${ESC} and usuario_id = ${usuario} and arquivado_em is null`
   await banco()`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de, vigente_ate)
-    values (${ESC}, ${`vs-t-${++n}`}, ${usuario}, 'contabil', 'execucao', current_date + ${inicio}::int, current_date + ${fim}::int)`
+    values (${ESC}, ${randomUUID()}, ${usuario}, 'contabil', 'execucao', current_date + ${inicio}::int, current_date + ${fim}::int)`
 }
 const setor = (usuario: string) => noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, (tx) => setorDaPessoa(tx, usuario))
 const noRelatorio = async () => {
