@@ -520,6 +520,20 @@ O banco só garante o par "sem registro" com "sem registro". O desconto contra o
 
 Acréscimo fora da pasta: uma linha em `pacotes/dominio/src/index.ts` (exporta `HOJE_TS`). Teste: `servidor/test/timesheet-lacunas.test.ts`. Dois testes antigos montavam duas perguntas "sem registro" no mesmo horário (`timesheet-api` e `timesheet-travas-relogio`): a montagem mudou, as afirmações não. Nuvem: aplicar a migração nova no HEILD-BACKEND (não apliquei).
 
+## Item que vence com a tela aberta (pergunta da coordenação)
+
+A tela nunca diz "venceu". Medido no navegador, modo `api`, vencendo o item direto no banco (o caminho até a tela é o mesmo do relógio: a mudança chega pela sincronização); não rodei fora da demonstração.
+
+| Situação | O que a pessoa vê |
+|---|---|
+| Parada em Confirmações | O item some da lista em cerca de 1 s, sem aviso; o número da aba e o "N pendentes" baixam. A regra está escrita no alto da aba ("o que não for confirmado em 7 dias fica como sem classificação, sem cobrança"), e o Gestor vê a contagem em "expiraram em 7 dias" |
+| Com a correção do item aberta | A gaveta continua aberta; ao confirmar, o aviso é "Este item já foi resolvido." e nada é gravado |
+| Clica "não era trabalho" antes de a mudança chegar | O servidor aceita e o item vira `descartado` (não grava hora) |
+
+Proposta, se quiserem: a recusa do item vencido dizer "Este item venceu". Não fiz.
+
+**Defeito achado ao medir, anterior a esta entrega e não corrigido aqui:** `timesheet.descartar` aceita um item **já confirmado**. O item passa a `descartado` ("não era trabalho") e a sessão confirmada continua contando. Acontece com tela desatualizada (outra aba, outro aparelho) ou por chamada direta. Recomendação: recusar o descarte de item que não está `pendente` nem `marcado`, como a confirmação já recusa, num PR à parte.
+
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |
