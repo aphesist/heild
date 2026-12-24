@@ -1017,10 +1017,10 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       retidoCerto.set(r.id, Math.min(livre, Math.max(0, era! - cobriu - escrito.get(r.id)!)))
     }
   }
-  /** A baixa que a marca largou, e voltou, é a que a pessoa escreveu. */
+  /** A baixa que a marca largou, e voltou, é a que a pessoa escreveu. Já devolvida com o valor que ficou de outra marca, continua com ele: foi o que saiu. */
   const voltou = async (antes: ReturnType<typeof dinheiro>[]) => {
     const ligadas = new Set((await recebimentos()).filter((r) => r.id_externo).map((r) => r.id))
-    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id)) for (const m of [presa, retidoCerto]) m.delete(r.id)
+    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id) && !(r.situacao === 'estornado' && presa.has(r.id))) for (const m of [presa, retidoCerto]) m.delete(r.id)
   }
   /** Quem respondeu errado troca a resposta: a baixa volta a ser a que a pessoa escreveu, e o que o provedor disse volta a ser outro, ou o contrário. */
   const trocar = async () => {
@@ -1071,6 +1071,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     if (como === 'devolvido') provedorDevolveu = true
     await avisar(como === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : como === 'boleto' ? 'PAYMENT_RECEIVED' : 'PAYMENT_REFUNDED')
     if (como !== 'desfeito') boleto = true
+    // O boleto pagou a cobrança inteira antes de ser devolvido, no mesmo aviso: paga, ela encerrou a contestação e o que o cliente informou.
+    if (como === 'devolvido')
+      for (const x of await adm`select distinct cobranca_id as id from pausa_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} and cobranca_id = ${c.id} and encerrada_por = 'a cobrança foi paga'`) for (const m of [informada, contestada]) m.delete(x.id)
     const depois = new Map(((await recebimentos()) as Record<string, any>[]).map((r) => [r.id, dinheiro(r)]))
     const naoDeu = (await semVolta()) > avisos
     for (const r of antes) if (escrito.has(r.id) && r.cobranca && trancadas.has(r.cobranca)) expect(depois.get(r.id)?.cobranca, 'M5: a baixa saiu da cobrança que não se refaz').toBe(r.cobranca)

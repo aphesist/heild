@@ -248,7 +248,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
   - A chave dos cartões do sistema é uma para todos os escritórios. O cartão só é decidido por quem está em `pode_aprovar`.
   - O lembrete não confere o selo Ed25519 antes de sair: ele sai dentro da própria decisão.
   - "Nunca entrou" não se desfaz: se o dinheiro aparecer depois, é baixa nova.
-  - Marcada em dinheiro e desmarcada, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
+  - Marcada em dinheiro e desmarcada, ou com o boleto pago e devolvido, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
   - O caso da cobrança substituída (e não de acordo nem perda) segue a mesma regra do item 1 da seção 19, mas nenhuma leitura de fora o executou.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
