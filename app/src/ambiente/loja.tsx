@@ -299,6 +299,12 @@ function linhasDaMensagem(conversa: string, msg: Mensagem, criado_em = agora(), 
   })
 }
 
+/** Grava as linhas dos cartões que o trabalho entregou, antes da mensagem: a tela que já mostra o cartão também pode decidir. */
+function linhasDoTrabalho(t: Pick<Trabalho, 'integrante' | 'setor'>, cartoes: Cartao[]) {
+  const linhas = linhasDaMensagem(`time:${t.integrante}`, { id: '', autor: { tipo: 'integrante', setor: t.setor }, hora: '', cartoes })
+  if (linhas.length) banco.transacao((tx) => linhas.forEach((l) => tx.gravar('cartao_aprovacao', l)))
+}
+
 function ajustarMensagemIntegrante(sessao: string, id: string, patch: Partial<Mensagem>) {
   const r = banco.obter('mensagem_integrante', id)
   if (!r || r.sessao_chave !== sessao) return
@@ -826,6 +832,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const concluirTrabalho = useCallback(
     (t: Trabalho) => {
       const fim = t.fim
+      comoAtor(ctxIntegrante(t.integrante, t.setor), () => linhasDoTrabalho(t, fim.cartoes ?? []))
       despachar({ t: 'trabalhoFim', uid: t.uid })
       const cartoes: Cartao[] = [...(fim.cartoes ?? [])]
       let novaId: string | undefined

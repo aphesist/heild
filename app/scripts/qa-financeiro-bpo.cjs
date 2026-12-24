@@ -224,6 +224,7 @@ const lista = (modo) => async (p) => {
   for (const n of [0, 1, 8, 9, 200]) {
     await ir(p, `#/lab/ui/lista-rolavel?variante=${n}${modo === 'escuro' ? '&modo=escuro' : ''}&isolado=1`, 700)
     if (n === 0) {
+      await p.getByText('Nada por aqui').first().waitFor().catch(() => {})
       ok((await p.getByText('Nada por aqui').count()) === 1, `lista ${modo}: sem itens, explica o vazio`)
       continue
     }

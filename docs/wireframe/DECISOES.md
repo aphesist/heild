@@ -1917,7 +1917,7 @@ Formato de cada registro:
 #### 2026-12-24 · WF-CRM · Todo cartão tem linha no banco, e quem não decide lê de quem é a decisão
 
 - **O que havia:** os cartões da demonstração (o lote de dezembro, a transmissão dos 14 PGDAS-D e outros) existiam só na conversa, e a alçada só era conferida no Financeiro. Nas outras conversas, quem só executa no setor via os botões e a aprovação valia; no lote, a decisão era barrada, mas a tela dizia "Aprovado".
-- **Decisão (da coordenação):** não existe cartão com decisão sem linha em `cartao_aprovacao`. A linha nasce junto com a mensagem do integrante; num banco guardado antes, nasce ao abrir. Se ainda assim faltar, a conversa não oferece decisão.
+- **Decisão (da coordenação):** não existe cartão com decisão sem linha em `cartao_aprovacao`. A linha nasce quando o integrante termina o trabalho, antes da mensagem dele, porque a ficha do BPO já mostra o cartão do convite nesse instante; num banco guardado antes, nasce ao abrir. Se ainda assim faltar, a conversa não oferece decisão.
 - **Quem decide:** a regra que a central já usava (a lista do cartão ou, sem ela, o Gestor do setor e o Administrador; no Financeiro, também o limite de valor) vale agora no cartão, na conversa, no sino, no Início e no clique. Quem não decide lê "Só o Gestor do Fiscal ou o Administrador pode decidir.", sem botão, e o clique que escapar é recusado com a mesma frase. O cartão do Assistente é de quem conversou com ele. "Precisa de você" conta só o que é da pessoa.
 - **Código:** `ambiente/quem-decide.ts` e `quemDecide`, `vencido` e `linhaDoChat` em `ambiente/cartoes-aprovacao.ts`. **Prova:** `scripts/cartao-quem-decide.cjs`.
 - **Situação:** pedido da coordenação.
