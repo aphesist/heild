@@ -518,6 +518,114 @@ const blocos = {
     ok(await contatos(), 'a pessoa aparece nos contatos da ficha do cliente')
   },
 
+  // O que chega ao cliente aparece inteiro antes do botão, também fora da conversa.
+  async central({ p, ok, espera, ate, shot, visivel, demo }) {
+    const conversa = p.getByRole('region', { name: 'Conversa', exact: true })
+    /** O texto inteiro à vista: nada cortado nem com rolagem própria, e o botão depois do fim dele. */
+    const antesDoBotao = (cartao) =>
+      cartao.evaluate((el) => {
+        const envio = el.querySelector('[data-ao-cliente]')
+        const botao = [...el.querySelectorAll('button')].find((b) => /^\s*(Aprovar|Reenviar)/.test(b.textContent))
+        if (!envio || !botao) return false
+        const cortado = [envio, ...envio.querySelectorAll('span')].some((x) => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).overflowY !== 'visible')
+        return !cortado && envio.getBoundingClientRect().bottom <= botao.getBoundingClientRect().top
+      })
+    const textoDe = (cartao) => cartao.locator('[data-previa-envio]').innerText()
+    const abrirCentral = async () => {
+      await p.evaluate(() => (location.hash = `${location.hash.split('&aprovacoes')[0]}&aprovacoes=todas`))
+      await espera(700)
+    }
+
+    await demo('Guia emitida: avisar o cliente')
+    const naConversa = conversa.locator('[data-cartao-envio]').last()
+    const mensagem = await textoDe(naConversa)
+    ok(await antesDoBotao(naConversa), 'na conversa: a mensagem inteira vem antes do botão de aprovar')
+    await abrirCentral()
+    const cartao = p.getByRole('dialog').last().locator('[id^="aprovacao-s05b-"]').first()
+    ok((await textoDe(cartao)) === mensagem && (await antesDoBotao(cartao)), 'na central: a mesma mensagem, até o fim, antes do botão de aprovar')
+    ok(/Vai para .+ · WhatsApp · \+?\d/.test((await cartao.locator('[data-ao-cliente]').innerText()).replace(/\s+/g, ' ')), 'na central: quem recebe, o canal e o número')
+    ok(/\.pdf · guia · \d\d\/2026/.test(await cartao.locator('[data-anexo-envio]').innerText()), 'na central: o anexo com nome, tipo e competência')
+    await cartao.getByRole('button', { name: /^Valor/ }).click()
+    await espera(200)
+    await p.locator('[data-radix-popper-content-wrapper] input').first().fill('1500,00')
+    await p.keyboard.press('Enter')
+    ok(await ate(async () => /R\$\s?1\.500,00/.test(await textoDe(cartao)) && !/1\.284,10/.test(await textoDe(cartao))), 'na central: corrigir o valor muda a mensagem na hora')
+    const corrigida = await textoDe(cartao)
+    await shot('66-central')
+
+    // O lote também mostra cada mensagem antes de confirmar.
+    await p.keyboard.press('Escape')
+    await espera(400)
+    await demo('Guia emitida: avisar o cliente')
+    await abrirCentral()
+    await p.getByRole('dialog').last().locator('section, div').filter({ has: p.locator('[id^="aprovacao-s05b-"]') }).filter({ has: p.getByRole('button', { name: /^Aprovar os \d/ }) }).last().getByRole('button', { name: /^Aprovar os \d/ }).first().click()
+    await espera(500)
+    const lote = p.getByRole('alertdialog').or(p.getByRole('dialog')).last()
+    const mensagens = await lote.locator('[data-previa-envio]').allInnerTexts()
+    ok(mensagens.length === 2 && mensagens.map((t) => t.trim()).includes(corrigida.trim()) && (await lote.evaluate((el) => {
+      const fim = Math.max(...[...el.querySelectorAll('[data-ao-cliente]')].map((x) => x.getBoundingClientRect().bottom))
+      const botao = [...el.querySelectorAll('button')].find((b) => /^\s*Aprovar os/.test(b.textContent))
+      return fim <= botao.getBoundingClientRect().top
+    })), `no lote: as mensagens inteiras vêm antes de “Aprovar os N” (${mensagens.length})`)
+    await shot('67-lote')
+    await p.keyboard.press('Escape')
+    await espera(300)
+    await p.getByRole('dialog').last().locator('[id^="aprovacao-s05b-"]').filter({ hasText: '1.500,00' }).getByRole('button', { name: /^Aprovar/ }).click()
+    await espera(700)
+    await p.keyboard.press('Escape')
+    await espera(400)
+    const plano = (t) => t.replace(/\s+/g, ' ').trim()
+    ok(await ate(async () => plano(await conversa.innerText()).includes(plano(corrigida.split('\n').filter((l) => l.trim() && !/\.pdf/.test(l)).join(' ')))), 'aprovado na central, sai exatamente a mensagem que o cartão mostrava')
+  },
+
+  // Reenviar por outro canal: a mensagem que sai aparece inteira no cartão.
+  async reenvio({ p, ok, espera, ate, shot, demo }) {
+    const conversa = p.getByRole('region', { name: 'Conversa', exact: true })
+    // João Batista não tem e-mail na ficha: não há para onde mandar.
+    await demo('Documento enviado há 3 dias úteis sem abrir')
+    await conversa.getByRole('button', { name: /preparar reenvio por e-mail/ }).last().click()
+    await espera(400)
+    ok(/João Batista não tem e-mail na ficha/.test(await p.getByLabel('Notificações', { exact: true }).innerText()) && (await conversa.getByRole('button', { name: 'Reenviar', exact: true }).count()) === 0, 'reenviar: sem o endereço na ficha, a tela diz o que falta e não oferece enviar')
+
+    await demo('E-mail ao cliente voltou (CRM)')
+    await conversa.getByRole('button', { name: /preparar reenvio por WhatsApp/ }).last().click()
+    await espera(500)
+    const envio = conversa.locator('[data-ao-cliente]').last()
+    const texto = await envio.locator('[data-previa-envio]').innerText()
+    ok(/^Reenviando o documento por aqui[\s\S]+Segue a guia do ICMS/.test(texto) && /\.pdf · /.test(texto), 'reenviar: o cartão mostra a mensagem inteira e o anexo')
+    ok(/Vai para .+ · (WhatsApp|e-mail) · \S+/.test((await envio.innerText()).replace(/\s+/g, ' ')), 'reenviar: quem recebe, o canal e o endereço')
+    await shot('68-reenvio')
+    await conversa.getByRole('button', { name: 'Reenviar', exact: true }).last().click()
+    ok(await ate(async () => (await conversa.innerText()).split('Reenviando o documento por aqui').length === 2 && (await envio.count()) === 0), 'reenviar: sai a mensagem que o cartão mostrava')
+  },
+
+  // Lead sem número: nada sai até completar; com ele, a confirmação mostra para onde vai.
+  async lead({ p, ok, espera, ate, shot, visivel, acionar }) {
+    await p.goto(base + '#/crm/leads')
+    await espera(1000)
+    await p.getByRole('button', { name: /Studio Pilates Leve/ }).first().click()
+    await espera(400)
+    const ficha = p.getByRole('dialog').last()
+    await ficha.getByRole('button', { name: /Qualificar pela conversa/ }).click()
+    await ate(() => visivel(ficha.getByRole('button', { name: 'Confirmar', exact: true })))
+    await ficha.getByRole('button', { name: 'Confirmar', exact: true }).click()
+    await ficha.getByRole('button', { name: /Gerar proposta/ }).click()
+    ok((await ate(() => visivel(ficha.locator('[data-falta-numero]')))) && (await ficha.getByRole('button', { name: 'Enviar', exact: true }).count()) === 0, 'lead sem número: a ficha diz o que falta e não oferece enviar a proposta')
+    await shot('69-lead-sem-numero')
+    await acionar(ficha.getByRole('button', { name: /^WhatsApp do lead/ }))
+    await espera(300)
+    const campo = p.locator('[data-radix-popper-content-wrapper] input, [data-radix-popper-content-wrapper] textarea').or(ficha.locator('dd input')).first()
+    await campo.fill('+55 11 96543-2100')
+    await p.keyboard.press('Enter')
+    ok((await ate(() => visivel(ficha.getByRole('button', { name: 'Enviar', exact: true })))) && (await ficha.locator('[data-falta-numero]').count()) === 0, 'com o número completo ali mesmo, o envio volta')
+    await ficha.getByRole('button', { name: 'Enviar', exact: true }).click()
+    await espera(400)
+    const pedido = p.getByRole('alertdialog').or(p.getByRole('dialog')).last()
+    ok(/Vai para Camila, Studio Pilates Leve · WhatsApp · \+55 11 96543-2100/.test((await pedido.innerText()).replace(/\s+/g, ' ')) && /Proposta .+\.pdf · proposta/.test(await pedido.innerText()), 'a confirmação mostra quem recebe, o número e a proposta')
+    await pedido.getByRole('button', { name: 'Aprovar e enviar' }).click()
+    ok(await ate(() => visivel(ficha.getByText(/enviado, sem abrir|visto/))), 'aprovada, a proposta sai')
+  },
+
   // Aviso automático só sai entre 8h e 20h.
   async fila({ p, ok, espera, acionar, recarregar, shot, demo }) {
     const historico = p.getByRole('region', { name: 'Conversa', exact: true })
@@ -583,12 +691,8 @@ const blocos = {
     // Pela central de aprovações também não sai.
     await p.getByRole('button', { name: /aprova/i }).first().click()
     await espera(500)
-    const central = p.getByRole('dialog').last()
-    await central.getByText(/Enviar a Marcos Andrade/).first().click().catch(() => {})
-    await espera(300)
-    await central.locator('*', { hasText: /Enviar a Marcos Andrade/ }).last().locator('xpath=ancestor::*[.//button[starts-with(normalize-space(.), "Aprovar")]][1]').getByRole('button', { name: /^Aprovar/ }).first().click()
-    await espera(500)
-    ok((await visivel(p.getByText(/confirme o remetente na conversa antes de aprovar/))) && (await conversa.locator('[data-quem-fala="integrante"]').count()) === 0, 'aprovar pela central não passa: pede para confirmar o remetente')
+    const naCentral = p.getByRole('dialog').last().locator('[id^="aprovacao-s05b-"]').filter({ hasText: 'Enviar a Marcos Andrade' })
+    ok(/Espera confirmar o remetente/.test(await naCentral.innerText()) && (await naCentral.getByRole('button', { name: /^Aprovar/ }).count()) === 0 && (await visivel(naCentral.getByRole('button', { name: 'Recusar' }))), 'na central também não dá para aprovar: o cartão diz que espera confirmar o remetente')
     await p.keyboard.press('Escape')
     await espera(400)
     await conversa.getByRole('button', { name: 'Confirmar remetente' }).click()

@@ -8,6 +8,8 @@ import { conversaParaTela } from '@/nucleo/mapeadores'
 import { contextoSistema } from '@/nucleo/permissoes'
 import { comoAtor, registrar, repos } from '@/nucleo/repositorios'
 import { escritorioDeExemplo } from '@/nucleo/semente'
+import type { AoCliente } from '@/dados/tipos'
+import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cfgInicial, type CfgAtendimento } from '../s05/config'
 import { chamar } from '../s05/sugestao'
@@ -552,7 +554,7 @@ export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'a
   }
 
   const id = novo(`s05b-${cat.id.replace(/_/g, '-')}-`)
-  const exibidos = argumentosDoEnvio(args, `${conversa.pessoa.nome}, ${cliente?.nome ?? ''}`)
+  const exibidos = argumentosDoEnvio(args)
   const resumo = `Enviar a ${conversa.pessoa.nome}: ${cat.nome.toLowerCase()}`
   comoAtor({ ...contextoSistema, ator: { tipo: 'sistema', nome: `integrante ${nomeSetor(setor)}` } }, () =>
     repos.cartoes.criar(
@@ -592,6 +594,31 @@ function conversaDoSetor(loja: Loja, clienteId: string, setor: SetorIntegrante):
   return c
 }
 
+/** O texto como sai na conversa: a mensagem da categoria, com o nome de quem fala quando o número pede. */
+const textoQueSai = (c: ConversaCrm, a: ArgumentosEnvio, setor: SetorIntegrante) => comIdentificacao(c, textoDoEnvio(a), { tipo: 'integrante', nome: nomeSetor(setor) })
+
+/**
+ * O que o cliente recebe se este cartão for aprovado, com os valores que estão
+ * nele agora. Vale na conversa e na central; `falta` é o que impede aprovar.
+ */
+export function aoClienteDoCartao(linha: Pick<CartaoAprovacao, 'ferramenta' | 'argumentos' | 'extras'>): AoCliente | undefined {
+  if (linha.ferramenta !== 'mensagem.enviar_modelo') return undefined
+  const a = linha.argumentos as unknown as ArgumentosEnvio
+  const c = lerConversa(a.conversa_id)
+  if (!c) return undefined
+  const setor = String(linha.extras?.setor ?? 'gestao_atendimento') as SetorIntegrante
+  const anexo = anexoDoEnvio(a)
+  const semTexto = !textoDoEnvio(a)
+  return {
+    para: [c.pessoa.nome, c.cliente].filter(Boolean).join(', '),
+    canal: a.canal,
+    endereco: c.pessoa.contato === 'app' ? undefined : c.pessoa.contato,
+    texto: semTexto ? '' : textoQueSai(c, a, setor),
+    anexos: anexo ? [{ nome: anexo, tipo: a.guia ? 'guia' : 'documento', competencia: a.guia ? a.competencia : undefined }] : undefined,
+    falta: semConfirmacao(c) ? 'confirmar o remetente' : semTexto ? 'aprovar a resposta na base de perguntas' : undefined,
+  }
+}
+
 /** `mensagem.enviar_modelo`: a mensagem sai na conversa, com o nome do integrante e o anexo. */
 export function enviarAoCliente(loja: Loja, a: ArgumentosEnvio, setor: SetorIntegrante, aprovadoPor?: string): boolean {
   const c = lerConversa(a.conversa_id)
@@ -610,7 +637,7 @@ export function enviarAoCliente(loja: Loja, a: ArgumentosEnvio, setor: SetorInte
   loja.salvarConversa({
     ...c,
     previa: texto,
-    itens: [...c.itens, { tipo: 'mensagem', id: novo('en'), de: 'integrante', autor: nome, setor, hora: horaAgora(), canal: a.canal, texto: comIdentificacao(c, texto, { tipo: 'integrante', nome }), entrega: 'enviada', modelo: a.categoria, ...(anexo ? { anexos: [{ nome: anexo, tipo: 'guia' }] } : {}) }],
+    itens: [...c.itens, { tipo: 'mensagem', id: novo('en'), de: 'integrante', autor: nome, setor, hora: horaAgora(), canal: a.canal, texto: textoQueSai(c, a, setor), entrega: 'enviada', modelo: a.categoria, ...(anexo ? { anexos: [{ nome: anexo, tipo: 'guia' }] } : {}) }],
   })
   registrar(aprovadoPor ? `${aprovadoPor} aprovou e o integrante ${nome} enviou a ${c.pessoa.nome}: ${cat?.nome.toLowerCase()}` : `Integrante ${nome} enviou a ${c.pessoa.nome}, no automático: ${cat?.nome.toLowerCase()}`, 'mensagem.enviar_modelo', { cliente_id: a.cliente_id, setor_id: setor })
   return true

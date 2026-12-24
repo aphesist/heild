@@ -1,11 +1,12 @@
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { useLoja, usePersistente } from '@/ambiente/loja'
-import { useConfirmar, SeloDemonstracao } from '@/components/kit'
+import { useConfirmar, SeloDemonstracao, ValorEditavel } from '@/components/kit'
 import { repos } from '@/nucleo/repositorios'
 import { ArrowClockwiseIcon, EyeIcon, LinkSimpleIcon, SparkleIcon } from '@phosphor-icons/react'
 import { ChatCircleTextIcon, CheckIcon, FileTextIcon, HandshakeIcon, PlusIcon, SignatureIcon, WarningIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -167,6 +168,15 @@ function CartaoLead({ lead: l, onClick, className }: { lead: Lead; onClick?: () 
   )
 }
 
+const ehNumero = (x?: string) => !!x && x.replace(/\D/g, '').length >= 10
+
+/** No lugar do botão de enviar quando o lead não tem número: diz o que falta e onde completar. */
+const FaltaNumero = () => (
+  <span data-falta-numero className="text-warning-text min-w-0 text-xs">
+    Para enviar, complete o WhatsApp do lead, no alto desta ficha.
+  </span>
+)
+
 function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa }: { lead: Lead; onMover: (e: EtapaLead, extra?: Partial<Lead>) => void; onAtualizar: (patch: Partial<Lead>) => void; onFechar: () => void; onAbrirConversa?: () => void }) {
   const [confirmando, setConfirmando] = useState(false)
   const loja = useLoja()
@@ -178,6 +188,9 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
   const proposta = docs.find((d) => d.tipo === 'proposta')
   const contrato = docs.find((d) => d.tipo === 'contrato')
   const atualizarDoc = (tipo: 'proposta' | 'contrato', patch: Partial<NonNullable<Lead['documentos']>[number]>) => onAtualizar({ documentos: (l.documentos ?? []).map((d) => (d.tipo === tipo ? { ...d, ...patch } : d)) })
+  // O número informado ao criar, o da conversa dele ou, para quem chegou só com o número, o nome.
+  const numero = [l.telefone, loja.conversas.find((c) => c.id === l.conversaId)?.pessoa.contato, l.nome].find(ehNumero)
+  const quemRecebe = [...new Set([l.contato.split(' · ')[0], l.nome])].filter((x) => !ehNumero(x) && x !== 'WhatsApp').join(', ') || 'lead ainda sem nome'
   const parado = /há (\d+) dias/.exec(l.desde)
   const semContato = l.etapa !== 'perdido' && l.etapa !== 'implantacao' && !!parado && Number(parado[1]) >= 3
   const fecharContrato = () => {
@@ -214,6 +227,10 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
         <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5">
           <dt className="text-muted-foreground">Contato</dt>
           <dd>{l.contato}</dd>
+          <dt className="text-muted-foreground">WhatsApp</dt>
+          <dd>
+            <ValorEditavel rotulo="WhatsApp do lead" valor={numero ?? null} vazio="falta o número" config={{ tipo: 'texto', placeholder: '+55 11 9…', validar: (v) => (ehNumero(v) ? null : 'Número incompleto.') }} onMudar={(v) => onAtualizar({ telefone: v?.trim() || undefined })} />
+          </dd>
           <dt className="text-muted-foreground">Responsável</dt>
           <dd>{l.responsavel ?? <span className="text-warning-text">sem responsável</span>}</dd>
           <dt className="text-muted-foreground">Qualificação</dt>
@@ -300,12 +317,18 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                   {d.situacao === 'visto' && <EyeIcon />}
                   {{ rascunho: 'rascunho', enviado: 'enviado, sem abrir', visto: d.visto ?? 'visto', aguardando_assinatura: 'aguardando assinatura', assinado: 'assinado' }[d.situacao]}
                 </Badge>
-                {d.tipo === 'proposta' && d.situacao === 'rascunho' && (
+                {d.situacao === 'rascunho' && !numero && <FaltaNumero />}
+                {d.tipo === 'proposta' && d.situacao === 'rascunho' && numero && (
                   <Button
                     size="sm"
                     className="rounded-full"
                     onClick={async () => {
-                      if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: `${d.nome} sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.`, acao: 'Aprovar e enviar' }))) return
+                      if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: (
+                        <span className="flex flex-col gap-2">
+                          <span>A proposta sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.</span>
+                          <OQueClienteRecebe envio={{ para: quemRecebe, canal: 'whatsapp', endereco: numero, texto: '', anexos: [{ nome: d.nome, tipo: 'proposta' }] }} />
+                        </span>
+                      ), acao: 'Aprovar e enviar' }))) return
                       atualizarDoc('proposta', { situacao: 'enviado' })
                       window.setTimeout(() => atualizarDoc('proposta', { situacao: 'visto', visto: 'visto 2 vezes · agora' }), 3500)
                     }}
@@ -313,7 +336,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     Enviar
                   </Button>
                 )}
-                {d.tipo === 'contrato' && d.situacao === 'rascunho' && (
+                {d.tipo === 'contrato' && d.situacao === 'rascunho' && numero && (
                   <Button
                     size="sm"
                     className="rounded-full"
@@ -342,9 +365,10 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
             </span>
             {retomada ? (
               <>
-                <p className="bg-raised rounded-md px-3 py-2">{retomada}</p>
-                <div className="flex gap-2">
-                  <Button
+                <OQueClienteRecebe envio={{ para: quemRecebe, canal: 'whatsapp', endereco: numero, texto: retomada }} />
+                <div className="flex flex-wrap items-center gap-2">
+                  {!numero && <FaltaNumero />}
+                  {numero && <Button
                     size="sm"
                     className="rounded-full"
                     onClick={() => {
@@ -354,7 +378,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     }}
                   >
                     Enviar
-                  </Button>
+                  </Button>}
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setRetomada(null)}>
                     Agora não
                   </Button>
@@ -564,6 +588,7 @@ function NovoLead({ onFechar, onCriar }: { onFechar: () => void; onCriar: (l: Le
           id: `l${Date.now()}`,
           nome: nome.trim(),
           contato: `${pessoa || 'contato'}${origem === 'indicação' && indicadoPor ? ` · indicação de ${indicadoPor}` : ''}`,
+          telefone: telefone.trim(),
           origem,
           etapa: 'lead',
           responsavel,
