@@ -401,18 +401,18 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `136d453` (com o #87 dentro), uma suíte por vez, em três rodadas completas com o mesmo resultado; a tela, uma vez.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez: três rodadas completas sobre o `backend` em `136d453` (com o #87 dentro) e mais uma, com a tela, sobre o `29cab56` (com o #88). Todas verdes; os números são os da última. Nas três primeiras a API tinha 597 testes, e a tela, 21 roteiros e 962 checagens: a diferença é do #88.
 
-| Suíte | Resultado sobre o `136d453` |
+| Suíte | Resultado sobre o `29cab56` |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 597 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 623 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
 | Motor (`npm run test:b2`) | 121 passaram |
 | Integrantes (`npm run test:b3`) | 79 passaram |
 | Cofre, conectores e notas (`npm run test:e4a`) | 152, 94 e 156 passaram |
-| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 21 de 21 roteiros, 962 checagens |
+| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1140 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
 **Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 69 no total, incluídos os seis gatilhos do banco e a passada única. Em todas, o teste dela caiu.
