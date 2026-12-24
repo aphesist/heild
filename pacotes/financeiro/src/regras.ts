@@ -382,14 +382,14 @@ export interface Pausa {
   ate: unknown
   encerrada_em?: unknown
   /** Na `contestada`: o que o cliente escreveu, e a resposta do escritório. */
-  extras?: { contestacao?: Contestacao; veio_de?: string } | null
+  extras?: { contestacao?: Contestacao; veio_de?: string; /** Os recebimentos que pagavam a cobrança quando ela foi aceita. */ pagos?: string[] } | null
 }
 export interface Contestacao {
   em: string
   motivo: string
   resposta?: { em: string; decisao: 'aceita' | 'recusada'; texto: string }
   /** Aceita depois de paga ou em acordo: o que uma pessoa registrou que foi feito com o valor. Sem isto, é pendência da gestão. */
-  valor?: { em: string; desfecho: (typeof DESFECHOS)[number]; texto: string }
+  valor?: { em: string; desfecho: (typeof DESFECHOS)[number]; texto: string; /** Gravado pelo sistema ao tirar a cobrança: o provedor já tinha devolvido tudo. */ automatico?: boolean }
 }
 export const DESFECHOS = ['devolvido', 'abatido_na_proxima', 'nada_a_devolver'] as const
 /**

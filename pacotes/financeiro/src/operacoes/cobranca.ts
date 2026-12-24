@@ -122,6 +122,19 @@ type Contestada = NonNullable<ReturnType<typeof contestacaoAberta>>
 const comContestacao = (p: Contestada, novo: object): Contestada => ({ ...p, extras: { ...p.extras, contestacao: { ...p.extras!.contestacao!, ...novo } } })
 /** A resposta fica na contestação, para o cliente ler. */
 const responder = (p: Contestada, decisao: 'aceita' | 'recusada', texto: string) => comContestacao(p, { resposta: { em: agora().toISOString(), decisao, texto } })
+/** O que pagava a cobrança quando a contestação foi aceita, se o provedor confirmou a devolução de tudo. Marca desfeita, estorno à mão ou só uma parte: quem diz é uma pessoa. */
+const devolucaoDoProvedor = (c: Reg, p: Contestada) => {
+  const pagos = (p.extras?.pagos ?? []).map((id) => recebimentosDe(c).find((r) => r.id === id))
+  if (!pagos.length || !pagos.every((r) => r?.situacao === 'estornado' && !r.parte_de && String(r.motivo ?? '').startsWith('Estorno no provedor'))) return null
+  const dias = [...new Set(pagos.map((r) => dataCurta(dia(r!.estornado_em))))]
+  return `O provedor confirmou a devolução de ${emReais(somar(pagos.map((r) => deReais(r!.valor_estornado ?? r!.valor))))} em ${dias.join(' e ')}.`
+}
+/** A cobrança de uma contestação já aceita sai. O valor não se fecha calado: ou o provedor confirmou que voltou tudo, ou a pendência continua. */
+const sairAceita = (c: Reg, p: Contestada): [string, Reg][] => {
+  if (p.extras!.contestacao!.valor) return [encerrarPausa(p, quem())]
+  const texto = devolucaoDoProvedor(c, p)
+  return texto ? [encerrarPausa(comContestacao(p, { valor: { em: agora().toISOString(), desfecho: 'devolvido', texto, automatico: true } }), quem())] : []
+}
 /** Contestação, resposta e desfecho são de uma pessoa da gestão. */
 const exigirGestao = (c: Reg, o_que: string) => {
   autorizado('cobranca.pausar_regua', c.cliente_id)
@@ -418,7 +431,7 @@ export const cobrancas = {
     gravar(
       [
         ['cobranca', { ...c, historico: historico(c, `Contestação ${e.resposta} por ${quem()}: ${e.texto}`) }],
-        pendente ? ['pausa_regua', respondida] : encerrarPausa(respondida, quem()),
+        pendente ? ['pausa_regua', { ...respondida, extras: { ...respondida.extras, pagos: recebimentosDe(c).filter((r) => r.cobranca_id === c.id && r.situacao === 'confirmado').map((r) => r.id) } }] : encerrarPausa(respondida, quem()),
         ...(pendente ? [avisoDaGestao({ id: `fin-contestacao-aceita-${p.id}`, cliente_id: c.cliente_id, titulo: `Contestação aceita em ${emAcordo(c) ? 'acordo' : 'cobrança paga'}: decidir o que fazer com o valor`, corpo: `${nomeDoCliente(c)} tinha razão sobre ${c.numero}${deReais(c.valor_pago) > 0 ? `, e ${emReais(deReais(c.valor_pago))} já entraram` : ''}. Nada mudou no dinheiro. Decida e registre o desfecho: devolvido, abatido na próxima cobrança, ou nada a devolver, com o motivo.`, acao: { modulo: 'financeiro', cobranca_id: c.id } })] : []),
       ],
       { nome: 'cobranca.responder_contestacao', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} respondeu à contestação de ${c.numero}: ${e.resposta}. ${e.texto}`, dados: { resposta: e.resposta } },
@@ -435,11 +448,14 @@ export const cobrancas = {
     if (!p || !espera) return recusar('Não há desfecho a registrar nesta cobrança.', 'JA_DECIDIDO')
     if (espera.de === 'resposta') recusar(`${nomeDoCliente(c)} ainda espera a resposta da contestação de ${c.numero}: responda antes.`)
     if (espera.de === 'cancelamento') recusar(`${c.numero} está em aberto de novo, e o cliente tinha razão: cancele a cobrança, ou substitua.`)
+    const comValor = comContestacao(p, { valor: { em: agora().toISOString(), desfecho: e.desfecho, texto: e.texto } })
+    // A que já saiu não tem mais régua a segurar.
+    const saiu = c.situacao === 'cancelada' || c.situacao === 'substituida'
     const nome = { devolvido: 'devolvido ao cliente', abatido_na_proxima: 'abatido na próxima cobrança', nada_a_devolver: 'nada a devolver' }[e.desfecho]
     gravar(
       [
         ['cobranca', { ...c, historico: historico(c, `Desfecho da contestação por ${quem()}: ${nome}. ${e.texto}`) }],
-        ['pausa_regua', comContestacao(p, { valor: { em: agora().toISOString(), desfecho: e.desfecho, texto: e.texto } })],
+        saiu ? encerrarPausa(comValor, quem()) : ['pausa_regua', comValor],
       ],
       { nome: 'cobranca.registrar_desfecho', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} registrou o desfecho da contestação de ${c.numero}: ${nome}. ${e.texto}`, dados: { desfecho: e.desfecho, pago_centavos: deReais(c.valor_pago) } },
     )
@@ -827,9 +843,9 @@ function retirar(c: Reg, ps: Reg[], situacao: 'cancelada' | 'substituida', motiv
     ['cobranca', { ...c, situacao, motivo, sucessora_id: nova ?? null, historico: historico(c, `${situacao === 'cancelada' ? 'Cancelada' : 'Substituída'} por ${quem()}: ${motivo}`) }],
     ...ps.filter((p) => p.situacao !== 'cancelada').map((p) => ['parcela', { ...p, situacao: 'cancelada' }] as [string, Reg]),
     ...encerrarEmissoes(c.id),
-    // Cancelar dá razão a quem contestou; substituir pode ser por outro motivo, e a contestação sem resposta espera na nova. Já aceita, sair daqui é o que faltava. O motivo é da equipe: o cliente lê só o fato.
+    // Cancelar dá razão a quem contestou; substituir pode ser por outro motivo, e a contestação sem resposta espera na nova. Já aceita, sair daqui encerra a pausa, e o valor tem regra própria. O motivo é da equipe: o cliente lê só o fato.
     ...(nova ? passarPausas(c, nova).filter(([, p]) => !p.extras?.contestacao?.resposta) : []),
-    ...[contestacaoAberta(c)].flatMap((p) => (!p ? [] : p.extras!.contestacao!.resposta ? [encerrarPausa(p, quem())] : nova ? [] : [encerrarPausa(responder(p, 'aceita', 'O escritório cancelou esta cobrança.'), quem())])),
+    ...[contestacaoAberta(c)].flatMap((p) => (!p ? [] : p.extras!.contestacao!.resposta ? sairAceita(c, p) : nova ? [] : [encerrarPausa(responder(p, 'aceita', 'O escritório cancelou esta cobrança.'), quem())])),
     ...cancelarCartoesDaRegua(c.id, 'A cobrança saiu do contas a receber.'),
     ...notas.map((n) => ['nota_servico_escritorio', encerrarNota(n, motivo)] as [string, Reg]),
     // Substituída: o avulso e o reembolso seguem na nova. Cancelada: voltam para a próxima fatura.

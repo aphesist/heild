@@ -2727,6 +2727,57 @@ describe('terceira leitura: um cenário por item', () => {
     expect((await cobranca(c.id)).contestacao).toMatchObject({ resposta: { texto: 'Você tinha razão' }, valor: { desfecho: 'devolvido' } })
     expect(await adm`select 1 from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} and encerrada_em is null`).toHaveLength(0)
   })
+  it('10ª. cancelar a aceita não fecha calado: o provedor devolveu tudo, o desfecho sai sozinho com data e valor; só uma parte, ou sem a palavra dele, a pendência continua', async () => {
+    const dele = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
+    const aResponder = async (id: string) => ((await f(fabia, 'cobranca.listar', { cliente_id: 'c2', a_responder: true, limite: 100 })).corpo.dados.itens as { id: string; contestacao_espera: { de: string } }[]).find((x) => x.id === id)?.contestacao_espera.de ?? null
+    const preparar = async (pagar: (c: { id: string; chave: string }) => Promise<unknown>) => {
+      await zerarCreditos()
+      const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-10' })
+      ok(await f(dele, 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' }))
+      await pagar(c)
+      ok(await f(fabia, 'cobranca.responder_contestacao', { cobranca_id: c.id, resposta: 'aceita', texto: 'Você tinha razão' }))
+      expect(await aResponder(c.id)).toBe('desfecho')
+      return c
+    }
+    const cancelar = (id: string) => comCartao(fabia, 'cobranca.cancelar', { cobranca_id: id, motivo: 'Contestação aceita' })
+    const vivas = (id: string) => adm`select 1 from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${id} and encerrada_em is null`
+
+    const a = await preparar((c) => aviso(asaas.evento('PAYMENT_RECEIVED', c.chave)))
+    await aviso(asaas.evento('PAYMENT_REFUNDED', a.chave))
+    await cancelar(a.id)
+    const [r] = await adm`select to_char(estornado_em, 'DD/MM') as dia from recebimento where escritorio_id = ${ESC} and cobranca_id = ${a.id}`
+    const { valor } = (await cobranca(a.id)).contestacao
+    expect(valor).toMatchObject({ desfecho: 'devolvido', automatico: true })
+    expect(valor.texto.replace(/\s/g, ' ')).toContain('devolução de R$ 1.000,00')
+    expect(valor.texto).toContain(r!.dia)
+    expect(await aResponder(a.id)).toBeNull()
+    expect(await vivas(a.id)).toHaveLength(0)
+
+    // Metade por fora, metade pelo provedor: ele só devolveu a dele. A outra o escritório devolveu à mão, e quem conta ao cliente é uma pessoa.
+    let da_mao = ''
+    const b = await preparar(async (c) => {
+      da_mao = ok(await f(fabia, 'recebimento.baixar', { cobranca_id: c.id, valor_centavos: 50_000, pago_em: '2026-11-23', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por: 'fora' })).id
+      await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave, { valor: 500 }))
+    })
+    await aviso(asaas.evento('PAYMENT_REFUNDED', b.chave, { valor: 500 }))
+    await comCartao(fabia, 'recebimento.estornar', { recebimento_id: da_mao, motivo: 'Voltou ao cliente' })
+    await cancelar(b.id)
+
+    // A marca em dinheiro desfeita: ninguém devolveu nada.
+    const d = await preparar((c) => aviso(asaas.evento('PAYMENT_RECEIVED', c.chave, { em_dinheiro: true, quando: '2026-11-23 10:00:00' })))
+    await aviso(asaas.evento('PAYMENT_RECEIVED_IN_CASH_UNDONE', d.chave, { quando: '2026-11-23 11:00:00' }))
+    await cancelar(d.id)
+
+    for (const x of [b, d]) {
+      expect(await cobranca(x.id)).toMatchObject({ situacao: 'cancelada', contestacao: { resposta: { decisao: 'aceita' } } })
+      expect((await cobranca(x.id)).contestacao.valor).toBeUndefined()
+      expect(await aResponder(x.id)).toBe('desfecho')
+      ok(await f(fabia, 'cobranca.registrar_desfecho', { cobranca_id: x.id, desfecho: 'nada_a_devolver', texto: 'Conferimos o caixa' }))
+      expect(await aResponder(x.id)).toBeNull()
+      expect((await cobranca(x.id)).contestacao.valor).toMatchObject({ texto: 'Conferimos o caixa' })
+      expect(await vivas(x.id)).toHaveLength(0)
+    }
+  })
   it('10ª. pagamento não encerra a contestação do cliente: se ele volta, a cobrança reabre com ela e a pausa, no mesmo aviso, em avisos separados ou com a marca desfeita', async () => {
     const dele = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
     const contestada = async () => {
