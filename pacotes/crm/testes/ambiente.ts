@@ -22,7 +22,7 @@ export const PAR = generateKeyPairSync('ed25519')
 /** Ritmo de teste: sem digitação, intervalo nem hora de aviso, salvo onde o teste mede o ritmo. */
 export const RITMO_ZERO: Partial<ConfigCrm> = { digitando: { ms_por_letra: 0, minimo_ms: 0, maximo_ms: 0 }, intervalo_iniciadas_s: [0, 0], juntar_mensagens_s: 1, avisos: { inicio: '00:00', fim: '24:00', dias: [0, 1, 2, 3, 4, 5, 6] } }
 
-export async function montar(o: { workers?: boolean; /** Com os workers no ar, a fila de saída só anda por `drenar`. */ saida_parada?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
+export async function montar(o: { workers?: boolean; /** Com os workers no ar, a entrada e a saída só andam por `entregar` e `drenar`: um laço no meio pegaria a trava do canal que o teste está drenando. */ saida_parada?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
   const raiz = await mkdtemp(path.join(process.env.HEILD_CRM_PASTA!, 'montagem-'))
   const sim = new Simulador()
   const relogio = { agora: null as Date | null }
@@ -31,7 +31,7 @@ export async function montar(o: { workers?: boolean; /** Com os workers no ar, a
     assinatura: { assinar: assinarCartao, confere: assinaturaConfere, selar: (tx, id) => selarCartao(tx, id, PAR.privateKey) },
     adaptadores: [...adaptadoresPadrao({ NODE_ENV: 'development' }).filter((a) => a.conector !== 'email_local'), adaptadorEmailLocal(path.join(raiz, 'email'))],
     segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, hosts_internos: ['wa-gateway:3000'], resolver: async () => ['172.20.0.5'], transcrever: o.transcrever,
-    agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: o.saida_parada ? 3_600_000 : 50, tempos_ms: 300, canais_ms: 300 },
+    agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: o.saida_parada ? Infinity : 50, tempos_ms: 300, canais_ms: 300 },
   })
   const fornecedor = fornecedorSimulado()
   o.responder?.(fornecedor)
@@ -42,6 +42,9 @@ export async function montar(o: { workers?: boolean; /** Com os workers no ar, a
     ...p, crm, d, sim, relogio, segredos, raiz, fornecedor,
     fechar: async () => {
       await crm.parar()
+      // O banco é um só para todos os arquivos, e cada um tem a sua chave do selo: o que ficou na fila seria recusado pelo worker do próximo.
+      const admin = sqlAdmin()
+      await admin`update entrega_mensagem set estado = 'falhou', erro_codigo = 'FIM_DO_TESTE' where estado = 'na_fila'`.finally(() => admin.end())
       await p.parar()
       await rm(raiz, { recursive: true, force: true })
     },

@@ -758,6 +758,22 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 
 O aviso é refeito do registro de eventos. Isso protege contra o cartão adulterado, **não contra quem escreve no próprio registro**: o papel do worker no banco consegue gravar um evento `identidade.confirmar` em nome de uma pessoa e trocar a identidade. Para ele, o endereço passa por confirmado. É a mesma condição da seção "Nona leitura do delta": antes de ligar um provedor de verdade, a mensagem só sai pelo cofre, com prova de origem assinada pela API e conferida por quem guarda a credencial.
 
+### `CARTAO_SEM_SELO` no CI do #68
+
+O trabalho `crm` caiu uma vez, em "cada campo do pedido ao provedor tem origem declarada": o modelo não chegou ao provedor simulado, e o registro trazia uma recusa `CARTAO_SEM_SELO`. Eram dois efeitos do ambiente de teste, sem ligação entre si, e nenhuma decisão válida deixou de conferir.
+
+| O que se viu | Causa | Como foi reproduzido |
+| --- | --- | --- |
+| A recusa no registro | Os arquivos de teste dividem um banco, e cada um sorteia o seu par de chaves. Ao subir, o worker dava uma volta na fila e recusava, com razão, a mensagem aprovada que o arquivo anterior deixou | A mensagem recusada é uma das que estavam na fila no fim do arquivo anterior. Com sobra de outra chave, as 273 recusas de uma rodada tinham o mesmo motivo: cartão, situação e pessoa certos, assinatura de outro par |
+| O modelo que não saiu | Essa volta do worker cruzou com a do teste. O worker pulou a mensagem, que o teste estava atualizando, e o teste não enviou, porque o worker estava com a trava do canal. A mensagem ficou na fila; a volta seguinte, naquele teste, era uma hora depois | 16 de 2.000 encontros forçados. Nas 16 vezes, a volta seguinte enviou |
+
+**Em produção:**
+- Não há janela entre a decisão e o selo: a mensagem, a decisão e o selo são gravados na mesma transação. Com três workers girando sem parar, 2.400 mensagens aprovadas ou corrigidas saíram, todas.
+- A mensagem pulada numa volta sai na seguinte, meio segundo depois.
+- A recusa por selo não morre calada: a mensagem fica como "não saiu", e quem aprovou recebe "Mensagem não entregue", com o motivo. Ela não tenta de novo, porque nenhuma causa é de ordem. A exceção é operacional: trocar a chave privada da API antes de pôr a pública nova no worker recusa o que for aprovado nesse intervalo. A ordem certa da troca está em `BE-E4A.md`.
+
+**O que mudou:** o registro da recusa diz o motivo (`sem_cartao`, `cartao_<situação>`, `outra_pessoa`, `sem_selo`, `assinatura_nao_confere`, `worker_sem_chave`). No ambiente de teste, com a saída parada, o worker não toca na fila, e cada arquivo leva embora a dele.
+
 ### Testes deste PR
 
 | Suíte | Resultado |

@@ -767,6 +767,14 @@ describe('4. antes de enviar, o worker confere o selo da decisão sobre o que va
     await mexer(a)
     expect(await sair(a.c)).toEqual([])
     expect(await erros(a.c)).toEqual([codigo])
+    // Não some calada: a mensagem fica como "não saiu", e quem aprovou é avisado, com o porquê.
+    const [x] = await sql`select e.estado, m.status_entrega, e.erro_mensagem from entrega_mensagem e join mensagem m on m.id = e.mensagem_id where m.id = ${a.id}`
+    expect(x).toMatchObject({ estado: 'falhou', status_entrega: 'falhou' })
+    const [k] = await sql`select decidido_por, m.extras->'aprovada_por'->>'usuario_id' as na_mensagem from cartao_aprovacao c, mensagem m where c.id = ${a.cartao_id} and m.id = ${a.id}`
+    const avisados = await sql`select destinatario_ids, corpo from notificacao where escritorio_id = ${a.c.esc} and titulo = 'Mensagem não entregue'`
+    expect(avisados).toHaveLength(1)
+    expect(avisados[0]!.corpo).toBe(x!.erro_mensagem)
+    expect(avisados[0]!.destinatario_ids).toContain(k!.na_mensagem)
   })
   it('sem chave para conferir, nada aprovado sai; o que uma pessoa escreveu, sim', async () => {
     const a = await aprovada()

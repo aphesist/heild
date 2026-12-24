@@ -1,12 +1,13 @@
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { comEscritorio } from '@heild/processos'
 import { quemPodeAprovar } from '@heild/dominio'
 import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
 import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
 import { pessoa } from '../../integrantes/testes/ambiente.ts'
 import { chegouPeloApp } from '../src/chegada.ts'
+import { drenarCanal, processarSaidas } from '../src/saida.ts'
 import { comPais, conferirTexto, problemaDeLink, soMudaONono } from '../src/texto.ts'
 import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, esperar, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem, type Semente } from './ambiente.ts'
 
@@ -386,5 +387,62 @@ describe('a pergunta frequente aprovada antes do hash', () => {
     const ex = await esperar(async () => (await sql`select * from execucao where id = ${execucao_id}`)[0]!, (e) => ['concluida', 'aguardando_cartao', 'falhou', 'cancelada', 'parcial'].includes(e.estado as string))
     expect([ex.estado, await cartao(String(ex.cartao_id))]).toEqual(['aguardando_cartao', expect.objectContaining({ tipo: 'nao_consegui', status: 'pendente', pode_aprovar: ['u-ana'], resumo_humano: expect.stringContaining('uma pessoa responde') })])
     expect(await entregasDe(sql, c.esc)).toEqual([])
+  })
+})
+
+/** O CI do #68 recusou uma mensagem por falta de selo e não mandou outra: as duas coisas vinham do ambiente de teste. Aqui fica o que vale no produto. */
+describe('a decisão válida sempre confere, e o que não saiu nesta volta sai na próxima', () => {
+  it('aprovadas ou corrigidas enquanto o worker gira sem parar, todas saem: a mensagem nunca aparece antes do selo', async () => {
+    const c = await cenario()
+    let parar = false
+    const giro = [1, 2, 3].map(async () => { while (!parar) await processarSaidas(m.d) })
+    const conversas = [await conversa(c), await conversa(c), await conversa(c)]
+    try {
+      for (let n = 0; n < 5; n++) {
+        await Promise.all(conversas.map(async (v, i) => {
+          const r = await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: `Bom dia ${n}.` })
+          const k = await cartao(r.cartao_id)
+          await decidir(m, c.esc, k.pode_aprovar[0], { cartao_id: k.id, ...(i ? { decisao: 'aprovar' } : { decisao: 'editar', argumentos_editados: { texto: `Boa tarde ${n}.` } }) })
+        }))
+      }
+      const l = await esperar(() => entregasDe(sql, c.esc), (x) => x.length === 15 && x.every((e) => e.estado !== 'na_fila' && e.estado !== 'enviando'), 20_000)
+      expect(l.map((x) => [x.estado, x.erro_codigo])).toEqual(l.map(() => ['enviada', null]))
+    } finally { parar = true; await Promise.all(giro) }
+  })
+  it('a volta que encontra a mensagem presa por outra gravação a deixa na fila, e a seguinte a envia', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await ok(m, c.esc, 'u-gestora', 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })
+    await sql`update entrega_mensagem set sair_em = now() where escritorio_id = ${c.esc}`
+    await sql.begin(async (t) => {
+      await t`select 1 from entrega_mensagem where escritorio_id = ${c.esc} for update`
+      expect(await drenarCanal(m.d, c.esc, c.id)).toBe(0)
+    })
+    expect(await entregasDe(sql, c.esc)).toMatchObject([{ estado: 'na_fila', erro_codigo: null }])
+    expect(await drenarCanal(m.d, c.esc, c.id)).toBe(1)
+    expect(await entregasDe(sql, c.esc)).toMatchObject([{ estado: 'enviada' }])
+  })
+  it('no ambiente de teste, com a saída parada, o worker não toca na fila; e quem fecha leva a sua', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await ok(m, c.esc, 'u-gestora', 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })
+    await sql`update entrega_mensagem set sair_em = now() where escritorio_id = ${c.esc}`
+    const w = await montar({ workers: true, saida_parada: true })
+    await new Promise((r) => setTimeout(r, 400))
+    expect(await entregasDe(sql, c.esc)).toMatchObject([{ estado: 'na_fila', tentativas: 0 }])
+    await w.fechar()
+    expect(await entregasDe(sql, c.esc)).toMatchObject([{ erro_codigo: 'FIM_DO_TESTE' }])
+  })
+  it('o registro da recusa diz por que a decisão não conferiu', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const r = await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })
+    const k = await cartao(r.cartao_id)
+    await decidir(m, c.esc, k.pode_aprovar[0], { cartao_id: k.id, decisao: 'aprovar' })
+    await sql`update entrega_mensagem set sair_em = now() where escritorio_id = ${c.esc}`
+    const linhas: string[] = []
+    const erro = vi.spyOn(console, 'error').mockImplementation((x: string) => void linhas.push(x))
+    try { await drenarCanal({ ...m.d, chaves_do_selo: [generateKeyPairSync('ed25519').publicKey] }, c.esc, c.id) } finally { erro.mockRestore() }
+    expect(linhas.map((x) => JSON.parse(x))).toEqual([expect.objectContaining({ codigo: 'CARTAO_SEM_SELO', motivo: 'assinatura_nao_confere', cartao_id: k.id })])
   })
 })

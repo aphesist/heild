@@ -32,7 +32,7 @@ import { metaEmailRegistrar, triarEmail } from './triar-email.ts'
 export interface OpcoesCrm extends Pick<DepsCrm, 'assinatura'>, Partial<Pick<DepsCrm, 'segredos' | 'armazem' | 'buscar' | 'hosts_internos' | 'resolver' | 'agora' | 'transcrever'>> {
   adaptadores?: AdaptadorCanal[]
   config?: Partial<ConfigCrm>
-  /** De quanto em quanto tempo cada laço roda (ms). */
+  /** De quanto em quanto tempo cada laço roda (ms). `Infinity`: não roda, nem a primeira volta. */
   laco?: { mensagens_ms?: number; tempos_ms?: number; canais_ms?: number }
 }
 export interface ExtensaoCrm extends ExtensaoProcessos {
@@ -95,6 +95,7 @@ export async function registrarFilasDoCrm(boss: DepsCrm['boss'], d: DepsCrm, o: 
 
   /** Um laço que não morre: erro vira linha de log e a volta seguinte tenta de novo. */
   const laco = (nome: string, ms: number, volta: () => Promise<number>) => {
+    if (ms === Infinity) return
     lacos.push(
       (async () => {
         while (!parado) {

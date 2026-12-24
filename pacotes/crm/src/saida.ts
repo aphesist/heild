@@ -340,7 +340,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     anexos: extras.anexos ?? [], junto_de: extras.junto_de ?? null, modelo: extras.modelo ?? null, destino,
   }) : null
   if (fora) {
-    console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: fora.codigo, escritorio_id: canal.escritorio_id, mensagem_id: e.mensagem_id, cartao_id: extras.aprovada_por?.cartao_id ?? null }))
+    console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: fora.codigo, motivo: fora.motivo, escritorio_id: canal.escritorio_id, mensagem_id: e.mensagem_id, cartao_id: extras.aprovada_por?.cartao_id ?? null }))
     return recusar(fora.codigo, fora.mensagem)
   }
 
