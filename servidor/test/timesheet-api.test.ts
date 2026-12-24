@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, chave, entrar, ferramenta, operacao } from './ajuda.ts'
+import { doItem, doLote } from './timesheet-ajuda.ts'
 import { carregarPerfil } from '../src/auth/sessao.ts'
 import { config } from '../src/config.ts'
 import { sincronizar } from '../src/executor/sincronizar.ts'
@@ -369,12 +370,12 @@ describe('o que já foi confirmado não conta de novo', () => {
     await sessao('ss-d3', 'fiscal', h('10', '05:00'), h('10', '06:00'))
     await item('ic-d3', h('10', '05:00'), h('10', '06:00'), 'ss-d3')
     ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d3' }))
-    await recusa(rafael, 'timesheet.confirmar', { item_id: 'ic-d3' }, 'já foi confirmado')
+    await recusa(rafael, 'timesheet.confirmar', await doItem('ic-d3'), 'já foi confirmado')
 
     await item('ic-d4', h('10', '07:00'), h('10', '08:00'))
     // O banco não deixa duas perguntas "sem registro" no mesmo horário: a segunda é de portal.
     await item('ic-d5', h('10', '07:30'), h('10', '08:30'), null, 'portal')
-    const lote = await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-d3', 'ic-d4', 'ic-d5'] })
+    const lote = await ferramenta(app, rafael, 'timesheet.confirmar_lote', await doLote(['ic-d3', 'ic-d4', 'ic-d5']))
     ok(lote)
     expect(lote.corpo.dados.confirmados).toEqual(['ic-d4'])
     expect(lote.corpo.dados.recusados.map((x: { item_id: string }) => x.item_id)).toEqual(['ic-d3', 'ic-d5'])

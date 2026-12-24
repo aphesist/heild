@@ -7,9 +7,10 @@ import { derivar, sinais } from './timesheet-ajuda.ts'
  * que já passou está contado em uma sessão, ou foi respondido pela pessoa (confirmado ou "não era
  * trabalho"), ou está debaixo de exatamente uma pergunta aberta. Vencer por recálculo não é resposta.
  *
- * A ordem de chegada é sorteada (sessões, pulsos atrasados, portal, lançamentos, confirmações,
- * correções, descartes de item e de sessão, contestações, prazo, derivações repetidas). O modelo não
- * usa nada do código da derivação: olha o banco antes e depois de cada passo.
+ * O esperado sai do roteiro sorteado: cada passo declara o item e a sessão que a pessoa respondeu.
+ * Pergunta que se fecha fora disso é falha, assim como resposta aceita de uma tela que já mudou. Do
+ * banco vêm só as horas gravadas e o que a tela mostraria (as perguntas abertas); o que já foi
+ * perguntado só torna o modelo mais exigente (o teto do dia deixa de desculpar).
  *
  * A semente é fixa. Para repetir uma falha: `SEMENTE_INVARIANTE=<n> RODADAS_INVARIANTE=1`.
  */
@@ -84,6 +85,11 @@ interface Item extends Trecho {
   tipo: string
   situacao: string
   ref: string | null
+  /** O período como a tela o leu: vai na resposta. */
+  periodo: { inicio: string; fim: string | null }
+  minutos: number | null
+  sugerido: boolean
+  recalculadoComChave: boolean
 }
 
 async function foto() {
@@ -91,11 +97,27 @@ async function foto() {
     select id, origem, confianca, substituida_por, inicio, fim, to_char(inicio at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as dia
     from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = ${PESSOA} and (inicio at time zone 'America/Sao_Paulo')::date in ${banco()(DIAS)} order by inicio, id`
   const i = await banco()`
-    select id, tipo, situacao, sessao_ref_id, dia::text as dia, inicio, fim, sugestao from item_confirmacao
+    select id, tipo, situacao, sessao_ref_id, dia::text as dia, inicio, fim, sugestao, resultado, chave_derivacao from item_confirmacao
     where escritorio_id = ${ESC} and usuario_id = ${PESSOA} and dia in ${banco()(DIAS)} order by inicio, id`
   return {
     sessoes: s.map((x): Sessao => ({ id: String(x.id), origem: String(x.origem), confianca: String(x.confianca), substituida_por: (x.substituida_por as string) ?? null, ref: false, dia: String(x.dia), de: minutoDe(String(x.dia), x.inicio), ate: minutoDe(String(x.dia), x.fim) })),
-    itens: i.map((x): Item => ({ id: String(x.id), tipo: String(x.tipo), situacao: String(x.situacao), ref: (x.sessao_ref_id as string) ?? null, dia: String(x.dia), de: minutoDe(String(x.dia), x.inicio), ate: x.fim ? minutoDe(String(x.dia), x.fim) : minutoDe(String(x.dia), x.inicio) + Number((x.sugestao as { minutos?: number } | null)?.minutos ?? 15) })),
+    itens: i.map((x): Item => {
+      const sug = x.sugestao as { minutos?: number; cliente_id?: string | null; atividade_id?: string | null } | null
+      const de = minutoDe(String(x.dia), x.inicio)
+      return {
+        id: String(x.id),
+        tipo: String(x.tipo),
+        situacao: String(x.situacao),
+        ref: (x.sessao_ref_id as string) ?? null,
+        dia: String(x.dia),
+        de,
+        ate: x.fim ? minutoDe(String(x.dia), x.fim) : de + Number(sug?.minutos ?? 15),
+        periodo: { inicio: new Date(x.inicio as string).toISOString(), fim: x.fim ? new Date(x.fim as string).toISOString() : null },
+        minutos: sug?.minutos ?? null,
+        sugerido: !!(sug?.cliente_id || sug?.atividade_id),
+        recalculadoComChave: x.resultado === 'recalculado' && x.chave_derivacao !== null,
+      }
+    }),
   }
 }
 type Foto = Awaited<ReturnType<typeof foto>>
@@ -118,20 +140,25 @@ interface Memoria {
   perguntados: Set<string>
 }
 
-/** Uma resposta é o que um passo da pessoa mudou: item que saiu de aberto, sessão que ela descartou. */
-function anotar(m: Memoria, antes: Foto, depois: Foto) {
+/** O que o passo sorteado respondeu: estes itens, e os itens destas sessões. Nada além disso se fecha. */
+interface Resposta {
+  itens: Set<string>
+  sessoes: Set<string>
+}
+const nada = (): Resposta => ({ itens: new Set(), sessoes: new Set() })
+
+/** Só se fecha o item respondido ou o da sessão respondida; a derivação não fecha nenhum. */
+function conferirFechados(antes: Foto, depois: Foto, r: Resposta, onde: string) {
   for (const i of depois.itens) {
     const era = antes.itens.find((x) => x.id === i.id)
-    if (era && aberta(era) && (i.situacao === 'confirmado' || i.situacao === 'descartado')) m.respondidos.push(era)
-  }
-  for (const s of depois.sessoes) {
-    const era = antes.sessoes.find((x) => x.id === s.id)
-    if (era && viva(era) && s.substituida_por === 'descartada' && s.origem !== 'manual') m.respondidos.push(era)
+    if (!era || !aberta(era) || (i.situacao !== 'confirmado' && i.situacao !== 'descartado')) continue
+    expect(r.itens.has(i.id) || (!!i.ref && r.sessoes.has(i.ref)), `${onde}: fechou o que a pessoa não respondeu (${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} → ${i.situacao})`).toBe(true)
   }
 }
 
-function conferir(m: Memoria, f: Foto, teto: number, onde: string) {
-  for (const dia of DIAS) {
+function conferir(m: Memoria, f: Foto, teto: number, onde: string, derivados: string[]) {
+  expect(f.itens.filter((i) => i.recalculadoComChave), `${onde}: recalculado segurando a chave`).toEqual([])
+  for (const dia of derivados) {
     const perguntas = f.itens.filter((i) => i.dia === dia && aberta(i) && semSessao(i))
     const sob = new Map<number, Item>()
     for (const p of perguntas)
@@ -144,6 +171,13 @@ function conferir(m: Memoria, f: Foto, teto: number, onde: string) {
     const dela = minutos(f.sessoes.filter((s) => viva(s) && (s.origem === 'manual' || confirmada(s))), dia)
     const respondido = minutos(m.respondidos, dia)
     const vencido = minutos(m.vencidos, dia)
+    // Outro item aberto (tarefa errada, sessão longa) também é pergunta sobre os minutos dele; o de um
+    // lançamento que mudou de horário não pode sobrar aberto no horário antigo.
+    const emOutra = minutos(f.itens.filter((i) => aberta(i) && !semSessao(i)), dia)
+    for (const i of f.itens.filter((x) => x.dia === dia && aberta(x) && x.ref)) {
+      const ref = f.sessoes.find((s) => s.id === i.ref && viva(s) && s.origem === 'manual')
+      if (ref) expect([ref.de, ref.ate], `${onde} ${dia}: pergunta no horário antigo de um lançamento (${i.tipo} ${hm(i.de)}-${hm(i.ate)})`).toEqual([i.de, i.ate])
+    }
     for (const [x, p] of sob) {
       expect(respondido.has(x), `${onde} ${dia} ${hm(x)}: respondido voltou a ser perguntado (${p.tipo} ${hm(p.de)}-${hm(p.ate)})`).toBe(false)
       expect(vencido.has(x), `${onde} ${dia} ${hm(x)}: o que venceu no prazo voltou (${p.tipo})`).toBe(false)
@@ -158,7 +192,7 @@ function conferir(m: Memoria, f: Foto, teto: number, onde: string) {
     for (const [ini, fim] of JORNADA) {
       let livre: number[] = []
       for (let x = ini; x <= fim; x++) {
-        const orfao = x < fim && !contado.has(x) && !respondido.has(x) && !vencido.has(x) && sob.get(x)?.tipo !== 'portal'
+        const orfao = x < fim && !contado.has(x) && !respondido.has(x) && !vencido.has(x) && !emOutra.has(x) && sob.get(x)?.tipo !== 'portal'
         if (orfao) {
           livre.push(x)
           continue
@@ -222,7 +256,27 @@ async function rodada(semente: number) {
     return res.status
   }
 
-  const passos: [string, number, (f: Foto) => Promise<string | null>][] = [
+  /** "Sem registro" respondido vale pelo intervalo inteiro; com pista, vale o que virou sessão. */
+  const respondeuItem = (resp: Resposta, i: Item) => {
+    resp.itens.add(i.id)
+    if (i.ref) resp.sessoes.add(i.ref)
+    if (i.tipo === 'buraco') m.respondidos.push(i)
+  }
+  const descartouItem = (resp: Resposta, i: Item) => {
+    resp.itens.add(i.id)
+    if (i.ref) resp.sessoes.add(i.ref)
+    m.respondidos.push(i)
+  }
+  /** "Não era trabalho" na sessão: vale por ela e pelas perguntas sobre ela. Lançamento apagado não é resposta. */
+  const descartouSessao = (resp: Resposta, f: Foto, x: Sessao) => {
+    resp.sessoes.add(x.id)
+    if (x.origem !== 'manual') m.respondidos.push(x)
+    m.respondidos.push(...f.itens.filter((i) => aberta(i) && i.ref === x.id))
+  }
+  /** O que a tela já mostrou, para quem responde sem atualizar. */
+  const vistos: Item[] = []
+
+  const passos: [string, number, (f: Foto, resp: Resposta) => Promise<string | null>][] = [
     [
       'sessao',
       4,
@@ -257,45 +311,97 @@ async function rodada(semente: number) {
     [
       'confirmar item',
       3,
-      async (f) => {
+      async (f, resp) => {
         const i = r.um(f.itens.filter(aberta))
         if (!i) return null
         const t = pedaco(i)
-        const s = await usar(pessoa, 'timesheet.confirmar', { item_id: i.id, partes: [parte(t)] })
-        return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} em ${hm(t.de)}-${hm(t.ate)} → ${s}`
+        const porSugestao = i.sugerido && r.sim(0.4)
+        const s = await usar(pessoa, 'timesheet.confirmar', { item_id: i.id, periodo: i.periodo, ...(porSugestao ? {} : { partes: [parte(t)] }) })
+        if (s === 200) respondeuItem(resp, i)
+        return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} ${porSugestao ? 'pela sugestão' : `em ${hm(t.de)}-${hm(t.ate)}`} → ${s}`
+      },
+    ],
+    [
+      'marcar',
+      1,
+      async (f) => {
+        const i = r.um(f.itens.filter(aberta))
+        if (!i) return null
+        const s = await usar(pessoa, 'timesheet.marcar', { item_id: i.id, marcado: true })
+        return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} → ${s}`
+      },
+    ],
+    [
+      'lote',
+      2,
+      async (f, resp) => {
+        const escolhidos = f.itens.filter((i) => aberta(i) && i.sugerido && (i.situacao === 'marcado' || r.sim(0.5)))
+        if (!escolhidos.length) return null
+        const res = await ferramenta(app, pessoa, 'timesheet.confirmar_lote', { item_ids: escolhidos.map((i) => i.id), periodos: Object.fromEntries(escolhidos.map((i) => [i.id, i.periodo])) })
+        expect(res.status, `semente ${semente}: lote → ${JSON.stringify(res.corpo)}`).toBe(200)
+        feitos.set('timesheet.confirmar_lote', (feitos.get('timesheet.confirmar_lote') ?? 0) + 1)
+        const dentro = new Set<string>(res.corpo.dados.confirmados)
+        const encerrados = new Set<string>((res.corpo.dados.recusados as { item_id: string; encerrado?: boolean }[]).filter((x) => x.encerrado).map((x) => x.item_id))
+        for (const i of escolhidos) {
+          if (dentro.has(i.id)) respondeuItem(resp, i)
+          // Encerrado sem confirmar: só o item cuja sessão já tinha sido resolvida antes.
+          else if (encerrados.has(i.id) && i.ref && !f.sessoes.some((x) => x.id === i.ref && viva(x))) resp.itens.add(i.id)
+        }
+        return `${escolhidos.map((i) => `${i.tipo} ${i.dia.slice(8)} ${hm(i.de)}-${hm(i.ate)}`).join(', ')} → ${dentro.size}`
       },
     ],
     [
       'descartar item',
       3,
-      async (f) => {
+      async (f, resp) => {
         const i = r.um(f.itens.filter(aberta))
         if (!i) return null
         const antes = contadas(f)
-        const s = await usar(pessoa, 'timesheet.descartar', { item_id: i.id })
+        const s = await usar(pessoa, 'timesheet.descartar', { item_id: i.id, periodo: i.periodo })
         const depois = new Set(contadas(await foto()))
         expect(antes.filter((x) => !depois.has(x)), `semente ${semente}: descartar item apagou hora confirmada`).toEqual([])
+        if (s === 200) descartouItem(resp, i)
         return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} → ${s}`
+      },
+    ],
+    [
+      'tela velha',
+      3,
+      async (f, resp) => {
+        // O item como a tela o mostrava antes, respondido agora.
+        const lido = r.um(vistos.filter((v) => f.itens.some((i) => i.id === v.id && aberta(i))))
+        if (!lido) return null
+        const agora = f.itens.find((i) => i.id === lido.id)!
+        const mudou = lido.periodo.inicio !== agora.periodo.inicio || lido.periodo.fim !== agora.periodo.fim
+        const descarte = r.sim(0.5)
+        const s = await usar(pessoa, descarte ? 'timesheet.descartar' : 'timesheet.confirmar', { item_id: lido.id, periodo: lido.periodo, ...(descarte ? {} : { partes: [parte(lido)] }) })
+        if (mudou) {
+          expect(s, `semente ${semente}: resposta de tela velha aceita (lido ${hm(lido.de)}-${hm(lido.ate)}, agora ${hm(agora.de)}-${hm(agora.ate)})`).toBe(422)
+          feitos.set('recusa de tela velha', (feitos.get('recusa de tela velha') ?? 0) + 1)
+        } else if (s === 200) (descarte ? descartouItem : respondeuItem)(resp, agora)
+        return `${lido.tipo} ${lido.dia} lido ${hm(lido.de)}-${hm(lido.ate)}, agora ${hm(agora.de)}-${hm(agora.ate)}, ${descarte ? 'descartar' : 'confirmar'} → ${s}`
       },
     ],
     [
       'corrigir sessão',
       2,
-      async (f) => {
+      async (f, resp) => {
         const x = r.um(f.sessoes.filter(viva))
         if (!x) return null
         const t = r.sim(0.5) ? x : pedaco(x)
         const s = await usar(pessoa, 'timesheet.confirmar', r.sim(0.5) ? { sessao_id: x.id } : { sessao_id: x.id, partes: [parte(t)] })
+        if (s === 200) resp.sessoes.add(x.id)
         return `${x.dia} ${hm(x.de)}-${hm(x.ate)} → ${s}`
       },
     ],
     [
       'descartar sessão',
       2,
-      async (f) => {
+      async (f, resp) => {
         const x = r.um(f.sessoes.filter(viva))
         if (!x) return null
         const s = await usar(pessoa, 'timesheet.descartar', { sessao_id: x.id })
+        if (s === 200) descartouSessao(resp, f, x)
         return `${x.origem} ${x.dia} ${hm(x.de)}-${hm(x.ate)} → ${s}`
       },
     ],
@@ -312,13 +418,42 @@ async function rodada(semente: number) {
     [
       'contestar',
       2,
-      async (f) => {
+      async (f, resp) => {
         const x = r.um(f.sessoes.filter(viva))
         if (!x) return null
-        const s = await usar(pessoa, 'timesheet.contestar', { sessao_id: x.id, motivo: r.um(['tempo', 'nao_era_trabalho']), correcao: 'teste' })
+        const motivo = r.um(['tempo', 'nao_era_trabalho'])
+        const s = await usar(pessoa, 'timesheet.contestar', { sessao_id: x.id, motivo, correcao: 'teste' })
         const aceita = r.sim(0.5)
         const d = s === 200 ? await usar(adm, 'timesheet.decidir_contestacao', { sessao_id: x.id, aceita, motivo_recusa: aceita ? undefined : 'fica como está' }) : null
+        if (d === 200) {
+          if (aceita && motivo === 'nao_era_trabalho') descartouSessao(resp, f, x)
+          else resp.sessoes.add(x.id)
+        }
         return `${x.dia} ${hm(x.de)}-${hm(x.ate)} → ${s} ${aceita ? 'aceita' : 'recusada'} ${d}`
+      },
+    ],
+    [
+      'editar lançamento',
+      1,
+      async (f) => {
+        const x = r.um(f.sessoes.filter((y) => viva(y) && y.origem === 'manual'))
+        if (!x) return null
+        const t = { ...faixa(), dia: x.dia }
+        const s = await usar(pessoa, 'timesheet.lancamento.editar', { sessao_id: x.id, inicio: iso(t.dia, t.de), fim: iso(t.dia, t.ate), sobreposicao: 'manter' })
+        return `${x.dia} ${hm(x.de)}-${hm(x.ate)} para ${hm(t.de)}-${hm(t.ate)} → ${s}`
+      },
+    ],
+    [
+      'revisar anomalia',
+      2,
+      async (f, resp) => {
+        const x = r.um(f.sessoes.filter(viva))
+        if (!x) return null
+        await banco()`update sessao_trabalho set anomalia = ${banco().json({ tipo: 'sessao_longa', texto: 'teste' })} where id = ${x.id}`
+        const revisao = r.um(['descartada', 'mantida', 'corrigida'])
+        const s = await usar(adm, 'timesheet.revisar_anomalia', { sessao_id: x.id, revisao, motivo: 'teste' })
+        if (s === 200 && revisao === 'descartada') descartouSessao(resp, f, x)
+        return `${x.dia} ${hm(x.de)}-${hm(x.ate)} ${revisao} → ${s}`
       },
     ],
     [
@@ -338,20 +473,28 @@ async function rodada(semente: number) {
   for (let p = 0; p < PASSOS; p++) {
     const [nome, passo] = r.um(sacola)
     const antes = await foto()
-    const feito = await passo(antes)
+    const resposta = nada()
+    const feito = await passo(antes, resposta)
     if (feito === null) continue
     trilha.push(`${p} ${nome}: ${feito}`)
-    anotar(m, antes, await foto())
+    const respondida = await foto()
+    conferirFechados(antes, respondida, resposta, `semente ${semente}, passo ${p}\n${trilha.join('\n')}\n`)
     // Às vezes várias coisas chegam antes da derivação; no fim, sempre se deriva.
     if (r.sim(0.3) && p < PASSOS - 1) continue
+    // Às vezes um dia só; no último passo, os dois.
+    const dias = p < PASSOS - 1 && r.sim(0.25) ? [r.um(DIAS)] : DIAS
     const horas = contadas(await foto())
-    await derivar(ESC, PESSOA, DIAS[0], DIAS.at(-1)!, AGORA)
-    if (r.sim(0.2)) await derivar(ESC, PESSOA, DIAS[0], DIAS.at(-1)!, AGORA)
+    const semDerivar = await foto()
+    await derivar(ESC, PESSOA, dias[0]!, dias.at(-1)!, AGORA)
+    if (r.sim(0.2)) await derivar(ESC, PESSOA, dias[0]!, dias.at(-1)!, AGORA)
     const depois = await foto()
-    trilha.push(`  derivou: ${depois.itens.filter(aberta).map((i) => `${i.dia.slice(8)} ${i.tipo} ${hm(i.de)}-${hm(i.ate)}`).join(' | ')}`)
+    trilha.push(`  derivou ${dias.map((d) => d.slice(8)).join(' e ')}: ${depois.itens.filter(aberta).map((i) => `${i.dia.slice(8)} ${i.tipo} ${hm(i.de)}-${hm(i.ate)}`).join(' | ')}`)
     const onde = `semente ${semente}, passo ${p}\n${trilha.join('\n')}\n`
     expect(contadas(depois), `${onde}: a derivação mudou hora confirmada`).toEqual(horas)
-    conferir(m, depois, teto, onde)
+    conferirFechados(semDerivar, depois, nada(), onde)
+    vistos.push(...depois.itens.filter(aberta))
+    // Um dia derivado sem o outro: o que o outro mostra ainda é o de antes.
+    conferir(m, depois, teto, onde, dias)
   }
 }
 
@@ -361,7 +504,9 @@ describe('o invariante das perguntas, em ordens sorteadas', () => {
     async () => {
       for (let i = 0; i < RODADAS; i++) await rodada(SEMENTE + i)
       // O sorteio passou por cada caminho (sem isso o teste poderia não testar nada).
-      if (RODADAS >= 30) for (const nome of ['lancar', 'confirmar', 'descartar', 'contestar', 'decidir_contestacao', 'nao_era_esta']) expect(feitos.get(`timesheet.${nome}`) ?? 0, nome).toBeGreaterThan(0)
+      if (RODADAS < 30) return
+      for (const nome of ['lancar', 'confirmar', 'confirmar_lote', 'marcar', 'descartar', 'contestar', 'decidir_contestacao', 'nao_era_esta', 'lancamento.editar', 'revisar_anomalia']) expect(feitos.get(`timesheet.${nome}`) ?? 0, nome).toBeGreaterThan(0)
+      expect(feitos.get('recusa de tela velha') ?? 0, 'recusa de tela velha').toBeGreaterThan(0)
     },
     Math.max(600_000, RODADAS * 2_000),
   )

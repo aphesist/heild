@@ -376,7 +376,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   }
 
   const antigos = dias.length
-    ? await tx`select id, dia, inicio, fim, tipo, sugestao, chave_derivacao, situacao, resultado, expira_em from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio, id for update`
+    ? await tx`select id, dia, inicio, fim, tipo, sugestao, chave_derivacao, situacao, resultado, expira_em, sessao_ref_id from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio, id for update`
     : []
   // O que já conta e o que a pessoa disse não ser trabalho. Lançamento apagado não é resposta.
   const sessoes = dias.length
@@ -394,12 +394,23 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     dela: !l.substituida_por && (l.origem === 'manual' || l.confianca === 'confirmada' || l.confianca === 'contestada'),
   }))
 
-  // Não se pergunta de novo o que a pessoa respondeu (em item de qualquer tipo ou descartando a
-  // sessão) nem o que venceu no prazo. Vencido por recálculo não é resposta.
+  // Não se pergunta de novo o que a pessoa respondeu ("não era trabalho" em qualquer item ou na
+  // sessão, "sem registro" confirmado) nem o que venceu no prazo. Vencido por recálculo não é resposta.
+  // Confirmar um item com pista de atividade (portal e os demais) vale só para as partes confirmadas,
+  // que já estão nas sessões: o resto volta a ser perguntado.
   const relogio = agoraDoTimesheet(agora, e.fuso)
   const venceuNoPrazo = (a: Record<string, unknown>) => a.situacao === 'expirado' && a.resultado !== 'recalculado' && Date.parse(String(a.expira_em)) <= relogio
-  const encerrados = [...antigos.filter((a) => a.situacao === 'confirmado' || a.situacao === 'descartado' || venceuNoPrazo(a)).map(trechoDoItem), ...ocupados.filter((o) => o.descartada)]
+  const confirmadoInteiro = (a: Record<string, unknown>) => a.situacao === 'confirmado' && (a.tipo === 'buraco' || a.tipo === 'sem_pista')
+  const encerrados = [...antigos.filter((a) => confirmadoInteiro(a) || a.situacao === 'descartado' || venceuNoPrazo(a)).map(trechoDoItem), ...ocupados.filter((o) => o.descartada)]
   const respondidos = [...encerrados, ...ocupados.filter((o) => o.dela)]
+  // O resto de um portal confirmado em parte pode começar onde o item respondido começava: a chave
+  // dele está ocupada, e o resto usa a seguinte da mesma família.
+  const confirmadas = new Set(antigos.filter((a) => a.situacao === 'confirmado').map((a) => String(a.chave_derivacao)))
+  const naFamilia = (n: ItemNovo) => {
+    let chave = n.chave
+    while (n.tipo === 'portal' && confirmadas.has(chave)) chave += '+'
+    return { ...n, chave }
+  }
   const candidatos = novos.flatMap((n) => {
     // A sessão longa é uma pergunta sobre a tarefa, não sobre cada minuto: só some respondida inteira.
     if (n.tipo === 'sessao_longa') return subtrair(n, encerrados).length ? [n] : []
@@ -407,6 +418,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     return sobra
       .filter((x) => x.fim - x.inicio >= PORTAL_MINIMO_MS)
       .map((x) => (x.inicio === n.inicio && x.fim === n.fim ? n : { ...x, chave: `portal:${new Date(x.inicio).toISOString()}:${n.sugestao.rotulo}`, texto: `${faixa(x.inicio, x.fim, e.fuso)} · ${n.sugestao.rotulo}`, sugestao: { ...n.sugestao, minutos: Math.round((x.fim - x.inicio) / 60_000) } }))
+      .map(naFamilia)
   })
 
   let itens = 0
@@ -424,6 +436,17 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   const vivas = new Set(candidatos.map((n) => n.chave))
   // Item derivado que deixou de fazer sentido (chegou o pulso atrasado) sai da lista.
   const mortos = antigos.filter((a) => a.chave_derivacao && !derivadoDeBuraco(a) && !vivas.has(String(a.chave_derivacao)) && aberto(a.situacao))
+  // A pergunta sobre um lançamento que a pessoa mudou de horário ficou sobre o horário antigo, e
+  // respondê-la alcançaria o novo: sai da lista, e o que sobrou do antigo volta a ser perguntado.
+  const sobreSessao = antigos.filter((a) => a.sessao_ref_id && a.fim && aberto(a.situacao))
+  if (sobreSessao.length) {
+    const lancamentos = await tx`select id, inicio, fim from sessao_trabalho where id in ${tx(sobreSessao.map((a) => String(a.sessao_ref_id)))} and origem = 'manual' and substituida_por is null and not coalesce(ao_vivo, false)`
+    const mudou = (a: Record<string, unknown>) => lancamentos.some((s) => s.id === a.sessao_ref_id && (Date.parse(String(s.inicio)) !== Date.parse(String(a.inicio)) || Date.parse(String(s.fim)) !== Date.parse(String(a.fim))))
+    const movidas = sobreSessao.filter((a) => !mortos.includes(a) && mudou(a))
+    mortos.push(...movidas)
+    // O que ela cobria é resto de pergunta que já existia: volta sem passar pelo teto, com o mesmo prazo.
+    retirados.push(...movidas.filter((a) => !semSessao(a)))
+  }
   await retirar(mortos)
   const vivos = antigos.filter((a) => !mortos.includes(a))
   const porChave = new Map(vivos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
@@ -433,6 +456,8 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   const cruzam = (a: { inicio: number; fim: number }, b: { inicio: number; fim: number }) => a.inicio < b.fim && b.inicio < a.fim
   /** A pergunta retirada, ainda no prazo, de que este trecho é resto. */
   const retirada = (n: { inicio: number; fim: number }) => retirados.find((a) => Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
+  /** O portal respondido em parte, ainda no prazo, de que este trecho é resto. */
+  const emParte = (n: { inicio: number; fim: number }) => antigos.find((a) => a.tipo === 'portal' && a.situacao === 'confirmado' && Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
   /** O resto de uma pergunta que já existia não passa pelo teto do dia e herda o prazo dela. */
   const inserir = async (n: ItemNovo, herda?: Record<string, unknown>) => {
     if (!herda && (abertos.get(n.dia) ?? 0) >= e.cfg.itens_dia) return false
@@ -457,12 +482,13 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
       if (!aberto(antigo.situacao)) continue
       // Encolheu no lugar: o pedaço que ele soltou também é resto de pergunta que já existia.
       if (semSessao(antigo) && Date.parse(String(antigo.fim)) > n.fim) retirados.push(antigo)
+      // Cresceu: a marca para o lote valia para o que a pessoa leu.
       if (Date.parse(String(antigo.fim)) !== n.fim)
-        await tx`update item_confirmacao set fim = ${new Date(n.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)} where id = ${antigo.id}`
+        await tx`update item_confirmacao set fim = ${new Date(n.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)}, situacao = case when ${n.fim > Date.parse(String(antigo.fim))}::boolean then 'pendente' else situacao end where id = ${antigo.id}`
       perguntas.push(n)
       continue
     }
-    const herda = vivos.find((a) => aberto(a.situacao) && derivadoDeBuraco(a) && cruzam(trechoDoItem(a), n)) ?? retirada(n)
+    const herda = vivos.find((a) => aberto(a.situacao) && derivadoDeBuraco(a) && cruzam(trechoDoItem(a), n)) ?? retirada(n) ?? (n.tipo === 'portal' ? emParte(n) : undefined)
     if (await inserir(n, herda)) perguntas.push(n)
   }
 
@@ -503,12 +529,12 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
       if (t.inicio === b.inicio && t.fim === b.fim) continue
       const n = doBuraco(b, t.inicio === b.inicio ? String(v.chave_derivacao) : chaveLivre(b.inicio, v.chave_derivacao))
       porChave.set(n.chave, v)
-      await tx`update item_confirmacao set inicio = ${new Date(b.inicio).toISOString()}, fim = ${new Date(b.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)}, chave_derivacao = ${n.chave} where id = ${String(v.id)}`
+      await tx`update item_confirmacao set inicio = ${new Date(b.inicio).toISOString()}, fim = ${new Date(b.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)}, chave_derivacao = ${n.chave}, situacao = case when ${b.inicio < t.inicio || b.fim > t.fim}::boolean then 'pendente' else situacao end where id = ${String(v.id)}`
     }
     for (const b of livres.filter((b) => ![...destino.values()].includes(b)).sort((a, b) => b.fim - b.inicio - (a.fim - a.inicio) || a.inicio - b.inicio)) {
       const n = doBuraco(b, chaveLivre(b.inicio))
       // O pedaço que sai de um item que já existia (partido ao meio, ou ainda não coberto) é resto dele.
-      if (await inserir(n, velhos.find((v) => cruzam(trechoDoItem(v), b)) ?? retirada(b))) porChave.set(n.chave, {})
+      if (await inserir(n, velhos.find((v) => cruzam(trechoDoItem(v), b)) ?? retirada(b) ?? emParte(b))) porChave.set(n.chave, {})
     }
   }
   return { itens, expirados }

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, banco, chave, entrar, ferramenta } from './ajuda.ts'
 import { derivarPendentes } from '@heild/timesheet'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
-import { derivar, sinais } from './timesheet-ajuda.ts'
+import { derivar, doItem, doLote, sinais } from './timesheet-ajuda.ts'
 
 /**
  * Terceira revisão: as horas que contam de uma pessoa nunca se sobrepõem (e o banco garante), a
@@ -243,7 +243,7 @@ describe('anomalia, teto e lote', () => {
       values (${ESC}, ${id}, 'u8', 'fiscal', ${dia(19)}, ${h(19, `${hora}:00`)}, ${h(19, `${hora}:30`)}, 'buraco', 'teste', 'teste', ${situacao}, now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: id, minutos: 30 })})`
     await item('ic-h-feito', '01', 'confirmado')
     await item('ic-h-pendente', '02', 'pendente')
-    ok(await ferramenta(app, marina, 'timesheet.confirmar_lote', { item_ids: ['ic-h-feito', 'ic-h-pendente'] }))
+    ok(await ferramenta(app, marina, 'timesheet.confirmar_lote', await doLote(['ic-h-feito', 'ic-h-pendente'])))
     expect((await vivas(19)).map((s) => [s.inicio, s.minutos])).toEqual([[iso(h(19, '02:00')), 30]])
   })
 })
@@ -403,7 +403,7 @@ describe('o ajuste do Gestor depois da recusa', () => {
     await recusada('ss-h-com-item', 23, 'tempo')
     await banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em, sugestao, sessao_ref_id)
       values (${ESC}, 'ic-h-recusada', 'u8', 'fiscal', ${dia(23)}, ${h(23, '01:00')}, ${h(23, '03:00')}, 'sessao_longa', 'teste', 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'x', minutos: 360 })}, 'ss-h-com-item')`
-    await recusa(marina, 'timesheet.confirmar', { item_id: 'ic-h-recusada' }, 'só o Gestor')
+    await recusa(marina, 'timesheet.confirmar', await doItem('ic-h-recusada'), 'só o Gestor')
     expect(await contando(23)).toBe(120)
   })
 

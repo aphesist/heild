@@ -460,9 +460,9 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 | Na tela (repositório ou serviço) | Chamar |
 | --- | --- |
-| `sessoes.confirmar`, `sessoes.corrigir`, `itensConfirmacao.confirmar` | `timesheet.confirmar` (`sessao_id` ou `item_id`; `partes` corrige ou divide) |
-| `itensConfirmacao.confirmarLote`, `.marcar`, `.atribuir` | `timesheet.confirmar_lote`, `.marcar`, `.atribuir_artefato` |
-| `sessoes.descartar`, `itensConfirmacao.descartar` | `timesheet.descartar` |
+| `sessoes.confirmar`, `sessoes.corrigir`, `itensConfirmacao.confirmar` | `timesheet.confirmar` (`sessao_id` ou `item_id` com o `periodo` lido; `partes` corrige ou divide) |
+| `itensConfirmacao.confirmarLote`, `.marcar`, `.atribuir` | `timesheet.confirmar_lote` (com `periodos`), `.marcar`, `.atribuir_artefato` |
+| `sessoes.descartar`, `itensConfirmacao.descartar` | `timesheet.descartar` (no item, com o `periodo` lido) |
 | `sessoes.contestar`, `.decidirContestacao`, `.revisarAnomalia` | `timesheet.contestar`, `.decidir_contestacao`, `.revisar_anomalia` |
 | `sessoes.lancarManual`, `.editarManual`, `.duplicarManual`, `.pararCronometro`, `sessoes.criar` (classificar intervalo) | `timesheet.lancar`, `.lancamento.editar`, `.lancamento.duplicar`, `.cronometro.parar` |
 | `sessoes.reconstruir` | `timesheet.reconstruir` (do escritório inteiro, só agenda) |
@@ -528,8 +528,17 @@ Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mu
 |---|---|
 | Parada em Confirmações e um item vence | O item sai da lista e a tela avisa uma vez: "1 item venceu e saiu da lista: passaram os 7 dias" (ou "2 itens venceram e saíram da lista: ..."). O que já chegou vencido não avisa |
 | Confirma um item que já venceu (correção aberta) | "Este item venceu: passaram os 7 dias." |
-| O item saiu porque o período foi recalculado | Sem aviso de 7 dias; a resposta atrasada recebe "O período foi recalculado: veja a pergunta nova." e o item não conta como "expirado em 7 dias" |
+| O item saiu porque o período foi recalculado | Sem aviso de 7 dias; a resposta atrasada recebe "O período foi recalculado: veja a pergunta nova." quando há pergunta aberta sobre aquele horário, e "... esta pergunta saiu da lista." quando não há. O item não conta como "expirado em 7 dias" |
+| O item cresceu ou encolheu no lugar e a resposta veio do que a tela mostrava antes | "O período mudou: veja a pergunta de novo." Nada é gravado |
 | "Não era trabalho" antes de a mudança chegar | Quem decide é o servidor. Aparece o aviso otimista ("Fora da contagem") e, em seguida, "Não foi gravado: Este item venceu: ..." ou "... já foi confirmado: o tempo segue contando." A linha volta a mostrar o que valeu |
+
+## A resposta vale para o que foi lido
+
+A mesma regra dos cartões. Quem responde um item diz o período que leu: `timesheet.confirmar` e `timesheet.descartar` com `item_id` levam `periodo` (`inicio` e `fim`), `timesheet.confirmar_lote` leva `periodos` por item (o que mudou fica de fora, com o porquê), e `itensConfirmacao.confirmar`, `.descartar` e `.confirmarLote` (por `/v1/operacoes`) levam o mesmo nas opções. Sem o período, a resposta é recusada. As telas mandam o que estavam mostrando, inclusive a gaveta aberta antes da mudança. A pergunta marcada para o lote que **cresce** volta a "pendente".
+
+Na tarefa errada e na sessão longa a resposta alcança a sessão inteira: se a sessão passou do período perguntado, o item recusa e a pessoa responde na própria sessão (que fecha o item). Sessão ainda ao vivo não entra nessa conferência. E a pergunta sobre um **lançamento** cujo horário a pessoa mudou sai da lista como recalculada; o que sobrou do horário antigo volta como "sem registro".
+
+Pedir correção (`revisar_anomalia`, "corrigida") sobre sessão com contestação recusada é recusado: o item não se confirmaria nem se descartaria. A correção sai por `decidir_contestacao`, aceitando de novo com o ajuste.
 
 ## Descartar só a pergunta aberta
 
@@ -562,34 +571,34 @@ O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) 
 
 Como a derivação cumpre:
 
-- A pergunta "sem registro" **encolhe ou cresce no lugar** (mesmo item, mesmo prazo, mesma marca). Não há vencer um item e torcer para o substituto entrar.
-- Resposta é: item `confirmado` ou `descartado` de qualquer tipo, sessão descartada pela pessoa e item vencido no prazo. Para o portal, também o que ela lançou ou confirmou.
+- A pergunta "sem registro" **encolhe ou cresce no lugar** (mesmo item, mesmo prazo). Não há vencer um item e torcer para o substituto entrar.
+- Resposta é: "não era trabalho" em item de qualquer tipo ou na sessão; "sem registro" confirmado; e item vencido no prazo. Confirmar um item **com pista de atividade** (portal e os demais) vale pelas partes confirmadas, que viram sessão: o resto volta a ser perguntado. No portal, volta como portal; nos outros não há o que derivar de novo, e o que sobrar na jornada aparece como "sem registro".
 - Item que sai por recálculo leva `resultado = 'recalculado'` e solta a chave; o mesmo começo pode ser perguntado de novo.
-- O resto de uma pergunta que já existia entra mesmo com o dia no teto (`itens_dia`) e herda o prazo dela.
+- O resto de uma pergunta que já existia (inclusive do portal confirmado em parte) entra mesmo com o dia no teto (`itens_dia`) e herda o prazo dela.
 
 O que fica de fora, por regra:
 
 | Caso | Por quê |
 | --- | --- |
-| Menos de 10 minutos seguidos sem nada não se pergunta | Regra do 05, já existia |
-| O teto do dia vale para pergunta **nova**. Tempo que uma sessão cobriu e depois deixou de cobrir (lançamento apagado) conta como novo | O teto é do 05 ("no máximo 8 por dia"); sem ele a lista não tem limite |
+| Menos de 10 minutos seguidos sem nada não se pergunta (no portal, menos de 5) | Regra do 05, já existia |
+| O teto do dia vale para pergunta **nova**. Lançamento que cobria só parte de uma pergunta e é apagado: se o que ele soltou não foi perguntado antes, fica sujeito ao teto. Lançamento que cobria a pergunta inteira e é apagado: ela volta mesmo com o teto cheio (com teto 1 podem ficar 2 abertas). Nenhum minuto já perguntado some | O teto é do 05 ("no máximo 8 por dia"); a segunda metade é o que o código faz: a pergunta retirada ainda no prazo é reconhecida como a mesma |
 | Lançamento manual apagado não é resposta: o tempo volta a ser perguntado. Sessão medida descartada é resposta | Apagar um lançamento é desfazer um registro; "não era trabalho" no medido é a pessoa falando do tempo |
 | O portal de um cliente durante a sessão **medida ou estimada** de outro continua sendo perguntado | É a ambiguidade que o 05 manda perguntar; sobre hora lançada ou confirmada ele não aparece |
 | Dia sem sessão nenhuma e sem pergunta anterior não se pergunta | Folga e ausência, como antes |
-| Confirmar só uma parte do "sem registro" responde o intervalo inteiro | Decisão da coordenação: a gaveta diz antes do botão "os outros 25 min ficam como não trabalhados", e isso fica no `resultado` do item. Vale só para `buraco` e `sem_pista` |
+| Confirmar só uma parte do "sem registro" responde o intervalo inteiro | Decisão da coordenação: a gaveta diz antes do botão "os outros 25 min ficam como não trabalhados", e isso fica no `resultado` do item. Vale só para `buraco` e `sem_pista`, onde não há sinal de atividade |
 
-**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos, confirmações inteiras e parciais, correções, descartes de item e de sessão, "não era esta", contestações aceitas e recusadas, prazo que passa e derivações repetidas; depois de cada derivação confere o invariante minuto a minuto e que nem ela nem o descarte de item mudam hora confirmada. Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`). Os roteiros da releitura são casos com nome em `timesheet-perguntas.test.ts`.
+**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento, confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha, "não era esta", contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. O esperado sai do roteiro: cada passo declara o item e a sessão respondidos, e pergunta fechada fora disso é falha, como é falha a resposta de tela velha aceita. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada. Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`). Os roteiros das releituras são casos com nome em `timesheet-perguntas.test.ts`.
 
 ## Mês fechado e a migração
 
-Os três acertos de estado (devolver a `confirmado`, fechar a pergunta de sessão confirmada, fechar a de contestação recusada) **não tocam mês fechado**. As duas limpezas de repetidas "sem registro" tocam, porque sem elas a restrição não nasce: só item aberto vira `expirado`, e nenhuma hora muda.
+Os quatro acertos de estado (devolver a `confirmado`, fechar a pergunta de sessão confirmada, fechar a de contestação recusada, e dizer "recalculado" do que a derivação antiga venceu com o prazo ainda no futuro) **não tocam mês fechado**. As duas limpezas de repetidas "sem registro" tocam, porque sem elas a restrição não nasce: só item aberto vira `expirado`, e nenhuma hora muda.
 
 Relatórios: nenhum relatório do servidor lê `item_confirmacao` (`pacotes/timesheet/src/relatorios.ts`), então rentabilidade, custo e fechamento de mês fechado não mudam. O que muda é a tela de Confirmações, que conta perguntas **abertas** por pessoa sem olhar o mês: uma repetida de mês fechado sai do contador. No HEILD-BACKEND não consultei; para saber antes de aplicar:
 
 ```sql
 select i.escritorio_id, i.usuario_id, count(*) from item_confirmacao i
-join fechamento_timesheet f on f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM')
 where i.tipo in ('buraco','sem_pista') and i.situacao in ('pendente','marcado')
+  and exists (select 1 from fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'))
 group by 1, 2;
 ```
 
@@ -598,11 +607,12 @@ group by 1, 2;
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta; a sessão resolvida fecha a pergunta; o descarte não apaga hora confirmada; o resto da confirmação parcial |
+| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta; a sessão resolvida fecha a pergunta; o descarte não apaga hora confirmada; o resto da confirmação parcial; `exigirPeriodoLido`/`periodoDe` e `exigirCorrigivel` |
+| `app/src/telas/timesheet/MeuTempoTela.tsx`, `ConfirmacoesTela.tsx` e `acoes.tsx` | a resposta a um item leva o período mostrado; o pedido de correção revisa antes de criar o item |
 | `app/src/dados/timesheet-tempo.ts` | `minutosDeFora` e `textoDoResto` |
 | `app/src/telas/timesheet/acoes.tsx` e `ConfirmacoesTela.tsx` | o aviso do resto na gaveta; recalculado fora do aviso e da conta de "expirou" |
 | `servidor/src/executor/executor.ts` | a violação de `e7a_sem_registro_uma_vez` → `REGRA_DE_NEGOCIO` |
-| `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto` |
+| `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto`, `exigirPeriodoLido` e `exigirCorrigivel` |
 | `app/src/telas/timesheet/ConfirmacoesTela.tsx` | o aviso de item que venceu com a aba aberta (decisão da coordenação) |
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | `veCustoHora`; evento de tempo, de ausência e de vínculo da extensão como dado da pessoa; recorte do custo em `projetarLinha`; `ausencia` na janela; o Colaborador busca só o próprio; o delta do cliente sem ids; a ausência de colega como `ausente` |
 | `app/src/nucleo/permissoes/regras-leitura.ts` | bloco do Timesheet em `TABELAS_DO_SERVIDOR` |

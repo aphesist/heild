@@ -15,7 +15,10 @@ import {
   type Parte,
   type Registro,
   type SessaoTrabalho,
+  exigirCorrigivel,
   exigirItemAberto,
+  exigirPeriodoLido,
+  type PeriodoLido,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
 import { agoraDoTimesheet, comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
@@ -108,7 +111,13 @@ async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
   const donosDosItens = ids.length ? await p.tx`select distinct usuario_id from item_confirmacao where id in ${p.tx(ids)} and usuario_id is not null order by usuario_id` : []
   for (const d of donosDosItens) await travarPessoa(p.tx, String(d.usuario_id))
   const itens = ids.length ? await p.tx`select * from item_confirmacao where id in ${p.tx(ids)} for update` : []
-  p.bs.carregarTabela('item_confirmacao', itens as unknown as Registro[])
+  // As abertas das mesmas pessoas nos mesmos dias: a recusa de um item recalculado diz se há pergunta nova.
+  const vizinhos = itens.length
+    ? await p.tx`
+      select * from item_confirmacao
+      where usuario_id in ${p.tx(itens.map((i) => String(i.usuario_id)))} and dia in ${p.tx(itens.map((i) => String(i.dia)))} and situacao in ('pendente','marcado')`
+    : []
+  p.bs.carregarTabela('item_confirmacao', [...itens, ...vizinhos] as unknown as Registro[])
   if (!itens.length) return p.bs.carregarTabela('sessao_trabalho', [])
   const e = await escritorioDoTimesheet(p.tx)
   const refs = itens.map((i) => i.sessao_ref_id as string | null).filter((x): x is string => !!x)
@@ -140,6 +149,7 @@ interface NaoEraEsta {
 interface Alvo_ {
   item_id?: string
   sessao_id?: string
+  periodo?: PeriodoLido
 }
 
 function umDosDois(a: Alvo_) {
@@ -238,10 +248,13 @@ function conferirEscolhas(ctx: Contexto, partes: Parte[], x: Conferencia, atual:
  * gravar: as partes pedidas ou, quando o intervalo é maior que o sugerido (sessão longa), só os
  * minutos sugeridos.
  */
-function conferirItem(id: string, escolha: 'sugestao' | 'alternativa', partes: Parte[] | undefined, x: Conferencia, sobreposicao?: Escolha) {
+function conferirItem(id: string, escolha: 'sugestao' | 'alternativa', partes: Parte[] | undefined, x: Conferencia, sobreposicao?: Escolha, periodo?: PeriodoLido) {
   const item = repos.itensConfirmacao.obter(id)
   if (!item) return { partes, cruzam: [] as SessaoTrabalho[], ref: undefined }
-  if (item.usuario_id === pessoaDoCtx(contextoAtual())) exigirItemAberto(item)
+  if (item.usuario_id === pessoaDoCtx(contextoAtual())) {
+    exigirItemAberto(item)
+    exigirPeriodoLido(item, periodo)
+  }
   const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
   if (ref?.substituida_por) throw new ErroRegra('O tempo deste item já foi resolvido na sessão (confirmada, corrigida ou descartada).')
   if (ref) {
@@ -535,8 +548,8 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       umDosDois(a)
       const x = preparado.get(a) as Conferencia
       if (a.item_id) {
-        const { partes, cruzam, ref } = conferirItem(a.item_id, a.escolha ?? 'sugestao', a.partes, x, a.sobreposicao)
-        return gravarConfirmadas(x.e, cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(a.item_id!, partes ?? a.escolha ?? 'sugestao'), ref)
+        const { partes, cruzam, ref } = conferirItem(a.item_id, a.escolha ?? 'sugestao', a.partes, x, a.sobreposicao, a.periodo)
+        return gravarConfirmadas(x.e, cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(a.item_id!, partes ?? a.escolha ?? 'sugestao', { periodo: a.periodo }), ref)
       }
       if (a.partes?.length) return corrigirSessao(a.sessao_id!, a.partes, x, a.sobreposicao)
       const s = exigirDecidivel(a.sessao_id!)
@@ -552,7 +565,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       preparado.set(a, await conferencia(p, []))
     },
     // Um por vez, cada um vendo o que os anteriores gravaram; o que já foi resolvido fica de fora.
-    executar: (a: { item_ids: string[]; sobreposicao?: Escolha }) => {
+    executar: (a: { item_ids: string[]; periodos: Record<string, PeriodoLido>; sobreposicao?: Escolha }) => {
       const x = preparado.get(a) as Conferencia
       const confirmados: string[] = []
       const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
@@ -595,13 +608,13 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         }
         let conferido: ReturnType<typeof conferirItem>
         try {
-          conferido = conferirItem(id, 'sugestao', undefined, x, a.sobreposicao)
+          conferido = conferirItem(id, 'sugestao', undefined, x, a.sobreposicao, a.periodos[id])
         } catch (erro) {
           if (!(erro instanceof ErroRegra)) throw erro
           recusados.push({ item_id: id, motivo: erro.message })
           continue
         }
-        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
+        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true, periodo: a.periodos[id] }).id, conferido.ref))
       }
       return { confirmados, recusados }
     },
@@ -637,7 +650,8 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const sug = a.sugestao
       if (sug?.cliente_id && !x.clientes.has(sug.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${sug.cliente_id}.`)
       if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
-      const repetido = repos.itensConfirmacao.listar((i) => (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
+      // O que o recálculo retirou não é o mesmo pedido: pode ser dito de novo.
+      const repetido = repos.itensConfirmacao.listar((i) => i.resultado !== 'recalculado' && (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
       if (repetido) return repetido
       // Sobre sessão já decidida (descartada, substituída, contestação recusada) o item nunca se resolveria.
       if (s) exigirDecidivel(s.id)
@@ -687,7 +701,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
           semContestacaoPendente(ref)
           semRecusa(ref)
         }
-        return devolvendo(x.e, () => repos.itensConfirmacao.descartar(a.item_id!))
+        return devolvendo(x.e, () => repos.itensConfirmacao.descartar(a.item_id!, { periodo: a.periodo }))
       }
       // O `descartar` de sessão do repositório não confere o dono: a regra (só a própria pessoa) é aqui.
       const s = repos.sessoes.obter(a.sessao_id!)
@@ -794,6 +808,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const eu = pessoaDoCtx(contextoAtual())
       if (eu && s.usuario_dono_id === eu) throw new ErroRegra('Ninguém revisa a própria anomalia: corrija ou descarte a sessão, ou peça a outro Gestor.')
       const motivo = a.motivo?.trim() ?? ''
+      if (a.revisao === 'corrigida') exigirCorrigivel(s)
       if (a.revisao === 'descartada' && s.ator_tipo === 'pessoa' && !motivo) throw new ErroRegra('Descartar o tempo de outra pessoa exige o motivo.')
       const r = devolvendo(e, () => repos.sessoes.revisarAnomalia(a.sessao_id, a.revisao))
       if (a.revisao !== 'descartada' && r.anomalia) {

@@ -5,7 +5,7 @@ import { fixarHoje } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 import { sqlApi } from '../src/banco/pg.ts'
 import { limpezaDoTimesheet, passoDoTimesheet } from '../src/timesheet.ts'
-import { derivar } from './timesheet-ajuda.ts'
+import { derivar, doItem } from './timesheet-ajuda.ts'
 
 /**
  * "Sem registro": o mesmo intervalo não é perguntado duas vezes, e "o dia já passou" segue um
@@ -58,7 +58,7 @@ describe('o relógio de "o dia já passou"', () => {
   it('na demonstração, o dia da tela não vira "sem registro" quando o relógio da derivação passa (o roteiro s06)', async () => {
     const antes = await abertos('u1', HOJE_TS)
     // Confirmar o DAS, como no roteiro, marca o dia; o relógio do processo deriva em seguida.
-    const r = await ferramenta(app, adm, 'timesheet.confirmar', { item_id: 'ic-s06-c3' })
+    const r = await ferramenta(app, adm, 'timesheet.confirmar', await doItem('ic-s06-c3'))
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     const marcas = await banco()`select 1 from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u1' and dia = ${HOJE_TS}`
     expect(marcas).toHaveLength(1)
@@ -166,7 +166,7 @@ describe('um intervalo, uma pergunta', () => {
     await diaComUmBuraco(dia)
     const id = await item(dia, '10:10', '10:45')
     const partes = [{ inicio: h(dia, '10:10'), fim: h(dia, '10:45'), atividade_id: 'INT-REUNIAO', rotulo: 'interno', cliente_id: null }]
-    const [r] = await Promise.all([ferramenta(app, bruna, 'timesheet.confirmar', { item_id: id, partes }), derivarDia(dia)])
+    const [r] = await Promise.all([ferramenta(app, bruna, 'timesheet.confirmar', { ...(await doItem(id)), partes }), derivarDia(dia)])
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     await derivarDia(dia)
     expect(await abertos('u9', dia)).toEqual([])

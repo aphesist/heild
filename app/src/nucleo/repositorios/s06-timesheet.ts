@@ -194,6 +194,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
   revisarAnomalia(id: Id, revisao: 'descartada' | 'mantida' | 'corrigida', op: OpcoesEscrita = {}) {
     const s = this.exigir(id)
     if (!s.anomalia) throw new ErroRegra('Esta sessão não tem anomalia.')
+    if (revisao === 'corrigida') exigirCorrigivel(s)
     const ctx = op.ctx ?? contextoAtual()
     const anomalia = { ...s.anomalia, revisada_em: agora(), revisao }
     if (revisao === 'descartada') fecharPerguntas(id, DESCARTADA)
@@ -345,12 +346,53 @@ const DESCARTADA = { situacao: 'descartado', resultado: 'descartado na sessão',
 const semRegistro = (tipo: ItemConfirmacao['tipo']) => tipo === 'buraco' || tipo === 'sem_pista'
 
 /** Só a pergunta aberta se responde; a recusa diz o que já valeu. Fora da classe: não é operação do repositório. */
+/**
+ * Pedir correção abre um item para a própria pessoa. Na sessão que só o Gestor muda (contestação
+ * recusada) ele não se confirmaria nem se descartaria: a correção sai pela decisão da contestação.
+ */
+export function exigirCorrigivel(s: SessaoTrabalho) {
+  const c = s.contestacao as { status?: string; so_gestor?: boolean } | null | undefined
+  if (s.ator_tipo === 'pessoa' && (c?.status === 'recusada' || c?.so_gestor))
+    throw new ErroRegra('A contestação desta sessão foi recusada: só o Gestor muda. Para corrigir, aceite a contestação de novo e diga a correção.')
+}
+
+/** O período do item como a pessoa o leu: é o que a resposta dela leva. */
+export interface PeriodoLido {
+  inicio: string
+  fim: string | null
+}
+export const periodoDe = (i: Pick<ItemConfirmacao, 'inicio' | 'fim'>): PeriodoLido => ({ inicio: i.inicio, fim: i.fim ?? null })
+
+/**
+ * A resposta vale para o que foi lido (a mesma regra dos cartões): se o período do item mudou desde a
+ * leitura, ela é recusada. Na tarefa errada e na sessão longa a resposta alcança a sessão inteira:
+ * a que passou do período perguntado se responde na própria sessão.
+ */
+export function exigirPeriodoLido(i: ItemConfirmacao, lido: PeriodoLido | undefined) {
+  if (!lido) throw new ErroRegra('Diga o período que você leu no item (início e fim): a resposta vale para o que foi lido.')
+  const igual = (a: string | null, b: string | null) => (a && b ? Date.parse(a) === Date.parse(b) : !a && !b)
+  if (!igual(lido.inicio, i.inicio) || !igual(lido.fim, i.fim ?? null)) throw new ErroRegra('O período mudou: veja a pergunta de novo.')
+  if ((i.tipo !== 'nao_era_esta' && i.tipo !== 'sessao_longa') || !i.sessao_ref_id || !i.fim) return
+  const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
+  if (ref && !ref.substituida_por && !ref.ao_vivo && (Date.parse(ref.inicio) < Date.parse(i.inicio) || Date.parse(ref.fim) > Date.parse(i.fim)))
+    throw new ErroRegra('A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+}
+
+/** Há pergunta aberta da mesma pessoa sobre algum minuto deste item. */
+function temPerguntaNova(i: ItemConfirmacao) {
+  const faixa = (o: ItemConfirmacao) => [Date.parse(o.inicio), o.fim ? Date.parse(o.fim) : Date.parse(o.inicio) + (o.sugestao?.minutos ?? 15) * 60_000] as const
+  const [de, ate] = faixa(i)
+  return bancoAtual()
+    .ler('item_confirmacao')
+    .some((o) => o.id !== i.id && o.usuario_id === i.usuario_id && (o.situacao === 'pendente' || o.situacao === 'marcado') && faixa(o)[0] < ate && de < faixa(o)[1])
+}
+
 export function exigirItemAberto(i: ItemConfirmacao) {
   if (i.situacao === 'pendente' || i.situacao === 'marcado') return
   // "7 dias" só quando foi o prazo: o que a derivação trocou por outra pergunta diz isso.
   const porPrazo = i.resultado !== 'recalculado' && Date.parse(i.expira_em) <= Date.parse(agora())
   const valeu: Partial<Record<ItemConfirmacao['situacao'], string>> = {
-    expirado: porPrazo ? 'Este item venceu: passaram os 7 dias.' : 'O período foi recalculado: veja a pergunta nova.',
+    expirado: porPrazo ? 'Este item venceu: passaram os 7 dias.' : `O período foi recalculado: ${temPerguntaNova(i) ? 'veja a pergunta nova' : 'esta pergunta saiu da lista'}.`,
     confirmado: 'Este item já foi confirmado: o tempo segue contando.',
     descartado: 'Este item já saiu como “não era trabalho”.',
   }
@@ -367,11 +409,12 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
   }
 
   /** Confirma com a sugestão, com a alternativa ou com as partes corrigidas; cria as sessões confirmadas. */
-  confirmar(id: Id, escolha: 'sugestao' | 'alternativa' | Parte[], op: OpcoesEscrita & { lote?: boolean } = {}): ItemConfirmacao {
+  confirmar(id: Id, escolha: 'sugestao' | 'alternativa' | Parte[], op: OpcoesEscrita & { lote?: boolean; periodo?: PeriodoLido } = {}): ItemConfirmacao {
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'confirmar o próprio tempo')
     exigirItemAberto(i)
+    exigirPeriodoLido(i, op.periodo)
     const ref = i.sessao_ref_id ? bancoAtual().obter('sessao_trabalho', i.sessao_ref_id) : undefined
     const fim = i.fim ?? new Date(Date.parse(i.inicio) + (i.sugestao?.minutos ?? 15) * 60000).toISOString()
     const base = { inicio: ref?.inicio ?? i.inicio, fim: ref?.fim ?? fim, setor_id: i.setor_id ?? ref?.setor_id ?? 'gestao_atendimento', tarefa_id: i.sugestao?.tarefa_id ?? null }
@@ -419,21 +462,22 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
   }
 
   /** "Confirmar tudo marcado" (`timesheet.confirmar_lote`). */
-  confirmarLote(ids: Id[], op: OpcoesEscrita = {}) {
+  confirmarLote(ids: Id[], op: OpcoesEscrita & { periodos?: Record<Id, PeriodoLido> } = {}) {
     const feitos: ItemConfirmacao[] = []
     for (const id of ids) {
       const i = this.obter(id)
-      if (i && (i.sugestao?.cliente_id || i.sugestao?.atividade_id)) feitos.push(this.confirmar(id, 'sugestao', { ...op, lote: true }))
+      if (i && (i.sugestao?.cliente_id || i.sugestao?.atividade_id)) feitos.push(this.confirmar(id, 'sugestao', { ...op, lote: true, periodo: op.periodos?.[id] }))
     }
     return feitos
   }
 
   /** "Não era trabalho": sai da contagem, sem explicação. */
-  descartar(id: Id, op: OpcoesEscrita = {}) {
+  descartar(id: Id, op: OpcoesEscrita & { periodo?: PeriodoLido } = {}) {
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'descartar o próprio tempo')
     exigirItemAberto(i)
+    exigirPeriodoLido(i, op.periodo)
     if (i.sessao_ref_id) {
       const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
       // Hora confirmada só sai por correção ou contestação, com registro: o descarte de item nunca a apaga.

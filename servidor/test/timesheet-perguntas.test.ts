@@ -4,7 +4,7 @@ import { minutosDeFora, textoDoResto } from '@/dados/timesheet-tempo'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 import { traduzir } from '../src/executor/executor.ts'
 import '../src/timesheet.ts'
-import { derivar, sinais } from './timesheet-ajuda.ts'
+import { derivar, doItem, doLote, periodoDoItem, sinais } from './timesheet-ajuda.ts'
 
 /**
  * Nenhum minuto fica sem sessão, sem resposta e sem pergunta: os roteiros da releitura do #93, um
@@ -65,6 +65,15 @@ const abertos = async (dia: string) =>
   ).map((i) => ({ id: String(i.id), o: `${i.tipo} ${i.faixa}` }))
 const faixas = async (dia: string) => (await abertos(dia)).map((i) => i.o)
 const rodar = (dia: string) => derivar(ESC, 'u9', dia, dia, AGORA)
+/** O dia volta a ficar vazio para o roteiro seguinte. */
+const limparDia = (dia: string) =>
+  banco().begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`delete from item_confirmacao where usuario_id = 'u9' and dia = ${dia}`
+    await tx`delete from sessao_trabalho where usuario_dono_id = 'u9' and inicio >= ${h(dia, '00:00')} and inicio <= ${h(dia, '23:59')}`
+    await tx`delete from atividade_pulso where usuario_id = 'u9' and em >= ${h(dia, '00:00')} and em <= ${h(dia, '23:59')}`
+    await tx`delete from pulso_portal where usuario_id = 'u9' and dia = ${dia}`
+  })
 const usar = (nome: string, corpo: Record<string, unknown>, token = pessoa) => ferramenta(app, token, nome, corpo)
 const feito = async (nome: string, corpo: Record<string, unknown>, token = pessoa) => {
   const r = await usar(nome, corpo, token)
@@ -98,7 +107,7 @@ describe('os roteiros em que a pergunta sumia', () => {
     expect(depois.map((i) => i.o)).toEqual(['portal 10:11-10:29', 'buraco 10:29-10:45'])
     expect(depois[1]!.id).toBe(antes!.id)
 
-    await feito('timesheet.descartar', { item_id: depois[0]!.id })
+    await feito('timesheet.descartar', await doItem(depois[0]!.id))
     await rodar(dia)
     await rodar(dia)
     expect(await abertos(dia)).toEqual([{ id: antes!.id, o: 'buraco 10:29-10:45' }])
@@ -145,8 +154,8 @@ describe('os roteiros em que a pergunta sumia', () => {
     expect(await faixas(dia)).toEqual(['buraco 10:10-10:20', 'buraco 10:20-10:45'])
     expect((await ler(marcada)).situacao).toBe('marcado')
     // Quem responde a tela velha não lê "passaram os 7 dias".
-    await recusa('timesheet.confirmar', { item_id: derivada!.id, partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '10:10'), fim: h(dia, '10:30') }] }, 'O período foi recalculado: veja a pergunta nova.')
-    await recusa('timesheet.descartar', { item_id: derivada!.id }, 'O período foi recalculado: veja a pergunta nova.')
+    await recusa('timesheet.confirmar', { ...(await doItem(derivada!.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '10:10'), fim: h(dia, '10:30') }] }, 'O período foi recalculado: veja a pergunta nova.')
+    await recusa('timesheet.descartar', await doItem(derivada!.id), 'O período foi recalculado: veja a pergunta nova.')
   })
 
   it('dia no teto de perguntas: o resto de um item que já existia entra assim mesmo', async () => {
@@ -177,7 +186,7 @@ describe('a resposta que vale e o que a recusa diz', () => {
       await diaComUmBuraco(dia)
       await rodar(dia)
       const [aberto] = await abertos(dia)
-      await feito('timesheet.confirmar', { item_id: aberto!.id, partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'Apuração', inicio: h(dia, '10:10'), fim: h(dia, ate) }] })
+      await feito('timesheet.confirmar', { ...(await doItem(aberto!.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'Apuração', inicio: h(dia, '10:10'), fim: h(dia, ate) }] })
       expect((await ler(aberto!.id)).resultado).toBe(`FIS-002 Apuração${resto}`)
       await rodar(dia)
       expect(await faixas(dia)).toEqual([])
@@ -194,7 +203,7 @@ describe('a resposta que vale e o que a recusa diz', () => {
     const horas = () => banco()`select inicio, fim, confianca from sessao_trabalho where usuario_dono_id = 'u9' and substituida_por is null and inicio >= ${h(dia, '00:00')} and inicio < ${h(dia, '23:59')} order by inicio`
     const antes = await horas()
     expect(antes.map((x) => x.confianca)).toEqual(['confirmada'])
-    const r = await usar('timesheet.descartar', { item_id: aberto!.id })
+    const r = await usar('timesheet.descartar', await doItem(aberto!.id))
     expect(r.status, JSON.stringify(r.corpo)).toBe(422)
     expect(await horas()).toEqual(antes)
   })
@@ -207,7 +216,7 @@ describe('a resposta que vale e o que a recusa diz', () => {
     await feito('timesheet.decidir_contestacao', { sessao_id: s, aceita: false, motivo_recusa: 'o relatório mostra os 30 min' }, adm)
     const fechado = await ler(q)
     expect(fechado).toMatchObject({ situacao: 'confirmado', resultado: 'mantido pela gestão: o relatório mostra os 30 min' })
-    await recusa('timesheet.descartar', { item_id: q }, 'Este item já foi confirmado: o tempo segue contando.')
+    await recusa('timesheet.descartar', await doItem(q), 'Este item já foi confirmado: o tempo segue contando.')
 
     await banco()`update item_confirmacao set situacao = 'pendente', resultado = null, sessao_id = null where id = ${q}`
     await migrar()
@@ -236,8 +245,170 @@ describe('a resposta que vale e o que a recusa diz', () => {
     expect((await ler(antigo)).situacao).toBe('descartado')
   })
 
+  it('a migração diz "recalculado" do que a derivação antiga venceu com o prazo no futuro', async () => {
+    const dia = DIAS[0]!
+    await limparDia(dia)
+    await diaComUmBuraco(dia)
+    await rodar(dia)
+    const [derivada] = await abertos(dia)
+    // Como o código antigo deixava a pergunta trocada: vencida, sem o porquê e com a chave presa.
+    await banco()`update item_confirmacao set situacao = 'expirado', expira_em = ${new Date(Date.now() + 86_400_000).toISOString()} where id = ${derivada!.id}`
+    const porPrazo = await item(dia, '14:00', '14:30', { situacao: 'expirado', chave: 'velha-por-prazo' })
+    await banco()`update item_confirmacao set expira_em = ${new Date(Date.now() - 86_400_000).toISOString()} where id = ${porPrazo}`
+    await migrar()
+    expect(await ler(derivada!.id)).toEqual({ situacao: 'expirado', resultado: 'recalculado', chave_derivacao: null })
+    expect(await ler(porPrazo)).toEqual({ situacao: 'expirado', resultado: null, chave_derivacao: 'velha-por-prazo' })
+  })
+
+  it('pedido de correção sobre contestação recusada é recusado: o item não se confirmaria nem se descartaria', async () => {
+    const dia = DIAS[0]!
+    await limparDia(dia)
+    const s = await sessao(dia, '14:00', '14:30')
+    await banco()`update sessao_trabalho set anomalia = ${banco().json({ tipo: 'sessao_longa', texto: 'teste' })} where id = ${s}`
+    await feito('timesheet.contestar', { sessao_id: s, motivo: 'tempo', correcao: 'foi menos' })
+    await feito('timesheet.decidir_contestacao', { sessao_id: s, aceita: false, motivo_recusa: 'fica' }, adm)
+    const r = await usar('timesheet.revisar_anomalia', { sessao_id: s, revisao: 'corrigida' }, adm)
+    expect([r.status, r.corpo.mensagem]).toEqual([422, 'A contestação desta sessão foi recusada: só o Gestor muda. Para corrigir, aceite a contestação de novo e diga a correção.'])
+    expect(await banco()`select id from item_confirmacao where sessao_ref_id = ${s}`).toHaveLength(0)
+    await feito('timesheet.revisar_anomalia', { sessao_id: s, revisao: 'mantida' }, adm)
+  })
+
   it('violar a restrição de uma pergunta por intervalo vira recusa que diz o que houve, não erro interno', () => {
     const e = traduzir(Object.assign(new Error('conflicting key value'), { code: '23P01', constraint_name: 'e7a_sem_registro_uma_vez' }))
     expect([e.codigo, e.message]).toEqual(['REGRA_DE_NEGOCIO', 'Este intervalo já tem uma pergunta "sem registro" aberta.'])
+  })
+})
+
+describe('confirmar um portal em parte: o resto volta a ser perguntado', () => {
+  const parte = (dia: string, de: string, ate: string) => ({ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'Apuração', inicio: h(dia, de), fim: h(dia, ate) })
+  const portais = async (dia: string) => (await faixas(dia)).filter((f) => f.startsWith('portal'))
+  /** Manhã contada e a tarde inteira no portal. */
+  async function tardeNoPortal(dia: string) {
+    await limparDia(dia)
+    await sessao(dia, '08:00', '12:00')
+    await portal(dia, '13:00', '17:59')
+    await rodar(dia)
+    const [p] = await abertos(dia)
+    expect(p!.o).toMatch(/^portal 13:00-1(7:5|8:0)/)
+    return { id: p!.id, fim: p!.o.slice(-5) }
+  }
+
+  it.each([
+    ['o começo', DIAS[1]!, '13:00', '13:30', (fim: string) => [`portal 13:30-${fim}`]],
+    ['o meio', DIAS[2]!, '14:00', '14:30', (fim: string) => ['portal 13:00-14:00', `portal 14:30-${fim}`]],
+    ['o fim', DIAS[3]!, '17:00', '18:00', () => ['portal 13:00-17:00']],
+  ])('confirmado %s', async (_onde, dia, de, ate, resto) => {
+    // Com o teto em 1: o resto de uma pergunta que já existia não passa por ele.
+    await feito('timesheet.configurar', { itens_dia: 1 }, adm)
+    const item_ = await tardeNoPortal(dia)
+    const [{ expira_em }] = (await banco()`select expira_em from item_confirmacao where id = ${item_.id}`) as unknown as [{ expira_em: Date }]
+    await feito('timesheet.confirmar', { ...(await doItem(item_.id)), partes: [parte(dia, de, ate)] })
+    await rodar(dia)
+    await rodar(dia)
+    expect(await portais(dia)).toEqual(resto(item_.fim))
+    for (const aberto of (await abertos(dia)).filter((a) => a.o.startsWith('portal')))
+      expect((await banco()`select expira_em from item_confirmacao where id = ${aberto.id}`)[0]!.expira_em).toEqual(expira_em)
+    // "Não era trabalho" no resto encerra: não volta outra vez.
+    for (const aberto of (await abertos(dia)).filter((a) => a.o.startsWith('portal'))) await feito('timesheet.descartar', await doItem(aberto.id))
+    await rodar(dia)
+    expect(await portais(dia)).toEqual([])
+    await feito('timesheet.configurar', { itens_dia: 8 }, adm)
+  })
+})
+
+describe('a resposta de uma tela desatualizada não alcança o que cresceu', () => {
+  it('o "sem registro" que passou de 10 minutos para a tarde inteira recusa a resposta antiga', async () => {
+    const dia = DIAS[4]!
+    await limparDia(dia)
+    await sessao(dia, '08:00', '12:00')
+    const r = await feito('timesheet.lancar', { cliente_id: 'c5', atividade_id: 'FIS-002', inicio: h(dia, '13:00'), fim: h(dia, '17:50') })
+    const lancado = r.linhas.sessao_trabalho.find((s: { origem: string }) => s.origem === 'manual').id as string
+    await rodar(dia)
+    const [curta] = await abertos(dia)
+    expect(curta!.o).toBe('buraco 17:50-18:00')
+    const lido = await periodoDoItem(curta!.id)
+    await feito('timesheet.marcar', { item_id: curta!.id, marcado: true })
+    await feito('timesheet.descartar', { sessao_id: lancado })
+    await rodar(dia)
+    expect(await abertos(dia)).toEqual([{ id: curta!.id, o: 'buraco 13:00-18:00' }])
+    // A marca valia para os 10 minutos.
+    expect((await ler(curta!.id)).situacao).toBe('pendente')
+
+    const mudou = 'O período mudou: veja a pergunta de novo.'
+    const velha = { item_id: curta!.id, periodo: lido }
+    await recusa('timesheet.descartar', velha, mudou)
+    await recusa('timesheet.confirmar', { ...velha, partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '17:50'), fim: h(dia, '18:00') }] }, mudou)
+    await recusa('timesheet.descartar', { item_id: curta!.id }, 'Diga o período que você leu no item (início e fim): a resposta vale para o que foi lido.')
+    const generica = (operacao: string, argumentos: unknown[]) =>
+      app.inject({ method: 'POST', url: '/v1/operacoes', headers: { authorization: `Bearer ${pessoa}`, 'idempotency-key': `velha-${operacao}` }, payload: { comando: { tipo: 'operacao', operacao, argumentos, ids: [] } } })
+    for (const [operacao, argumentos] of [
+      ['itensConfirmacao.descartar', [curta!.id, { periodo: lido }]],
+      ['itensConfirmacao.confirmar', [curta!.id, 'sugestao', { periodo: lido }]],
+      ['itensConfirmacao.descartar', [curta!.id]],
+    ] as const) {
+      const g = await generica(operacao, [...argumentos])
+      expect(g.statusCode, g.body).toBe(422)
+    }
+    expect((await ler(curta!.id)).situacao).toBe('pendente')
+    await feito('timesheet.descartar', await doItem(curta!.id))
+  })
+
+  it('no lote, o item que mudou desde a leitura fica de fora, com o porquê', async () => {
+    const dia = DIAS[5]!
+    await limparDia(dia)
+    const q = await item(dia, '12:10', '12:40', { tipo: 'conflito', situacao: 'marcado' })
+    await banco()`update item_confirmacao set sugestao = ${banco().json({ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', minutos: 30 })} where id = ${q}`
+    const lote = await doLote([q])
+    await banco()`update item_confirmacao set fim = ${h(dia, '12:50')} where id = ${q}`
+    const r = await feito('timesheet.confirmar_lote', lote)
+    expect(r.dados).toMatchObject({ confirmados: [], recusados: [{ item_id: q, codigo: 'm1' }], motivos: { m1: 'O período mudou: veja a pergunta de novo.' } })
+    expect((await ler(q)).situacao).toBe('marcado')
+  })
+
+  it('a sessão de um "não era esta" que passou do período perguntado se responde nela', async () => {
+    const dia = DIAS[6]!
+    await limparDia(dia)
+    const s = await sessao(dia, '18:00', '18:30')
+    await feito('timesheet.nao_era_esta', { sessao_id: s })
+    const [{ id }] = (await banco()`select id from item_confirmacao where sessao_ref_id = ${s}`) as unknown as [{ id: string }]
+    await banco()`update sessao_trabalho set fim = ${h(dia, '19:00')} where id = ${s}`
+    await recusa('timesheet.descartar', await doItem(id), 'A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+    await feito('timesheet.descartar', { sessao_id: s })
+    expect((await ler(id)).situacao).toBe('descartado')
+  })
+
+  it('o recalculado sem pergunta nova diz que saiu da lista', async () => {
+    const dia = DIAS[7]!
+    await limparDia(dia)
+    const q = await item(dia, '18:00', '18:30', { situacao: 'expirado' })
+    await banco()`update item_confirmacao set resultado = 'recalculado' where id = ${q}`
+    await recusa('timesheet.descartar', await doItem(q), 'O período foi recalculado: esta pergunta saiu da lista.')
+  })
+})
+
+describe('a pergunta sobre um lançamento que mudou de horário', () => {
+  it('sai da lista, o horário antigo volta como "sem registro" (mesmo no teto) e se pode dizer "não era esta" de novo', async () => {
+    const dia = DIAS[8]!
+    await limparDia(dia)
+    await feito('timesheet.configurar', { itens_dia: 1 }, adm)
+    await sessao(dia, '08:00', '12:00')
+    await sessao(dia, '13:00', '14:00')
+    await sessao(dia, '14:30', '18:00')
+    const r = await feito('timesheet.lancar', { cliente_id: 'c5', atividade_id: 'FIS-002', inicio: h(dia, '14:00'), fim: h(dia, '14:30') })
+    const lancado = r.linhas.sessao_trabalho.find((s: { origem: string }) => s.origem === 'manual').id as string
+    await feito('timesheet.nao_era_esta', { sessao_id: lancado })
+    const [velho] = await abertos(dia)
+    expect(velho!.o).toBe('nao_era_esta 14:00-14:30')
+
+    await feito('timesheet.lancamento.editar', { sessao_id: lancado, inicio: h(dia, '12:00'), fim: h(dia, '12:30') })
+    // Entre a edição e a derivação, a resposta não alcança o horário novo.
+    await recusa('timesheet.confirmar', { ...(await doItem(velho!.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '14:00'), fim: h(dia, '14:30') }] }, 'A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+    await rodar(dia)
+    expect(await faixas(dia)).toEqual(['buraco 14:00-14:30'])
+    expect(await ler(velho!.id)).toMatchObject({ situacao: 'expirado', resultado: 'recalculado' })
+
+    await feito('timesheet.nao_era_esta', { sessao_id: lancado })
+    expect((await faixas(dia)).filter((f) => f.startsWith('nao_era_esta'))).toEqual(['nao_era_esta 12:00-12:30'])
+    await feito('timesheet.configurar', { itens_dia: 8 }, adm)
   })
 })

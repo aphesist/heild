@@ -1,7 +1,7 @@
 -- O mesmo intervalo não vira duas perguntas "sem registro" abertas da mesma pessoa. A derivação já
 -- desconta o que está em outro item; aqui o banco garante, seja qual for a ordem das escritas.
 
--- Os três acertos de item abaixo não tocam mês fechado e não mudam hora nenhuma.
+-- Os quatro acertos de item abaixo não tocam mês fechado e não mudam hora nenhuma.
 
 -- O item que ficou "não era trabalho" depois de confirmado (o descarte aceitava item já respondido):
 -- se o tempo dele segue confirmado (a sessão, ou quem a substituiu), o item volta a dizer isso.
@@ -45,6 +45,13 @@ update public.item_confirmacao i set situacao = 'confirmado', sessao_id = s.id,
 from public.sessao_trabalho s
 where i.situacao in ('pendente','marcado') and s.escritorio_id = i.escritorio_id and s.id = i.sessao_ref_id
   and s.substituida_por is null and s.contestacao ->> 'status' = 'recusada'
+  and not exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'));
+
+-- A derivação antiga vencia a pergunta que ela trocava sem dizer por quê, e com a chave presa. Com o
+-- prazo ainda no futuro, não foi o prazo: passa a dizer "recalculado", para não contar como vencida
+-- quando o prazo chegar (e retirar antes da hora a pergunta que sobrou) e para a chave voltar a valer.
+update public.item_confirmacao i set resultado = 'recalculado', chave_derivacao = null
+where i.situacao = 'expirado' and i.resultado is distinct from 'recalculado' and i.expira_em > now()
   and not exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'));
 
 -- Antes da restrição, as repetidas que já existam. Daqui para baixo só item aberto muda (vence, o que

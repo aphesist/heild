@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
+import { doItem, doLote, periodoDoItem } from './timesheet-ajuda.ts'
 import '../src/timesheet.ts'
 
 /** Descartar ("não era trabalho") só vale para a pergunta aberta. */
@@ -37,30 +38,30 @@ describe('descarte do item de confirmação', () => {
 
   it('confirmado numa tela, "não era trabalho" na outra que não viu: recusa, e a hora segue contando', async () => {
     await item('ic-x1', '05:00', '05:30')
-    expect((await usar('timesheet.confirmar', { item_id: 'ic-x1' })).status).toBe(200)
+    expect((await usar('timesheet.confirmar', await doItem('ic-x1'))).status).toBe(200)
     const antes = await ler('ic-x1')
-    await recusa('timesheet.descartar', { item_id: 'ic-x1' }, 'Este item já foi confirmado: o tempo segue contando.')
+    await recusa('timesheet.descartar', await doItem('ic-x1'), 'Este item já foi confirmado: o tempo segue contando.')
     expect(await ler('ic-x1')).toEqual(antes)
     expect(await contando('05:00', '05:30')).toBe(1)
   })
 
   it('descartado e vencido são recusados dizendo o estado, ao descartar e ao confirmar', async () => {
     await item('ic-x2', '05:30', '06:00')
-    expect((await usar('timesheet.descartar', { item_id: 'ic-x2' })).status).toBe(200)
-    await recusa('timesheet.descartar', { item_id: 'ic-x2' }, 'Este item já saiu como “não era trabalho”.')
-    await recusa('timesheet.confirmar', { item_id: 'ic-x2' }, 'Este item já saiu como “não era trabalho”.')
+    expect((await usar('timesheet.descartar', await doItem('ic-x2'))).status).toBe(200)
+    await recusa('timesheet.descartar', await doItem('ic-x2'), 'Este item já saiu como “não era trabalho”.')
+    await recusa('timesheet.confirmar', await doItem('ic-x2'), 'Este item já saiu como “não era trabalho”.')
 
     await item('ic-x3', '06:00', '06:30')
     await banco()`update item_confirmacao set situacao = 'expirado', expira_em = now() - interval '1 day' where id = 'ic-x3'`
-    await recusa('timesheet.descartar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
-    await recusa('timesheet.confirmar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
+    await recusa('timesheet.descartar', await doItem('ic-x3'), 'Este item venceu: passaram os 7 dias.')
+    await recusa('timesheet.confirmar', await doItem('ic-x3'), 'Este item venceu: passaram os 7 dias.')
     expect((await ler('ic-x3')).situacao).toBe('expirado')
   })
 
   it('o marcado ainda se descarta', async () => {
     await item('ic-x4', '06:30', '07:00')
     expect((await usar('timesheet.marcar', { item_id: 'ic-x4', marcado: true })).status).toBe(200)
-    expect((await usar('timesheet.descartar', { item_id: 'ic-x4' })).status).toBe(200)
+    expect((await usar('timesheet.descartar', await doItem('ic-x4'))).status).toBe(200)
     expect((await ler('ic-x4')).situacao).toBe('descartado')
   })
 
@@ -88,8 +89,8 @@ describe('descarte do item de confirmação', () => {
       await semPergunta(iid, await nova(sid))
       const depois = await horas(de, ate)
       expect(depois.map((s) => [s.confianca, s.origem, s.viva, s.fim - s.inicio])).toEqual(controle)
-      await recusa('timesheet.descartar', { item_id: iid }, 'Este item já foi confirmado: o tempo segue contando.')
-      await recusa('timesheet.confirmar', { item_id: iid }, 'Este item já foi confirmado: o tempo segue contando.')
+      await recusa('timesheet.descartar', await doItem(iid), 'Este item já foi confirmado: o tempo segue contando.')
+      await recusa('timesheet.confirmar', await doItem(iid), 'Este item já foi confirmado: o tempo segue contando.')
       expect(await horas(de, ate)).toEqual(depois)
     }
   })
@@ -104,7 +105,7 @@ describe('descarte do item de confirmação', () => {
     await sessao('ss-y1', '01:00', '01:30')
     await item('ic-y1', '01:00', '01:30', 'ss-y1')
     await item('ic-y2', '01:00', '01:30', 'ss-y1')
-    const r = await usar('timesheet.confirmar_lote', { item_ids: ['ic-y1', 'ic-y2'] })
+    const r = await usar('timesheet.confirmar_lote', await doLote(['ic-y1', 'ic-y2']))
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     expect(r.corpo.dados).toMatchObject({ confirmados: ['ic-y1'], recusados: [{ item_id: 'ic-y2', encerrado: true }] })
     await semPergunta('ic-y2', await nova('ss-y1'))
@@ -124,7 +125,7 @@ describe('descarte do item de confirmação', () => {
 
   it('pergunta que ficou aberta com a sessão já confirmada: não sai como "não era trabalho", e a migração a fecha', async () => {
     await reabrir('ic-x5')
-    await recusa('timesheet.descartar', { item_id: 'ic-x5' }, 'O tempo deste item já foi confirmado na sessão e segue contando.')
+    await recusa('timesheet.descartar', await doItem('ic-x5'), 'O tempo deste item já foi confirmado na sessão e segue contando.')
     expect((await ler('ic-x5')).situacao).toBe('pendente')
     const antes = await horas('07:00', '07:30')
     await migrar()
@@ -138,7 +139,7 @@ describe('descarte do item de confirmação', () => {
     await item('ic-x6', '07:30', '08:00', 'ss-x6')
     expect((await usar('timesheet.descartar', { sessao_id: 'ss-x6' })).status).toBe(200)
     expect(await ler('ic-x6')).toEqual({ situacao: 'descartado', resultado: 'descartado na sessão', sessao_id: null })
-    await recusa('timesheet.descartar', { item_id: 'ic-x6' }, 'Este item já saiu como “não era trabalho”.')
+    await recusa('timesheet.descartar', await doItem('ic-x6'), 'Este item já saiu como “não era trabalho”.')
   })
 
   it('a chamada direta ao repositório segue a mesma regra', async () => {
@@ -150,7 +151,7 @@ describe('descarte do item de confirmação', () => {
       ['descartar', 'ic-x5', 'O tempo deste item já foi confirmado na sessão e segue contando.'],
     ] as const) {
       const antes = await ler(id)
-      const r = await direta(metodo, id)
+      const r = await direta(metodo, id, { periodo: await periodoDoItem(id) })
       expect(r.statusCode, r.body).not.toBe(200)
       expect(r.json().mensagem ?? r.body).toContain(mensagem)
       expect(await ler(id)).toEqual(antes)
@@ -159,7 +160,7 @@ describe('descarte do item de confirmação', () => {
 
   it('a migração devolve a "confirmado" o item descartado depois de confirmado, e não mexe no resto', async () => {
     await item('ic-x7', '04:00', '04:30')
-    expect((await usar('timesheet.confirmar', { item_id: 'ic-x7' })).status).toBe(200)
+    expect((await usar('timesheet.confirmar', await doItem('ic-x7'))).status).toBe(200)
     const confirmado = await ler('ic-x7')
     await banco()`update item_confirmacao set situacao = 'descartado', resultado = 'não era trabalho' where id = 'ic-x7'`
     await migrar()

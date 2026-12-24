@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { HOJE_TS } from '@heild/dominio'
 import { derivarPendentes, limparTimesheet, travarPessoa } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta, operacao, type Chamada } from './ajuda.ts'
-import { sinais } from './timesheet-ajuda.ts'
+import { doLote, sinais } from './timesheet-ajuda.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 import { gravarEventos } from '../src/executor/cadeia.ts'
 
@@ -93,14 +93,16 @@ const escritas: [string, () => Promise<{ pedir: () => Promise<Chamada>; conferir
     'confirmação em lote (timesheet.confirmar_lote)',
     async () => {
       const ids = await itens(2)
-      return { pedir: () => ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ids }), conferir: async () => expect(await confirmados(ids)).toBe(2) }
+      const lote = await doLote(ids)
+      return { pedir: () => ferramenta(app, rafael, 'timesheet.confirmar_lote', lote), conferir: async () => expect(await confirmados(ids)).toBe(2) }
     },
   ],
   [
     'confirmação em lote pela operação genérica (itensConfirmacao.confirmarLote)',
     async () => {
       const ids = await itens(2)
-      return { pedir: () => operacao(app, rafael, { tipo: 'operacao', operacao: 'itensConfirmacao.confirmarLote', argumentos: [ids], ids: [] }), conferir: async () => expect(await confirmados(ids)).toBe(2) }
+      const { periodos } = await doLote(ids)
+      return { pedir: () => operacao(app, rafael, { tipo: 'operacao', operacao: 'itensConfirmacao.confirmarLote', argumentos: [ids, { periodos }], ids: [] }), conferir: async () => expect(await confirmados(ids)).toBe(2) }
     },
   ],
   [
