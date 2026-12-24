@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { comEscritorio, ErroRegra, integranteDoSetor, type Tx } from '@heild/processos'
+import { autorizarFerramenta, carregarPerfil, comEscritorio, ErroRegra, integranteDoSetor, metadadosDoCatalogo, type Tx } from '@heild/processos'
 import { dentroDoHorario, horarioDe, mensagemForaDoHorario, proximaAbertura, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Conector, SituacaoSessao } from './adaptadores/contrato.ts'
 import { criarHttp, hostsInternosDoAmbiente, type ContextoCanal } from './externo.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
-import { chaveTelefone } from './texto.ts'
+import { chaveDoFornecedor } from './texto.ts'
 
 export interface Canal {
   id: string
@@ -115,7 +115,7 @@ export async function situacaoDoAceite(tx: Tx, agora: Date, clausula = CLAUSULA_
 /* ---------- Situação do canal ---------- */
 
 /** O celular que leu o QR é o do cadastro? Outro número na sessão não envia nem recebe por este canal. */
-export const outroNumero = (c: Canal, numero: string | null | undefined) => Boolean(numero) && c.conector === 'whatsapp_web' && chaveTelefone(numero!) !== chaveTelefone(c.endereco)
+export const outroNumero = (c: Canal, numero: string | null | undefined) => Boolean(numero) && c.conector === 'whatsapp_web' && chaveDoFornecedor(numero!) !== chaveDoFornecedor(c.endereco)
 export const OUTRO_CELULAR = 'O celular que leu o QR é de outro número. A sessão foi encerrada: ligue de novo e leia com o celular do número cadastrado.'
 const SEM_PROVA = 'Esperando o WhatsApp confirmar de que número é a sessão.'
 /**
@@ -192,14 +192,23 @@ export async function restringir(d: DepsCrm, tx: Tx, c: Canal, codigo: string, a
 export async function gestores(tx: Tx, setores: string[]): Promise<string[]> {
   const l = await tx`
     select distinct u.id from usuario u where u.situacao = 'ativo' and u.arquivado_em is null and (u.papel = 'administrador' or exists (
-      select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = any(${setores}) and v.modo = 'gestao' and v.arquivado_em is null)) order by u.id`
+      select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = any(${setores}) and v.modo = 'gestao' and v.arquivado_em is null and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date))) order by u.id`
   return l.map((x) => String(x.id))
 }
-/** De `ids`, quem ainda trabalha no escritório; ninguém, quem gere o setor: aviso a quem já saiu não chega a ninguém. */
-export async function quemAvisar(tx: Tx, ids: unknown[], setor_id: string): Promise<string[]> {
-  const pedidos = [...new Set(ids.filter(Boolean).map(String))]
-  const l = pedidos.length ? await tx`select id from usuario where id = any(${pedidos}) and situacao = 'ativo' and arquivado_em is null` : []
-  return l.length ? l.map((x) => String(x.id)).sort() : gestores(tx, [setor_id])
+type AlvoDoAviso = { setor_id: string; cliente_id: string | null }
+/**
+ * De `ids`, quem ainda abre a conversa deste setor e deste cliente, pela regra da própria caixa; ninguém, quem gere o
+ * setor. O aviso a quem saiu do escritório, do setor ou da carteira levaria a uma tela que recusa, e ninguém saberia.
+ * `tambem`: o outro assunto do aviso (a guia que se aprovou no setor dela), que também basta alcançar.
+ */
+export async function quemAvisar(tx: Tx, ids: unknown[], alvo: AlvoDoAviso, tambem?: AlvoDoAviso | null): Promise<string[]> {
+  const caixa = metadadosDoCatalogo('conversa.listar')!
+  const alcancam: string[] = []
+  for (const id of [...new Set(ids.filter(Boolean).map(String))].sort()) {
+    const perfil = await carregarPerfil(tx, id)
+    if (perfil && [alvo, tambem].some((a) => a && autorizarFerramenta({ ator: { tipo: 'pessoa', perfil } }, caixa, { setor_id: a.setor_id, cliente_id: a.cliente_id }).permitido)) alcancam.push(id)
+  }
+  return alcancam.length ? alcancam : gestores(tx, [alvo.setor_id])
 }
 export async function avisar(tx: Tx, escritorio_id: string, para: (string | null)[], n: { categoria: string; prioridade: 'urgente' | 'alta' | 'normal' | 'baixa'; titulo: string; corpo?: string; cliente_id?: string | null; setor_id?: string | null; acao?: Record<string, unknown> }) {
   const ids = [...new Set(para.filter((x): x is string => Boolean(x)))]

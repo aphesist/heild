@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "19ab65cb12bb72a6",
+  "catalogo_hash": "4dd9bcc310ef8082",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -13007,6 +13007,177 @@
       "x-heild-nivel": "executar",
       "x-heild-setor": "configuracoes",
       "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "servico_extra_encerrar_interesse",
+      "nome": "servico_extra.encerrar_interesse",
+      "description": "Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo. O integrante só propõe, por cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "interesse_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "desfecho": {
+            "type": "string",
+            "enum": [
+              "contratado",
+              "sem_interesse"
+            ]
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "interesse_id",
+          "desfecho"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "servico_extra_interesses",
+      "nome": "servico_extra.interesses",
+      "description": "Os serviços extras que os clientes pediram no app e que ninguém encerrou, do mais antigo ao mais novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "servico_extra_meus_interesses",
+      "nome": "servico_extra.meus_interesses",
+      "description": "Os serviços extras que esta pessoa do cliente pediu e ainda esperam o escritório; o sócio vê os da empresa toda. Não diz quem pediu.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "servico_extra_registrar_interesse",
+      "nome": "servico_extra.registrar_interesse",
+      "description": "O cliente diz no app que quer um serviço extra. Avisa o comercial e não contrata nada. Com o interesse já aberto, devolve o mesmo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "servico_id": {
+            "type": "string",
+            "enum": [
+              "nfse",
+              "consultor",
+              "certidoes",
+              "reforma",
+              "painel_socio",
+              "conciliacao",
+              "cobranca_clientes",
+              "recalculo",
+              "simulador_dp",
+              "relatorio_anual",
+              "agenda_tributaria",
+              "licitacao",
+              "certificado_a1",
+              "irpf",
+              "conta_digital"
+            ]
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "servico_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "pelo_motor",
       "x-heild-versao": 1,
