@@ -40,14 +40,25 @@ jobs:
         run: npm test
       - name: Testes do motor (B2)
         run: npm run test:b2
-      - name: Testes das fontes abertas (respostas gravadas, sem rede)
-        run: npm run test:abertos
       - name: Testes dos integrantes (B3)
         run: npm run test:b3
-      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
-        run: npm run test:e4a
       - name: Testes do MCP aberto (BE-MCP)
         run: npm run test:mcp
+
+  # O cofre, os conectores, as notas e as fontes abertas, ao lado do `verificar`: a soma encostava nos
+  # 30 minutos dele.
+  conectores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+      - name: Testes das fontes abertas (respostas gravadas, sem rede)
+        run: npm run test:abertos
+      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
+        run: npm run test:e4a
 
   # Os documentos e o leitor, ao lado do `verificar`: na mesma fila, a soma passava dos 30 minutos dele.
   # O PR só está pronto com todos os trabalhos deste arquivo verdes.
