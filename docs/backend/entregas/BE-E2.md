@@ -570,8 +570,10 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | --- | --- | --- |
 | Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 189 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 672 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.241 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
+
+No CI, os três últimos rodam no trabalho `leitor`, ao lado do `verificar`: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com os dois verdes.**
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
@@ -818,4 +820,4 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |
 | `servidor/src/agente.ts` | Liga `armazenamento.configurar` ao repasse de pastas do agente |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
-| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint` |
+| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint`, no trabalho `leitor` |

@@ -64,6 +64,43 @@ jobs:
         run: npm run test:abertos
       - name: Testes dos integrantes (B3)
         run: npm run test:b3
+      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
+        run: npm run test:e4a
+      - name: Testes do MCP aberto (BE-MCP)
+        run: npm run test:mcp
+
+  # Os documentos e o leitor, ao lado do `verificar`: na mesma fila, a soma passava dos 30 minutos dele.
+  # O PR só está pronto com os dois verdes.
+  leitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: trabalhadores/documentos/requirements.txt
+      - name: Leitor de documentos (OCR em português e bibliotecas do Python)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por
+          pip install -r trabalhadores/documentos/requirements.txt
+          # O Ubuntu 24 barra o espaço de usuário sem root, que é o que isola o leitor nos testes.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Dependências
+        run: |
+          npm ci
+          (cd app && npm ci)
       - name: Testes dos documentos e arquivos (E2)
         run: npm run test:e2
       # Em produção o leitor roda como root, sem espaços do Linux: um usuário descartável por leitura.
@@ -75,7 +112,3 @@ jobs:
           python -m venv "$RUNNER_TEMP/cfn"
           "$RUNNER_TEMP/cfn/bin/pip" install -q cfn-lint==1.64.0
           "$RUNNER_TEMP/cfn/bin/cfn-lint" trabalhadores/documentos/nuvem.yaml
-      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
-        run: npm run test:e4a
-      - name: Testes do MCP aberto (BE-MCP)
-        run: npm run test:mcp
