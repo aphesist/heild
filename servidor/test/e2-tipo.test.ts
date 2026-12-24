@@ -183,6 +183,27 @@ describe('a confirmação do tipo', () => {
     expect(await quemVe(outro)).toEqual(CHEIOS)
   })
 
+  it('com qualquer sinal de pessoa ou de relação de trabalho, o leitor não confirma sozinho; a equipe vê como antes', async () => {
+    const de = { recibo: ['RECIBO DE ACERTO FINAL', 'Recebi de MERCADINHO SOL NASCENTE LTDA a quantia de R$ 3.200,00', 'referente ao encerramento das minhas atividades.', 'Mirtes Quaresma CPF 390.533.447-05'],
+      guia: ['GUIA DE RECOLHIMENTO - Contribuicao assistencial', 'CNPJ 11.222.333/0001-81', 'Mirtes Quaresma 45,00', 'Jeova Dantas Lira 45,00', 'Adriana Cota Viana 45,00'],
+      procuracao: ['PROCURACAO', 'Outorgante MERCADINHO SOL NASCENTE LTDA', 'Outorgo poderes para sacar a verba rescisoria junto ao banco'] }
+    for (const [tipo, linhas] of Object.entries(de)) {
+      const id = await enviado('papel.pdf', pdfCom([...linhas, `Ref ${++vez}`]), { tipo: tipo as 'guia', pasta: 'Entregáveis' })
+      const d = await doc(id)
+      // Aberto à equipe, com o tipo que o leitor também achou, e na triagem.
+      expect(d, tipo).toMatchObject({ tipo, extras: { tipo_confirmado: null, triar: true }, arq: { leitura: { tipo, pessoal: null, sinal_de_pessoa: expect.any(String) } } })
+      expect(d.extras.tipo_sugerido, tipo).toBeUndefined()
+      expect(await quemVe(id), tipo).toEqual(CHEIOS)
+      await equipe('documento.classificar', { documento_id: id, tipo })
+      expect(await quemVe(id), tipo).toEqual(expect.arrayContaining(['socio', 'enviou', ...(tipo === 'guia' ? PARCIAIS : [])]))
+    }
+    // A guia de tributo da empresa fala de empregados e de salários em bloco, e continua chegando sozinha.
+    for (const linhas of [['Documento de Arrecadacao de Receitas Federais', 'CNPJ 11.222.333/0001-81 MERCADINHO SOL NASCENTE LTDA', '1082 CP DESCONTADA SEGURADO - EMPREGADO/AVULSO 1.099,20', 'Totais 1.099,20'], ['GRF - GUIA DE RECOLHIMENTO DO FGTS', 'Razao social MERCADINHO SOL NASCENTE LTDA Competencia 10/2026', 'Qtde trabalhadores 3 Remuneracao 5.432,65 Total a recolher 434,61']]) {
+      const id = await enviado('papel.pdf', pdfCom([...linhas, `Ref ${++vez}`]), { tipo: 'guia', pasta: 'Entregáveis' })
+      expect(await quemVe(id), linhas[0]).toEqual(['guias', 'financeiro', 'socio', 'enviou'])
+    }
+  })
+
   it('só vale a de uma pessoa, da equipe, com o arquivo lido; a leitura refeita não a desfaz', async () => {
     const id = await enviado('aviso.pdf', PAPEIS[3]![1](), { pasta: 'Entregáveis' })
     await equipe('documento.classificar', { documento_id: id, tipo: 'guia' }, INTEGRANTE)
@@ -263,6 +284,51 @@ describe('a versão que não toma o lugar da anterior', () => {
     // E a de antes dela continua fora: quem a substituiu foi a que voltou.
     await equipe('documento.arquivar', { documento_id: v2, motivo: 'não vale mais' })
     expect(await ve(logins.guias, v1)).toBe(false)
+  })
+
+  const vistas = (...ids: string[]) => Promise.all(ids.map((id) => ve(logins.guias, id)))
+  const mover = (documento_id: string, cliente_id: string) => equipe('documento.mover', { documento_id, cliente_id })
+
+  it('movida e trazida de volta, o vínculo é refeito: o cliente vê só a nova', async () => {
+    const { v1, v2 } = await comNova({ lida: true })
+    for (const ida of [['c3'], ['c3', 'c5']]) {
+      for (const c of ida) await mover(v2, c)
+      expect(await vistas(v1, v2), ida.join()).toEqual([true, false])
+      expect(await doc(v2)).toMatchObject({ versao: 1, versao_de: null })
+      await mover(v2, 'c2')
+      expect(await vistas(v1, v2), ida.join()).toEqual([false, true])
+      expect(await doc(v2)).toMatchObject({ cliente_id: 'c2', versao: 2, versao_de: v1, arquivado_em: null })
+      expect((await doc(v1)).extras).toMatchObject({ substituido_por: v2 })
+      expect((await doc(v2)).extras).not.toHaveProperty('versao_em')
+    }
+  })
+
+  it('já superada, sai do meio da corrente sem trazer a primeira de volta, e volta para o mesmo lugar', async () => {
+    const { v1, v2 } = await comNova({ lida: true })
+    const v3 = await enviado('papel.pdf', papelDe('guia')!, { versao_de: v2 })
+    await mover(v2, 'c3')
+    expect(await vistas(v1, v2, v3)).toEqual([false, false, true])
+    expect(await doc(v3)).toMatchObject({ versao_de: v1 })
+    expect((await doc(v1)).extras).toMatchObject({ substituido_por: v3 })
+    await mover(v2, 'c2')
+    expect(await vistas(v1, v2, v3)).toEqual([false, false, true])
+    expect([(await doc(v3)).versao_de, (await doc(v2)).versao_de]).toEqual([v2, v1])
+    // Sem a do meio, quem volta quando a última sai é a primeira. Com ela de volta, é ela.
+    await mover(v3, 'c3')
+    expect(await vistas(v1, v2, v3)).toEqual([false, true, false])
+    await mover(v3, 'c2')
+    await mover(v2, 'c3')
+    await mover(v3, 'c3')
+    expect(await vistas(v1, v2, v3)).toEqual([true, false, false])
+  })
+
+  it('volta quando outra já tomou o lugar: vale a que está lá', async () => {
+    const { v1, v2 } = await comNova({ lida: true })
+    await mover(v2, 'c3')
+    const outra = await enviado('papel.pdf', papelDe('guia')!, { versao_de: v1 })
+    await mover(v2, 'c2')
+    expect(await vistas(v1, v2, outra)).toEqual([false, false, true])
+    expect((await doc(v2)).extras).toMatchObject({ substituido_por: outra })
   })
 })
 

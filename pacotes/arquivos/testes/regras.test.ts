@@ -41,7 +41,9 @@ describe('o nome do arquivo', () => {
     for (const nome of ['liquidos.xlsx', '13o salario.xlsx', 'lista de funcionarios.xlsx', 'DARF e folha 10-2026.xlsx', 'PLR 2026.xlsx']) expect(pessoalNoNome(nome), nome).not.toBeNull()
   })
   it('a guia, a nota, o contrato e o informe do banco seguem o tipo deles', () => {
-    const esperado = { 'DAS_10-2026.pdf': 'guia', 'darf folha 10-2026.pdf': 'guia', 'fgts.10.2026.pdf': 'guia', 'NFS-e 123.xml': 'nfse', 'Balanço 2025.pdf': 'balancete', 'Cartão CNPJ.pdf': 'cadastro', 'contrato_social.pdf': 'contrato', 'extrato.ofx': 'extrato', 'nota.xml': 'xml', 'informe de rendimentos financeiros banco x.pdf': 'outro' }
+    const esperado = { 'DAS_10-2026.pdf': 'guia', 'darf folha 10-2026.pdf': 'guia', 'fgts.10.2026.pdf': 'guia', 'NFS-e 123.xml': 'nfse', 'Balanço 2025.pdf': 'balancete', 'Cartão CNPJ.pdf': 'cadastro', 'contrato_social.pdf': 'contrato', 'extrato.ofx': 'extrato', 'nota.xml': 'xml', 'informe de rendimentos financeiros banco x.pdf': 'outro', 'atestado de capacidade tecnica.pdf': 'outro', 'Atestado_Capacidade_Técnica.pdf': 'outro' }
     expect(Object.fromEntries(Object.keys(esperado).map((n) => [n, tipoPeloNome(n)]))).toEqual(esperado)
+    expect(pessoalNoNome('atestado de capacidade tecnica.pdf')).toBeNull()
+    for (const nome of ['atestado joao capacidade.pdf', 'atestado medico.pdf', 'atestado.pdf']) expect(tipoPeloNome(nome), nome).toBe('folha')
   })
 })

@@ -31,6 +31,8 @@ export const LeituraEsquema = z.object({
   /** Há folha, holerite ou sinal deles no arquivo, seja qual for o `tipo`: o acesso fecha até alguém do DP dizer que não. */
   pessoal: z.enum(['folha', 'holerite']).nullable(),
   sinal_de_pessoal: z.string().max(40).nullable(),
+  /** Qualquer sinal de uma pessoa física ou de relação de trabalho. Não fecha nada à equipe: só impede que o `tipo` valha sozinho para o acesso parcial do cliente. */
+  sinal_de_pessoa: z.enum(['cpf', 'lista_de_pessoas', 'vocabulario']).nullable(),
   /** O que do arquivo não foi lido com certeza. Vazio: leu tudo. */
   faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'anotacao', 'texto_cortado'])).max(10),
   campos: z.object({
@@ -56,6 +58,8 @@ export const LeituraEsquema = z.object({
       saldo_final_centavos: z.number().int().nullable(),
       /** Nenhum saldo do arquivo diz se é positivo ou negativo: sem isso, a conta negativa parece positiva. */
       saldo_sem_sinal: z.boolean().default(false),
+      /** O saldo anterior mais os lançamentos dá o saldo final? Nulo: o arquivo não traz os dois saldos, ou parte dele não foi lida. */
+      saldo_confere: z.boolean().nullable().default(null),
       /** Quantas contas o arquivo traz: só a primeira é lida. */
       contas: z.number().int().min(1).default(1),
       lancamentos: z.array(LancamentoEsquema).max(20_000),

@@ -219,7 +219,9 @@ export async function ler(b: Base, j: JobDocumento) {
     // havia não sai pela leitura. Quem a tira é uma pessoa do DP (`documento.classificar`).
     const talvezPessoal = regraDoDocumento({ tipo }) ? null : ((r.doc.extras?.nao_e_pessoal ? null : l?.pessoal) ?? suspeitaDePessoal({ ...r.doc, tipo }))
     // O tipo vale para o acesso parcial do cliente se o leitor o reconheceu no arquivo, ou se uma pessoa o disse depois de uma leitura.
-    const reconheceu = Boolean(l && !talvezPessoal && l.tipo === tipo && l.confianca >= 0.8)
+    // Com qualquer sinal de pessoa física ou de relação de trabalho (`sinal_de_pessoa`), o leitor não confirma sozinho: o recibo de um acerto
+    // também é um recibo. O documento segue aberto à equipe e vai para a triagem.
+    const reconheceu = Boolean(l && !talvezPessoal && !l.sinal_de_pessoa && l.tipo === tipo && l.confianca >= 0.8)
     const tipo_confirmado = reconheceu ? 'leitor' : r.doc.extras?.tipo_confirmado === 'pessoa' && tipo === r.doc.tipo ? 'pessoa' : null
     // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.

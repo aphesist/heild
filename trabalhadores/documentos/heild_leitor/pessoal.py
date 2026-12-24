@@ -376,3 +376,40 @@ def achar_pessoal(texto: str, tipo, confianca: float, lancamentos=(), de_banco: 
         if re.search(r"\bholerites?\b|\bcontra-?cheques?\b|\bfolha de (?:pagamento|salarios?)\b|\brescisao\b|\bcredito de salarios?\b", corrido) and any(_de_gente(l) for l in ls) and com_valor:
             return "folha", DUVIDA
     return ("folha", DUVIDA) if duas_pessoas else (None, None)
+
+
+# ---- o limiar fraco: vale só para o leitor não confirmar o tipo sozinho
+
+# O papel pode ser de alguém sem a estrutura de um papel do DP: o recibo do acerto, a guia da contribuição assistencial,
+# a procuração para sacar a verba. Aqui basta a palavra. `$` no fim: a palavra inteira, e não o começo dela.
+VOCABULARIO = (
+    "rescis", "acerto$", "verba$", "verbas$", "empregad", "funcionari", "colaborador", "trabalhador", "salari", "ordenado$", "ferias$", "13o$", "13 sal", "decimo terceiro", "pro-labore", "pro labore", "prolabore", "pensao", "pensionista",
+    "hora extra", "horas extra", "ponto$", "afastament", "afastad", "dispensa$", "dispensad", "demiss", "demitid", "desligament", "aviso previo", "admissao", "admitid", "ctps", "holerite", "contracheque", "contra-cheque", "folha de pag",
+    "contribuicao sindical", "contribuicao assistencial", "contribuicao confederativa", "contribuicao negocial", "vale transporte", "vale-transporte", "estagiari", "diarista", "gratificac",
+)
+CITA = re.compile(r"\b(?:" + "|".join(re.escape(_borrado(x.rstrip("$"))) + (r"\b" if x.endswith("$") else "") for x in VOCABULARIO) + ")")
+# O ponto que é lugar e a dispensa que é de papel.
+NAO_CITA = re.compile(_borrado("ponto") + r" (?:de (?:" + "|".join(_borrado(x) for x in ("venda", "encontro", "partida", "referencia", "atendimento", "vista", "equilibrio")) + ")|" + _borrado("comercial") + "|" + _borrado("facultativo") + ")|" + _borrado("dispensa") + r" (?:de|da) (?:" + "|".join(_borrado(x) for x in ("licitac", "emiss", "retenc", "apresent", "alvara", "autentic", "reconhec")) + ")")
+# A guia de tributo da empresa: fala de empregados e de salários em bloco, sem dizer de quem.
+ARRECADACAO = re.compile(r"documento de arrecadacao|\bdarf\b|\bdas\b|\bdae\b|\bgare\b|guia da previdencia social|\bgps\b|guia do fgts|\bfgts digital\b|\bgfd\b|\bgrf\b")
+# Quem paga é empresa: o CNPJ, inteiro ou só a raiz, ou a razão social. E não é o autônomo, que se identifica pelo NIT.
+DE_EMPRESA = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}|\bcnpj\b\D{0,30}\d{2}\.\d{3}\.\d{3}|\b(?:ltda|eireli|epp|s[./]a)\b")
+DE_AUTONOMO = re.compile(r"\b(?:nit|pis|pasep|nis|autonomo|domestic\w*)\b")
+
+
+def achar_pessoa(texto: str, tipo) -> str | None:
+    """
+    O papel traz qualquer sinal de uma pessoa física ou de relação de trabalho? "cpf", "lista_de_pessoas",
+    "vocabulario" ou None. Não fecha nada para a equipe: só impede que o tipo que o leitor achou valha sozinho.
+    """
+    ls = _linhas(simples(texto))
+    corrido = " ".join(ls)
+    if CPF_ESCRITO.search(corrido) or re.search(r"<cpf>\s*\d", texto, re.I):
+        return "cpf"
+    gente = [l for l in ls if _de_gente(l)]
+    soltos = sum(1 for l in ls if re.fullmatch(rf"\W*{VALOR}\W*", l))
+    if sum(1 for l in gente if _com_valor(l)) >= 2 or (soltos >= 2 and sum(1 for l in gente if not re.search(r"\d", l)) >= 2):
+        return "lista_de_pessoas"
+    if tipo == "guia" and not gente and ARRECADACAO.search(" ".join(ls[:4])) and DE_EMPRESA.search(corrido) and not DE_AUTONOMO.search(corrido):
+        return None
+    return "vocabulario" if CITA.search(NAO_CITA.sub(" ", _borrado(corrido))) else None

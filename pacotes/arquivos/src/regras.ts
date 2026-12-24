@@ -193,7 +193,7 @@ export function lerCaminho(caminho: string): { pasta_cliente: string | null; doc
 const nomeSimples = (nome: string) => nome.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[_\-()[\]+,]+|\.(?=.*\.)/g, ' ').replace(/ +/g, ' ')
 const HOLERITE = /holerite|contra ?cheque|recibo (?:de )?(?:pagamento (?:de )?)?salario/
 // O papel de uma pessoa, mesmo numa guia ou ao lado do nome de uma: `FGTS joao rescisao.pdf`. O informe do banco não é.
-const DE_ALGUEM = /\btrct\b|\bgrrf\b|rescis|\bferias\b|aviso previo|\bctps\b|atestado|\baso\b|informe (?:de )?rendimentos?(?!.*(?:financeir|aplicac|banco|bancari|fundo))|seguro desemprego/
+const DE_ALGUEM = /\btrct\b|\bgrrf\b|rescis|\bferias\b|aviso previo|\bctps\b|atestado(?! (?:de )?(?:capacidade|regularidade|conclusao|visita|conformidade|idoneidade))|\baso\b|informe (?:de )?rendimentos?(?!.*(?:financeir|aplicac|banco|bancari|fundo))|seguro desemprego/
 // Na dúvida, é de pessoal: o tipo decide quem lê (permissoes/documentos.ts).
 const FOLHA = /folha|ponto|admiss|demiss|experiencia|decimo terceiro|\b13o? ?sal|pro ?labore|salari|\bfopag\b|empregad|funcionari|\bplr\b|\bliquidos?\b|adiantamento quinzenal|vale (?:transporte|refeicao|alimentacao)/
 /** O sinal de pessoal no nome, mesmo ao lado de outra palavra: no formato que o leitor não lê, é o único que há. */

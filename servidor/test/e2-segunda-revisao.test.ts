@@ -26,7 +26,7 @@ async function subir(t: string, nome: string, e: Record<string, unknown> = {}, c
 }
 /** Um leitor de mentira, para dizer o que o de verdade acharia. */
 const leitorQue = (ler: Leitor['ler']): Base => ({ ...base, leitor: { ler } as Leitor })
-const LEITURA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'ocr', tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: false, avisos: [] }
+const LEITURA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'ocr', tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, sinal_de_pessoa: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: false, avisos: [] }
 
 beforeAll(async () => {
   m = await montarMundo()

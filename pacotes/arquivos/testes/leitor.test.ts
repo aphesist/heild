@@ -104,7 +104,7 @@ print(json.dumps(r))`
 })
 
 describe('leitor tomado: o que ele deixa na pasta é de fora', () => {
-  const RESPOSTA = JSON.stringify({ versao: 1, origem_texto: 'arquivo', paginas: 1, paginas_lidas: 1, tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: true, avisos: [] })
+  const RESPOSTA = JSON.stringify({ versao: 1, origem_texto: 'arquivo', paginas: 1, paginas_lidas: 1, tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, sinal_de_pessoa: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, extrato: null, miniatura: true, avisos: [] })
   /** Um programa no lugar do leitor: faz o que quiser com a pasta e responde certo. */
   async function atacante(corpo: string) {
     const p = path.join(await mkdtemp(path.join(base, 'atacante-')), 'leitor.py')

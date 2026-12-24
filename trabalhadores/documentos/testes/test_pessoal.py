@@ -65,6 +65,45 @@ def test_o_placar_da_revisao():
     assert all(m.ANTES[c] == "aberto" for c in (*NAO_FECHA, *m.ITEM1))
 
 
+def _confirma(r) -> bool:
+    """O leitor confirma o tipo sozinho? (`pacotes/arquivos/src/trabalhador/documentos.ts`)"""
+    return bool(r["tipo"]) and r["confianca"] >= 0.8 and not r["pessoal"] and r["tipo"] not in ("folha", "holerite") and not r["sinal_de_pessoa"]
+
+
+def test_o_custo_do_limiar_fraco(tmp_path):
+    """Dos 50 comuns da revisão, quantos o leitor confirma sozinho: 28 sem o limiar fraco, 13 com ele. Dos de pessoal, nenhum."""
+    lidos = [_le(tmp_path, x) for x in conjunto_pessoal_5.COMUM.values()]
+    assert (sum(_confirma({**r, "sinal_de_pessoa": None}) for r in lidos), sum(map(_confirma, lidos))) == (28, 13)
+    for m in CEGOS.values():
+        assert not [c for c, x in m.DE_PESSOAL.items() if _confirma(_le(tmp_path, x))]
+
+
+EMPRESA = "CNPJ 11.222.333/0001-81 PADARIA SOL LTDA"
+FRACO = {
+    "recibo de acerto": (["RECIBO DE ACERTO FINAL", "Recebi da empresa a quantia de R$ 3.200,00", "referente ao encerramento das minhas atividades.", "PENELOPE ARANTES CPF 390.533.447-05"], "recibo", "cpf"),
+    "recibo de acerto sem cpf": (["RECIBO", "Recebi da empresa a quantia de R$ 3.200,00 referente ao acerto final", "PENELOPE ARANTES"], "recibo", "vocabulario"),
+    "guia assistencial": (["GUIA DE RECOLHIMENTO - Contribuição assistencial", EMPRESA, "JOAO DA SILVA 45,00", "MARIA SOUZA 45,00", "PEDRO ALVES 45,00"], "guia", "lista_de_pessoas"),
+    "guia assistencial sem nomes": (["GUIA DE RECOLHIMENTO - Contribuição assistencial", EMPRESA, "Total 135,00"], "guia", "vocabulario"),
+    "procuracao para a verba": (["PROCURAÇÃO", "Outorgo poderes para sacar a verba rescisória junto ao banco"], "procuracao", "vocabulario"),
+    "gps do autonomo": (["Guia da Previdência Social - GPS", "NIT 123.45678.90-1", "contribuinte individual, salário de contribuição 2.000,00"], "guia", "vocabulario"),
+    "fgts com os nomes": (["GFD - Guia do FGTS Digital " + EMPRESA, "Trabalhador JOAO DA SILVA 160,00", "Trabalhador MARIA SOUZA 180,00"], "guia", "lista_de_pessoas"),
+    "das": (["Documento de Arrecadação do Simples Nacional", EMPRESA, "Total 1.250,00"], "guia", None),
+    "darf": (["Documento de Arrecadação de Receitas Federais DARF", EMPRESA, "0561 IRRF - RENDIMENTO DO TRABALHO ASSALARIADO 520,00"], "guia", None),
+    "gps da empresa": (["Guia da Previdência Social - GPS", EMPRESA, "Valor do INSS sobre a remuneração dos empregados 1.200,00"], "guia", None),
+    "fgts sem nomes": (["GRF - GUIA DE RECOLHIMENTO DO FGTS", EMPRESA, "Qtde trabalhadores 3 Remuneração 5.432,65 Total a recolher 434,61"], "guia", None),
+    "certidao": (["CERTIDÃO NEGATIVA DE DÉBITOS", EMPRESA], "certidao", None),
+}
+
+
+@pytest.mark.parametrize("caso", FRACO)
+def test_o_sinal_fraco_so_impede_a_confirmacao(tmp_path, caso):
+    linhas, tipo, sinal = FRACO[caso]
+    r = _le(tmp_path, ("pdf", linhas))
+    # Para a equipe nada muda: o tipo é o que se achou, e o papel não fecha.
+    assert (r["tipo"], r["sinal_de_pessoa"]) == (tipo, sinal) and r["confianca"] >= 0.8, r
+    assert r["pessoal"] is None
+
+
 @pytest.mark.parametrize("caso", conjunto_pessoal_5.ITEM1)
 def test_os_tres_da_pasta_confirmada(tmp_path, caso):
     assert _le(tmp_path, conjunto_pessoal_5.ITEM1[caso])["sinal_de_pessoal"] == "duvida"
