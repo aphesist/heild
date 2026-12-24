@@ -1239,11 +1239,11 @@ describe('revisão independente: um cenário por achado', () => {
     let lote = ''
     let cs: Record<string, any>[] = []
     const enviado = async (c: Record<string, any>) => asaas.vivas((await emissoes(c.id))[0]!.chave as string)[0]!.dueDate as string
-    await em('2027-05-02T15:00:00Z', async () => {
-      lote = ok(await f(fabia, 'faturamento.preparar_lote', { competencia: '2027-05' })).lote_id
+    await em('2027-06-02T15:00:00Z', async () => {
+      lote = ok(await f(fabia, 'faturamento.preparar_lote', { competencia: '2027-06' })).lote_id
     })
     // Aprovado dias depois de preparado: o cartão já diz a data empurrada, e não a do lote.
-    await em('2027-05-12T15:00:00Z', async () => {
+    await em('2027-06-12T15:00:00Z', async () => {
       const r = await f(fabia, 'faturamento.aprovar_lote', { lote_id: lote })
       const { resumo_humano } = await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)
       expect(resumo_humano).toContain('Boleto que sair a menos de 5 dias do vencimento vence 5 dias depois de sair')
@@ -1256,20 +1256,20 @@ describe('revisão independente: um cenário por achado', () => {
         const [a, m, d] = (await enviado(c)).split('-')
         expect(resumo_humano.split('; ').find((x: string) => x.includes(`${c.nome}, `)), c.nome).toContain(`vence ${d}/${m}/${a}`)
       }
-      expect(resumo_humano).toContain('17/05/2027')
+      expect(resumo_humano).toContain('17/06/2027')
     })
     // A que substitui uma do lote segue a regra do lote, e o cartão mostra a data que sai, e não a pedida.
-    await em('2027-05-12T15:00:00Z', async () => {
-      const r = await f(fabia, 'cobranca.substituir', { cobranca_id: cs[1]!.id, vencimento: '2027-05-13', motivo: 'Data errada' })
-      expect((await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)).resumo_humano).toContain('vencimento 17/05/2027 (se o boleto sair depois de 12/05/2027, vence 5 dias depois de sair)')
+    await em('2027-06-12T15:00:00Z', async () => {
+      const r = await f(fabia, 'cobranca.substituir', { cobranca_id: cs[1]!.id, vencimento: '2027-06-13', motivo: 'Data errada' })
+      expect((await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)).resumo_humano).toContain('vencimento 17/06/2027 (se o boleto sair depois de 12/06/2027, vence 5 dias depois de sair)')
       const nova = ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })).executado as { id: string }
       await rodarEmissao(cs[1]!.id)
       await rodarEmissao(nova.id)
-      expect(await enviado(nova)).toBe('2027-05-17')
+      expect(await enviado(nova)).toBe('2027-06-17')
     })
-    await em('2027-05-28T15:00:00Z', async () => {
+    await em('2027-06-28T15:00:00Z', async () => {
       await rodarEmissao(cs[0]!.id)
-      expect(await enviado(cs[0]!)).toBe('2027-06-02')
+      expect(await enviado(cs[0]!)).toBe('2027-07-03')
     })
   })
   it('5. acima do limite do Gestor só contam Administradores, nas duas aprovações', async () => {
