@@ -17,6 +17,8 @@ concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
 
+# Um trabalho por grupo de testes, lado a lado: numa fila só, a soma passa dos 30 minutos e corta o fim.
+# O PR só está pronto com todos verdes; trabalho cancelado não é verde.
 jobs:
   verificar:
     runs-on: ubuntu-24.04
@@ -25,17 +27,7 @@ jobs:
       HEILD_DEMONSTRACAO: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            app/package-lock.json
-      - name: Dependências
-        run: |
-          npm ci
-          (cd app && npm ci)
+      - uses: ./.github/actions/preparar
       - name: Typecheck (servidor, pacotes e o app)
         run: |
           npm run typecheck
@@ -56,3 +48,14 @@ jobs:
         run: npm run test:e4a
       - name: Testes do MCP aberto (BE-MCP)
         run: npm run test:mcp
+
+  crm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+      - name: Testes do CRM (E6)
+        run: npm run test:e6

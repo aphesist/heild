@@ -1,13 +1,19 @@
 import { z } from 'zod'
-import { definirContrato } from '@heild/processos'
+import { definirContrato, type Tx } from '@heild/processos'
+import { respostaAindaVale } from '../base-perguntas.ts'
 import { procedimentoDeEscolha, type Escolha, type Lido, type OpcoesEscolha } from '../escolha.ts'
 import { resolverCom } from '../metas.ts'
+import { DATA_SEM_DIA, MAXIMO_DA_TRAVA, MESES, normalizar, NUMERO_OU_DATA } from '../texto-com-dado.ts'
 
 /**
  * Gestão e Atendimento. GES-FAQ-RESPONDER: a mensagem do cliente é ligada a uma pergunta
  * frequente da base do setor; a resposta que sai é o TEXTO APROVADO da base, nunca um texto do
  * modelo. Enviar ao cliente é irreversível: cartão sempre. Sem resposta na base, uma pessoa responde.
- * A base é memória do setor (muda só por proposta aprovada, decisão 6); sem ela, vale a padrão.
+ * Só responde o que é igual para todo cliente. O que tem data, valor ou situação de um cliente nunca
+ * sai de texto pronto: vem do dado dele (outra categoria de envio) ou de uma pessoa (`pedeDadoDoCliente`).
+ * A base é memória do setor, escrita e aprovada pelo escritório pergunta a pergunta (`base-perguntas.ts`).
+ * Sem pergunta aprovada nada é proposto, nem no cartão: uma pessoa responde. `BASE_PADRAO` é só o ponto
+ * de partida que o escritório adota em rascunho e revisa; nunca vai ao cliente como está.
  */
 
 export interface PerguntaFrequente {
@@ -15,25 +21,95 @@ export interface PerguntaFrequente {
   pergunta: string
   palavras: string[]
   resposta: string
+  /** Outras redações da mesma pergunta, já aprovadas. */
+  variantes?: string[]
 }
 
 export const BASE_PADRAO: PerguntaFrequente[] = [
   { id: 'segunda_via_boleto', pergunta: 'Como pego a segunda via do boleto de honorários?', palavras: ['boleto', 'segunda via', 'honorário', 'honorarios', 'mensalidade'], resposta: 'A segunda via do boleto de honorários fica no app, em Financeiro › Boletos. Se preferir, respondemos com o PDF por aqui.' },
-  { id: 'prazo_guias', pergunta: 'Quando recebo as guias do mês?', palavras: ['guia', 'guias', 'imposto', 'quando', 'recebo', 'das'], resposta: 'As guias do mês são enviadas até o dia 10, pelo app e por aqui. Avisamos se alguma depender de documento seu.' },
   { id: 'enviar_documentos', pergunta: 'Como envio os documentos do mês?', palavras: ['enviar', 'mandar', 'documentos', 'notas', 'extrato'], resposta: 'Os documentos do mês podem ser enviados pelo app, em Arquivos › Enviar, ou respondendo esta conversa com os arquivos.' },
   { id: 'certidao_negativa', pergunta: 'Como consigo uma certidão negativa?', palavras: ['certidão', 'certidao', 'negativa', 'cnd'], resposta: 'Pedimos a certidão negativa para você. Ela fica no app, em Arquivos › Certidões, assim que for emitida.' },
-  { id: 'horario_atendimento', pergunta: 'Qual o horário de atendimento?', palavras: ['horário', 'horario', 'atendimento', 'funciona', 'aberto'], resposta: 'Atendemos de segunda a sexta, das 8h às 18h. Mensagens fora do horário são respondidas no dia útil seguinte.' },
 ]
 
-const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+const DADO_DO_CLIENTE = [
+  /\bvenc(e|em|eu|eram|er|ido|ida|idos|idas|imento|imentos|to)?\b|\bvcto\b/,
+  /\b(valor|valores|vlr)\b|\b(quanto|qto|qnto)\b(?! tempo)|\bprazos?\b|\bsaldos?\b|\bem aberto\b/,
+  /\bpag(ar|o|a|am|amos|ou|uei|aram|ando|ue|uem|os|as|amentos?)\b|\b(pgto|pagto|pgmto)s?\b/,
+  /\b(guias?|impostos?|tributos?|darfs?|gps|dae|gare|gnre|fgts|inss|icms|iss|ipi|irpj|irpf|csll|pis|cofins|simples)\b/,
+  /\b(o|do|no|meu|seu|nosso|um) das\b|\bdas\b(?=\W*$)/,
+  new RegExp(`\\bdas\\W+((do|deste|desse|de|referente a)\\W+)?(mes|${MESES}|\\d{1,2}[/-])\\b`),
+  /\bparcel|\bpenden|\bdebitos?\b|\bdividas?\b|\bmultas?\b|\bdevendo\b|\batrasad|\bobrigac|\bdeclarac|\bfalt(a|am|ou|aram|ando|ava|avam)\b/,
+  /\b(situacao|status|andamento)\b|\bem dia\b|\bpront[oa]s?\b|\bja (foi|foram|ficou|ficaram|esta|estao|enviaram|mandaram)\b/,
+  /\b(sai|saem|saiu|sairam|chega|chegam|chegou|chegaram|recebeu|receberam)\b/,
+  /\b(que|qual|qual e|qual o|qual e o) dia\b|\b(que|qual|qual a|qual e a) data\b|\bate quando\b/,
+]
+/** As palavras que mudam a resposta de quem escreve com pressa: "valro da giua" também pede dado do cliente. */
+const COM_ERRO = ['valor', 'guia', 'imposto', 'vencimento', 'vence', 'prazo', 'saldo', 'parcela', 'multa', 'pagar', 'pagamento']
+/** Uma letra a mais, a menos ou duas trocadas de lugar. Letra diferente não vale: "pegar" não é "pagar". */
+function escritaErrada(palavra: string, certa: string) {
+  if (palavra[0] !== certa[0] || Math.abs(palavra.length - certa.length) > 1) return false
+  if (palavra.length === certa.length) {
+    const i = [...certa].findIndex((c, n) => c !== palavra[n])
+    return i >= 0 && palavra[i] === certa[i + 1] && palavra[i + 1] === certa[i] && palavra.slice(i + 2) === certa.slice(i + 2)
+  }
+  const [maior, menor] = palavra.length > certa.length ? [palavra, certa] : [certa, palavra]
+  return [...maior].some((_, i) => maior.slice(0, i) + maior.slice(i + 1) === menor)
+}
+/** A mensagem pergunta data, valor ou situação de um cliente? Em código, para não depender da escolha do modelo. */
+export function pedeDadoDoCliente(texto: string) {
+  // As outras travas começam por esta: nenhuma lê texto maior que isto.
+  if (texto.length > MAXIMO_DA_TRAVA) return true
+  // "Certidão negativa de débitos" é o nome do documento, não uma dívida.
+  const t = normalizar(texto).replace(/\bnegativas? de debitos?\b/g, 'negativa')
+  return DADO_DO_CLIENTE.some((r) => r.test(t)) || (t.match(/[a-z]{3,}/g) ?? []).some((p) => COM_ERRO.some((c) => escritaErrada(p, c)))
+}
+
+const RESPOSTA_COM_DADO = [
+  ...NUMERO_OU_DATA,
+  // Afirma algo sobre quem perguntou.
+  /\b(sua|seu|suas|seus|tua|teu)\b[^.!?]*\b(esta|estao|foi|foram|ficou|ficaram|consta|constam|continua|continuam|segue|seguem|encontra-se)\b|\b[ao]s? (?:[a-z-]+\s+){1,6}(esta|estao|foi|foram|ficou|ficaram|consta|constam)\b(?! n[ao]s?\b)|\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(esta|estao|tem|possui|deve|devem)\b/,
+  /\b(ir)?regular(es|izad[oa]s?)?\b|(?<!\bfor(em)? )\b(quitad|liberad|aprovad|emitid|vencid|cancelad|suspens|baixad)[oa]s?\b/,
+  /\be mei[oa]\b/,
+  DATA_SEM_DIA,
+  // A situação de alguém, dita sem "sua" nem "você".
+  /\bconst(a|am|ando|ou|aram)\b|\batras|\btudo (certo|ok|em ordem|resolvido|regularizado|pronto)\b|\bdeu\b|\brestric|\bisen[tc]|\bimun(e|es|idade)\b|\boptante|\benquadrad|\brestitui[cd]|\breembols|\b(a|para) receber\b|\bbloquead/,
+  /\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(e|eh|sao|era|eram|foi|foram|ficou|ficaram)\b/,
+  /\bja [a-z]+[aei]mos\b/,
+]
+/**
+ * O que já aconteceu ("a Receita negou", "aprovaram o pedido") é notícia do caso de alguém. "Se mudou de
+ * celular", "quando chegou" é condição, vale para todos.
+ */
+const CONTA_O_QUE_HOUVE = /(?<!\b(?:se|caso|quando|quem|que)\b[^.!?,;]*)\b(?!(?:sou|vou|dou|estou|eu|meu|seu|teu|queiram)\b)[a-z]+(?:ou|aram|eram|iram|eu|iu)\b/
+/**
+ * A resposta traz número, data, dinheiro ou afirma a situação de alguém? Pode servir a uma pergunta e
+ * errar em outra: só sai com uma pessoa lendo. Na dúvida, cartão.
+ */
+export const respostaPedePessoa = (resposta: string) => pedeDadoDoCliente(resposta) || /\p{N}/u.test(resposta) || [...RESPOSTA_COM_DADO, CONTA_O_QUE_HOUVE].some((r) => r.test(normalizar(resposta)))
+
+const CORTESIA = /\b(muito |mto )?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|grat[oa]|agradeco|desde ja|bom dia|boa tarde|boa noite|oi|ola|por favor|pfv|pf|abracos?|abs|att|tudo bem|td bem|tudo bom)\b/g
+/**
+ * A frase como se compara: minúsculas, sem acento, sem pontuação e sem a cortesia. O que não é letra, número
+ * nem pontuação ("+", "/", emoji) fica, e faz da frase outra.
+ */
+export const fraseDe = (texto: string) => normalizar(texto).replace(/[.,;:!?…"'“”‘’()–—-]+/g, ' ').replace(CORTESIA, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * A mensagem é a pergunta da base, ou uma redação dela que o escritório aprovou? A trava compara com texto
+ * aprovado, não com gramática: qualquer outra redação, por mais parecida, passa por uma pessoa, que ao
+ * aprovar pode guardá-la (`base_perguntas.guardar_variante`) para a próxima sair sozinha.
+ */
+export const perguntaDeProcesso = (texto: string, base: Pick<PerguntaFrequente, 'pergunta' | 'variantes'>) =>
+  !pedeDadoDoCliente(texto) && fraseDe(texto) !== '' && [base.pergunta, ...(base.variantes ?? [])].some((p) => fraseDe(p) === fraseDe(texto))
 
 /** As candidatas por sobreposição de palavras (código), as quatro melhores, mais "nenhuma". */
 export function candidatasFaq(texto: string, base: PerguntaFrequente[]) {
   const t = normalizar(texto)
   return base
-    .map((f) => ({ id: f.id, pontos: f.palavras.filter((p) => t.includes(normalizar(p))).length }))
+    // A redação aprovada vem primeiro, mesmo sem nenhuma palavra da pergunta original.
+    .map((f) => ({ id: f.id, pontos: perguntaDeProcesso(texto, f) ? Infinity : f.palavras.filter((p) => t.includes(normalizar(p))).length }))
     .filter((x) => x.pontos > 0)
-    .sort((a, b) => b.pontos - a.pontos || a.id.localeCompare(b.id))
+    .sort((a, b) => (a.pontos === b.pontos ? 0 : b.pontos - a.pontos) || a.id.localeCompare(b.id))
     .slice(0, 4)
     .map((x) => x.id)
 }
@@ -52,9 +128,13 @@ export const contratoFaq = definirContrato({
 })
 
 const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
-  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500) }).strict()).safeParse(memoria.faq)
-  return m.success && m.data.length ? m.data : BASE_PADRAO
+  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500), variantes: z.array(z.object({ texto: z.string(), aprovada: z.unknown().optional() }).loose()).default([]), aprovada: z.object({ em: z.string() }).loose().optional() }).loose()).safeParse(memoria.faq)
+  // Rascunho não vale. Pergunta que pede dado do cliente também não, mesmo aprovada antes desta regra.
+  return (m.success ? m.data : []).flatMap((f) => (f.aprovada && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta, variantes: f.variantes.filter((v) => v.aprovada).map((v) => v.texto) }] : []))
 }
+
+const daBase = (e: Escolha, l: Lido) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)
+const respostaDe = (e: Escolha, l: Lido) => daBase(e, l)?.resposta ?? ''
 
 const opcoesFaq = {
   id: 'GES-FAQ-RESPONDER',
@@ -70,8 +150,11 @@ const opcoesFaq = {
   memoria: ['faq'],
   ler: (d, memoria) => {
     const base = baseDe(memoria)
+    if (pedeDadoDoCliente(d.texto))
+      return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Pede data, valor ou situação do cliente.' }, trecho: d.texto, contexto: { base, so_copia: d.so_copia, pede_dado_do_cliente: true } }
     const ids = candidatasFaq(d.texto, base)
-    return { tipo: d.tipo, candidatas: { faq_id: [...ids, 'nenhuma'] }, regra: null, trecho: d.texto, contexto: { base } }
+    if (!ids.length) return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Nenhuma pergunta aprovada trata disto.' }, trecho: d.texto, contexto: { base, so_copia: d.so_copia } }
+    return { tipo: d.tipo, candidatas: { faq_id: [...ids, 'nenhuma'] }, regra: null, trecho: d.texto, contexto: { base, so_copia: d.so_copia } }
   },
   recebe: (l) => {
     const base = l.contexto.base as PerguntaFrequente[]
@@ -82,9 +165,11 @@ const opcoesFaq = {
   aprovacao: {
     ferramenta: 'conversa.responder',
     exigida: 'sempre',
-    resumo: (e, l) => `Responder ao cliente com a resposta aprovada de "${(l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.pergunta ?? e.faq_id}".`,
-    cartoes: (e, l) => [{ tipo: 'aviso', titulo: 'Resposta que vai ao cliente', texto: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }],
-    extras: (e, l) => ({ resposta: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }),
+    resumo: (e, l) => `Responder ao cliente com a resposta aprovada de "${daBase(e, l)?.pergunta ?? e.faq_id}".`,
+    cartoes: (e, l) => [{ tipo: 'aviso', titulo: 'Resposta que vai ao cliente', texto: respostaDe(e, l) }],
+    ainda_vale: (tx: Tx, e, l) => respostaAindaVale(tx, String(e.faq_id), respostaDe(e, l)),
+    refazer: 'responda ao cliente você mesmo',
+    extras: (e, l) => ({ resposta: respostaDe(e, l) }),
   },
   orcamento: { centavos: 8, tokens: 8_000 },
   resolver: resolverCom(),
@@ -98,7 +183,7 @@ const opcoesFaqV2 = {
   versao: 2,
   orcamento: { centavos: 30, tokens: 12_000 },
   revisor: { evidencias: (e: Escolha, l: Lido) => {
-      const f = (l.contexto.base as PerguntaFrequente[]).find((x) => x.id === e.faq_id)
+      const f = daBase(e, l)
       return [
         { rotulo: 'Pergunta da base escolhida', valor: f?.pergunta ?? String(e.faq_id) },
         { rotulo: 'Resposta aprovada que vai ao cliente', valor: (f?.resposta ?? '').slice(0, 300) },
@@ -109,15 +194,30 @@ export const gesFaqV2 = procedimentoDeEscolha(opcoesFaqV2)
 
 /**
  * v3: a resposta ao cliente segue o modo da categoria `resposta_factual` escolhido pelo escritório
- * (cartão por padrão, envio automático ou desligado); o texto é o da base aprovada.
+ * (cartão por padrão, envio automático ou desligado); o texto é o da base aprovada. Em automático, só
+ * sai sozinha a resposta sem número, data, valor nem situação, e só a quem escreveu a pergunta da base ou uma
+ * redação dela que o escritório aprovou.
  */
-export const gesFaqV3 = procedimentoDeEscolha({
+const opcoesFaqV3 = {
   ...opcoesFaqV2,
   versao: 3,
   aprovacao: {
     ...opcoesFaq.aprovacao,
     exigida: 'por_categoria',
     categoria: 'resposta_factual',
-    mensagem_ao_cliente: (e, l) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '',
+    // O texto lido é o da mensagem, até 2.000 letras: numa maior, o resto não foi conferido, e na sem texto, nada.
+    cartao_se: (e, l) => l.contexto.so_copia === true || l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho, daBase(e, l) ?? { pergunta: '' }) || respostaPedePessoa(respostaDe(e, l)),
+    mensagem_ao_cliente: respostaDe,
   },
+} satisfies OpcoesEscolha
+export const gesFaqV3 = procedimentoDeEscolha(opcoesFaqV3)
+
+/**
+ * v4: o texto da resposta vai no campo `texto` do cartão, que é o que a tela mostra e o único que quem
+ * aprova corrige (a edição é fechada por padrão). Trocar a pergunta não: recuse e responda você mesmo.
+ */
+export const gesFaqV4 = procedimentoDeEscolha({
+  ...opcoesFaqV3,
+  versao: 4,
+  aprovacao: { ...opcoesFaqV3.aprovacao, extras: undefined, texto: respostaDe, mensagem_ao_cliente: (_e, _l, texto) => texto },
 })

@@ -87,6 +87,10 @@ export type Passo<E = any> =
       exigida: 'sempre' | 'por_regra' | 'por_categoria'
       /** Com `por_categoria`: a categoria da mensagem (chave de `escritorio.configuracao.envio_ao_cliente`). */
       categoria?: string
+      /** Com `por_categoria` em automático: esta mensagem, pelo conteúdo dela, ainda pede o cartão. Só aperta, nunca dispensa. */
+      cartao_se?: (s: Estado<E>) => boolean
+      /** Na hora de aprovar o cartão: por que ele não vale mais (o que ele mostra mudou), ou nulo. */
+      ainda_vale?: (tx: Tx, s: Estado<E>, argumentos: Record<string, unknown>) => Promise<string | null>
       argumentos: (s: Estado<E>) => Record<string, unknown>
       /** Esquema dos argumentos (também valida a edição feita pela pessoa no cartão). */
       esquema: z.ZodType
