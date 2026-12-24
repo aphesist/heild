@@ -145,12 +145,15 @@ function doPar(certificado: Uint8Array, chave: Uint8Array): CertificadoAberto {
   }
 }
 
+const NAO_ABRIU = 'Não deu para ler o arquivo. Baixe de novo, no painel do fornecedor, o certificado com a chave (.p12 ou .pfx) e envie.'
 /** Sem senha há dois jeitos de lacrar o arquivo (senha vazia e senha nenhuma), e só dá para saber tentando. */
 function doPfx(pfx: Buffer, senha: string): CertificadoAberto {
   try {
     return paraPem(desembrulhar(pfx, senha))
   } catch (e) {
-    if (senha || !(e instanceof RecusaPfx) || e.codigo !== 'SENHA_INCORRETA') throw e
+    // As frases de lá mandam exportar o A1 de novo, e este arquivo não é um A1.
+    if (!(e instanceof RecusaPfx) || e.codigo !== 'SENHA_INCORRETA') throw new RecusaPfx('PFX_INVALIDO', NAO_ABRIU)
+    if (senha) throw e
     try {
       return paraPem(desembrulhar(pfx, null))
     } catch {

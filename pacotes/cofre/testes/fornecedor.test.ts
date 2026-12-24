@@ -107,6 +107,11 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await frase(enviar(par(cert, a1.chave_pem)))).toContain('não é a deste certificado')
     expect(await frase(enviar(par(gerarA1({ cnpj: CNPJ, sem_icp: true, bits: 1024 }))))).toContain('2048')
     for (const x of ['', 'texto qualquer', '-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----']) expect(await codigo(enviar(par(cert, x)))).toBe('PFX_INVALIDO')
+    for (const pfx of [Buffer.from('nada'), Buffer.alloc(0), cert.pfx.subarray(0, 900), gerarA1({ cnpj: CNPJ, sem_icp: true, senha: '', iteracoes: 200_000 }).pfx]) {
+      expect(await codigo(enviar({ pfx, senha: '' }))).toBe('PFX_INVALIDO')
+      // Quem tem um certificado do banco não sabe o que é A1.
+      expect(await frase(enviar({ pfx, senha: '' }))).toMatch(/^(?!.*A1).*painel do fornecedor/)
+    }
     expect(await codigo(enviar({ certificado: Buffer.from('nada'), chave: Buffer.from(cert.chave_pem) }))).toBe('PFX_INVALIDO')
     expect(await codigo(enviar({ certificado: Buffer.alloc(50_000, 'a'), chave: Buffer.from(cert.chave_pem) }))).toBe('PFX_INVALIDO')
     expect(m.guarda.objetos.size).toBe(0)

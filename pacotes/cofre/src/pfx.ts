@@ -47,6 +47,7 @@ async function naVez<T>(pedido: object, prazo_ms: number): Promise<T> {
 }
 
 function naThread<T>(pedido: object, prazo_ms: number): Promise<T> {
+  const deNovo = 'icp' in pedido ? 'Exporte o A1 de novo' : 'Baixe de novo no painel do fornecedor'
   return new Promise((resolver, rejeitar) => {
     const fio = new Worker(new URL('./pfx-fio.ts', import.meta.url), { workerData: pedido, execArgv: [], env: {}, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: 128 } })
     const acabar = (f: () => void) => {
@@ -54,10 +55,10 @@ function naThread<T>(pedido: object, prazo_ms: number): Promise<T> {
       void fio.terminate()
       f()
     }
-    const relogio = setTimeout(() => acabar(() => rejeitar(new ErroCofre('PFX_INVALIDO', 'O certificado demorou demais para abrir. Exporte o A1 de novo e envie.'))), prazo_ms)
+    const relogio = setTimeout(() => acabar(() => rejeitar(new ErroCofre('PFX_INVALIDO', `O certificado demorou demais para abrir. ${deNovo} e envie.`))), prazo_ms)
     fio.once('message', (m: { ok: T } | { recusa: FalhaPfx; mensagem: string }) => acabar(() => ('ok' in m ? resolver(m.ok) : rejeitar(new ErroCofre(m.recusa, m.mensagem)))))
     // A causa fica aqui: pode citar conteúdo do arquivo.
-    fio.once('error', () => acabar(() => rejeitar(new ErroCofre('PFX_INVALIDO', 'Não deu para ler o certificado. Exporte o A1 de novo, com a chave privada, e envie.'))))
+    fio.once('error', () => acabar(() => rejeitar(new ErroCofre('PFX_INVALIDO', `Não deu para ler o certificado. ${deNovo}, com a chave privada, e envie.`))))
     fio.once('exit', () => acabar(() => rejeitar(new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não conseguiu abrir o certificado. Tente de novo.'))))
   })
 }
