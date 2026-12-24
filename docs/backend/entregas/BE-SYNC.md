@@ -725,7 +725,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
-**A conta seguinte viu algo da anterior?** Não vi acontecer na tela, mas os dados estavam na memória do navegador dela. Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
+**A conta seguinte viu algo da anterior?** Resposta: não vi acontecer na tela, mas os dados estavam na memória dela (a do navegador). Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
 O teste é `app/scripts/troca-de-sessao.cjs`, com 78 checagens. Ele prende as respostas e as solta com a outra pessoa já na tela, e confere:
 
@@ -734,9 +734,9 @@ O teste é `app/scripts/troca-de-sessao.cjs`, com 78 checagens. Ele prende as re
 - os pedidos: nenhum com a credencial de quem não está na tela, e o fluxo de eventos dela fechado;
 - o endereço, o armazenamento, o IndexedDB, o cache e a confirmação aberta.
 
-No código anterior a esta correção (`29cab568`), falham sete checagens dos caminhos de troca, as duas da rede que volta e as duas do app do cliente. Na primeira versão da correção (`ca990627`), a escrita pendente da Fernanda saía com a Ana na tela, e a mensagem privada entrava na memória dela. O roteiro pega esse caso também.
+No código anterior a esta correção (`29cab568`), falham sete checagens dos caminhos de troca, as duas da rede que volta e as duas do app do cliente. Na primeira versão da correção (`ca990627`), a escrita pendente da Fernanda saía com a Ana na tela, e a mensagem privada entrava na memória dela. O roteiro pega esse caso também. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
-**A tela de entrada só lê o escritório na demonstração,** com a conta de administrador dele, para mostrar as contas de exemplo. Esse acesso só existe com `HEILD_DEMONSTRACAO=1`. Sem ela, o servidor recusa essa entrada (`DEMONSTRACAO_DESLIGADA`) e qualquer leitura sem credencial, e nada do escritório chega antes do login. O app ainda não tem o login de verdade; quando tiver, a entrada não pode pedir leitura antes dele. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
+**A tela de entrada só lê o escritório na demonstração,** com a conta de administrador dele, para mostrar as contas de exemplo. Esse acesso só existe com `HEILD_DEMONSTRACAO=1`. Sem ela, o servidor recusa essa entrada (`DEMONSTRACAO_DESLIGADA`) e qualquer leitura sem credencial, e nada do escritório chega antes do login. O app ainda não tem o login de verdade; quando tiver, a entrada não pode pedir leitura antes dele.
 
 ### A mudança que confirma fora de ordem
 
