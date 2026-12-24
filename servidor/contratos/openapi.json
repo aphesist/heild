@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "77e0ea467fcb3fec",
+    "version": "051360fa673482a5",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -62292,7 +62292,7 @@
     "/v1/ferramentas/execucao.retomar": {
       "post": {
         "operationId": "execucao_retomar",
-        "summary": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento. `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.",
+        "summary": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento. Mande `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.",
         "tags": [
           "agentes"
         ],
