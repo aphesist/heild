@@ -44,7 +44,8 @@ function doCartao(c: DecisaoDoCartao): Aprovado | null {
   return { ...comum, texto: preencher(t.redacao!, v), modelo: t.nome_externo ? { nome: t.nome_externo, idioma: t.idioma!, variaveis: ordem.map((k) => v[k]!) } : null }
 }
 
-const SEM_SELO = { codigo: 'CARTAO_SEM_SELO', mensagem: 'Não há decisão assinada de uma pessoa para esta mensagem, e ela não saiu. Peça outro cartão.' }
+/** O `motivo` vai só ao registro: diz a quem investiga por que a decisão não conferiu. */
+const semSelo = (motivo: string) => ({ motivo, codigo: 'CARTAO_SEM_SELO', mensagem: 'Não há decisão assinada de uma pessoa para esta mensagem, e ela não saiu. Peça outro cartão.' })
 const DIFERENTE = { codigo: 'FORA_DO_APROVADO', mensagem: 'O que ia sair não é o que a pessoa aprovou no cartão, e nada saiu. Peça outro cartão.' }
 
 /**
@@ -52,10 +53,13 @@ const DIFERENTE = { codigo: 'FORA_DO_APROVADO', mensagem: 'O que ia sair não é
  * aprovado: texto, assunto, anexos, modelo e destinatário. Quem escreve no banco não fabrica aprovação nem
  * troca o que ela aprovou. Nulo: pode sair. Sem chave para conferir, sem cartão ou sem selo, não sai.
  */
-export async function foraDoAprovado(d: Pick<DepsCrm, 'chaves_do_selo'>, tx: Tx, m: ParaSair): Promise<{ codigo: string; mensagem: string } | null> {
+export async function foraDoAprovado(d: Pick<DepsCrm, 'chaves_do_selo'>, tx: Tx, m: ParaSair): Promise<{ codigo: string; mensagem: string; motivo?: string } | null> {
   const [c] = m.cartao_id ? await tx`select ${colunasDaDecisao(tx)}, c.pedido_por_tipo, c.pedido_por_id from cartao_aprovacao c where c.id = ${m.cartao_id}` : []
   const cartao = c as unknown as (DecisaoDoCartao & { selo: string | null }) | undefined
-  if (!cartao || !['aprovado', 'editado_e_aprovado'].includes(cartao.status) || !cartao.decidido_por || cartao.decidido_por !== m.aprovada_por || !decisaoAssinada(cartao, cartao.selo, d.chaves_do_selo)) return SEM_SELO
+  if (!cartao) return semSelo('sem_cartao')
+  if (!['aprovado', 'editado_e_aprovado'].includes(cartao.status)) return semSelo(`cartao_${cartao.status}`)
+  if (!cartao.decidido_por || cartao.decidido_por !== m.aprovada_por) return semSelo('outra_pessoa')
+  if (!decisaoAssinada(cartao, cartao.selo, d.chaves_do_selo)) return semSelo(!d.chaves_do_selo?.length ? 'worker_sem_chave' : cartao.selo ? 'assinatura_nao_confere' : 'sem_selo')
   const a = doCartao(cartao)
   if (!a) return DIFERENTE
   // Quem fala é o integrante que assina a mensagem: o nome dele também chega ao cliente.

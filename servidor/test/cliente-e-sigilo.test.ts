@@ -125,7 +125,10 @@ describe('a pessoa do cliente', () => {
     // Na própria, escreve; e a resposta não traz o que o app dela não lê (mensagem e evento).
     const ok = await msg('m-teste-minha', minha.id)
     expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
-    expect(ok.corpo.linhas).toEqual({})
+    // Volta a conversa, que o servidor atualizou, só com o que o cliente lê: sem a ficha, o responsável nem o resumo.
+    expect(Object.keys(ok.corpo.linhas)).toEqual(['conversa'])
+    expect(ok.corpo.linhas.conversa).toMatchObject([{ id: minha.id, extras: null }])
+    for (const k of ['responsavel_id', 'resumo', 'religada', 'cliente_inferido', 'assunto']) expect(ok.corpo.linhas.conversa[0][k] ?? null, k).toBeNull()
     expect([ok.corpo.eventos, ok.corpo.evento_id]).toEqual([[], null])
     expect(await linhaDe('mensagem', 'm-teste-minha')).toBeDefined()
   })
@@ -149,7 +152,38 @@ describe('a pessoa do cliente', () => {
     expect(minhas.length).toBeGreaterThan(0)
     for (const c of minhas) {
       expect(c.extras).toBeNull()
+      // De quem é a conversa ninguém da equipe confirmou aqui: vai sem nome, como o contato dela e o resto da ficha.
+      expect(c.pessoa_nome).toBeNull()
       expect(conversaParaTela(c as never, [])).toMatchObject({ id: c.id, status: c.status, pessoa: { nome: '', papel: '', contato: '' }, etiquetas: [], previa: '', itens: [] })
+    }
+  })
+
+  it('o nome que o integrante escreve no cadastro não chega a nenhum login do cliente; o que uma pessoa confirmou, só a quem fala', async () => {
+    const [p] = await banco()`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Perfil do WhatsApp', 'cliente') returning id`
+    await banco()`insert into conversa (escritorio_id, id, setor_id, status, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'cv-nome', 'gestao_atendimento', 'em_atendimento', ${p.id}, 'c1', 'whatsapp', now())`
+    const dela = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: String(p.id) })
+    const colega = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: 'p-colega' })
+    const recebido = async (t: string) => {
+      const l = await recebe(t, 'conversa')
+      return { nome: l.find((c) => c.id === 'cv-nome')!.pessoa_nome, tudo: JSON.stringify(l) }
+    }
+    const renomear = async (nome: string, o = {}) => {
+      const r = await ferramenta(app, adm, 'pessoa.atualizar', { pessoa_id: p.id, campos: { nome } }, o)
+      expect([r.status, r.corpo.resultado], JSON.stringify(r.corpo)).toEqual([200, 'ok'])
+    }
+    // Uma pessoa cadastra o contato e escreve o nome: a própria pessoa o recebe; a colega e o login que não diz quem é, não.
+    await banco()`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id, confirmado) values (${ESC}, ${p.id}, 'c1', true)`
+    expect((await recebido(dela)).nome).toBeNull()
+    await renomear('João Souza')
+    expect((await recebido(dela)).nome).toBe('João Souza')
+    for (const t of [colega, c1]) expect((await recebido(t)).tudo).not.toContain('João Souza')
+    // O plantio da leitura: o integrante de Atendimento muda o nome, sem cartão, e o cliente sincroniza.
+    await renomear('João Caloteiro (cobrar antes)', { integrante: 'i-atendimento' })
+    expect((await linhaDe('conversa', 'cv-nome')).pessoa_nome).toBe('João Caloteiro (cobrar antes)')
+    for (const t of [dela, colega, c1]) {
+      const r = await recebido(t)
+      expect(r.nome).toBeNull()
+      expect(r.tudo).not.toMatch(/Caloteiro|cobrar antes/)
     }
   })
 

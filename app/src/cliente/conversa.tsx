@@ -1,5 +1,6 @@
 import { ChatCircleDotsIcon, ClockIcon, MicrophoneIcon, PaperclipIcon, PaperPlaneTiltIcon, PlayIcon, SparkleIcon, StopIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
+import { adaptadorDaApi } from '@/ambiente/cartoes-servidor'
 import { fichas } from '@/ambiente/clientes'
 import { useConversaDe } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
@@ -137,7 +138,8 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
   const idConversa = () => fio?.id ?? conversaDe(ctx.clienteNome, setor, ctx.contato.nome)
   const avisarEscritorio = (id: string, previa: string) => {
     const resp = fichas[ctx.clienteId]?.responsaveis[setor] ?? fio?.responsavel
-    loja.avisar({ para: [idDoUsuario(resp) ?? 'u4'], tipo: 'conversa', setor, titulo: `${ctx.contato.nome} (${ctx.clienteNome}) escreveu pelo app`, detalhe: previa.slice(0, 80), destino: { modulo: 'crm', aba: 'conversas', conversa: id } })
+    // Com a API, quem avisa é o servidor, na mesma transação da mensagem: daqui sairia o segundo aviso.
+    if (!adaptadorDaApi()) loja.avisar({ para: [idDoUsuario(resp) ?? 'u4'], tipo: 'conversa', setor, titulo: `${ctx.contato.nome} (${ctx.clienteNome}) escreveu pelo app`, detalhe: previa.slice(0, 80), destino: { modulo: 'crm', aba: 'conversas', conversa: id } })
     // No escritório, chega como notificação de mensagem: foto, nome, empresa e o começo do texto.
     loja.toast(previa, { modulo: 'crm', aba: 'conversas', conversa: id }, 'Responder', { tipo: 'contato', nome: ctx.contato.nome, cliente: ctx.clienteNome, canal: 'app' })
   }

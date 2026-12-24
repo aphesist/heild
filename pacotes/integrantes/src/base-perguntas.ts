@@ -1,26 +1,42 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { ErroRegra, type Tx } from '@heild/processos'
-import { BASE_PADRAO, fraseDe, pedeDadoDoCliente, respostaPedePessoa } from './setores/atendimento.ts'
+import { BASE_PADRAO, fraseDe, hashDaRedacao, hashDaResposta, pedeDadoDoCliente, respostaPedePessoa } from './setores/atendimento.ts'
 import { CATEGORIAS_DE_ENVIO, configurarEnvio, modosDeEnvio } from './envio.ts'
 
 /**
  * A base de perguntas frequentes do escritório (04, A.15): memória do setor `gestao_atendimento`,
- * chave `faq`. Toda pergunta nasce em rascunho; só quem gere o setor ou o Administrador aprova, e mudar
- * o texto volta a rascunho. O integrante só responde com as aprovadas (`baseDe`, em `atendimento.ts`).
+ * chave `faq`. Toda pergunta nasce em rascunho; só quem gere o setor ou o Administrador aprova. A aprovação
+ * vale para o texto que a pessoa leu, pelo hash dele: mudar o texto volta a rascunho, e voltar ao texto exato
+ * devolve a aprovação que ele tinha. O integrante só responde com as aprovadas (`baseDe`, em `atendimento.ts`).
  * A memória genérica (`memoria.propor`) não escreve nesta chave: gravaria a aprovação junto.
  */
-const Aprovacao = z.object({ por: z.string(), nome: z.string(), em: z.string() }).strict()
+/** Sem `hash`, de antes dele existir, ou com o de outro texto, não vale. */
+const Aprovacao = z.object({ por: z.string(), nome: z.string(), em: z.string(), hash: z.string().optional() }).strict()
+/** As aprovações de textos que esta entrada já teve. */
+const Antes = z.array(Aprovacao).optional()
 /** Outra redação da mesma pergunta, que o cliente usou ou a equipe escreveu. Só a aprovada dispensa o cartão. */
-const Variante = z.object({ texto: z.string(), aprovada: Aprovacao.optional() }).strict()
-const Pergunta = z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string(), versao: z.number().int().default(1), aprovada: Aprovacao.optional(), variantes: z.array(Variante).default([]) }).strict()
+const Variante = z.object({ texto: z.string(), aprovada: Aprovacao.optional(), aprovada_antes: Antes }).strict()
+const Pergunta = z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string(), versao: z.number().int().default(1), aprovada: Aprovacao.optional(), aprovada_antes: Antes, variantes: z.array(Variante).default([]) }).strict()
 export type PerguntaDaBase = z.infer<typeof Pergunta>
 const MAXIMO = 200
 const MAXIMO_DE_VARIANTES = 50
+const MAXIMO_DE_ANTES = 20
+
+type ComAprovacao = { aprovada?: z.infer<typeof Aprovacao>; aprovada_antes?: z.infer<typeof Aprovacao>[] }
+/** A aprovação que vale é a do texto que está ali agora, tenha ele mudado por esta porta ou por outra. */
+function conferida<T extends ComAprovacao>(x: T, hash: string): T {
+  const { aprovada, aprovada_antes, ...resto } = x
+  const todas = [...(aprovada ? [aprovada] : []), ...(aprovada_antes ?? [])].filter((a) => a.hash)
+  const vale = todas.find((a) => a.hash === hash)
+  const antes = todas.filter((a) => a !== vale).slice(0, MAXIMO_DE_ANTES)
+  return { ...resto, ...(vale ? { aprovada: vale } : {}), ...(antes.length ? { aprovada_antes: antes } : {}) } as T
+}
+const conferirPergunta = (p: PerguntaDaBase): PerguntaDaBase => ({ ...conferida(p, hashDaResposta(p)), variantes: p.variantes.map((v) => conferida(v, hashDaRedacao(p.pergunta, v.texto))) })
 
 export async function lerBasePerguntas(tx: Tx): Promise<PerguntaDaBase[]> {
   const [m] = await tx`select valor from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq'`
-  return m && Array.isArray(m.valor) ? (m.valor as unknown[]).flatMap((x) => { const p = Pergunta.safeParse(x); return p.success ? [p.data] : [] }) : []
+  return m && Array.isArray(m.valor) ? (m.valor as unknown[]).flatMap((x) => { const p = Pergunta.safeParse(x); return p.success ? [conferirPergunta(p.data)] : [] }) : []
 }
 
 /** Como a tela lê: a situação de cada uma e se, com o envio em automático, ela ainda pede cartão. */
@@ -44,7 +60,7 @@ async function mudar(tx: Tx, fazer: (base: PerguntaDaBase[]) => PerguntaDaBase[]
   return true
 }
 /** Os exemplos como se o escritório os tivesse aprovado: só para medir o modelo e para os testes. */
-export const exemplosAprovados = (base = BASE_PADRAO) => base.map((p) => ({ ...p, versao: 1, variantes: [], aprovada: { por: 'avaliacao', nome: 'Avaliação', em: '2026-11-15T12:00:00.000Z' } }))
+export const exemplosAprovados = (base = BASE_PADRAO) => base.map((p) => ({ ...p, versao: 1, variantes: [], aprovada: { por: 'avaliacao', nome: 'Avaliação', em: '2026-11-15T12:00:00.000Z', hash: hashDaResposta(p) } }))
 const achar = (base: PerguntaDaBase[], id: string) => {
   const p = base.find((x) => x.id === id)
   if (!p) throw new ErroRegra('NAO_ENCONTRADO', 'Esta pergunta não está mais na base.', 'id')
@@ -57,7 +73,8 @@ const ehRedacaoDe = (p: PerguntaDaBase, texto: string) => [p.pergunta, ...p.vari
 
 /**
  * Escreve ou corrige. Texto novo é outro texto: fica em rascunho até alguém aprovar. Mudou a pergunta, as
- * redações dela também voltam a rascunho: podem não dizer mais a mesma coisa.
+ * redações dela também voltam a rascunho: podem não dizer mais a mesma coisa. O texto exato que já foi aprovado
+ * continua aprovado.
  */
 export async function salvarPergunta(tx: Tx, e: { id?: string; pergunta: string; resposta: string }) {
   const id = e.id ?? randomUUID()
@@ -67,7 +84,7 @@ export async function salvarPergunta(tx: Tx, e: { id?: string; pergunta: string;
     if (base.some((p) => p.id !== id && (soPalavras(p.pergunta) === soPalavras(e.pergunta) || ehRedacaoDe(p, e.pergunta)))) throw new ErroRegra('PERGUNTA_REPETIDA', 'Esta pergunta já está na base.', 'pergunta')
     if (!atual && base.length >= MAXIMO) throw new ErroRegra('BASE_CHEIA', `A base tem o limite de ${MAXIMO} perguntas.`)
     if (atual && atual.pergunta === e.pergunta && atual.resposta === e.resposta) { salva = atual; return base }
-    salva = { id, pergunta: e.pergunta, palavras: palavrasDe(e.pergunta), resposta: e.resposta, versao: (atual?.versao ?? 0) + 1, variantes: (atual?.variantes ?? []).map((v) => (atual!.pergunta === e.pergunta ? v : { texto: v.texto })) }
+    salva = conferirPergunta({ variantes: [], ...atual, id, pergunta: e.pergunta, palavras: palavrasDe(e.pergunta), resposta: e.resposta, versao: (atual?.versao ?? 0) + 1 })
     return atual ? base.map((p) => (p.id === id ? salva : p)) : [...base, salva]
   })
   return { pergunta: salva, voltou }
@@ -80,7 +97,7 @@ export async function aprovarPergunta(tx: Tx, quem: { id: string; nome: string }
     const p = achar(base, e.id)
     if (p.versao !== e.versao) throw new ErroRegra('TEXTO_MUDOU', 'O texto mudou depois que você abriu. Leia de novo antes de aprovar.', 'versao')
     if (pedeDadoDoCliente(p.pergunta)) throw new ErroRegra('PEDE_DADO_DO_CLIENTE', 'Pergunta que pede data, valor ou situação de um cliente não entra na base: a resposta muda de um para outro.', 'id')
-    salva = p.aprovada ? p : { ...p, aprovada: { por: quem.id, nome: quem.nome, em: new Date().toISOString() } }
+    salva = p.aprovada ? p : { ...p, aprovada: { por: quem.id, nome: quem.nome, em: new Date().toISOString(), hash: hashDaResposta(p) } }
     return base.map((x) => (x.id === p.id ? salva : x))
   })
   return salva
@@ -107,8 +124,8 @@ export async function guardarVariante(tx: Tx, quem: { id: string; nome: string; 
     if (pedeDadoDoCliente(e.texto)) throw new ErroRegra('PEDE_DADO_DO_CLIENTE', 'Pergunta que pede data, valor ou situação de um cliente não entra na base: a resposta muda de um para outro.', 'texto')
     const dona = base.find((x) => ehRedacaoDe(x, e.texto))
     if (dona && dona.id !== p.id) throw new ErroRegra('PERGUNTA_REPETIDA', `Esta redação já é da pergunta "${dona.pergunta}".`, 'texto')
-    const aprovada = quem.aprova ? { aprovada: { por: quem.id, nome: quem.nome, em: new Date().toISOString() } } : {}
     const ja = p.variantes.find((v) => fraseDe(v.texto) === fraseDe(e.texto))
+    const aprovada = quem.aprova ? { aprovada: { por: quem.id, nome: quem.nome, em: new Date().toISOString(), hash: hashDaRedacao(p.pergunta, ja?.texto ?? e.texto) } } : {}
     // Guardar de novo é o mesmo gesto: de quem gere, aprova a que esperava.
     if (dona && (!ja || ja.aprovada || !quem.aprova)) { salva = p; return base }
     if (!ja && p.variantes.length >= MAXIMO_DE_VARIANTES) throw new ErroRegra('BASE_CHEIA', `Cada pergunta tem o limite de ${MAXIMO_DE_VARIANTES} redações.`)

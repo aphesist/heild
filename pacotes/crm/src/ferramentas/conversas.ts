@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { autorizarFerramenta, cancelarCartao, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, semDisfarce, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
-import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
+import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from '../canal.ts'
 import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, nomeDeQuemFala, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
-import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
-import { aQuem, destinatarioDaConversa, mesmoDestinatario } from '../destino.ts'
+import { ctxSistema, Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
+import { aQuem, destinatarioDaConversa, destinoMudou, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
 import { conferirTexto, cortar, nomeComoTexto, pedeParaSair, problemaDoAssunto, semRe } from '../texto.ts'
@@ -70,7 +70,11 @@ export const conversaPorNascer = (k: Omit<DeQuemE, 'id'>): DeQuemE => ({ id: '',
  */
 export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (!ids.length) return []
-  const docs = await tx`select id, cliente_id, nome_arquivo, hash_sha256, tipo, competencia, tamanho_bytes from documento where id = any(${ids}) and arquivado_em is null`
+  const docs = await tx`
+    select x.id, x.cliente_id, x.nome_arquivo, x.hash_sha256, x.tipo, x.competencia, x.tamanho_bytes, to_char(x.criado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY "às" HH24:MI:SS') as registrado,
+      exists (select 1 from documento y where y.cliente_id = x.cliente_id and y.id <> x.id and y.arquivado_em is null and y.nome_arquivo = x.nome_arquivo and y.tipo = x.tipo
+        and y.competencia is not distinct from x.competencia and y.tamanho_bytes = x.tamanho_bytes) as tem_gemeo
+    from documento x where x.id = any(${ids}) and x.arquivado_em is null`
   if (docs.length !== new Set(ids).size) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Um dos anexos não foi encontrado.', 'documento_ids')
   if (docs.some((x) => x.cliente_id !== null)) {
     if (c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Esta pessoa responde por mais de uma empresa. Confirme o cliente da conversa antes de anexar documento.', 'conversa_id')
@@ -81,7 +85,8 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   return [...new Set(ids)].map((id) => {
     const x = docs.find((y) => y.id === id)!
     // Dois arquivos do mesmo cliente podem ter o mesmo nome: o tipo, a competência e o tamanho dizem qual deles vai.
-    const sobre = [String(x.tipo).replaceAll('_', ' '), String(x.competencia ?? '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'), `${Number(x.tamanho_bytes).toLocaleString('pt-BR')} bytes`].filter(Boolean).join(', ')
+    // Iguais também nisso, quem aprova só os separa pela hora em que cada um entrou (e abrindo o arquivo).
+    const sobre = [String(x.tipo).replaceAll('_', ' '), String(x.competencia ?? '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'), `${Number(x.tamanho_bytes).toLocaleString('pt-BR')} bytes`, x.tem_gemeo ? `registrado em ${x.registrado}` : ''].filter(Boolean).join(', ')
     return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256), sobre }
   })
 }
@@ -91,7 +96,7 @@ export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.
 /** Quem aprovou leu este assunto e estes arquivos? O que mudou desde então não sai com aquela aprovação. */
 export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos; destino: Destinatario | null }) {
   if (!congelado) return
-  if (congelado.destino === undefined || !mesmoDestinatario(JSON.parse(congelado.destino) as Destinatario | null, agora.destino)) throw new ErroRegra('DESTINO_MUDOU', 'O contato, ou o endereço dele, não é mais o que este cartão mostra. Recuse e peça outro.', 'cartao_id')
+  if (congelado.destino === undefined || !mesmoDestinatario(JSON.parse(congelado.destino) as Destinatario | null, agora.destino)) throw destinoMudou(agora.destino)
   if (semRe(congelado.assunto) !== semRe(agora.assunto)) throw new ErroRegra('ASSUNTO_MUDOU', 'O assunto do e-mail mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
   if (congelado.anexos !== JSON.stringify(agora.anexos)) throw new ErroRegra('ANEXO_MUDOU', 'O arquivo, ou o nome dele, mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
 }
@@ -163,11 +168,24 @@ async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e:
   const etiquetas = [...new Set([...c.etiquetas.filter((x) => x !== 'sem_escolha' && x !== 'triagem_perguntou'), 'triada'])]
   const [n] = await tx`
     insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, tarefa_id, canal_resposta_atual, etiquetas, resumo, conversa_anterior_id, ultima_mensagem_em, canal_id, identidade_id, assunto, fio_externo, origem_roteamento, cliente_inferido, extras)
-    select escritorio_id, cliente_id, lead_id, pessoa_id, ${e.setor}, ${responsavel_id}, 'nova', tarefa_id, canal_resposta_atual, ${etiquetas}, resumo, id, now(), ${destino?.id ?? null}, identidade_id, assunto, ${trocou ? null : c.fio_externo}, 'pessoa', cliente_inferido, case when extras ? 'de_integrante' then jsonb_build_object('de_integrante', true) end from conversa where id = ${c.id} returning *`
+    select escritorio_id, cliente_id, lead_id, pessoa_id, ${e.setor}, ${responsavel_id}, 'nova', tarefa_id, canal_resposta_atual, ${etiquetas}, resumo, id, now(), ${destino?.id ?? null}, identidade_id, assunto, ${trocou ? null : c.fio_externo}, 'pessoa', cliente_inferido, nullif(jsonb_strip_nulls(jsonb_build_object('de_integrante', case when extras ? 'de_integrante' then true end, 'pessoa_nome', case when pessoa_id is null then pessoa_nome end)), '{}'::jsonb) from conversa where id = ${c.id} returning *`
   const nova = n as unknown as Conversa
   await d.eventos.gravar(tx, ctx, { ...daConversa(c, 'transferir', `Conversa transferida ao setor ${nome}${quem ? `, com ${quem.nome}` : ''}`, { para: e.setor, conversa_nova_id: nova.id, trocou_numero: trocou, avisou_cliente: avisa, motivo: e.motivo ?? null }), ferramenta: 'conversa.transferir', nivel: 'executar', resultado: 'ok' })
-  if (responsavel_id) await avisar(tx, c.escritorio_id, [responsavel_id], { categoria: 'conversa', prioridade: 'alta', titulo: 'Conversa transferida para você', cliente_id: c.cliente_id, setor_id: e.setor, acao: { tela: 'crm.conversa', conversa_id: nova.id } })
+  await derrubarCartoes(d, tx, c, nova, nome)
+  if (responsavel_id) await avisar(tx, c.escritorio_id, await quemAvisar(tx, [responsavel_id], nova), { categoria: 'conversa', prioridade: 'alta', titulo: 'Conversa transferida para você', cliente_id: c.cliente_id, setor_id: e.setor, acao: { tela: 'crm.conversa', conversa_id: nova.id } })
   return { conversa_id: nova.id, conversa_anterior_id: c.id, setor: e.setor, responsavel_id, canal_id: destino?.id ?? null, trocou_numero: trocou, avisou_cliente: avisa }
+}
+
+/**
+ * O que um integrante pediu na conversa transferida não sai mais por ela, e o cartão não muda de conversa: o que ele
+ * mostra e assina é a antiga. Ele cai na mesma transação, e quem pediu fica sabendo; se não abre a nova, quem a gere.
+ */
+async function derrubarCartoes(d: DepsCrm, tx: Tx, c: Conversa, nova: Conversa, setor: string) {
+  const l = await tx`select id, resumo_humano, usuario_dono_id from cartao_aprovacao where status = 'pendente' and argumentos ? 'crm' and argumentos->'entrada'->>'conversa_id' = ${c.id} order by id`
+  for (const k of l) {
+    await cancelarCartao(tx, d.eventos, ctxSistema(c.escritorio_id), { cartao_id: String(k.id), motivo: `A conversa passou ao setor ${setor}. O que ainda valer, peça na conversa nova.` })
+    await avisar(tx, c.escritorio_id, await quemAvisar(tx, [k.usuario_dono_id ?? nova.responsavel_id], nova), { categoria: 'conversa', prioridade: 'alta', titulo: `Um pedido caiu: a conversa passou ao setor ${setor}`, corpo: `Não foi aprovado e nada saiu: ${cortar(String(k.resumo_humano), 200)}`, cliente_id: nova.cliente_id, setor_id: nova.setor_id, acao: { tela: 'crm.conversa', conversa_id: nova.id, cartao_id: String(k.id) } })
+  }
 }
 
 export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
@@ -193,11 +211,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const cur = lerCursor(e.cursor)
         const eu = idDoAtor(ctx.ator)
         const busca = e.busca ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
+        // A marca da tela (o separador do dia, um marco) é linha de `sistema`: não é a última mensagem de ninguém.
         const l = await tx`
           select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
             c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega, case when c.canal_resposta_atual = 'email' then ${remetenteAConfirmar(tx, tx`c.id`)} else false end as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar` : tx``}
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id
-            ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
+            ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' and m.canal <> 'sistema' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
           where c.arquivado_em is null and c.no_fluxo = ${e.no_fluxo} and ${visivel(tx, v)}
             ${e.setor ? tx`and c.setor_id = ${e.setor}` : tx``} ${e.status ? tx`and c.status = any(${e.status})` : tx``} ${e.canal_id ? tx`and c.canal_id = ${e.canal_id}` : tx``} ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``}
             ${e.lead_id ? tx`and c.lead_id = ${e.lead_id}` : tx``} ${e.pessoa_id ? tx`and c.pessoa_id = ${e.pessoa_id}` : tx``} ${e.etiqueta ? tx`and ${e.etiqueta} = any(c.etiquetas)` : tx``}
@@ -487,9 +506,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const [ultima] = await tx`select ${remetenteAConfirmar(tx, tx`${c.id}`)} as duvida`
         const contato = Boolean(c.pessoa_id && (fala || !(ultima!.duvida || semProva(dela?.extras))))
         if (contato && !fala) {
-          await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
+          await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id, confirmado) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}, ${pessoa}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null, confirmado = excluded.confirmado`
           await tx`update pessoa set tipo = 'cliente' where id = ${c.pessoa_id} and tipo in ('terceiro', 'lead')`
         }
+        // Quem liga a conversa ao cliente por quem ela já fala confirma que fala.
+        if (fala && pessoa) await tx`update contato_cliente set confirmado = true where pessoa_id = ${c.pessoa_id} and cliente_id = ${e.cliente_id} and not confirmado`
         // Religada a outro cliente, não se sabe de quem é cada arquivo que chegou por aqui: saem dos dois até uma pessoa
         // dizer, um a um. O que ainda está descendo também. Na dúvida, esconde.
         // Ligada pelo integrante, também: os que estão sem dono esperam uma pessoa.
@@ -593,7 +614,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const [q] = await tx`select m.autor_id, m.extras, p.nome from mensagem m join pessoa p on p.id = m.autor_id where m.id = ${e.mensagem_id} and m.conversa_id = any(${await cadeiaDe(tx, c.id)}) and m.direcao = 'entrada'`
         if (!q) throw new ErroRegra('MENSAGEM_INVALIDA', 'O contato é quem mandou uma mensagem desta conversa.', 'mensagem_id')
         if (semProva(q.extras)) throw new ErroRegra('REMETENTE_NAO_CONFIRMADO', 'Confirme o remetente desta mensagem antes de cadastrá-lo como contato.', 'mensagem_id')
-        await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${q.autor_id}, ${c.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
+        await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id, confirmado) values (${c.escritorio_id}, ${q.autor_id}, ${c.cliente_id}, true) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null, confirmado = true`
         await tx`update pessoa set tipo = 'cliente' where id = ${q.autor_id} and tipo in ('terceiro', 'lead')`
         await evento(daConversa(c, 'adicionar_contato', `${q.nome} cadastrado como contato do cliente`, { pessoa_id: q.autor_id, mensagem_id: e.mensagem_id }))
         return { conversa_id: c.id, pessoa_id: String(q.autor_id), cliente_id: c.cliente_id }
