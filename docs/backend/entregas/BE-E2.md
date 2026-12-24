@@ -580,7 +580,7 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 | Sem saldo nenhum, valor com D/C | 100 | 0 |
 | Sem saldo nenhum, valor só com o menos | 52 | 0 |
 
-- Sem o D/C, o valor que só traz o menos deixa o crédito sem sinal, e o dia com dois créditos não prova nenhum. É o mesmo número do `36668fcc`.
+- Sem o D/C, o valor que só traz o menos deixa o crédito sem sinal, e o dia com dois créditos não prova nenhum. É o mesmo número do `36668fcc`. Com o número curto e o saldo no fim do dia, o `36668fcc` só deixava 13 a 14.
 - Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00 com o ponto perdido. Vai todo para conferência, também como no `36668fcc`.
 - O teste guarda um piso por formato (`PISOS`, em `test_extrato_gerador.py`).
 
