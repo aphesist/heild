@@ -492,6 +492,8 @@ const { chromium } = require('playwright')
   await pronto()
 
   ok(erros.length === 0, `sem erros no console${erros.length ? ': ' + erros.slice(0, 3).join(' | ') : ''}`)
+  // A sincronização ainda em voo não derruba o roteiro na hora de fechar.
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
   await b.close()
   console.log(falhas ? `\n${falhas} falha(s)` : '\ntudo certo')
   process.exit(falhas ? 1 : 0)

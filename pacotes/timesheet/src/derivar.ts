@@ -322,8 +322,6 @@ export function buracos(ocupados: { inicio: number; fim: number }[], dia: string
 }
 
 const aberto = (situacao: unknown) => situacao === 'pendente' || situacao === 'marcado'
-/** As perguntas sobre tempo sem nada: a mesma, respondida, não volta. */
-const deSemRegistro = (tipo: unknown) => tipo === 'buraco' || tipo === 'sem_pista'
 
 /** O trecho de que um item fala; sem fim (artefato), o tempo sugerido, como na confirmação. */
 function trechoDoItem(i: Record<string, unknown>) {
@@ -378,77 +376,140 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   }
 
   const antigos = dias.length
-    ? await tx`select id, dia, inicio, fim, tipo, sugestao, chave_derivacao, situacao from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio for update`
+    ? await tx`select id, dia, inicio, fim, tipo, sugestao, chave_derivacao, situacao, resultado, expira_em from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio, id for update`
     : []
-  const porChave = new Map(antigos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
-  // Um intervalo, uma pergunta: o "sem registro" não cobre o que outro item aberto já pergunta (de
-  // qualquer tipo, inclusive os que vão nascer agora), nem o "sem registro" que a pessoa já respondeu.
-  // Os buracos abertos da própria derivação ficam de fora: são recalculados aqui.
-  const jaPerguntado = [
-    ...antigos
-      .filter((a) => (aberto(a.situacao) ? !String(a.chave_derivacao ?? '').startsWith('buraco:') : deSemRegistro(a.tipo) && a.situacao !== 'expirado'))
-      .map(trechoDoItem),
-    ...novos.filter((n) => !porChave.has(n.chave)),
-  ]
-
-  // Buracos: só de dia que já passou e em que houve alguma sessão.
-  const passados = dias.filter((d) => d < hoje && util(d))
-  if (passados.length) {
-    const linhas = await tx`
-      select inicio, fim from sessao_trabalho
-      where usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa' and substituida_por is null
-        and inicio >= ${new Date(instante(passados[0], '00:00', e.fuso)).toISOString()} and inicio < ${new Date(instante(somarDias(passados.at(-1)!, 1), '00:00', e.fuso)).toISOString()}
+  // O que já conta e o que a pessoa disse não ser trabalho. Lançamento apagado não é resposta.
+  const sessoes = dias.length
+    ? await tx`
+      select inicio, fim, substituida_por, origem, confianca from sessao_trabalho
+      where usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa' and (substituida_por is null or (substituida_por = 'descartada' and origem <> 'manual'))
+        and inicio >= ${new Date(instante(dias[0], '00:00', e.fuso)).toISOString()} and inicio < ${new Date(instante(somarDias(dias.at(-1)!, 1), '00:00', e.fuso)).toISOString()}
       order by inicio`
-    const ocupados = linhas.map((l) => ({ inicio: Date.parse(String(l.inicio)), fim: Date.parse(String(l.fim)) }))
-    for (const dia of passados) {
-      if (!ocupados.some((o) => diaLocal(o.inicio, e.fuso) === dia)) continue
-      for (const b of buracos([...ocupados, ...jaPerguntado], dia, e))
-        novos.push({
-          dia,
-          inicio: b.inicio,
-          fim: b.fim,
-          tipo: 'buraco',
-          chave: `buraco:${new Date(b.inicio).toISOString()}`,
-          texto: `${faixa(b.inicio, b.fim, e.fuso)} sem registro`,
-          pista: 'intervalo na jornada sem nenhuma sessão',
-          setor_id: meuSetor,
-          sugestao: { minutos: Math.round((b.fim - b.inicio) / 60_000) },
-        })
-    }
-  }
+    : []
+  const ocupados = sessoes.map((l) => ({
+    inicio: Date.parse(String(l.inicio)),
+    fim: Date.parse(String(l.fim)),
+    descartada: l.substituida_por === 'descartada',
+    // O que a própria pessoa lançou ou confirmou: nem o portal volta a perguntar.
+    dela: !l.substituida_por && (l.origem === 'manual' || l.confianca === 'confirmada' || l.confianca === 'contestada'),
+  }))
 
-  const abertos = new Map<string, number>()
-  for (const a of antigos) if (aberto(a.situacao)) abertos.set(String(a.dia), (abertos.get(String(a.dia)) ?? 0) + 1)
+  // Não se pergunta de novo o que a pessoa respondeu (em item de qualquer tipo ou descartando a
+  // sessão) nem o que venceu no prazo. Vencido por recálculo não é resposta.
+  const relogio = agoraDoTimesheet(agora, e.fuso)
+  const venceuNoPrazo = (a: Record<string, unknown>) => a.situacao === 'expirado' && a.resultado !== 'recalculado' && Date.parse(String(a.expira_em)) <= relogio
+  const encerrados = [...antigos.filter((a) => a.situacao === 'confirmado' || a.situacao === 'descartado' || venceuNoPrazo(a)).map(trechoDoItem), ...ocupados.filter((o) => o.descartada)]
+  const respondidos = [...encerrados, ...ocupados.filter((o) => o.dela)]
+  const candidatos = novos.flatMap((n) => {
+    // A sessão longa é uma pergunta sobre a tarefa, não sobre cada minuto: só some respondida inteira.
+    if (n.tipo === 'sessao_longa') return subtrair(n, encerrados).length ? [n] : []
+    const sobra = subtrair(n, respondidos)
+    return sobra
+      .filter((x) => x.fim - x.inicio >= PORTAL_MINIMO_MS)
+      .map((x) => (x.inicio === n.inicio && x.fim === n.fim ? n : { ...x, chave: `portal:${new Date(x.inicio).toISOString()}:${n.sugestao.rotulo}`, texto: `${faixa(x.inicio, x.fim, e.fuso)} · ${n.sugestao.rotulo}`, sugestao: { ...n.sugestao, minutos: Math.round((x.fim - x.inicio) / 60_000) } }))
+  })
 
   let itens = 0
   let expirados = 0
-  // Item derivado que deixou de fazer sentido (chegou o pulso atrasado) sai da lista.
-  const vivas = new Set(novos.map((n) => n.chave))
-  const mortos = antigos.filter((a) => a.chave_derivacao && !vivas.has(String(a.chave_derivacao)) && aberto(a.situacao))
-  if (mortos.length) {
-    await tx`update item_confirmacao set situacao = 'expirado' where id in ${tx(mortos.map((m) => String(m.id)))}`
-    for (const m of mortos) abertos.set(String(m.dia), (abertos.get(String(m.dia)) ?? 1) - 1)
-    expirados = mortos.length
+  const derivadoDeBuraco = (a: Record<string, unknown>) => String(a.chave_derivacao ?? '').startsWith('buraco:')
+  const semSessao = (a: Record<string, unknown>) => a.tipo === 'buraco' || a.tipo === 'sem_pista' || a.tipo === 'portal'
+  const retirados = antigos.filter((a) => semSessao(a) && a.situacao === 'expirado' && a.resultado === 'recalculado')
+  // Vencido por recálculo solta a chave: o mesmo começo pode voltar a ser perguntado.
+  const retirar = async (lista: Record<string, unknown>[]) => {
+    if (!lista.length) return
+    await tx`update item_confirmacao set situacao = 'expirado', resultado = 'recalculado', chave_derivacao = null where id in ${tx(lista.map((m) => String(m.id)))}`
+    expirados += lista.length
+    retirados.push(...lista.filter(semSessao))
   }
+  const vivas = new Set(candidatos.map((n) => n.chave))
+  // Item derivado que deixou de fazer sentido (chegou o pulso atrasado) sai da lista.
+  const mortos = antigos.filter((a) => a.chave_derivacao && !derivadoDeBuraco(a) && !vivas.has(String(a.chave_derivacao)) && aberto(a.situacao))
+  await retirar(mortos)
+  const vivos = antigos.filter((a) => !mortos.includes(a))
+  const porChave = new Map(vivos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
 
-  // Os maiores primeiro: a lista do dia tem teto (05: no máximo 8 por dia).
-  for (const n of [...novos].sort((a, b) => b.fim - b.inicio - (a.fim - a.inicio) || a.inicio - b.inicio)) {
-    const antigo = porChave.get(n.chave)
-    const fim = new Date(n.fim).toISOString()
-    if (antigo) {
-      if (aberto(antigo.situacao) && String(antigo.fim) !== fim)
-        await tx`update item_confirmacao set fim = ${fim}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)} where id = ${antigo.id}`
-      continue
-    }
-    if ((abertos.get(n.dia) ?? 0) >= e.cfg.itens_dia) continue
+  const abertos = new Map<string, number>()
+  for (const a of vivos) if (aberto(a.situacao)) abertos.set(String(a.dia), (abertos.get(String(a.dia)) ?? 0) + 1)
+  const cruzam = (a: { inicio: number; fim: number }, b: { inicio: number; fim: number }) => a.inicio < b.fim && b.inicio < a.fim
+  /** A pergunta retirada, ainda no prazo, de que este trecho é resto. */
+  const retirada = (n: { inicio: number; fim: number }) => retirados.find((a) => Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
+  /** O resto de uma pergunta que já existia não passa pelo teto do dia e herda o prazo dela. */
+  const inserir = async (n: ItemNovo, herda?: Record<string, unknown>) => {
+    if (!herda && (abertos.get(n.dia) ?? 0) >= e.cfg.itens_dia) return false
+    const expira = herda ? String(herda.expira_em) : new Date(relogio + 7 * 86_400_000).toISOString()
     const [novo] = await tx`
       insert into item_confirmacao (escritorio_id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, sugestao, situacao, expira_em, chave_derivacao)
-      values (${e.id}, ${usuarioId}, ${n.setor_id}, ${n.dia}, ${new Date(n.inicio).toISOString()}, ${fim}, ${n.tipo}, ${n.texto}, ${n.pista}, ${tx.json(n.sugestao as never)}, 'pendente', ${new Date(agoraDoTimesheet(agora, e.fuso) + 7 * 86_400_000).toISOString()}, ${n.chave})
+      values (${e.id}, ${usuarioId}, ${n.setor_id}, ${n.dia}, ${new Date(n.inicio).toISOString()}, ${new Date(n.fim).toISOString()}, ${n.tipo}, ${n.texto}, ${n.pista}, ${tx.json(n.sugestao as never)}, 'pendente', ${expira}, ${n.chave})
       on conflict (escritorio_id, usuario_id, chave_derivacao) where chave_derivacao is not null do nothing
       returning id`
-    if (!novo) continue
+    if (!novo) return false
     abertos.set(n.dia, (abertos.get(n.dia) ?? 0) + 1)
     itens++
+    return true
+  }
+
+  // Primeiro os outros itens: o "sem registro" cobre o que sobrar deles, e só dos que entraram.
+  const perguntas = vivos.filter((a) => aberto(a.situacao) && !derivadoDeBuraco(a) && !vivas.has(String(a.chave_derivacao))).map(trechoDoItem)
+  // Os maiores primeiro: a lista do dia tem teto (05: no máximo 8 por dia).
+  for (const n of [...candidatos].sort((a, b) => b.fim - b.inicio - (a.fim - a.inicio) || a.inicio - b.inicio)) {
+    const antigo = porChave.get(n.chave)
+    if (antigo) {
+      if (!aberto(antigo.situacao)) continue
+      // Encolheu no lugar: o pedaço que ele soltou também é resto de pergunta que já existia.
+      if (semSessao(antigo) && Date.parse(String(antigo.fim)) > n.fim) retirados.push(antigo)
+      if (Date.parse(String(antigo.fim)) !== n.fim)
+        await tx`update item_confirmacao set fim = ${new Date(n.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)} where id = ${antigo.id}`
+      perguntas.push(n)
+      continue
+    }
+    const herda = vivos.find((a) => aberto(a.situacao) && derivadoDeBuraco(a) && cruzam(trechoDoItem(a), n)) ?? retirada(n)
+    if (await inserir(n, herda)) perguntas.push(n)
+  }
+
+  // Buracos: de dia que já passou e em que houve alguma sessão (ou já se perguntou). Cada pergunta aberta encolhe ou
+  // cresce no lugar (mesmo item, mesmo prazo): não há troca que possa perder um intervalo.
+  for (const dia of dias.filter((d) => d < hoje && util(d))) {
+    const velhos = vivos.filter((a) => aberto(a.situacao) && derivadoDeBuraco(a) && String(a.dia) === dia)
+    if (!antigos.some((a) => a.tipo === 'buraco' && String(a.dia) === dia) && !ocupados.some((o) => diaLocal(o.inicio, e.fuso) === dia)) continue
+    const livres = buracos([...ocupados, ...perguntas, ...encerrados], dia, e)
+    const sobreposto = (a: { inicio: number; fim: number }, b: { inicio: number; fim: number }) => Math.min(a.fim, b.fim) - Math.max(a.inicio, b.inicio)
+    const destino = new Map<Record<string, unknown>, { inicio: number; fim: number }>()
+    for (const v of velhos) {
+      const t = trechoDoItem(v)
+      const [melhor] = livres.filter((b) => cruzam(t, b) && ![...destino.values()].includes(b)).sort((a, b) => sobreposto(b, t) - sobreposto(a, t))
+      if (melhor) destino.set(v, melhor)
+    }
+    const sobras = velhos.filter((v) => !destino.has(v))
+    await retirar(sobras)
+    abertos.set(dia, (abertos.get(dia) ?? 0) - sobras.length)
+    const chaveLivre = (inicio: number, minha?: unknown) => {
+      let chave = `buraco:${new Date(inicio).toISOString()}`
+      while (chave !== minha && porChave.has(chave)) chave += '+'
+      return chave
+    }
+    const doBuraco = (b: { inicio: number; fim: number }, chave: string): ItemNovo => ({
+      dia,
+      inicio: b.inicio,
+      fim: b.fim,
+      tipo: 'buraco',
+      chave,
+      texto: `${faixa(b.inicio, b.fim, e.fuso)} sem registro`,
+      pista: 'intervalo na jornada sem nenhuma sessão',
+      setor_id: meuSetor,
+      sugestao: { minutos: Math.round((b.fim - b.inicio) / 60_000) },
+    })
+    for (const [v, b] of destino) {
+      const t = trechoDoItem(v)
+      if (t.inicio === b.inicio && t.fim === b.fim) continue
+      const n = doBuraco(b, t.inicio === b.inicio ? String(v.chave_derivacao) : chaveLivre(b.inicio, v.chave_derivacao))
+      porChave.set(n.chave, v)
+      await tx`update item_confirmacao set inicio = ${new Date(b.inicio).toISOString()}, fim = ${new Date(b.fim).toISOString()}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)}, chave_derivacao = ${n.chave} where id = ${String(v.id)}`
+    }
+    for (const b of livres.filter((b) => ![...destino.values()].includes(b)).sort((a, b) => b.fim - b.inicio - (a.fim - a.inicio) || a.inicio - b.inicio)) {
+      const n = doBuraco(b, chaveLivre(b.inicio))
+      // O pedaço que sai de um item que já existia (partido ao meio, ou ainda não coberto) é resto dele.
+      if (await inserir(n, velhos.find((v) => cruzam(trechoDoItem(v), b)) ?? retirada(b))) porChave.set(n.chave, {})
+    }
   }
   return { itens, expirados }
 }

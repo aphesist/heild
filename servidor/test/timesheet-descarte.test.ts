@@ -51,7 +51,7 @@ describe('descarte do item de confirmação', () => {
     await recusa('timesheet.confirmar', { item_id: 'ic-x2' }, 'Este item já saiu como “não era trabalho”.')
 
     await item('ic-x3', '06:00', '06:30')
-    await banco()`update item_confirmacao set situacao = 'expirado' where id = 'ic-x3'`
+    await banco()`update item_confirmacao set situacao = 'expirado', expira_em = now() - interval '1 day' where id = 'ic-x3'`
     await recusa('timesheet.descartar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
     await recusa('timesheet.confirmar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
     expect((await ler('ic-x3')).situacao).toBe('expirado')
@@ -133,12 +133,12 @@ describe('descarte do item de confirmação', () => {
     await reabrir('ic-x5')
   })
 
-  it('a sessão do item já descartada: o item fecha como "não era trabalho"', async () => {
+  it('descartar a sessão fecha a pergunta sobre ela como "não era trabalho"', async () => {
     await sessao('ss-x6', '07:30', '08:00')
     await item('ic-x6', '07:30', '08:00', 'ss-x6')
     expect((await usar('timesheet.descartar', { sessao_id: 'ss-x6' })).status).toBe(200)
-    expect((await usar('timesheet.descartar', { item_id: 'ic-x6' })).status).toBe(200)
-    expect((await ler('ic-x6')).situacao).toBe('descartado')
+    expect(await ler('ic-x6')).toEqual({ situacao: 'descartado', resultado: 'descartado na sessão', sessao_id: null })
+    await recusa('timesheet.descartar', { item_id: 'ic-x6' }, 'Este item já saiu como “não era trabalho”.')
   })
 
   it('a chamada direta ao repositório segue a mesma regra', async () => {

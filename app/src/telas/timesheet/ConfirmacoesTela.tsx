@@ -57,7 +57,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const pessoas = ts.pessoasDoSetor(setores ?? ts.permissoes.gere)
   const pendPorPessoa = pessoas.map((p) => ({ nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
   // A equipe confirma em dia? (30 dias): pelos itens resolvidos.
-  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao))
+  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao) && i.resultado !== 'recalculado')
   const quando = (i: ItemConfirmacao) => String(i.extras?.resolvido_em ?? i.atualizado_em)
   const noDia = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= i.dia).length
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
@@ -67,7 +67,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   // Item que vence com a aba aberta não some calado. O que já chegou vencido não estava na lista.
   const listados = dias.flatMap((d) => doDia(d).mostrar).filter((i) => i.situacao === 'pendente' || i.situacao === 'marcado')
   useEffect(() => {
-    const n = ts.itens.filter((i) => i.situacao === 'expirado' && abertosNaTela.current.has(i.id)).length
+    const n = ts.itens.filter((i) => i.situacao === 'expirado' && i.resultado !== 'recalculado' && abertosNaTela.current.has(i.id)).length
     abertosNaTela.current = new Set(listados.map((i) => i.id))
     if (n) loja.toast(n === 1 ? '1 item venceu e saiu da lista: passaram os 7 dias' : `${n} itens venceram e saíram da lista: passaram os 7 dias`)
   })
@@ -218,6 +218,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
           fim={corrigir.fim ?? new Date(Date.parse(corrigir.inicio) + (corrigir.sugestao?.minutos ?? 15) * 60000).toISOString()}
           sugestao={corrigir.sugestao ?? undefined}
           alternativa={corrigir.alternativa_cliente_id}
+          intervalo={(corrigir.tipo === 'buraco' || corrigir.tipo === 'sem_pista') && corrigir.fim ? { inicio: corrigir.inicio, fim: corrigir.fim } : null}
           onFechar={() => setCorrigir(null)}
           onSalvar={(partes) => !!executar(() => repos.itensConfirmacao.confirmar(corrigir.id, partes), { sucesso: partes.length > 1 ? 'Dividido entre dois clientes' : 'Confirmado com a correção' })}
         />

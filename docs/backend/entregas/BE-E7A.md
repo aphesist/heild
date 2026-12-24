@@ -509,8 +509,8 @@ A BE-E6 viu o `s06-timesheet` parar no "Classificar". Duas causas, na derivaçã
 | Causa | O que foi feito |
 |---|---|
 | O relógio: "dia passado" era comparado com o relógio do processo, e o dia da demonstração (18/11/2026) já passou. Bastava o relógio da derivação rodar no meio do roteiro | `hojeDoTimesheet` (`base.ts`): na demonstração o dia de referência é o `HOJE_TS` da tela; fora dela, o relógio. Vale na derivação (relógio, fechar, reconstruir) e na cobertura |
-| O item em dobro: os itens só se comparavam por `chave_derivacao`; o item da semente (sem chave) ou de outro tipo não era visto | O "sem registro" desconta o que outro item aberto já pergunta e o "sem registro" já respondido |
-| Garantia no banco | `20261224120000_e7a_sem_registro_uma_vez.sql`: restrição de exclusão (pessoa e intervalo) entre `buraco` e `sem_pista` abertos, adiada até o fim da transação. Antes, vence as repetidas abertas já gravadas (fica a marcada pela pessoa; depois, a que não veio da derivação) e a aberta que outra já respondida cobre. Confirmado e descartado não mudam |
+| O item em dobro: os itens só se comparavam por `chave_derivacao`; o item da semente (sem chave) ou de outro tipo não era visto | O "sem registro" desconta o que outro item aberto já pergunta e o que já foi respondido (ver "O invariante das perguntas") |
+| Garantia no banco | `20261224120000_e7a_sem_registro_uma_vez.sql`: restrição de exclusão (pessoa e intervalo) entre `buraco` e `sem_pista` abertos, adiada até o fim da transação. Antes, vence as repetidas abertas já gravadas (fica a marcada pela pessoa; depois, a que não veio da derivação) e a aberta que outra já respondida cobre; vencem como `recalculado` e soltam a chave. Confirmado e descartado não mudam |
 
 **O contador de pendências que faltava** (também medido pela BE-E6) é o mesmo relógio em outro ponto. Os itens da semente vencem de 20 a 26/11, e a limpeza (no primeiro passo do relógio do servidor e a cada hora) e o "reconstruir" comparavam o prazo com o relógio real: venciam todos os pendentes. Na tela, com o passo caindo entre o "resetar" e a leitura das abas: aba sem número, "0 pendentes", 6 itens `expirado` no banco, e continuava assim 8 s depois (30 s numa medida anterior). `agoraDoTimesheet` (`base.ts`) passa o prazo para o relógio da demonstração, na limpeza, no reconstruir e na criação do item; com ele, a mesma medida traz o número `6`. Não é só do roteiro: qualquer demonstração com o servidor rodando perdia os itens da semente no primeiro passo. Os que já tiverem vencido só voltam regravando a semente.
 
@@ -528,30 +528,80 @@ Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mu
 |---|---|
 | Parada em Confirmações e um item vence | O item sai da lista e a tela avisa uma vez: "1 item venceu e saiu da lista: passaram os 7 dias" (ou "2 itens venceram e saíram da lista: ..."). O que já chegou vencido não avisa |
 | Confirma um item que já venceu (correção aberta) | "Este item venceu: passaram os 7 dias." |
+| O item saiu porque o período foi recalculado | Sem aviso de 7 dias; a resposta atrasada recebe "O período foi recalculado: veja a pergunta nova." e o item não conta como "expirado em 7 dias" |
 | "Não era trabalho" antes de a mudança chegar | Quem decide é o servidor. Aparece o aviso otimista ("Fora da contagem") e, em seguida, "Não foi gravado: Este item venceu: ..." ou "... já foi confirmado: o tempo segue contando." A linha volta a mostrar o que valeu |
 
 ## Descartar só a pergunta aberta
 
 `timesheet.descartar` aceitava item já confirmado (ou vencido): o item passava a "não era trabalho" com a sessão confirmada ainda contando. Agora só `pendente` e `marcado` se descartam, e a recusa diz o estado (`exigirItemAberto`, ao lado do repositório, que a confirmação também usa). Recusa também quando o tempo já foi confirmado direto na sessão do item. Quando a sessão do item foi trocada por lançamento ou recálculo, o descarte continua valendo: é o que o aplicativo manda fazer com esse item.
 
-**Estado misto já gravado.** A semente não cria nenhum (só o uso cria). A migração devolve a `confirmado` o item `descartado` que guarda sessão confirmada e não descartada; nenhuma hora muda. No HEILD-BACKEND não consultei; para contar antes de aplicar:
+**Estado misto já gravado.** A semente não cria nenhum (só o uso cria). A migração devolve a `confirmado` o item `descartado` cuja sessão (ou quem a substituiu) segue viva e confirmada; nenhuma hora muda. No HEILD-BACKEND não consultei; para contar antes de aplicar:
 
 ```sql
 select i.escritorio_id, i.id from item_confirmacao i
 join sessao_trabalho s on s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
 where i.situacao = 'descartado' and s.confianca = 'confirmada' and s.substituida_por is distinct from 'descartada';
+-- A migração ainda segue a cadeia de substituição e pula mês fechado: pode acertar menos do que isto.
 ```
 
 O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) não guarda `sessao_id`, não entra nessa conta e a migração não o muda.
 
-**Confirmar a sessão fecha a pergunta** (decisão da coordenação). Confirmar, corrigir ou ter a contestação aceita fecha, na mesma operação, os itens abertos ligados à sessão: `confirmado`, "confirmado pela sessão", com o `sessao_id` da sessão nova. Sem isso o item sem sugestão ficava sem resposta possível até vencer. Nenhuma hora muda por causa do fechamento. A migração fecha do mesmo jeito os que já estavam presos. Descartar a sessão direto não fecha o item: ele continua podendo ser descartado.
+**Hora confirmada não sai pelo item.** Item aberto ligado a sessão confirmada ou contestada (o "não era esta" sobre ela) recusa o descarte: "Este tempo já está confirmado: para mudar, corrija o item ou conteste a sessão."
+
+**A sessão resolvida fecha a pergunta** (decisão da coordenação). Nenhuma hora muda por causa do fechamento.
+
+| O que aconteceu com a sessão | O item aberto ligado a ela |
+| --- | --- |
+| Confirmada, corrigida ou contestação aceita | `confirmado`, "confirmado pela sessão", com o `sessao_id` novo |
+| Descartada ("não era trabalho", anomalia descartada) | `descartado`, "descartado na sessão" |
+| Contestação recusada | `confirmado`, "mantido pela gestão: <motivo>" |
+
+## O invariante das perguntas
+
+**Cada minuto de um dia que já passou, dentro dos 7 dias, está em uma destas situações: coberto por uma sessão; respondido por uma pessoa (confirmado ou "não era trabalho"); ou debaixo de exatamente uma pergunta aberta.** Vencido por recálculo não é resposta. Minuto respondido não volta a ser perguntado; minuto sem resposta não fica órfão.
+
+Como a derivação cumpre:
+
+- A pergunta "sem registro" **encolhe ou cresce no lugar** (mesmo item, mesmo prazo, mesma marca). Não há vencer um item e torcer para o substituto entrar.
+- Resposta é: item `confirmado` ou `descartado` de qualquer tipo, sessão descartada pela pessoa e item vencido no prazo. Para o portal, também o que ela lançou ou confirmou.
+- Item que sai por recálculo leva `resultado = 'recalculado'` e solta a chave; o mesmo começo pode ser perguntado de novo.
+- O resto de uma pergunta que já existia entra mesmo com o dia no teto (`itens_dia`) e herda o prazo dela.
+
+O que fica de fora, por regra:
+
+| Caso | Por quê |
+| --- | --- |
+| Menos de 10 minutos seguidos sem nada não se pergunta | Regra do 05, já existia |
+| O teto do dia vale para pergunta **nova**. Tempo que uma sessão cobriu e depois deixou de cobrir (lançamento apagado) conta como novo | O teto é do 05 ("no máximo 8 por dia"); sem ele a lista não tem limite |
+| Lançamento manual apagado não é resposta: o tempo volta a ser perguntado. Sessão medida descartada é resposta | Apagar um lançamento é desfazer um registro; "não era trabalho" no medido é a pessoa falando do tempo |
+| O portal de um cliente durante a sessão **medida ou estimada** de outro continua sendo perguntado | É a ambiguidade que o 05 manda perguntar; sobre hora lançada ou confirmada ele não aparece |
+| Dia sem sessão nenhuma e sem pergunta anterior não se pergunta | Folga e ausência, como antes |
+| Confirmar só uma parte do "sem registro" responde o intervalo inteiro | Decisão da coordenação: a gaveta diz antes do botão "os outros 25 min ficam como não trabalhados", e isso fica no `resultado` do item. Vale só para `buraco` e `sem_pista` |
+
+**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos, confirmações inteiras e parciais, correções, descartes de item e de sessão, "não era esta", contestações aceitas e recusadas, prazo que passa e derivações repetidas; depois de cada derivação confere o invariante minuto a minuto e que nem ela nem o descarte de item mudam hora confirmada. Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`). Os roteiros da releitura são casos com nome em `timesheet-perguntas.test.ts`.
+
+## Mês fechado e a migração
+
+Os três acertos de estado (devolver a `confirmado`, fechar a pergunta de sessão confirmada, fechar a de contestação recusada) **não tocam mês fechado**. As duas limpezas de repetidas "sem registro" tocam, porque sem elas a restrição não nasce: só item aberto vira `expirado`, e nenhuma hora muda.
+
+Relatórios: nenhum relatório do servidor lê `item_confirmacao` (`pacotes/timesheet/src/relatorios.ts`), então rentabilidade, custo e fechamento de mês fechado não mudam. O que muda é a tela de Confirmações, que conta perguntas **abertas** por pessoa sem olhar o mês: uma repetida de mês fechado sai do contador. No HEILD-BACKEND não consultei; para saber antes de aplicar:
+
+```sql
+select i.escritorio_id, i.usuario_id, count(*) from item_confirmacao i
+join fechamento_timesheet f on f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM')
+where i.tipo in ('buraco','sem_pista') and i.situacao in ('pendente','marcado')
+group by 1, 2;
+```
 
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta (decisão da coordenação) |
+| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta; a sessão resolvida fecha a pergunta; o descarte não apaga hora confirmada; o resto da confirmação parcial |
+| `app/src/dados/timesheet-tempo.ts` | `minutosDeFora` e `textoDoResto` |
+| `app/src/telas/timesheet/acoes.tsx` e `ConfirmacoesTela.tsx` | o aviso do resto na gaveta; recalculado fora do aviso e da conta de "expirou" |
+| `servidor/src/executor/executor.ts` | a violação de `e7a_sem_registro_uma_vez` → `REGRA_DE_NEGOCIO` |
 | `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto` |
 | `app/src/telas/timesheet/ConfirmacoesTela.tsx` | o aviso de item que venceu com a aba aberta (decisão da coordenação) |
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | `veCustoHora`; evento de tempo, de ausência e de vínculo da extensão como dado da pessoa; recorte do custo em `projetarLinha`; `ausencia` na janela; o Colaborador busca só o próprio; o delta do cliente sem ids; a ausência de colega como `ausente` |
@@ -575,7 +625,7 @@ O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) 
 | `app/src/nucleo/banco/api.ts` (BE-SYNC) | as três marcas na fila; a linha que o servidor não devolveu sai do cache; `recusados` do lote vira aviso; `pulso_portal` em `LISTA_DA_TABELA`, sem perder o que a fotografia da demonstração já trouxe |
 | `pacotes/dominio/src/index.ts` | exporta `novoId` |
 | `app/src/telas/timesheet/{dados.ts, acoes.tsx, MeuTempoTela.tsx}` e `modelo/entidades.ts` | o texto do ajuste depois da recusa (`contestacao.ajuste` e `.volta`) |
-| `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo" |
+| `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo"; tira essa interceptação antes de fechar (um pedido em voo derrubava o roteiro depois das 80 checagens) |
 | `app/scripts/s06b-lancamento-manual.cjs` | a cópia de ontem vai para um horário livre antes de repetir |
 | `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro |
 | `app/src/nucleo/banco/api.ts` e `traducao.ts` (BE-SYNC), na leitura do #83 | validade na fila (`vale_ms` → `vence`); a recusa da tradução (`ErroRegra`) chega à tela; mensagem da porta genérica |

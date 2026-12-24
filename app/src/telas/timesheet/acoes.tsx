@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { atividadesInternas, catalogoTs, ehInterna, rotuloAtividade, setorDaAtividade } from '@/dados/timesheet-catalogo'
-import { agoraDemo, diaDe, dh, duracaoMin, fmtH, hm, minHora } from '@/dados/timesheet-tempo'
+import { agoraDemo, dh, diaDe, duracaoMin, fmtH, hm, minHora, minutosDeFora, textoDoResto } from '@/dados/timesheet-tempo'
 import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nucleo/repositorios'
 import { useNavegacao } from '@/ambiente/loja'
@@ -18,7 +18,7 @@ const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.i
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
 
 /** Corrigir, dividir ou classificar um intervalo (05, 5.2): tudo em lista, nunca texto livre. */
-export function Corrigir({ titulo, descricao, inicio, fim, sugestao, alternativa, onFechar, onSalvar, permitirSemFim }: { titulo: string; descricao: string; inicio: string; fim?: string | null; sugestao?: { cliente_id?: string | null; atividade_id?: string | null }; alternativa?: string | null; onFechar: () => void; onSalvar: (partes: Parte[]) => boolean | void; permitirSemFim?: boolean }) {
+export function Corrigir({ titulo, descricao, inicio, fim, sugestao, alternativa, onFechar, onSalvar, permitirSemFim, intervalo }: { titulo: string; descricao: string; inicio: string; fim?: string | null; sugestao?: { cliente_id?: string | null; atividade_id?: string | null }; alternativa?: string | null; onFechar: () => void; onSalvar: (partes: Parte[]) => boolean | void; permitirSemFim?: boolean; /** Só na pergunta \"sem registro\": o intervalo que ela fez, para dizer o que acontece com o resto. */ intervalo?: { inicio: string; fim: string } | null }) {
   const ts = useTimesheet()
   const dia = diaDe(inicio)
   const clientes = ts.clientes.filter((c) => !c.arquivado_em)
@@ -33,10 +33,11 @@ export function Corrigir({ titulo, descricao, inicio, fim, sugestao, alternativa
   const [cliente2, setCliente2] = useState(alternativa ?? clientes.find((c) => c.id !== cliente)?.id ?? '')
   const [atividade2, setAtividade2] = useState(atividade)
   const invalido = ini >= f || (modo === 'dividir' && (corte <= ini || corte >= f || !cliente2)) || (modo !== 'interno' && !cliente)
+  const parte = (c: string | null, a: string, de: string, ate: string): Parte => ({ cliente_id: c, atividade_id: a, rotulo: rotuloAtividade(a), inicio: dh(dia, de), fim: dh(dia, ate), setor_id: setorDaAtividade(a) })
+  const montar = () => (modo === 'interno' ? [parte(null, interno, ini, f)] : modo === 'dividir' ? [parte(cliente, atividade, ini, corte), parte(cliente2, atividade2, corte, f)] : [parte(cliente, atividade, ini, f)])
+  const fora = intervalo && !invalido ? minutosDeFora(intervalo, montar()) : 0
   const salvar = () => {
-    const parte = (c: string | null, a: string, de: string, ate: string): Parte => ({ cliente_id: c, atividade_id: a, rotulo: rotuloAtividade(a), inicio: dh(dia, de), fim: dh(dia, ate), setor_id: setorDaAtividade(a) })
-    const partes = modo === 'interno' ? [parte(null, interno, ini, f)] : modo === 'dividir' ? [parte(cliente, atividade, ini, corte), parte(cliente2, atividade2, corte, f)] : [parte(cliente, atividade, ini, f)]
-    if (onSalvar(partes) !== false) onFechar()
+    if (onSalvar(montar()) !== false) onFechar()
   }
   const opcoesClientes = clientes.map((c) => ({ valor: c.id, rotulo: c.nome }))
   return (
@@ -84,6 +85,11 @@ export function Corrigir({ titulo, descricao, inicio, fim, sugestao, alternativa
         </>
       )}
       <p className="text-muted-foreground text-xs">Nada se apaga: a correção vira sessão nova confirmada e a anterior fica guardada como substituída.</p>
+      {fora > 0 && (
+        <p className="bg-sunken rounded-lg px-3 py-2 text-sm" data-testid="ts-resto">
+          Ao confirmar, {textoDoResto(fora)}.
+        </p>
+      )}
     </GavetaFormulario>
   )
 }

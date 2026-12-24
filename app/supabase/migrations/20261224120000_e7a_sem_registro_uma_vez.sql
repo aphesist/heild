@@ -1,26 +1,59 @@
 -- O mesmo intervalo não vira duas perguntas "sem registro" abertas da mesma pessoa. A derivação já
 -- desconta o que está em outro item; aqui o banco garante, seja qual for a ordem das escritas.
 
+-- Os três acertos de item abaixo não tocam mês fechado e não mudam hora nenhuma.
+
 -- O item que ficou "não era trabalho" depois de confirmado (o descarte aceitava item já respondido):
--- a sessão confirmada segue contando, então o item volta a dizer isso. Nenhuma hora muda.
-update public.item_confirmacao i set situacao = 'confirmado', resultado = concat_ws(' ', s.atividade_id, s.rotulo)
-from public.sessao_trabalho s
-where i.situacao = 'descartado' and s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
-  and s.confianca = 'confirmada' and s.substituida_por is distinct from 'descartada';
+-- se o tempo dele segue confirmado (a sessão, ou quem a substituiu), o item volta a dizer isso.
+with recursive cadeia as (
+  select i.escritorio_id, i.id as item_id, s.substituida_por, s.confianca, s.cortada_por_sessao_id, s.atividade_id, s.rotulo, 0 as passo
+  from public.item_confirmacao i
+  join public.sessao_trabalho s on s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
+  where i.situacao = 'descartado'
+  union all
+  select c.escritorio_id, c.item_id, s.substituida_por, s.confianca, s.cortada_por_sessao_id, s.atividade_id, s.rotulo, c.passo + 1
+  from cadeia c
+  join public.sessao_trabalho s on s.escritorio_id = c.escritorio_id and s.id = c.substituida_por
+  where c.cortada_por_sessao_id is null and c.passo < 50
+)
+update public.item_confirmacao i set situacao = 'confirmado', resultado = concat_ws(' ', c.atividade_id, c.rotulo)
+from cadeia c
+where c.escritorio_id = i.escritorio_id and c.item_id = i.id and c.substituida_por is null and c.confianca = 'confirmada'
+  and not exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'));
 
 -- A pergunta que ficou aberta com a sessão dela já confirmada não tinha como ser respondida: fecha como
--- o app passa a fechar na hora da confirmação.
-update public.item_confirmacao i set situacao = 'confirmado', resultado = 'confirmado pela sessão', sessao_id = n.id
+-- o app passa a fechar na hora da confirmação. Só se a confirmação ainda vale.
+with recursive cadeia as (
+  select i.escritorio_id, i.id as item_id, s.id as sessao, s.substituida_por, s.confianca, s.origem, s.cortada_por_sessao_id, 0 as passo
+  from public.item_confirmacao i
+  join public.sessao_trabalho s on s.escritorio_id = i.escritorio_id and s.id = i.sessao_ref_id
+  where i.situacao in ('pendente','marcado')
+  union all
+  select c.escritorio_id, c.item_id, s.id, s.substituida_por, s.confianca, s.origem, s.cortada_por_sessao_id, c.passo + 1
+  from cadeia c
+  join public.sessao_trabalho s on s.escritorio_id = c.escritorio_id and s.id = c.substituida_por
+  where c.cortada_por_sessao_id is null and c.passo < 50
+)
+update public.item_confirmacao i set situacao = 'confirmado', resultado = 'confirmado pela sessão', sessao_id = c.sessao
+from cadeia c
+where c.escritorio_id = i.escritorio_id and c.item_id = i.id and c.passo > 0 and c.substituida_por is null and c.confianca = 'confirmada' and c.origem = 'confirmacao'
+  and not exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'));
+
+-- Contestação recusada: a sessão fica como está e só o Gestor a muda; a pergunta sobre ela fecha junto.
+update public.item_confirmacao i set situacao = 'confirmado', sessao_id = s.id,
+  resultado = 'mantido pela gestão' || coalesce(': ' || nullif(s.contestacao ->> 'motivo_recusa', ''), '')
 from public.sessao_trabalho s
-join public.sessao_trabalho n on n.escritorio_id = s.escritorio_id and n.id = s.substituida_por and n.origem = 'confirmacao'
 where i.situacao in ('pendente','marcado') and s.escritorio_id = i.escritorio_id and s.id = i.sessao_ref_id
-  and s.cortada_por_sessao_id is null;
+  and s.substituida_por is null and s.contestacao ->> 'status' = 'recusada'
+  and not exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = i.escritorio_id and f.competencia = to_char(i.dia, 'YYYY-MM'));
 
 -- Antes da restrição, as repetidas que já existam. Daqui para baixo só item aberto muda (vence, o que
--- não muda hora de ninguém): o respondido fica como está, com a sessão que a pessoa gravou.
+-- não muda hora de ninguém): o respondido fica como está, com a sessão que a pessoa gravou. Vale também
+-- em mês fechado, sem o que a restrição não nasceria. A repetida vence como recalculada, não por prazo,
+-- e solta a chave: o pedaço que ela cobria e a outra não cobre volta a ser perguntado.
 
 -- 1. A pergunta aberta que outra, já respondida, cobre por inteiro.
-update public.item_confirmacao a set situacao = 'expirado'
+update public.item_confirmacao a set situacao = 'expirado', resultado = 'recalculado', chave_derivacao = null
 where a.tipo in ('buraco','sem_pista') and a.situacao in ('pendente','marcado') and a.fim > a.inicio and exists (
   select 1 from public.item_confirmacao r
   where r.escritorio_id = a.escritorio_id and r.usuario_id = a.usuario_id and r.id <> a.id
@@ -38,7 +71,7 @@ begin
     where tipo in ('buraco','sem_pista') and situacao in ('pendente','marcado') and usuario_id is not null and fim > inicio
     order by escritorio_id, usuario_id, (situacao <> 'marcado'), (chave_derivacao is not null), criado_em, id
   loop
-    update public.item_confirmacao set situacao = 'expirado'
+    update public.item_confirmacao set situacao = 'expirado', resultado = 'recalculado', chave_derivacao = null
     where escritorio_id = r.escritorio_id and id = r.id and exists (
       select 1 from public.item_confirmacao o
       where o.escritorio_id = r.escritorio_id and o.usuario_id = r.usuario_id and o.id <> r.id
