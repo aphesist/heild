@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { setMaxListeners } from 'node:events'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdaptadorApi } from '../../app/src/nucleo/banco/api'
@@ -800,7 +801,8 @@ describe('decisão de cartão não vai depois', () => {
   }, 15_000)
 
   it('no Financeiro, sem rede: "Cliente aceitou no app" e a assinatura do aditivo não vão quando ela volta', async () => {
-    const { decidirCartaoFin } = await import('../../app/src/telas/financeiro/cartoes')
+    // Telas não entram na conferência de tipos do servidor: o caminho só se sabe ao rodar.
+    const { decidirCartaoFin } = (await import(/* @vite-ignore */ path.resolve(import.meta.dirname, '../../app/src/telas/financeiro/cartoes.ts'))) as { decidirCartaoFin: (id: string, d: 'aprovar', ctx: never) => void }
     doServidor = {
       servico_avulso: [linha('av-1', { cliente_id: 'c1', descricao: 'Certidão', valor: 100, situacao: 'proposto', origem: 'pedido' })],
       contrato_honorarios: [linha('ch-1', { cliente_id: 'c1', numero: 'CT-1', versao: 1, situacao: 'ativo' })],
