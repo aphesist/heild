@@ -22,6 +22,7 @@ import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -112,7 +113,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
         integrante: 'i-bpo',
         titulo: `Sugerir o próximo lote de ${e.nome}`,
         cliente: e.nome,
-        inicio: `Vou juntar as ${contaIds.length} conta${contaIds.length > 1 ? 's' : ''} já conferida${contaIds.length > 1 ? 's' : ''} de ${e.nome} na janela das ${e.perfil.janela.abertura}. Não confiro, não mando e não aprovo.`,
+        inicio: `Vou juntar ${contaIds.length === 1 ? 'a conta já conferida' : `as ${contaIds.length} contas já conferidas`} de ${e.nome} na janela das ${e.perfil.janela.abertura}. Não confiro, não mando e não aprovo.`,
         etapas: ['Lendo as contas conferidas', 'Checando a janela e o limite da alçada', 'Pondo no próximo lote'],
         fim: { texto: `Lote sugerido para ${e.nome}: ${contaIds.length} conta${contaIds.length > 1 ? 's' : ''}. O Gestor do BPO confere o total e manda ao cliente.`, aviso: `Contas a Pagar sugeriu o lote de ${e.nome}` },
         efeito: { tipo: 'sugerir_lote', clienteId: e.clienteId, contaIds },
@@ -511,7 +512,7 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
   const teto = config?.teto_whatsapp ?? 3_000
   const rotulo = {
     aguardando: `aguardando ${podem.map((p) => p.nome.split(' ')[0]).join(l.aprovadores_necessarios > 1 ? ' e ' : ' ou ') || 'o aprovador'}`,
-    parcial: `${l.aprovacoes.length} de ${l.aprovadores_necessarios} aprovações`,
+    parcial: `${l.aprovacoes.length} de ${plural(l.aprovadores_necessarios, 'aprovação', 'aprovações')}`,
     aprovado: l.modo_pagamento === 'M1' ? 'aprovado · o cliente libera no banco' : 'aprovado · agendado por API no vencimento',
     liberado: 'liberado no banco',
     recusado: 'recusado',
@@ -752,7 +753,7 @@ function LancarConta({ aberta, onFechar, empresas }: { aberta: boolean; onFechar
       </Campo>
       <Campo rotulo="Chegou por">{(id) => <CampoEscolha id={id} valor={r.origem} onMudar={(v) => setR((x) => ({ ...x, origem: v }))} opcoes={['e-mail', 'WhatsApp', 'app', 'DDA', 'recorrente'].map((o) => ({ valor: o, rotulo: o }))} />}</Campo>
       {empresa?.erp.modo === 'E2' && <p className="text-muted-foreground text-xs">{empresa.erp.provedor} em modo arquivo: a conta entra no checklist “lançar no ERP”.</p>}
-      {empresa && limitesDa(empresa).dia && <p className="text-muted-foreground text-xs">Limite diário da alçada aceita: {brl(limitesDa(empresa).dia ?? 0)}.</p>}
+      {empresa && !!limitesDa(empresa).dia && <p className="text-muted-foreground text-xs">Limite diário da alçada aceita: {brl(limitesDa(empresa).dia ?? 0)}.</p>}
     </GavetaFormulario>
   )
 }

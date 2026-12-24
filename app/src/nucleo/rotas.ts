@@ -111,10 +111,20 @@ export function destinoInicial(): Destino | null {
 /** O endereço que corresponde ao que está na tela agora. */
 export const rotaAtual = () => (base ? destinoParaHash(composta()!) : '')
 
+/** O endereço pediu o que a pessoa não pode ver: volta a dizer onde ela está, sem criar um passo para o Voltar cair de novo. */
+export function acertarEndereco() {
+  if (!base || typeof window === 'undefined' || paginaDoHash() !== 'sistema' || rotaAtual() === window.location.hash) return
+  window.history.replaceState(null, '', rotaAtual())
+  avisar()
+}
+
 /** A Plataforma informa onde a pessoa está. */
 export function definirRotaBase(d: Destino) {
+  const primeira = !base
   base = d
-  escrever()
+  // Ao abrir, o endereço só é completado (ou trocado, se era negado): não é um passo no histórico.
+  if (primeira) acertarEndereco()
+  else escrever()
 }
 
 /** As gavetas informam o item aberto (ou `undefined` ao fechar). */

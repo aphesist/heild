@@ -7,6 +7,7 @@ import { Input, Label, Textarea } from '@/components/ui/input'
 import { Orb } from '@/components/ui/orb'
 import type { Integrante } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 type Passo = 'descrever' | 'propondo' | 'proposta' | 'revisao'
 
@@ -327,7 +328,7 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
               <Orb cor={cor} tamanho={48} />
               <div className="min-w-0">
                 <div className="font-medium">{nome}</div>
-                <div className="text-muted-foreground text-sm">{proposta.setores.join(' e ')} · {ferramentas.size} ferramentas · {proposta.gatilhos.length} gatilhos</div>
+                <div className="text-muted-foreground text-sm">{proposta.setores.join(' e ')} · {plural(ferramentas.size, 'ferramenta', 'ferramentas')} · {plural(proposta.gatilhos.length, 'gatilho', 'gatilhos')}</div>
               </div>
             </div>
             <div className="bg-sunken flex gap-3 rounded-md p-3 text-sm">

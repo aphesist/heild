@@ -2,6 +2,7 @@ import { BellSimpleSlashIcon, BellIcon, ChatCircleTextIcon, ChecksIcon, GearSixI
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Button } from '@/components/ui/button'
 import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
@@ -118,7 +119,7 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
         <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
-        {mostrando.canal === 'push' && mostrando.corpo && <span data-corte-livre className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
+        {mostrando.canal === 'push' && mostrando.corpo && <TextoLinha className="text-muted-foreground text-xs">{mostrando.corpo}</TextoLinha>}
         {mostrando.canal === 'whatsapp' && <span className="text-muted-foreground block text-xs">O conteúdo fica no app (nunca no texto do WhatsApp).</span>}
       </span>
     </button>

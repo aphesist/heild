@@ -82,7 +82,10 @@ export function gravarS08a(perfilId: string, mudar: (x: ExtrasS08a, p: BpoPerfil
   const p = banco.obter('bpo_perfil', perfilId)
   if (!p) throw new Error('Perfil BPO não encontrado.')
   const atual = extrasS08a(p)
-  return repos.bpo.perfis.atualizar(perfilId, { ...colunas, extras: { ...p.extras, s08a: mudar(atual, p) } }, op)
+  const novo = mudar(atual, p)
+  // Os prazos e o histórico que a tela mostrava, quando é esta mudança que os grava pela primeira vez.
+  const mostrava = { ...atual, ...(novo.versoes && { versoes: atual.versoes ?? [] }), ...(novo.sla_termos && { sla_termos: { ...slaPadrao, ...atual.sla_termos } }) }
+  return repos.bpo.perfis.atualizar(perfilId, { ...colunas, extras: { ...p.extras, s08a: novo } }, { ...op, padrao: { extras: { ...p.extras, s08a: mostrava } } })
 }
 
 /** "Prova" curta e estável para a trilha (no produto, o hash do pacote de evidências). */

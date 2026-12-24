@@ -44,7 +44,7 @@ export function FaixaVerComo() {
   const v = sessao?.verComo
   if (!v || !sessao.usuario) return null
   return (
-    <div role="status" className="bg-foreground text-background shadow-lg fixed top-2 left-1/2 z-[70] flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs">
+    <div role="status" className="bg-foreground text-background shadow-lg fixed top-2 left-1/2 z-(--camada-faixa) flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs">
       <EyeIcon className="size-3.5" />
       <span>
         Vendo como {rotuloPapel[v.papel]}

@@ -2,6 +2,7 @@ import { colecao, type RegistroS02 } from '@/dados/s02/colecao'
 import { societarioDe } from '@/dados/painel-abas'
 import * as exemplo from '@/dados/exemplo'
 import { fichas } from '@/ambiente/clientes'
+import type { VersaoPerfil } from '@/nucleo/modelo/entidades'
 
 /**
  * Dados do Societário que ainda não têm entidade no banco, no formato das
@@ -247,3 +248,7 @@ export interface Repetido extends RegistroS02 {
 }
 export const repetidosSemente = (): Repetido[] => [{ id: 'rp-c1', cliente_id: 'c1', arquivos: ['Contrato social consolidado.pdf', 'contrato social consolidado (1).pdf'], hash: '9f3c2a1' }]
 export const colRepetidos = colecao<Repetido>('repetidos', repetidosSemente)
+
+/** Uma marca por correção de digitação, com id: desfazer uma não apaga a marca da outra. O formato antigo guardava só a última. */
+export const correcoesDe = (v: VersaoPerfil): { id: string; por: string; em: string }[] =>
+  (v.extras?.correcoes as { id: string; por: string; em: string }[] | undefined) ?? (v.extras?.corrigido_por ? [{ id: 'antiga', por: String(v.extras.corrigido_por), em: String(v.extras.corrigido_em) }] : [])

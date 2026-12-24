@@ -630,7 +630,6 @@ const { entrar } = require('./lib/entrar.cjs')
     `repos.usuarios.reverter({ ...repos.usuarios.obter(dados), papel: 'colaborador' })`,
     `repos.usuarios.mover(dados, 'situacao', 'bloqueado')`,
     `repos.usuarios.arquivar(dados)`,
-    `repos.usuarios.desfazerCriacao(dados)`,
   ])
     portas.push(await nucleo(chamada, fern.id))
   const intacta = await contaDe(FERNANDA)

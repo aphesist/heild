@@ -46,15 +46,17 @@ export function SePode({ ferramenta, alvo, mostrarMotivo, children, senao = null
  * vira toast vermelho; sucesso pode mostrar toast com Desfazer.
  *
  *   const executar = useAcao()
- *   executar(() => repos.tarefas.mudarStatus(id, 'concluida'), { sucesso: 'Tarefa concluída', desfazer: () => repos.tarefas.reverter(antes) })
+ *   executar(() => repos.tarefas.mudarStatus(id, 'concluida'), { sucesso: 'Tarefa concluída', desfazer: true })
+ *
+ * `desfazer: true` devolve só o que a ação levou (ver nucleo/repositorios/desfazer.ts).
  */
 export function useAcao() {
   const loja = useLoja()
-  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: (resultado: R) => void } = {}): R | undefined => {
+  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: true } = {}): R | undefined => {
     try {
+      if (opcoes.sucesso && opcoes.desfazer) return loja.fazerComDesfazer(opcoes.sucesso, fazer)
       const r = fazer()
-      if (opcoes.sucesso && opcoes.desfazer) loja.toastDesfazer(opcoes.sucesso, () => opcoes.desfazer!(r))
-      else if (opcoes.sucesso) loja.toast(opcoes.sucesso)
+      if (opcoes.sucesso) loja.toast(opcoes.sucesso)
       return r
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : String(e))

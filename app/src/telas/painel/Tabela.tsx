@@ -1,8 +1,10 @@
 import { CheckIcon, MinusIcon, WarningIcon, XCircleIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { Situacao } from '@/dados/painel-abas'
-import { cn, textoDoNo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Tabela compacta dos widgets do Painel: rola de lado e para baixo dentro da caixa quando não cabe.
@@ -31,20 +33,14 @@ export function Tabela({ colunas, minimo = 480, children }: { colunas: { rotulo:
 /** Linha de lista dos widgets: ícone/selo à esquerda, texto, ação à direita. */
 export function Linha({ inicio, titulo, detalhe, fim, className }: { inicio?: ReactNode; titulo: ReactNode; detalhe?: ReactNode; fim?: ReactNode; className?: string }) {
   return (
-    <li className={cn('flex items-center gap-3 py-2 first:pt-0 last:pb-0', className)}>
+    <li className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0', className)}>
       {inicio}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm" title={textoDoNo(titulo) || undefined}>
-          {titulo}
-        </span>
-        {detalhe && (
-          <span className="text-muted-foreground block truncate text-xs" title={textoDoNo(detalhe) || undefined}>
-            {detalhe}
-          </span>
-        )}
+      <span className="min-w-0 flex-1 basis-20">
+        <TextoLinha className="text-sm">{titulo}</TextoLinha>
+        {detalhe && <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>}
       </span>
-      {/* O fim (selo, valor, ação) fica com no máximo 60% da linha: o título nunca some. */}
-      {fim && <span className="flex max-w-[60%] min-w-0 shrink-0 items-center justify-end gap-3">{fim}</span>}
+      {/* O fim (selo, valor, ação) fica com no máximo 60% da linha: o título nunca some. O limite é daqui; o do filho seria 60% dele mesmo (cortava "2 dias"). */}
+      {fim && <span className="ml-auto flex max-w-[60%] min-w-0 shrink-0 items-center justify-end gap-3 *:max-w-full!">{fim}</span>}
     </li>
   )
 }
@@ -73,7 +69,7 @@ export function IconeSituacao({ s, className }: { s: Situacao; className?: strin
 export function Dias({ dias }: { dias: number }) {
   return (
     <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs whitespace-nowrap tabular-nums', dias < 0 ? 'bg-destructive/12 text-foreground' : dias <= 30 ? 'bg-warning/15' : 'bg-sunken text-muted-foreground')}>
-      {dias < 0 ? `vencido há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${dias} dias`}
+      {dias < 0 ? `vencido há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${plural(dias, 'dia', 'dias')}`}
     </span>
   )
 }

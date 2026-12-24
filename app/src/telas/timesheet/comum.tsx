@@ -19,21 +19,23 @@ export function CabecalhoTs({ titulo, sub, papel, children }: { titulo: string; 
   const [aberto, setAberto] = useState<'exportar' | 'config' | 'core' | 'custo' | 'dominios' | 'termo' | 'reconstruir' | null>(null)
   const admin = papel === 'admin'
   return (
-    <header className="flex flex-wrap items-end gap-2">
-      <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+    <header className="flex flex-wrap items-end gap-x-4 gap-y-2">
+      <div className="min-w-0 grow basis-80">
         <h1 className="text-2xl font-light tracking-tight sm:text-3xl">{titulo}</h1>
         <p className="text-muted-foreground text-sm">{sub}</p>
       </div>
+      {/* Os controles andam juntos: cabem ao lado do título ou descem inteiros, nunca metade. */}
+      <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:[&_[data-so-icone]]:hidden">
       {children}
-      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setAberto('exportar')}>
-        <DownloadSimpleIcon /> Exportar
+      <Button size="sm" variant="ghost" className="rounded-full" aria-label="Exportar" title="Exportar" onClick={() => setAberto('exportar')}>
+        <DownloadSimpleIcon /> <span data-so-icone>Exportar</span>
       </Button>
       {papel !== 'colaborador' && (
         <Menu
           align="end"
           gatilho={
-            <Button size="sm" variant="outline" className="rounded-full">
-              <GearSixIcon /> Configurar
+            <Button size="sm" variant="outline" className="rounded-full" aria-label="Configurar" title="Configurar">
+              <GearSixIcon /> <span data-so-icone>Configurar</span>
             </Button>
           }
         >
@@ -66,6 +68,7 @@ export function CabecalhoTs({ titulo, sub, papel, children }: { titulo: string; 
           )}
         </Menu>
       )}
+      </div>
       {aberto === 'exportar' && <Exportar papel={papel} onFechar={() => setAberto(null)} />}
       {aberto === 'config' && <ConfiguracoesModulo onFechar={() => setAberto(null)} />}
       {aberto === 'core' && <ConectarCore onFechar={() => setAberto(null)} />}
@@ -102,7 +105,7 @@ export function TimesheetVazio() {
       icone={DatabaseIcon}
       className="h-full"
       titulo="Ainda não há tempo registrado"
-      descricao="O Timesheet começa a contar quando alguém abre uma tarefa no Painel ou atende no CRM. Este banco foi guardado antes do Timesheet existir: carregue os dados de exemplo para ver as quatro abas funcionando."
+      descricao="O Timesheet começa a contar quando alguém abre uma tarefa no Painel ou atende no CRM. Para ver as quatro abas funcionando, carregue os dados de exemplo."
       acao={
         <Button className="rounded-full" onClick={() => executar(() => semearTimesheet(), { sucesso: 'Dados de exemplo do Timesheet carregados' })}>
           <ClockCountdownIcon /> Carregar os dados de exemplo

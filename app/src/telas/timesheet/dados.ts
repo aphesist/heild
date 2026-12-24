@@ -112,6 +112,8 @@ export interface LinhaRent {
   honorario?: number | null
   variaveis: number
   custo: number
+  /** O custo-hora que entrou em `custo`; ausente quando há um por pacote e a linha junta os dois. */
+  custoHora?: number
   margem?: number
   pct?: number
   porSetor: { nome: string; h: number }[]
@@ -129,7 +131,8 @@ export const pctTxt = (v: number) => `${Math.round(v)}%`.replace('-', '−')
 export function useTimesheet() {
   const { usuario, permissoes } = useSessao()
   const escritorio = useEscritorio()
-  const cfg = configTimesheet(escritorio)
+  // Sem memória aqui, a configuração nascia de novo a cada desenho e refazia toda conta do Timesheet a cada aviso que chegasse.
+  const cfg = useMemo(() => configTimesheet(escritorio), [escritorio])
   const sessoes = useTabela('sessao_trabalho')
   const itens = useTabela('item_confirmacao')
   const ausencias = useTabela('ausencia')
@@ -151,8 +154,8 @@ export function useTimesheet() {
   const telas = useTabela('registro_tela')
   const papel: PapelTs = permissoes.papelTimesheet
   return useMemo(() => {
-    const nomeCliente = (id?: string | null) => (id ? (clientes.find((c) => c.id === id)?.nome ?? id) : 'interno')
-    const nomeUsuario = (id?: string | null) => (id ? (usuarios.find((u) => u.id === id)?.nome ?? id) : '—')
+    const nomeCliente = (id?: string | null) => (id ? (clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista') : 'interno')
+    const nomeUsuario = (id?: string | null) => (id ? (usuarios.find((u) => u.id === id)?.nome ?? 'conta removida') : '—')
     const custoAtual = [...custos].sort((a, b) => a.criado_em.localeCompare(b.criado_em)).at(-1)
     const tarefa = (id?: string | null) => (id ? tarefas.find((t) => t.id === id) : undefined)
     /** C2-25: horas de serviço extra (a tarefa marcada como extra na ficha, S04). */
@@ -231,7 +234,9 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       const temHon = fs.some((f) => f.honorario != null)
       const honorario = temHon ? fs.reduce((t, f) => t + (f.honorario ?? 0), 0) : null
       const variaveis = fs.reduce((t, f) => t + f.variaveis, 0)
-      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * (f.pacote === 'bpo' ? custoBpo : custoHora), 0) + variaveis
+      // Mês fechado não muda: vale o custo-hora fotografado, não o definido depois.
+      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * f.custo_hora, 0) + variaveis
+      const fotografados = [...new Set(fs.map((f) => f.custo_hora))]
       const margem = honorario != null ? honorario - custo : undefined
       return {
         cliente_id: cid,
@@ -241,6 +246,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
         honorario,
         variaveis,
         custo,
+        custoHora: fotografados.length === 1 ? fotografados[0] : undefined,
         margem,
         pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
         porSetor: fs.map((f) => ({ nome: f.pacote === 'bpo' ? 'BPO' : 'Contábil', h: f.horas })),
@@ -276,6 +282,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       honorario,
       variaveis,
       custo,
+      custoHora: custoBpo === custoHora || !minBpo ? custoHora : minBpo === min ? custoBpo : undefined,
       margem,
       pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
       porSetor: agrupar(doCli, (s) => nomeSetor(s.setor_id), duracaoMin).map((x) => ({ nome: x.nome, h: Math.round((x.v / 60) * 10) / 10 })),

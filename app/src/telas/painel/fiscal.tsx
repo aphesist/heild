@@ -24,8 +24,9 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { MedidorSublimite } from '@/components/compostos/painel-aba'
-import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
+import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, GavetaFormulario, Passos } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -40,6 +41,7 @@ import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Fiscal (03, 6.4; mapa S03-T01): cada obrigação do mês conferida, transmitida
@@ -160,9 +162,17 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
 function Dado({ rotulo, valor, detalhe }: { rotulo: string; valor: ReactNode; detalhe?: string }) {
   return (
     <div className="bg-raised min-w-0 rounded-md px-3 py-2">
-      <dt className="text-muted-foreground truncate text-xs">{rotulo}</dt>
-      <dd className="truncate font-medium tabular-nums">{valor}</dd>
-      {detalhe && <dd className="text-muted-foreground truncate text-xs">{detalhe}</dd>}
+      <dt>
+        <TextoLinha className="text-muted-foreground text-xs">{rotulo}</TextoLinha>
+      </dt>
+      <dd>
+        <TextoLinha className="font-medium tabular-nums">{valor}</TextoLinha>
+      </dd>
+      {detalhe && (
+        <dd>
+          <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
+        </dd>
+      )}
     </div>
   )
 }
@@ -435,7 +445,7 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
       etapas: ['Lendo os totalizadores', grupo === 'Reinf' ? 'Cruzando com as notas tomadas' : 'Cruzando com o eSocial', 'Separando as divergências'],
       seg: 1.2,
       fim: difs.length
-        ? { texto: `Encontrei ${difs.length} divergência(s) na ${grupo}: ${difs.map((x) => `${x.item} (${brl(x.apurado - x.declarado)})`).join('; ')}. Abri a tarefa para tratar antes de transmitir.`, tarefaNova: { codigo: grupo === 'Reinf' ? 'FIS-020' : 'FIS-019', titulo: `Tratar divergência na ${grupo} ${COMPETENCIA}`, cliente: cliente.nome, setor: 'fiscal', prazo: ddmm(somarDias(HOJE, 3)), status: 'a_fazer', responsavel: { tipo: 'integrante', nome: 'Fiscal' } }, aviso: `Divergência na ${grupo} de ${cliente.nome}` }
+        ? { texto: `Encontrei ${plural(difs.length, 'divergência', 'divergências')} na ${grupo}: ${difs.map((x) => `${x.item} (${brl(x.apurado - x.declarado)})`).join('; ')}. Abri a tarefa para tratar antes de transmitir.`, tarefaNova: { codigo: grupo === 'Reinf' ? 'FIS-020' : 'FIS-019', titulo: `Tratar divergência na ${grupo} ${COMPETENCIA}`, cliente: cliente.nome, setor: 'fiscal', prazo: ddmm(somarDias(HOJE, 3)), status: 'a_fazer', responsavel: { tipo: 'integrante', nome: 'Fiscal' } }, aviso: `Divergência na ${grupo} de ${cliente.nome}` }
         : { texto: `A ${grupo} de ${cliente.nome} confere com a folha e as retenções. Pode seguir para transmitir.`, aviso: `${grupo} conferida: ${cliente.nome}` },
     })
     loja.toast(`O Fiscal começou a conferir a ${grupo}.`, { modulo: 'inicio', aba: 'time', integrante: 'i-fiscal' }, 'Acompanhar')
@@ -506,7 +516,7 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
           ]
         })}
       </Tabela>
-      {estado.guiasNovas.length > 0 && <p className="text-muted-foreground text-xs">{estado.guiasNovas.length} rascunho(s) de guia na central.</p>}
+      {estado.guiasNovas.length > 0 && <p className="text-muted-foreground text-xs">{plural(estado.guiasNovas.length, 'rascunho', 'rascunhos')} de guia na central.</p>}
     </div>
   )
 }
@@ -522,7 +532,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   const aprovar = async () => {
     let motivo = ''
     if (difs.length) {
-      const r = await confirmar({ titulo: `Aprovar com ${difs.length} diferença(s)?`, descricao: 'A conferência libera o transmitir. Diga por que as diferenças não impedem (fica no evento).', acao: 'Aprovar conferência', exigirMotivo: true, rotuloMotivo: 'Justificativa' })
+      const r = await confirmar({ titulo: `Aprovar com ${plural(difs.length, 'diferença', 'diferenças')}?`, descricao: 'A conferência libera o transmitir. Diga por que as diferenças não impedem (fica no evento).', acao: 'Aprovar conferência', exigirMotivo: true, rotuloMotivo: 'Justificativa' })
       if (!r) return
       motivo = typeof r === 'string' ? r : ''
     }
@@ -538,7 +548,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           return (
             <li key={x.id} className="flex items-center gap-2 text-sm">
               {Math.abs(dif) > 0.5 ? <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" /> : <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="confere" />}
-              <span className="min-w-0 flex-1 truncate">{x.rotulo}</span>
+              <TextoLinha className="flex-1">{x.rotulo}</TextoLinha>
               <span className={cn('text-xs tabular-nums', Math.abs(dif) > 0.5 ? 'text-warning-text' : 'text-muted-foreground')}>{Math.abs(dif) > 0.5 ? `dif. ${brl(dif)}` : 'confere'}</span>
             </li>
           )
@@ -601,8 +611,8 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       acao: 'fiscal.guia.enviar',
       cliente: { id: cliente.id, nome: cliente.nome },
       chave: 'enviar-guias',
-      texto: `Separei ${lista.length} guia(s) de ${cliente.nome} para enviar ao contato de guias. Confere os valores.`,
-      resumo: `Enviar ${lista.length} guia(s) · ${cliente.nome}`,
+      texto: `Separei ${plural(lista.length, 'guia', 'guias')} de ${cliente.nome} para enviar ao contato de guias. Confere os valores.`,
+      resumo: `Enviar ${plural(lista.length, 'guia', 'guias')} · ${cliente.nome}`,
       argumentos: lista.map((g) => ({ rotulo: g.tributo, valor: `${brl(g.valor)} · vence ${ddmm(g.vencimento)}` })),
       dados: { guias: lista.map((g) => g.id), nomes: lista.map((g) => `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`), competencia: COMPETENCIA, lista: lista.map((g) => `${g.tributo} ${brl(g.valor)}`).join(', ') },
     })
@@ -631,9 +641,10 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       .finally(() => setRecalc(null))
   }
   const marcarPaga = (g: GuiaS03) => {
-    atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: true, lida: true } } }))
-    loja.registrar(usuario.nome, `Marcou como paga: ${g.tributo} ${g.competencia} · ${cliente.nome} (pagamento conferido no extrato)`)
-    loja.toastDesfazer(`${g.tributo} marcada como paga.`, () => atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: false } } })))
+    loja.fazerComDesfazer(`${g.tributo} marcada como paga.`, () => {
+      atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: true, lida: true } } }))
+      loja.registrar(usuario.nome, `Marcou como paga: ${g.tributo} ${g.competencia} · ${cliente.nome} (pagamento conferido no extrato)`)
+    })
   }
   if (tamanho === 'M')
     return (
@@ -677,7 +688,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
                     <Rotulo tom={g.paga ? 'ok' : vencida ? 'erro' : 'neutro'}>{g.paga && <CheckIcon weight="bold" className="text-success size-3" />}{vencida ? 'vencida' : 'paga'}</Rotulo>
                   </span>
                 ) : (
-                  <Rotulo tom="neutro">guia não gerada</Rotulo>
+                  <Rotulo tom="neutro" className="max-w-full">guia não gerada</Rotulo>
                 )}
                 {pend && <CartaoPendente id={pend} className="mt-1" />}
               </td>
@@ -712,7 +723,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       ) : (
         naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length > 0 && (
           <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.guia.enviar" setor="fiscal" className="w-fit" onClick={() => enviarComCartao(naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')))}>
-            Enviar {naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length} guia(s) ao cliente
+            Enviar {plural(naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length, 'guia', 'guias')} ao cliente
           </BotaoNivel>
         )
       )}
@@ -737,9 +748,9 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     <ul className="flex flex-col gap-1.5">
       {f.parcelamentos.map((x) => (
         <li key={x.id} className="text-sm">
-          <span className="block truncate">{x.modalidade}</span>
+          <TextoLinha>{x.modalidade}</TextoLinha>
           <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-            {x.pagas} de {x.total} pagas · {brl(x.parcela)}/mês ·{' '}
+            {x.pagas} de {plural(x.total, 'paga', 'pagas')} · {brl(x.parcela)}/mês ·{' '}
             <span className={cn(x.atrasadas && 'text-warning-text font-medium')}>
               {x.atrasadas} atrasada{x.atrasadas === 1 ? '' : 's'} ({x.risco})
             </span>
@@ -794,8 +805,8 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
               titulo={c.nome}
               detalhe={positiva ? `positiva · causa: ${c0.causa ?? 'pendência no órgão'}` : `válida até ${c.validade}${estado.certidoes[c0.nome] ? ` · emitida ${estado.certidoes[c0.nome].emitida}` : ''}`}
               fim={
-                <span className="flex items-center gap-1">
-                  <Rotulo tom={positiva ? 'erro' : c.dias <= 30 ? 'atencao' : 'neutro'}>{positiva ? 'positiva' : `${c.dias} dias`}</Rotulo>
+                <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                  <Rotulo tom={positiva ? 'erro' : c.dias <= 30 ? 'atencao' : 'neutro'}>{positiva ? 'positiva' : `${plural(c.dias, 'dia', 'dias')}`}</Rotulo>
                   {tamanho !== 'M' && (
                     <BotaoNivel compacto nivel="executar" ferramenta="fiscal.certidao.emitir" setor="fiscal" variante="ghost" onClick={() => emitir(c.nome, c0.causa)}>
                       {emitindo === c.nome ? 'Emitindo…' : 'Emitir'}
@@ -822,7 +833,7 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
                   <span className="min-w-0 grow basis-40 text-sm">
                     {i.numero} · {i.assunto}
                     <span className="text-muted-foreground block text-xs">
-                      {i.orgao} · prazo {ddmm(i.prazo)} ({dias} dias) · pede: {i.documentos.join(', ')}
+                      {i.orgao} · prazo {ddmm(i.prazo)} ({plural(dias, 'dia', 'dias')}) · pede: {i.documentos.join(', ')}
                       {i.multa ? ` · multa possível ${brl(i.multa)}` : ''}
                     </span>
                   </span>
@@ -856,7 +867,7 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
               acao: 'fiscal.intimacao.responder',
               cliente: { id: cliente.id, nome: cliente.nome },
               chave: `intimacao:${intim.id}`,
-              texto: `Rascunhei a resposta à ${intim.numero} com ${intim.documentos.length} documento(s). Aprova para eu protocolar.`,
+              texto: `Rascunhei a resposta à ${intim.numero} com ${plural(intim.documentos.length, 'documento', 'documentos')}. Aprova para eu protocolar.`,
               resumo: `Responder ${intim.numero} · ${cliente.nome}`,
               argumentos: [{ rotulo: 'Órgão', valor: intim.orgao }, { rotulo: 'Prazo', valor: ddmm(intim.prazo) }, { rotulo: 'Anexos', valor: intim.documentos.join(', ') }],
               expira: `expira em ${ddmm(somarDias(intim.prazo, -1))}`,
@@ -891,16 +902,18 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
     <div className="flex flex-col gap-1.5">
       {f.trimestresReinf.slice(tamanho === 'M' ? -2 : 0).map((t) => (
         <div key={t.id} className="bg-raised rounded-md px-3 py-1.5">
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
             <LockSimpleIcon className="size-4 shrink-0" aria-label="travado" />
-            <span className="min-w-0 flex-1 truncate">{t.trimestre}</span>
-            {t.complementares > 0 && <Rotulo tom="atencao">{t.complementares} complementar</Rotulo>}
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
-              protocolo
-            </Button>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
-              exportar
-            </Button>
+            <TextoLinha className="grow basis-20" title={t.trimestre}>{t.trimestre}</TextoLinha>
+            {t.complementares > 0 && <Rotulo tom="atencao">{plural(t.complementares, 'complementar', 'complementares')}</Rotulo>}
+            <span className="-mr-2 ml-auto flex shrink-0">
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
+                protocolo
+              </Button>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
+                exportar
+              </Button>
+            </span>
           </div>
           {aberto === t.id && (
             <p className="text-muted-foreground pl-6 text-xs">
@@ -918,12 +931,19 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
 function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWidget }) {
   const { f, estado, atualizar } = useFiscal(cliente)
   const postar = usePostarS03()
-  const [editar, setEditar] = useState(false)
-  const [texto, setTexto] = useState(f.resumoMes)
+  const loja = useLoja()
+  const { usuario } = useSessao()
+  const texto = estado.resumoTexto ?? f.resumoMes
+  const mudarTexto = (v: string) => {
+    atualizar((x) => ({ ...x, resumoTexto: v }))
+    loja.registrar(usuario.nome, `Mudou o resumo fiscal de ${COMPETENCIA} de ${cliente.nome}`)
+  }
   const pend = estado.pendentes['resumo']
   return (
     <div className="flex h-full flex-col gap-2">
-      <p className="bg-raised line-clamp-4 rounded-md px-3 py-2 text-sm leading-relaxed">{texto}</p>
+      <p className="bg-raised rounded-md px-3 py-2 text-sm leading-relaxed">
+        <ValorEditavel rotulo="Resumo do mês" valor={texto} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva o resumo que o cliente recebe.') }} desabilitado={!!pend || estado.resumo === 'enviado'} onMudar={mudarTexto} />
+      </p>
       {tamanho !== 'M' && (
         <div className="text-muted-foreground text-xs">
           Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”
@@ -938,9 +958,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
         ) : (
           !pend && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setEditar(true)}>
-                Editar
-              </Button>
               <BotaoNivel
                 compacto
                 nivel="executar com aprovação"
@@ -957,11 +974,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           )
         )}
       </div>
-      {editar && (
-        <GavetaFormulario aberta onFechar={() => setEditar(false)} titulo="Resumo do mês" descricao="Prévia do que o cliente recebe pelo canal do assunto “guias”." acao="Salvar" onAcao={() => setEditar(false)}>
-          <Campo rotulo="Texto">{(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} />}</Campo>
-        </GavetaFormulario>
-      )}
     </div>
   )
 }
@@ -1119,8 +1131,8 @@ function CarteiraFiscal() {
     postar({
       setor: 'fiscal',
       acao: 'fiscal.lote',
-      texto: `PGDAS-D de outubro de ${prontos.length} clientes pronto. ${deFora.length ? `${deFora.length} de fora: ${deFora.map((l) => `${l.c.nome} (${l.fora})`).join('; ')}.` : ''} Aprova o lote ou um a um.`,
-      resumo: `Transmitir PGDAS-D 10/2026 de ${prontos.length} clientes`,
+      texto: `PGDAS-D de outubro de ${plural(prontos.length, 'cliente pronto', 'clientes prontos')}. ${deFora.length ? `${deFora.length} de fora: ${deFora.map((l) => `${l.c.nome} (${l.fora})`).join('; ')}.` : ''} Aprova o lote ou um a um.`,
+      resumo: `Transmitir PGDAS-D 10/2026 de ${plural(prontos.length, 'cliente', 'clientes')}`,
       argumentos: [...prontos.map((l) => ({ rotulo: l.c.nome, valor: brl(l.principal!.valor ?? 0) })), ...deFora.map((l) => ({ rotulo: `${l.c.nome} (de fora)`, valor: l.fora! }))],
       lote: prontos.length,
       expira: 'expira em 19/11 (véspera do prazo)',
@@ -1195,7 +1207,7 @@ function GuiasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
           <ul className="col-span-4 mt-2 flex flex-col gap-1 text-xs">
             {linhas.filter((l) => l.vencidas).map((l) => (
               <li key={l.c.id} className="text-destructive-text">
-                {l.c.nome}: {l.vencidas} vencida(s)
+                {l.c.nome}: {plural(l.vencidas, 'vencida', 'vencidas')}
               </li>
             ))}
           </ul>
@@ -1228,7 +1240,7 @@ function CaixasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
     return (
       <div className="flex h-full flex-col justify-end">
         <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning-text')}>{itens.length}</span>
-        <span className="text-muted-foreground text-xs">não abertas na carteira</span>
+        <span className="text-muted-foreground text-xs">{concorda(itens.length, 'não aberta', 'não abertas')} na carteira</span>
       </div>
     )
   if (!itens.length) return <Vazio>Nenhuma mensagem pendente na carteira.</Vazio>
@@ -1256,7 +1268,7 @@ function CampanhaCarteira() {
         return (
           <li key={c.id} className="flex items-center gap-2 text-sm">
             <UserFocusIcon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{c.nome}</span>
+            <TextoLinha className="flex-1">{c.nome}</TextoLinha>
             <span className="text-muted-foreground text-xs">
               {etapasIrpf[etapa]} · docs {e.irpf.coletados ?? pf.campanha.coletados}/{pf.campanha.pedidos}
             </span>

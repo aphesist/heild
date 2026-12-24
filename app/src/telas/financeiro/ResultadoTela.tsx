@@ -1,3 +1,4 @@
+import { concorda } from '@/lib/plural'
 import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
@@ -61,7 +62,7 @@ export function ResultadoTela() {
       acao: { tipo: 'fechar_mes', competencia: COMPETENCIA_ATUAL, custo_hora: custoProposto },
       resumo: `Fechar o financeiro de ${rotuloCompetencia(COMPETENCIA_ATUAL)}`,
       argumentos: [
-        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (ficam para o mês seguinte)` : 'nenhuma' },
+        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (${concorda(pendencias, 'fica', 'ficam')} para o mês seguinte)` : 'nenhuma' },
         { rotulo: 'Custo-hora', valor: brl(custoProposto) },
         { rotulo: 'Depois', valor: 'sem lançamento retroativo' },
       ],
@@ -105,17 +106,17 @@ export function ResultadoTela() {
           Que setor dá resultado?
         </Pergunta>
         <AreaRolagem eixo="x" className="-mx-1 px-1">
-          <table className="w-full text-sm sm:min-w-[640px]">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-muted-foreground text-left text-xs">
                 <th className="py-2 font-normal">Centro de custo</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Receita</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Pessoal</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Operação</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Rateio</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Operação</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Rateio</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Resultado</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Margem</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Horas</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Horas</th>
               </tr>
             </thead>
             <tbody className="divide-border/70 divide-y border-t">
@@ -124,22 +125,22 @@ export function ResultadoTela() {
                   <td className="py-2">{l.centro}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita)}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal)}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(l.operacao)}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.operacao)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(l.rateio))}</td>
                   <td className={cn('py-2 pl-3 text-right whitespace-nowrap tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.receita ? `${Math.round((l.resultado / l.receita) * 100)}%` : '—'}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{l.horas.toLocaleString('pt-BR')} h</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.horas.toLocaleString('pt-BR')} h</td>
                 </tr>
               ))}
               <tr className="font-medium">
                 <td className="py-2">Total</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita)}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal)}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(tot.operacao)}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(tot.rateio))}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.operacao)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(tot.rateio))}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{sinal(Math.round(tot.resultado))}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.receita ? `${Math.round((tot.resultado / tot.receita) * 100)}%` : '—'}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{tot.horas.toLocaleString('pt-BR')} h</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.horas.toLocaleString('pt-BR')} h</td>
               </tr>
             </tbody>
           </table>
@@ -215,7 +216,7 @@ export function ResultadoTela() {
         direita={
           <>
             <Caixa>
-              <Pergunta descricao={`Gastos do mês ÷ ${custoHora.horasProdutivas} horas produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
+              <Pergunta descricao={`Gastos do mês ÷ ${plural(custoHora.horasProdutivas, 'hora produtiva', 'horas produtivas')}; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
               <ul className="flex flex-col gap-1 text-sm">
                 {custoHora.gastos.map((g) => (
                   <li key={g.nome} className="flex justify-between gap-3">
@@ -251,7 +252,7 @@ export function ResultadoTela() {
                   <CalculatorIcon /> {atual?.custo_hora ? 'Propor de novo' : 'Propor custo-hora'}
                 </Button>
               )}
-              {atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
+              {!!atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
             </Caixa>
             <Caixa>
               <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>

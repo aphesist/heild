@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import * as exemplo from '@/dados/exemplo'
-import { itensConfirmacao } from '@/dados/timesheet'
 import type { Integrante } from '@/dados/tipos'
+import { useContadorConfirmacoes } from '@/telas/timesheet/dados'
 import { integranteAoVivo } from './integrante-vivo'
 import { useNaoLidasInternas } from './interna'
 import { useLoja, type IdModulo } from './loja'
@@ -46,6 +46,7 @@ function useContadoresS01(): Contadores {
   const loja = useLoja()
   const { usuario, permissoes } = useSessao()
   const cartoes = useCartoesPendentes()
+  const confirmacoes = useContadorConfirmacoes()
   return useMemo(() => {
     const setores = new Set(permissoes.setores)
     const meus = (s: string) => usuario.papel === 'administrador' || setores.has(s as never)
@@ -53,10 +54,10 @@ function useContadoresS01(): Contadores {
       inicio: cartoes,
       painel: loja.tarefas.filter((t) => t.atrasada && t.status !== 'concluida' && t.status !== 'cancelada' && meus(t.setor)).length,
       crm: loja.conversas.filter((c) => setores.has(c.setor) && (c.status === 'nova' || (c.naoLidas ?? 0) > 0)).length,
-      // Confirmações do Timesheet: os itens do dia que pedem a pessoa (S06 troca pela fila real).
-      timesheet: itensConfirmacao.length,
+      // A mesma conta da aba Confirmações.
+      timesheet: confirmacoes,
     }
-  }, [loja.tarefas, loja.conversas, permissoes.setores, usuario.papel, cartoes])
+  }, [loja.tarefas, loja.conversas, permissoes.setores, usuario.papel, cartoes, confirmacoes])
 }
 
 /** Acrescente aqui o hook da sua sessão (devolve só os módulos dela). */

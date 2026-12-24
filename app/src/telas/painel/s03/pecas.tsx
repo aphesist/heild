@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useConectores, useEstadoConector, type IdConector } from '@/dados/conectores'
 import { cn, textoDoNo } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 export type Nivel = 'preparar' | 'executar com aprovação' | 'executar' | 'só pessoa'
 
@@ -87,7 +88,7 @@ export function Rotulo({ tom, children, className }: { tom: 'ok' | 'atencao' | '
   const texto = textoDoNo(children)
   return (
     <span title={texto || undefined} className={cn('inline-flex w-fit max-w-[60%] min-w-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs whitespace-nowrap', cor, className)}>
-      <span className="min-w-0 truncate [&_svg]:inline [&_svg]:align-[-2px]">{children}</span>
+      <span className="min-w-0 truncate [&_svg]:mr-1 [&_svg]:inline [&_svg]:align-[-2px]">{children}</span>
     </span>
   )
 }
@@ -116,7 +117,7 @@ export function SaudeConectores({ ids, className }: { ids: IdConector[]; classNa
           </>
         ) : (
           <>
-            <strong className="font-medium">{parados.length} conectores parados:</strong> {parados.map((c) => `${c.nome} (${c.rotulo.toLowerCase()})`).join(', ')}. O integrante faz o resto e espera estes.
+            <strong className="font-medium">{plural(parados.length, 'conector parado', 'conectores parados')}:</strong> {parados.map((c) => `${c.nome} (${c.rotulo.toLowerCase()})`).join(', ')}. O integrante faz o resto e espera estes.
           </>
         )}
       </span>

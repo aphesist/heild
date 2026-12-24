@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
@@ -12,6 +13,7 @@ import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -38,7 +40,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
   }
 
   return (
-    <AreaRolagem className="h-full px-4 pb-8 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-6 pt-1">
         <section className="flex flex-col gap-3">
           <header className="flex flex-wrap items-end gap-2">
@@ -102,7 +104,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                       {r.id === 'r6' ? (
                         r.nome
                       ) : (
-                        <Button variant="link" className="text-foreground h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
+                        <Button variant="link" className="text-foreground relative z-[1] h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
                           {r.nome}
                         </Button>
                       )}
@@ -239,12 +241,14 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
 const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque' | 'secondary'> = { enviado: 'sucesso', agendado: 'outline', 'em aprovação': 'destaque', rascunho: 'secondary' }
 
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
-  const pct = (n?: number) => (n != null ? Math.round((n / c.destinatarios) * 100) : 0)
+  const pct = (n?: number) => (n != null && c.destinatarios ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-medium">{c.titulo}</h3>
+          <h3 className="min-w-0 text-sm font-medium">
+            <TextoLinha>{c.titulo}</TextoLinha>
+          </h3>
           <p className="text-muted-foreground truncate text-xs">
             {c.segmento} · {c.canal}
           </p>
@@ -270,7 +274,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
         </div>
       ) : (
         <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          <UsersIcon className="size-4" /> {c.destinatarios} destinatários · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
+          <UsersIcon className="size-4" /> {plural(c.destinatarios, 'destinatário', 'destinatários')} · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
         </p>
       )}
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
@@ -282,8 +286,8 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           </Button>
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
-          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail aos ${c.falhas} contatos em que o WhatsApp falhou.`}>
-            Reenviar por e-mail aos {c.falhas}
+          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${concorda(c.falhas ?? 0, 'ao', 'aos')} ${plural(c.falhas ?? 0, 'contato', 'contatos')} em que o WhatsApp falhou.`}>
+            {c.falhas === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${c.falhas}`}
           </BotaoFeito>
         )}
       </div>
@@ -383,7 +387,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </ul>
         )}
         <p className="text-muted-foreground text-xs">
-          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {pessoas} pessoas com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
+          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {plural(pessoas, 'pessoa', 'pessoas')} com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
         </p>
       </Linha>
       <Linha rotulo="Modelo">
@@ -459,7 +463,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
                     tipo: 'cartao',
                     setor: 'gestao_atendimento',
                     titulo: `${usuario.nome} pediu aprovação de um comunicado`,
-                    detalhe: `PGDAS-D de dezembro · ${total} destinatários`,
+                    detalhe: `PGDAS-D de dezembro · ${plural(total, 'destinatário', 'destinatários')}`,
                     destino: { modulo: 'crm', aba: 'comunicados' },
                   })
                   loja.toast('Comunicado enviado para aprovação da Fernanda Lima. Você é avisado quando sair.')

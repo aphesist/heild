@@ -14,6 +14,7 @@ import { useAbrirPedido } from './pedidos'
 import { FolhaRecibo, usePendencias } from './pendencias'
 import { AreaTexto, Bloco, Campo, Escolha, Faixa, Folha, Linha, Selo, TituloTela, emDias } from './pecas'
 import { registrarPush, validarCertificado } from './simulados'
+import { concorda } from '@/lib/plural'
 
 /**
  * S10-T09 · Empresa (06, 3.9; 2.5; 6; 12.4; 10). Tudo só leitura: mudar dado
@@ -283,7 +284,7 @@ function RevisaoAnual({ ctx }: { ctx: Ctx }) {
             novasSaidas[n] = { em: agoraTexto(), tarefaId: id }
           }
           setExtras((e) => ({ ...e, revisao: { em: agoraTexto(), respostas }, saidas: { ...e.saidas, ...novasSaidas } }))
-          loja.registrar(ator(ctx), `Respondeu a revisão anual de acessos: ${saidas.length ? `${saidas.join(', ')} saíram` : 'todos continuam'} · ${ctx.clienteNome}`)
+          loja.registrar(ator(ctx), `Respondeu a revisão anual de acessos: ${saidas.length ? `${saidas.join(', ')} ${concorda(saidas.length, 'saiu', 'saíram')}` : 'todos continuam'} · ${ctx.clienteNome}`)
           ctx.avisarApp(saidas.length ? 'Obrigado. O escritório revoga os acessos de quem saiu.' : 'Obrigado. Tudo certo com os acessos.')
         }}
       >

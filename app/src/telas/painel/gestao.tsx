@@ -20,7 +20,8 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { salvarContas, useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { perfilDe, useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { ListaComTeto, EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -40,7 +41,9 @@ import { gravarGestao, useGestao, type Processo } from './gestao/estado'
 import { Linha, Numero, Tabela } from './Tabela'
 import { moldes, type IdMolde } from './trilha/modelo'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { EscolhaCurta } from './ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Gestão (S04-T02; 03, 6.9): equipe, carteira, permissões, produtividade,
@@ -83,13 +86,13 @@ function Equipe({ t }: { t: TamanhoWidget }) {
           <li key={u.id} className="flex flex-col gap-1">
             <div className="flex items-center gap-3">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">
+                <TextoLinha className="text-sm">
                   {u.nome} {ausente(u.nome) && <Badge variant="outline">férias até {diaMes(ausente(u.nome)!.ate)} · {ausente(u.nome)!.substituto}</Badge>}
-                </span>
-                <span className="text-muted-foreground block truncate text-xs">
+                </TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
                   {u.papel === 'administrador' ? 'Administrador' : u.papel === 'gestor' ? 'Gestor' : 'Membro'} · {u.vinculos.map((v) => `${rotuloSetorCurto[v.setor]}${v.modo === 'gestao' ? ' (gestão)' : ''}`).join(', ') || 'todos os setores'}
-                  {u.excecoes.length ? ` · ${u.excecoes.length} exceção` : ''}
-                </span>
+                  {u.excecoes.length ? ` · ${plural(u.excecoes.length, 'exceção', 'exceções')}` : ''}
+                </TextoLinha>
               </span>
               <span className="flex w-24 shrink-0 items-center gap-2" title="tarefas abertas">
                 <span className="bg-sunken h-1.5 flex-1 overflow-hidden rounded-full">
@@ -137,27 +140,27 @@ function EditarVinculos({ u, contas, onFechar }: { u: UsuarioCfg; contas: Usuari
         {setores.map((s) => {
           const v = vinculos.find((x) => x.setor === s)
           return (
-            <select key={s} aria-label={`Vínculo em ${rotuloSetorCurto[s]}`} className="bg-popover h-7 rounded-md border px-1" value={v?.modo ?? ''} onChange={(e) => setVinculos(e.target.value ? [...vinculos.filter((x) => x.setor !== s), { setor: s, modo: e.target.value as 'gestao' | 'execucao' }] : vinculos.filter((x) => x.setor !== s))}>
+            <EscolhaCurta key={s} aria-label={`Vínculo em ${rotuloSetorCurto[s]}`} value={v?.modo ?? ''} onChange={(e) => setVinculos(e.target.value ? [...vinculos.filter((x) => x.setor !== s), { setor: s, modo: e.target.value as 'gestao' | 'execucao' }] : vinculos.filter((x) => x.setor !== s))}>
               <option value="">{rotuloSetorCurto[s]}: sem</option>
               <option value="execucao">{rotuloSetorCurto[s]}: execução</option>
               <option value="gestao">{rotuloSetorCurto[s]}: gestão</option>
-            </select>
+            </EscolhaCurta>
           )
         })}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <select aria-label="Efeito da exceção" className="bg-popover h-7 rounded-md border px-1" value={efeito} onChange={(e) => setEfeito(e.target.value as 'liberar' | 'bloquear')}>
+        <EscolhaCurta aria-label="Efeito da exceção" value={efeito} onChange={(e) => setEfeito(e.target.value as 'liberar' | 'bloquear')}>
           <option value="bloquear">bloquear</option>
           <option value="liberar">liberar (ler)</option>
-        </select>
-        <select aria-label="Tela da exceção" className="bg-popover h-7 rounded-md border px-1" value={excecao} onChange={(e) => setExcecao(e.target.value)}>
+        </EscolhaCurta>
+        <EscolhaCurta aria-label="Tela da exceção" value={excecao} onChange={(e) => setExcecao(e.target.value)}>
           <option value="">sem exceção nova</option>
           {['aba.fiscal', 'aba.dp', 'aba.contabil', 'aba.notas', 'aba.societario', 'aba.financeiro.contratos', 'aba.financeiro.cobrancas'].map((x) => (
             <option key={x} value={x}>
               {x}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
       </div>
       <Entrada aria-label="Motivo da mudança" placeholder="Motivo (obrigatório; vai para o evento)" className="h-8" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       <div className="flex gap-1.5">
@@ -168,7 +171,7 @@ function EditarVinculos({ u, contas, onFechar }: { u: UsuarioCfg; contas: Usuari
           onClick={() => {
             const novo: UsuarioCfg = { ...u, vinculos, excecoes: excecao ? [...u.excecoes, { id: `x${Date.now()}`, tela: excecao, efeito, nivel: efeito === 'liberar' ? 'ler' : undefined, motivo }] : u.excecoes }
             if (executar(() => salvarContas(contas.map((c) => (c.id === u.id ? novo : c))), { sucesso: `Vínculos de ${u.nome} salvos: ${motivo}` }) !== undefined) {
-              repos.telas.lembrar('s04:gestao:ultimo-motivo', motivo)
+              repos.telas.lembrar('s04:gestao:ultimo-motivo', motivo, null)
               onFechar()
             }
           }}
@@ -198,15 +201,15 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
     <div className="bg-raised flex flex-col gap-2 rounded-md p-3 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
         {modo === 'ferias' ? 'Quem sai de férias' : 'De'}
-        <select aria-label="De" className="bg-popover h-7 rounded-md border px-1" value={de} onChange={(e) => setDe(e.target.value)}>
+        <EscolhaCurta aria-label="De" value={de} onChange={(e) => setDe(e.target.value)}>
           {contas.map((u) => (
             <option key={u.id} value={u.id}>
               {u.nome}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         {modo === 'ferias' ? 'substituto' : 'para'}
-        <select aria-label="Para" className="bg-popover h-7 rounded-md border px-1" value={para} onChange={(e) => setPara(e.target.value)}>
+        <EscolhaCurta aria-label="Para" value={para} onChange={(e) => setPara(e.target.value)}>
           {contas
             .filter((u) => u.id !== de)
             .map((u) => (
@@ -214,7 +217,7 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
                 {u.nome}
               </option>
             ))}
-        </select>
+        </EscolhaCurta>
         {modo === 'ferias' && (
           <>
             até <input type="date" aria-label="Até" className="bg-background h-7 rounded border px-1" value={ate} onChange={(e) => setAte(e.target.value)} />
@@ -222,7 +225,7 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
         )}
       </div>
       <p className="text-muted-foreground">
-        {abertas.length} tarefas abertas e {conversas.length} conversas passam para {destino?.nome ?? '…'}.
+        {plural(abertas.length, 'tarefa aberta', 'tarefas abertas')} e {plural(conversas.length, 'conversa', 'conversas')} {concorda(abertas.length + conversas.length, 'passa', 'passam')} para {destino?.nome ?? '…'}.
       </p>
       <div className="flex gap-1.5">
         <Button
@@ -235,9 +238,9 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
               executar(() => {
                 gravarGestao((g) => ({ ausencias: [...g.ausencias, { id: `au${Date.now()}`, pessoa: origem.nome, de: HOJE_ISO, ate, substituto: destino.nome, repassadas: abertas.length }] }))
                 abertas.forEach((t) => acoesTarefa.reatribuir(t.id, { tipo: 'pessoa', id: destino.id, nome: destino.nome }))
-              }, { sucesso: `Férias de ${origem.nome} registradas; ${abertas.length} tarefas com ${destino.nome}` })
+              }, { sucesso: `Férias de ${origem.nome} registradas; ${plural(abertas.length, 'tarefa', 'tarefas')} com ${destino.nome}` })
             } else {
-              executar(() => criarCartaoS04({ acao: 'gestao.redistribuir', resumo: `Redistribuir ${abertas.length} tarefas e ${conversas.length} conversas de ${origem.nome} para ${destino.nome}`, argumentos: { De: origem.nome, Para: destino.nome, Tarefas: String(abertas.length), Conversas: String(conversas.length) }, setor: 'gestao_atendimento', integrante: 'Atendimento', dados: { de: origem.id, para: destino.id, para_nome: destino.nome, de_nome: origem.nome } }), { sucesso: 'Cartão em lote criado para aprovar' })
+              executar(() => criarCartaoS04({ acao: 'gestao.redistribuir', resumo: `Redistribuir ${plural(abertas.length, 'tarefa', 'tarefas')} e ${plural(conversas.length, 'conversa', 'conversas')} de ${origem.nome} para ${destino.nome}`, argumentos: { De: origem.nome, Para: destino.nome, Tarefas: String(abertas.length), Conversas: String(conversas.length) }, setor: 'gestao_atendimento', integrante: 'Atendimento', dados: { de: origem.id, para: destino.id, para_nome: destino.nome, de_nome: origem.nome } }), { sucesso: 'Cartão em lote criado para aprovar' })
             }
             onFeito()
           }}
@@ -253,12 +256,13 @@ registrarEfeitoS04('gestao.redistribuir', (c, ctx) => {
   const ts = repos.tarefas.listar((t) => t.responsavel_id === d.de && !['concluida', 'cancelada'].includes(t.status))
   ts.forEach((t) => acoesTarefa.reatribuir(t.id, { tipo: 'pessoa', id: d.para, nome: d.para_nome }))
   repos.conversas.listar((x) => (x.extras?.tela as { responsavel?: string } | undefined)?.responsavel === d.de_nome && x.status !== 'resolvida').forEach((x) => repos.conversas.atualizar(x.id, { responsavel_id: d.para, extras: { ...x.extras, tela: { ...(x.extras?.tela as object), responsavel: d.para_nome } } }, { texto: `conversa passada para ${d.para_nome}` }))
-  ctx.loja.toast(`${ts.length} tarefas passaram de ${d.de_nome} para ${d.para_nome}.`)
+  ctx.loja.toast(`${plural(ts.length, 'tarefa passou', 'tarefas passaram')} de ${d.de_nome} para ${d.para_nome}.`)
 })
 
 /* ---------- Permissões e "o que Fulano vê?" (S04-A19) ---------- */
 
-const abasMatriz = ['societario', 'obrigacoes', 'notas', 'fiscal', 'dp', 'contabil', 'consultoria', 'gestao']
+const rotuloAba: Record<string, string> = { societario: 'Societário', obrigacoes: 'Obrigações', notas: 'Notas', fiscal: 'Fiscal', dp: 'DP', contabil: 'Contábil', consultoria: 'Consultoria', gestao: 'Gestão' }
+const abasMatriz = Object.keys(rotuloAba)
 const permissoes: DefWidget = { id: 'permissoes', titulo: 'Permissões', atividades: 'GES-021, 041', descricao: 'Pessoa × aba × nível efetivo, calculado; "o que Fulano vê?"', icone: LockKeyIcon, tamanhos: ['XL', 'G'], conteudo: () => <Permissoes /> }
 function Permissoes() {
   const contas = useContas().filter((u) => u.situacao === 'ativo')
@@ -276,7 +280,7 @@ function Permissoes() {
   const sel = visiveis.find((u) => u.id === quem)
   return (
     <div className="flex h-full flex-col gap-1.5">
-      <Tabela colunas={[{ rotulo: '' }, ...abasMatriz.map((a) => ({ rotulo: a === 'consultoria' ? 'Consult.' : a[0].toUpperCase() + a.slice(1, 7), centro: true }))]} minimo={620}>
+      <Tabela colunas={[{ rotulo: '' }, ...abasMatriz.map((a) => ({ rotulo: rotuloAba[a], centro: true }))]} minimo={660}>
         {visiveis.map((u) => (
           <tr key={u.id}>
             <td className="py-1 pr-2 whitespace-nowrap">
@@ -295,7 +299,7 @@ function Permissoes() {
           </tr>
         ))}
       </Tabela>
-      <p className="text-muted-foreground text-xs">E executa · L lê · · sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
+      <p className="text-muted-foreground text-xs">E executa, L lê, ponto é sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
       {sel && (
         <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-xs" aria-label={`O que ${sel.nome} vê`}>
           <span className="text-sm font-medium">O que {sel.nome} vê</span>
@@ -343,19 +347,19 @@ function Produtividade({ t }: { t: TamanhoWidget }) {
         {linhas.map((x) => (
           <li key={x.s}>
             <button type="button" onClick={() => fluxos.verTarefas({ setor: x.s })} className="hover:bg-accent/50 grid w-full cursor-pointer grid-cols-[5.5rem_1fr_auto] items-center gap-2 rounded-md text-left text-sm" title="Abrir a lista">
-              <span className="truncate">{rotuloSetorCurto[x.s]}</span>
+              <span className="leading-tight">{rotuloSetorCurto[x.s]}</span>
               <span className="bg-sunken flex h-2 overflow-hidden rounded-full">
                 <span className="bg-foreground/70 h-full" style={{ width: `${(x.feitas / max) * 100}%` }} />
                 <span className="bg-foreground/25 h-full" style={{ width: `${(x.abertas / max) * 100}%` }} />
               </span>
-              <span className={cn('w-36 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
-                {x.abertas} abertas · {x.atrasadas} atras.{t === 'XL' ? ` · ${x.revisao} em revisão · ${x.reabertas} correções` : ''}
+              <span className={cn('w-40 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
+                {plural(x.abertas, 'aberta', 'abertas')} · {plural(x.atrasadas, 'atrasada', 'atrasadas')}{t === 'XL' ? ` · ${x.revisao} em revisão · ${plural(x.reabertas, 'correção', 'correções')}` : ''}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground text-xs">concluídas · abertas · {semResposta} conversas sem resposta no prazo · tempo médio iniciar → concluir: 1,8 dia</p>
+      <p className="text-muted-foreground text-xs">concluídas · abertas · {plural(semResposta, 'conversa', 'conversas')} sem resposta no prazo · tempo médio iniciar → concluir: 1,8 dia</p>
     </div>
   )
 }
@@ -397,12 +401,13 @@ function Ia({ t }: { t: TamanhoWidget }) {
           <p className="text-muted-foreground text-xs">
             {pct(aprovados)}% aprovados · {pct(editados)}% editados · {pct(recusados)}% recusados · 318 ações feitas sozinhas · tempo humano médio de aprovação 2 min
           </p>
-          <div className={cn('grid items-start gap-3', t === 'XL' && '@3xl:grid-cols-2')}>
+          {/* Lado a lado só quando os pedidos (cartões altos) não passam muito da lista de uma linha. */}
+          <div className={cn('grid items-start gap-3', t === 'XL' && g.promocoes.length * 2 <= g.sozinho.length + 2 && '@3xl:grid-cols-2')}>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">Faz sozinho (o Administrador só tira)</span>
               <TetoDeFilhos classeLista="flex flex-col gap-0.5 text-xs" vazio={<p className="text-muted-foreground text-xs">Nada faz sozinho ainda.</p>}>
                 {g.sozinho.map((s) => (
-                  <li key={s.id} className="flex items-center gap-2">
+                  <li key={s.id} className="flex items-center gap-2 pointer-coarse:py-1.5">
                     <span className={cn('min-w-0 flex-1 truncate', !s.ligado && 'text-muted-foreground line-through')}>
                       <span className="font-mono">{s.id}</span> {s.nome}
                     </span>
@@ -421,7 +426,7 @@ function Ia({ t }: { t: TamanhoWidget }) {
               {g.promocoes.map((p) => (
                 <li key={p.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1.5 text-xs">
                   <span className="min-w-0 grow basis-40">
-                    {p.integrante}: {p.atividade} · {p.base}
+                    {p.integrante}: {[p.atividade.replace(/\s*·\s*$/, ''), p.base].filter(Boolean).join(' · ')}
                   </span>
                   {p.decidida ? (
                     <Badge variant={p.decidida === 'aceita' ? 'sucesso' : 'outline'}>{p.decidida}</Badge>
@@ -474,7 +479,7 @@ function Catalogo() {
         <button type="button" aria-pressed={semEq} onClick={() => setSemEq(!semEq)} className={cn('h-8 cursor-pointer rounded-md border px-2 text-xs', semEq && 'bg-foreground text-background')}>
           sem equivalente
         </button>
-        <span className="text-muted-foreground text-xs">{ativas} ativas (fases 0 a 2)</span>
+        <span className="text-muted-foreground text-xs">{plural(ativas, 'ativa', 'ativas')} (fases 0 a 2)</span>
       </div>
       <Tabela colunas={[{ rotulo: 'Atividade' }, { rotulo: 'Ativa', centro: true }, { rotulo: 'Horas', direita: true }, { rotulo: 'Equivalente no core' }]} minimo={560}>
         {lista.map((a) => {
@@ -527,18 +532,52 @@ function Processos() {
       { sucesso: `Tarefas de “${p.nome}” geradas com o checklist padrão` },
     )
   return (
-    // Uma coluna: a lista de processos cresce e os moldes são um campo só; lado a lado, sobrava um vão sob os moldes.
+    // P-4: o molde é um campo só e vem primeiro; embaixo da lista, ficava cortado pela altura do widget.
     <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="text-xs font-medium">Moldes das trilhas</span>
+        <EscolhaCurta aria-label="Molde" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
+          <option value="">escolha um molde</option>
+          {Object.values(moldes).map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.nome} · versão {g.moldes[m.id]?.versao ?? 1}
+            </option>
+          ))}
+        </EscolhaCurta>
+        </div>
+        {molde && (
+          <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
+            {moldes[molde].marcos.map((mc) => (
+              <li key={mc.codigo} className="flex items-center gap-2">
+                <TextoLinha className="flex-1">
+                  {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
+                </TextoLinha>
+                <input
+                  type="number"
+                  aria-label={`Prazo relativo de ${mc.codigo}`}
+                  disabled={!admin}
+                  className="bg-background w-14 rounded border px-1 text-right"
+                  value={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
+                  onChange={(e) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: +e.target.value }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
+                />
+                <span className="text-muted-foreground">dias</span>
+              </li>
+            ))}
+          </AreaRolagem>
+        )}
+        <span className="text-muted-foreground text-xs">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
+      </div>
       <div className="flex flex-col gap-2">
         <TetoDeFilhos classeLista="flex flex-col gap-1.5" vazio={<p className="text-muted-foreground text-sm">Nenhum processo recorrente ainda.</p>}>
           {g.processos.map((p) => (
             <li key={p.id} className="bg-raised flex flex-col gap-1 rounded-md px-3 py-2 text-sm">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 grow basis-40">
-                  <span className="block truncate">{p.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${p.clientes.length} clientes` : 'interna'} · {p.geradas} geradas
-                  </span>
+                  <TextoLinha>{p.nome}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
+                    {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${plural(p.clientes.length, 'cliente', 'clientes')}` : 'interna'} · {plural(p.geradas, 'gerada', 'geradas')}
+                  </TextoLinha>
                 </span>
                 <label className="flex items-center gap-1 text-xs">
                   <input type="checkbox" className="accent-primary" checked={p.ativo} onChange={(e) => gravarGestao((x) => ({ processos: x.processos.map((y) => (y.id === p.id ? { ...y, ativo: e.target.checked } : y)) }))} /> ativo
@@ -565,13 +604,13 @@ function Processos() {
             <Entrada aria-label="Nome do processo" placeholder="Nome (ex.: relatório gerencial do mês)" value={nome} onChange={(e) => setNome(e.target.value)} className="h-8" />
             <div className="flex gap-1.5">
               <Entrada aria-label="Regra" value={regra} onChange={(e) => setRegra(e.target.value)} className="h-8" />
-              <select aria-label="Setor do processo" className="bg-popover h-8 rounded-md border px-1" value={setor} onChange={(e) => setSetor(e.target.value)}>
+              <EscolhaCurta aria-label="Setor do processo" value={setor} onChange={(e) => setSetor(e.target.value)}>
                 {['contabil', 'fiscal', 'dp', 'societario', 'notas', 'gestao_atendimento'].map((s) => (
                   <option key={s} value={s}>
                     {rotuloSetorCurto[s as SetorIntegrante]}
                   </option>
                 ))}
-              </select>
+              </EscolhaCurta>
             </div>
             <textarea aria-label="Checklist padrão" rows={2} className="bg-background rounded-md border px-2 py-1" value={itens} onChange={(e) => setItens(e.target.value)} />
             <Button type="submit" size="sm" className="h-7 w-fit rounded-full" disabled={!nome.trim()}>
@@ -583,38 +622,6 @@ function Processos() {
             + Novo processo
           </Mini>
         )}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium">Moldes das trilhas (versionados)</span>
-        <select aria-label="Molde" className="bg-popover h-8 rounded-md border px-1 text-xs" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
-          <option value="">escolha um molde</option>
-          {Object.values(moldes).map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.nome} · versão {g.moldes[m.id]?.versao ?? 1}
-            </option>
-          ))}
-        </select>
-        {molde && (
-          <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
-            {moldes[molde].marcos.map((mc) => (
-              <li key={mc.codigo} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">
-                  {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
-                </span>
-                <input
-                  type="number"
-                  aria-label={`Prazo relativo de ${mc.codigo}`}
-                  disabled={!admin}
-                  className="bg-background w-14 rounded border px-1 text-right"
-                  value={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
-                  onChange={(e) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: +e.target.value }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
-                />
-                <span className="text-muted-foreground">dias</span>
-              </li>
-            ))}
-          </AreaRolagem>
-        )}
-        <span className="text-muted-foreground text-xs">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
       </div>
     </div>
   )
@@ -702,11 +709,11 @@ function Compliance() {
               setAcao('')
             }}
           >
-            <select aria-label="Cliente do incidente" className="bg-popover h-8 rounded-md border px-1" value={cliente} onChange={(e) => setCliente(e.target.value)}>
+            <EscolhaCurta aria-label="Cliente do incidente" value={cliente} onChange={(e) => setCliente(e.target.value)}>
               {clientes.map((c) => (
                 <option key={c.id}>{c.nome}</option>
               ))}
-            </select>
+            </EscolhaCurta>
             <Entrada aria-label="O que aconteceu" placeholder="O que aconteceu (ligado à mensagem)" value={desc} onChange={(e) => setDesc(e.target.value)} className="h-8" />
             <Entrada aria-label="Ação tomada" placeholder="Ação tomada" value={acao} onChange={(e) => setAcao(e.target.value)} className="h-8" />
             <Button type="submit" size="sm" className="h-7 w-fit rounded-full">
@@ -765,28 +772,28 @@ function Auditoria() {
   }
   if (!admin) return <EstadoVazio compacto titulo="Auditoria é do Administrador." descricao="Os relatórios dos seus setores estão em cada aba." />
   return (
-    <div className="flex h-full flex-col gap-2">
-      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-2 text-xs @lg:grid-cols-4">
         <Kpi v="74%" r="clientes usando o app" />
         <Kpi v="61%" r="pendências resolvidas pelo app" />
         <Kpi v="1,4 dia" r="tempo até o cliente enviar" />
         <Kpi v="R$ 3,10" r="custo médio de IA por cliente" />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <select aria-label="Ator" className="bg-popover h-7 rounded-md border px-1" value={ator} onChange={(e) => setAtor(e.target.value)}>
+        <EscolhaCurta aria-label="Ator" value={ator} onChange={(e) => setAtor(e.target.value)}>
           <option value="">todos os atores</option>
           {atores.map((a) => (
             <option key={a}>{a}</option>
           ))}
-        </select>
-        <select aria-label="Ferramenta" className="bg-popover h-7 rounded-md border px-1" value={ferr} onChange={(e) => setFerr(e.target.value)}>
+        </EscolhaCurta>
+        <EscolhaCurta aria-label="Ferramenta" value={ferr} onChange={(e) => setFerr(e.target.value)}>
           <option value="">todas as ferramentas</option>
           {['tarefa', 'cliente', 'aprovacao', 'conta', 'documento', 'conversa'].map((f) => (
             <option key={f} value={f}>
               {f}.*
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         <button type="button" aria-pressed={negado} onClick={() => setNegado(!negado)} className={cn('h-7 cursor-pointer rounded-md border px-2', negado && 'bg-foreground text-background')}>
           só negados
         </button>
@@ -794,15 +801,20 @@ function Auditoria() {
           Exportar CSV
         </Mini>
       </div>
-      <AreaRolagem as="ol" className="flex flex-col gap-0.5 text-xs">
-        {filtrados.map((e) => (
-          <li key={e.id} className="truncate">
+      <ListaComTeto
+        itens={filtrados}
+        chave={(e) => e.id}
+        teto={6}
+        titulo="Eventos da auditoria"
+        classeLista="flex flex-col gap-1 text-xs"
+        vazio={<p className="text-muted-foreground text-xs">{ator || ferr || negado ? 'Nenhum evento com estes filtros.' : 'Nenhum evento registrado ainda.'}</p>}
+        render={(e) => (
+          <TextoLinha title={`${e.ator_nome ?? ''} · ${e.texto}`}>
             <span className="text-muted-foreground tabular-nums">{new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> · <span className="font-mono">{e.ferramenta}</span> · {e.texto}
             {e.resultado === 'negado' && <Badge variant="erro">negado</Badge>}
-          </li>
-        ))}
-        {!filtrados.length && <li className="text-muted-foreground">Nenhum evento com estes filtros.</li>}
-      </AreaRolagem>
+          </TextoLinha>
+        )}
+      />
       <span className="text-muted-foreground text-xs">
         Métricas do app e custo: dados da demonstração <SeloDemonstracao fonte="indicadores" />
       </span>
@@ -833,10 +845,10 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
     <ul className="flex flex-col gap-1.5">
       {g.rotinas.map((r) => (
         <li key={r.id} className="flex flex-col gap-1 text-sm">
-          <div className="flex items-center gap-2">
+          <div className={cn('flex items-center gap-2', r.status === 'erro' && 'flex-wrap')}>
             <span className={cn('size-2 shrink-0 rounded-full', r.status === 'ok' ? 'bg-success' : r.status === 'erro' ? 'bg-destructive' : 'bg-warning animate-pulse')} aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{r.nome}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
+            <TextoLinha className="grow basis-40" title={r.nome}>{r.nome}</TextoLinha>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-xs max-sm:ml-4">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</TextoLinha>
             {r.status === 'erro' && (
               <Mini onClick={() => reprocessar(r.id)}>
                 <ArrowsClockwiseIcon /> Reprocessar
@@ -871,10 +883,10 @@ function Criticas() {
       {lista.map((t) => (
         <li key={t.id}>
           <button type="button" className="hover:bg-accent/50 flex w-full cursor-pointer flex-col py-1.5 text-left" onClick={() => fluxos.abrirTarefa(t.id)}>
-            <span className="truncate text-sm">{t.titulo}</span>
-            <span className="text-muted-foreground truncate text-xs">
+            <TextoLinha className="text-sm">{t.titulo}</TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">
               {nomeClienteE(t, clientes)} · {String(t.extras?.critica_motivo ?? 'sem motivo')}
-            </span>
+            </TextoLinha>
           </button>
         </li>
       ))}
@@ -945,7 +957,7 @@ const fase3: DefWidget = { id: 'fase3', titulo: 'Fase 3 e seguintes', atividades
 function Atalhos({ itens }: { itens: [string, string, string][] }) {
   const nav = useNavegacao()
   return (
-    <div className="flex h-full flex-wrap content-end gap-1.5">
+    <div className="flex flex-wrap gap-1.5">
       {itens.map(([r, m, a]) => (
         <Mini key={r} onClick={() => nav.irPara({ modulo: m as never, aba: a })}>
           {r} <ArrowRightIcon />

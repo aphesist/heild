@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
 import { ArrowsClockwiseIcon, BuildingsIcon, CertificateIcon, ClockCounterClockwiseIcon, CopyIcon, DeviceMobileIcon, GavelIcon, HandshakeIcon, IdentificationCardIcon, KeyIcon, PackageIcon, PlusIcon, StampIcon, TreeStructureIcon, WarningIcon } from '@phosphor-icons/react'
@@ -48,10 +49,12 @@ import {
   type Licenca,
   type Processo,
   type Repetido,
+  correcoesDe,
 } from './societario/dados'
 import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Clientes e Societário (03, 6.1; S02-T02): a base de tudo. Ficha com versões,
@@ -130,16 +133,16 @@ function Ficha({ t }: { t: TamanhoWidget }) {
       {gaveta === 'fundir' && <GavetaFundir cliente={cliente} onFechar={() => setGaveta(null)} />}
       <div className="flex items-start gap-2">
         {div ? (
-          <div className="bg-warning/10 flex min-w-0 flex-1 items-start gap-2 rounded-md px-3 py-2 text-sm">
+          <div className="bg-warning/10 flex min-w-0 flex-1 flex-wrap items-start gap-2 rounded-md px-3 py-2 text-sm">
             <IconeSituacao s="atencao" className="mt-0.5" />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 grow basis-40">
               <span className="block">Receita × cadastro: {div.campo}</span>
               <span className="text-muted-foreground block text-xs">
                 Receita {div.receita} · aqui {div.cadastro}
               </span>
             </span>
             {t !== 'M' && podeSoc && !/inapta/i.test(div.receita) && (
-              <Button size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={() => setGaveta('receita')}>
+              <Button size="sm" variant="ghost" className="ml-auto shrink-0 rounded-full" onClick={() => setGaveta('receita')}>
                 Versionar
               </Button>
             )}
@@ -152,7 +155,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
         {acoes.length > 0 && <BotaoAcoes acoes={acoes} rotulo="Ações da ficha" />}
       </div>
       {t !== 'M' && (
-        <ol className="border-border relative flex flex-col gap-2.5 border-l pl-4">
+        <ol className="border-border relative ml-1.5 flex flex-col gap-2.5 border-l pl-4">
           {lista.slice(0, 4).map((v) => (
             <li key={v.id} className="relative">
               <span className={cn('absolute top-1.5 -left-[21px] size-2.5 rounded-full', !v.vigente_ate ? 'bg-foreground' : 'bg-sunken ring-border ring-1')} />
@@ -161,7 +164,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
               </span>
               <span className="text-muted-foreground block text-xs">
                 desde {ddmm(v.vigente_de)}/{v.vigente_de.slice(0, 4)} · {rotuloRegime[v.regime]} · {v.uf}
-                {v.extras?.corrigido_por ? ` · corrigido por ${String(v.extras.corrigido_por)}` : ''}
+                {correcoesDe(v).slice(-1).map((c) => ` · corrigido por ${c.por}`)}
               </span>
             </li>
           ))}
@@ -322,7 +325,7 @@ function Acessos({ t }: { t: TamanhoWidget }) {
             <td className="py-1.5 pr-2">{a.orgao}</td>
             <td className="text-muted-foreground py-1.5 pr-2">{a.servico}</td>
             <td className="py-1.5 pr-2 tabular-nums">{a.validade}</td>
-            <td className="py-1.5 text-xs">{a.situacao === 'pedida' ? `pedida · ${a.cobrancas ?? 0} cobranças` : a.situacao}</td>
+            <td className="py-1.5 text-xs">{a.situacao === 'pedida' ? `pedida · ${plural(a.cobrancas ?? 0, 'cobrança', 'cobranças')}` : a.situacao}</td>
           </tr>
         ))}
       </Tabela>
@@ -400,14 +403,14 @@ function Certificados({ t }: { t: TamanhoWidget }) {
       {lista.map((c) => (
         <li key={c.id} className="flex items-center gap-2 py-2 first:pt-0">
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">
+            <TextoLinha className="text-sm">
               {c.tipo} · {c.titular}
-            </span>
-            <span className="text-muted-foreground block truncate text-xs">
+            </TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">
               {c.situacao === 'pedido_ao_cliente' ? 'renovação pedida pelo app · ' : ''}
               {c.servicos.join(', ')}
               {c.sem_arquivo ? ' · sem arquivo (A3)' : ''}
-            </span>
+            </TextoLinha>
           </span>
           <Dias dias={dias(c.validade)} />
           <BotaoAcoes
@@ -574,7 +577,7 @@ function Processos({ t }: { t: TamanhoWidget }) {
                   <span className="block text-sm">{p.titulo}</span>
                   <span className="text-muted-foreground block text-xs">
                     {p.orgao} · {p.etapa}
-                    {p.prazo ? ` · ${p.prazo}` : ''} · {feitos}/{p.checklist.length} passos
+                    {p.prazo ? ` · ${p.prazo}` : ''} · {feitos}/{plural(p.checklist.length, 'passo', 'passos')}
                   </span>
                 </span>
               </button>
@@ -587,9 +590,9 @@ function Processos({ t }: { t: TamanhoWidget }) {
           <p className="text-muted-foreground text-xs">Licenças e renovações</p>
           {licencas.map((l) => (
             <div key={l.id} className="flex items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1 truncate">
+              <TextoLinha className="flex-1">
                 {l.nome} <span className="text-muted-foreground">· {l.orgao}</span>
-              </span>
+              </TextoLinha>
               <Dias dias={dias(l.validade)} />
             </div>
           ))}
@@ -637,7 +640,7 @@ function Comunicacoes() {
                   {c.tipo} · {c.tribunal}
                 </span>
                 <span className="text-muted-foreground block text-xs">
-                  {c.processo} · {c.aberta_em ? `ciência em ${new Date(c.aberta_em).toLocaleDateString('pt-BR')} por ${c.aberta_por}` : `ciência tácita em ${ddmm(c.prazo_ciencia)} (${dias(c.prazo_ciencia)} dias)`}
+                  {c.processo} · {c.aberta_em ? `ciência em ${new Date(c.aberta_em).toLocaleDateString('pt-BR')} por ${c.aberta_por}` : `ciência tácita em ${ddmm(c.prazo_ciencia)} (${plural(dias(c.prazo_ciencia), 'dia', 'dias')})`}
                 </span>
               </span>
               {!c.aberta_em && podeSoc && (
@@ -690,7 +693,7 @@ function Ciclo({ t }: { t: TamanhoWidget }) {
         <span className="text-sm">
           Estado: <strong className="font-medium">{rotuloEstado[cliente.estado_ciclo]}</strong> <span className="text-muted-foreground text-xs">desde {ddmm(cliente.estado_ciclo_desde)}</span>
         </span>
-        {t !== 'M' && marcos.length > 0 && <span className="text-muted-foreground truncate text-xs">· {marcos.map((m) => m.texto).join(' · ')}</span>}
+        {t !== 'M' && marcos.length > 0 && <TextoLinha className="text-muted-foreground text-xs">{`· ${marcos.map((m) => m.texto).join(' · ')}`}</TextoLinha>}
         <span className="ml-auto flex gap-1">
           {(cliente.estado_ciclo === 'em_implantacao' || cliente.estado_ciclo === 'em_saida') && (
             <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', trilha: cliente.id })}>
@@ -734,8 +737,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
   const revogar = async (a: AcessoApp) => {
     const ok = await confirmar({ titulo: `Revogar o acesso de ${a.pessoa}?`, descricao: 'A sessão no app cai na hora. Mensagens, documentos e registros de entrega continuam guardados.', acao: 'Revogar acesso', perigo: true })
     if (!ok) return
-    const antes = colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` })
-    loja.toastDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => antes && colApp.reverter(antes))
+    loja.fazerComDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` }))
   }
   const reenviar = (a: AcessoApp) => {
     colApp.atualizar(a.id, { convidado_em: HOJE_DEMO }, { texto: `${usuario.nome} reenviou o convite do app a ${a.pessoa}` })
@@ -749,12 +751,12 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
         {lista.slice(0, t === 'G' ? 4 : 8).map((a) => (
           <li key={a.id} className="flex items-center gap-2 py-1.5 first:pt-0">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{a.pessoa}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{a.pessoa}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {[a.papeis.contabil && `Contábil: ${a.papeis.contabil}`, a.papeis.bpo_financeiro && `BPO: ${a.papeis.bpo_financeiro}`].filter(Boolean).join(' · ')}
-              </span>
+              </TextoLinha>
             </span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</span>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</TextoLinha>
             {podeSoc && a.situacao !== 'revogado' && (
               <BotaoAcoes
                 rotulo={`Ações de ${a.pessoa}`}
@@ -773,7 +775,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
         )}
         {gestor && (
           <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => fluxos.fichaCliente(cliente.id)}>
-            Serviços extras ({servicosExtras} ativos)
+            Serviços extras ({plural(servicosExtras, 'ativo', 'ativos')})
           </Button>
         )}
       </div>
@@ -916,7 +918,7 @@ const repetidos: DefWidget = {
 function CertificadosCarteira() {
   const lista = useColecao<Credencial>('credenciais', credenciaisSemente)
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   const ordenados = [...lista].sort((a, b) => a.validade.localeCompare(b.validade))
   if (!ordenados.length) return <VazioWidget>Nenhum certificado digital na carteira. Eles entram pela ficha de cada cliente.</VazioWidget>
   return (
@@ -941,11 +943,11 @@ function ReguaCertificados() {
       onClick={() =>
         trabalhar({
           setor: 'societario',
-          titulo: `Régua de ${lista.length} certificados`,
+          titulo: `Régua de ${plural(lista.length, 'certificado', 'certificados')}`,
           atividade: 'SOC-009',
           etapas: ['Separando os certificados que vencem em 60 dias', 'Preparando um pedido por cliente'],
-          texto: `Preparei a régua de renovação para ${lista.length} clientes, um pedido por cliente pelo app.`,
-          cartao: { acao: { tipo: 'societario.regua_certificados', ids: lista.map((c) => c.id) }, resumo: `Régua de renovação · ${lista.length} certificados`, argumentos: [['Certificados', String(lista.length)]] },
+          texto: `Preparei a régua de renovação para ${plural(lista.length, 'cliente', 'clientes')}, um pedido por cliente pelo app.`,
+          cartao: { acao: { tipo: 'societario.regua_certificados', ids: lista.map((c) => c.id) }, resumo: `Régua de renovação · ${plural(lista.length, 'certificado', 'certificados')}`, argumentos: [['Certificados', String(lista.length)]] },
         })
       }
     >
@@ -957,7 +959,7 @@ function ReguaCertificados() {
 registrarExecutor('societario.regua_certificados', (acao, { loja, quem }) => {
   const ids = acao.ids as string[]
   ids.forEach((id) => colCredenciais.atualizar(id, { situacao: 'pedido_ao_cliente' }, { texto: `${quem} aprovou a régua de renovação do certificado` }))
-  loja.toast(`Régua ligada para ${ids.length} certificados: cada cliente recebe o pedido no app.`)
+  loja.toast(`Régua ligada para ${plural(ids.length, 'certificado', 'certificados')}: cada cliente recebe o pedido no app.`)
 })
 
 const certificadosCarteira: DefWidget = {
@@ -981,11 +983,11 @@ function EstadosCarteira({ t }: { t: TamanhoWidget }) {
   const porEstado = estadosCarteiraLista.map((e) => [e, ativos.filter((c) => c.estado_ciclo === e)] as const).filter(([e, l]) => l.length || ['prospect', 'em_implantacao', 'ativo', 'em_saida'].includes(e))
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className={cn('grid gap-2', t === 'M' ? 'grid-cols-4' : 'grid-cols-3 sm:grid-cols-4')}>
+      <div className={cn('grid gap-1', t === 'M' ? 'grid-cols-[repeat(4,minmax(min-content,1fr))]' : 'grid-cols-[repeat(3,minmax(min-content,1fr))] sm:grid-cols-[repeat(4,minmax(min-content,1fr))]')}>
         {porEstado.slice(0, t === 'M' ? 4 : 8).map(([e, l]) => (
-          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-2 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
+          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-1.5 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
             <span className="font-heading text-2xl font-light tabular-nums">{l.length}</span>
-            <span className="text-muted-foreground truncate text-xs">{rotuloEstado[e]}</span>
+            <span className="text-muted-foreground text-xs leading-4 [overflow-wrap:normal]">{rotuloEstado[e]}</span>
           </button>
         ))}
       </div>
@@ -1033,7 +1035,7 @@ const estadosCarteira: DefWidget = {
 function AcessosCarteira() {
   const lista = useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada')
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   if (!lista.length) return <EstadoVazio compacto titulo="Nenhum acesso pendente" descricao="Todas as procurações e senhas da carteira estão confirmadas." />
   return (
     <Tabela colunas={[{ rotulo: 'Cliente' }, { rotulo: 'Acesso' }, { rotulo: 'Parado há', direita: true }, { rotulo: 'Cobranças', direita: true }]} minimo={420}>
@@ -1043,7 +1045,7 @@ function AcessosCarteira() {
           <td className="text-muted-foreground py-1.5 pr-2">
             {a.orgao} · {a.servico}
           </td>
-          <td className="py-1.5 pr-2 text-right tabular-nums">{a.pedida_em ? `${diasEntre(a.pedida_em, HOJE_DEMO)} dias` : '—'}</td>
+          <td className="py-1.5 pr-2 text-right tabular-nums">{a.pedida_em ? `${plural(diasEntre(a.pedida_em, HOJE_DEMO), 'dia', 'dias')}` : '—'}</td>
           <td className="py-1.5 text-right tabular-nums">{a.cobrancas ?? 0}</td>
         </tr>
       ))}
@@ -1064,11 +1066,11 @@ function LotePedirAcessos() {
       onClick={() =>
         trabalhar({
           setor: 'gestao_atendimento',
-          titulo: `Pedir ${lista.length} autorizações paradas`,
+          titulo: `Pedir ${plural(lista.length, 'autorização parada', 'autorizações paradas')}`,
           atividade: 'SOC-014',
           etapas: ['Separando os clientes parados em SOC-014 e SOC-011', 'Escrevendo o passo a passo de cada órgão'],
-          texto: `Preparei ${lista.length} pedidos, um por cliente, com o passo a passo do órgão. Aprove para eu mandar pelo app.`,
-          cartao: { acao: { tipo: 'societario.pedir_acessos_lote', ids: lista.map((a) => a.id) }, resumo: `Pedir ${lista.length} autorizações de acesso`, argumentos: [['Clientes', String(new Set(lista.map((a) => a.cliente_id)).size)]] },
+          texto: `Preparei ${plural(lista.length, 'pedido', 'pedidos')}, um por cliente, com o passo a passo do órgão. Aprove para eu mandar pelo app.`,
+          cartao: { acao: { tipo: 'societario.pedir_acessos_lote', ids: lista.map((a) => a.id) }, resumo: `Pedir ${plural(lista.length, 'autorização', 'autorizações')} de acesso`, argumentos: [['Clientes', String(new Set(lista.map((a) => a.cliente_id)).size)]] },
         })
       }
     >
@@ -1083,7 +1085,7 @@ registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem }) => {
     const a = colAcessos.obter(id)
     if (a) colAcessos.atualizar(id, { situacao: 'pedida', pedida_em: a.pedida_em ?? HOJE_DEMO, cobrancas: (a.cobrancas ?? 0) + 1 }, { texto: `${quem} aprovou o pedido de ${a.servico} (lote)` })
   })
-  loja.toast(`${ids.length} pedidos de autorização enviados pelo app, com o passo a passo.`)
+  loja.toast(`${plural(ids.length, 'pedido', 'pedidos')} de autorização ${concorda(ids.length, 'enviado', 'enviados')} pelo app, com o passo a passo.`)
 })
 
 const acessosCarteira: DefWidget = {
@@ -1100,8 +1102,9 @@ const acessosCarteira: DefWidget = {
 function LicencasCarteira() {
   const lista = useColecao<Licenca>('licencas', licencasSemente)
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   const ordenadas = useMemo(() => [...lista].sort((a, b) => a.validade.localeCompare(b.validade)), [lista])
+  if (!ordenadas.length) return <VazioWidget>Nenhuma licença com validade na carteira. Elas entram pela ficha de cada cliente.</VazioWidget>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {ordenadas.map((l) => (

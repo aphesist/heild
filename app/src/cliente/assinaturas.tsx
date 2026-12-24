@@ -45,14 +45,16 @@ export function Assinaturas({ ctx }: { ctx: Ctx }) {
       {vis.map((a) => (
         <button key={a.id} type="button" onClick={() => ctx.ir('assinaturas', a.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
           <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">{a.titulo}</span>
-            <span className="text-muted-foreground block text-xs">
-              {rotuloNivel[a.nivel]} · {a.origem}
-              {a.prazo && a.situacao === 'aguardando' ? ` · até ${a.prazo.slice(0, 5)}` : ''}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="min-w-0 flex-1 basis-44">
+              <span className="block text-sm font-medium">{a.titulo}</span>
+              <span className="text-muted-foreground block text-xs">
+                {rotuloNivel[a.nivel]} · {a.origem}
+                {a.prazo && a.situacao === 'aguardando' ? ` · até ${a.prazo.slice(0, 5)}` : ''}
+              </span>
             </span>
+            <SeloSituacao a={a} />
           </span>
-          <SeloSituacao a={a} />
           <CaretRightIcon className="text-muted-foreground size-4 shrink-0" />
         </button>
       ))}

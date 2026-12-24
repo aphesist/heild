@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, TextoFixo } from '@/components/ui/formulario'
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -544,7 +545,7 @@ function Metricas() {
                 </span>
                 <span className="text-muted-foreground text-right text-xs tabular-nums">
                   {c.n}
-                  {i > 0 && ` · ${Math.round((c.n / m.conversao[i - 1].n) * 100)}%`}
+                  {i > 0 && m.conversao[i - 1].n > 0 && ` · ${Math.round((c.n / m.conversao[i - 1].n) * 100)}%`}
                 </span>
               </li>
             ))}
@@ -643,7 +644,7 @@ function ListaLeads({ leads, onAbrir }: { leads: Lead[]; onAbrir: (id: string) =
       <div className="flex flex-wrap gap-2 border-b p-3">
         <CampoEscolha rotulo="Origem" valor={origem} onMudar={setOrigem} opcoes={[{ valor: 'todas', rotulo: 'Todas as origens' }, ...['whatsapp', 'site', 'indicação', 'instagram'].map((o) => ({ valor: o, rotulo: o }))]} />
         <CampoEscolha rotulo="Responsável" valor={resp} onMudar={setResp} opcoes={[{ valor: 'todos', rotulo: 'Todos os responsáveis' }, { valor: 'sem', rotulo: 'Sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
-        <span className="text-muted-foreground self-center text-xs">{lista.length} leads</span>
+        <span className="text-muted-foreground self-center text-xs">{plural(lista.length, 'lead', 'leads')}</span>
       </div>
       <AreaRolagem className="min-h-0 flex-1">
         <table className="w-full min-w-[720px] text-sm">

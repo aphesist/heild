@@ -2,18 +2,20 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao, type Destino } from '@/ambiente/loja'
 import { WarningIcon, ArrowRightIcon, CheckIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { NumeroInteiro } from '@/components/compostos/blocos'
 import { Button } from '@/components/ui/button'
 import type { EventoLinhaDoTempo, Indicador, ItemAgenda, Pendencia } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useTamanhoWidget } from '@/components/widgets/widget'
+import { plural } from '@/lib/plural'
 
 /** Conteúdo de um indicador (KPI): número grande; com espaço, o detalhe em texto. */
 export function ConteudoIndicador({ indicador: i }: { indicador: Indicador }) {
   const t = useTamanhoWidget()
   return (
     <div className="flex h-full flex-col justify-end gap-0.5">
-      <span className="font-heading text-4xl leading-none font-light tracking-tight tabular-nums baixa:text-3xl">{i.valor}</span>
+      <NumeroInteiro valor={i.valor} className="text-4xl leading-none tracking-tight baixa:text-3xl" />
       {i.detalhe && (
         <span className={cn('text-muted-foreground flex items-center gap-1 text-xs', t === 'P' && 'truncate')}>
           {i.tom === 'atencao' && <WarningIcon className="text-warning size-3.5 shrink-0" aria-label="atenção" />}
@@ -30,9 +32,9 @@ export function Medidor({ rotulo, valor, total }: { rotulo: string; valor: numbe
   const pct = Math.round((valor / total) * 100)
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{valor}</strong>{' '}
           <span className="text-muted-foreground">
             de {total} · {pct}%
@@ -100,7 +102,7 @@ export function PendenciasClientes({ itens, onCobrar: cobrarFora }: { itens: Pen
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{p.cliente}</div>
             <div className="text-muted-foreground truncate text-xs">
-              {p.item} · há {p.dias} dias · {p.cobrancas} {p.cobrancas === 1 ? 'cobrança' : 'cobranças'}
+              {p.item} · há {plural(p.dias, 'dia', 'dias')} · {p.cobrancas} {p.cobrancas === 1 ? 'cobrança' : 'cobranças'}
             </div>
           </div>
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => onCobrar?.(p)}>

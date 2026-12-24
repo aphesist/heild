@@ -12,9 +12,15 @@ export interface PerguntaFrequente {
   id: string
   pergunta: string
   resposta: string
-  /** Quem aprovou e quando; sem isto, é rascunho e ninguém recebe. */
-  aprovada?: { por: string; em: string }
+  /** Quem aprovou, quando e que texto; sem isto, ou com outro texto, é rascunho e ninguém recebe. */
+  aprovada?: { por: string; em: string; texto?: string }
 }
+
+/** O texto que uma aprovação cobre: a pergunta e a resposta. */
+export const textoAprovado = (p: Pick<PerguntaFrequente, 'pergunta' | 'resposta'>) => `${p.pergunta}\n${p.resposta}`
+/** A aprovação vale para o texto que alguém leu: mudou uma palavra (ou desfez só metade da mudança), volta a rascunho. */
+export const comAprovacaoValida = (p: PerguntaFrequente): PerguntaFrequente =>
+  p.aprovada?.texto !== undefined && p.aprovada.texto !== textoAprovado(p) ? { ...p, aprovada: undefined } : p
 
 export const CHAVE_PERGUNTAS = 'crm.perguntas'
 
@@ -27,9 +33,9 @@ export const exemplosDePerguntas: PerguntaFrequente[] = [
 
 /** O escritório de exemplo já aprovou duas e tem uma em rascunho; escritório novo começa vazio. */
 export const perguntasIniciais = (): PerguntaFrequente[] =>
-  banco.escritorioId && escritorioDeExemplo(banco.escritorioId).completo ? exemplosDePerguntas.map((p, i) => (i < 2 ? { ...p, aprovada: { por: 'Fernanda Lima', em: '2026-11-03T13:10:00.000Z' } } : p)) : []
+  banco.escritorioId && escritorioDeExemplo(banco.escritorioId).completo ? exemplosDePerguntas.map((p, i) => (i < 2 ? { ...p, aprovada: { por: 'Fernanda Lima', em: '2026-11-03T13:10:00.000Z', texto: textoAprovado(p) } } : p)) : []
 
-export const lerPerguntas = () => (banco.obter('registro_tela', CHAVE_PERGUNTAS)?.valor as PerguntaFrequente[] | undefined) ?? perguntasIniciais()
+export const lerPerguntas = () => ((banco.obter('registro_tela', CHAVE_PERGUNTAS)?.valor as PerguntaFrequente[] | undefined) ?? perguntasIniciais()).map(comAprovacaoValida)
 /** O texto que sai ao cliente: só o aprovado. */
 export const perguntaAprovada = (id?: string) => lerPerguntas().find((p) => p.id === id && p.aprovada)
 

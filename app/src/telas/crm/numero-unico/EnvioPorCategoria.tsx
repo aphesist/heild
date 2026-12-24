@@ -33,7 +33,7 @@ export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado,
           {exemplo?.texto ?? (textoDoEnvio(args) || c.modelo)}
           {anexo && (
             <span className="mt-0.5 flex items-center gap-1">
-              <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 break-all">{anexo}</span>
+              <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 wrap-anywhere">{anexo}</span>
             </span>
           )}
         </p>
@@ -63,9 +63,10 @@ export function EnvioPorCategoria() {
   const mudar = (c: CategoriaEnvio, m: ModoEnvio) => {
     const antes = modoDe(cfg, c.id)
     if (antes === m || (m === 'automatico' && impedidoDe(c.id))) return
-    setCfg((x) => ({ ...x, [c.id]: m }))
-    registrar(`${usuario.nome} mudou o envio de “${c.nome}” de ${rotuloModoEnvio[antes].toLowerCase()} para ${rotuloModoEnvio[m].toLowerCase()}`, 'integrante.configurar', { setor_id: c.setor })
-    loja.toastDesfazer(`${c.nome}: ${m === 'automatico' ? 'sai sozinha para os clientes-piloto' : explica[m]}`, () => setCfg((x) => ({ ...x, [c.id]: antes })))
+    loja.fazerComDesfazer(`${c.nome}: ${m === 'automatico' ? 'sai sozinha para os clientes-piloto' : explica[m]}`, () => {
+      setCfg((x) => ({ ...x, [c.id]: m }))
+      registrar(`${usuario.nome} mudou o envio de “${c.nome}” de ${rotuloModoEnvio[antes].toLowerCase()} para ${rotuloModoEnvio[m].toLowerCase()}`, 'integrante.configurar', { setor_id: c.setor })
+    })
   }
   return (
     <div className="flex flex-col gap-4">

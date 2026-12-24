@@ -263,10 +263,6 @@ export function mudarNotas(clienteId: string, f: (e: EstadoNotas) => EstadoNotas
   return antes
 }
 
-export function reverterNotas(antes: EstadoNotas) {
-  col.reverter(antes)
-}
-
 /** Na tela. */
 export function useNotas(clienteId: string): EstadoNotas {
   const todos = useColecao<EstadoNotas>(NOME, semente)

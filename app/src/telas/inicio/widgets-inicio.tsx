@@ -1,9 +1,11 @@
-import { ArrowRightIcon, CalendarBlankIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClockCounterClockwiseIcon, GaugeIcon, HeadsetIcon, PaperPlaneTiltIcon, RocketLaunchIcon, ScalesIcon, SparkleIcon, TimerIcon, TreeStructureIcon, UsersThreeIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
+import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClockCounterClockwiseIcon, GaugeIcon, HeadsetIcon, PaperPlaneTiltIcon, RocketLaunchIcon, ScalesIcon, SparkleIcon, TimerIcon, TreeStructureIcon, UsersThreeIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { NumeroInteiro } from '@/components/compostos/blocos'
+import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { AvisoIntegrante } from '@/components/compostos/aviso-integrante'
 import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
 import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/components/compostos/calendario'
@@ -21,10 +23,15 @@ import { cn } from '@/lib/utils'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { useTabela, useBanco } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { ordemPrazo } from './minha-fila'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { concorda, plural } from '@/lib/plural'
+
+const ordemPrazo = (p?: string) => {
+  const m = p?.match(/^(\d{2})\/(\d{2})/)
+  return m ? Number(m[2]) * 100 + Number(m[1]) : 9999
+}
 
 /*
  * Widgets vivos da Visão geral (S01-T05; 03, 4): tudo sai das tarefas,
@@ -83,12 +90,12 @@ interface CtxVivo {
 function Numero({ valor, detalhe, tom, onAbrir }: { valor: string; detalhe?: string; tom?: 'atencao' | 'bom'; onAbrir?: () => void }) {
   return (
     <button type="button" onClick={onAbrir} disabled={!onAbrir} className="group flex h-full w-full cursor-pointer flex-col justify-end gap-0.5 text-left disabled:cursor-default">
-      <span className="font-heading text-4xl leading-none font-light tracking-tight tabular-nums group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 baixa:text-3xl">{valor}</span>
+      <NumeroInteiro valor={valor} className="w-full text-4xl leading-none tracking-tight group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 baixa:text-3xl" />
       {detalhe && (
-        <span className="text-muted-foreground flex items-center gap-1 truncate text-xs">
+        <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {tom === 'atencao' && <WarningIcon className="text-warning size-3.5 shrink-0" aria-label="atenção" />}
           {tom === 'bom' && <CheckIcon className="text-success size-3.5 shrink-0" aria-label="bom" />}
-          <span className="truncate">{detalhe}</span>
+          <TextoLinha>{detalhe}</TextoLinha>
         </span>
       )}
     </button>
@@ -142,9 +149,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   // O Calendario (S04, C5) confere quem pode mover e pede confirmação ao passar do prazo legal; aqui só grava.
   const reprogramar = (t: Tarefa, novo: string) => {
     const antes = t.prazo
-    loja.atualizarTarefa(t.id, { prazo: novo })
-    loja.registrar(usuario.nome, `tarefa.reprogramar: ${t.codigo} · ${t.cliente} de ${antes} para ${novo} (prazo interno)`)
-    loja.toastDesfazer(`${t.codigo}: prazo interno agora ${novo}.`, () => loja.atualizarTarefa(t.id, { prazo: antes }))
+    loja.fazerComDesfazer(`${t.codigo}: prazo interno agora ${novo}.`, () => {
+      loja.atualizarTarefa(t.id, { prazo: novo })
+      loja.registrar(usuario.nome, `tarefa.reprogramar: ${t.codigo} · ${t.cliente} de ${antes} para ${novo} (prazo interno)`)
+    })
   }
 
   const efeitos = useEfeitosCartao()
@@ -186,7 +194,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const catalogo: DefWidget[] = [
     ind('ind-atrasadas', 'Atrasadas', WarningIcon, String(atrasadas.length), quebra(atrasadas) ?? (atrasadas[0] ? `${atrasadas[0].codigo} e mais ${Math.max(0, atrasadas.length - 1)}` : 'nada atrasado'), atrasadas.length ? 'atencao' : 'bom', () => irObrigacoes()),
     ind('ind-hoje', 'Vencem hoje', CalendarBlankIcon, String(hoje.length), hoje.map((t) => t.codigo).join(', ') || 'nada vence hoje', undefined, () => irObrigacoes()),
-    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${doMes.length - entregues} pendentes` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
+    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
     ind('ind-conversas', 'Conversas sem resposta', PaperPlaneTiltIcon, String(semResposta.length), semResposta[0] ? `a mais antiga: ${semResposta[0].pessoa.nome}` : 'tudo respondido', semResposta.length ? 'atencao' : 'bom', () => nav.irPara({ modulo: 'crm', aba: 'conversas' })),
     ind('ind-horas', 'Horas da semana', TimerIcon, `${Math.round(horasSemana)}h`, `${Math.round(horasEstimadas)}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
     {
@@ -212,9 +220,9 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
       larguraMinima: 66,
       linhasMaximas: 3,
       acao: <LinkWidget destino={{ modulo: 'painel', aba: 'obrigacoes' }}>Abrir</LinkWidget>,
-      conteudo: (t) => (
+      conteudo: () => (
         <div className="flex h-full min-h-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2.5 text-xs">
             <div role="radiogroup" aria-label="Responsável" className="bg-sunken flex rounded-full p-0.5">
               {(
                 [
@@ -229,14 +237,18 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 </button>
               ))}
             </div>
-            <select aria-label="Setor" value={setorCal} onChange={(e) => setSetorCal(e.target.value as SetorIntegrante | 'todos')} className="bg-sunken cursor-pointer rounded-full px-2.5 py-1 outline-none">
-              <option value="todos">Todos os setores</option>
-              {setores.map((s) => (
-                <option key={s} value={s}>
-                  {rotuloSetorCurto[s] ?? s}
-                </option>
-              ))}
-            </select>
+            {/* No toque o campo tem 44px de alvo; a pílula à vista fica da altura das vizinhas. */}
+            <span className="bg-sunken has-[:focus-visible]:ring-ring/40 relative flex h-6.5 items-center rounded-full has-[:focus-visible]:ring-[3px]">
+              <select aria-label="Setor" value={setorCal} onChange={(e) => setSetorCal(e.target.value as SetorIntegrante | 'todos')} className="cursor-pointer appearance-none rounded-full bg-transparent pr-7 pl-2.5 outline-none">
+                <option value="todos">Todos os setores</option>
+                {setores.map((s) => (
+                  <option key={s} value={s}>
+                    {rotuloSetorCurto[s] ?? s}
+                  </option>
+                ))}
+              </select>
+              <CaretDownIcon className="text-muted-foreground pointer-events-none absolute right-2.5 size-3" aria-hidden />
+            </span>
             <button type="button" aria-pressed={soAtrasadas} onClick={() => setSoAtrasadas((v) => !v)} className={cn('cursor-pointer rounded-full px-2.5 py-1', soAtrasadas ? 'bg-foreground text-background' : 'bg-sunken')}>
               Só atrasadas
             </button>
@@ -245,8 +257,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             {doCalendario.length === 0 ? (
               <EstadoVazio compacto icone={CalendarBlankIcon} titulo="Nenhuma tarefa nesta semana" descricao="Gere o calendário de dezembro em Painel › Obrigações." />
             ) : (
-              // A chave recomeça o calendário quando o widget muda de largura (no celular, abre no dia).
-              <Calendario key={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} tarefas={doCalendario} filtros={filtros} semFiltros visao={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
+              <Calendario tarefas={doCalendario} filtros={filtros} semFiltros onReprogramar={reprogramar} />
             )}
           </AreaRolagem>
         </div>
@@ -265,7 +276,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             variant="link"
             className="text-muted-foreground h-auto px-0"
             onClick={async () => {
-              if (!(await confirmar({ titulo: `Aprovar as ${pendentesDecisao.length} decisões?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
+              if (!(await confirmar({ titulo: `Aprovar ${concorda(pendentesDecisao.length, 'a', 'as')} ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
               pendentesDecisao.forEach((a) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, 'aprovar'))
             }}
           >
@@ -314,7 +325,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               <li key={e.id} className="flex gap-2.5 text-sm">
                 <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', e.tipo === 'integrante' ? 'bg-highlight' : e.tipo === 'sistema' ? 'bg-muted-foreground' : 'bg-foreground')} aria-hidden />
                 <span className="min-w-0">
-                  <span className="block leading-snug">{e.texto}</span>
+                  <span className="block leading-snug">{semQuebrarCodigo(e.texto)}</span>
                   <span className="text-muted-foreground block text-xs">
                     {e.quando} · {e.ator}
                   </span>
@@ -353,9 +364,9 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <li key={u.id}>
                   <button type="button" onClick={() => fluxos.abrirTarefa(u.id)} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs">
                     {u.atrasada ? <WarningIcon className="text-destructive size-3.5 shrink-0" aria-label="atrasada" /> : <CircleIcon className="text-muted-foreground size-3.5 shrink-0" />}
-                    <span className="min-w-0 flex-1 truncate">
+                    <TextoLinha className="flex-1">
                       {u.codigo} · {u.titulo}
-                    </span>
+                    </TextoLinha>
                     <span className="text-muted-foreground shrink-0 tabular-nums">{u.prazo}</span>
                   </button>
                 </li>
@@ -383,10 +394,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
               <li key={c.id}>
                 <button type="button" onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">{c.pessoa.nome}</span>
-                    <span className="text-muted-foreground block truncate text-xs">
+                    <TextoLinha>{c.pessoa.nome}</TextoLinha>
+                    <TextoLinha className="text-muted-foreground text-xs">
                       {c.cliente ?? 'lead'} · {rotuloSetorCurto[c.setor]} · {c.responsavel ?? 'sem responsável'}
-                    </span>
+                    </TextoLinha>
                   </span>
                   <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive-text' : 'text-warning-text')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${-c.prazoMin} min` : `${c.prazoMin} min`}</span>
                 </button>
@@ -409,7 +420,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             {carga.map(([nome, c]) => (
               <li key={nome} className="flex flex-col gap-1 text-sm">
                 <span className="flex justify-between">
-                  <span className="truncate">{nome}</span>
+                  <TextoLinha>{nome}</TextoLinha>
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                     {c.tarefas} {c.tarefas === 1 ? 'tarefa' : 'tarefas'} · {c.horas.toLocaleString('pt-BR')} h
                   </span>
@@ -441,8 +452,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <li key={c.id}>
                   <button type="button" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', cliente: c.id, trilha: c.id })} className="hover:bg-raised flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{c.nome}</span>
-                      <span className="text-muted-foreground block truncate text-xs">{parado ? `parado em ${parado.codigo} · ${parado.titulo}` : 'trilha andando'}</span>
+                      <TextoLinha>{c.nome}</TextoLinha>
+                      <TextoLinha className="text-muted-foreground text-xs">{parado ? `parado em ${parado.codigo} · ${parado.titulo}` : 'trilha andando'}</TextoLinha>
                     </span>
                     <ArrowRightIcon className="text-muted-foreground size-4 shrink-0" />
                   </button>

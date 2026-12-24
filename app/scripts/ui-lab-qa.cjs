@@ -4,7 +4,7 @@
 // largura × densidade de cada ficha (lida do próprio Lab, window.__fichasLab),
 // por amostragem combinatória por pares (todo par de valores de dois eixos
 // aparece em pelo menos um caso, então todo estado aparece em toda largura).
-// Telas: as 67 rotas do qa-interface.cjs, em cinco larguras e quatro variantes
+// Telas: as 67 rotas do qa-interface.cjs, em seis larguras e quatro variantes
 // (demonstração; escritório pequeno, com as listas quase vazias; "ver como"
 // Membro; modo escuro).
 //
@@ -17,7 +17,7 @@
 //   URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs <pasta-fora-do-git> [opções]
 //     --frente=lab|telas|widgets|ambas|tudo   (padrão: ambas = lab e telas; tudo = as três)
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
-//     --larguras=390,1440        (padrão: 390,768,1024,1440,1920)
+//     --larguras=390,1440        (padrão: 390,768,1024,1080,1440,1920)
 //     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
 //     --variantes=cen:i50,cen:i15.tl.ve:escuro   telas reais com um cenário de dados (semente/cenario.ts): abre o
 //                                escritório `esc-cenario:<nome>` só em memória, com a moldura e as rotas de verdade
@@ -35,7 +35,7 @@ const fs = require('fs')
 const path = require('path')
 const { detectar, regras } = require('./lib/detector.cjs')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
-const { rotas, rotasApp, rotasContratantes } = require('./lib/rotas-qa.cjs')
+const { rotas, rotasApp, rotasContratantes, rotasDetalhe } = require('./lib/rotas-qa.cjs')
 
 const pasta = process.argv[2]
 if (!pasta || pasta.startsWith('--')) {
@@ -49,8 +49,8 @@ const opcao = (nome, padrao) => {
 const frente = opcao('frente', 'ambas')
 const filtro = opcao('filtro', '') ? new RegExp(opcao('filtro', '')) : null
 const base = process.env.URL_APP || 'http://localhost:6300/'
-const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1440: { h: 900 }, 1920: { h: 1080 } }
-const larguras = opcao('larguras', '390,768,1024,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
+const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1080: { h: 810 }, 1440: { h: 900 }, 1920: { h: 1080 } }
+const larguras = opcao('larguras', '390,768,1024,1080,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
 const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro').split(',')
 const escreverDoc = process.argv.includes('--doc')
 const temas = ['fabrica', 'horizonte', 'verde-campo', 'condesp', 'requinte']
@@ -204,18 +204,58 @@ async function novoContexto(navegador, largura, extra = {}) {
 }
 
 /**
+ * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros, as peças que cada elemento
+ * pôs E tirou: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver tudo" que entra, encolhe o corpo,
+ * faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa.
+ */
+async function pisca() {
+  const contas = new Map()
+  const mo = new MutationObserver((l) => {
+    for (const { target, addedNodes, removedNodes } of l) {
+      const c = contas.get(target) ?? { pos: 0, tirou: 0, peca: null }
+      const de = (nos) => [...nos].filter((n) => n.nodeType === 1)
+      c.pos += de(addedNodes).length
+      c.tirou += de(removedNodes).length
+      c.peca = de(addedNodes)[0] ?? de(removedNodes)[0] ?? c.peca
+      contas.set(target, c)
+    }
+  })
+  mo.observe(document.body, { childList: true, subtree: true })
+  // A medida que depende do que ela mesma mostra também vai e volta: a altura da área que recua, da lista com
+  // rodapé, do card, e a letra do número que encolhe. Guarda o tamanho de cada uma a cada quadro.
+  const medidos = [...document.querySelectorAll('[data-area-rolagem], article, [data-conta-lista], [style*="font-size"], [style*="height"]')].slice(0, 1500)
+  const tamanhos = medidos.map(() => [])
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => requestAnimationFrame(() => r()))
+    medidos.forEach((el, k) => tamanhos[k].push(`${el.offsetWidth}x${el.offsetHeight}`))
+  }
+  mo.disconnect()
+  /** Voltou a um tamanho que já tinha deixado, duas vezes ou mais: não é animação que chega ao fim. */
+  const vaiEVolta = (xs) => xs.filter((x, i) => i > 1 && x !== xs[i - 1] && xs.slice(0, i - 1).includes(x)).length >= 2
+  const nome = (e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 50)}"`
+  const caixaDe = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) }
+  // Só o de dentro: quem está em volta muda junto.
+  const tremendo = medidos.filter((_, k) => vaiEVolta(tamanhos[k]))
+  const medidas = tremendo.filter((el) => !tremendo.some((o) => o !== el && el.contains(o))).map((el) => ({ regra: 'pisca', detalhe: `${nome(el)} muda de tamanho sem parar (${[...new Set(tamanhos[medidos.indexOf(el)])].join(' e ')} em 12 quadros)`, caixa: caixaDe(el) }))
+  return medidas.concat([...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
+    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em 12 quadros)`, caixa: caixaDe(alvo) }
+  }))
+}
+
+/**
  * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
  * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
  */
 async function medirParado(p, opcoes) {
   const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
+  const piscando = await p.evaluate(pisca)
   let achados = await p.evaluate(detectar, opcoes)
   for (let i = 0; i < 2 && achados.some(avisos); i++) {
     await espera(p, 300)
     await assentar(p)
     achados = await p.evaluate(detectar, opcoes)
   }
-  return achados
+  return [...achados, ...piscando]
 }
 
 /**
@@ -245,12 +285,11 @@ async function fotografar(p, arquivo, largura, medir) {
       await espera(p, 350)
     }
   }
-  // Uma página grande demais para fotografar não derruba a rodada: vira achado e o resto segue.
-  try {
-    await p.screenshot({ path: arquivo, timeout: 45000 })
-  } catch (e) {
+  // Máquina carregada ou página grande demais: tenta de novo uma vez. Falhou de novo, fica registrado e a rodada segue.
+  await p.screenshot({ path: arquivo }).catch(() => p.screenshot({ path: arquivo, timeout: 45000 })).catch((e) => {
     resultado.semPrint.push({ arquivo: path.relative(pasta, arquivo), erro: String(e).slice(0, 160) })
-  }
+    console.log(`  SEM PRINT: ${path.relative(pasta, arquivo)}`)
+  })
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
 
@@ -296,7 +335,7 @@ async function frenteLab(navegador) {
         const hash = `#/lab/ui/${c.ficha}?${q}`
         erros.length = 0
         await p.evaluate((h) => (window.location.hash = h), hash)
-        await p.waitForFunction(() => window.__labDesenhado === window.location.hash, null, { timeout: 30000 }).catch(() => {})
+        const quebra = await desenhou(p, await p.evaluate(() => window.location.hash))
         await espera(p, c.ficha === 'widgets-reais' ? 600 : 250)
         if (c.estado === 'hover') {
           const alvo = p.locator('[data-qa-raiz] :is(button, a[href], [role=row], tr, [role=tab])').first()
@@ -311,6 +350,7 @@ async function frenteLab(navegador) {
         } catch (e) {
           achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
         }
+        if (quebra) achados.push(quebra)
         const nome = `${c.estado}__${c.itens ?? 'na'}__${c.texto ?? 'na'}__${c.tamanho ?? 'na'}__${tema}-${modo}${c.densidade === 'grande' ? '-grande' : ''}__${largura}${c.variante ? `__${c.variante.replace(/:/g, '-')}` : ''}.png`
         const arquivo = path.join(pasta, c.ficha, nome)
         await fotografar(p, arquivo, largura)
@@ -334,8 +374,26 @@ function naoGuardarCenario() {
   }
 }
 
+/**
+ * O Lab diz quando desenhou o endereço pedido. Se não disser, a página quebrou (um erro derruba tudo até recarregar):
+ * recarrega, para os casos seguintes não saírem em branco contando como certos, e devolve o achado.
+ */
+async function desenhou(p, hash) {
+  const pronto = () => p.waitForFunction((h) => window.__labDesenhado === h && window.location.hash === h, hash, { timeout: 15000 })
+  try {
+    await pronto()
+    return null
+  } catch (e) {
+    if (/crash|closed|Target|has been disconnected/i.test(String(e))) throw e
+  }
+  await p.goto('about:blank')
+  await p.goto(base + hash)
+  const voltou = await pronto().then(() => true, () => false)
+  return { regra: 'erro', detalhe: voltou ? 'a tela quebrou ao trocar para este caso (desenhou depois de recarregar)' : 'a tela não desenhou, nem recarregando' }
+}
+
 async function frenteTelas(navegador) {
-  const lista = [...rotas, ...rotasContratantes, ...rotasApp].filter((r) => !filtro || filtro.test(r.rota))
+  const lista = [...rotas, ...rotasDetalhe, ...rotasContratantes, ...rotasApp].filter((r) => !filtro || filtro.test(r.passo ? `${r.rota}#${r.passo}` : r.rota))
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
@@ -365,7 +423,7 @@ async function frenteTelas(navegador) {
         }
         let entrouApp = false
         for (const r of lista) {
-          if (r.app && variante !== 'demo' && variante !== 'escuro') continue
+          if (r.app && variante !== 'demo' && variante !== 'escuro' && tipo !== 'cen') continue
           if (r.app && !entrouApp) {
             await entrarApp(p, base).catch(() => {})
             entrouApp = true
@@ -373,6 +431,12 @@ async function frenteTelas(navegador) {
           erros.length = 0
           await p.goto(base + r.rota)
           await espera(p, 1700)
+          // Prova de que entrou: o menu do app à vista. Sem ele, o que está na tela é a entrada (ou outra tela), não a aba:
+          // não conta, e a rodada falha com a lista.
+          if (r.app && !(await p.getByRole('navigation', { name: 'Menu do app' }).count())) {
+            resultado.telas.naoMedidas = [...(resultado.telas.naoMedidas ?? []), `${r.rota} · ${variante} · ${largura}`]
+            continue
+          }
           if (r.contratante !== undefined && r.contratante !== contexto) {
             // A frente e o contexto ficam lembrados: só troca quando muda.
             if (!(await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).count())) continue
@@ -387,7 +451,20 @@ async function frenteTelas(navegador) {
             contexto = r.contratante
             await espera(p, 1200)
           }
-          await p.keyboard.press('Escape').catch(() => {})
+          // Rota de detalhe: a gaveta é o que se quer ver, então nada de Escape; os passos são cliques pelo rótulo.
+          if (!r.passo) await p.keyboard.press('Escape').catch(() => {})
+          let semPasso = false
+          for (const rotulo of r.abrir ?? []) {
+            const alvo = p.getByRole('radio', { name: rotulo, exact: true }).or(p.getByRole('tab', { name: rotulo, exact: true })).or(p.getByRole('button', { name: rotulo, exact: true })).first()
+            if (!(await alvo.count())) semPasso = true
+            else await alvo.click({ timeout: 4000 }).catch((e) => erros.push(`passo "${rotulo}": ${String(e).slice(0, 900)}`))
+            await espera(p, 700)
+          }
+          if (semPasso) {
+            // O botão não existe neste estado (sem permissão, sem dado): não é caso medido. Fica contado para não passar despercebido.
+            resultado.telas.semPasso = [...(resultado.telas.semPasso ?? []), `${r.rota}#${r.passo} · ${variante} · ${largura}`]
+            continue
+          }
           await espera(p, 250)
           let achados
           try {
@@ -396,7 +473,7 @@ async function frenteTelas(navegador) {
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }
-          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`)
+          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`) + (r.passo ? `__${r.passo}` : '')
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante.replace(/:/g, '-')}__${largura}.png`)
           await fotografar(p, arquivo, largura, async () => {
             const vistos = new Set(achados.map((a) => `${a.regra}|${a.detalhe}`))
@@ -406,9 +483,11 @@ async function frenteTelas(navegador) {
               achados.push({ regra: 'erro', detalhe: `página aberta: ${String(e).slice(0, 180)}` })
             }
           })
-          for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
-          if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
+          for (const a of achados) resultado.telas.achados.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
+          if (erros.length) resultado.errosDePagina.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++
+          // Fecha o que o passo abriu: a próxima rota pode ser o mesmo endereço.
+          if (r.passo) await p.keyboard.press('Escape').catch(() => {})
         }
         console.log(`  Telas: ${variante} · ${largura} pronto`)
         await ctx.close()
@@ -419,7 +498,7 @@ async function frenteTelas(navegador) {
 
 /* ---------- Frente 3: os widgets reais com os cenários de dados ---------- */
 
-const PESO = { sobreposicao: 4, 'fora-do-card': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
+const PESO = { sobreposicao: 4, 'conversa-no-topo': 4, 'corpo-sem-linha': 4, 'dado-some': 4, 'lista-sem-teto': 3, 'dado-cru': 4, plural: 2, 'botao-editar': 2, 'corte-livre': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
 
 async function frenteWidgets(navegador) {
   const { ctx, p } = await novoContexto(navegador, 1440)
@@ -427,7 +506,7 @@ async function frenteWidgets(navegador) {
   await p.waitForFunction(() => Array.isArray(window.__widgetsLab) && window.__widgetsLab.length > 0, null, { timeout: 60000 })
   const widgets = (await p.evaluate(() => window.__widgetsLab)).filter((w) => !filtro || filtro.test(w.chave))
   await ctx.close()
-  const principais = larguras.filter((l) => [390, 1024, 1440].includes(l))
+  const principais = larguras.filter((l) => [390, 1024, 1080, 1440].includes(l))
   const extras = larguras.filter((l) => !principais.includes(l))
   const porLargura = Object.fromEntries(larguras.map((l) => [l, []]))
   for (const w of widgets) {
@@ -478,9 +557,7 @@ async function frenteWidgets(navegador) {
     await p.evaluate((h) => (window.location.hash = h), `#/lab/ui/widget?${q}`)
     // Espera o Lab dizer que desenhou ESTE endereço (window.__labDesenhado), nunca o caso anterior;
     // depois, um respiro para os observadores do widget (transbordo, esmaecido) assentarem.
-    await p.waitForFunction(() => window.__labDesenhado === window.location.hash, null, { timeout: 30000 }).catch((e) => {
-      if (caiu(e)) throw e
-    })
+    const quebra = await desenhou(p, await p.evaluate(() => window.location.hash))
     await espera(p, 250)
     let achados
     try {
@@ -491,6 +568,7 @@ async function frenteWidgets(navegador) {
       achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
     }
     if (s.erros.length) achados.push(...[...new Set(s.erros)].slice(0, 3).map((e) => ({ regra: 'erro', detalhe: `erro de página: ${e.slice(0, 160)}` })))
+    if (quebra) achados.push(quebra)
     const nomeCaso = `${cenario || 'base'}${c.estado !== 'padrao' ? `.${c.estado}` : ''}`
     const arquivo = path.join(pasta, 'widgets', `${c.w.aba}.${c.w.id}`, c.w.versao, `${nomeCaso}__${c.tamanho}__${tema}-${modo}${c.densidade === 'grande' ? '-grande' : ''}__${largura}.png`)
     fs.mkdirSync(path.dirname(arquivo), { recursive: true })
@@ -608,7 +686,7 @@ function resumo() {
           '',
         ]
       : []),
-    `Erros de página (JavaScript): ${resultado.errosDePagina.length}.`,
+    `Erros de página (JavaScript): ${resultado.errosDePagina.length}. Casos sem medir: ${(telas.naoMedidas ?? []).length}.`,
   ].join('\n')
 }
 
@@ -650,6 +728,11 @@ function resumo() {
   const md = resumo()
   fs.writeFileSync(path.join(pasta, 'resumo.md'), md + '\n')
   console.log('\n' + md)
+  const naoMedidas = resultado.telas.naoMedidas ?? []
+  if (naoMedidas.length) {
+    console.error(`\nFALHA: o app do cliente não abriu e ${naoMedidas.length} ${naoMedidas.length === 1 ? 'caso ficou' : 'casos ficaram'} sem medir:\n${naoMedidas.map((x) => '  ' + x).join('\n')}`)
+    process.exitCode = 1
+  }
   if (escreverDoc) {
     const doc = path.join(__dirname, '..', '..', 'docs', 'wireframe', 'UI_LAB_QA.md')
     const atual = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : '# QA do UI Lab\n\n<!-- contagem:inicio -->\n<!-- contagem:fim -->\n'

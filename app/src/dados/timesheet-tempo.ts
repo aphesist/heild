@@ -14,12 +14,25 @@ const OFFSET = '-03:00'
 const fmtHora = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hour12: false })
 const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' })
 
+/** A conversão de fuso é a conta mais cara do Timesheet e se repete para as mesmas sessões: guarda o que já converteu. */
+const lembrar = (f: (iso: string) => string) => {
+  const guardado = new Map<string, string>()
+  return (iso: string) => {
+    let v = guardado.get(iso)
+    if (v === undefined) {
+      if (guardado.size > 20_000) guardado.clear()
+      guardado.set(iso, (v = f(iso)))
+    }
+    return v
+  }
+}
+
 /** Monta a data e hora de um dia ("2026-11-18", "10:10") no fuso do escritório. */
 export const dh = (dia: string, hora: string) => `${dia}T${hora.length === 5 ? `${hora}:00` : hora}${OFFSET}`
 /** "HH:MM" no fuso do escritório. */
-export const hm = (iso: string) => fmtHora.format(new Date(iso)).replace(/^24/, '00')
+export const hm = lembrar((iso) => fmtHora.format(new Date(iso)).replace(/^24/, '00'))
 /** "AAAA-MM-DD" no fuso do escritório. */
-export const diaDe = (iso: string) => fmtDia.format(new Date(iso))
+export const diaDe = lembrar((iso) => fmtDia.format(new Date(iso)))
 /** Minutos desde 0h no fuso do escritório. */
 export const minDoDia = (iso: string) => {
   const [h, m] = hm(iso).split(':').map(Number)
@@ -29,6 +42,8 @@ export const minHora = (h: string) => {
   const [a, b] = h.split(':').map(Number)
   return a * 60 + (b || 0)
 }
+/** Atividade interna (INT-…): nunca é faturável, com ou sem cliente. */
+export const ehInterna = (id?: string | null) => !!id && id.startsWith('INT-')
 export const duracaoMin = (s: { inicio: string; fim?: string | null }) => (s.fim ? Math.max(0, Math.round((Date.parse(s.fim) - Date.parse(s.inicio)) / 60000)) : 0)
 export const somaMin = (xs: { inicio: string; fim?: string | null }[]) => xs.reduce((t, x) => t + duracaoMin(x), 0)
 
@@ -38,8 +53,10 @@ export const fmtH = (m: number) => {
   const r = Math.round(m % 60)
   return h ? `${h}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
 }
-/** Horas com uma casa ("31,5 h"). */
-export const fmtHoras = (m: number) => `${(Math.round((m / 60) * 10) / 10).toString().replace('.', ',')} h`
+/** Horas com uma casa ("31,5 h"); de mil em diante, inteiras ("19.997 h"). */
+export const fmtHoras = (m: number) => `${(m / 60).toLocaleString('pt-BR', { maximumFractionDigits: m >= 60_000 ? 0 : 1 })} h`
+/** Tempo de máquina: minutos até duas horas ("95 min"), depois horas. */
+export const fmtMaquina = (m: number) => (m < 120 ? `${Math.round(m)} min` : fmtHoras(m))
 
 /** Agora, no dia da demonstração, com a hora do relógio (a captura ao vivo usa isto). */
 export function agoraDemo(t = Date.now()) {

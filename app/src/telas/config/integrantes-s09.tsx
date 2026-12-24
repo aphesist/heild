@@ -30,10 +30,8 @@ export function LiberacaoAtendimento() {
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
   // Desfazer devolve a lista e as categorias que voltaram ao cartão por ela ter ficado vazia.
   const mudarPilotos = (novos: string[]) => {
-    const antes = idsPilotos
-    const voltaram = pilotos.definir(novos)
     const nomes = loja.clientes.filter((c) => novos.includes(c.id)).map((c) => c.nome)
-    loja.toastDesfazer(`Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.restaurar(antes, voltaram))
+    loja.fazerComDesfazer(`Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.definir(novos))
   }
 
   return (

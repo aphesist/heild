@@ -11,7 +11,7 @@ import { contextoAtual } from './contexto'
  *
  * Operações: listar, obter, criar, atualizar, mover (trocar de coluna e de
  * posição), reordenar, arquivar, desarquivar, excluir (quando a regra deixa),
- * reverter (desfazer) e desfazerCriacao.
+ * e reverter. O "Desfazer" da tela sai do diário da ação (desfazer.ts), a criação também.
  */
 
 export const novoId = (prefixo: string) => `${prefixo}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -50,8 +50,15 @@ export interface OpcoesEscrita {
   ferramenta?: string
   /** Frase do evento; sem ela, sai uma padrão ("Fernanda atualizou a tarefa X"). */
   texto?: string
+  /**
+   * O que a tela mostrava nas colunas que ganham um grupo pela primeira vez (uma configuração que só
+   * existia no padrão). Com isto o "Desfazer" devolve só o campo mudado, e não o grupo inteiro.
+   */
+  padrao?: Record<string, unknown>
   /** Pula a conferência de permissão: só para semente e migração. */
   semAutorizar?: boolean
+  /** Só no `reverter`: grava dentro de uma transação já aberta (o Desfazer de várias linhas volta inteiro ou não volta). */
+  tx?: Transacao
 }
 
 export class Repositorio<K extends NomeTabela> {
@@ -65,6 +72,13 @@ export class Repositorio<K extends NomeTabela> {
 
   get tabela(): K {
     return this.regras.tabela
+  }
+
+  /** "o lote 2026-11": o artigo e o nome da linha, sem repetir a palavra que os dois têm ("o lote lote 2026-11"). */
+  protected nome(linha: Tabelas[K]): string {
+    const { artigo } = this.regras
+    const [rotulo, ultima] = [this.regras.rotulo(linha), `${artigo.split(' ').at(-1)} `]
+    return `${artigo} ${rotulo.startsWith(ultima) ? rotulo.slice(ultima.length) : rotulo}`
   }
 
   /** Linhas não arquivadas (ou todas), na ordem manual e depois na de criação. */
@@ -85,7 +99,7 @@ export class Repositorio<K extends NomeTabela> {
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.criar, linha, op)
     b.transacao((tx) => {
       tx.gravar(this.tabela, linha)
-      this.evento(tx, ctx, 'criar', op.ferramenta ?? this.regras.ferramentas.criar, linha, op.texto ?? `${nomeDoAtor(ctx.ator)} criou ${this.regras.artigo} ${this.regras.rotulo(linha)}`)
+      this.evento(tx, ctx, 'criar', op.ferramenta ?? this.regras.ferramentas.criar, linha, op.texto ?? `${nomeDoAtor(ctx.ator)} criou ${this.nome(linha)}`)
     })
     return linha
   }
@@ -99,8 +113,9 @@ export class Repositorio<K extends NomeTabela> {
     this.validar(depois)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
-      this.evento(tx, ctx, acaoDe(ferramenta, 'atualizar'), ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} atualizou ${this.regras.artigo} ${this.regras.rotulo(depois)}`, camposMudados(antes, patch))
+      this.evento(tx, ctx, acaoDe(ferramenta, 'atualizar'), ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} atualizou ${this.nome(depois)}`, camposMudados(antes, patch))
     })
+    if (op.padrao) this.banco().anotarPadrao(this.tabela, id, op.padrao, antes)
     return depois
   }
 
@@ -122,7 +137,7 @@ export class Repositorio<K extends NomeTabela> {
         if (r.id === id) movida = nova!
         if (nova) tx.gravar(this.tabela, nova)
       })
-      if (linha[campo] !== valor) this.evento(tx, ctx, acaoDe(ferramenta, 'mover'), ferramenta, movida, op.texto ?? `${nomeDoAtor(ctx.ator)} moveu ${this.regras.artigo} ${this.regras.rotulo(linha)}`, { [campo as string]: valor })
+      if (linha[campo] !== valor) this.evento(tx, ctx, acaoDe(ferramenta, 'mover'), ferramenta, movida, op.texto ?? `${nomeDoAtor(ctx.ator)} moveu ${this.nome(linha)}`, { [campo as string]: valor })
     })
     return movida
   }
@@ -147,7 +162,7 @@ export class Repositorio<K extends NomeTabela> {
     const depois = { ...antes, arquivado_em: agora(), atualizado_em: agora() }
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
-      this.evento(tx, ctx, 'arquivar', ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} arquivou ${this.regras.artigo} ${this.regras.rotulo(antes)}${op.motivo ? `: ${op.motivo}` : ''}`)
+      this.evento(tx, ctx, 'arquivar', ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} arquivou ${this.nome(antes)}${op.motivo ? `: ${op.motivo}` : ''}`)
     })
     return depois
   }
@@ -159,7 +174,7 @@ export class Repositorio<K extends NomeTabela> {
     const depois = { ...antes, arquivado_em: null, atualizado_em: agora() }
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
-      this.evento(tx, ctx, 'desarquivar', ferramenta, depois, `${nomeDoAtor(ctx.ator)} tirou do arquivo ${this.regras.artigo} ${this.regras.rotulo(antes)}`)
+      this.evento(tx, ctx, 'desarquivar', ferramenta, depois, `${nomeDoAtor(ctx.ator)} tirou do arquivo ${this.nome(antes)}`)
     })
     return depois
   }
@@ -172,7 +187,7 @@ export class Repositorio<K extends NomeTabela> {
     const ctx = this.autorizar(ferramenta, antes, op)
     this.banco().transacao((tx) => {
       tx.remover(this.tabela, id)
-      this.evento(tx, ctx, 'excluir', ferramenta, antes, op.texto ?? `${nomeDoAtor(ctx.ator)} excluiu ${this.regras.artigo} ${this.regras.rotulo(antes)}${op.motivo ? `: ${op.motivo}` : ''}`, { excluido: this.regras.rotulo(antes) })
+      this.evento(tx, ctx, 'excluir', ferramenta, antes, op.texto ?? `${nomeDoAtor(ctx.ator)} excluiu ${this.nome(antes)}${op.motivo ? `: ${op.motivo}` : ''}`, { excluido: this.regras.rotulo(antes) })
     })
     return antes
   }
@@ -180,21 +195,12 @@ export class Repositorio<K extends NomeTabela> {
   /** Desfazer: volta a linha ao que era (ou a recoloca, se foi excluída). O evento registra o desfazer. */
   reverter(anterior: Tabelas[K], op: OpcoesEscrita = {}): void {
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, op)
-    this.banco().transacao((tx) => {
+    const gravar = (tx: Transacao) => {
       tx.gravar(this.tabela, { ...anterior, atualizado_em: agora() })
-      this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança em ${this.regras.artigo} ${this.regras.rotulo(anterior)}`)
-    })
-  }
-
-  /** Desfazer uma criação (segundos depois, pelo toast). A criação e o desfazer ficam nos eventos. */
-  desfazerCriacao(id: Id, op: OpcoesEscrita = {}): void {
-    const linha = this.obter(id)
-    if (!linha) return
-    const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.criar, linha, op)
-    this.banco().transacao((tx) => {
-      tx.remover(this.tabela, id)
-      this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.criar, linha, `${nomeDoAtor(ctx.ator)} desfez a criação de ${this.regras.artigo} ${this.regras.rotulo(linha)}`)
-    })
+      this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança n${this.nome(anterior)}`)
+    }
+    if (op.tx) gravar(op.tx)
+    else this.banco().transacao(gravar)
   }
 
   /** Pergunta sem efeito: a tela usa para mostrar ou esconder o botão. */
@@ -202,6 +208,11 @@ export class Repositorio<K extends NomeTabela> {
     if (operacao === 'excluir' && this.regras.exclusao === 'proibida') return false
     const nome = this.regras.ferramentas[operacao] ?? this.regras.ferramentas.atualizar
     return autorizar(ctx, nome, linha ? (this.regras.alvo?.(linha) ?? {}) : {}).permitido
+  }
+
+  /** Se quem está agindo pode usar esta ferramenta nesta linha (sem efeito). */
+  permite(ferramenta: string, linha: Partial<Tabelas[K]>, ctx: Contexto = contextoAtual()): boolean {
+    return autorizar(ctx, ferramenta, this.regras.alvo?.(linha) ?? {}).permitido
   }
 
   protected exigir(id: Id): Tabelas[K] {

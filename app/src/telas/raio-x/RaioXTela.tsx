@@ -30,6 +30,7 @@ import { servicos } from '@/servicos'
 import { Ficha } from '../config/comum-s09'
 import { MolduraTelaCheia } from '../config/telas-cheias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { concorda, plural } from '@/lib/plural'
 
 type Aba = 'achados' | 'clientes' | 'estrutura' | 'padroes' | 'orgaos' | 'dicionario'
 
@@ -65,7 +66,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
   const achados = useMemo(() => achadosDe(clientes), [clientes])
   const resumo = resumoDoEscritorio()
   const sel = useSelecao(achados.filter((a) => !rx.decisoes[a.id]).map((a) => a.id))
-  const nomeCliente = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nomeCliente = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   const pendentes = achados.filter((a) => !rx.decisoes[a.id])
 
   const rodar = async () => {
@@ -81,8 +82,8 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
         etapas: ['Lendo a lista de pastas e arquivos', 'Casando pastas com clientes pelo CNPJ e pelo nome', 'Reconhecendo departamentos e órgãos', 'Comparando os padrões de nome', 'Montando os achados para você decidir'],
         seg: 1.1,
         fim: {
-          texto: `Raio-X pronto: ${resumo.pastasCliente} pastas de cliente; ${resumo.casaram} casaram pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} parecem ex-clientes; Fiscal em ${resumo.padroesFiscal} padrões; ${resumo.mesesFora} pastas de mês fora do padrão. Nada muda sem o seu sim.`,
-          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar as ${achados.length} sugestões do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
+          texto: `Raio-X pronto: ${plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; ${resumo.casaram} ${concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} ${concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em ${plural(resumo.padroesFiscal, 'padrão', 'padrões')}; ${plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão. Nada muda sem o seu sim.`,
+          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar ${concorda(achados.length, 'a', 'as')} ${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
           aviso: `Raio-X de ${nomeOrigem} pronto para decidir`,
         },
       },
@@ -108,8 +109,8 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
   const aplicar = () => {
     const n = Object.keys(rx.decisoes).length
     setRx((x) => ({ ...x, aplicado_em: new Date().toISOString() }))
-    registrar(`${usuario.nome} aplicou ${n} decisões do Raio-X (${nomeOrigem})`, 'raiox.decidir')
-    loja.toast(`${n} decisões aplicadas: o mapeamento das pastas passa a valer e os arquivos entram na árvore.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
+    registrar(`${usuario.nome} aplicou ${plural(n, 'decisão', 'decisões')} do Raio-X (${nomeOrigem})`, 'raiox.decidir')
+    loja.toast(`${plural(n, 'decisão aplicada', 'decisões aplicadas')}: o mapeamento das pastas passa a valer e os arquivos entram na árvore.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
   }
 
   return (
@@ -130,7 +131,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
             ) : fase === 'lendo' ? (
               <div className="flex w-full flex-col gap-2" role="status">
                 <span className="text-sm">
-                  Lendo a lista… {progresso.lidas.toLocaleString('pt-BR')} de {progresso.total.toLocaleString('pt-BR')} itens
+                  Lendo a lista… {progresso.lidas.toLocaleString('pt-BR')} de {plural(progresso.total, 'item', 'itens')}
                 </span>
                 <span className="bg-sunken h-2 w-full overflow-hidden rounded-full">
                   <span className="bg-foreground/70 block h-full rounded-full transition-[width]" style={{ width: `${(progresso.lidas / progresso.total) * 100}%` }} />
@@ -149,7 +150,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
           <>
             <Caixa>
               <TituloBloco
-                descricao={`Rodado em ${new Date(rx.rodado_em).toLocaleString('pt-BR')} · ${resumo.itensLidos.toLocaleString('pt-BR')} itens lidos${rx.aplicado_em ? ` · aplicado em ${new Date(rx.aplicado_em).toLocaleString('pt-BR')}` : ''}`}
+                descricao={`Rodado em ${new Date(rx.rodado_em).toLocaleString('pt-BR')} · ${plural(resumo.itensLidos, 'item lido', 'itens lidos')}${rx.aplicado_em ? ` · aplicado em ${new Date(rx.aplicado_em).toLocaleString('pt-BR')}` : ''}`}
                 acao={
                   podeRodar && (
                     <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void rodar()}>
@@ -161,7 +162,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 Resumo
               </TituloBloco>
               <p className="text-sm">
-                {resumo.pastasCliente} pastas de cliente; {resumo.casaram} casaram pelo CNPJ ou nome; {resumo.semCliente} sem cliente; {resumo.exClientes} parecem ex-clientes; Fiscal em {resumo.padroesFiscal} padrões; {resumo.mesesFora} pastas de mês fora do padrão.
+                {plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; {resumo.casaram} {concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; {resumo.semCliente} sem cliente; {resumo.exClientes} {concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em {plural(resumo.padroesFiscal, 'padrão', 'padrões')}; {plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão.
               </p>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Numero valor={resumo.casaram} rotulo="casaram com clientes" />
@@ -216,7 +217,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                         <span className="min-w-0 flex-1 basis-64">
                           <span className="flex flex-wrap items-center gap-1.5 text-sm">
                             <Badge variant="outline">{rotuloTipoAchado[a.tipo]}</Badge>
-                            {veNomes || !a.cliente_id ? <span className="font-medium break-all">{a.pasta}</span> : <span className="text-muted-foreground flex items-center gap-1"><EyeSlashIcon className="size-3.5" /> nome oculto (só o Administrador vê)</span>}
+                            {veNomes || !a.cliente_id ? <span className="font-medium wrap-anywhere">{a.pasta}</span> : <span className="text-muted-foreground flex items-center gap-1"><EyeSlashIcon className="size-3.5" /> nome oculto (só o Administrador vê)</span>}
                           </span>
                           <span className="block text-xs">Sugestão: {veNomes || !a.cliente_id ? a.sugestao : 'ligar a um cliente'}</span>
                           <span className="text-muted-foreground block text-xs">
@@ -330,7 +331,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                   {padroes.map((p) => (
                     <li key={p.nome} className="flex justify-between gap-3 py-2">
                       <code>{p.nome}</code>
-                      <span className="text-muted-foreground tabular-nums">{p.pastas.toLocaleString('pt-BR')} pastas</span>
+                      <span className="text-muted-foreground tabular-nums">{plural(p.pastas, 'pasta', 'pastas')}</span>
                     </li>
                   ))}
                 </ul>

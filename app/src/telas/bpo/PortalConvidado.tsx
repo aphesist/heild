@@ -1,6 +1,7 @@
 import { CheckIcon, EnvelopeOpenIcon, FileTextIcon, PaperPlaneTiltIcon, PaperclipIcon, ScalesIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,6 +15,7 @@ import { useVariaveisContratante } from './ModuloBpo'
 import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -69,14 +71,14 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-50 flex flex-col overflow-hidden" style={estilo}>
+    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-(--camada-gaveta) flex flex-col overflow-hidden" style={estilo}>
       <header className="border-border/70 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
         <span className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-medium" aria-hidden>
           {siglaDe(c.nome)}
         </span>
         <span className="min-w-0 grow basis-40">
           <span className="block truncate text-sm font-medium">{c.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</span>
+          <TextoLinha className="text-muted-foreground text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</TextoLinha>
         </span>
         <Button size="sm" variant="ghost" className="rounded-full sm:order-last" onClick={onFechar} aria-label="Sair do portal">
           <XIcon /> <span className="hidden sm:inline">Sair</span>
@@ -146,7 +148,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                   {rt && pendentesRt.length > 0 && (
                     <button type="button" className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-cartao p-4 text-left text-sm" onClick={() => setAba('aprovacoes')}>
                       <span className="flex-1">
-                        {pendentesRt.length} revisão(ões) esperando o seu “pode transmitir”
+                        {plural(pendentesRt.length, 'revisão', 'revisões')} esperando o seu “pode transmitir”
                         <span className="text-muted-foreground block text-xs">{pendentesRt.map((f) => `${f.texto} até ${quando(f.prazo_legal ?? f.prazo)}`).join(' · ')}</span>
                       </span>
                       <Badge variant="destaque">revisar</Badge>

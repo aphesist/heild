@@ -15,6 +15,7 @@ import { servicos } from '@/servicos'
 import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
+import { plural } from '@/lib/plural'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -93,7 +94,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
         <>
           {politica && politica.provedor.nome !== 'a escolher' && (
             <p className="bg-sunken/60 rounded-lg px-3 py-2 text-sm">
-              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {politica.provedor.autorizacoes_pix} autorizações de Pix Automático
+              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático
             </p>
           )}
           <Campo rotulo="Como cobrar">
@@ -125,7 +126,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
             <Interruptor
               ligado={migrar}
               onMudar={setMigrar}
-              rotulo={`Levar as ${politica.provedor.autorizacoes_pix} autorizações de Pix Automático`}
+              rotulo={`Levar ${plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático`}
               detalhe="Os títulos em aberto continuam no provedor atual até a baixa; os novos saem pelo novo. Quem não puder ser levado recebe um pedido de nova autorização no app."
             />
           )}
@@ -242,7 +243,7 @@ const rotuloQuem: Record<PassoRegua['quem'], string> = { sozinho: 'integrante so
 /** S07-A21 · Passo novo da régua de honorários (dias e texto); os que existem se editam no lugar. */
 export function NovoPassoRegua({ onFechar, onSalvar }: Fechar & { onSalvar: (p: PassoRegua) => void }) {
   const [d, setD] = useState<PassoRegua>({ id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
-  const quando = d.dias < 0 ? `${-d.dias} dias antes` : d.dias === 0 ? 'no vencimento' : `${d.dias} dias depois`
+  const quando = d.dias < 0 ? `${plural(-d.dias, 'dia', 'dias')} antes` : d.dias === 0 ? 'no vencimento' : `${plural(d.dias, 'dia', 'dias')} depois`
   return (
     <GavetaFormulario
       aberta
@@ -310,7 +311,7 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
             {editavel && (
               <>
                 <Interruptor ocultarRotulo rotulo={`Passo ${rotuloDia(p.dias)} ativo`} ligado={p.ativo} onMudar={(v) => executar(() => mudar(p, { ativo: v }, v ? 'ligado' : 'desligado'))} />
-                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: () => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} devolvido`) })}>
+                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: true })}>
                   <TrashIcon />
                 </Button>
               </>
@@ -366,12 +367,12 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
             </Propriedade>
           )}
           <Propriedade rotulo={'"Pago" informado'}>
-            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: 'dias úteis' }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${n} dias úteis`)} />
+            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: 'dias úteis' }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${plural(n, 'dia útil', 'dias úteis')}`)} />
             <span className="text-muted-foreground block text-xs">O botão pago do app não baixa: só pausa até o extrato ou o webhook confirmar (09, 5.3).</span>
           </Propriedade>
           <Propriedade rotulo="Acordo">
             desconto até <ValorEditavel rotulo="Desconto máximo no acordo" valor={politica.acordo_desconto_max} config={{ tipo: 'numero', min: 0, max: 30, unidade: '%' }} formatar={pct} className="tabular-nums" onMudar={(n) => gravar({ acordo_desconto_max: n }, `desconto máximo no acordo ${pct(n)}`)} /> em até{' '}
-            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: 'parcelas' }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${n} parcelas`)} />
+            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: 'parcelas' }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${plural(n, 'parcela', 'parcelas')}`)} />
           </Propriedade>
         </dl>
         <section className="flex flex-col gap-2">
@@ -616,8 +617,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
                 aria-label={`Excluir ${t.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Excluir ${t.nome} da tabela?`, descricao: 'Os avulsos já propostos não mudam.', acao: 'Excluir', perigo: true }))) return
-                  const antes = executar(() => repos.tabelaAvulsos.excluir(t.id))
-                  if (antes) executar(() => undefined, { sucesso: 'Preço excluído.', desfazer: () => repos.tabelaAvulsos.reverter(antes) })
+                  executar(() => repos.tabelaAvulsos.excluir(t.id), { sucesso: 'Preço excluído.', desfazer: true })
                 }}
               >
                 <TrashIcon />
@@ -700,8 +700,8 @@ export function ImportarFinanceiro({ onFechar }: Fechar) {
       executar(() => repos.itensContrato.criar({ contrato_id: c.id, servico: 'contabil', descricao: p.cliente.tipo === 'pf' ? 'IRPF e carnê-leão' : 'Contabilidade, fiscal e folha', setor_id: tabServicos.contabil.setor, valor: p.valor, tipo_cobranca: 'fixo', vigente_de: virada }))
       n++
     }
-    if (fin.politica) executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${n} contratos importados; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
-    loja.toast(n ? `${n} contratos trazidos de ${origem}. As cobranças saem daqui a partir de ${rotuloCompetencia(virada)}.` : `Paridade com ${origem} conferida. Virada agendada para ${rotuloCompetencia(virada)}.`, { modulo: 'financeiro', aba: 'contratos' }, 'Ver contratos')
+    if (fin.politica) executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${plural(n, 'contrato importado', 'contratos importados')}; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
+    loja.toast(n ? `${plural(n, 'contrato trazido', 'contratos trazidos')} de ${origem}. As cobranças saem daqui a partir de ${rotuloCompetencia(virada)}.` : `Paridade com ${origem} conferida. Virada agendada para ${rotuloCompetencia(virada)}.`, { modulo: 'financeiro', aba: 'contratos' }, 'Ver contratos')
     onFechar()
   }
   return (
@@ -745,7 +745,7 @@ export function ImportarFinanceiro({ onFechar }: Fechar) {
       {passo === 2 && (
         <ul className="flex flex-col gap-2 text-sm">
           <li className="flex items-center gap-2">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> {fin.clientes.length} clientes casados pelo CNPJ ou CPF
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> {plural(fin.clientes.length, 'cliente casado', 'clientes casados')} pelo CNPJ ou CPF
           </li>
           {propostos.length ? (
             propostos.map((p) => (
@@ -806,7 +806,7 @@ export function ExportarFin({ onFechar, inicial = 'contratos' }: Fechar & { inic
         w.print()
       }
     }
-    setPronto(`${nome} · ${linhas.length - 1} linhas`)
+    setPronto(`${nome} · ${plural(linhas.length - 1, 'linha', 'linhas')}`)
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Exportar" descricao="Sai o que está no banco agora, com o mesmo filtro de permissão da tela." acao={pronto ? 'Fechar' : 'Gerar arquivo'} onAcao={() => (pronto ? onFechar() : gerar())}>

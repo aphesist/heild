@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { createContext, useContext, useState } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
@@ -19,6 +20,7 @@ import { HistoricoPerfil } from '@/telas/painel/anatomia'
 import { DocumentosDaAba } from '@/telas/painel/documentos-aba'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { concorda, plural } from '@/lib/plural'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -98,7 +100,7 @@ export function CabecalhoAba({
             <Orb cor={t.cor} corOlhos={t.corOlhos} estado={integrante.estado} tamanho={40} animado modo="wander" cutucavel={false} />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium">{t.nome}</div>
-              <p className="text-muted-foreground line-clamp-2 text-xs">{statusIntegrante}</p>
+              <p className="text-muted-foreground line-clamp-4 text-xs text-pretty">{statusIntegrante}</p>
             </div>
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={onFalar}>
               Falar
@@ -128,10 +130,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
   const itens = todos.filter((p) => !recebidas.includes(p.id))
   const cobrar = (p: PendenciaSetor) => (p.cliente ?? ctx.cliente) && fluxos.cobrar({ cliente: (p.cliente ?? ctx.cliente)!, setor: ctx.setor, texto: '', assunto: p.item.toLowerCase(), tarefa: p.id.startsWith('t') ? p.id : undefined })
   const receber = (p: PendenciaSetor) => {
-    setRecebidas((xs) => [...xs, p.id])
-    if (p.id.startsWith('t')) loja.atualizarTarefa(p.id, { status: 'em_andamento' })
-    loja.registrar(usuario.nome, `Marcou como recebida: ${p.item}${(p.cliente ?? ctx.cliente) ? ` (${p.cliente ?? ctx.cliente})` : ''}`)
-    loja.toastDesfazer(`${p.item}: recebida. A tarefa volta a andar.`, () => setRecebidas((xs) => xs.filter((x) => x !== p.id)))
+    loja.fazerComDesfazer(`${p.item}: recebida. A tarefa volta a andar.`, () => {
+      setRecebidas((xs) => [...xs, p.id])
+      if (p.id.startsWith('t')) loja.atualizarTarefa(p.id, { status: 'em_andamento' })
+      loja.registrar(usuario.nome, `Marcou como recebida: ${p.item}${(p.cliente ?? ctx.cliente) ? ` (${p.cliente ?? ctx.cliente})` : ''}`)
+    })
   }
   if (!itens.length) return <VazioWidget>{ctx.cliente ? 'Nada esperando este cliente neste setor.' : 'Nenhum cliente com pendência neste setor.'} Quando uma tarefa fica aguardando o cliente, ela aparece aqui para cobrar.</VazioWidget>
   if (compacto)
@@ -140,11 +143,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
         {itens.slice(0, 2).map((p) => (
           <li key={p.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{p.item}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{p.item}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {p.cliente && !ctx.cliente && `${p.cliente} · `}
                 {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
-              </span>
+              </TextoLinha>
             </span>
             {!p.orgao && (
               <Tooltip conteudo="Cobrar">
@@ -213,7 +216,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
   const gestor = usuario.papel !== 'colaborador'
   if (ctx.somenteLeitura) return <p className="text-muted-foreground text-sm">Cliente só para leitura: nenhuma ação nova.</p>
   const executar = (a: AcaoCfg) => {
-    const alvo = ctx.cliente ?? `${carteira ?? 0} clientes da carteira`
+    const alvo = ctx.cliente ?? `${plural(carteira ?? 0, 'cliente', 'clientes')} da carteira`
     if (a.nivel === 'preparar') return fluxos.preparar({ cliente: ctx.cliente ?? 'Carteira', setor: ctx.setor, documento: a.rotulo })
     if (a.nivel === 'executar com aprovação') {
       // Na carteira: um cartão em lote, um item por cliente (03, 3.3); com cliente, um cartão dele.
@@ -223,10 +226,10 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
         titulo: a.rotulo,
         cliente: ctx.cliente,
         clienteId: ctx.clienteId,
-        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando os ${clientes.length} clientes`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
+        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando ${concorda(clientes.length, 'o', 'os')} ${plural(clientes.length, 'cliente', 'clientes')}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
         seg: 0.9,
-        texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${clientes.length} clientes, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
-        cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${clientes.length} clientes`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
+        texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${plural(clientes.length, 'cliente', 'clientes')}, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
+        cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${plural(clientes.length, 'cliente', 'clientes')}`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
       })
       return
     }
@@ -259,8 +262,8 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
               >
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{a.falta ? <WarningIcon className="text-warning" /> : iconeNivel[a.nivel]}</span>
                 <span className="min-w-0 grow basis-40">
-                  <span className={cn('block truncate', a.falta && 'text-muted-foreground')}>{a.rotulo}</span>
-                  {carteira ? <span className="text-muted-foreground block truncate text-xs">{carteira} clientes da carteira</span> : null}
+                  <TextoLinha className={cn(a.falta && 'text-muted-foreground')}>{a.rotulo}</TextoLinha>
+                  {carteira ? <TextoLinha className="text-muted-foreground text-xs">{plural(carteira, 'cliente', 'clientes')} da carteira</TextoLinha> : null}
                 </span>
                 {a.falta ? <Badge variant="destaque">falta {a.falta}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
               </button>
@@ -275,7 +278,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
 registrarExecutor('acao.aba', (acao, { loja, quem }) => {
   const clientes = (acao.clientes as string[]) ?? []
   clientes.forEach((c) => loja.registrar(quem, `Aprovou “${String(acao.rotulo)}” · ${c}`))
-  loja.toast(clientes.length > 1 ? `“${String(acao.rotulo)}” aprovado para ${clientes.length} clientes: o integrante executa um por um.` : `“${String(acao.rotulo)}” aprovado: o integrante executa.`)
+  loja.toast(clientes.length > 1 ? `“${String(acao.rotulo)}” aprovado para ${plural(clientes.length, 'cliente', 'clientes')}: o integrante executa um por um.` : `“${String(acao.rotulo)}” aprovado: o integrante executa.`)
 })
 
 /** G. Relatórios da aba: gerar, exportar (CSV, PDF com o tema), agendar. */
@@ -307,7 +310,7 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
         {gaveta}
         {itens.slice(0, 3).map((r) => (
           <li key={r} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{r}</span>
+            <TextoLinha className="flex-1">{r}</TextoLinha>
             <Button size="icon-sm" variant="ghost" className="size-6" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>
               <DownloadSimpleIcon />
             </Button>
@@ -384,9 +387,9 @@ export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: num
   const fmt = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{fmt(usado)}</strong>{' '}
           <span className="text-muted-foreground">
             de {fmt(teto)} · {pct}%
@@ -412,7 +415,7 @@ export function Selo({ feito, alerta, children }: { feito: boolean; alerta?: boo
     <span title={textoDoNo(children) || undefined} className={cn('flex w-fit max-w-full min-w-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap', feito ? 'bg-success/15' : alerta ? 'bg-warning/15 text-foreground' : 'bg-sunken text-muted-foreground')}>
       {feito && <CheckIcon weight="bold" className="text-success size-3 shrink-0" />}
       {!feito && alerta && <WarningIcon weight="fill" className="text-warning size-3 shrink-0" />}
-      <span className="min-w-0 truncate">{children}</span>
+      <TextoLinha>{children}</TextoLinha>
     </span>
   )
 }
@@ -427,7 +430,7 @@ export function Contagem({ dias, rotulo }: { dias: number; rotulo: string }) {
   return (
     <span title={texto} className={cn('flex w-fit max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', urgente ? 'bg-destructive/12 text-foreground' : 'bg-sunken')}>
       <ClockCounterClockwiseIcon className="size-3.5 shrink-0 -scale-x-100" />
-      <span className="min-w-0 truncate">{texto}</span>
+      <TextoLinha>{texto}</TextoLinha>
     </span>
   )
 }

@@ -5,9 +5,15 @@
 //   rolagem-sem-esmaecido  área que rola sem a máscara de esmaecer (ou com a máscara parada, ou esmaecendo o vazio entre duas linhas)
 //   rolagem-lateral        a página rola de lado, ou o conteúdo é mais largo que a área e some
 //   toque                  alvo de toque menor que 44px (só nas larguras com toque)
+//   dado-cru               id, undefined, NaN ou separador dobrado ("· ·") à vista
 //   contraste              texto abaixo do AA (4,5:1; 3:1 no texto grande)
 //   vao                    widget com mais da metade vazia, célula vazia no meio da grade, card vazio
 //   fora-do-card           texto, botão ou selo que passa da borda do card
+//   dado-some              data ou valor que a linha tem e o CSS esconde nesta largura, sem repetir em outro lugar
+//   lista-sem-teto         mais de 60 linhas de uma vez esticando a página, ou mais de 12 num card do app do cliente, sem "Ver todos (N)" nem rolagem própria
+//   plural                 "(s)" em texto visível, ou "1" seguido de palavra no plural ("1 dias")
+//   botao-editar           botão "Editar" numa tela: o valor se edita no lugar, a ficha se "abre"
+//   corte-livre            `data-corte-livre` fora de prévia de mensagem (só `data-corte-livre="mensagem"` vale)
 //   texto-espremido        numa linha flex, o texto vira coluna estreita enquanto os vizinhos ficam inteiros
 // Cada achado: { regra, detalhe, caixa: [x, y, largura, altura] }.
 
@@ -171,6 +177,70 @@ function detectar(opcoes) {
     if (topos.size >= 3 && largura < em * 7 && (el.textContent || '').trim().split(/\s+/).length >= 3) add('texto-espremido', `${topos.size} linhas em ${Math.round(largura)}px: ${desc(el)}`, el)
   }
 
+  // Partido no meio: um número ("119980" e "0 min"), uma palavra ("co", "ncl", "uir") ou um código ("FIS-" e "019") cai em duas linhas.
+  for (const el of comTexto) {
+    if (!visivel(el)) continue
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue
+      const r = document.createRange()
+      const linhasDe = (de, ate) => {
+        r.setStart(n, de)
+        r.setEnd(n, ate)
+        return new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size
+      }
+      if (linhasDe(0, n.length) < 2) continue
+      // Sequência sem espaço muito comprida (chave de nota, linha digitável, endereço) quebra de propósito.
+      const compridas = [...n.textContent.matchAll(/\S{25,}/g)].map((m) => [m.index, m.index + m[0].length])
+      for (const m of n.textContent.matchAll(/\p{Lu}{2,4}-\d{2,4}(?!\d)|\d[\d.,]*\d|\p{L}{2,}/gu)) {
+        if (m[0].length > 18 || compridas.some(([de, ate]) => m.index >= de && m.index < ate)) continue
+        const linhas = linhasDe(m.index, m.index + m[0].length)
+        // Valor no meio de uma frase e mais largo que a coluna inteira: não há linha em que caiba.
+        const largo = [...r.getClientRects()].reduce((t, q) => t + q.width, 0) > el.getBoundingClientRect().width
+        const frase = (cs(el).display === 'inline-block' ? el.parentElement : el).textContent
+        if (largo && m[0].length > 12 && frase.trim().split(/\s+/).length > 3) continue
+        if (linhas > 1) add('texto-espremido', `"${m[0]}" partido em ${linhas} linhas: ${desc(el)}`, el)
+      }
+    }
+  }
+
+  // Corte que esconde dado: nome, empresa e e-mail podem terminar em reticências; data, hora, prazo e valor, nunca.
+  const TETO_DA_PAGINA = 60
+  const TETO_DO_CARD = 12
+  const DADO = /(?<![\d.\/])\d{1,2}\/\d{2,4}(?:\/\d{2,4})?|\d{1,2}:\d{2}|\d{1,2}h(?:\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/gu
+  for (const el of todos) {
+    const s = cs(el)
+    const linhas = s.webkitLineClamp && s.webkitLineClamp !== 'none'
+    const umaLinha = s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1
+    if (!umaLinha && !(linhas && el.scrollHeight > el.clientHeight + 2)) continue
+    // Prévia de mensagem é texto livre, que a pessoa abre para ler: `data-corte-livre="mensagem"`. Só ela.
+    if (el.closest('[data-corte-livre="mensagem"]') || !visivel(el)) continue
+    const b = el.getBoundingClientRect()
+    // As reticências ocupam o fim da linha: o que passa dali também some.
+    const fim = b.right - parseFloat(s.paddingRight) - (umaLinha ? parseFloat(s.fontSize) * 0.6 : 0)
+    const nos = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const r = document.createRange()
+    let visto = ''
+    let escondido = ''
+    while (nos.nextNode()) {
+      const n = nos.currentNode
+      if (n.parentElement.closest('.sr-only')) continue
+      for (const m of n.textContent.matchAll(/\S+/g)) {
+        // Sequência sem espaço muito comprida não é dado que se lê (chave de nota, endereço).
+        if (m[0].length > 24) continue
+        r.setStart(n, m.index)
+        r.setEnd(n, m.index + m[0].length)
+        const q = r.getBoundingClientRect()
+        if (umaLinha ? q.right > fim : q.bottom > b.bottom + 2) escondido += m[0] + ' '
+        else visto += m[0] + ' '
+      }
+    }
+    const dados = escondido.match(DADO)
+    if (dados) add('corte-esconde-dado', `"${dados.slice(0, 2).join('", "')}" some no corte: ${desc(el)}`, el)
+    // Quantidade no fim ("Carteira · 146"): cortada, vira outro número ("Carteira · 1…").
+    else if (/·\s*\d+\s*$/.test(el.textContent) && /\d\s*$/.test(escondido)) add('corte-esconde-dado', `o corte esconde a quantidade "${el.textContent.trim().split(' ').pop()}": ${desc(el)}`, el)
+    else if (escondido && /(?:^|\s)(até|às|desde)\s*$/i.test(visto)) add('corte-esconde-dado', `o corte cai depois de "${visto.trim().split(' ').pop()}": ${desc(el)}`, el)
+  }
+
   // Botões, selos e campos que passam da borda do card.
   for (const el of document.body.querySelectorAll('button, a[href], input, select, textarea, [data-slot="badge"], img')) {
     if (decorativo(el) || !visivel(el)) continue
@@ -228,6 +298,8 @@ function detectar(opcoes) {
         const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
         if (ix <= 2 || iy <= 2) continue
         if (margemNegativa(filhos[i]) || margemNegativa(filhos[j])) continue
+        // Aviso ainda entrando ou saindo (a animação deixa um transform no próprio elemento): parado, não se cobrem.
+        if (filhos[i].closest('[aria-live]') && [filhos[i], filhos[j]].some((k) => k.style?.transform && k.style.transform !== 'none')) continue
         if (!temConteudo(filhos[i]) || !temConteudo(filhos[j])) continue
         // Pilha de propósito (o rótulo em negrito invisível sob o visível; o mesmo lugar da grade).
         const gi = cs(filhos[i]).gridArea
@@ -264,7 +336,8 @@ function detectar(opcoes) {
         if (abaixo && fim < 1) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o fim não esmaece: ${desc(el)}`, el)
         // Lista dentro da página: o esmaecido precisa cair sobre algo que se vê. Se cai no respiro entre duas linhas, nada diz que há mais.
         // Vale a metade de baixo da faixa: na de cima o texto ainda está quase inteiro e não parece cortado.
-        else if (abaixo && el.tagName !== 'MAIN' && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
+        // Só em repouso: depois de rolar, o corte cai onde a pessoa parou. Com menos de 16px de sobra não há o que esmaecer.
+        else if (abaixo && fim >= 16 && el.scrollTop < 1 && el.tagName !== 'MAIN' && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
           const b = el.getBoundingClientRect()
           const naFaixa = (r) => r.width > 2 && Math.min(r.bottom, b.bottom - 4) - Math.max(r.top, b.bottom - fim / 2) >= 4
           const visto = [...el.querySelectorAll('*')].some((f) => {
@@ -279,6 +352,17 @@ function detectar(opcoes) {
           })
           if (!visto) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o esmaecido cai no vazio entre as linhas: ${desc(el)}`, el)
         }
+      }
+      // Widget que rola sem mostrar uma linha: o título e a ação em duas linhas mais o "Ver tudo" tomaram o lugar do conteúdo.
+      if (y && el.matches('[data-corpo-widget]') && el.clientHeight < 1.75 * px(cs(document.documentElement).fontSize)) add('corpo-sem-linha', `${el.clientHeight}px à vista de ${el.scrollHeight}px: ${desc(el)}`, el)
+      // Conversa abre na última mensagem. No topo, com mais embaixo, a pessoa vê a mais antiga.
+      if (y && el.matches('[data-conversa]') && el.scrollTop < 1 && el.scrollHeight - el.clientHeight > 60) add('conversa-no-topo', `abre na mensagem mais antiga: ${desc(el)}`, el)
+      // A área que recua (corte sobre um texto) não puxa para cima o rodapé, o campo ou a legenda que vêm embaixo dela.
+      if (el.dataset.recuo && el.parentElement) {
+        const depois = [...el.parentElement.children].slice([...el.parentElement.children].indexOf(el) + 1).filter((f) => f.offsetHeight && !/absolute|fixed/.test(cs(f).position))
+        const p = cs(el.parentElement)
+        const vao = depois.length ? el.parentElement.getBoundingClientRect().bottom - px(p.paddingBottom) - px(p.borderBottomWidth) - depois.at(-1).getBoundingClientRect().bottom : 0
+        if (vao > 6) add('vao', `${Math.round(vao)}px embaixo de ${desc(depois.at(-1))}: subiu com a área que rola`, depois.at(-1))
       }
       if (x) {
         const direita = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
@@ -307,6 +391,8 @@ function detectar(opcoes) {
     for (const el of document.body.querySelectorAll(sel)) {
       if (decorativo(el) || el.disabled || !visivel(el)) continue
       if (el.parentElement && el.parentElement.closest(sel)) continue
+      // Bloco de gráfico que repete uma linha da lista ao lado (a linha tem o alvo inteiro; WCAG 2.5.8, equivalente).
+      if (el.hasAttribute('data-espelho')) continue
       if (el.tagName === 'A' && el.parentElement && [...el.parentElement.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
       const b = el.getBoundingClientRect()
       let w = b.width
@@ -472,7 +558,8 @@ function detectar(opcoes) {
       const abaixo = rsG.some((o, j) => j !== i && o.top >= kb.bottom - 2 && o.left < kb.right - 4 && o.right > kb.left + 4)
       // Coluna lateral sticky (DuasPilhas, CCT no XL): fica parada enquanto a outra rola; o vão é de propósito.
       // Pilha da DuasPilhas: cada coluna tem a altura do que carrega; o fim da mais curta é o desenho do padrão.
-      if (!abaixo && cs(k).position !== 'sticky' && !k.hasAttribute('data-pilha')) {
+      // Rótulo com o valor ao lado (dt e dd na mesma linha): tem a altura dele; o valor é que pode ser longo.
+      if (!abaixo && !(k.tagName === 'DT' && k.nextElementSibling?.tagName === 'DD' && Math.abs(k.nextElementSibling.getBoundingClientRect().top - kb.top) < 24) && cs(k).position !== 'sticky' && !k.hasAttribute('data-pilha')) {
         const vizinhos = rsG.filter((o, j) => j !== i && o.top < kb.bottom && o.bottom > kb.top)
         const vao = Math.min(Math.max(kb.bottom, ...vizinhos.map((o) => o.bottom)), gbG.bottom) - kb.bottom
         if (vao > 96) add('vao', `${Math.round(vao)}px vazios sob ${desc(k)}`, k)
@@ -524,9 +611,159 @@ function detectar(opcoes) {
     const vazias = Math.round((area / ((xs[0][1] - xs[0][0]) * 172)) * 10) / 10
     if (vazias >= 0.5) add('vao', `${String(vazias).replace('.', ',')} célula(s) vazia(s) no meio da grade de widgets`, g)
   }
+
+  // Dado cru na tela: id no lugar do nome, valor que faltou virando "undefined" ou separador dobrado.
+  const cru = /(^|[\s·(])((h-)?[cu]\d{1,2}|undefined|null|NaN|Invalid Date|\[object Object\])(?=$|[\s·).,])|·\s*·/
+  // E o resto da frase: "1 lançamento acima da faixa (R$ 4,00) vão", "1 guia gerada que somam", "São 1 decisão".
+  const VERBO = '(?:são|vão|estão|foram|eram|serão|ficam|somam|esperam|faltam|restam|vencem|entram|saem|precisam|passam|chegaram|voltaram|ficaram)'
+  const PLURAIS = '(?:enviad|transmitid|aplicad|aprovad|gerad|abert|entregue|repetid|descartad|recebid|pendente|atrasad|marcad|cadastrad|conciliad|conferid|criad|excluíd|arquivad|importad|publicad|vencid|pag|feit)(?:o|a)?s'
+  const UM_FRASE = new RegExp(`(?<![\\d.,:/\\-+−]|\\d |de |e |R\\$ )1 (?:\\(${VERBO}|(?!(?:h|min|mês|dia|de|mil|mi)(?!\\p{L}))\\p{L}[\\p{L}-]*(?<!s)(?: (?!e |com )[^\\s.;:,·?!]+){0,6}? (?:${VERBO}|(?<!s )${PLURAIS})(?!\\p{L})|\\p{Lu}[\\p{L}-]+ ${PLURAIS}(?!\\p{L}))`, 'u')
+  const VARIOS_DE_UM = /(?:^|[\s(])(?:São|são|Faltam|faltam|Restam|restam|Foram|foram|Vão|vão|[Oo]s|[Aa]s|[Aa]os|últimos|últimas) 1 (?!\p{Ll}*[^\s]s(?!\p{L})|h(?!\p{L}))\p{Ll}/u
+  for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option')) {
+    if ([...el.children].some((k) => !/^(svg|b|strong|em|i|br)$/i.test(k.tagName)) || el.closest('code, pre, [data-tecnico]')) continue
+    const t = (el.textContent ?? '').trim()
+    const m = t.length < 300 && t.match(cru)
+    if (m && (visivel(el) || el.tagName === 'OPTION')) add('dado-cru', `"${m[0].trim()}" em "${t.slice(0, 80)}"`, el)
+  }
+
+  // "0" ou "NaN" solto: sobra de uma condição com número (`{total && <div>…}`), nunca um dado de propósito. O React
+  // põe o número num nó de texto só dele. É sobra quando gruda na letra do vizinho ("Rafael0"), ou quando os vizinhos
+  // são elementos (com texto, ou uma barra vazia) e nada o liga a eles; ícone ou bolinha de cor (fora do leitor de tela) com "0" ao lado é contador. É dado quando há texto em volta ("há 0 dias", "(0)", "0 de 3").
+  for (const el of document.querySelectorAll('div, section, article, main, ul, ol, li, p, span, dd, dt, td, th, button, a, label, h1, h2, h3, h4')) {
+    if (el.childNodes.length < 2 || !visivel(el)) continue
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !/^\s*(?:0|NaN)\s*$/.test(n.textContent)) continue
+      const vizinho = (dir) => {
+        let v = n[dir]
+        while (v && (v.nodeType === 8 || (v.nodeType === 3 && !v.textContent) || (v.nodeType === 1 && (cs(v).display === 'none' || v.matches('.sr-only'))))) v = v[dir]
+        return v
+      }
+      const [antes, depois] = [vizinho('previousSibling'), vizinho('nextSibling')]
+      const gruda = (antes?.nodeType === 3 && /[\p{L}\d]$/u.test(antes.textContent)) || (depois?.nodeType === 3 && /^\p{L}/u.test(depois.textContent))
+      const elementos = [antes, depois].filter((v) => v?.nodeType === 1 && (/[\p{L}\d]/u.test(v.textContent) || !(v.matches('svg, img, [aria-hidden=true]') || v.querySelector('svg, img'))) && v.getBoundingClientRect().height > 0)
+      const ligado = [antes, depois].some((v) => v?.nodeType === 3)
+      if (n.textContent.trim() === 'NaN' || gruda || (elementos.length && !ligado)) add('dado-cru', `"${n.textContent.trim()}" solto dentro de ${desc(el)}`, el)
+    }
+  }
+
+  // Dado que some numa largura: a linha tem a data (ou o valor) escrita, mas o CSS a esconde e nada na linha a repete.
+  // Esconder é `display: none`, transparente ou sem largura; a linha pode ser item de lista, linha de tabela ou um cartão solto.
+  const some = (el) => {
+    const s = cs(el)
+    if (s.display === 'none') return true
+    if (s.visibility === 'hidden' || s.display === 'contents') return false
+    const b = el.getBoundingClientRect()
+    return parseFloat(s.opacity) < 0.05 || (b.width < 1 && /hidden|clip/.test(s.overflowX))
+  }
+  const CARTAO = 'button, a[href], article, .rounded-campo, .rounded-md, .rounded-lg, .rounded-cartao'
+  const escondidos = [...document.querySelectorAll('main *, [role=dialog] *')].filter((el) => el.childElementCount < 12 && el.textContent.length < 300 && el.textContent.search(DADO) >= 0 && some(el))
+  for (const el of escondidos) {
+    if (el.closest('[hidden], [aria-hidden=true], svg, details:not([open]), .sr-only, [role=tooltip], [data-sobe-no-foco]') || escondidos.some((x) => x !== el && x.contains(el))) continue
+    const linha = (el.parentElement?.closest('li, tr, [role=row], [role=listitem]') ?? el.parentElement?.closest(CARTAO))
+    if (!linha || !visivel(linha)) continue
+    let aVista = linha.innerText.replace(/\s+/g, ' ')
+    for (const x of escondidos) if (linha.contains(x) && cs(x).display !== 'none') aVista = aVista.replace(x.innerText.replace(/\s+/g, ' ').trim(), ' ')
+    const falta = (el.textContent.replace(/\s+/g, ' ').match(DADO) ?? []).find((d) => !aVista.includes(d))
+    if (falta) add('dado-some', `"${falta}" existe na linha e não aparece nesta largura: ${desc(linha)}`, linha)
+  }
+
+  // Lista sem teto: dezenas de linhas esticando a própria página. Lista longa corta e diz "Ver todos (N)", ou rola por dentro.
+  for (const lista of document.querySelectorAll('ul, ol, tbody, .grade-colunas')) {
+    if (!visivel(lista)) continue
+    const linhas = [...lista.children].filter((x) => x.getBoundingClientRect().height > 0)
+    if (linhas.length <= TETO_DA_PAGINA) continue
+    let rola = lista
+    while (rola && !(/(auto|scroll)/.test(cs(rola).overflowY) && rola.scrollHeight > rola.clientHeight + 2)) rola = rola.parentElement
+    if (!rola || rola === se || rola.querySelector('.pagina, h1, h2')) add('lista-sem-teto', `${linhas.length} linhas de uma vez na página: ${desc(lista)}`, lista)
+  }
+
+  // No app do cliente cada card do Início é um resumo: as linhas são irmãs do título, dentro do próprio card.
+  // Conta a marca que mais se repete: um "Ver todos" no fim não esconde as linhas de cima.
+  for (const card of /^#\/app\/inicio/.test(location.hash) ? document.querySelectorAll('section') : []) {
+    const porMarca = Object.values(Object.groupBy([...card.children].filter((x) => x.getBoundingClientRect().height > 0), (x) => x.tagName))
+    const linhas = porMarca.sort((a, b) => b.length - a.length)[0] ?? []
+    if (linhas.length > TETO_DO_CARD) add('lista-sem-teto', `${linhas.length} linhas de uma vez no card: ${desc(card)}`, card)
+  }
+
+  // Lista com filho que não é item: o leitor de tela perde a contagem.
+  for (const el of document.querySelectorAll('ul > :not(li, script, template, [role=none], [role=presentation]), ol > :not(li, script, template, [role=none], [role=presentation])')) if (visivel(el) && !/^(?:tree|listbox|menu|grid|table|rowgroup|tablist)$/.test(el.parentElement.getAttribute('role') ?? '')) add('lista-sem-item', `${el.tagName.toLowerCase()} direto na lista: ${desc(el)}`, el)
+
+  // Contagem que não concorda: "3 conta(s)", "1 dias". Lê o texto como a pessoa lê (o React parte "1 dias" em dois nós).
+  const PARENTESES = /\p{L}{3,}\((?:s|es|ões|ns|is)\)/u
+  const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais)(?!\p{L}))\p{Ll}{2,}s(?!\p{L})/u
+  // O verbo também concorda: "1 esperam você". Nome no singular que termina igual (item, mensagem) fica de fora.
+  const UM_VERBO = /(?<![\d.,:/\-+−]|\d )1 (?!(?:item|nuvem|ordem|homem|jovem|em|sem|bem|quem|também|além|ontem|\p{Ll}*gem)(?!\p{L}))(?:\p{Ll}{2,}(?:am|em|êm)|são|vão|estão)(?!\p{L})/u
+  for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em')) {
+    if (el.closest('[contenteditable], [data-previa-mensagem], [data-corte-livre="mensagem"]') || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
+    const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const m = t.length < 400 && (t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE))
+    if (m && (visivel(el) || el.tagName === 'OPTION')) add('plural', `"${m[0]}" em "${t.slice(0, 80)}"`, el)
+  }
+
+  // Botão "Editar" numa tela: valor se edita no lugar; o que abre a ficha diz "Abrir ficha".
+  for (const el of document.querySelectorAll('button, a[href], [role=button], [role=menuitem]')) if (/^editar$/i.test((el.innerText ?? '').trim()) && visivel(el)) add('botao-editar', `botão "Editar": ${desc(el.closest('li, tr, section, article') ?? el)}`, el)
+
+  // `data-corte-livre` desliga a regra do corte: só prévia de mensagem pode.
+  for (const el of document.querySelectorAll('[data-corte-livre]')) if (el.dataset.corteLivre !== 'mensagem') add('corte-livre', `corte livre fora de prévia de mensagem: ${desc(el)}`, el)
+
+  // Pilha de avisos em repouso: cobre a faixa de um aviso (mais a borda de até dois atrás), e só o da frente recebe clique.
+  for (const pilha of document.querySelectorAll('[data-pilha-avisos=repouso]')) {
+    const frente = pilha.querySelector('[data-aviso=inteiro]')?.getBoundingClientRect()
+    if (!frente) continue
+    const vivos = [...pilha.querySelectorAll('[data-aviso]:not([data-aviso=saindo])')]
+    const topo = Math.min(...vivos.map((v) => v.getBoundingClientRect().top))
+    if (vivos.length > 3) add('sobreposicao', `${vivos.length} avisos vivos na pilha (o teto é 3)`, pilha)
+    if (frente.top - topo > 20) add('sobreposicao', `a pilha de avisos em repouso passa ${Math.round(frente.top - topo)}px da altura de um aviso`, pilha)
+    if (vivos.some((v) => v.dataset.aviso === 'recolhido' && cs(v).pointerEvents !== 'none')) add('sobreposicao', 'aviso recolhido recebe clique', pilha)
+  }
+
+  // Lista em colunas: a mesma coluna começa no mesmo x em todas as linhas e no cabeçalho (a alinhada ao fim termina no
+  // mesmo x). Compara a caixa das células, não o texto; a centralizada e a que desceu para a linha de baixo não contam.
+  for (const lista of document.querySelectorAll('.lista-colunas')) {
+    if (!visivel(lista)) continue
+    const linhas = [...lista.querySelectorAll('.linha-colunas')].filter((l) => l.closest('.lista-colunas') === lista && visivel(l))
+    const ref = new Map()
+    linhas: for (const l of linhas) {
+      const topo = l.firstElementChild?.getBoundingClientRect()
+      for (const [k, c] of [...l.children].entries()) {
+        const b = c.getBoundingClientRect()
+        const lado = cs(c).justifySelf
+        if (!b.width || !topo || b.top >= topo.bottom || /center/.test(lado)) continue
+        const fim = /end|right/.test(lado)
+        const x = fim ? b.right : b.left
+        const chave = `${k}${fim}`
+        if (!ref.has(chave)) ref.set(chave, x)
+        else if (Math.abs(ref.get(chave) - x) > 1) {
+          add('colunas-desalinhadas', `coluna ${k + 1} em ${Math.round(x)}px e, na primeira linha, em ${Math.round(ref.get(chave))}px`, c)
+          break linhas
+        }
+      }
+    }
+  }
+
+  // Controle coberto por outro que flutua (o botão Chat sobre o "enviar"). Só conta onde rolar não resolve:
+  // o que está numa área com rolagem sai de baixo, a não ser que os dois rolem juntos; gaveta, menu e aviso cobrem de propósito.
+  const controle = 'button, a[href], input, select, textarea'
+  for (const el of document.querySelectorAll(controle)) {
+    if (!visivel(el) || el.disabled) continue
+    const b = el.getBoundingClientRect()
+    // Espelho de uma linha da lista fino demais para separar (200 sessões num dia): abre pela linha.
+    if (el.hasAttribute('data-espelho') && b.width < 4) continue
+    const x = (b.left + b.right) / 2
+    const y = (b.top + b.bottom) / 2
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
+    const cobre = document.elementFromPoint(x, y)?.closest(controle)
+    if (!cobre || cobre === el || cobre.contains(el) || el.contains(cobre) || cobre.closest('label')?.contains(el)) continue
+    if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [aria-live], [data-radix-popper-content-wrapper]')) continue
+    // Barra presa ao rolar (Confirmações): o que passa por baixo dela sai rolando.
+    let rola = false
+    for (let a = cobre; a && !a.contains(el) && !rola; a = a.parentElement) rola = /sticky|fixed/.test(cs(a).position)
+    for (let a = el.parentElement; a && !rola && !a.contains(cobre); a = a.parentElement) rola = (/auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1) || (/auto|scroll/.test(cs(a).overflowX) && a.scrollWidth > a.clientWidth + 1)
+    if (!rola) add('sobreposicao', `controle coberto: ${desc(cobre)} sobre ${desc(el)}`, el)
+  }
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'dado-cru', 'plural', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }

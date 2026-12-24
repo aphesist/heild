@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import type { Integrante, Mensagem, Tarefa } from '@/dados/tipos'
 import { useTema } from '@/theme/ThemeProvider'
+import { refEspacoChat, useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import { ListaMensagens } from './ListaMensagens'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -122,7 +123,7 @@ export function GavetaChat({ nomeUsuario, integrantes: iniciais, onAbrirIntegran
     <JanelaFlutuante />
     <Sheet open={chat.aberto} onOpenChange={chat.setAberto}>
       <SheetTrigger asChild>
-        <Button className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-[calc(var(--desvio-campo,0px)+1rem)] sm:bottom-[calc(var(--desvio-campo,0px)+1.5rem)]')} size="lg" aria-label={`Chat${contador.total ? `, ${contador.total} não lidas` : ''}`}>
+        <Button ref={refEspacoChat} className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-[calc(var(--desvio-campo,0px)+1rem)] sm:bottom-[calc(var(--desvio-campo,0px)+1.5rem)]')} size="lg" aria-label={`Chat${contador.total ? `, ${contador.total} não lidas` : ''}`}>
           <ChatCircleIcon /> Chat
           <Contador valor={contador.total} />
         </Button>
@@ -175,6 +176,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
   const conversa = useHistorico(chave, nomeUsuario, historicoAssistente, true)
   const enviar = useEnviarAoGeral(conversa)
   const mensagens = mensagensComTime(conversa.atual.mensagens, loja.estado.assistente[conversa.atual.id])
+  const refCampo = useDesvioCampo()
   const { integrante } = useTema()
   const geral = integrante('geral')
   // Trocou de cliente com a gaveta aberta: a conversa troca sozinha e avisa (02, ad. 22).
@@ -190,7 +192,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
           Agora falando {contexto === 'Carteira' ? 'da carteira' : `de ${contexto}`}
         </p>
       )}
-      <AreaRolagem className="flex-1 p-4">
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <Orb cor={geral.cor} corOlhos={geral.corOlhos} tamanho={48} animado vivo />
@@ -200,7 +202,9 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
           <ListaMensagens mensagens={mensagens} acoes={{ onAbrirIntegrante }} />
         )}
       </AreaRolagem>
-      <CampoChat className="p-3" onEnviar={enviar} desabilitado={conversa.pensando} placeholder={`Pergunte ao ${geral.nome}`} />
+      <div ref={refCampo}>
+        <CampoChat className="p-3" onEnviar={enviar} desabilitado={conversa.pensando} placeholder={`Pergunte ao ${geral.nome}`} />
+      </div>
     </div>
   )
 }
@@ -212,6 +216,7 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
   const t = aparencia(integrante)
   const mensagens = loja.conversasTime[integrante.id] ?? []
   const { enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario)
+  const refCampo = useDesvioCampo()
   const trabalhos = loja.estado.trabalhos.filter((x) => x.situacao === 'rodando' && x.integrante === integrante.id)
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -222,13 +227,13 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
         <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={28} estado={pensando ? 'pensando' : integrante.estado} extras={false} cutucavel={false} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{t.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">{integrante.situacao === 'pausado' ? 'pausado' : integrante.resumo ?? integrante.funcao}</span>
+          <span className="text-muted-foreground line-clamp-3 text-xs text-pretty">{integrante.situacao === 'pausado' ? 'pausado' : integrante.resumo ?? integrante.funcao}</span>
         </span>
         <Button variant="ghost" size="sm" className="rounded-full" onClick={onTelaCheia}>
           Abrir no Time
         </Button>
       </div>
-      <AreaRolagem className="flex-1 p-4">
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <p>{integrante.funcao}.</p>
@@ -247,7 +252,9 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
           <ProgressoTrabalho key={x.uid} trabalho={x} className="mt-4" />
         ))}
       </AreaRolagem>
-      <CampoChat className="p-3" onEnviar={enviar} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
+      <div ref={refCampo}>
+        <CampoChat className="p-3" onEnviar={enviar} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
+      </div>
     </div>
   )
 }

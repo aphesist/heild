@@ -54,7 +54,7 @@ export function ArmazenamentoTela() {
     })
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Armazenamento"
@@ -121,8 +121,7 @@ export function ArmazenamentoTela() {
               chave={(p) => p.pasta}
               titulo="Pastas sem cliente"
               vazio={<p className="text-muted-foreground text-xs">Todas as pastas casaram com um cliente.</p>}
-              // Na gaveta, uma coluna: a janela virtual da lista conta uma linha por item.
-              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))] in-[[role=dialog]]:[grid-template-columns:minmax(0,1fr)]"
+              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]"
               render={(p, i) => (
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="text-muted-foreground truncate font-mono text-xs" title={p.pasta}>
@@ -133,7 +132,7 @@ export function ArmazenamentoTela() {
               )}
             />
           </div>
-          {plataforma?.usadoGb && plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
+          {!!plataforma?.usadoGb && !!plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
             <p className="text-muted-foreground text-xs">A 90% você recebe um aviso; a 100% a gravação segue por uma tolerância e depois para. Arquivos repetidos (mesmo conteúdo) contam uma vez.</p>
           )}
         </Caixa>
@@ -186,7 +185,7 @@ export function ArmazenamentoTela() {
                     desabilitado={!pode}
                     config={{ tipo: 'escolha', opcoes: pastasDeDestino.map((p) => ({ valor: p, rotulo: p })), outra: false }}
                     onMudar={(v) => setDestinos((xs) => xs.map((x, k) => (k === i ? { ...x, pasta: v } : x)))}
-                    className="min-w-0 break-all"
+                    className="min-w-0 wrap-anywhere"
                   />
                 </span>
               </li>

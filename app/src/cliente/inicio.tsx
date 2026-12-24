@@ -1,7 +1,7 @@
 import { AndroidLogoIcon, AppleLogoIcon, BellRingingIcon, ChatCircleDotsIcon, CheckCircleIcon, DeviceMobileIcon, DownloadSimpleIcon, FileTextIcon, ListChecksIcon, MegaphoneIcon, PaperclipIcon, PenNibIcon, ReceiptIcon, SealCheckIcon, ShareIcon, ShieldCheckIcon, SparkleIcon, WalletIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
-import { SeloDemonstracao } from '@/components/kit'
+import { SeloDemonstracao, TetoDeFilhos } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { fiscalDe } from '@/dados/painel'
 import { societarioDe } from '@/dados/painel-abas'
@@ -19,6 +19,7 @@ import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
+import { concorda } from '@/lib/plural'
 
 /**
  * S10-T02 · Início (06, 3.2). Blocos vazios somem; sem nada, "tudo em dia"
@@ -27,6 +28,24 @@ import { plural } from '@/telas/financeiro/comum'
  */
 
 let tocouNoApp = false
+
+/** "20/11" ou "20/11/2026" na ordem do calendário (sem ano, é o deste). */
+const ordemDoDia = (d: string) => {
+  const [dia, mes, ano] = d.split('/')
+  return `${ano ?? '2026'}${mes}${dia}`
+}
+
+/** Quantos itens cada bloco mostra: o Início é um resumo, a lista inteira mora na aba. */
+const TETO = 5
+
+function VerTodas({ total, onVer, rotulo = 'Ver todas' }: { total: number; onVer: () => void; rotulo?: string }) {
+  if (total <= TETO) return null
+  return (
+    <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={onVer}>
+      {rotulo} ({total})
+    </Button>
+  )
+}
 
 export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const loja = useLoja()
@@ -51,6 +70,9 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const guias = ctx.areas.includes('guias') ? fis.guias.filter((g) => !g.paga && g.valor !== '—') : []
   const docDaGuia = (tributo: string, competencia: string) => docs.find((d) => d.tipo === 'guia' && d.dados?.tributo === tributo && d.competencia === competencia)
   const honorarios: Fatura[] = ctx.areas.includes('financeiro') ? faturas.filter((f) => f.cliente === ctx.clienteNome && f.situacao !== 'paga' && f.situacao !== 'cancelada') : []
+  // Guias e honorários numa lista só, o que vence antes primeiro; o resto abre aqui mesmo.
+  const vencimentos = [...guias.map((g) => ({ g, f: undefined, vence: g.vencimento })), ...honorarios.map((f) => ({ g: undefined, f, vence: f.vencimento }))].sort((a, b) => ordemDoDia(a.vence).localeCompare(ordemDoDia(b.vence)))
+  const [verVencimentos, setVerVencimentos] = useState(false)
   const novos = docs.filter((d) => estadoDoc(d, ctx.contato.nome) === 'novo' && d.origem !== 'upload_cliente_app')
   const pedidos = loja.tarefas.filter((t) => t.cliente === ctx.clienteNome && t.origem === 'pedido_cliente' && t.status !== 'concluida' && t.status !== 'cancelada')
   const aguardandoVoce = pedidos.filter((t) => t.status === 'aguardando_cliente' || (extras[t.id]?.avulso && !extras[t.id]?.avulso?.autorizado && !extras[t.id]?.avulso?.recusado))
@@ -96,7 +118,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
 
       {abertas.length > 0 && !ctx.leitura && (
         <Bloco titulo={`O escritório precisa de você (${abertas.length})`}>
-          {abertas.map((t) => {
+          {abertas.slice(0, TETO).map((t) => {
             const tipo = defDoItem(t).tipo
             return (
               <div key={t.id} className="flex items-center gap-2 text-sm">
@@ -123,12 +145,13 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </div>
             )
           })}
+          <VerTodas total={abertas.length} onVer={() => ctx.ir('pendencias')} />
         </Bloco>
       )}
 
       {paraAssinar.length > 0 && !ctx.leitura && (
         <Bloco titulo={`Para assinar (${paraAssinar.length})`}>
-          {paraAssinar.map((a) => (
+          {paraAssinar.slice(0, TETO).map((a) => (
             <div key={a.id} className="flex items-center gap-2 text-sm">
               <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
@@ -143,13 +166,14 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </Button>
             </div>
           ))}
+          <VerTodas total={paraAssinar.length} onVer={() => ctx.ir('assinaturas')} />
         </Bloco>
       )}
 
       {ctx.areas.includes('bpo') && !ctx.leitura && <PropostaAlcadaApp ctx={ctx} />}
       {ctx.areas.includes('bpo') && lotes.length > 0 && !ctx.leitura && (
         <Bloco titulo={`Pagamentos para aprovar (${lotes.length})`}>
-          {lotes.map((l) => (
+          {lotes.slice(0, TETO).map((l) => (
             <div key={l.id} className="flex items-center gap-2 text-sm">
               <SealCheckIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
@@ -161,6 +185,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </Button>
             </div>
           ))}
+          <VerTodas total={lotes.length} onVer={() => ctx.ir('aprovacoes')} rotulo="Ver todos" />
         </Bloco>
       )}
 
@@ -173,9 +198,24 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         </Bloco>
       )}
 
-      {(guias.length > 0 || honorarios.length > 0) && (
+      {vencimentos.length > 0 && (
         <Bloco titulo="Próximos vencimentos">
-          {guias.map((g) => {
+          {vencimentos.slice(0, verVencimentos ? undefined : TETO).map(({ g, f }) => {
+            if (f)
+              return (
+                <div key={f.id} className="flex items-center gap-2 text-sm">
+                  <WalletIcon className="text-muted-foreground size-5 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block">Honorários {f.competencia}</span>
+                    <span className="text-muted-foreground block text-xs">
+                      {brl(f.valor)} · vence {f.vencimento}
+                    </span>
+                  </span>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => ctx.ir('financeiro', f.id)}>
+                    Pagar
+                  </Button>
+                </div>
+              )
             const d = docDaGuia(g.tributo, g.competencia)
             const chave = d?.id ?? `guia:${g.id}`
             const informada = informadas[chave]
@@ -216,20 +256,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </div>
             )
           })}
-          {honorarios.map((f) => (
-            <div key={f.id} className="flex items-center gap-2 text-sm">
-              <WalletIcon className="text-muted-foreground size-5 shrink-0" />
-              <span className="min-w-0 flex-1">
-                <span className="block">Honorários {f.competencia}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {brl(f.valor)} · vence {f.vencimento}
-                </span>
-              </span>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => ctx.ir('financeiro', f.id)}>
-                Pagar
-              </Button>
-            </div>
-          ))}
+          {!verVencimentos && <VerTodas total={vencimentos.length} onVer={() => setVerVencimentos(true)} rotulo="Ver todos" />}
         </Bloco>
       )}
 
@@ -255,15 +282,17 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
 
       {avisosEscritorio.length > 0 && (
         <Bloco titulo="Avisos do escritório">
-          {avisosEscritorio.slice(0, 3).map((c) => (
-            <div key={c.id} className="flex gap-2 text-sm">
-              <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <span>
-                <span className="block font-medium">{c.titulo}</span>
-                <span className="text-muted-foreground block text-xs">{c.texto}</span>
-              </span>
-            </div>
-          ))}
+          <TetoDeFilhos teto={3} vazio={null} titulo="Avisos do escritório" classeLista="flex flex-col gap-2">
+            {avisosEscritorio.map((c) => (
+              <li key={c.id} className="flex gap-2 text-sm">
+                <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                <span>
+                  <span className="block font-medium">{c.titulo}</span>
+                  <span className="text-muted-foreground block text-xs">{c.texto}</span>
+                </span>
+              </li>
+            ))}
+          </TetoDeFilhos>
         </Bloco>
       )}
 
@@ -271,7 +300,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         <div className="flex flex-wrap gap-2">
           {pedidos.length > 0 && (
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => ctx.ir('pedidos')}>
-              <ListChecksIcon /> Pedidos em andamento ({pedidos.length}){aguardandoVoce.length > 0 && ` · ${aguardandoVoce.length} esperam você`}
+              <ListChecksIcon /> Pedidos em andamento ({pedidos.length}){aguardandoVoce.length > 0 && ` · ${aguardandoVoce.length} ${concorda(aguardandoVoce.length, 'espera', 'esperam')} você`}
             </Button>
           )}
           {respostaNova && (

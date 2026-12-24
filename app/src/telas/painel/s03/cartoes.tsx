@@ -22,6 +22,7 @@ import {
   type EstadoContabil,
   type EstadoFiscal,
 } from './estado'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * O integrante prepara; uma pessoa decide (01, 6.4). Cada cartão da S03 tem id
@@ -125,7 +126,7 @@ export function Aprendizado({ acao }: { acao: AcaoS03 }) {
   return (
     <p className="text-muted-foreground flex items-center gap-1 text-xs">
       <GraduationCapIcon className="size-3.5" />
-      {total < 30 ? `${total} de 30 decisões para o integrante poder pedir para fazer sozinho` : semEdicao >= 95 ? `${total} decisões, ${semEdicao}% sem edição: o integrante vai perguntar ao Administrador se pode fazer sozinho` : `${total} decisões, ${semEdicao}% sem edição (precisa de 95%)`}
+      {total < 30 ? `${total} de 30 decisões para o integrante poder pedir para fazer sozinho` : semEdicao >= 95 ? `${plural(total, 'decisão', 'decisões')}, ${semEdicao}% sem edição: o integrante vai perguntar ao Administrador se pode fazer sozinho` : `${plural(total, 'decisão', 'decisões')}, ${semEdicao}% sem edição (precisa de 95%)`}
     </p>
   )
 }
@@ -250,9 +251,9 @@ export function useEfeitosS03() {
           if (ob) loja.atualizarTarefa(ob.id, { status: 'concluida', cartaoPendente: false })
         })
         loja.lembrar('s03:fiscal:carteira', {}, (x: Record<string, unknown>) => ({ ...(x ?? {}), loteTransmitido: hojeCurto() }))
-        loja.registrar(quem, `Aprovou${sufixo} a transmissão do PGDAS-D 10/2026 em lote: ${itens.length} clientes (FIS-009)`)
-        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${itens.length} PGDAS-D transmitidos`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
-        loja.toast(`${itens.length} PGDAS-D transmitidos. Os DAS saem pela régua de cada cliente.`)
+        loja.registrar(quem, `Aprovou${sufixo} a transmissão do PGDAS-D 10/2026 em lote: ${plural(itens.length, 'cliente', 'clientes')} (FIS-009)`)
+        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${itens.length} PGDAS-D ${concorda(itens.length, 'transmitido', 'transmitidos')}`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
+        loja.toast(`${itens.length} PGDAS-D ${concorda(itens.length, 'transmitido', 'transmitidos')}. Os DAS saem pela régua de cada cliente.`)
         return true
       }
       case 'fiscal.guia.enviar': {
@@ -261,7 +262,7 @@ export function useEfeitosS03() {
         const nomes = (d.nomes as string[]) ?? []
         nomes.forEach((n) => documento(n, ['Entregáveis', 'Fiscal'], 'guia'))
         const cv = mandar(`Oi! Seguem ${nomes.length === 1 ? 'a guia' : `as ${nomes.length} guias`} de ${d.competencia}: ${d.lista}. Qualquer dúvida, é só chamar. Quando pagar, toque em “Recebi e paguei” no app.`, 'fiscal', nomes[0])
-        loja.registrar(quem, `Aprovou${sufixo} o envio de ${nomes.length} guia(s) a ${p.cliente} (FIS-031)`)
+        loja.registrar(quem, `Aprovou${sufixo} o envio de ${plural(nomes.length, 'guia', 'guias')} a ${p.cliente} (FIS-031)`)
         loja.toast(`Guias enviadas a ${p.cliente}. O registro de entrega mostra quando abrirem.`, cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
         return true
       }
@@ -298,8 +299,8 @@ export function useEfeitosS03() {
           .enviarLote({ cliente: p.cliente ?? '', competencia: COMPETENCIA, lancamentos: d.lancamentos, sistema: d.sistema ?? 'Alterdata' })
           .then((r) => {
             contabil((x) => ({ ...x, etapa: 'core', core: { lote: r.dados.lote, aceitos: r.dados.aceitos, rejeitados: r.dados.rejeitados.length, quando: hojeCurto() }, reaberta: undefined }))
-            loja.registrar(quem, `Aprovou${sufixo} o lote ${r.dados.lote} ao core · ${p.cliente}: ${r.dados.aceitos} aceitos, ${r.dados.rejeitados.length} rejeitados (CTB-047, demonstração)`)
-            loja.toast(`Lote ${r.dados.lote} no core: ${r.dados.aceitos} aceitos${r.dados.rejeitados.length ? `, ${r.dados.rejeitados.length} rejeitado (${r.dados.rejeitados[0].motivo})` : ''}.`)
+            loja.registrar(quem, `Aprovou${sufixo} o lote ${r.dados.lote} ao core · ${p.cliente}: ${plural(r.dados.aceitos, 'aceito', 'aceitos')}, ${plural(r.dados.rejeitados.length, 'rejeitado', 'rejeitados')} (CTB-047, demonstração)`)
+            loja.toast(`Lote ${r.dados.lote} no core: ${plural(r.dados.aceitos, 'aceito', 'aceitos')}${r.dados.rejeitados.length ? `, ${r.dados.rejeitados.length} rejeitado (${r.dados.rejeitados[0].motivo})` : ''}.`)
           })
           .catch((e: Error) => loja.toastErro(`O core não recebeu o lote: ${e.message}`))
         return true

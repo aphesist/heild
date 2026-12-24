@@ -1,6 +1,6 @@
 import { AddressBook, Briefcase, ChatsCircle, ChatsTeardrop, FolderSimple, GearSix, House, SquaresFour, Timer, Wallet, type Icon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { definirRotaBase, destinoInicial } from '@/nucleo/rotas'
+import { acertarEndereco, definirRotaBase, destinoInicial } from '@/nucleo/rotas'
 import { MinhaConta } from '@/ambiente/conta'
 import { FluxosProvider } from '@/ambiente/fluxos'
 import { CentralAvisos, Toasts } from '@/ambiente/interface'
@@ -180,7 +180,17 @@ function PlataformaInterna(props: Props) {
     setModulo(m)
     if (a) setAbaPorModulo((x) => ({ ...x, [m]: a }))
   }
+  // Endereço de módulo ou aba que a conta não vê: a pessoa fica onde pode, e o endereço passa a dizer isso (depois de a tela assentar).
+  const [negado, setNegado] = useState(0)
+  useEffect(() => {
+    if (negado) acertarEndereco()
+  }, [negado])
   const navegar = (d: Destino) => {
+    if (!modulosVisiveis.includes(d.modulo)) {
+      setNegado((n) => n + 1)
+      return irPara(d.modulo)
+    }
+    if (d.aba && abaValida(d.modulo, d.aba) !== d.aba) setNegado((n) => n + 1)
     if (d.cliente !== undefined) setClienteId(d.cliente)
     if (d.conversa) setConversaCrm(d.conversa)
     if (d.integrante) setIntegrante(d.integrante)
@@ -230,7 +240,8 @@ function PlataformaInterna(props: Props) {
     setClienteId(id)
     if (a) irPara('bpo', a)
   }
-  const usuarioLateral = { nome: usuario.nome, papel: papelExibido(usuario), setores: [permissoes.resumo] }
+  // O rótulo do Gestor já traz o setor que ele gere: no menu, o resumo diz todos, uma vez.
+  const usuarioLateral = { nome: usuario.nome, papel: papelExibido(usuario), resumo: `${usuario.papel === 'gestor' ? 'Gestor' : papelExibido(usuario)} · ${permissoes.resumo}` }
   // Telas que ainda leem os dados fixos de src/dados mostram os do escritório completo; nos outros
   // escritórios de exemplo, avisam em vez de misturar dados de outro escritório (ver docs/wireframe/STATUS.md).
   const { escritorio: deExemplo } = useBanco()
@@ -403,7 +414,7 @@ function PlataformaInterna(props: Props) {
           {modulo === 'clientes' && <ClientesTela key={aba} aba={aba} clientes={clientesDoModulo} />}
           {modulo === 'bpo' && <ModuloBpo aba={aba} clienteId={clientesDoModulo.some((c) => c.id === clienteId) ? clienteId : null} onEscolher={escolherNoBpo} />}
           {modulo === 'interna' && (aba === 'diretorio' ? <DiretorioTela /> : <ConversasInternasTela key={`${aba}-${nonce}`} aba={aba} conversaInicial={conversaInterna} />)}
-          {modulo !== 'painel' && modulo !== 'interna' && <GavetaChat nomeUsuario={usuario.nome} conversaGeral={[]} integrantes={integrantes} onAbrirIntegrante={abrirIntegrante} contexto={contexto} acima={modulo === 'crm' && aba === 'conversas'} />}
+          {modulo !== 'painel' && modulo !== 'interna' && <GavetaChat nomeUsuario={usuario.nome} conversaGeral={[]} integrantes={integrantes} onAbrirIntegrante={abrirIntegrante} contexto={contexto} acima={(modulo === 'crm' && aba === 'conversas') || (modulo === 'inicio' && aba !== 'visao')} />}
           {modulo !== 'inicio' && modulo !== 'painel' && modulo !== 'crm' && modulo !== 'timesheet' && modulo !== 'config' && modulo !== 'financeiro' && modulo !== 'arquivos' && modulo !== 'bpo' && modulo !== 'clientes' && modulo !== 'interna' && (
             <ModuloTela key={`${modulo}-${aba}`} titulo={rotuloModulo} aba={rotuloAba} cliente={cliente?.nome} chat={{ nomeUsuario: usuario.nome, conversaGeral: [], integrantes, onAbrirIntegrante: abrirIntegrante }} />
           )}

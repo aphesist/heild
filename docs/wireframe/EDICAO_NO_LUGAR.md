@@ -17,6 +17,18 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 `EdicaoEmLinha` virou um invólucro do tipo texto, então os usos antigos ganharam o padrão sem mudar de API. Os números que eram editados como texto passaram para o seletor numérico.
 
+### Desfazer devolve a linha, não refaz ao contrário
+
+"Desfazer" põe de volta **o registro inteiro** como estava. Antes, chamava o mesmo `onMudar` com o valor antigo, e a regra da ação rodava de novo: mudar o início do lançamento empurrava o fim, e desfazer gravava um horário que nunca existiu; responsável fora das opções não voltava.
+
+- `anotando(fazer, oQue)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve a função que as repõe. Se outra pessoa mudou outro campo no meio, a mudança dela fica; se mudou o mesmo campo, ou se a linha saiu, o Desfazer avisa e não grava nada. Várias linhas voltam numa transação só.
+- O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('Prazo mudado', () => …)` ou `useAcao({ sucesso, desfazer: true })`. **Não escreva a edição inversa à mão.**
+- **Diga o que a tela mostrava antes da primeira gravação.** Estado de tela: `repos.tela.lembrar(chave, valor, inicial)`, com `inicial` obrigatório. Grupo de configuração que ainda só existe no padrão: `atualizar(id, patch, { padrao: { configuracao: … } })`. Sem isso, a primeira gravação leva o grupo inteiro, e desfazer um campo levaria os outros.
+- **Nada de cópia de antes** (`.reverter(antes)`, `() => setX(antes)`): regravar a cópia apaga o que mudou no meio. A `regra-desfazer.cjs` barra no build.
+- `antesDeMudar` no `ValorEditavel`: pergunta antes de gravar (prazo legal, teto). Recusou, o valor volta e nada foi gravado. `useConfirmarPrazo()` (`compostos/prazo-legal.tsx`) é a mesma confirmação no calendário e na ficha da tarefa.
+- O aviso sai mesmo quando a edição troca a peça (lista cuja chave é o próprio texto).
+- `desfazer={false}` só para o que é da tela (filtro, rascunho por confirmar), para o que já tem aviso próprio e para o que já saiu daqui (nome mandado à Meta).
+
 ## Onde entrou
 
 - **Cartões de aprovação.** Os argumentos ligados a um campo da ação viram valores editáveis no próprio cartão. Corrigir muda a ação guardada no banco, então aprovar no sino ou na Visão geral executa o corrigido. A correção também troca a assinatura dos argumentos (FNV-1a, sete dígitos hexadecimais), registra quem mudou o quê ("de A para B") e faz o botão virar "Aprovar com a correção" (decisão `editar_e_aprovar`). Ligados até agora:
@@ -32,6 +44,12 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
   - BPO: SLA, janela e escalonamento, ficha da empresa, limiares, alçada e teto do WhatsApp, capacidade, convidados e procedimentos, contrato entre escritórios e "Paralelo até" (com "Fora do paralelo").
   - Financeiro: régua, política de inadimplência, tabela de avulsos, alçadas de aprovação e NFS-e do escritório.
   - Memória do integrante.
+  - Painel (WF-QA-A): ficha do cliente (contatos, rotina de entrega e demais valores), configuração de captura das Notas, resumo fiscal, digitação do Societário, lista mensal do Contábil, mover e reclassificar documento.
+  - Tarefas e trilhas: prazo e responsável, na lista, na ficha e na trilha.
+  - Timesheet: o lançamento manual (na ficha dele, com as versões), configurações do módulo, tempos padrão e equivalências com o core.
+  - Início: configurar integrante.
+- **Decisão com argumentos na ficha da tarefa.** É o mesmo cartão do chat (`CartaoNaTarefa`): os argumentos ligados à ação se corrigem ali e o botão vira "Aprovar com a correção".
+- **Ficam em formulário de propósito** (não são edição de um valor): o que cria versão com vigência (custo-hora, perfil, declarações estaduais), a decisão que ensina o integrante (corrigir a classificação e o de-para, calibrar), a contestação, a proposta e toda criação.
   - Arquivos e Configurações (WF-QA-C): destino de cada tipo de arquivo, pastas compartilhadas do agente local, teto de custo (Integrantes e Conectores), clientes-piloto, horário do resumo e do silêncio, cores do tema e do orb de cada integrante (seletor livre do kit).
 - **Feedforward**, com a regra primeiro e o serviço simulado de IA depois. Está no chat do Assistente, no chat com cada integrante e em "Pedir ao integrante":
   - a regra acha cliente (por CNPJ, nome ou palavra marcante), competência, setor (pelas palavras do mapa), valor e prazo, sem esperar rede;
@@ -44,6 +62,21 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
   - Preenchido, o rascunho de mensagem vira a prévia que segue para aprovação.
   - "Integrante sugere" no CRM: a sugestão aparece no compositor, no lugar do campo, com o que vem da conversa (nome de quem escreve, imposto citado, anexo recebido, assunto do e-mail) e lacunas para o resto: guia (competência e prazo; vencimento e valor quando já saiu; qual imposto quando a mensagem não diz), documento recebido (qual documento, entre os do cliente; competência e prazo), notas (competência e prazo), admissão, intimação, pedido de opinião, lead e o resto (prazo; assunto quando não há). Toda sugestão termina com "algo a acrescentar", opcional. O Enviar só libera sem lacuna obrigatória e diz o motivo ("Faltam duas lacunas"). "Editar como texto" leva o rascunho preenchido para o campo; "Descartar" volta ao campo de antes. O que sai é texto puro, pelo mesmo envio de sempre.
 - **WhatsApp com o cliente:** não mudou (as bolhas e o canal são os de sempre).
+
+## Editar painel por manipulação direta (`components/widgets/`)
+
+As alças aparecem ao passar o mouse, no foco ou depois do toque longo: não é preciso entrar num modo. "Organizar" continua como o lugar de ver tudo de uma vez, adicionar e restaurar o padrão. Tudo grava na hora e tem "Desfazer", inclusive restaurar.
+
+| Gesto | Mouse | Toque (tablet) | Celular | Teclado e leitor de tela |
+| --- | --- | --- | --- | --- |
+| Mover | puxar pela alça de cima | toque longo e arrastar | menu do widget ("Mover para antes", "Mover para depois") | pegar na alça, setas, soltar; Esc devolve. Anuncia que pegou e a posição ("posição 3 de 12") |
+| Mudar o tamanho | puxar o canto: encaixa nos tamanhos que o widget aceita | igual | menu do widget | setas no canto (`role="slider"`, com o valor lido) |
+| Esconder | menu do widget | igual | igual | igual; o foco vai para o widget vizinho |
+| Adicionar, restaurar | Organizar | igual | igual | igual; Esc conclui |
+
+No celular o arrasto não existe de propósito: o toque longo brigaria com a rolagem da página.
+
+`scripts/qa-grade.cjs` faz cada gesto com mouse, toque e teclado na Visão geral de verdade, desfaz e confere a ordem.
 
 ## QA
 
@@ -58,6 +91,30 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 Rodada final (onda 2, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
 
+### Editar, desfazer, sair e voltar (telas reais)
+
+A segunda parte do `qa-edicao.cjs` (`--so=telas`; `scripts/lib/desfazer-e-voltar.cjs`) prova a propriedade em **todo** valor editável do sistema:
+
+1. editar grava;
+2. "Desfazer" devolve as linhas **idênticas** às de antes, o registro inteiro, e o texto da tela;
+3. editar dois campos seguidos e desfazer o primeiro: ele volta, o segundo fica; desfazer o segundo devolve o começo. Recusar só vale quando os dois mexeram no mesmo dado;
+4. editar, sair da tela e então desfazer: volta do mesmo jeito;
+5. editar, sair, recarregar e voltar: o valor novo está lá, e o banco não mudou só por passar.
+
+O campo que pergunta antes de gravar entra no roteiro com `pergunta: { campo: /regex/ }`: sem o diálogo, falha. Um caso à parte muda um contato, tira outro e desfaz a mudança. As mesmas regras, sem tela, estão em `scripts/nucleo-desfazer.cjs` (segundos).
+
+O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se o roteiro não passar por algum**. Valor novo em tela nova: acrescente a tela em `scripts/lib/roteiro-edicao.cjs`. `--filtro=<regex>` roda só umas telas; `--notas` mostra o que ficou sem outra opção para escolher. O histórico, o carimbo `atualizado_em` e a hora de leitura da conversa ficam fora da comparação.
+
+### Todo "Desfazer" tem prova
+
+`node scripts/qa-desfazer.cjs` leva a cada ponto que oferece "Desfazer" e confere o par: faz A, muda B na mesma linha, desfaz A, B fica. Ao criar um ponto novo:
+
+1. use `loja.fazerComDesfazer(texto, () => ação)` ou `executar(ação, { sucesso, desfazer: true })`; a volta nunca se escreve à mão;
+2. diga em `scripts/lib/pontos-desfazer.cjs` qual roteiro chega a ele (ou acrescente um fluxo no `qa-desfazer.cjs`): sem isso o build falha;
+3. se a ação grava uma entrada que ainda não existia, diga do que ela parte: o valor inicial no `lembrar`, `padrao` no `atualizar`, ou `retoques()` quando o mapa guarda só o que mudou por cima de um padrão. Sem isso a prova falha com "nasceu com a ação".
+
+Para conferir um roteiro qualquer com a mesma vigia: `QA_DESFAZER=/tmp/provas.jsonl node --require ./scripts/lib/vigia-desfazer.cjs scripts/<roteiro>.cjs`.
+
 Também foram corrigidos no kit, durante a conversão:
 
 - o "Aplicar" de um seletor dentro de gaveta não fecha mais a gaveta: o submit subia pela árvore do React a partir do portal;
@@ -65,7 +122,7 @@ Também foram corrigidos no kit, durante a conversão:
 
 ## Em aberto
 
-- **Esperando o dono.** A manipulação direta no "Editar painel" (pergunta (b)). O "Editar painel" segue como estava. As lacunas do "integrante sugere" no CRM (pergunta (a)) foram decididas e entraram.
-- **Ainda em gaveta de edição.** A decisão com argumentos na ficha da tarefa. No Financeiro e no BPO não sobra nenhuma: o que ainda abre gaveta cria algo novo (contrato, conta, passo da régua, empresa), gera uma versão (contrato de honorários, que nunca muda retroativo) ou mostra uma lista.
+- **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), da trilha WF-QA-B.
+- **Resolvido no kit.** O seletor aberto fica acima do aviso com "Desfazer", e o aviso acima de gaveta e diálogo: a ordem está nos tokens `--camada-*` (`index.css`). Os atalhos de data saem do hoje da demonstração.
 - **Em gaveta de propósito (WF-QA-C).** "O que faz sozinho" dos integrantes (lista com busca e explicação por atividade; muda a autonomia em lote, por isso "Salvar" e "Cancelar") e "Mover ou renomear" um arquivo (ação com conferência). Nenhuma tela de Arquivos, Configurações, implantação ou app do cliente tem botão "Editar", fora Usuários (trilha WF-EQUIPE).
 - **Pergunta ao dono.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados; a recomendação está em [DECISOES.md](DECISOES.md) (WF-QA-C): criar junto com as instruções pessoais sobre o integrante.

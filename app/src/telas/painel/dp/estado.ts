@@ -6,6 +6,7 @@ import { useTabela } from '@/nucleo/react'
 import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { criarCartaoS04, type DadosCartaoS04 } from '@/telas/tarefas/cartoes'
 import { HOJE_ISO } from '@/telas/tarefas/modelo'
+import { plural } from '@/lib/plural'
 
 /**
  * Estado da aba DP por cliente (S04-T01). Parte do que a aba já mostrava
@@ -111,7 +112,7 @@ function inicial(clienteId: string): EstadoDP {
     simulados: metal ? [{ id: 'sm1', nome: 'Luana Freitas', tipo: 'sem justa causa, aviso indenizado', pagamento: '05/12', status: 'enviado', cobrancas: 2 }, { id: 'sm2', nome: 'Diego Rocha', tipo: 'acordo (art. 484-A)', pagamento: '10/12', status: 'pedido', cobrancas: 0 }] : [],
     rescisoes: d.rescisoes.map((r, i) => ({ id: `rs${i + 1}`, nome: r.nome, motivo: r.motivo, termino: '2026-11-10', prazo: '2026-11-20', trct: false, desligamento: false, kit: { fgts: false, extratoChegou: false, guia: false, seguro: 'pendente' } })),
     cct: temFolha ? { sindicato: metal ? 'Metalúrgicos de São Paulo' : 'Comerciários de São Paulo', vigencia: '01/11/2025 a 31/10/2026', vencimento: '31/10/2026', nova: metal, resumo: 'pendente' } : { sindicato: '—', vigencia: '—', vencimento: '—', nova: false, resumo: 'pendente' },
-    beneficios: temFolha ? [{ nome: 'Vale-transporte', detalhe: `${Math.round(d.quadro.ativos * 0.7)} optantes · 6% descontado` }, { nome: 'Vale-refeição', detalhe: 'R$ 32,00 por dia (CCT)' }, { nome: 'Plano de saúde', detalhe: 'coparticipação · 2 dependentes novos' }, { nome: '13º salário', detalhe: '2ª parcela até 20/12' }] : [],
+    beneficios: temFolha ? [{ nome: 'Vale-transporte', detalhe: `${plural(Math.round(d.quadro.ativos * 0.7), 'optante', 'optantes')} · 6% descontado` }, { nome: 'Vale-refeição', detalhe: 'R$ 32,00 por dia (CCT)' }, { nome: 'Plano de saúde', detalhe: 'coparticipação · 2 dependentes novos' }, { nome: '13º salário', detalhe: '2ª parcela até 20/12' }] : [],
     det: metal ? [{ id: 'dt1', notificacao: 'DET: notificação para apresentar documentos de jornada', prazo: '2026-11-27' }] : [],
     termos: metal ? [{ id: 'tm1', tipo: 'Advertência por atraso', empregado: 'Paulo Nunes', status: 'enviado', regua: 2 }] : [],
     recalculo: temFolha && metal ? [{ guia: 'FGTS 09/2026 (pago com atraso)', status: 'pendente' }] : [],
@@ -122,7 +123,7 @@ function inicial(clienteId: string): EstadoDP {
 export const lerDP = (clienteId: string): EstadoDP => ({ ...comCenarioPor(`dp:inicial:${clienteId}`, () => inicial(clienteId)), ...((repos.telas.obter(chave(clienteId))?.valor as Partial<EstadoDP>) ?? {}) })
 export const gravarDP = (clienteId: string, f: (e: EstadoDP) => Partial<EstadoDP>) => {
   const atual = lerDP(clienteId)
-  repos.telas.lembrar(chave(clienteId), { ...atual, ...f(atual) })
+  repos.telas.lembrar(chave(clienteId), { ...atual, ...f(atual) }, atual)
 }
 export function useDP(clienteId: string) {
   const t = useTabela('registro_tela')

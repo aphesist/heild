@@ -1,3 +1,4 @@
+import { plural } from '@/lib/plural'
 import { CalendarBlankIcon, PlusIcon, RocketLaunchIcon, TrashIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
@@ -27,7 +28,7 @@ export function FaixaImplantacao() {
     <Caixa className="ring-warning/40 flex-row flex-wrap items-center ring-1">
       <RocketLaunchIcon className="size-6 shrink-0" />
       <span className="min-w-0 flex-1 basis-60">
-        <span className="block text-sm font-medium">Implantação em andamento · {e.feitos.length} de {passosImplantacao.length} passos</span>
+        <span className="block text-sm font-medium">Implantação em andamento · {e.feitos.length} de {plural(passosImplantacao.length, 'passo', 'passos')}</span>
         <span className="text-muted-foreground block text-xs">Próximo: {passosImplantacao[e.atual]?.titulo}. O Assistente conduz; dá para pular e voltar.</span>
       </span>
       <Button className="rounded-full" onClick={() => abrir('implantacao')}>
@@ -81,8 +82,11 @@ export function CalendarioEscritorio() {
         render={(f) => (
             <div className="flex items-center gap-3 py-2 text-sm">
               <span className="w-24 shrink-0 tabular-nums">{f.data}</span>
-              <span className="min-w-0 flex-1">{f.nome}</span>
-              <Badge variant="outline">{f.abrangencia === 'escritorio' ? 'do escritório' : f.abrangencia}</Badge>
+              {/* Sem largura para o nome, o selo desce: a palavra nunca parte no meio. */}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="min-w-0 flex-1 basis-40">{f.nome}</span>
+                <Badge variant="outline">{f.abrangencia === 'escritorio' ? 'do escritório' : f.abrangencia}</Badge>
+              </span>
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -90,8 +94,7 @@ export function CalendarioEscritorio() {
                 aria-label={`Tirar ${f.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Tirar ${f.nome}?`, descricao: 'O dia volta a contar como útil para prazos internos e para o CRM.', acao: 'Tirar', perigo: true }))) return
-                  setFeriados((xs) => xs.filter((x) => x.id !== f.id))
-                  loja.toastDesfazer(`${f.nome} tirado do calendário.`, () => setFeriados((xs) => [...xs, f]))
+                  loja.fazerComDesfazer(`${f.nome} tirado do calendário.`, () => setFeriados((xs) => xs.filter((x) => x.id !== f.id)))
                 }}
               >
                 <TrashIcon />
@@ -165,7 +168,7 @@ export function SetoresNaoAtendidos() {
                 loja.toast(v ? `${s.rotulo}: obrigações voltam a aparecer.` : `${s.rotulo}: obrigações escondidas (${s.exemplo}).`)
               }}
               rotulo={s.rotulo}
-              detalhe={nao.includes(s.id) ? `não atende · ${s.exemplo} escondidos` : s.exemplo}
+              detalhe={nao.includes(s.id) ? `não atende · ${s.exemplo} fora do calendário` : s.exemplo}
             />
           </li>
         ))}

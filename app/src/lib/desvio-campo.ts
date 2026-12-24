@@ -10,13 +10,80 @@ import { useCallback } from 'react'
  * não apaga o desvio da tela ao fechar) e sai quando o último desmonta.
  */
 const registrados = new Set<HTMLElement>()
+let janela: HTMLElement | null = null
+
+function definir(nome: string, altura: number) {
+  const { style } = document.documentElement
+  if (altura > 0) style.setProperty(nome, `${Math.ceil(altura)}px`)
+  else style.removeProperty(nome)
+}
 
 function aplicar() {
-  const raiz = document.documentElement
   let maior = 0
-  for (const el of registrados) maior = Math.max(maior, Math.ceil(el.getBoundingClientRect().height))
-  if (maior) raiz.style.setProperty('--desvio-campo', `${maior}px`)
-  else raiz.style.removeProperty('--desvio-campo')
+  let naJanela: HTMLElement | null = janela
+  for (const el of registrados) {
+    if (janela?.contains(el)) naJanela = el
+    else maior = Math.max(maior, el.getBoundingClientRect().height)
+  }
+  definir('--desvio-campo', maior)
+  if (!janela || !naJanela) return definir('--desvio-janela', 0)
+  // A posição da janela sai do layout (offsetTop), e não da tela: ela entra deslizando.
+  const topo = (janela.offsetParent?.getBoundingClientRect().top ?? 0) + janela.offsetTop
+  definir('--desvio-janela', innerHeight - topo - (naJanela.getBoundingClientRect().top - janela.getBoundingClientRect().top))
+}
+
+/**
+ * `--desvio-janela`: a janela flutuante de conversa fica solta do canto, então conta a distância do
+ * campo dela (ou da barra, minimizada) até o fim da tela. Só os avisos usam; o botão Chat não sobe.
+ */
+export function refDesvioJanela(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  janela = el
+  aplicar()
+  const ro = new ResizeObserver(aplicar)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    if (janela === el) janela = null
+    aplicar()
+  }
+}
+
+/**
+ * `--espaco-chat`: o lugar do botão Chat no canto. Os avisos somam essa altura e ficam acima dele, em
+ * vez de por cima. No celular o botão some (o menu inferior faz esse papel) e a variável sai junto.
+ */
+export function refEspacoChat(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const medir = () => {
+    const { height } = el.getBoundingClientRect()
+    // 16px: a folga do botão até a borda é 8px maior que a dos avisos, e sobram 8px entre os dois.
+    definir('--espaco-chat', height && height + 16)
+  }
+  medir()
+  const ro = new ResizeObserver(medir)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    definir('--espaco-chat', 0)
+  }
+}
+
+/**
+ * `--altura-avisos`: quanto a pilha de avisos em repouso ocupa no canto. A página (classe `pe-pagina`, no
+ * index.css) soma essa altura à folga de baixo, e o que está no fim dela sempre rola para fora dos avisos.
+ */
+export function refAlturaAvisos(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  // Aberta com o mouse em cima, a pilha cresce por um instante: a página não acompanha.
+  const medir = () => el.dataset.pilhaAvisos === 'repouso' && definir('--altura-avisos', el.offsetHeight)
+  medir()
+  const ro = new ResizeObserver(medir)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    definir('--altura-avisos', 0)
+  }
 }
 
 /**

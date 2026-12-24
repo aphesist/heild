@@ -14,6 +14,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { ListaMensagens } from './ListaMensagens'
 import { useEnviarAoIntegrante } from './inicio/chat-integrante'
 import { GavetaConfigurar, GavetaHistorico, GavetaJobs, GavetaMemoria } from './inicio/gavetas-integrante'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 interface Props {
@@ -120,6 +121,8 @@ function ChatIntegrante({
   const { enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario)
   const trabalhos = loja.estado.trabalhos.filter((x) => x.situacao === 'rodando' && x.integrante === integrante.id)
   const [gaveta, setGaveta] = useState<'memoria' | 'configurar' | 'jobs' | 'historico' | null>(null)
+  // O botão Chat e os avisos sobem a altura do campo: nada cobre o microfone nem o enviar.
+  const refCampo = useDesvioCampo()
   const pausado = integrante.situacao === 'pausado'
 
   return (
@@ -169,13 +172,16 @@ function ChatIntegrante({
         </div>
       )}
 
-      <AreaRolagem className="flex-1 px-4 pt-4 sm:px-6">
-        {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}
-        {trabalhos.map((x) => (
-          <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 max-w-3xl ultra:max-w-4xl" />
-        ))}
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 px-4 pt-4 sm:px-6">
+        {/* Coluna da altura da área: sem conversa, o vazio cede o lugar do trabalho em andamento, que fica à vista. */}
+        <div className="flex min-h-full flex-col">
+          {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto w-full max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}
+          {trabalhos.map((x) => (
+            <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 w-full max-w-3xl ultra:max-w-4xl" />
+          ))}
+        </div>
       </AreaRolagem>
-      <div className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
+      <div ref={refCampo} className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
         <FilaIntegrante className="mx-auto w-full max-w-3xl ultra:max-w-4xl" integrante={integrante} />
         <CampoChat className="mx-auto w-full max-w-3xl ultra:max-w-4xl" onEnviar={enviar} suposicoes={{ setor: integrante.setor }} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
       </div>
@@ -192,7 +198,7 @@ function Vazio({ integrante, onPedir }: { integrante: Integrante; onPedir: (s: s
   const aparencia = useAparencia()
   const t = aparencia(integrante)
   return (
-    <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center gap-4 py-8 text-center">
+    <div className="mx-auto flex max-w-xl flex-1 flex-col items-center justify-center gap-4 py-8 text-center">
       <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={72} estado={integrante.situacao === 'pausado' ? 'dormindo' : integrante.estado} animado vivo modo="follow" espelho={{ id: integrante.id, papel: 'grande' }} />
       <div>
         <h3 className="text-xl font-light">Ainda não conversamos.</h3>

@@ -3,7 +3,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { EstadoVazio, ListaComTeto, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { atividade } from '@/dados/atividades-s04'
@@ -16,7 +17,9 @@ import { ListaTarefas } from '@/telas/tarefas/ListaTarefas'
 import { checklistDe, comoIntegrante, criarTarefa, diaMes, diasEntre, HOJE_ISO, useClientesE, useTarefasE, type TarefaE } from '@/telas/tarefas/modelo'
 import { Entrada, GavetaLarga, Secao } from '@/telas/tarefas/pecas'
 import { bloqueio, bloqueiosDaMudanca, gerarTrilha, gravarTrilha, lerTrilha, moldes, moldeSugerido, mudarEstado, nomeSetor, rotuloCiclo, useTrilha, type EstadoTrilha, type IdMolde } from './modelo'
+import { EscolhaCurta } from '../ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Trilha de implantação (S04-T07) e de saída e baixa (S04-T08), por cima do
@@ -82,7 +85,7 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
         return raiz
       })
       setGerando(false)
-      if (r) loja.toast(`Societário gerou a trilha ${moldes[molde].nome} de ${c.nome}: ${moldes[molde].marcos.length} marcos, cada um na aba do seu setor.`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' })
+      if (r) loja.toast(`Societário gerou a trilha ${moldes[molde].nome} de ${c.nome}: ${plural(moldes[molde].marcos.length, 'marco', 'marcos')}, cada um na aba do seu setor.`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' })
     }, 1600)
   }
   if (tipo === 'saida' && !gere) return <EstadoVazio titulo="Sem trilha de saída." descricao="Iniciar a saída é do Gestor (CIC-003)." />
@@ -96,13 +99,13 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
       <div className="bg-raised mx-auto grid w-full max-w-xl gap-3 rounded-lg p-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           Molde
-          <select aria-label="Molde" className="bg-popover h-9 rounded-md border px-2" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
+          <EscolhaCurta aria-label="Molde" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
             {opcoes.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.nome} · {m.marcos.length} marcos{m.id === moldeSugerido(c, tipo) ? ' (sugerido)' : ''}
+                {m.nome} · {plural(m.marcos.length, 'marco', 'marcos')}{m.id === moldeSugerido(c, tipo) ? ' (sugerido)' : ''}
               </option>
             ))}
-          </select>
+          </EscolhaCurta>
         </label>
         {tipo === 'saida' && (
           <>
@@ -142,25 +145,32 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
 
 /* ---------- Marcos ---------- */
 
+/** Um molde inteiro cabe (o maior tem menos que isto); além, "Ver todos". */
+const TETO_MARCOS = 20
+
 function Marcos({ filhas }: { filhas: TarefaE[] }) {
   const fluxos = useFluxos()
   const executar = useAcao()
+  const [tudo, setTudo] = useState(false)
   return (
+    <>
     <div className="flex flex-wrap gap-1.5" role="list" aria-label="Marcos">
-      {filhas.map((t) => {
+      {(tudo ? filhas : filhas.slice(0, TETO_MARCOS)).map((t) => {
         const falta = bloqueio(t, filhas)
         const estado = t.status === 'concluida' ? 'feito' : falta.length ? 'bloqueado' : t.status === 'a_fazer' ? 'a fazer' : 'em andamento'
         const I = estado === 'feito' ? CheckCircleIcon : estado === 'bloqueado' ? LockSimpleIcon : estado === 'a fazer' ? CircleDashedIcon : CircleHalfIcon
         return (
-          <div key={t.id} role="listitem" className={cn('flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2 text-xs', estado === 'feito' && 'bg-success/10 border-transparent', estado === 'bloqueado' && 'text-muted-foreground border-dashed')}>
-            <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="flex cursor-pointer items-center gap-1" title={falta.length ? `depende de ${falta.join(', ')}` : estado}>
-              <I className={cn('size-3.5', estado === 'feito' && 'text-success-text')} weight={estado === 'feito' ? 'fill' : 'regular'} />
-              {t.titulo}
-              <span className="sr-only">: {estado}</span>
-              {falta.length > 0 && <span className="text-xs">· depende de {falta.join(', ')}</span>}
+          <div key={t.id} role="listitem" className={cn('rounded-campo flex max-w-full min-w-0 items-center gap-1 border py-0.5 pr-1 pl-2 text-xs', estado === 'feito' && 'bg-success/10 border-transparent', estado === 'bloqueado' && 'text-muted-foreground border-dashed')}>
+            <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left" title={falta.length ? `depende de ${falta.join(', ')}` : estado}>
+              <I className={cn('size-3.5 shrink-0', estado === 'feito' && 'text-success-text')} weight={estado === 'feito' ? 'fill' : 'regular'} />
+              <span className="min-w-0">
+                {t.titulo}
+                <span className="sr-only">: {estado}</span>
+                {falta.length > 0 && ` · depende de ${falta.join(', ')}`}
+              </span>
             </button>
             {estado !== 'feito' && estado !== 'bloqueado' && (
-              <button type="button" className="hover:bg-accent cursor-pointer rounded-full px-1.5 py-0.5 text-xs underline" onClick={() => executar(() => concluirMarco(t, filhas), { sucesso: `${String(t.extras?.marco)} concluído: os dependentes foram liberados` })}>
+              <button type="button" className="hover:bg-accent shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap underline" onClick={() => executar(() => concluirMarco(t, filhas), { sucesso: `${String(t.extras?.marco)} concluído: os dependentes foram liberados` })}>
                 concluir
               </button>
             )}
@@ -168,6 +178,12 @@ function Marcos({ filhas }: { filhas: TarefaE[] }) {
         )
       })}
     </div>
+    {filhas.length > TETO_MARCOS && (
+      <Button size="sm" variant="ghost" className="self-start rounded-full" aria-expanded={tudo} onClick={() => setTudo(!tudo)}>
+        {tudo ? 'Mostrar menos' : `Ver todos os marcos (${filhas.length})`}
+      </Button>
+    )}
+    </>
   )
 }
 
@@ -229,7 +245,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
         <p className="text-sm">
           Molde <strong className="font-medium">{m.nome}</strong> · responsável {estado.responsavel} · corte {estado.corte} · desde {diaMes(estado.desde)} ·{' '}
           <span className="tabular-nums">
-            {feitas} de {filhas.length} passos
+            {feitas} de {plural(filhas.length, 'passo', 'passos')}
           </span>
         </p>
         <div className="bg-sunken h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuenow={feitas} aria-valuemax={filhas.length} aria-label="Progresso da trilha">
@@ -246,7 +262,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           </span>
           {gargalos.map((t) => (
             <span key={t.id}>
-              {t.atividade_id} ({t.titulo}): parado há {diasEntre(estado.desde, HOJE_ISO) + 3} dias · {estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0)} cobranças
+              {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {plural(estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0), 'cobrança', 'cobranças')}
             </span>
           ))}
         </div>
@@ -277,28 +293,35 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.cliente.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nada a pedir ao cliente neste molde.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {estado.cliente.map((i, k) => (
-                <li key={k} className="flex items-center gap-2">
-                  <input type="checkbox" className="accent-primary size-4" aria-label={`Recebido: ${i.item}`} checked={!!i.recebido_em} disabled={!!i.recebido_em} onChange={() => marcarRecebido(k)} />
-                  <span className={cn('min-w-0 flex-1', i.recebido_em && 'text-muted-foreground line-through')}>
+            <ListaComTeto
+              itens={estado.cliente}
+              chave={(_, k) => String(k)}
+              teto={10}
+              titulo="O que o cliente precisa enviar"
+              classeLista="flex flex-col gap-1 text-sm"
+              vazio={null}
+              render={(i, k) => (
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" className="accent-primary size-4 shrink-0" aria-label={`Recebido: ${i.item}`} checked={!!i.recebido_em} disabled={!!i.recebido_em} onChange={() => marcarRecebido(k)} />
+                  <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>
                     {i.item} <span className="text-muted-foreground text-xs">({i.marco})</span>
                   </span>
                   <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? `recebido ${diaMes(i.recebido_em)}` : `pedido ${diaMes(i.pedido_em)}${i.cobrancas ? ` · ${i.cobrancas} cobr.` : ''}`}</span>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
           {previa && (
             <div className="border-border mt-1 flex flex-col gap-1.5 rounded-lg border-4 p-3" aria-label="Prévia do app do cliente">
               <span className="text-muted-foreground text-xs">Prévia do app de {c.nome} · Pendências</span>
-              {pendentesCliente.map((i) => (
-                <span key={i.item} className="bg-raised flex items-center justify-between rounded-md px-2.5 py-2 text-sm">
+              {pendentesCliente.slice(0, 5).map((i, k) => (
+                <span key={k} className="bg-raised flex items-center justify-between rounded-md px-2.5 py-2 text-sm">
                   {i.item}
                   <span className="text-primary-text text-xs">Enviar</span>
                 </span>
               ))}
-              {!pendentesCliente.length && <span className="text-sm">Tudo enviado. 🎉</span>}
+              {pendentesCliente.length > 5 && <span className="text-muted-foreground text-xs">e mais {pendentesCliente.length - 5}</span>}
+              {!pendentesCliente.length && <span className="text-sm">Tudo enviado.</span>}
             </div>
           )}
         </Secao>
@@ -324,15 +347,21 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.anterior.length === 0 ? (
             <p className="text-muted-foreground text-sm">Sem contador anterior neste molde.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {estado.anterior.map((i, k) => (
-                <li key={k} className="flex items-center gap-2">
-                  <input type="checkbox" className="accent-primary size-4" aria-label={`Recebido do contador anterior: ${i.item}`} checked={!!i.recebido_em} onChange={(e) => atualizar({ anterior: estado.anterior.map((x, j) => (j === k ? { ...x, recebido_em: e.target.checked ? HOJE_ISO : undefined } : x)) })} />
-                  <span className={cn('min-w-0 flex-1', i.recebido_em && 'text-muted-foreground line-through')}>{i.item}</span>
+            <ListaComTeto
+              itens={estado.anterior}
+              chave={(_, k) => String(k)}
+              teto={10}
+              titulo="O que o contador anterior precisa enviar"
+              classeLista="flex flex-col gap-1 text-sm"
+              vazio={null}
+              render={(i, k) => (
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" className="accent-primary size-4 shrink-0" aria-label={`Recebido do contador anterior: ${i.item}`} checked={!!i.recebido_em} onChange={(e) => atualizar({ anterior: estado.anterior.map((x, j) => (j === k ? { ...x, recebido_em: e.target.checked ? HOJE_ISO : undefined } : x)) })} />
+                  <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>{i.item}</span>
                   <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? 'recebido' : `${i.cobrancas} cobr.`}</span>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
         </Secao>
       </div>
@@ -446,8 +475,8 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
     const setores = ['Fiscal', 'DP', 'Contábil', 'Notas', 'Societário']
     const manifesto = setores.flatMap((st) => [1, 2].map((n) => ({ setor: st, arquivo: `${st}/${c.codigo}-${st.toLowerCase()}-${n === 1 ? 'obrigacoes' : 'documentos'}.zip`, hash: Math.random().toString(16).slice(2, 14) })))
     atualizar({ dossie: { gerado_em: HOJE_ISO, manifesto } })
-    loja.registrar(usuario.nome, `Gerou o dossiê de saída de ${c.nome} (CIC-003): ${manifesto.length} pacotes com manifesto`)
-    loja.toast(`Dossiê gerado: ${manifesto.length} pacotes por setor, índice com manifesto e hash, termo de entrega.`)
+    loja.registrar(usuario.nome, `Gerou o dossiê de saída de ${c.nome} (CIC-003): ${plural(manifesto.length, 'pacote', 'pacotes')} com manifesto`)
+    loja.toast(`Dossiê gerado: ${plural(manifesto.length, 'pacote', 'pacotes')} por setor, índice com manifesto e hash, termo de entrega.`)
   }
   return (
     <>
@@ -502,12 +531,12 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.dossie ? (
             <>
               <p className="text-xs">
-                Gerado em {diaMes(estado.dossie.gerado_em)} · {estado.dossie.manifesto.length} pacotes{estado.dossie.enviado_em ? ` · enviado em ${diaMes(estado.dossie.enviado_em)}` : ''} <SeloDemonstracao fonte="armazenamento" />
+                Gerado em {diaMes(estado.dossie.gerado_em)} · {plural(estado.dossie.manifesto.length, 'pacote', 'pacotes')}{estado.dossie.enviado_em ? ` · enviado em ${diaMes(estado.dossie.enviado_em)}` : ''} <SeloDemonstracao fonte="armazenamento" />
               </p>
               <AreaRolagem as="ul" className="flex max-h-32 flex-col gap-0.5 text-xs">
                 {estado.dossie.manifesto.map((x) => (
                   <li key={x.arquivo} className="flex gap-2">
-                    <DownloadSimpleIcon className="size-3 shrink-0" /> <span className="min-w-0 flex-1 truncate">{x.arquivo}</span> <span className="text-muted-foreground font-mono">{x.hash}</span>
+                    <DownloadSimpleIcon className="size-3 shrink-0" /> <TextoLinha className="flex-1">{x.arquivo}</TextoLinha> <span className="text-muted-foreground font-mono">{x.hash}</span>
                   </li>
                 ))}
               </AreaRolagem>
@@ -606,7 +635,9 @@ function Dado({ rotulo, valor }: { rotulo: string; valor: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-muted-foreground text-xs">{rotulo}</dt>
-      <dd className="truncate">{valor}</dd>
+      <dd className="min-w-0">
+        <TextoLinha>{valor}</TextoLinha>
+      </dd>
     </div>
   )
 }

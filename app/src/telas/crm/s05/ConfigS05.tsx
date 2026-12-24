@@ -16,6 +16,7 @@ import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
 import { usePilotos } from '../numero-unico/pilotos'
 import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
 import { agoraCrm, hojeCrm } from '../numero-unico/relogio'
+import { plural } from '@/lib/plural'
 
 function SoAdministrador() {
   return (
@@ -188,7 +189,7 @@ export function Bloqueados() {
               <ProhibitIcon className="text-destructive size-4" />
               <span className="font-medium tabular-nums">{b.numero}</span>
               <span className="text-muted-foreground min-w-0 grow basis-40 text-xs">
-                {b.motivo} · por {b.por} em {b.em} · {b.mensagens} mensagens guardadas
+                {b.motivo} · por {b.por} em {b.em} · {plural(b.mensagens, 'mensagem guardada', 'mensagens guardadas')}
               </span>
               <Button
                 size="sm"
@@ -196,8 +197,7 @@ export function Bloqueados() {
                 className="rounded-full"
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Desbloquear ${b.numero}?`, descricao: 'A próxima mensagem desse número volta a abrir conversa.', acao: 'Desbloquear' }))) return
-                  setLista((xs) => xs.filter((x) => x.numero !== b.numero))
-                  loja.toastDesfazer(`${b.numero} desbloqueado`, () => setLista((xs) => [...xs, b]))
+                  loja.fazerComDesfazer(`${b.numero} desbloqueado`, () => setLista((xs) => xs.filter((x) => x.numero !== b.numero)))
                 }}
               >
                 Desbloquear
@@ -229,7 +229,7 @@ export function Privacidade() {
         <CampoEscolha
           valor={String(cfg.retencaoMeses)}
           onMudar={(v) => admin && setCfg({ ...cfg, retencaoMeses: Number(v) })}
-          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: `${m} meses` }))}
+          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: plural(m, 'mês', 'meses') }))}
         />
       </label>
       <p className="text-muted-foreground text-xs">Exportação geral das conversas: só o Administrador, com registro (04, 10.3). Exportar uma conversa: Gestor, pelo menu da conversa.</p>

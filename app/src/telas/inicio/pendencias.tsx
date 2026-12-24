@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import type { Tarefa } from '@/dados/tipos'
@@ -48,9 +49,10 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
     return <EstadoVazio compacto icone={TrayIcon} titulo="Nenhum cliente deve documento" descricao={clienteNome ? `${clienteNome} está em dia com o que pedimos.` : 'Quando uma tarefa esperar o cliente, ela aparece aqui.'} className={className} />
 
   const receber = (t: Tarefa) => {
-    loja.atualizarTarefa(t.id, { status: 'em_andamento' })
-    loja.registrar(usuario.nome, `Marcou como recebido: ${t.titulo} (${t.cliente})`)
-    loja.toastDesfazer(`${t.titulo}: recebido. A tarefa voltou a andar.`, () => loja.atualizarTarefa(t.id, { status: 'aguardando_cliente' }))
+    loja.fazerComDesfazer(`${t.titulo}: recebido. A tarefa voltou a andar.`, () => {
+      loja.atualizarTarefa(t.id, { status: 'em_andamento' })
+      loja.registrar(usuario.nome, `Marcou como recebido: ${t.titulo} (${t.cliente})`)
+    })
   }
 
   return (
@@ -58,7 +60,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
       {visiveis.map((g) => (
         <li key={g.cliente} className="flex flex-col gap-1.5 border-b py-3 last:border-0">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-sm font-medium">{g.cliente}</span>
+            <TextoLinha className="text-sm font-medium">{g.cliente}</TextoLinha>
             <span className={cn('shrink-0 text-xs', g.dias >= 5 ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{g.dias ? `há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}` : 'hoje'}</span>
           </div>
           <ul className="flex flex-col gap-1">
@@ -66,9 +68,9 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
               const cobrancas = cobrancasDe(loja, t)
               return (
                 <li key={t.id} className="flex items-center gap-2">
-                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer truncate text-left text-xs underline-offset-2 hover:underline">
-                    {t.codigo} · {t.titulo}
-                    {cobrancas > 0 && ` · ${cobrancas} ${cobrancas === 1 ? 'cobrança' : 'cobranças'}`}
+                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer text-left text-xs underline-offset-2 hover:underline">
+                    <TextoLinha>{t.codigo} · {t.titulo}
+                    {cobrancas > 0 && ` · ${cobrancas} ${cobrancas === 1 ? 'cobrança' : 'cobranças'}`}</TextoLinha>
                   </button>
                   {!compacta && (
                     <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => receber(t)} aria-label={`Marcar recebida: ${t.titulo}`}>

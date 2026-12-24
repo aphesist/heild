@@ -1,5 +1,7 @@
-import { CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
+import { BellIcon, CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { ListaVirtual } from '@/components/kit/lista-com-teto'
 import { useLoja } from '@/ambiente/loja'
 import { Toasts } from '@/ambiente/interface'
 import { Carregando, CaixaSelecao, EdicaoEmLinha, EstadoErro, EstadoVazio, Quadro, BotaoAcoes, Celula, LinhaColunas, ListaColunas, type ColunaLista } from '@/components/kit'
@@ -7,6 +9,9 @@ import { DialogoConfirmacao } from '@/components/kit/confirmar'
 import { AbasSegmentadas } from '@/components/compostos/abas-segmentadas'
 import { BarraUso, Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 import { BolhaChat } from '@/components/compostos/bolha-chat'
+import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
+import { ProgressoTrabalho } from '@/components/compostos/progresso-trabalho'
+import type { Trabalho } from '@/ambiente/loja'
 import { Calendario } from '@/components/compostos/calendario'
 import { CampoChat } from '@/components/compostos/campo-chat'
 import { StatusTarefaBadge } from '@/components/compostos/cartao-tarefa'
@@ -94,7 +99,7 @@ function tarefaE(p: ParamsLab, i: number): TarefaE {
     competencia: '10/2026',
     origem: origens[i % origens.length],
     responsavel_tipo: i % 2 ? 'integrante' : null,
-    extras: { dias_aguardando: p.texto === 'numeros' ? 1234 : 2 + (i % 5), responsavel_nome: i % 2 ? 'Fiscal' : textoDe(p.texto, i, 'detalhe'), responsavel_tipo_tela: i % 2 ? 'integrante' : 'pessoa' },
+    extras: { dias_aguardando: p.texto === 'numeros' ? 1234 : 2 + (i % 5), responsavel_nome: i % 2 ? 'Fiscal' : textoDe(p.texto === 'numeros' ? 'longo' : p.texto, i, 'detalhe'), responsavel_tipo_tela: i % 2 ? 'integrante' : 'pessoa' },
     quem_conclui: 'pessoa',
     status: statusCiclo[i % statusCiclo.length],
     status_desde: agora,
@@ -145,8 +150,12 @@ function FichaListaColunas({ p }: { p: ParamsLab }) {
             <LinhaColunas key={i} aria-selected={p.estado === 'selecionado' && i === 0} className={cn('border-border/60 border-b py-2 last:border-b-0', p.estado === 'selecionado' && i === 0 && 'bg-accent rounded-md')}>
               <Celula>
                 <span className="min-w-0">
-                  <span className="block truncate text-sm" title={textoDe(p.texto, i, 'detalhe')}>{textoDe(p.texto, i, 'detalhe')}</span>
-                  <span className="text-muted-foreground block truncate text-xs" title={textoDe(p.texto, i)}>{textoDe(p.texto, i)}</span>
+                  <TextoLinha className="text-sm">{textoDe(p.texto, i, 'detalhe')}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">{textoDe(p.texto, i)}</TextoLinha>
+                  {/* Estreita, a lista perde as colunas de competência e valor: os dois descem para cá. */}
+                  <TextoLinha className="text-muted-foreground text-xs tabular-nums @min-[40rem]:hidden">
+                    10/2026 · {brl(valorDe(p.texto, i))}
+                  </TextoLinha>
                 </span>
               </Celula>
               <Celula coluna={colunasGenericas[1]} className="text-muted-foreground text-xs" texto="10/2026" />
@@ -159,6 +168,28 @@ function FichaListaColunas({ p }: { p: ParamsLab }) {
         </ListaColunas>
       </ComEstados>
     )} />
+  )
+}
+
+/** A lista inteira que o "Ver todos" abre: 400 itens, em uma coluna ou em grade. */
+function FichaListaVirtual({ p }: { p: ParamsLab }) {
+  const itens = Array.from({ length: 400 }, (_, i) => i)
+  const grade = p.variante !== '1'
+  const linha = (i: number) => (
+    <span className="flex min-w-0 flex-col py-2">
+      <TextoLinha className="text-sm">{textoDe(p.texto, i)}</TextoLinha>
+      <span className="text-muted-foreground text-xs tabular-nums">item {i + 1} de 400</span>
+    </span>
+  )
+  const classe = grade ? 'grid grid-cols-2 gap-x-4 sm:grid-cols-3' : 'divide-border/70 flex flex-col divide-y'
+  return (
+    <div className="bg-surface shadow-cartao rounded-cartao flex h-96 flex-col" data-lista-virtual>
+      {p.variante === 'filhos' ? (
+        <ListaVirtual filhosProntos itens={itens.map((i) => <li key={i} className="min-w-0">{linha(i)}</li>)} render={(x) => x} chave={(_, i) => String(i)} classeLista={classe} />
+      ) : (
+        <ListaVirtual itens={itens} render={linha} chave={(i) => String(i)} classeLista={classe} />
+      )}
+    </div>
   )
 }
 
@@ -224,9 +255,9 @@ function FichaSelos({ p }: { p: ParamsLab }) {
         ))}
         <StatusTarefaBadge tarefa={{ ...tarefaTela(p, 1), status: 'em_andamento', atrasada: true }} />
       </div>
-      {/* Selo dentro de uma linha estreita: trunca com reticências em vez de sair da caixa. */}
-      <div className="bg-surface shadow-cartao rounded-cartao flex w-48 items-center gap-2 p-3">
-        <span className="min-w-0 truncate text-sm">{textoDe(p.texto, 0)}</span>
+      {/* Selo dentro de uma linha estreita: o texto corta (ou quebra, se tem valor) e o selo desce quando não cabe ao lado. */}
+      <div className="bg-surface shadow-cartao rounded-cartao flex w-48 flex-wrap items-center gap-2 p-3">
+        <TextoLinha className="grow basis-24 text-sm">{textoDe(p.texto, 0)}</TextoLinha>
         <Badge variant="destaque">{textoDe(p.texto, 0, 'rotulo')}</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -234,6 +265,15 @@ function FichaSelos({ p }: { p: ParamsLab }) {
           <span key={n} className="relative inline-flex items-center gap-1 text-sm">
             Avisos <Contador valor={n} />
           </span>
+        ))}
+      </div>
+      {/* Sobre o ícone, como no cabeçalho: a bolinha cresce para fora e o "99+" fica numa linha. */}
+      <div className="flex flex-wrap items-center gap-4">
+        {[1, 9, 10, 99, 100, 1000].map((n) => (
+          <Button key={n} variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Notificações (${n})`}>
+            <BellIcon weight="duotone" className="size-5" />
+            <Contador valor={n} className="absolute top-0 left-[58%]" />
+          </Button>
         ))}
       </div>
     </div>
@@ -316,12 +356,13 @@ function FichaCampos({ p }: { p: ParamsLab }) {
       <Campo rotulo="Regime">{(id) => <CampoEscolha id={id} rotulo="Regime" valor={escolha} onMudar={setEscolha} opcoes={[{ valor: 'a', rotulo: textoDe(p.texto, 4) }, { valor: 'b', rotulo: 'Lucro presumido' }]} />}</Campo>
       <Campo rotulo="Observação">{(id) => <CampoArea id={id} valor={area} onMudar={setArea} placeholder="Escreva aqui" />}</Campo>
       <Interruptor ligado={lig} onMudar={setLig} rotulo={textoDe(p.texto, 5)} detalhe={textoDe(p.texto, 5, 'detalhe')} desabilitado={desab} />
+      <Interruptor ligado={!lig} onMudar={(v) => setLig(!v)} rotulo={textoDe(p.texto, 6)} detalhe={textoDe(p.texto, 6, 'detalhe')} desabilitado={desab} />
       <label className="flex items-center gap-2 text-sm">
         <CaixaSelecao marcado={marcado} onMudar={() => setMarcado(!marcado)} rotulo="Marcar" />
         <span className="min-w-0">{textoDe(p.texto, 6)}</span>
       </label>
       <EdicaoEmLinha valor={linha} onSalvar={(v) => setLinha(v)} rotulo="Nome do processo" />
-      <Passos passos={['Dados', textoDe(p.texto, 7), 'Revisão', 'Pronto']} atual={1} />
+      <Passos passos={['Dados', textoDe(p.texto === 'numeros' ? 'longo' : p.texto, 7), 'Revisão', 'Pronto']} atual={1} />
     </div>
   )
 }
@@ -432,14 +473,32 @@ function FichaMenu({ p }: { p: ParamsLab }) {
   )
 }
 
+/** Os avisos de verdade, na quantidade pedida; "selecionado" os mostra com "Desfazer". Por trás, uma lista com ação na direita: a pilha em repouso só cobre a faixa de um aviso. */
 function FichaToasts({ p }: { p: ParamsLab }) {
   const loja = useLoja()
-  const n = quantos(p.itens, 3)
+  const n = quantos(p.itens, 5)
   useEffect(() => {
-    for (let i = 0; i < n; i++) loja.toast(textoDe(p.texto, i))
+    for (let i = 0; i < n; i++) {
+      if (p.estado === 'selecionado') loja.fazerComDesfazer(textoDe(p.texto, i), () => {})
+      else loja.toast(textoDe(p.texto, i))
+    }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  return <Toasts />
+  return (
+    <>
+      <Caixa>
+        <ul className="divide-border/70 divide-y">
+          {Array.from({ length: 8 }, (_, i) => (
+            <li key={i} className="flex min-h-11 items-center gap-2 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate" title={textoDe('curto', i)}>{textoDe('curto', i)}</span>
+              <Button size="sm" variant="ghost" className="shrink-0 rounded-full">Tirar</Button>
+            </li>
+          ))}
+        </ul>
+      </Caixa>
+      <Toasts />
+    </>
+  )
 }
 
 function FichaQuadro({ p }: { p: ParamsLab }) {
@@ -463,8 +522,8 @@ function FichaQuadro({ p }: { p: ParamsLab }) {
           desabilitado={p.estado === 'desabilitado' || p.estado === 'so-leitura'}
           render={(t) => (
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-sm" title={t.titulo}>{t.titulo}</span>
-              <span className="text-muted-foreground truncate text-xs" title={t.cliente}>{t.cliente}</span>
+              <TextoLinha className="text-sm">{t.titulo}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">{t.cliente}</TextoLinha>
               <StatusTarefaBadge tarefa={t} />
             </div>
           )}
@@ -496,6 +555,34 @@ function FichaChat({ p }: { p: ParamsLab }) {
         </AreaRolagem>
       </ComEstados>
       <CampoChat onEnviar={() => {}} desabilitado={p.estado === 'desabilitado'} placeholder={textoDe(p.texto, 0)} />
+    </div>
+  )
+}
+
+/** Os cartões do chat que levam texto de fora: a aprovação com o prazo dela e o trabalho do integrante, andando e pronto. */
+function FichaCartoesChat({ p }: { p: ParamsLab }) {
+  const [inicio] = useState(() => Date.now())
+  const trabalho = (pronto: boolean): Trabalho => ({
+    uid: `lab-trabalho-${pronto}`,
+    id: 'lab-trabalho',
+    integrante: 'i-fiscal',
+    setor: 'fiscal',
+    titulo: textoDe(p.texto, pronto ? 1 : 0),
+    cliente: textoDe(p.texto, 0, 'detalhe'),
+    inicio: '',
+    etapas: [0, 1, 2].map((i) => textoDe(p.texto, i)),
+    seg: 600,
+    fim: { texto: '' } as Trabalho['fim'],
+    inicioEm: inicio - 900_000,
+    ...(pronto ? { situacao: 'concluido', fimEm: inicio } : { situacao: 'rodando' }),
+  })
+  return (
+    <div className="flex max-w-xl flex-col gap-4">
+      {[textoDe(p.texto, 0), 'expira em 2 dias'].map((expiraEm, i) => (
+        <CartaoAprovacao key={i} cartao={{ tipo: 'aprovacao', id: `lab-expira-${i}`, resumo: textoDe(p.texto, i), expiraEm, argumentos: [{ rotulo: textoDe(p.texto, i, 'rotulo'), valor: textoDe(p.texto, i, 'detalhe') }] }} />
+      ))}
+      <ProgressoTrabalho trabalho={trabalho(false)} />
+      <ProgressoTrabalho trabalho={trabalho(true)} />
     </div>
   )
 }
@@ -572,8 +659,8 @@ function FichaListaRolavel({ p }: { p: ParamsLab }) {
         <ListaRolavel>
           <ul>
             {Array.from({ length: n }, (_, i) => (
-              <li key={i} className="flex h-12 items-center gap-3 text-sm">
-                <span className="min-w-0 flex-1 truncate">{textoDe(p.texto, i)}</span>
+              <li key={i} className="flex min-h-12 items-center gap-3 text-sm">
+                <TextoLinha className="flex-1">{textoDe(p.texto, i)}</TextoLinha>
                 <span className="text-muted-foreground shrink-0 tabular-nums">{brl(120 + i * 37)}</span>
               </li>
             ))}
@@ -588,6 +675,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'lista-rolavel', nome: 'Lista com teto', grupo: 'Listas e tabelas', descricao: 'ListaRolavel do Financeiro e do BPO: cresce até o teto e depois rola por dentro. A borda esmaece só do lado que tem mais conteúdo; no fim da lista, a rolagem passa para a página.', eixos: { estados: ['padrao'], texto: true, variantes: [{ valor: '9', rotulo: '9 itens (teto + 1)' }, { valor: '8', rotulo: '8 itens (teto exato)' }, { valor: '0', rotulo: '0 itens' }, { valor: '1', rotulo: '1 item' }, { valor: '200', rotulo: '200 itens' }] }, render: (p) => <FichaListaRolavel p={p} /> },
   { id: 'tarefas', nome: 'Lista de tarefas', grupo: 'Listas e tabelas', descricao: 'A linha de tarefa das telas (LinhaTarefa) na ListaColunas: selo e ação com o tamanho do conteúdo, texto truncado com título. Caso de teste da tag "aguard. cliente".', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado', 'hover', 'foco'], itens: true, texto: true, tamanhos: ['G', 'L', 'XL', 'livre'] }, render: (p) => <FichaTarefas p={p} /> },
   { id: 'lista-colunas', nome: 'Lista em colunas', grupo: 'Listas e tabelas', descricao: 'ListaColunas, LinhaColunas e Celula: uma grade para cabeçalho e linhas; no estreito, a situação desce para a linha de baixo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado'], itens: true, texto: true, tamanhos: ['M', 'G', 'L', 'XL', 'livre'] }, render: (p) => <FichaListaColunas p={p} /> },
+  { id: 'lista-virtual', nome: 'Lista completa na gaveta', grupo: 'Listas e tabelas', descricao: 'ListaVirtual: acima de 150 itens só a janela visível é desenhada, em uma coluna ou em grade.', eixos: { estados: ['padrao'], texto: true, variantes: [{ valor: '1', rotulo: 'uma coluna, 400 itens' }, { valor: '3', rotulo: 'três colunas, 400 itens' }, { valor: 'filhos', rotulo: 'três colunas, itens já montados' }] }, render: (p) => <FichaListaVirtual p={p} /> },
   { id: 'linha', nome: 'Linha de lista', grupo: 'Listas e tabelas', descricao: 'Linha (ícone, título truncado, detalhe, fim) dentro de um widget de verdade.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinha p={p} /> },
   { id: 'tabela', nome: 'Tabela', grupo: 'Listas e tabelas', descricao: 'Tabela com cabeçalho fixo: rola nas duas direções e o esmaecido começa abaixo do cabeçalho (caso "Captura da carteira").', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: ['G', 'L', 'XL', 'livre'] }, render: (p) => <FichaTabela p={p} /> },
   { id: 'kpi', nome: 'Número (KPI)', grupo: 'Superfícies', descricao: 'Número com rótulo num widget P ou M.', eixos: { estados: ['padrao', 'carregando', 'erro'], itens: true, texto: true, tamanhos: ['P', 'M', 'livre'] }, render: (p) => <FichaWidgetKpi p={p} /> },
@@ -602,11 +690,12 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'confirmacao', nome: 'Confirmação', grupo: 'Sobreposições', descricao: 'DialogoConfirmacao (useConfirmar), com e sem motivo obrigatório.', eixos: { estados: ['padrao', 'selecionado'], texto: true }, render: (p) => <FichaConfirmacao p={p} /> },
   { id: 'gaveta', nome: 'Gaveta de formulário', grupo: 'Sobreposições', descricao: 'GavetaFormulario: corpo que rola entre o cabeçalho e o rodapé fixo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, tamanhos: ['M', 'L'] }, render: (p) => <FichaGaveta p={p} /> },
   { id: 'menu', nome: 'Menu e dica', grupo: 'Sobreposições', descricao: 'Menu com ItemMenu, BotaoAcoes e Tooltip.', eixos: { estados: ['padrao', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaMenu p={p} /> },
-  { id: 'avisos', nome: 'Avisos (toast)', grupo: 'Sobreposições', descricao: 'Os avisos do canto da tela, empilhados.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaToasts p={p} /> },
+  { id: 'avisos', nome: 'Avisos (toast)', grupo: 'Sobreposições', descricao: 'A pilha em repouso ocupa a altura de um aviso, com até dois recolhidos atrás; abre com o mouse ou o foco e fecha ao sair. No máximo três vivos; no celular, só o mais novo. "Selecionado" traz a ação de desfazer.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaToasts p={p} /> },
   { id: 'quadro', nome: 'Kanban', grupo: 'Dados visuais', descricao: 'Quadro (colunas da altura do conteúdo, etapa vazia, bordas esmaecidas ao rolar de lado).', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, tamanhos: ['XL', 'livre'] }, render: (p) => <FichaQuadro p={p} /> },
   { id: 'calendario', nome: 'Calendário', grupo: 'Dados visuais', descricao: 'Calendario na semana (no celular, o dia).', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: ['G', 'XL', 'livre'] }, render: (p) => <FichaCalendario p={p} /> },
   { id: 'linha-do-tempo', nome: 'Linha do tempo', grupo: 'Dados visuais', descricao: 'LinhaDoTempo num widget.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinhaDoTempo p={p} /> },
   { id: 'chat', nome: 'Bolha e campo de chat', grupo: 'Dados visuais', descricao: 'BolhaChat numa área que rola e o CampoChat.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaChat p={p} /> },
+  { id: 'cartoes-chat', nome: 'Cartões do chat', grupo: 'Dados visuais', descricao: 'CartaoAprovacao com prazo curto e longo (o prazo desce de linha em vez de sair do cartão) e ProgressoTrabalho andando e pronto (título em até duas linhas).', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartoesChat p={p} /> },
   { id: 'avatares', nome: 'Avatar, orb e integrantes', grupo: 'Dados visuais', descricao: 'Avatar, Orb nos tamanhos e ListaIntegrantes.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaAvatares p={p} /> },
   { id: 'rolagem', nome: 'Área de rolagem', grupo: 'Rolagem', descricao: 'AreaRolagem vertical, horizontal e tabela com cabeçalho fixo: o esmaecido aparece só do lado em que há mais conteúdo.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaRolagem p={p} /> },
   {

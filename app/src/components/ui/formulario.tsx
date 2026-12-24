@@ -1,5 +1,6 @@
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
@@ -137,7 +138,7 @@ export function CampoEscolha<T extends string>({
 }) {
   return (
     <span className="relative">
-      <select id={id} aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none pr-9')}>
+      <select id={id} aria-label={rotulo} title={opcoes.find((o) => o.valor === valor)?.rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none truncate pr-9')}>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
             {o.rotulo}
@@ -152,7 +153,7 @@ export function CampoEscolha<T extends string>({
 /** Escolha única em pílulas (poucas opções). */
 export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }: { valor: T; onMudar: (v: T) => void; opcoes: { valor: T; rotulo: string; /** Por que esta opção não pode ser escolhida agora: ela fica apagada e diz o motivo. */ impedida?: string }[]; rotulo: string }) {
   return (
-    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-full p-0.5 text-xs">
+    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-lg p-0.5 text-xs">
       {opcoes.map((o) => (
         <button
           key={o.valor}
@@ -219,7 +220,8 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
         onClick={() => onMudar(!ligado)}
         className={cn('relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed', ligado ? 'bg-foreground' : 'bg-sunken shadow-contorno')}
       >
-        <span className={cn('bg-background shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'left-[18px]' : 'left-0.5')} />
+        {/* Desligado, a bolinha é do texto suave: aparece sobre o trilho no claro e no escuro (3:1, WCAG 1.4.11). */}
+        <span className={cn('shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'bg-background left-[18px]' : 'bg-muted-foreground left-0.5')} />
       </button>
     </label>
   )
@@ -245,9 +247,7 @@ export function Passos({ passos, atual }: { passos: string[]; atual: number }) {
       {passos.map((p, i) => (
         <li key={p} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-          <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')} title={p}>
-            {p}
-          </span>
+          <TextoLinha className={cn('text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</TextoLinha>
         </li>
       ))}
     </ol>

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useContas, useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { useConfirmar } from '@/components/kit'
+import { ListaComTeto, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
@@ -152,13 +152,18 @@ export function PlanosIa() {
   return (
     <Caixa>
       <TituloBloco descricao="Cada pessoa tem o seu plano de IA. A pessoa vê só a % do próprio limite; aqui o Administrador vê o uso nas janelas de 5 horas e de 7 dias.">Planos de IA por pessoa</TituloBloco>
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {contas.map((u, i) => {
+      <ListaComTeto
+        itens={contas}
+        chave={(u) => u.id}
+        titulo="Planos de IA por pessoa"
+        teto={12}
+        vazio={<p className="text-muted-foreground text-sm">Nenhuma conta ativa.</p>}
+        render={(u, i) => {
           const pl = planosIa.find((p) => p.id === planoDe(u.id, u.papel))!
           const uso5 = Math.round(pl.janela5h * (((i * 37) % 90) + 5) / 100)
           const uso7 = Math.round(pl.janela7d * (((i * 53) % 85) + 10) / 100)
           return (
-            <li key={u.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+            <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-40">{u.nome}</span>
               <span className="text-muted-foreground w-44 text-xs tabular-nums">
                 5 h: {Math.round((uso5 / pl.janela5h) * 100)}% · 7 dias: {Math.round((uso7 / pl.janela7d) * 100)}%
@@ -174,10 +179,10 @@ export function PlanosIa() {
                   opcoes={planosIa.map((p) => ({ valor: p.id, rotulo: p.nome }))}
                 />
               </span>
-            </li>
+            </div>
           )
-        })}
-      </ul>
+        }}
+      />
     </Caixa>
   )
 }

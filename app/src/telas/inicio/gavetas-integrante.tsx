@@ -9,8 +9,9 @@ import { ValorEditavel } from '@/components/kit/valor-editavel'
 import { AvisoEditeNoComputador, useCelular } from '@/components/compostos/edite-no-computador'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, Fichas, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import type { Integrante } from '@/dados/tipos'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from '@/telas/painel/ajustes'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
@@ -188,64 +189,84 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
   const t = useAparencia()(integrante)
   const lista = [...(ferramentasPorSetor[integrante.setor] ?? []), ...padraoGeral]
   const doDono = (f: FerramentaIntegrante) => (!f.setor || permissoes.setores.includes(f.setor)) && (!f.gestao || permissoes.gere.includes(integrante.setor))
-  const [salvo, setSalvo] = usePersistente<ConfigIntegrante | null>(`s01:config-integrante:${usuario.id}:${integrante.id}`, null)
-  const inicial: ConfigIntegrante = salvo ?? {
+  // O padrão entra como valor inicial: a primeira mudança já nasce completa, e desfazer uma não leva a outra.
+  const [c, setSalvo] = usePersistente<ConfigIntegrante>(`s01:config-integrante:${usuario.id}:${integrante.id}`, () => ({
     instrucoes: integrante.tipo === 'criado_pelo_usuario' ? integrante.funcao : '',
     setores: integrante.setor === 'geral' ? [] : [integrante.setor],
     clientes: 'todos',
     niveis: Object.fromEntries(lista.map((f) => [f.nome, f.irreversivel ? 'aprovacao' : f.nome.endsWith('.ler') || f.nome.endsWith('.listar') || f.nome.endsWith('consultar') ? 'ler' : 'executar'])),
     canal: 'chat',
     limiteDia: 100,
+  }))
+  /** Cada mudança vale na hora e fica registrada; o Desfazer parte do que está guardado, não do que estava na tela. */
+  const mudar = (oQue: string, patch: Partial<ConfigIntegrante> | ((x: ConfigIntegrante) => Partial<ConfigIntegrante>)) => {
+    setSalvo((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }))
+    loja.registrar(usuario.nome, `integrante.configurar: ${t.nome} (${oQue})`)
   }
-  const [c, setC] = useState<ConfigIntegrante>(inicial)
   const setoresDono = permissoes.setores.filter((s) => s !== 'geral')
+  const niveis = ['ler', 'preparar', 'executar', 'aprovacao'] as NivelTela[]
+  if (!aberta) return null
   return (
-    <GavetaFormulario
-      aberta={aberta}
-      onFechar={onFechar}
-      largura="lg"
-      titulo={`Configurar ${t.nome}`}
-      descricao="Ele nunca passa do que você pode: o que está fora do seu acesso aparece como removido."
-      acao="Salvar"
-      acaoDesabilitada={celular}
-      onAcao={() => {
-        setSalvo(c)
-        loja.registrar(usuario.nome, `integrante.configurar: ${t.nome} (${Object.keys(c.niveis).length} ferramentas, aviso por ${c.canal})`)
-        loja.toast(`${t.nome} configurado.`)
-        onFechar()
-      }}
-    >
+    <GavetaAjustes onFechar={onFechar} largura="lg" titulo={`Configurar ${t.nome}`} descricao="Clique num valor para mudar; vale na hora. Ele nunca passa do que você pode: o que está fora do seu acesso aparece como removido.">
       {celular && <AvisoEditeNoComputador />}
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Instruções</h3>
         <div className="bg-sunken/60 text-muted-foreground flex flex-col gap-1 rounded-md px-3 py-2 text-xs">
-          <span className="flex items-center gap-1.5">
-            <LockSimpleIcon className="size-3.5" /> Camada 1 (da plataforma): assina como assistente; nunca cita preço a lead; nunca opina sem contador; transmitir, pagar e assinar sempre com pessoa.
+          <span className="flex items-start gap-1.5">
+            <LockSimpleIcon className="mt-px size-3.5 shrink-0" /> Camada 1 (da plataforma): assina como assistente; nunca cita preço a lead; nunca opina sem contador; transmitir, pagar e assinar sempre com pessoa.
           </span>
-          <span className="flex items-center gap-1.5">
-            <LockSimpleIcon className="size-3.5" /> Camada 2 (do escritório): tom e regras do Contábil Andrade & Lima, definidos pelo Administrador.
+          <span className="flex items-start gap-1.5">
+            <LockSimpleIcon className="mt-px size-3.5 shrink-0" /> Camada 2 (do escritório): tom e regras do Contábil Andrade & Lima, definidos pelo Administrador.
           </span>
         </div>
-        <Campo rotulo="Camada 3: as suas instruções" ajuda="Como você quer que ele trabalhe com você.">
-          {(id) => <CampoArea id={id} valor={c.instrucoes} onMudar={(v) => setC({ ...c, instrucoes: v })} placeholder="Ex.: me mande as guias em lote às segundas." linhas={3} />}
-        </Campo>
+        <div className="flex flex-col gap-1 text-sm">
+          <span>Camada 3: as suas instruções</span>
+          <span>
+            <ValorEditavel rotulo="As suas instruções" valor={c.instrucoes} vazio="escrever como ele deve trabalhar com você" desabilitado={celular} config={{ tipo: 'texto', multilinha: true, placeholder: 'Ex.: me mande as guias em lote às segundas.' }} onMudar={(v) => mudar('instruções', { instrucoes: v })} />
+          </span>
+        </div>
       </section>
-      {integrante.setor !== 'geral' && integrante.setor !== 'consultor' && (
-        <Campo rotulo="Setores em que atua">{() => <Fichas rotulo="Setores" valores={c.setores} onMudar={(v) => setC({ ...c, setores: v })} opcoes={setoresDono.map((s) => ({ valor: s, rotulo: rotuloSetorCurto[s] ?? s }))} />}</Campo>
-      )}
-      <Campo rotulo="Clientes">
-        {() => (
-          <Segmentado
-            rotulo="Clientes"
-            valor={c.clientes}
-            onMudar={(v) => setC({ ...c, clientes: v })}
-            opcoes={[
-              { valor: 'todos', rotulo: 'Todos que eu vejo' },
-              { valor: 'carteira', rotulo: 'Só a minha carteira' },
-            ]}
-          />
+      <GrupoAjustes>
+        {integrante.setor !== 'geral' && integrante.setor !== 'consultor' && (
+          <Ajuste rotulo="Setores em que atua">
+            <ValorEditavel rotulo="Setores em que atua" valor={c.setores as string[]} vazio="nenhum" desabilitado={celular} config={{ tipo: 'multipla', opcoes: setoresDono.map((x) => ({ valor: x, rotulo: rotuloSetorCurto[x] ?? x })) }} onMudar={(v) => mudar('setores', { setores: v as SetorIntegrante[] })} />
+          </Ajuste>
         )}
-      </Campo>
+        <Ajuste rotulo="Clientes">
+          <ValorEditavel
+            rotulo="Clientes"
+            valor={c.clientes as string}
+            desabilitado={celular}
+            config={{
+              tipo: 'escolha',
+              opcoes: [
+                { valor: 'todos', rotulo: 'todos que eu vejo' },
+                { valor: 'carteira', rotulo: 'só a minha carteira' },
+              ],
+            }}
+            onMudar={(v) => mudar(`clientes: ${v}`, { clientes: v as ConfigIntegrante['clientes'] })}
+          />
+        </Ajuste>
+        <Ajuste rotulo="Como ele avisa você">
+          <ValorEditavel
+            rotulo="Como ele avisa você"
+            valor={c.canal as string}
+            desabilitado={celular}
+            config={{
+              tipo: 'escolha',
+              opcoes: [
+                { valor: 'chat', rotulo: 'no chat' },
+                { valor: 'central', rotulo: 'no sino' },
+                { valor: 'whatsapp_do_dono', rotulo: 'no meu WhatsApp' },
+              ],
+            }}
+            onMudar={(v) => mudar(`aviso por ${v}`, { canal: v as ConfigIntegrante['canal'] })}
+          />
+        </Ajuste>
+        <Ajuste rotulo="Teto de uso por dia" ajuda="Passou, ele espera a próxima janela (o chat continua).">
+          <ValorEditavel rotulo="Teto de uso por dia" valor={c.limiteDia} desabilitado={celular} config={{ tipo: 'numero', min: 10, max: 100, passo: 10, unidade: '%' }} formatar={(v) => `${v}% do seu limite`} onMudar={(v) => mudar(`teto de ${v}% por dia`, { limiteDia: v })} />
+        </Ajuste>
+      </GrupoAjustes>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Ferramentas e nível</h3>
         <ul className="flex flex-col divide-y rounded-md border">
@@ -264,9 +285,14 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
                     <LockSimpleIcon /> com aprovação
                   </Badge>
                 ) : (
-                  <span className="w-36 shrink-0">
-                    <CampoEscolha rotulo={`Nível de ${f.rotulo}`} valor={c.niveis[f.nome] ?? 'ler'} onMudar={(v) => setC({ ...c, niveis: { ...c.niveis, [f.nome]: v } })} opcoes={(['ler', 'preparar', 'executar', 'aprovacao'] as NivelTela[]).map((n) => ({ valor: n, rotulo: rotuloNivel[n] }))} />
-                  </span>
+                  <ValorEditavel
+                    className="text-sm"
+                    rotulo={`Nível de ${f.rotulo}`}
+                    valor={(c.niveis[f.nome] ?? 'ler') as string}
+                    desabilitado={celular}
+                    config={{ tipo: 'escolha', opcoes: niveis.map((n) => ({ valor: n, rotulo: rotuloNivel[n] })) }}
+                    onMudar={(v) => mudar(`${f.nome}: ${v}`, (x) => ({ niveis: { ...x.niveis, [f.nome]: v as NivelTela } }))}
+                  />
                 )}
               </li>
             )
@@ -274,24 +300,7 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
         </ul>
         <p className="text-muted-foreground text-xs">Transmitir, pagar, assinar e enviar ao cliente nunca saem do cartão de aprovação.</p>
       </section>
-      <Campo rotulo="Como ele avisa você">
-        {() => (
-          <Segmentado
-            rotulo="Canal de aviso"
-            valor={c.canal}
-            onMudar={(v) => setC({ ...c, canal: v })}
-            opcoes={[
-              { valor: 'chat', rotulo: 'No chat' },
-              { valor: 'central', rotulo: 'No sino' },
-              { valor: 'whatsapp_do_dono', rotulo: 'No meu WhatsApp' },
-            ]}
-          />
-        )}
-      </Campo>
-      <Campo rotulo={`Teto de uso por dia: ${c.limiteDia}% do seu limite`} ajuda="Passou, ele espera a próxima janela (o chat continua).">
-        {(id) => <input id={id} type="range" min={10} max={100} step={10} value={c.limiteDia} onChange={(e) => setC({ ...c, limiteDia: Number(e.target.value) })} className="accent-foreground w-full" />}
-      </Campo>
-    </GavetaFormulario>
+    </GavetaAjustes>
   )
 }
 
@@ -348,7 +357,7 @@ export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integ
                   })}
                 </span>
                 <Button type="button" size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => setAberto(aberto === j.id ? null : j.id)}>
-                  {aberto === j.id ? 'esconder' : `últimos ${Math.min(30, j.resultados.length)}`}
+                  {aberto === j.id ? 'esconder' : j.resultados.length === 1 ? 'o último' : `últimos ${Math.min(30, j.resultados.length)}`}
                 </Button>
                 <Button
                   size="sm"

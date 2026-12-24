@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Contagem, Selo } from '@/components/compostos/painel-aba'
 import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { VazioWidget } from '@/components/widgets/widget'
@@ -40,7 +41,11 @@ import { CHAVE_VISAO, gravarDP, lerDP, useDP, useIntegranteDP, visaoDP, type Est
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
 import { Linha, Tabela } from './Tabela'
 import { widgetCicloDeVida } from './trilha/faixa'
+import { EscolhaCurta } from './ajustes'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
+
+const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 /**
  * Trabalhista e DP (S04-T01; 03, 6.5): ciclo do empregado, eSocial e FGTS
@@ -86,13 +91,13 @@ function Visao({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWid
   const v = visaoDP()
   const e = clienteId ? lerDP(clienteId) : undefined
   const contagem: Record<VisaoDP, string> = e
-    ? { rotina: `${e.admissoes.length} admissões · ${e.variaveis.filter((x) => !x.recebido).length} variáveis faltando`, rescisao: `${e.rescisoes.length} rescisões · ${e.simulados.filter((s) => s.status !== 'respondido').length} simulados abertos` }
+    ? { rotina: `${contar(e.admissoes.length, 'admissão', 'admissões')} · ${contar(e.variaveis.filter((x) => !x.recebido).length, 'variável', 'variáveis')} faltando`, rescisao: `${contar(e.rescisoes.length, 'rescisão', 'rescisões')} · ${contar(e.simulados.filter((s) => s.status !== 'respondido').length, 'simulado aberto', 'simulados abertos')}` }
     : { rotina: 'folha, admissões e eSocial da carteira', rescisao: 'rescisões e simulados da carteira' }
   return (
     <div className="flex h-full flex-col justify-center gap-2">
       <div role="tablist" aria-label="Visão do DP" className="bg-sunken/70 flex w-full rounded-full p-1">
         {(['rotina', 'rescisao'] as const).map((x) => (
-          <button key={x} role="tab" aria-selected={v === x} type="button" onClick={() => repos.telas.lembrar(CHAVE_VISAO, x)} className={cn('flex-1 cursor-pointer rounded-full px-3 py-1.5 text-sm', v === x ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+          <button key={x} role="tab" aria-selected={v === x} type="button" onClick={() => repos.telas.lembrar(CHAVE_VISAO, x, 'rotina')} className={cn('flex-1 cursor-pointer rounded-full px-3 py-1.5 text-sm', v === x ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
             {x === 'rotina' ? 'Admissão e rotina' : 'Rescisão'}
           </button>
         ))}
@@ -255,10 +260,10 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
   const s2200 = a.etapas.find((x) => x.rotulo === 'S-2200')
   return (
     <li className="bg-raised flex flex-col gap-2 rounded-lg p-3">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{a.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+        <span className="min-w-0 grow basis-48">
+          <TextoLinha className="text-sm font-medium">{a.nome}</TextoLinha>
+          <span className="text-muted-foreground block text-xs text-pretty">
             {a.cargo} · início {a.inicio}
             {a.origem === 'app' ? ' · pedido pelo app' : ''}
             {a.piso ? ` · ${a.piso}` : ''}
@@ -278,10 +283,10 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
       <div className="flex flex-wrap items-center gap-1.5">
         {!a.contrato && (
           <>
-            <select aria-label="Experiência" value={escolha} onChange={(e) => setEscolha(e.target.value as '45+45' | '90')} className="bg-popover h-7 rounded-md border px-1.5 text-xs">
+            <EscolhaCurta aria-label="Experiência" value={escolha} onChange={(e) => setEscolha(e.target.value as '45+45' | '90')}>
               <option value="45+45">experiência 45+45</option>
               <option value="90">experiência 90 dias</option>
-            </select>
+            </EscolhaCurta>
             <Mini onClick={gerarContrato}>
               <PenNibIcon /> Gerar contrato
             </Mini>
@@ -345,9 +350,9 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
       <div className="flex h-full flex-col justify-end gap-1">
         <span className="text-sm">
           <strong className="font-heading text-3xl font-light tabular-nums">{e.variaveis.filter((v) => v.recebido).length}</strong>
-          <span className="text-muted-foreground"> de {e.variaveis.length} variáveis</span>
+          <span className="text-muted-foreground"> de {plural(e.variaveis.length, 'variável', 'variáveis')}</span>
         </span>
-        <span className="text-muted-foreground truncate text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</span>
+        <TextoLinha className="text-muted-foreground text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</TextoLinha>
       </div>
     )
   return (
@@ -358,8 +363,8 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
             <Selo feito={v.recebido} alerta={!v.recebido}>
               {v.recebido ? 'recebida' : 'falta'}
             </Selo>
-            <span className="min-w-0 flex-1 truncate">{v.item}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{v.via ?? v.esperado}</span>
+            <TextoLinha className="flex-1">{v.item}</TextoLinha>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{v.via ?? v.esperado}</TextoLinha>
           </li>
         ))}
         {!e.variaveis.length && <li className="text-muted-foreground text-sm">Nenhuma variável esperada.</li>}
@@ -435,8 +440,8 @@ function Esocial({ id, t }: { id: string; t: TamanhoWidget }) {
         <li key={x.evento} className={cn('flex items-start gap-3 rounded-md px-3 py-2', x.situacao === 'rejeitado' ? 'bg-destructive/8' : 'bg-raised')}>
           {x.situacao === 'aceito' ? <CheckIcon weight="bold" className="text-success mt-0.5 size-4 shrink-0" /> : x.situacao === 'rejeitado' ? <XCircleIcon weight="fill" className="text-destructive mt-0.5 size-4 shrink-0" /> : <WarningIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{x.evento}</span>
-            <span className="text-muted-foreground block truncate text-xs">{x.situacao === 'cartao' ? 'cartão de transmissão aguardando você' : x.recibo ? `recibo ${x.recibo}` : (x.motivo ?? x.situacao)}</span>
+            <TextoLinha className="text-sm">{x.evento}</TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">{x.situacao === 'cartao' ? 'cartão de transmissão aguardando você' : x.recibo ? `recibo ${x.recibo}` : (x.motivo ?? x.situacao)}</TextoLinha>
           </span>
           {(x.situacao === 'pendente' || x.situacao === 'rejeitado') && <Mini onClick={() => transmitir(x.evento)}>{x.situacao === 'rejeitado' ? 'Corrigir' : 'Transmitir'}</Mini>}
         </li>
@@ -464,7 +469,7 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
       titulo: `Pacote da folha · ${cliente}`,
       cliente,
       inicio: 'Vou juntar guias, holerites e resumo num pacote só.',
-      etapas: ['Juntando GFD, DARF e guias sindicais', `Conferindo ${e.holerites.total} holerites com prova de entrega`, 'Escolhendo o contato do assunto “folha”'],
+      etapas: ['Juntando GFD, DARF e guias sindicais', `Conferindo ${plural(e.holerites.total, 'holerite', 'holerites')} com prova de entrega`, 'Escolhendo o contato do assunto “folha”'],
       fim: 'Pacote pronto. Enviar ao cliente é com aprovação: o cartão está com você.',
       depois: () => gravarDP(id, () => ({ pacote: 'cartao' })),
       cartao: { acao: 'dp.pacote', resumo: `Enviar o pacote da folha 10/2026 a ${cliente}`, argumentos: { Para: 'contato do assunto folha', Guias: e.guias.map((g) => g.nome.split(' ')[0]).join(', '), Holerites: String(e.holerites.total), Canal: 'WhatsApp e app' }, clienteId: id, clienteNome: cliente, dados: { cliente: id } },
@@ -555,8 +560,8 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
           <li key={f.nome} className="flex flex-col gap-1.5 py-2 first:pt-0">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{f.nome}</span>
-                <span className={cn('block truncate text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${f.programada.dias} dias${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</span>
+                <TextoLinha className="text-sm">{f.nome}</TextoLinha>
+                <TextoLinha className={cn('text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${plural(f.programada.dias, 'dia', 'dias')}${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</TextoLinha>
               </span>
               {f.alerta && !f.programada && t !== 'M' && <Mini onClick={() => setProgramando(programando === f.nome ? null : f.nome)}>Programar</Mini>}
             </div>
@@ -593,9 +598,9 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
           {e.sst.map((s) => (
             <div key={s.id} className="flex items-center gap-2 text-sm">
               <FirstAidKitIcon className="text-muted-foreground size-4" />
-              <span className="min-w-0 flex-1 truncate">
+              <TextoLinha className="flex-1">
                 {s.nome} · {s.tipo}
-              </span>
+              </TextoLinha>
               {s.cat === 'pendente' && (
                 <Mini
                   onClick={() =>
@@ -909,7 +914,7 @@ function Det({ id }: { id: string }) {
         <Linha
           key={n.id}
           titulo={n.notificacao}
-          detalhe={`prazo ${diaMes(n.prazo)} · ${dias(n.prazo)} dias`}
+          detalhe={`prazo ${diaMes(n.prazo)} · ${plural(dias(n.prazo), 'dia', 'dias')}`}
           fim={
             n.tarefa ? (
               <Mini onClick={() => fluxos.abrirTarefa(n.tarefa!)}>Ver tarefa</Mini>
@@ -948,7 +953,7 @@ function Termos({ id }: { id: string }) {
           <Linha
             key={x.id}
             titulo={`${x.tipo} · ${x.empregado}`}
-            detalhe={x.status === 'enviado' ? `aguardando assinatura · ${x.regua} lembretes da régua` : x.status === 'cartao' ? 'cartão de envio aguardando você' : x.status}
+            detalhe={x.status === 'enviado' ? `aguardando assinatura · ${plural(x.regua, 'lembrete', 'lembretes')} da régua` : x.status === 'cartao' ? 'cartão de envio aguardando você' : x.status}
             fim={x.status === 'enviado' ? <Mini onClick={() => gravarDP(id, (y) => ({ termos: y.termos.map((z) => (z.id === x.id ? { ...z, status: 'assinado' } : z)) }))}>Simular: assinou</Mini> : x.status === 'assinado' ? <Selo feito>assinado</Selo> : undefined}
           />
         ))}
@@ -971,11 +976,11 @@ function Termos({ id }: { id: string }) {
           setQuem('')
         }}
       >
-        <select aria-label="Tipo de termo" value={tipo} onChange={(ev) => setTipo(ev.target.value)} className="bg-popover h-8 rounded-md border px-1.5 text-xs">
+        <EscolhaCurta aria-label="Tipo de termo" value={tipo} onChange={(ev) => setTipo(ev.target.value)}>
           <option>Ciência da política de uso de celular</option>
           <option>Advertência por atraso</option>
           <option>Ciência do regulamento interno</option>
-        </select>
+        </EscolhaCurta>
         <input aria-label="Empregado do termo" value={quem} onChange={(ev) => setQuem(ev.target.value)} placeholder="Empregado" className="bg-background h-8 min-w-0 grow basis-40 rounded-md border px-2 text-sm" />
         <Button type="submit" size="sm" variant="outline" className="h-8 rounded-full" disabled={!quem.trim()}>
           Gerar termo
@@ -1001,12 +1006,16 @@ const carteira: DefWidget = {
   tamanhos: ['XL'],
   conteudo: () => <Carteira />,
 }
+/** Os clientes com folha que este escritório tem (a semente do DP é da demonstração). */
+const clientesComFolha = () => ['c1', 'c2', 'c3', 'c5', 'c7'].filter((id) => repos.clientes.obter(id))
+
 function Carteira() {
   useTabela('registro_tela')
   const integrante = useIntegranteDP()
-  const ids = ['c1', 'c2', 'c3', 'c5', 'c7']
+  const ids = clientesComFolha()
   const linhas = ids.map((id) => ({ id, nome: nomeCliente(id), e: lerDP(id), empregados: dpDe(id).quadro.ativos }))
   const faltando = linhas.filter((l) => l.e.variaveis.some((v) => !v.recebido))
+  if (!linhas.length) return <EstadoVazio compacto titulo="Nenhum cliente com folha" descricao="A folha aparece aqui quando um cliente contrata o DP e tem empregados." />
   return (
     <div className="flex flex-col gap-2">
       <Tabela colunas={[{ rotulo: 'Cliente' }, { rotulo: 'Empregados', direita: true }, { rotulo: 'Variáveis' }, { rotulo: 'Prévia' }, { rotulo: 'eSocial' }, { rotulo: 'Guias' }]} minimo={640}>
@@ -1030,11 +1039,11 @@ function Carteira() {
           className="h-7 w-fit rounded-full"
           onClick={() =>
             integrante({
-              titulo: `Pedir variáveis em lote (${faltando.length} clientes)`,
+              titulo: `Pedir variáveis em lote (${plural(faltando.length, 'cliente', 'clientes')})`,
               cliente: 'carteira',
-              inicio: `Vou pedir as variáveis de novembro a ${faltando.length} clientes.`,
+              inicio: `Vou pedir as variáveis de novembro a ${plural(faltando.length, 'cliente', 'clientes')}.`,
               etapas: faltando.map((l) => `Enviando o formulário a ${l.nome}`),
-              fim: `Pedi as variáveis a ${faltando.length} clientes. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
+              fim: `Pedi as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
               depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
             })
           }
@@ -1056,7 +1065,7 @@ const carteiraRescisao: DefWidget = {
 }
 function CarteiraRescisao() {
   useTabela('registro_tela')
-  const ids = ['c1', 'c2', 'c3', 'c5', 'c7']
+  const ids = clientesComFolha()
   const itens = ids.flatMap((id) => {
     const e = lerDP(id)
     return [...e.rescisoes.filter((r) => !r.desligamento).map((r) => ({ k: r.id + id, t: `${r.nome} · ${nomeCliente(id)}`, d: `rescisão · pagamento até ${diaMes(r.prazo)}`, dias: dias(r.prazo) })), ...e.simulados.filter((s) => s.status !== 'respondido').map((s) => ({ k: s.id + id, t: `${s.nome} · ${nomeCliente(id)}`, d: `simulado ${s.status}`, dias: 99 }))]

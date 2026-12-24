@@ -307,8 +307,7 @@ export function FichaPessoa({ u, acesso, onSalvar, onFechar }: { u: UsuarioCfg; 
                     : async () => {
                         if (!(await confirmar({ titulo: `Redefinir a verificação de ${nome}?`, descricao: 'O aplicativo e os códigos de recuperação dela deixam de valer. Ela configura de novo na próxima entrada. Você não vê o segredo nem os códigos.', acao: 'Redefinir', perigo: true }))) return
                         tentar(() => {
-                          const desfazer = redefinirVerificacao(u.id)
-                          loja.toastDesfazer(`Verificação de ${nome} redefinida.`, desfazer)
+                          loja.fazerComDesfazer(`Verificação de ${nome} redefinida.`, () => redefinirVerificacao(u.id))
                         })
                       }
                 }

@@ -1,6 +1,7 @@
 import { ArrowCounterClockwiseIcon, BankIcon, LockSimpleIcon, PaperPlaneTiltIcon, PlugsConnectedIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas, Deslizante } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -58,10 +59,10 @@ export function ConfigBpoTela({ empresa, onEscolher }: PropsBpo) {
                     <SeloAudit e={e} compacto />
                     <button type="button" onClick={() => onEscolher(e.clienteId, 'configuracao')} className="min-w-0 flex-1 basis-48 cursor-pointer truncate text-left hover:underline" title={e.nome}>
                       {e.nome}
-                      <span className="text-muted-foreground block truncate text-xs">
+                      <TextoLinha className="text-muted-foreground text-xs">
                         {e.perfil.modo_pagamento}
-                        {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? `aceitas por ${e.alcada.aceito_por}` : 'sem alçada aceita'}
-                      </span>
+                        {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? (e.alcada.aceito_por ? `aceitas por ${e.alcada.aceito_por}` : 'aceitas') : 'sem alçada aceita'}
+                      </TextoLinha>
                     </button>
                     {e.proposta && <Badge variant="destaque">proposta aguardando o sócio</Badge>}
                     <SeloErp e={e} />
@@ -96,7 +97,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
     const p = banco.obter('bpo_perfil', e.perfil.id) ?? e.perfil
     const { meta, ...regras } = patch
     const atuais = { ...slaPadrao, ...((p.extras?.s08c_sla ?? {}) as Partial<RegrasSla>) }
-    return repos.bpo.perfis.atualizar(p.id, { sla: { ...p.sla, meta: meta ?? p.sla.meta }, extras: { ...p.extras, s08c_sla: { ...atuais, ...regras } } }, { texto: `Atualizou o SLA de ${e.nome}: ${resumo}` })
+    return repos.bpo.perfis.atualizar(p.id, { sla: { ...p.sla, meta: meta ?? p.sla.meta }, extras: { ...p.extras, s08c_sla: { ...atuais, ...regras } } }, { padrao: { extras: { ...p.extras, s08c_sla: atuais } }, texto: `Atualizou o SLA de ${e.nome}: ${resumo}` })
   }
 
   const proporModo = async (m: BpoPerfil['modo_pagamento'], teto?: number) => {
@@ -245,7 +246,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
             </Caixa>
             <Caixa>
               <TituloBloco
-                descricao={e.alcada ? `Aceitas por ${e.alcada.aceito_por} em ${dataCurta(e.alcada.aceito_em?.slice(0, 10))}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
+                descricao={e.alcada ? `Aceitas${e.alcada.aceito_por ? ` por ${e.alcada.aceito_por}` : ''}${e.alcada.aceito_em ? ` em ${dataCurta(e.alcada.aceito_em.slice(0, 10))}` : ''}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
                 acao={
                   podeAlcada && (
                     <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('alcadas')}>
@@ -461,10 +462,10 @@ function PassosEscalonamento({ e, edita }: { e: EmpresaVista; edita: boolean }) 
           <ValorEditavel
             rotulo="Abertura da janela"
             valor={e.perfil.janela.abertura}
-            config={{ tipo: 'texto', placeholder: '09:00', validar: (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v.trim()) ? null : 'Escreva a hora como 09:00.') }}
+            config={{ tipo: 'hora' }}
             desabilitado={!edita}
             className="tabular-nums"
-            onMudar={(v) => gravar({ abertura: v.trim() }, `abertura às ${v.trim()}`)}
+            onMudar={(v: string) => gravar({ abertura: v }, `abertura às ${v}`)}
           />
         </span>
         <span>abre a janela; o cartão vai a {aprovador}</span>

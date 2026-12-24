@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import type { ContatoCliente } from '@/ambiente/clientes'
 import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { AvisoRemetente, confirmarRemetente, contatoAOferecer, GavetaContato, OfertaContato, pedidoDeConfirmacao, pendenciaDe, porQueTravou, SeloRemetente, TRAVA_REMETENTE } from './remetente'
@@ -61,6 +62,7 @@ import { AvisoForaDoAr, ConversaAnterior, FaixaNumero, GavetaTransferir, rotuloN
 import { nomeDeQuemFala } from './numero-unico/triagem'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { agoraCrm, hojeCrm, horaDoCrm } from './numero-unico/relogio'
+import { plural } from '@/lib/plural'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas' | 'fluxo'
 
@@ -102,9 +104,9 @@ function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
     if (c.prazoMin <= 15) classe = 'bg-warning/15 text-foreground'
   }
   return (
-    <span title={texto} className={cn('inline-flex max-w-1/2 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap [&>svg]:shrink-0', classe)}>
+    <span title={texto} className={cn('inline-flex max-w-2/3 shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium tabular-nums [&>svg]:shrink-0', classe)}>
       {icone}
-      <span className="min-w-0 truncate">{texto}</span>
+      <span className="min-w-0 text-pretty">{texto}</span>
     </span>
   )
 }
@@ -231,7 +233,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                 {clientes
                   .filter((k) => conversas.some((c) => c.clienteId === k.id))
                   .map((k) => (
-                    <ItemMenu key={k.id} onClick={() => setClienteId(k.id)} detalhe={`${conversas.filter((c) => c.clienteId === k.id).length} conversas`}>
+                    <ItemMenu key={k.id} onClick={() => setClienteId(k.id)} detalhe={`${plural(conversas.filter((c) => c.clienteId === k.id).length, 'conversa', 'conversas')}`}>
                       {k.nome}
                     </ItemMenu>
                   ))}
@@ -253,7 +255,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                 </Menu>
               )}
             </div>
-            <div className="text-muted-foreground flex items-center justify-between px-1 text-xs">
+            <div className="text-muted-foreground flex items-center justify-between gap-2 px-1 text-xs">
               {clienteId ? (
                 <button
                   type="button"
@@ -267,7 +269,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                 <span>Todos os clientes e leads</span>
               )}
               {podeGerir ? (
-                <button type="button" onClick={() => setSimulacao(true)} className="hover:text-foreground flex cursor-pointer items-center gap-1">
+                <button type="button" onClick={() => setSimulacao(true)} className="hover:text-foreground flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap">
                   <FlaskIcon className="size-3" /> modo simulação
                 </button>
               ) : (
@@ -296,11 +298,11 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     </span>
                     <span className="flex items-center gap-1.5 text-xs">
                       <IconeCanal canal={c.canal} className="text-muted-foreground" />
-                      <span className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
+                      <span data-corte-livre="mensagem" className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
                       {c.naoLidas ? <span className="bg-destructive text-destructive-foreground flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums">{c.naoLidas}</span> : null}
                     </span>
                     <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                      <span className={cn('min-w-0 truncate', !c.responsavel && !c.no_fluxo && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : c.no_fluxo ? rotuloNoFluxo[c.no_fluxo] : 'sem responsável')}</span>
+                      <TextoLinha className={cn(!c.responsavel && !c.no_fluxo && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : c.no_fluxo ? rotuloNoFluxo[c.no_fluxo] : 'sem responsável')}</TextoLinha>
                       <span className="ml-auto shrink-0">{rotuloStatus[c.status]}</span>
                     </span>
                     {pendenciaDe(c) && <SeloRemetente motivo={pendenciaDe(c)!.motivo} />}
@@ -337,7 +339,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
           largo && <div className="text-muted-foreground flex flex-1 items-center justify-center text-sm">Escolha uma conversa.</div>
         )}
 
-        {aberta && lateralFixa && <AreaRolagem className="w-80 shrink-0 border-l pb-24">
+        {aberta && lateralFixa && <AreaRolagem className="w-80 shrink-0 border-l pe-pagina">
             <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} />
           </AreaRolagem>}
       </div>
@@ -449,14 +451,11 @@ function Conversa({
   const novoContato = !pendencia && podeContato && fichaDoCliente ? contatoAOferecer(c, fichaDoCliente.contatos) : null
   const adicionarContato = (contato: ContatoCliente) => {
     if (!fichaDoCliente) return
-    lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
-    registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
-    setAdicionando(false)
-    lojaConv.toastDesfazer(`${contato.nome} agora é contato do cliente`, () => {
-      const atual = lojaConv.fichaDe(c.clienteId) ?? fichaDoCliente
-      lojaConv.salvarFicha({ ...atual, contatos: atual.contatos.filter((k) => k.email !== contato.email) })
-      registrar(`${eu} desfez: ${contato.nome} saiu dos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    lojaConv.fazerComDesfazer(`${contato.nome} agora é contato do cliente`, () => {
+      lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
+      registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
     })
+    setAdicionando(false)
   }
   const verNumeros = () => nav.irPara({ modulo: 'crm', aba: 'numeros' })
   const passarPara = (s: SetorIntegrante, op: { manter_numero: boolean; avisar: boolean; motivo: string }) => {
@@ -830,7 +829,7 @@ function Conversa({
       </header>
 
       {/* Histórico */}
-      <AreaRolagem className="flex-1 px-4 pt-4 pb-16 sm:px-5">
+      <AreaRolagem data-conversa className="flex-1 px-4 pt-4 pb-16 sm:px-5">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
           {c.resumo && (
             <div className="bg-sunken/70 rounded-md px-3 py-2 text-sm">
@@ -1056,7 +1055,7 @@ function Conversa({
                     <li key={r.atalho}>
                       <button type="button" onClick={() => setTexto(r.texto)} className="hover:bg-accent flex w-full cursor-pointer gap-2 rounded-md px-2 py-1.5 text-left">
                         <code className="text-muted-foreground text-xs">{r.atalho}</code>
-                        <span className="truncate">{r.texto}</span>
+                        <TextoLinha>{r.texto}</TextoLinha>
                       </button>
                     </li>
                   ))}
@@ -1240,7 +1239,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
                 <li key={t.id}>
                   <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="hover:bg-sunken/70 -mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 text-left text-xs">
                     <code className="text-muted-foreground">{t.codigo}</code>
-                    <span className="min-w-0 flex-1 truncate">{t.titulo}</span>
+                    <TextoLinha className="flex-1">{t.titulo}</TextoLinha>
                   </button>
                 </li>
               ))}
@@ -1291,7 +1290,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
       )}
       {lat && (
         <Bloco titulo="Histórico">
-          <p className="text-xs">{lat.historico} conversas neste setor</p>
+          <p className="text-xs">{plural(lat.historico, 'conversa', 'conversas')} neste setor</p>
           {lat.outrosSetores > 0 && <p className="text-muted-foreground text-xs">{lat.outrosSetores} em outros setores (sem acesso ao conteúdo)</p>}
         </Bloco>
       )}

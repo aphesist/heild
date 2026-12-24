@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Caixa, Numero } from '@/components/compostos/blocos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -70,7 +71,7 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
   const conta = (s: string) => todos.filter((c) => situacaoBpo(c) === s).length
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-72">
@@ -129,10 +130,10 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                           <span className="block truncate text-sm font-medium">
                             {c.codigo} - {c.nome}
                           </span>
-                          <span className="text-muted-foreground block truncate text-xs">
+                          <TextoLinha className="text-muted-foreground text-xs">
                             {c.documento} · {c.regime}
                             {resp && ` · ${resp}`}
-                          </span>
+                          </TextoLinha>
                         </span>
                         <span className="flex flex-wrap gap-1.5">
                           {pacotesDe(c).map((p) => (
@@ -196,15 +197,15 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                     <li key={`${c.id}-${p.nome}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5">
                       <span className="min-w-0 flex-1 basis-56">
                         <span className="block truncate">{p.nome}</span>
-                        <span className="text-muted-foreground block truncate text-xs">
+                        <TextoLinha className="text-muted-foreground text-xs">
                           {c.nome} · {p.papel}
-                        </span>
+                        </TextoLinha>
                       </span>
-                      <span className="text-muted-foreground w-44 truncate text-xs">{p.whatsapp ?? p.email ?? 'sem canal'}</span>
+                      <TextoLinha className="text-muted-foreground w-44 text-xs">{p.whatsapp ?? p.email ?? 'sem canal'}</TextoLinha>
                       <span className="text-muted-foreground w-28 text-xs">{p.app ? 'usa o app' : 'sem app'}</span>
                       <span className="w-40 text-xs sm:text-right">{p.alcadaPagamento ? `aprova até ${brl(p.alcadaPagamento)}${p.reforcada ? ' · reforçada' : ''}` : <span className="text-muted-foreground">não aprova pagamentos</span>}</span>
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => fluxos.fichaCliente(c.id)}>
-                        Editar
+                        Abrir ficha
                       </Button>
                     </li>
                   ))}

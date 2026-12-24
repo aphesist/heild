@@ -50,7 +50,7 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
   }
 
   return (
-    <MolduraTelaCheia titulo="Implantação do escritório" sub={e.concluida_em ? `Concluída em ${new Date(e.concluida_em).toLocaleDateString('pt-BR')}` : `${prontos} de ${passosImplantacao.length} passos · o Assistente conduz`} onFechar={onFechar}>
+    <MolduraTelaCheia titulo="Implantação do escritório" sub={e.concluida_em ? `Concluída em ${new Date(e.concluida_em).toLocaleDateString('pt-BR')}` : `${prontos} de ${plural(passosImplantacao.length, 'passo', 'passos')} · o Assistente conduz`} onFechar={onFechar}>
       <div className="pagina grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <Caixa className="h-fit">
           <ol className="flex flex-col gap-0.5" aria-label="Passos">
@@ -283,7 +283,7 @@ function PassoClientes({ e, setE }: { e: EstadoImplantacao; setE: (f: (x: Estado
     setE((x) => ({ ...x, importacao: x.importacao && { ...x.importacao, enviada_em: new Date().toISOString() } }))
     loja.mensagemTime('i-geral', {
       autor: { tipo: 'integrante', setor: 'geral' },
-      texto: `Conferi a importação de ${imp!.fonte}: ${plural(n, 'cliente novo pronto', 'clientes novos prontos')} para gravar; ${imp!.linhas.filter((l) => l.divergencia).length} com divergência ficaram de fora; ${imp!.linhas.filter((l) => l.existente).length} já estavam no cadastro.`,
+      texto: `Conferi a importação de ${imp!.fonte}: ${plural(n, 'cliente novo pronto', 'clientes novos prontos')} para gravar; de fora, por divergência: ${imp!.linhas.filter((l) => l.divergencia).length}; já no cadastro: ${imp!.linhas.filter((l) => l.existente).length}.`,
       cartoes: [{ tipo: 'aprovacao', id: `s09-importar-${Date.now()}`, resumo: `Gravar ${plural(n, 'cliente importado', 'clientes importados')}`, argumentos: [{ rotulo: 'Fonte', valor: imp!.fonte }, { rotulo: 'Novos', valor: String(n) }, { rotulo: 'Situação', valor: 'em implantação' }], lote: n, expiraEm: 'expira em 3 dias' }],
     })
     registrar(`${usuario.nome} enviou a importação de ${plural(n, 'cliente', 'clientes')} para aprovação`, 'implantacao.importar')

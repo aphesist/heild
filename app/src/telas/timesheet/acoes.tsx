@@ -13,6 +13,7 @@ import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nu
 import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
 import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
+import { plural } from '@/lib/plural'
 
 const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
@@ -383,7 +384,7 @@ export function AdotarCalibracao({ linha, onFechar }: { linha: DuracaoPadrao; on
       aberta
       onFechar={onFechar}
       titulo={`Calibrar ${linha.atividade_id} · ${linha.rotulo}`}
-      descricao={`Catálogo: ${linha.catalogo_min} min por cliente-mês · medido: ${linha.mediana_min} min (mediana de ${linha.n} sessões, ${dif > 0 ? '+' : ''}${dif}%).`}
+      descricao={`Catálogo: ${linha.catalogo_min} min por cliente-mês · medido: ${linha.mediana_min} min (mediana de ${plural(linha.n, 'sessão', 'sessões')}, ${dif > 0 ? '+' : ''}${dif}%).`}
       acao="Adotar"
       acaoDesabilitada={!(Number(valor) > 0)}
       onAcao={() => executar(() => repos.duracoesPadrao.atualizar(linha.id, { adotada_min: Number(valor), origem: Number(valor) === linha.mediana_min ? 'calibracao' : 'escritorio' }, { texto: `Duração padrão de ${linha.atividade_id} passou a ${valor} min` }), { sucesso: `${linha.atividade_id}: ${valor} min adotados` }) && onFechar()}
@@ -439,7 +440,7 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
 }
 
 /** Propor reajuste (GES-014): o integrante de Gestão monta a proposta e devolve um cartão; nada vai ao cliente sem você. */
-export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custoHora: number; onFechar: () => void }) {
+export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => void }) {
   const loja = useLoja()
   const [margem, setMargem] = useState('25')
   const sugerido = Math.round(r.custo / (1 - Number(margem) / 100) / 50) * 50
@@ -469,7 +470,7 @@ export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custo
         {[
           ['Honorário no período', r.honorario != null ? brl(r.honorario) : 'não informado'],
           ['Custo medido', brl(r.custo)],
-          ['Horas', `${String(r.horas).replace('.', ',')} h × ${brl(custoHora)}`],
+          ['Horas', `${String(r.horas).replace('.', ',')} h${r.custoHora ? ` × ${brl(r.custoHora)}` : ''}`],
           ['Variáveis (agentes, serviços)', brl(r.variaveis)],
         ].map(([k, v]) => (
           <div key={k} className="bg-sunken rounded-md px-3 py-2">

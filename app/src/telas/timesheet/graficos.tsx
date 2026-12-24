@@ -1,10 +1,16 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { ListaComTeto } from '@/components/kit'
 import { Tooltip } from '@/components/ui/tooltip'
 import { fmtH, hm, minDoDia } from '@/dados/timesheet-tempo'
 import { confiancaDaLinha, rotuloConfianca, type ConfiancaVisual, type LinhaDia } from './dados'
 
-type Confianca = ConfiancaVisual
 import { cn } from '@/lib/utils'
+
+type Confianca = ConfiancaVisual
+
+/** Uma linha por pessoa ou cliente: além disto, "Ver todos" abre a lista inteira. */
+const TETO_LINHAS = 10
 
 /**
  * Codificação da confiança, igual em todo o Timesheet. Um tom só (a cor do
@@ -56,40 +62,71 @@ export function Pergunta({ children, acao }: { children: ReactNode; acao?: React
   )
 }
 
-/** Linha do dia: blocos por confiança sobre a régua de horas; o agente numa faixa à parte. */
+/** Faixas dos blocos que acontecem ao mesmo tempo: cada um fica à vista e abre, em vez de um cobrir o outro. */
+function faixasDoDia(linhas: LinhaDia[]) {
+  const faixas = new Map<string, { faixa: number; de: number }>()
+  let grupo: string[] = []
+  let livres: number[] = []
+  const fechar = () => {
+    for (const id of grupo) faixas.set(id, { faixa: faixas.get(id)!.faixa, de: livres.length })
+    grupo = []
+    livres = []
+  }
+  for (const l of [...linhas].sort((a, b) => minDoDia(a.inicio) - minDoDia(b.inicio) || minDoDia(b.fim) - minDoDia(a.fim))) {
+    const inicio = minDoDia(l.inicio)
+    if (livres.every((f) => f <= inicio)) fechar()
+    const achada = livres.findIndex((f) => f <= inicio)
+    const faixa = achada < 0 ? livres.length : achada
+    livres[faixa] = minDoDia(l.fim)
+    grupo.push(l.id)
+    faixas.set(l.id, { faixa, de: 1 })
+  }
+  fechar()
+  return faixas
+}
+
+/**
+ * Linha do dia: blocos por confiança sobre a régua de horas; o agente numa faixa à parte. O bloco é um espelho
+ * (`data-espelho`): a mesma sessão abre pela linha da lista, com alvo inteiro no toque.
+ */
 export function LinhaDoDia({ linhas, agente, onAbrir, rotulo }: { linhas: LinhaDia[]; agente?: { inicio: string; minutos: number; cor: string; texto: string }[]; onAbrir?: (l: LinhaDia) => void; rotulo: (l: LinhaDia) => string }) {
   if (!linhas.length && !agente?.length) return <p className="text-muted-foreground py-4 text-center text-sm">Nada registrado neste dia.</p>
   // A escala cobre as sessões e o trabalho dos integrantes.
   const inicios = [...linhas.map((s) => minDoDia(s.inicio)), ...(agente ?? []).map((a) => minDoDia(a.inicio))]
   const fins = [...linhas.map((s) => minDoDia(s.fim)), ...(agente ?? []).map((a) => minDoDia(a.inicio) + a.minutos)]
   const ini = Math.floor(Math.min(...inicios) / 60)
-  const fim = Math.max(ini + 1, Math.ceil(Math.max(...fins) / 60))
+  // A régua para à meia-noite: o que o integrante roda até o dia seguinte não espreme o dia da pessoa.
+  const fim = Math.min(24, Math.max(ini + 1, Math.ceil(Math.max(...fins) / 60)))
   const total = (fim - ini) * 60
   const pos = (m: number) => ((m - ini * 60) / total) * 100
   const horas = Array.from({ length: fim - ini + 1 }, (_, i) => ini + i)
   const passo = horas.length > 14 ? 2 : 1
+  const faixas = faixasDoDia(linhas)
+  const maisFaixas = Math.max(1, ...[...faixas.values()].map((f) => f.de))
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="relative h-11">
+      <div className="relative" style={{ height: `max(2.75rem, ${maisFaixas * 1.75}rem)` }}>
         {linhas.map((l) => {
           const c = confiancaDaLinha(l)
           const e = estiloConfianca(c)
           const fora = l.tipo === 'sessao' && l.s.fora_da_jornada
+          const { faixa, de } = faixas.get(l.id) ?? { faixa: 0, de: 1 }
           return (
             <Tooltip key={l.id} conteudo={`${hm(l.inicio)}–${hm(l.fim)} · ${rotulo(l)} · ${rotuloConfianca[c]}`}>
               <button
                 type="button"
+                data-espelho
                 onClick={() => onAbrir?.(l)}
                 aria-label={`${hm(l.inicio)} a ${hm(l.fim)}, ${rotulo(l)}, ${rotuloConfianca[c]}`}
-                className={cn('absolute inset-y-0 cursor-pointer rounded-xs transition-opacity hover:opacity-80', e.className, fora && 'ring-warning ring-2 ring-inset', l.tipo === 'sessao' && l.s.ao_vivo && 'animate-pulse')}
-                style={{ ...e.style, left: `calc(${pos(minDoDia(l.inicio))}% + 1px)`, width: `max(4px, calc(${pos(minDoDia(l.fim)) - pos(minDoDia(l.inicio))}% - 2px))` }}
+                className={cn('absolute cursor-pointer rounded-xs transition-opacity after:content-none hover:opacity-80', e.className, fora && 'ring-warning ring-2 ring-inset', l.tipo === 'sessao' && l.s.ao_vivo && 'animate-pulse')}
+                style={{ ...e.style, top: `${(faixa / de) * 100}%`, height: de > 1 ? `calc(${100 / de}% - 1px)` : '100%', left: `calc(${pos(minDoDia(l.inicio))}% + 1px)`, width: `max(2px, calc(${pos(minDoDia(l.fim)) - pos(minDoDia(l.inicio))}% - 1px))` }}
               />
             </Tooltip>
           )
         })}
       </div>
       {agente && agente.length > 0 && (
-        <div className="relative h-3 overflow-hidden" aria-label="Trabalho dos integrantes (série separada)">
+        <div className="relative h-3 overflow-hidden rounded-full" aria-label="Trabalho dos integrantes (série separada)">
           {agente.map((a, i) => (
             <Tooltip key={`${a.inicio}-${i}`} conteudo={`agente · ${hm(a.inicio)} · ${a.texto} · ${a.minutos} min de máquina`}>
               <span className="absolute inset-y-0 rounded-full" style={{ left: `${pos(minDoDia(a.inicio))}%`, width: `max(6px, ${(a.minutos / total) * 100}%)`, background: a.cor }} />
@@ -99,7 +136,7 @@ export function LinhaDoDia({ linhas, agente, onAbrir, rotulo }: { linhas: LinhaD
       )}
       <div className="text-muted-foreground relative h-4 text-xs tabular-nums">
         {horas.filter((_, i) => i % passo === 0).map((h) => (
-          <span key={h} className="absolute -translate-x-1/2" style={{ left: `${((h - ini) / (fim - ini)) * 100}%` }}>
+          <span key={h} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${((h - ini) / (fim - ini)) * 100}%` }}>
             {String(h).padStart(2, '0')}
           </span>
         ))}
@@ -138,21 +175,26 @@ export function ColunasEmpilhadas({ dados, unidade = 'min', altura = 150, onClic
 }
 
 /** Barras horizontais empilhadas por confiança, uma linha por pessoa. */
-export function LinhasEmpilhadas({ dados, unidade = 'h', onClicar }: { dados: Pilha[]; unidade?: 'h'; onClicar?: (rotulo: string) => void }) {
-  if (!dados.length) return <p className="text-muted-foreground py-4 text-center text-sm">Ninguém com horas neste filtro.</p>
+export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { dados: (Pilha & { id?: string })[]; unidade?: 'h'; titulo: string; onClicar?: (id: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => d.partes.reduce((s, p) => s + p.v, 0)))
   return (
-    <ul className="flex flex-col gap-2.5">
-      {dados.map((d) => {
+    <ListaComTeto
+      itens={dados}
+      chave={(d) => d.id ?? d.rotulo}
+      teto={TETO_LINHAS}
+      titulo={titulo}
+      classeLista="flex flex-col gap-2.5"
+      vazio={<p className="text-muted-foreground py-4 text-center text-sm">Ninguém com horas neste filtro.</p>}
+      render={(d) => {
         const tot = d.partes.reduce((s, p) => s + p.v, 0)
         return (
-          <li key={d.rotulo} className="grid grid-cols-[6rem_1fr_3rem] sm:grid-cols-[7.5rem_1fr_3.5rem] items-center gap-3 text-sm">
+          <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_max-content] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(3.5rem,max-content)]">
             {onClicar ? (
-              <button type="button" className="cursor-pointer truncate text-left hover:underline" onClick={() => onClicar(d.rotulo)}>
+              <button type="button" title={d.rotulo} className="cursor-pointer truncate text-left hover:underline" onClick={() => onClicar(d.id ?? d.rotulo)}>
                 {d.rotulo}
               </button>
             ) : (
-              <span className="truncate">{d.rotulo}</span>
+              <TextoLinha title={d.rotulo}>{d.rotulo}</TextoLinha>
             )}
             <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${Math.round(p.v * 10) / 10} ${unidade}`).join(' · ')}>
               <span className="flex h-4 gap-[2px]" style={{ width: `${(tot / max) * 100}%` }}>
@@ -163,12 +205,12 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', onClicar }: { dados: Pi
               </span>
             </Tooltip>
             <span className="text-right tabular-nums">
-              {Math.round(tot)} {unidade}
+              {Math.round(tot).toLocaleString('pt-BR')} {unidade}
             </span>
-          </li>
+          </div>
         )
-      })}
-    </ul>
+      }}
+    />
   )
 }
 
@@ -179,13 +221,13 @@ export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { 
   return (
     <ul className="flex flex-col gap-2">
       {dados.map((d) => (
-        <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_1fr_3.5rem] sm:grid-cols-[minmax(0,11rem)_1fr_3.5rem] items-center gap-3 text-sm">
+        <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] items-center gap-3 text-sm">
           {onClicar ? (
-            <button type="button" onClick={() => onClicar(d.nome)} className={cn('cursor-pointer truncate text-left hover:underline', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>
+            <button type="button" title={d.nome} onClick={() => onClicar(d.nome)} className={cn('cursor-pointer truncate text-left hover:underline', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>
               {d.nome}
             </button>
           ) : (
-            <span className={cn('truncate', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>{d.nome}</span>
+            <span title={d.nome} className={cn('truncate', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>{d.nome}</span>
           )}
           <Tooltip conteudo={`${d.nome}: ${d.h} ${unidade}`}>
             <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: `color-mix(in oklab, var(--foreground) ${destacar === d.nome ? 78 : d.nome === 'outros' || d.nome === 'interno' ? 25 : 55}%, transparent)` }} />
@@ -200,38 +242,52 @@ export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { 
 }
 
 /** Barras divergentes de margem: prejuízo à esquerda, lucro à direita, ordenadas. */
-export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; pct: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
-  if (!dados.length) return <p className="text-muted-foreground py-4 text-center text-sm">Nenhum cliente com contrato informado neste filtro.</p>
+export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; /** Sem ele (honorário zero), só o valor. */ pct?: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => Math.abs(d.valor)))
   const brl = (v: number) => `${v < 0 ? '−' : '+'}R$ ${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
   return (
-    <ul className="flex flex-col gap-1">
-      {dados.map((d) => (
-        <li key={d.nome}>
-          <button type="button" onClick={() => onSelecionar?.(d.nome)} className={cn('grid w-full cursor-pointer grid-cols-[minmax(0,8rem)_1fr_1fr_minmax(7.5rem,max-content)] sm:grid-cols-[minmax(0,13rem)_1fr_1fr_minmax(0,9rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm', selecionado === d.nome ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60')}>
-            <span className={cn('truncate', selecionado === d.nome && 'font-medium')}>{d.nome}</span>
+    <ListaComTeto
+      itens={dados}
+      chave={(d, i) => `${d.nome}-${i}`}
+      teto={12}
+      titulo="Margem por cliente"
+      classeLista="flex flex-col gap-1"
+      vazio={<p className="text-muted-foreground py-4 text-center text-sm">Nenhum cliente com contrato informado neste filtro.</p>}
+      render={(d) => (
+          <button type="button" onClick={() => onSelecionar?.(d.nome)} className={cn('grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9.5rem] sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,14rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm', selecionado === d.nome ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60')}>
+            <span title={d.nome} className={cn('truncate max-sm:col-span-full', selecionado === d.nome && 'font-medium')}>{d.nome}</span>
             <span className="flex h-4 justify-end border-r" style={{ borderColor: 'color-mix(in oklab, var(--foreground) 35%, transparent)' }}>
               {d.valor < 0 && <span className="bg-destructive/75 h-full rounded-l-xs" style={{ width: `${(Math.abs(d.valor) / max) * 100}%` }} />}
             </span>
-            <span className="flex h-4">{d.valor >= 0 && <span className="bg-success/75 h-full rounded-r-xs" style={{ width: `${(d.valor / max) * 100}%` }} />}</span>
+            <span className="-ml-2 flex h-4">{d.valor >= 0 && <span className="bg-success/75 h-full rounded-r-xs" style={{ width: `${(d.valor / max) * 100}%` }} />}</span>
             <span className="text-right text-xs tabular-nums">
               <span className={cn('font-medium', d.valor < 0 && 'text-destructive-text')}>
-                {brl(d.valor)} ({d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}
-                {Math.abs(d.pct)}%)
+                {brl(d.valor)}
+                {d.pct != null && ` (${d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}${Math.abs(d.pct)}%)`}
               </span>
-              <span className="text-muted-foreground block truncate">{d.detalhe}</span>
+              <span className="text-muted-foreground block text-pretty sm:truncate" title={d.detalhe}>{d.detalhe}</span>
             </span>
           </button>
-        </li>
-      ))}
-    </ul>
+      )}
+    />
   )
 }
 
 /** Linha de 12 meses com a linha do zero, marcos e cursor com o valor. */
 export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valores: number[]; rotulos: string[]; marcos?: { mes: number; texto: string }[]; sufixo?: string }) {
   const [hover, setHover] = useState<number | null>(null)
-  const W = 600
+  // O desenho usa a largura medida: com viewBox fixo a linha encolhia no meio do card e saía de cima dos meses.
+  const caixa = useRef<HTMLDivElement>(null)
+  const [W, setW] = useState(600)
+  useLayoutEffect(() => {
+    const el = caixa.current
+    if (!el) return
+    const medir = () => setW(Math.max(200, el.clientWidth))
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const H = 160
   const pad = 16
   const lo = Math.min(0, ...valores)
@@ -240,7 +296,7 @@ export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valor
   const y = (v: number) => pad + ((hi - v) / (hi - lo || 1)) * (H - pad * 2)
   const pontos = valores.map((v, i) => `${x(i)},${y(v)}`).join(' ')
   return (
-    <div className="relative">
+    <div ref={caixa} className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full overflow-visible" onMouseLeave={() => setHover(null)} role="img" aria-label={`Margem mês a mês: ${valores.map((v, i) => `${rotulos[i]} ${v}${sufixo}`).join(', ')}`}>
         <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="currentColor" className="text-muted-foreground" strokeOpacity={0.4} strokeDasharray="4 4" />
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={pad} y2={H - pad} stroke="currentColor" strokeOpacity={0.25} />}
@@ -253,9 +309,11 @@ export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valor
           <rect key={i} x={x(i) - (W - pad * 2) / (valores.length - 1) / 2} y={0} width={(W - pad * 2) / (valores.length - 1)} height={H} fill="transparent" onMouseEnter={() => setHover(i)} />
         ))}
       </svg>
-      <div className="text-muted-foreground flex justify-between px-1 text-xs">
-        {rotulos.map((r) => (
-          <span key={r}>{r}</span>
+      <div aria-hidden className="text-muted-foreground relative h-4 text-xs">
+        {rotulos.map((r, i) => (
+          <span key={i} className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: x(i) }}>
+            {r}
+          </span>
         ))}
       </div>
       {hover != null && (
@@ -273,15 +331,21 @@ export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valor
 }
 
 /** Capacidade: registrada × disponível por pessoa, com a faixa saudável de 85 a 100%. */
-export function Capacidade({ dados }: { dados: { nome: string; usadas: number; disponivel: number; ausencia: number }[] }) {
+export function Capacidade({ dados }: { dados: { id?: string; nome: string; usadas: number; disponivel: number; ausencia: number }[] }) {
   return (
-    <ul className="flex flex-col gap-3">
-      {dados.map((d) => {
+    <ListaComTeto
+      itens={dados}
+      chave={(d) => d.id ?? d.nome}
+      teto={TETO_LINHAS}
+      titulo="Capacidade por pessoa"
+      classeLista="flex flex-col gap-3"
+      vazio={<p className="text-muted-foreground py-4 text-center text-sm">Ninguém com dias úteis neste período.</p>}
+      render={(d) => {
         const pct = d.disponivel ? Math.round((d.usadas / d.disponivel) * 100) : 0
         const acima = pct > 100
         return (
-          <li key={d.nome} className="grid grid-cols-[6rem_1fr_6.5rem] sm:grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 text-sm">
-            <span className="truncate">{d.nome}</span>
+          <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_6.5rem] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_7rem]">
+            <TextoLinha title={d.nome}>{d.nome}</TextoLinha>
             <span className="bg-sunken relative h-3 rounded-full">
               <span className="bg-success/20 absolute inset-y-0 rounded-sm" style={{ left: '85%', width: '15%' }} title="faixa de 85 a 100%" />
               <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: acima ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 65%, transparent)' }} />
@@ -291,9 +355,9 @@ export function Capacidade({ dados }: { dados: { nome: string; usadas: number; d
               <span className="text-muted-foreground"> · {d.usadas}/{d.disponivel} h</span>
               {d.ausencia > 0 && <span className="text-muted-foreground block">−{d.ausencia} h de ausência</span>}
             </span>
-          </li>
+          </div>
         )
-      })}
-    </ul>
+      }}
+    />
   )
 }

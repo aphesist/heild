@@ -2,6 +2,7 @@ import { ArrowRightIcon, ArrowsClockwiseIcon, BriefcaseIcon, CaretDownIcon, Chec
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, DuasPilhas, EstadoVazio, Quadro, SePode, useAcao, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ import { agoraBpo, contaAberta, corAudit, dataHora, diasAte, hora, ordemCor, qua
 import { BarraCaixa, FichaEmpresa, NovaEmpresaBpo, useEquipeBpo } from './FichaEmpresa'
 import { explicarAudit, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { gravarS08a } from './perfil-s08a'
+import { concorda, plural } from '@/lib/plural'
 
 interface Decisao {
   id: string
@@ -37,7 +39,7 @@ export function decisoesDe(lista: EmpresaVista[], podeConfig: boolean): Decisao[
     for (const l of e.lotes.filter((x) => x.situacao === 'recusado')) ds.push({ id: `rc-${l.id}`, cor: 'vermelho', texto: 'Lote recusado pelo cliente', detalhe: `${e.nome} · ${l.motivo ?? ''}`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Refazer' })
     for (const l of e.lotes.filter((x) => x.situacao === 'expirado')) ds.push({ id: `ex-${l.id}`, cor: 'vermelho', texto: 'Cartão expirou sem resposta (nada foi pago)', detalhe: `${e.nome} · ${l.titulo}`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Ver' })
     for (const l of e.lotesAbertos)
-      ds.push({ id: `lt-${l.id}`, cor: 'amarelo', texto: `Lote de ${brl(l.total)} com o cliente${diasAte(l.expira_em) <= 0 ? ` · vence hoje ${hora(l.expira_em)}` : ''}`, detalhe: `${e.nome} · expira ${quando(l.expira_em.slice(0, 10))}${l.situacao === 'parcial' ? ` · ${l.aprovacoes.length} de ${l.aprovadores_necessarios} aprovações` : ''}`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Ver' })
+      ds.push({ id: `lt-${l.id}`, cor: 'amarelo', texto: `Lote de ${brl(l.total)} com o cliente${diasAte(l.expira_em) <= 0 ? ` · vence hoje ${hora(l.expira_em)}` : ''}`, detalhe: `${e.nome} · expira ${quando(l.expira_em.slice(0, 10))}${l.situacao === 'parcial' ? ` · ${l.aprovacoes.length} de ${plural(l.aprovadores_necessarios, 'aprovação', 'aprovações')}` : ''}`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Ver' })
     const aConferir = e.contas.filter((c) => c.etapa === 'capturada')
     if (aConferir.length) ds.push({ id: `cf-${e.clienteId}`, cor: 'amarelo', texto: `${aConferir.length} conta${aConferir.length > 1 ? 's' : ''} para conferir`, detalhe: `${e.nome} · quem digitou não confere`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Conferir' })
     const prontas = e.contas.filter((c) => c.etapa === 'em_lote' || c.etapa === 'conferida')
@@ -97,7 +99,7 @@ function resumoDoDia(lista: EmpresaVista[], decisoes: Decisao[]) {
   const conferir = lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'capturada').length, 0)
   const lotes = lista.reduce((s, e) => s + e.lotesAbertos.length, 0)
   const primeiro = vermelhas.length ? ` Para hoje: ${vermelhas.slice(0, 3).map((d) => `${d.texto} (${d.detalhe.split(' · ')[0]})`).join('; ')}.` : ' Nada vermelho hoje.'
-  return `Bom dia! São ${decisoes.length} decisões na carteira, ${vermelhas.length} para hoje.${primeiro} Do meu lado: ${casam} lançamentos do extrato casam por regra e eu concilio quando pedirem; ${conferir} conta${conferir === 1 ? '' : 's'} espera${conferir === 1 ? '' : 'm'} a conferência de uma pessoa (eu não confiro) e ${lotes} lote${lotes === 1 ? '' : 's'} está${lotes === 1 ? '' : 'ão'} com o cliente. Nenhum pagamento sai sem o cliente aprovar.`
+  return `Bom dia! ${decisoes.length ? `${concorda(decisoes.length, 'É', 'São')} ${plural(decisoes.length, 'decisão', 'decisões')}` : 'Nenhuma decisão'} na carteira, ${vermelhas.length} para hoje.${primeiro} Do meu lado: ${plural(casam, 'lançamento do extrato casa', 'lançamentos do extrato casam')} por regra e eu concilio quando pedirem; ${conferir} conta${conferir === 1 ? '' : 's'} espera${conferir === 1 ? '' : 'm'} a conferência de uma pessoa (eu não confiro) e ${lotes} lote${lotes === 1 ? '' : 's'} está${lotes === 1 ? '' : 'ão'} com o cliente. Nenhum pagamento sai sem o cliente aprovar.`
 }
 
 /**
@@ -184,7 +186,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
         sub={
           empresa
             ? `${empresa.contabil ? 'Cliente contábil e de BPO' : 'Só BPO'} · ${rotuloModoPagamento[empresa.perfil.modo_pagamento]} · responsável ${empresa.perfil.responsavel_nome} · ${rotuloSituacaoPerfil[empresa.perfil.situacao]}`
-            : `${lista.length} empresa${lista.length === 1 ? '' : 's'}${escopo === 'minhas' && minhas.length ? ' suas' : ' na carteira'} · ${lista.filter((e) => e.contabil).length} também na contabilidade · ${lista.reduce((s, e) => s + e.contas.filter(contaAberta).length, 0)} contas abertas · ${volume.toLocaleString('pt-BR')} lançamentos no mês`
+            : `${lista.length} empresa${lista.length === 1 ? '' : 's'}${escopo === 'minhas' && minhas.length ? ' suas' : ' na carteira'} · ${lista.filter((e) => e.contabil).length} também na contabilidade · ${plural(lista.reduce((s, e) => s + e.contas.filter(contaAberta).length, 0), 'conta aberta', 'contas abertas')} · ${plural(volume, 'lançamento', 'lançamentos')} no mês`
         }
         status={decisoes.length ? `${decisoes.length} ${decisoes.length > 1 ? 'coisas precisam' : 'coisa precisa'} de decisão; o resto segue nas rotinas` : 'Nada pendente; as rotinas seguem'}
       >
@@ -248,7 +250,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                           <span className="sr-only">{d.cor === 'vermelho' ? 'Agir hoje: ' : 'Atenção: '}</span>
                           {d.texto}
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs" title={d.detalhe}>{d.detalhe}</span>
+                        <TextoLinha className="text-muted-foreground text-xs">{d.detalhe}</TextoLinha>
                       </span>
                       <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => onEscolher(d.empresa, d.aba)}>
                         {d.rotulo} <ArrowRightIcon />
@@ -290,7 +292,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                   </ul>
                   {risco.length > 5 && (
                     <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => onEscolher(null, 'fila')}>
-                      Ver os {risco.length} na fila <ArrowRightIcon />
+                      {risco.length === 1 ? 'Ver na fila' : `Ver os ${risco.length} na fila`} <ArrowRightIcon />
                     </Button>
                   )}
                   </>
@@ -374,7 +376,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                           <SeloAudit e={e} compacto onIr={(a) => onEscolher(e.clienteId, a)} />
                           <button type="button" onClick={() => onEscolher(e.clienteId)} className="min-w-0 flex-1 cursor-pointer text-left">
                             <span className="block truncate" title={e.nome}>{e.nome}</span>
-                            <span className="text-muted-foreground block truncate text-xs" title={e.audit.motivos[0]?.texto}>{e.audit.motivos[0]?.texto ?? 'em dia'}</span>
+                            <TextoLinha className="text-muted-foreground text-xs">{e.audit.motivos[0]?.texto ?? 'em dia'}</TextoLinha>
                           </button>
                           <span className="text-muted-foreground hidden text-xs sm:inline">{e.erp.provedor}</span>
                         </li>
@@ -633,7 +635,7 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                       <span className="size-2 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
                       <span className="truncate">{e.nome}</span>
                     </span>
-                    <span className="text-muted-foreground line-clamp-2 text-xs">
+                    <span className="text-muted-foreground line-clamp-4 text-pretty text-xs">
                       {rotuloCor[e.audit.cor]} · {e.erp.provedor} · confere {e.perfil.responsavel_nome}
                     </span>
                   </button>
@@ -669,9 +671,9 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                             )}
                             {e.perfil.situacao !== 'ativo' && <Badge variant="destaque">{rotuloSituacaoPerfil[e.perfil.situacao]}</Badge>}
                           </span>
-                          <span className="text-muted-foreground mt-0.5 block truncate text-xs">
+                          <TextoLinha className="text-muted-foreground mt-0.5 text-xs">
                             {rotuloCor[e.audit.cor]} · {e.perfil.responsavel_nome === e.perfil.analista_nome ? e.perfil.responsavel_nome : `${e.perfil.analista_nome} faz · ${e.perfil.responsavel_nome} confere`} · {e.audit.motivos[0]?.texto ?? 'tudo em dia'}
-                          </span>
+                          </TextoLinha>
                         </button>
                         <span className="flex max-w-full min-w-0">
                           <SeloErp e={e} />

@@ -5,6 +5,7 @@ import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import type { TipoDocumento } from '@/dados/arquivos'
 import { normalizar } from '@/dados/busca'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -43,7 +44,7 @@ const id = (p: string) => `${p}-${Date.now()}-${Math.round(Math.random() * 1e4)}
 /* ---------- 2. Ajuda do sistema ---------- */
 
 const ajuda: { re: RegExp; passos: string[]; destino?: { rotulo: string; modulo: string; aba?: string } }[] = [
-  { re: /convid|usu[áa]rio|nova pessoa|cadastr.*(colega|funcion[áa]rio da equipe)/, passos: ['Configurações › Usuários e setores › Convidar.', 'Informe o e-mail, o papel (Administrador, Gestor ou Membro) e os setores.', 'O convite vale 7 dias; a pessoa cria a senha no primeiro acesso.'], destino: { rotulo: 'Abrir Usuários', modulo: 'config', aba: 'usuarios' } },
+  { re: /convid|usu[áa]rio|nova pessoa|cadastr.*(colega|funcion[áa]rio da equipe)/, passos: ['Configurações › Equipe › Convidar.', 'Informe o e-mail, o papel (Administrador, Gestor ou Membro) e os setores.', 'O convite vale 7 dias; a pessoa cria a senha no primeiro acesso.'], destino: { rotulo: 'Abrir Equipe', modulo: 'config', aba: 'usuarios' } },
   { re: /senha|segundo fator|2fa|autentica/, passos: ['Clique no seu nome no pé da barra lateral › Minha conta.', 'Em Segurança, troque a senha ou ligue o segundo fator.', 'Trocar a senha encerra as outras sessões abertas.'] },
   { re: /tema|logo|cor(es)? d[ao]|marca branca/, passos: ['Configurações › Tema (só o Administrador).', 'Envie a logo e escolha as cores; a prévia mostra claro e escuro.', 'Marca branca completa (domínio e app na loja) é complemento do plano.'], destino: { rotulo: 'Abrir Tema', modulo: 'config', aba: 'tema' } },
   { re: /(criar|novo) integrante|integrante novo/, passos: ['Início › Time › Novo integrante (ou o "+" na gaveta do Chat).', 'Descreva em português o que ele deve fazer.', 'Revise a proposta; ele começa em observação por 14 dias.'], destino: { rotulo: 'Abrir o Time', modulo: 'inicio', aba: 'time' } },
@@ -290,7 +291,7 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
     if (pedido && !anexos.length) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
     if (anexos.length) {
       // S01-A18: o anexo vira Documento do cliente (classificado pelo nome) e entra no contexto do pedido.
-      const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
+      const competencia = `${HOJE_TS.slice(5, 7)}/${HOJE_TS.slice(0, 4)}`
       const guardados = anexos.map((a) => {
         const tipo = tipoPeloNome(a.nome)
         loja.adicionarDocumento({ nome: a.nome, ...(cliente ? { clienteId: cliente.id } : {}), pasta: cliente ? pastaDoTipo[tipo] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por: usuario.nome })

@@ -134,16 +134,16 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
   const t = item.de === 'integrante' && item.setor ? aparencia({ setor: item.setor }) : undefined
   return (
     <div className={cn('flex flex-col gap-1', doCliente ? 'items-start' : 'items-end')}>
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <div className="text-muted-foreground flex max-w-full items-center gap-1.5 text-xs">
         {t && <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={16} cutucavel={false} extras={false} />}
         {item.de === 'auto' && (item.fluxo ? <FlowArrowIcon className="size-3.5 shrink-0" aria-hidden /> : <GearSixIcon className="size-3.5 shrink-0" aria-hidden />)}
         {item.de === 'atendente' && <UserIcon className="size-3.5 shrink-0" aria-hidden />}
-        <span className="min-w-0 break-words" data-quem-fala={item.de === 'auto' && item.fluxo ? 'chatbot' : item.de}>
+        <span className="min-w-0 wrap-anywhere" data-quem-fala={item.de === 'auto' && item.fluxo ? 'chatbot' : item.de}>
           {quemFala(item, t?.nome)}
         </span>
         <span>·</span>
         <IconeCanal canal={item.canal} />
-        <span>{item.hora}</span>
+        <span className="shrink-0 whitespace-nowrap">{item.hora}</span>
       </div>
       <div
         className={cn(
@@ -192,9 +192,9 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
           </div>
         )}
         {item.anexos?.map((a) => (
-          <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
-            <FileTextIcon className="size-4" /> <span className="underline-offset-2 hover:underline">{a.nome}</span>
-            <span className="text-muted-foreground">· {a.tipo}</span>
+          <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
+            <FileTextIcon className="size-4 shrink-0" /> <span className="min-w-0 underline-offset-2 wrap-anywhere hover:underline">{a.nome}</span>
+            <span className="text-muted-foreground shrink-0 whitespace-nowrap">· {a.tipo}</span>
           </button>
         ))}
       </div>

@@ -13,6 +13,7 @@ import type { ModoCor } from '@/theme/tipos'
 import { usePreferencia } from '@/hooks/usePreferencia'
 import { ConfirmarProvider } from '@/components/kit/confirmar'
 import { irParaPagina, paginaDoHash, useHash } from '@/nucleo/rotas'
+import { Toasts } from '@/ambiente/interface'
 import { VitrineKit } from '@/telas/VitrineKit'
 import { FaixaVerComo } from '@/ambiente/ver-como'
 import { lerParams } from '@/lab/parametros'
@@ -92,7 +93,12 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
               <Suspense fallback={null}>
                 <UiLab />
               </Suspense>
-            ) : pagina === 'kit' ? <VitrineKit /> : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
+            ) : pagina === 'kit' ? (
+              <>
+                <VitrineKit />
+                <Toasts />
+              </>
+            ) : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
             {!lab && <FaixaVerComo />}
             {!lab && <PainelLab temaId={temaId} onTema={setTemaId} modo={modo} onModo={setModo} visao={visao} onVisao={setVisao} pessoaApp={pessoaApp} onPessoaApp={setPessoaApp} onReiniciar={reiniciarTudo} />}
           </ConfirmarProvider>

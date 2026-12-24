@@ -1,3 +1,4 @@
+import { concorda, plural } from '@/lib/plural'
 import { ArrowLeftIcon, ClockCounterClockwiseIcon, KeyIcon, LockKeyIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ export interface Recusa {
 export function AvisoRecusa({ recusa, onEntrada }: { recusa: Recusa; onEntrada: () => void }) {
   const hora = recusa.liberaEm ? new Date(recusa.liberaEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
   const textos: Record<MotivoRecusa, string> = {
-    CODIGO_INVALIDO: `E-mail ou código não conferem. Confira as letras e os números; se recebeu mais de um código, vale o mais novo.${recusa.restantes !== undefined ? ` Restam ${recusa.restantes} ${recusa.restantes === 1 ? 'tentativa' : 'tentativas'}.` : ''}`,
+    CODIGO_INVALIDO: `E-mail ou código não conferem. Confira as letras e os números; se recebeu mais de um código, vale o mais novo.${recusa.restantes !== undefined ? ` ${concorda(recusa.restantes, 'Resta', 'Restam')} ${plural(recusa.restantes, 'tentativa', 'tentativas')}.` : ''}`,
     CODIGO_VENCIDO: 'Este código venceu: ele vale 48 horas. Peça um novo ao Administrador do escritório.',
     CODIGO_JA_USADO: 'Este código já foi usado. Se foi você, entre com o e-mail e a senha; se não foi, avise o Administrador.',
     LIMITE_TAXA: `Muitas tentativas. Tente de novo${hora ? ` depois das ${hora}` : ' mais tarde'} ou peça um código novo ao Administrador.`,

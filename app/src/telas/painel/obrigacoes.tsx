@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { ArrowsClockwiseIcon, CalendarCheckIcon, CalendarPlusIcon, ChecksIcon, DownloadSimpleIcon, FunnelIcon, ListChecksIcon, MapTrifoldIcon, PaperPlaneTiltIcon, ReceiptIcon, SealQuestionIcon, SirenIcon, XIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
@@ -42,6 +43,7 @@ import { SeloStatusObrigacao } from './obrigacoes-setor'
 import { FeitoPor } from './anatomia'
 import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Obrigações e Prazos (03, 6.2 e ad. "Obrigações dinâmica por setor", 14/11):
@@ -91,15 +93,18 @@ export function useOcorrencias(clienteId?: string, opcoes: { todasCompetencias?:
   const [competencia] = usePersistente(CHAVE_COMPETENCIA, '10/2026')
   const [faixa] = usePersistente<Faixa>(CHAVE_FAIXA, null)
   const todas = useMemo(() => itensDeObrigacao(tarefas, clientes, regras), [tarefas, clientes, regras])
-  const doEscopo = todas.filter((i) => visiveis.includes(i.setor) && (!clienteId || i.clienteId === clienteId) && (opcoes.todasCompetencias || i.competencia === competencia || (!!i.eventual && i.status !== 'entregue')))
+  const doEscopo = todas.filter((i) => visiveis.includes(i.setor) && (!clienteId || i.clienteId === clienteId) && (opcoes.todasCompetencias || i.competencia === competencia || (!i.competencia && aberta(i)) || (!!i.eventual && i.status !== 'entregue')))
   const filtradas = opcoes.semFaixa || !faixa ? doEscopo : doEscopo.filter((i) => naFaixa(i, faixa))
   return { itens: filtradas, doEscopo, competencia, faixa, regras, tarefas, clientes }
 }
 
 const aberta = (i: ItemObrigacao) => !['entregue', 'cancelada', 'dispensada'].includes(i.status)
+/** Sem prazo legal vale o interno, a mesma regra do status: o contador e o selo nunca discordam. */
+const prazoDe = (i: ItemObrigacao) => i.legal ?? i.interno
 function naFaixa(i: ItemObrigacao, f: Exclude<Faixa, null>) {
-  if (!aberta(i) || !i.legal) return false
-  const d = diasEntre(HOJE_DEMO, i.legal)
+  const prazo = prazoDe(i)
+  if (!aberta(i) || !prazo) return false
+  const d = diasEntre(HOJE_DEMO, prazo)
   return f === 'vencido' ? d < 0 : f === '7' ? d >= 0 && d <= 7 : d >= 0 && d <= 30
 }
 
@@ -215,9 +220,10 @@ function useAcoesOcorrencia() {
   const dispensar = (i: ItemObrigacao) => {
     const antes = repos.tarefas.obter(i.id)!
     try {
-      repos.tarefas.atualizar(i.id, { extras: { ...antes.extras, dispensada: true, dispensada_motivo: 'sem imposto a recolher no mês (D-23)' } }, { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} encerrou ${i.nome} ${i.competencia} sem imposto no mês (sem arquivo não é falta, D-23)` })
-      repos.tarefas.mudarStatus(i.id, 'concluida', { ferramenta: 'obrigacao.marcar_eventual' })
-      loja.toastDesfazer(`${i.nome}: encerrada sem imposto, sem acusar falta.`, () => repos.tarefas.reverter(antes))
+      loja.fazerComDesfazer(`${i.nome}: encerrada sem imposto, sem acusar falta.`, () => {
+        repos.tarefas.atualizar(i.id, { extras: { ...antes.extras, dispensada: true, dispensada_motivo: 'sem imposto a recolher no mês (D-23)' } }, { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} encerrou ${i.nome} ${i.competencia} sem imposto no mês (sem arquivo não é falta, D-23)` })
+        repos.tarefas.mudarStatus(i.id, 'concluida', { ferramenta: 'obrigacao.marcar_eventual' })
+      })
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : String(e))
     }
@@ -265,8 +271,9 @@ function GavetaReprogramar({ item, onFechar }: { item: ItemObrigacao; onFechar: 
           if (!ok) throw new Error('Reprogramação cancelada: o prazo continua o mesmo.')
         }
         const antes = repos.tarefas.obter(item.id)!
-        repos.tarefas.atualizar(item.id, { prazo_interno: v.data, extras: { ...antes.extras, reprogramada: { de: antes.prazo_interno, motivo: v.motivo, por: usuario.nome } } }, { ferramenta: 'obrigacao.reprogramar_interno', texto: `${usuario.nome} reprogramou o prazo interno de ${item.nome} ${item.competencia} (${item.cliente}) de ${ddmm(antes.prazo_interno)} para ${ddmm(v.data)}: ${v.motivo}` })
-        loja.toastDesfazer(`Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () => repos.tarefas.reverter(antes))
+        loja.fazerComDesfazer(`Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () =>
+          repos.tarefas.atualizar(item.id, { prazo_interno: v.data, extras: { ...antes.extras, reprogramada: { de: antes.prazo_interno, motivo: v.motivo, por: usuario.nome } } }, { ferramenta: 'obrigacao.reprogramar_interno', texto: `${usuario.nome} reprogramou o prazo interno de ${item.nome} ${item.competencia} (${item.cliente}) de ${ddmm(antes.prazo_interno)} para ${ddmm(v.data)}: ${v.motivo}` })
+        )
       }}
     >
       <Campo rotulo="Novo prazo interno" erro={f.erro('data')}>
@@ -296,10 +303,11 @@ function GavetaRecibo({ item, onFechar }: { item: ItemObrigacao; onFechar: () =>
       onSalvar={(v) => {
         const hash = hashCurto(`${item.id}${v.numero}`)
         const antes = repos.tarefas.obter(item.id)!
-        repos.tarefas.atualizar(item.id, { extras: { ...antes.extras, recibo: hash, recibo_numero: v.numero, recibo_arquivo: v.arquivo, risco: undefined } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `${usuario.nome} anexou o recibo ${v.numero} de ${item.nome} ${item.competencia} (${item.cliente}) · hash ${hash}` })
-        if (antes.status !== 'concluida') repos.tarefas.mudarStatus(item.id, 'concluida', { ferramenta: 'obrigacao.anexar_recibo' })
-        loja.adicionarDocumento({ nome: v.arquivo, clienteId: item.clienteId, pasta: [rotuloSetorCurto[item.setor] ?? 'Fiscal', item.competencia.slice(3), 'Recibos'], tipo: 'recibo', origem: 'upload_equipe', conector: 'a1', tamanho: '84 KB', quando: 'agora', por: usuario.nome, competencia: item.competencia })
-        loja.toastDesfazer(`${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => repos.tarefas.reverter(antes))
+        loja.fazerComDesfazer(`${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => {
+          repos.tarefas.atualizar(item.id, { extras: { ...antes.extras, recibo: hash, recibo_numero: v.numero, recibo_arquivo: v.arquivo, risco: undefined } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `${usuario.nome} anexou o recibo ${v.numero} de ${item.nome} ${item.competencia} (${item.cliente}) · hash ${hash}` })
+          if (antes.status !== 'concluida') repos.tarefas.mudarStatus(item.id, 'concluida', { ferramenta: 'obrigacao.anexar_recibo' })
+          loja.adicionarDocumento({ nome: v.arquivo, clienteId: item.clienteId, pasta: [rotuloSetorCurto[item.setor] ?? 'Fiscal', item.competencia.slice(3), 'Recibos'], tipo: 'recibo', origem: 'upload_equipe', conector: 'a1', tamanho: '84 KB', quando: 'agora', por: usuario.nome, competencia: item.competencia })
+        })
       }}
     >
       <Campo rotulo="Arquivo" erro={f.erro('arquivo')} ajuda="Na demonstração, o arquivo é simulado: nada sai do navegador.">
@@ -355,7 +363,7 @@ function useGerarCalendario() {
   return (competencia: string, clienteId?: string) => {
     const perfis = perfisDaFoto({ cliente: clientes, versao_perfil: versoes }).filter((p) => !clienteId || p.clienteId === clienteId)
     const plano = planejarCalendario(competencia, perfis, regras, tarefas)
-    const alvo = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome ?? '') : `${perfis.length} clientes`
+    const alvo = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome ?? '') : `${plural(perfis.length, 'cliente', 'clientes')}`
     if (!plano.length) {
       loja.toast(`Nada a gerar: o calendário de ${competencia} de ${alvo} já está completo.`)
       return
@@ -368,9 +376,9 @@ function useGerarCalendario() {
       clienteId,
       atividade: 'FIS-001',
       inicio: `Gerando o calendário de ${competencia} de ${alvo}: cruzo o perfil vigente com as regras e crio uma tarefa por obrigação, no setor dono.`,
-      etapas: ['Lendo o perfil vigente de cada cliente', 'Cruzando com as regras de obrigação (federais, estaduais, municipais)', 'Calculando prazo legal e prazo interno (D-2 úteis)', `Criando ${plano.length} tarefas nos setores donos`],
+      etapas: ['Lendo o perfil vigente de cada cliente', 'Cruzando com as regras de obrigação (federais, estaduais, municipais)', 'Calculando prazo legal e prazo interno (D-2 úteis)', `Criando ${plural(plano.length, 'tarefa', 'tarefas')} nos setores donos`],
       seg: 1,
-      texto: `Calendário de ${competencia} gerado para ${alvo}: ${plano.length} obrigações (${porSetor.map(([s, n]) => `${rotuloSetorCurto[s]} ${n}`).join(', ')}). Rodar de novo não duplica nada.`,
+      texto: `Calendário de ${competencia} gerado para ${alvo}: ${plural(plano.length, 'obrigação', 'obrigações')} (${porSetor.map(([s, n]) => `${rotuloSetorCurto[s]} ${n}`).join(', ')}). Rodar de novo não duplica nada.`,
       aviso: `Calendário de ${competencia} gerado`,
       aoTerminar: () => {
         plano.forEach((p) =>
@@ -424,7 +432,7 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
   const [faixa, setFaixa] = usePersistente<Faixa>(CHAVE_FAIXA, null)
   const fluxos = useFluxos()
   const conta = (f: Exclude<Faixa, null>) => doEscopo.filter((i) => naFaixa(i, f)).length
-  const urgentes = doEscopo.filter(aberta).sort((a, b) => (a.legal ?? '9').localeCompare(b.legal ?? '9')).slice(0, 3)
+  const urgentes = doEscopo.filter(aberta).sort((a, b) => (prazoDe(a) ?? '9').localeCompare(prazoDe(b) ?? '9')).slice(0, 3)
   return (
     <div className="flex h-full flex-col gap-2 sm:flex-row sm:items-center">
       <div className="flex gap-2">
@@ -446,9 +454,9 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
           {urgentes.map((i) => (
             <li key={i.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(i.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left text-sm">
-                <span className="min-w-0 flex-1 truncate">
-                  {i.nome} <span className="text-muted-foreground">· {clienteId ? `legal ${ddmm(i.legal)}` : i.cliente}</span>
-                </span>
+                <TextoLinha className="flex-1">
+                  {i.nome} <span className="text-muted-foreground">· {clienteId ? (i.legal ? `legal ${ddmm(i.legal)}` : i.interno ? `interno ${ddmm(i.interno)}` : 'sem prazo') : i.cliente}</span>
+                </TextoLinha>
                 <SeloStatusObrigacao status={i.status} />
               </button>
             </li>
@@ -529,19 +537,19 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
           {itens.filter(aberta).map((o) => (
             <li key={o.id} className="flex items-center gap-2 py-1.5">
               <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => fluxos.abrirTarefa(o.id)}>
-                <span className="block truncate text-sm">
+                <TextoLinha className="text-sm">
                   {o.nome} {o.regerada && <Badge variant="outline">regerada</Badge>}
-                </span>
-                <span className="text-muted-foreground block truncate text-xs">
-                  {rotuloSetorCurto[o.setor]} · legal {ddmm(o.legal)} · interno {ddmm(o.interno)}
-                </span>
+                </TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
+                  {rotuloSetorCurto[o.setor]} · {[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
+                </TextoLinha>
               </button>
               <SeloStatusObrigacao status={o.status} />
               <BotaoAcoes acoes={acoes(o)} rotulo={`Ações de ${o.nome}`} />
             </li>
           ))}
         </ul>
-        <p className="text-muted-foreground text-xs">{todasEntregues ? 'Tudo entregue nesta competência.' : `${itens.filter((o) => o.status === 'entregue').length} já entregues, com recibo`}</p>
+        <p className="text-muted-foreground text-xs">{todasEntregues ? 'Tudo entregue nesta competência.' : `${plural(itens.filter((o) => o.status === 'entregue').length, 'já entregue', 'já entregues')}, com recibo`}</p>
       </div>
     )
   return (
@@ -563,7 +571,7 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
               )}
               {o.eventual && <span className="text-muted-foreground ml-1.5 text-xs">eventual</span>}
               {o.falta && <span className="text-warning-text block text-xs">falta {o.falta}</span>}
-              {o.feitoPor && <FeitoPor refId={o.id} quem={o.feitoPor} className="block" />}
+              {o.feitoPor && <FeitoPor refId={o.id} quem={o.feitoPor} className="flex w-fit" />}
             </td>
             <td className="py-1.5 pr-2">
               <OrbDoSetor setor={o.setor} />
@@ -674,9 +682,9 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
       {semana.slice(0, tamanho === 'M' ? 2 : 6).map((p) => (
         <li key={p.id} className="flex items-center gap-2 text-sm">
           <SealQuestionIcon className="text-warning size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">
+          <TextoLinha className="flex-1">
             {p.falta} <span className="text-muted-foreground">· {p.nome}{clienteId ? '' : ` · ${p.cliente}`}</span>
-          </span>
+          </TextoLinha>
           <Tooltip conteudo="Pedir ao cliente (régua com o item certo)">
             <Button size="icon-sm" variant="outline" className="rounded-full" aria-label={`Pedir ${p.falta}`} onClick={() => fluxos.cobrar({ cliente: p.cliente, setor: p.setor, texto: '', assunto: p.falta, tarefa: p.id })}>
               <PaperPlaneTiltIcon />
@@ -688,8 +696,8 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
         fixos.map((p) => (
           <li key={p.item} className="flex items-center gap-2 text-sm">
             <ChecksIcon className="text-success size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{p.item}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{p.detalhe}</span>
+            <TextoLinha className="flex-1">{p.item}</TextoLinha>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{p.detalhe}</TextoLinha>
           </li>
         ))}
     </ul>
@@ -719,7 +727,7 @@ function Comprovacao({ tamanho }: { tamanho: TamanhoWidget }) {
       titulo: 'Buscar recibos das entregas',
       atividade: 'FIS-003',
       etapas: ['Consultando os recibos no e-CAC e no PAGTOWEB', 'Conferindo o hash de cada arquivo', 'Anexando às obrigações'],
-      texto: sem.length ? `Achei e anexei ${sem.length} ${sem.length === 1 ? 'recibo' : 'recibos'} que faltavam.` : 'Conferi: todas as entregas já têm recibo.',
+      texto: sem.length ? `Achei e anexei ${plural(sem.length, 'recibo que faltava', 'recibos que faltavam')}.` : 'Conferi: todas as entregas já têm recibo.',
       aoTerminar: () =>
         sem.forEach((o) => {
           const t = repos.tarefas.obter(o.id)
@@ -737,7 +745,7 @@ function Comprovacao({ tamanho }: { tamanho: TamanhoWidget }) {
           {com.slice(0, 5).map((o) => (
             <li key={o.id} className="flex items-center gap-2">
               <ChecksIcon className="text-success size-4" />
-              <span className="flex-1 truncate">{o.nome}</span>
+              <TextoLinha className="flex-1">{o.nome}</TextoLinha>
               <code className="text-muted-foreground text-xs">{o.recibo}</code>
             </li>
           ))}
@@ -894,11 +902,10 @@ function Eventuais({ tamanho }: { tamanho: TamanhoWidget }) {
     const r = regras.find((x) => x.id === 'ob-ibge')
     if (!r) return
     const legal = new Date(Date.parse(`${HOJE_DEMO}T12:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10)
-    const nova = repos.tarefas.criar(
+    loja.fazerComDesfazer('Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.criar(
       { cliente_id: clienteId, setor_id: r.gera_tarefa_para_setor, atividade_id: r.atividade_id, titulo: `${r.nome} 2026`, competencia: '2026', origem: 'obrigacao', origem_ref: r.id, quem_conclui: 'pessoa', status: 'a_fazer', status_desde: new Date().toISOString(), prazo_legal: legal, prazo_interno: legal, prioridade: 'normal', checklist: [{ item: 'Receber a carta do IBGE', feito: true }, { item: 'Separar receita e pessoal ocupado do ano', feito: false }, { item: 'Responder no portal do IBGE', feito: false }], risco: false, extras: { obrigacao_nome: r.nome, eventual: true, chamada: true } },
       { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} registrou que ${clientes.find((c) => c.id === clienteId)?.nome} foi chamada pelo IBGE (C2-15)` },
-    )
-    loja.toastDesfazer('Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.desfazerCriacao(nova.id))
+    ))
   }
   return (
     <div className="flex flex-col gap-2">
@@ -908,11 +915,11 @@ function Eventuais({ tamanho }: { tamanho: TamanhoWidget }) {
           {eventuais.slice(0, tamanho === 'M' ? 2 : 6).map((o) => (
             <li key={o.id} className="flex items-center gap-2 py-1.5">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{o.nome}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-sm">{o.nome}</TextoLinha>
+                <TextoLinha className="text-muted-foreground text-xs">
                   {clienteId ? '' : `${o.cliente} · `}
                   {o.status === 'dispensada' ? 'sem imposto no mês: não é falta' : `legal ${ddmm(o.legal)}`}
-                </span>
+                </TextoLinha>
               </span>
               <SeloStatusObrigacao status={o.status} />
               <BotaoAcoes acoes={acoes(o)} rotulo={`Ações de ${o.nome}`} />
@@ -995,7 +1002,7 @@ function SemanaCarteira() {
               return (
                 <td key={n} className="py-1 text-center">
                   {i ? (
-                    <Tooltip conteudo={`${n} · ${i.status} · legal ${ddmm(i.legal)}`}>
+                    <Tooltip conteudo={`${n} · ${i.status} · ${i.legal ? `legal ${ddmm(i.legal)}` : i.interno ? `interno ${ddmm(i.interno)}` : 'sem prazo'}`}>
                       <button type="button" aria-label={`${n} de ${c}: ${i.status}`} onClick={() => fluxos.abrirTarefa(i.id)} className={cn('inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-xs font-medium', i.status === 'entregue' && 'bg-success/15', i.status === 'atrasada' && 'bg-destructive/12 text-foreground', (i.status === 'em risco' || i.status === 'vence hoje') && 'bg-warning/15', ['pendente', 'cancelada', 'dispensada'].includes(i.status) && 'bg-sunken text-muted-foreground')}>
                         {simbolo[i.status]}
                       </button>
@@ -1033,7 +1040,7 @@ function AcoesCarteira() {
             titulo: `Cobrar ${faltando.length} pré-requisitos da carteira`,
             atividade: 'FIS-046',
             etapas: ['Separando o que falta por cliente', 'Escolhendo o contato de cada assunto', 'Montando a mensagem da régua'],
-            texto: `Preparei ${faltando.length} cobranças, uma por cliente, com o item certo. Aprove para eu enviar.`,
+            texto: `Preparei ${plural(faltando.length, 'cobrança', 'cobranças')}, uma por cliente, com o item certo. Aprove para eu enviar.`,
             cartao: { acao: { tipo: 'obrigacoes.cobrar_lote', itens: faltando.map((i) => ({ id: i.id, cliente: i.cliente, setor: i.setor, falta: i.falta })) }, resumo: `Cobrar ${faltando.length} pré-requisitos`, argumentos: [['Clientes', String(new Set(faltando.map((i) => i.cliente)).size)]] },
           })
         }
@@ -1064,5 +1071,5 @@ registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem }) => {
     if (t && t.status !== 'aguardando_cliente' && t.status !== 'concluida' && t.status !== 'cancelada') repos.tarefas.mudarStatus(i.id, 'aguardando_cliente')
   })
   loja.registrar(quem, `Aprovou a cobrança em lote de ${itens.length} pré-requisitos`)
-  loja.toast(`${itens.length} cobranças enviadas pela régua, cada uma ao contato do assunto.`, { modulo: 'crm', aba: 'conversas' }, 'Ver no CRM')
+  loja.toast(`${plural(itens.length, 'cobrança enviada', 'cobranças enviadas')} pela régua, cada uma ao contato do assunto.`, { modulo: 'crm', aba: 'conversas' }, 'Ver no CRM')
 })

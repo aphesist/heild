@@ -1,3 +1,4 @@
+import { retoques } from '@/nucleo/repositorios'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { convitesIniciais, HOJE, type ConviteApp } from './dados'
 
@@ -193,7 +194,7 @@ export interface Reenvio {
 }
 
 export function useReenvios() {
-  return usePersistente<Record<string, Reenvio>>('s10:reenvios', {})
+  return usePersistente<Record<string, Reenvio>>('s10:reenvios', retoques())
 }
 
 /* ---------- Assinaturas (06, 5.5; C2-06; D-16) ---------- */
@@ -280,7 +281,7 @@ export interface ExtraPedido {
 }
 
 export function usePedidosExtra(clienteId: string) {
-  return usePersistente<Record<string, ExtraPedido>>(`s10:pedidos:${clienteId}`, {})
+  return usePersistente<Record<string, ExtraPedido>>(`s10:pedidos:${clienteId}`, retoques())
 }
 
 /* ---------- Conversa (06, 7) ---------- */

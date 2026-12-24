@@ -56,7 +56,7 @@ export function useEfeitosCartao() {
     const texto = decisao === 'recusar' ? `Recusado: ${comentario}` : decisao === 'editar_e_aprovar' ? `Corrigido antes de aprovar: ${comentario}` : `Aprovado, com a observação: ${comentario}`
     const lista = (repos.telas.obter(CHAVE_APRENDIZADOS)?.valor as Aprendizado[] | undefined) ?? []
     const licao: Aprendizado = { integrante: String(c.extras?.integrante ?? rotuloSetorCurto[setor as SetorIntegrante] ?? setor), setor, acao: String(c.extras?.acao ?? (c.argumentos as { tipo?: string })?.tipo ?? c.ferramenta), texto, quando: new Date().toISOString(), por: usuario.nome }
-    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, licao])
+    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, licao], [])
   }
 
   function executar(cartao: string, decisao: string, comentario?: string) {

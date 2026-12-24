@@ -90,7 +90,7 @@ export function CartaoTarefa({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-muted-foreground mb-1 flex items-center gap-2 text-xs">
-            <span className="font-mono">{tarefa.codigo}</span>·<span className="truncate">{tarefa.cliente}</span>
+            <span className="shrink-0 font-mono whitespace-nowrap">{tarefa.codigo}</span>·<span className="truncate">{tarefa.cliente}</span>
           </div>
           <div className="text-sm font-medium">{tarefa.titulo}</div>
         </div>

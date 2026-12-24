@@ -7,6 +7,7 @@ import { usePode } from '@/components/kit'
 import { estadoNotas, mudarNotas } from '@/dados/s02/notas'
 import { simular } from '@/servicos/simular'
 import { aplicarCaptura, nomeCliente } from './acoes'
+import { plural } from '@/lib/plural'
 
 /** O que a pessoa pode fazer na aba Notas (vínculo ao setor Notas; Gestor reatribui e aprova). */
 export function usePodeNotas(clienteId?: string) {
@@ -69,7 +70,7 @@ export function useForcarCaptura() {
         inicio: livres.length > 1 ? `Vou ler a SEFAZ e o ADN de ${livres.length} clientes agora.` : `Vou ler a SEFAZ e o ADN de ${nomes[0]} agora, do NSU ${estadoNotas(livres[0]).captura.nsu.toLocaleString('pt-BR')} em diante.`,
         etapas: ['Consultando a distribuição de DF-e pelo NSU', 'Baixando resumos e XMLs novos', 'Lendo o ADN (NFS-e do padrão nacional)', 'Conferindo sequência, canceladas e paridade'],
         seg: 1,
-        texto: `Pronto: ${total} documentos novos${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}`,
+        texto: `Pronto: ${plural(total, 'documento novo', 'documentos novos')}${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}`,
         aviso: livres.length > 1 ? `Captura em lote: ${total} documentos novos` : undefined,
         aoTerminar: () => {
           r.dados.forEach((x) => aplicarCaptura(x.c, x.novos, origem, origem === 'forçada' ? usuario.nome : 'Notas'))

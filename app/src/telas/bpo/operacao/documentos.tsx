@@ -123,7 +123,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
       <span className="bg-sunken text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4">{iconeCanal(d.canal)}</span>
       <span className="min-w-0 flex-1 basis-56">
         <span className="block truncate" title={d.nome_arquivo}>{d.nome_arquivo}</span>
-        <span className="text-muted-foreground line-clamp-2 block text-xs">
+        <span className="text-muted-foreground line-clamp-4 text-pretty block text-xs">
           {mostrarEmpresa && e && `${e.nome} · `}
           {d.remetente} · {rotuloCanal[d.canal]} · {dataHora(d.recebido_em)}
           {typeof d.extras?.mensagem === 'string' && ` · “${d.extras.mensagem}”`}

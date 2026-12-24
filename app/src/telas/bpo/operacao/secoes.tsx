@@ -19,6 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -231,9 +232,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                 onClick={() =>
                   pedir({
                     integrante: 'i-bpo-receber',
-                    titulo: `Lembrete aos ${atrasadas.length} atrasados de ${e.nome}`,
+                    titulo: `Lembrete ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'atrasado', 'atrasados')} de ${e.nome}`,
                     cliente: e.nome,
-                    inicio: `Vou preparar um lembrete amigável aos ${atrasadas.length} clientes em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
+                    inicio: `Vou preparar um lembrete amigável ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
                     etapas: ['Lendo os vencidos no ERP', 'Escrevendo o lembrete no tom da empresa', 'Passando ao Atendimento'],
                     fim: { texto: `Lembretes prontos e enviados pelo Atendimento (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
                     efeito: { tipo: 'cobrar', clienteId: e.clienteId },
@@ -266,7 +267,7 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                     <span className="block">{c.contraparte}</span>
                     <span className="text-muted-foreground block text-xs">
                       {c.categoria} · vence {dataCurta(c.vencimento)}
-                      {c.etapa === 'atrasada' && ` · ${-diasAte(c.vencimento)} dias de atraso`}
+                      {c.etapa === 'atrasada' && ` · ${plural(-diasAte(c.vencimento), 'dia', 'dias')} de atraso`}
                     </span>
                     {c.alerta && <span className="text-muted-foreground block text-xs">{c.alerta}</span>}
                     {t && <span className="text-success-text block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}

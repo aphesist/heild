@@ -151,7 +151,7 @@ function medir(toque) {
         const n = (v) => parseFloat(v) || 0
         w = Math.max(w, b.width - n(cs.left) - n(cs.right))
         h = Math.max(h, b.height - n(cs.top) - n(cs.bottom))
-        // Área com tamanho próprio (a do .valor-editavel tem 44px centrados no toque), como no ui-lab-qa.cjs.
+        // Área centralizada por transform (o valor editável): vale o tamanho dela, não a distância até as bordas.
         w = Math.max(w, n(cs.width))
         h = Math.max(h, n(cs.height))
       }

@@ -4,10 +4,13 @@ import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { BotaoAcoes, usePode, type AcaoMenu } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, GavetaFormulario } from '@/components/ui/formulario'
+import { ValorEditavel } from '@/components/kit/valor-editavel'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from './ajustes'
 import { Tooltip } from '@/components/ui/tooltip'
 import { visivelAoCliente, type Documento, type TipoDocumento } from '@/dados/arquivos'
 import type { DocumentoAba } from '@/dados/painel'
@@ -119,10 +122,11 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
     })
   const forcar = (d: Linha) => {
     if (!d.doc) return
-    const antes = d.doc.forcarVisivel
-    loja.ajustarDocumento(d.doc.id, { forcarVisivel: !d.visivelNoApp, dados: { ...d.doc.dados, forcado_por: usuario.nome } })
-    loja.registrar(usuario.nome, `Forçou ${d.nome} como ${d.visivelNoApp ? 'oculto' : 'visível'} no app (${ctx.cliente})`)
-    loja.toastDesfazer(`${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => loja.ajustarDocumento(d.doc!.id, { forcarVisivel: antes }))
+    const { doc } = d
+    loja.fazerComDesfazer(`${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => {
+      loja.ajustarDocumento(doc.id, { forcarVisivel: !d.visivelNoApp, dados: { ...doc.dados, forcado_por: usuario.nome } })
+      loja.registrar(usuario.nome, `Forçou ${d.nome} como ${d.visivelNoApp ? 'oculto' : 'visível'} no app (${ctx.cliente})`)
+    })
   }
   const acoes = (d: Linha): AcaoMenu[] => [
     { rotulo: 'Abrir no visualizador', onSelecionar: () => abrir(d) },
@@ -167,11 +171,11 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
               <button type="button" className="hover:bg-sunken flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left" onClick={() => abrir(d)}>
                 <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{d.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha className="text-sm">{d.nome}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {d.cliente && `${d.cliente} · `}
                     {d.competencia} · {d.origem} · {d.enviadoPor}
-                  </span>
+                  </TextoLinha>
                 </span>
               </button>
               <Tooltip conteudo={`${d.visivelNoApp ? 'Visível' : 'Oculto'} no app · pasta ${d.pasta}`}>
@@ -202,11 +206,11 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
           <tbody className="divide-border/70 divide-y">
             {itens.map((d) => (
               <tr key={d.id}>
-                <td className="py-2 pr-3">
-                  <div className="flex items-center gap-2">
+                <td className="min-w-48 py-2 pr-3">
+                  <div className="flex min-w-44 items-center gap-2">
                     <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                     <div className="min-w-0">
-                      <div className="truncate">{d.nome}</div>
+                      <TextoLinha>{d.nome}</TextoLinha>
                       <div className="text-muted-foreground text-xs">
                         {d.cliente && `${d.cliente} · `}
                         {d.tipo} · <code>{d.hash}</code>
@@ -243,41 +247,30 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
   )
 }
 
-/** S02-A08: mover ou reclassificar, com o que mudou no evento. */
+/** S02-A08: mover ou reclassificar, cada valor no lugar; o evento guarda o antes e o depois. */
 function GavetaMover({ d, onFechar }: { d: Linha; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const [tipo, setTipo] = useState<TipoDocumento>(d.doc!.tipo)
-  const [pasta, setPasta] = useState(d.doc!.pasta.join('/'))
-  const [competencia, setCompetencia] = useState(d.doc!.competencia ?? '')
-  const valida = pasta.trim().length > 0 && (!competencia || /^\d{2}\/\d{4}$|^\d{4}$/.test(competencia))
+  const doc = loja.documentos.find((x) => x.id === d.doc!.id) ?? d.doc!
+  const gravar = (oQue: string, antes: string, depois: string, patch: Partial<Documento>) => {
+    loja.ajustarDocumento(doc.id, patch)
+    loja.registrar(usuario.nome, `Reclassificou ${d.nome}: ${oQue} ${antes || 'nenhuma'} → ${depois || 'nenhuma'}`)
+  }
+  const partes = (v: string) => v.split('/').map((x) => x.trim()).filter(Boolean)
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo={`Mover ou reclassificar · ${d.nome}`}
-      descricao="A mudança vale aqui e em Arquivos; o evento guarda o antes e o depois."
-      acao="Salvar"
-      acaoDesabilitada={!valida}
-      onAcao={() => {
-        const antes = d.doc!
-        const novo = { tipo, pasta: pasta.split('/').map((x) => x.trim()).filter(Boolean), competencia: competencia || undefined }
-        const diff = [antes.tipo !== novo.tipo && `tipo ${antes.tipo} → ${novo.tipo}`, antes.pasta.join('/') !== novo.pasta.join('/') && `pasta ${antes.pasta.join('/')} → ${novo.pasta.join('/')}`, (antes.competencia ?? '') !== (novo.competencia ?? '') && `competência ${antes.competencia ?? '—'} → ${novo.competencia ?? '—'}`].filter(Boolean)
-        if (!diff.length) return onFechar()
-        loja.ajustarDocumento(antes.id, novo)
-        loja.registrar(usuario.nome, `Reclassificou ${d.nome}: ${diff.join('; ')}`)
-        loja.toastDesfazer(`${d.nome}: ${diff.join('; ')}.`, () => loja.ajustarDocumento(antes.id, { tipo: antes.tipo, pasta: antes.pasta, competencia: antes.competencia }))
-        onFechar()
-      }}
-    >
-      <Campo rotulo="Tipo">{(id) => <CampoEscolha id={id} valor={tipo} onMudar={(v) => setTipo(v as TipoDocumento)} opcoes={tipos.map((t) => ({ valor: t, rotulo: t }))} />}</Campo>
-      <Campo rotulo="Pasta" ajuda="Separe as pastas com /." erro={pasta.trim() ? undefined : 'Escolha a pasta.'}>
-        {(id) => <CampoTexto id={id} valor={pasta} onMudar={setPasta} />}
-      </Campo>
-      <Campo rotulo="Competência" ajuda="MM/AAAA ou AAAA; vazio para documento permanente." erro={!competencia || /^\d{2}\/\d{4}$|^\d{4}$/.test(competencia) ? undefined : 'Use MM/AAAA ou AAAA.'}>
-        {(id) => <CampoTexto id={id} valor={competencia} onMudar={setCompetencia} placeholder="10/2026" />}
-      </Campo>
-    </GavetaFormulario>
+    <GavetaAjustes onFechar={onFechar} titulo={`Mover ou reclassificar · ${d.nome}`} descricao="Clique num valor para mudar; grava na hora, aqui e em Arquivos. O evento guarda o antes e o depois.">
+      <GrupoAjustes>
+        <Ajuste rotulo="Tipo">
+          <ValorEditavel rotulo="Tipo" valor={doc.tipo} config={{ tipo: 'escolha', opcoes: tipos.map((t) => ({ valor: t, rotulo: t })) }} onMudar={(v) => gravar('tipo', doc.tipo, v, { tipo: v as TipoDocumento })} />
+        </Ajuste>
+        <Ajuste rotulo="Pasta" ajuda="Separe as pastas com /.">
+          <ValorEditavel rotulo="Pasta" valor={doc.pasta.join('/')} config={{ tipo: 'texto', validar: (v) => (partes(v).length ? null : 'Escolha a pasta.') }} onMudar={(v) => gravar('pasta', doc.pasta.join('/'), partes(v).join('/'), { pasta: partes(v) })} />
+        </Ajuste>
+        <Ajuste rotulo="Competência" ajuda="MM/AAAA ou AAAA; vazio para documento permanente.">
+          <ValorEditavel className="tabular-nums" rotulo="Competência" valor={doc.competencia ?? ''} vazio="permanente" config={{ tipo: 'texto', placeholder: '10/2026', validar: (v) => (!v.trim() || /^\d{2}\/\d{4}$|^\d{4}$/.test(v.trim()) ? null : 'Use MM/AAAA ou AAAA.') }} onMudar={(v) => gravar('competência', doc.competencia ?? '', v.trim(), { competencia: v.trim() || undefined })} />
+        </Ajuste>
+      </GrupoAjustes>
+    </GavetaAjustes>
   )
 }
 

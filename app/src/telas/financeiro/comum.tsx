@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
+import { plural } from '@/lib/plural'
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
@@ -31,7 +32,7 @@ export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toLo
 export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
 
 /** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
-export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
+export { plural }
 
 /** As linhas da lista: os filhos do primeiro elemento (`ul`, `ol` ou a pilha de cartões). */
 const linhasDe = (el: HTMLElement) => [...(el.firstElementChild?.children ?? [])] as HTMLElement[]
@@ -145,7 +146,7 @@ export function Numero({ valor, ...resto }: ComponentProps<typeof NumeroBase>) {
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */
 export function PaginaFin({ fin, children }: { fin: Fin; children: ReactNode }) {
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">{fin.politica ? children : <Carregando rotulo="Carregando o Financeiro" linhas={6} />}</div>
     </AreaRolagem>
   )
@@ -186,7 +187,7 @@ export function CabecalhoFin({ titulo, sub, status, children, exportar = 'contra
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={fin.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-2 text-xs">{status ?? fin.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{status ?? fin.resumo}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: fin.id })}>
@@ -275,7 +276,7 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
       {(todos ? lista : lista.slice(0, TETO)).map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
-            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
+            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${plural(Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5)), 'dia', 'dias')}` : undefined }}
             onDecidir={(d) => efeitos(c.id, d)}
           />
           <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>

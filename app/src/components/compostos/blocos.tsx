@@ -1,4 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { useNumeroInteiro } from '@/hooks/useNumeroInteiro'
 import { cn } from '@/lib/utils'
 
 /** Caixa padrão de bloco de tela (mesma camada dos widgets: superfície sobre o fundo). */
@@ -10,11 +12,21 @@ export function Caixa({ children, className, ...props }: { children: ReactNode; 
   )
 }
 
+/** O número grande sozinho, numa linha só: a letra diminui quando não cabe (`useNumeroInteiro`). */
+export function NumeroInteiro({ valor, className }: { valor: ReactNode; className?: string }) {
+  const numero = useNumeroInteiro<HTMLSpanElement>(valor)
+  return (
+    <span ref={numero} className={cn('font-heading block min-w-0 font-light tabular-nums', className)}>
+      {valor}
+    </span>
+  )
+}
+
 /** Número com rótulo, para faixas de resumo. */
 export function Numero({ valor, rotulo, detalhe }: { valor: ReactNode; rotulo: string; detalhe?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col">
-      <span className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{valor}</span>
+      <NumeroInteiro valor={valor} className="text-2xl sm:text-3xl" />
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       {detalhe && <span className="text-muted-foreground text-xs">{detalhe}</span>}
     </div>
@@ -27,7 +39,7 @@ export function TituloBloco({ children, acao, descricao }: { children: ReactNode
     <header className="flex flex-wrap items-start gap-2">
       <div className="min-w-0 grow basis-40">
         <h3 className="text-sm font-medium text-balance">{children}</h3>
-        {descricao && <p className="text-muted-foreground text-xs">{descricao}</p>}
+        {descricao && <p className="text-muted-foreground text-xs">{typeof descricao === 'string' ? semQuebrarCodigo(descricao) : descricao}</p>}
       </div>
       {acao}
     </header>
@@ -49,9 +61,9 @@ export function BarraUso({ rotulo, usado, total, unidade = '' }: { rotulo: strin
   const pct = Math.min(100, Math.round((usado / total) * 100))
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{rotulo}</span>
+        <span className="whitespace-nowrap tabular-nums">
           {usado.toLocaleString('pt-BR')}
           {unidade}{' '}
           <span className="text-muted-foreground">

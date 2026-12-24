@@ -58,13 +58,13 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
       total += linhas.reduce((s, l) => s + l.valor, 0)
       if (linhas.some((l) => l.tipo === 'decimo')) decimos++
     }
-    const novo = repos.lotesFaturamento.criar({ competencia: PROXIMA_COMPETENCIA, situacao: 'preparado', quantidade: clientes.length, total, decimos, avulsos: fin.avulsos.filter((a) => a.situacao === 'a_faturar').length, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), mudancas: [`${decimos} contrato(s) com 13º`], cartao_id: null })
+    const novo = repos.lotesFaturamento.criar({ competencia: PROXIMA_COMPETENCIA, situacao: 'preparado', quantidade: clientes.length, total, decimos, avulsos: fin.avulsos.filter((a) => a.situacao === 'a_faturar').length, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), mudancas: [`${plural(decimos, 'contrato', 'contratos')} com 13º`], cartao_id: null })
     integrante.trabalhar({
       id: 'lote',
       titulo: `Preparar o lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}`,
       inicio: `Preparando as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com os contratos vigentes, os extras aceitos e os reembolsos conferidos.`,
-      etapas: [`Lendo ${clientes.length} contratos vigentes`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
-      fim: `Lote pronto: ${clientes.length} cobranças, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
+      etapas: [`Lendo ${plural(clientes.length, 'contrato vigente', 'contratos vigentes')}`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
+      fim: `Lote pronto: ${plural(clientes.length, 'cobrança', 'cobranças')}, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
       aviso: `Financeiro: lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} pronto para aprovar`,
       cartao: {
         id: `lote-${novo.id}`,
@@ -115,7 +115,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="grow basis-full text-sm font-medium sm:basis-0">Faturas</h2>
+          <h2 className="grow basis-full text-sm font-medium sm:min-w-max sm:basis-0">Faturas</h2>
           <span className="relative">
             <MagnifyingGlassIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <input aria-label="Buscar fatura ou cliente" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente ou número" className="bg-sunken/60 h-8 w-44 rounded-full pr-3 pl-8 text-sm outline-none" />
@@ -204,7 +204,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   return (
     <Caixa>
-      <Pergunta descricao={`${lote.quantidade} cobranças · ${brl(lote.total)} · ${lote.decimos} com 13º · ${lote.avulsos} extras${lote.agregado ? ` · ${lote.agregado.clientes} clientes da carteira entram só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
+      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">
@@ -289,12 +289,12 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     {
       rotulo: 'Mandar a cobrança firme (D+10)',
       motivo: atraso < 10 ? `a partir de D+10 (hoje ${rotuloDia(atraso)})` : c.regua_etapa === 'D+10' ? 'já enviada' : undefined,
-      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${atraso} dias` }, { rotulo: 'Canal', valor: 'WhatsApp e e-mail' }, { rotulo: 'Para', valor: 'financeiro e sócio' }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
+      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Canal', valor: 'WhatsApp e e-mail' }, { rotulo: 'Para', valor: 'financeiro e sócio' }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
     },
     {
       rotulo: 'Aviso formal (D+30)',
       motivo: atraso < formal ? `a partir de D+${formal}` : c.aviso_formal_em ? 'já enviado' : undefined,
-      onSelecionar: () => cartao('formal', { tipo: 'aviso_formal', cobranca_id: c.id }, 'Enviar o aviso formal', [{ rotulo: 'Atraso', valor: `${atraso} dias` }, { rotulo: 'Prazo', valor: '10 dias' }, { rotulo: 'Pausa em', valor: dataCurta(somarDias(c.vencimento, pausa)) }], 'Preparei o aviso formal com prazo de regularização e a data da pausa parcial. Documentos e obrigações nunca são retidos.', 'administrador', 'suspensao.aplicar'),
+      onSelecionar: () => cartao('formal', { tipo: 'aviso_formal', cobranca_id: c.id }, 'Enviar o aviso formal', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Prazo', valor: '10 dias' }, { rotulo: 'Pausa em', valor: dataCurta(somarDias(c.vencimento, pausa)) }], 'Preparei o aviso formal com prazo de regularização e a data da pausa parcial. Documentos e obrigações nunca são retidos.', 'administrador', 'suspensao.aplicar'),
     },
     {
       rotulo: 'Pausa parcial (D+45)',
@@ -308,7 +308,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
       motivo: !aberto ? 'fatura sem saldo em aberto' : undefined,
       onSelecionar: async () => {
         const motivo = await confirmar({ titulo: `Cancelar a ${c.numero}?`, descricao: 'Cancelar é sempre cartão (09, 8.2): o integrante prepara, uma pessoa aprova. As NFS-e são canceladas junto, e a cobrança sai do contas a receber.', acao: 'Preparar o cartão', perigo: true, exigirMotivo: true })
-        if (typeof motivo === 'string') cartao('cancelar', { tipo: 'cancelar_cobranca', cobranca_id: c.id, motivo }, `Cancelar a ${c.numero}`, [{ rotulo: 'Valor', valor: brl(c.valor, true) }, { rotulo: 'Motivo', valor: motivo }, { rotulo: 'NFS-e', valor: `${notas.filter((n) => n.situacao === 'emitida').length} canceladas junto` }], `Você pediu para cancelar a ${c.numero}. Deixei pronto: a cobrança e as notas saem juntas, e os extras voltam para faturar.`, 'gestor', 'cobranca.cancelar')
+        if (typeof motivo === 'string') cartao('cancelar', { tipo: 'cancelar_cobranca', cobranca_id: c.id, motivo }, `Cancelar a ${c.numero}`, [{ rotulo: 'Valor', valor: brl(c.valor, true) }, { rotulo: 'Motivo', valor: motivo }, { rotulo: 'NFS-e', valor: `${plural(notas.filter((n) => n.situacao === 'emitida').length, 'cancelada', 'canceladas')} junto` }], `Você pediu para cancelar a ${c.numero}. Deixei pronto: a cobrança e as notas saem juntas, e os extras voltam para faturar.`, 'gestor', 'cobranca.cancelar')
       },
     },
   ]
@@ -519,7 +519,7 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
           <span className="tabular-nums">{brl(calc.multa, true)}</span>
         </li>
         <li className="flex justify-between">
-          <span>Juros ({calc.dias} dias)</span>
+          <span>Juros ({plural(calc.dias, 'dia', 'dias')})</span>
           <span className="tabular-nums">{brl(calc.juros, true)}</span>
         </li>
         <li className="flex justify-between font-medium">
@@ -586,7 +586,7 @@ function Acordo({ c, max, onFechar, onPreparar }: { c: Cobranca; max: { parcelas
   const fora = parcelas > max.parcelas || desconto > max.desconto
   const total = c.valor * (1 - desconto / 100)
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${max.parcelas} parcelas e ${max.desconto}% de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
+    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${plural(max.parcelas, 'parcela', 'parcelas')} e ${max.desconto}% de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
       <Deslizante rotulo="Parcelas" valor={parcelas} onMudar={setParcelas} min={1} max={12} formatar={(v) => `${v}×`} />
       <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => `${v}%`} />
       <Campo rotulo="Primeira parcela">{(id) => <CampoEscolha id={id} valor={primeira} onMudar={setPrimeira} opcoes={[3, 5, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
@@ -829,7 +829,7 @@ function Provedor({ fin }: { fin: Fin }) {
           </Button>
           {estado.s === 'ok' && (
             <>
-              <span className="text-sm">{estado.n} convites enviados pelo app; a autorização é do cliente, no banco dele.</span>
+              <span className="text-sm">{plural(estado.n ?? 0, 'convite enviado', 'convites enviados')} pelo app; a autorização é do cliente, no banco dele.</span>
               <SeloDemonstracao fonte={estado.fonte} />
             </>
           )}

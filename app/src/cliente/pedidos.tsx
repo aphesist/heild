@@ -105,14 +105,17 @@ export function Pedidos({ ctx }: { ctx: Ctx }) {
         const st = statusPedido(t, extras[t.id])
         return (
           <button key={t.id} type="button" onClick={() => ctx.ir('pedidos', t.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{t.titulo}</span>
-              <span className="text-muted-foreground block text-xs">
-                nº {t.id.toUpperCase()} · {nomeSetor[t.setor] ?? t.setor}
-                {extras[t.id]?.previsao && t.status !== 'concluida' && t.status !== 'cancelada' ? ` · previsão ${extras[t.id].previsao}` : ''}
+            {/* Sem largura para o nome, o selo desce: o nome do pedido nunca fica espremido. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="min-w-0 flex-1 basis-44">
+                <span className="block truncate text-sm font-medium" title={t.titulo}>{t.titulo}</span>
+                <span className="text-muted-foreground block text-xs">
+                  nº {t.id.toUpperCase()} · {nomeSetor[t.setor] ?? t.setor}
+                  {extras[t.id]?.previsao && t.status !== 'concluida' && t.status !== 'cancelada' ? ` · previsão ${extras[t.id].previsao}` : ''}
+                </span>
               </span>
+              <Selo tom={st.tom}>{st.rotulo}</Selo>
             </span>
-            <Selo tom={st.tom}>{st.rotulo}</Selo>
             <CaretRightIcon className="text-muted-foreground size-4 shrink-0" />
           </button>
         )

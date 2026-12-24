@@ -3,14 +3,16 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { semQuebrarCodigo, TextoLinha, temDado } from '@/components/compostos/texto-linha'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
-import { BarraLote, CaixaSelecao, Celula, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
+import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
 import { nomeCurtoAtividade } from '@/dados/atividades-s04'
 import type { StatusTarefa, Tarefa as TarefaTela } from '@/dados/tipos'
 import { useAparencia } from '@/hooks/useAparencia'
+import { useTamanhoWidget } from '@/components/widgets/widget'
 import { cn } from '@/lib/utils'
 import { tarefaParaTela } from '@/nucleo/mapeadores'
 import { repos } from '@/nucleo/repositorios'
@@ -80,6 +82,7 @@ export function ListaTarefas({
   const f = { ...filtroInicial, ...filtro }
   const setFiltro = (p: Partial<Filtro>) => setFiltroBruto({ ...f, ...p })
   const [aberta, setAberta] = useState<string | null>(null)
+  const media = useTamanhoWidget() === 'XL'
   const gere = usuario.papel === 'administrador' || (setor ? permissoes.gere.includes(setor) : permissoes.gere.length > 0)
 
   const responsaveis = useMemo(() => Array.from(new Set(tarefas.map((t) => responsavelE(t)?.nome).filter(Boolean))) as string[], [tarefas])
@@ -121,20 +124,22 @@ export function ListaTarefas({
             return (
               <button key={v} role="tab" aria-selected={f.visao === v} type="button" title={nomesVisao[v]} onClick={() => setFiltro({ visao: v })} className={cn('flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs', f.visao === v ? 'bg-background shadow-xs font-medium' : 'text-muted-foreground hover:text-foreground')}>
                 <I className="size-3.5" />
-                <span className={cn(compacta && 'sr-only @lg:not-sr-only')}>{nomesVisao[v]}</span>
+                <span className={'sr-only @3xl:not-sr-only'}>{nomesVisao[v]}</span>
               </button>
             )
           })}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        {/* Estreito: as visões e o "+" na primeira linha, os filtros lado a lado na segunda. */}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5 @max-md:contents">
+          <span aria-hidden className="order-1 hidden basis-full @max-md:block" />
           {f.visao !== 'revisao' && (
             <>
-              <FiltroSelect rotulo="Status" valor={f.status} onMudar={(v) => setFiltro({ status: v as Filtro['status'] })} opcoes={[{ valor: 'abertas', rotulo: 'abertas' }, ...(Object.keys(rotuloStatus) as StatusTarefa[]).map((s) => ({ valor: s, rotulo: rotuloStatus[s] })), { valor: 'todas', rotulo: 'todas' }]} />
-              <FiltroSelect rotulo="Responsável" valor={f.responsavel} onMudar={(v) => setFiltro({ responsavel: v })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'eu', rotulo: 'eu' }, { valor: 'integrante', rotulo: 'integrantes' }, { valor: 'sem', rotulo: 'sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
+              <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Status" valor={f.status} onMudar={(v) => setFiltro({ status: v as Filtro['status'] })} opcoes={[{ valor: 'abertas', rotulo: 'abertas' }, ...(Object.keys(rotuloStatus) as StatusTarefa[]).map((s) => ({ valor: s, rotulo: rotuloStatus[s] })), { valor: 'todas', rotulo: 'todas' }]} />
+              <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Responsável" valor={f.responsavel} onMudar={(v) => setFiltro({ responsavel: v })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'eu', rotulo: 'eu' }, { valor: 'integrante', rotulo: 'integrantes' }, { valor: 'sem', rotulo: 'sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
               {!compacta && (
                 <>
-                  <FiltroSelect rotulo="Prazo" valor={f.prazo} onMudar={(v) => setFiltro({ prazo: v as Filtro['prazo'] })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'hoje', rotulo: 'hoje' }, { valor: 'semana', rotulo: 'esta semana' }, { valor: 'atrasadas', rotulo: 'atrasadas' }]} />
-                  <FiltroSelect rotulo="Origem" valor={f.origem} onMudar={(v) => setFiltro({ origem: v as Filtro['origem'] })} opcoes={[{ valor: 'todas', rotulo: 'todas' }, ...Object.entries(rotuloOrigem).map(([valor, rotulo]) => ({ valor, rotulo }))]} />
+                  <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Prazo" valor={f.prazo} onMudar={(v) => setFiltro({ prazo: v as Filtro['prazo'] })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'hoje', rotulo: 'hoje' }, { valor: 'semana', rotulo: 'esta semana' }, { valor: 'atrasadas', rotulo: 'atrasadas' }]} />
+                  <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Origem" valor={f.origem} onMudar={(v) => setFiltro({ origem: v as Filtro['origem'] })} opcoes={[{ valor: 'todas', rotulo: 'todas' }, ...Object.entries(rotuloOrigem).map(([valor, rotulo]) => ({ valor, rotulo }))]} />
                   <Alternar rotulo="só com pendência" ligado={f.soPendencia} onMudar={(v) => setFiltro({ soPendencia: v })} />
                   <Alternar rotulo="só com cartão" ligado={f.soCartao} onMudar={(v) => setFiltro({ soCartao: v })} />
                 </>
@@ -142,7 +147,7 @@ export function ListaTarefas({
             </>
           )}
           {onNova && (
-            <Button size="icon-sm" variant="outline" onClick={onNova} aria-label="Nova tarefa" title="Nova tarefa">
+            <Button size="icon-sm" variant="outline" className="@max-md:ml-auto" onClick={onNova} aria-label="Nova tarefa" title="Nova tarefa">
               <PlusIcon />
             </Button>
           )}
@@ -151,9 +156,10 @@ export function ListaTarefas({
 
       {f.visao === 'lista' && (
         <>
-          <ListaColunas rotulo="Tarefas" colunas={colunasTarefas} classeCabecalho="px-1">
+          {/* No widget largo cabem quatro colunas, não sete: a linha fica numa altura só. Abaixo da quebra, o cabeçalho de uma coluna não diz nada. */}
+          <ListaColunas rotulo="Tarefas" colunas={media ? colunasTarefasMedia : colunasTarefas} quebra={media ? 'media' : 'larga'} classeCabecalho={cn('px-1', media ? '@max-[40rem]:hidden!' : '@max-[56rem]:hidden!')}>
             {mostradas.map((t) => (
-              <LinhaTarefa key={t.id} t={t} cliente={cliente ? undefined : nomeClienteE(t, clientes)} filhas={filhasDe(t.id)} aberta={aberta === t.id} onPrevia={() => setAberta(aberta === t.id ? null : t.id)} onAbrir={() => fluxos.abrirTarefa(t.id)} />
+              <LinhaTarefa key={t.id} t={t} media={media} cliente={cliente ? undefined : nomeClienteE(t, clientes)} filhas={filhasDe(t.id)} aberta={aberta === t.id} onPrevia={() => setAberta(aberta === t.id ? null : t.id)} onAbrir={() => fluxos.abrirTarefa(t.id)} />
             ))}
           </ListaColunas>
           {mostradas.length === 0 && <EstadoVazio titulo={`Nenhuma tarefa ${f.status === 'abertas' ? 'aberta ' : ''}${setor ? 'deste setor ' : ''}para ${cliente ?? 'a carteira'}.`} descricao="Mude os filtros ou crie uma tarefa." />}
@@ -194,15 +200,18 @@ export const colunasTarefas: ColunaLista[] = [
   { rotulo: 'Status', largura: 'conteudo', alinhar: 'fim', abaixo: true },
 ]
 
+/** As quatro que cabem no widget XL (o resto está na segunda linha do título e na pré-visualização). */
+const colunasTarefasMedia: ColunaLista[] = [colunasTarefas[0], colunasTarefas[1], colunasTarefas[4], colunasTarefas[6]]
+
 /** Linha com pré-visualização (não inicia o tempo) e ação de um toque. */
-export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: { t: TarefaE; cliente?: string; filhas: TarefaE[]; aberta: boolean; onPrevia: () => void; onAbrir: () => void }) {
+export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbrir }: { t: TarefaE; media?: boolean; cliente?: string; filhas: TarefaE[]; aberta: boolean; onPrevia: () => void; onAbrir: () => void }) {
   const executar = useAcao()
   const fluxos = useFluxos()
   const cartao = cartaoPendenteE(t)
   const feitas = filhas.filter((x) => x.status === 'concluida').length
   const rapida = t.status === 'a_fazer' ? { rotulo: 'Iniciar', icone: <PlayIcon />, f: () => executar(() => acoesTarefa.iniciar(t.id), { sucesso: 'Iniciada' }) } : t.status === 'aguardando_cliente' ? { rotulo: 'Cobrar', icone: <PaperPlaneTiltIcon />, f: onAbrir } : t.status === 'em_revisao' ? { rotulo: 'Revisar', icone: <EyeIcon />, f: onAbrir } : !statusFinal(t.status) ? { rotulo: 'Concluir', icone: <CheckIcon />, f: () => executar(() => acoesTarefa.concluir(t.id), { sucesso: 'Concluída' }) } : null
   return (
-    <div className="border-border/60 border-b last:border-b-0">
+    <GrupoColunas className="border-border/60 border-b last:border-b-0">
       <LinhaColunas className="hover:bg-accent/50 rounded-md px-1 py-2">
         <button type="button" onClick={onPrevia} aria-expanded={aberta} aria-label={`Pré-visualizar ${t.titulo}`} className="text-muted-foreground hover:text-foreground cursor-pointer rounded p-0.5">
           {aberta ? <CaretDownIcon className="size-3.5" /> : <CaretRightIcon className="size-3.5" />}
@@ -210,38 +219,47 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
         <button type="button" role="cell" onClick={onAbrir} className="min-w-0 cursor-pointer text-left">
           <span className="flex items-center gap-1.5 text-sm">
             {filhas.length > 0 && <TreeStructureIcon className="text-muted-foreground size-3.5 shrink-0" aria-label="raiz de trilha" />}
-            <span className="truncate" title={t.titulo}>
+            <TextoLinha title={t.titulo}>
               {t.titulo}
-            </span>
+            </TextoLinha>
             {filhas.length > 0 && (
               <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                 · {feitas} de {filhas.length}
               </span>
             )}
           </span>
-          <span className="text-muted-foreground block truncate text-xs">
+          <TextoLinha className="text-muted-foreground text-xs">
             {cliente ? `${cliente} · ` : ''}
-            <span className="@4xl:hidden">
-              {t.atividade_id} · {diaMes(prazoE(t))}
+            {/* Sem a coluna de prazo (`media`), o prazo mora aqui em qualquer largura. */}
+            <span className={cn(!media && '@4xl:hidden')}>
+              {semQuebrarCodigo(t.atividade_id)} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
+              {t.prazo_legal && t.prazo_legal !== prazoE(t) ? ` · legal ${diaMes(t.prazo_legal)}` : ''}
             </span>
-            {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
-          </span>
+            {/* Na linha estreita, a competência só sai se o título já a diz. */}
+            {t.competencia ? <span className={cn(t.titulo.includes(t.competencia) && 'hidden @4xl:inline')}>{media ? ' · ' : <span className="@4xl:hidden"> · </span>}competência {t.competencia}</span> : null}
+          </TextoLinha>
         </button>
+        {!media && (
+          <>
         <Celula coluna={colunasTarefas[2]} className="text-muted-foreground text-xs">
-          <span className="min-w-0 truncate" title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
+          <TextoLinha title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
             <span className="font-mono">{t.atividade_id}</span> {nomeCurtoAtividade(t.atividade_id)}
-          </span>
+          </TextoLinha>
         </Celula>
         <Celula coluna={colunasTarefas[3]} className={cn('text-xs tabular-nums', atrasadaE(t) ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
           {diaMes(t.prazo_interno)}
           {t.prazo_legal && t.prazo_legal !== t.prazo_interno ? ` · ${diaMes(t.prazo_legal)}` : ''}
         </Celula>
+          </>
+        )}
         <Celula coluna={colunasTarefas[4]}>
           <ResponsavelDe t={t} />
         </Celula>
+        {!media && (
         <Celula coluna={colunasTarefas[5]} className="text-muted-foreground text-xs">
           {rotuloOrigem[t.origem]} · {diasNoStatus(t)} d
         </Celula>
+        )}
         <Celula coluna={colunasTarefas[6]}>
           {cartao && <Orb reacao="needs" tamanho={16} extras={false} cutucavel={false} cor="var(--warning)" rotulo="Cartão pendente" />}
           <StatusE t={t} />
@@ -256,7 +274,7 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
         <div className="bg-sunken/50 mb-2 ml-6 grid gap-2 rounded-md p-3 text-xs sm:grid-cols-2">
           <span>
             <span className="text-muted-foreground">Atividade: </span>
-            {t.atividade_id} · {nomeCurtoAtividade(t.atividade_id)}
+            {[t.atividade_id, nomeCurtoAtividade(t.atividade_id)].filter(Boolean).join(' · ')}
           </span>
           <span>
             <span className="text-muted-foreground">Status: </span>
@@ -265,8 +283,8 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
           <span>
             <span className="text-muted-foreground">Prazos: </span>interno {diaMes(t.prazo_interno)} · legal {diaMes(t.prazo_legal)}
           </span>
-          <span className="flex items-center gap-1">
-            <span className="text-muted-foreground">Responsável: </span>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="text-muted-foreground shrink-0">Responsável:</span>
             <ResponsavelDe t={t} />
           </span>
           {t.aguardando_detalhe?.itens?.length ? (
@@ -288,7 +306,7 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
           </div>
         </div>
       )}
-    </div>
+    </GrupoColunas>
   )
 }
 
@@ -333,15 +351,14 @@ export function PorResponsavel({ tarefas, setor, gere }: { tarefas: TarefaE[]; s
             if (!t || coluna === 'sem') return
             const [tipo, ref] = coluna.split(':')
             const r = tipo === 'integrante' ? { tipo: 'integrante' as const, id: `i-${ref}`, nome: aparencia({ setor: ref as SetorIntegrante }).nome, setor: ref as SetorIntegrante } : { tipo: 'pessoa' as const, id: ref, nome: repos.usuarios.obter(ref)?.nome ?? ref }
-            const antes = repos.tarefas.obter(id)
-            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: () => antes && repos.tarefas.reverter(antes) })
+            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: true })
             void loja
           }}
           render={(t) => (
             <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="bg-card flex w-full cursor-pointer flex-col gap-1 rounded-md border px-2.5 py-2 text-left text-xs">
-              <span className="line-clamp-2 text-sm">{t.titulo}</span>
+              <span className={cn('text-sm', !temDado(t.titulo) && 'line-clamp-2')} title={t.titulo}>{t.titulo}</span>
               <span className="text-muted-foreground flex items-center gap-1">
-                <span className="font-mono">{t.atividade_id}</span> · {diaMes(prazoE(t))}
+                <span className="font-mono">{t.atividade_id}</span> · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
                 <span className="ml-auto">
                   <StatusE t={t} />
                 </span>
@@ -385,11 +402,11 @@ export function FilaRevisao({ tarefas }: { tarefas: TarefaE[] }) {
               <li key={t.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-md px-2.5 py-2 text-sm">
                 <CaixaSelecao rotulo={`Selecionar ${t.titulo}`} marcado={sel.marcado(t.id)} onMudar={(i) => sel.alternar(t.id, i)} />
                 <button type="button" className="min-w-0 grow basis-40 cursor-pointer text-left" onClick={() => fluxos.abrirTarefa(t.id)}>
-                  <span className="block truncate">{t.titulo}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  <TextoLinha>{t.titulo}</TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {nomeClienteE(t, clientes)} · enviada por {String(t.extras?.enviada_revisao_por ?? responsavelE(t)?.nome ?? 'integrante')}
                     {t.extras?.resultado ? ` · evidência: ${String(t.extras.resultado)}` : ''}
-                  </span>
+                  </TextoLinha>
                 </button>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => acoesTarefa.aprovarRevisao(t.id), { sucesso: 'Aprovada e concluída' })}>
                   <CheckIcon /> Aprovar

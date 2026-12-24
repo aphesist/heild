@@ -84,7 +84,7 @@ type Aberto =
  * diz. Na primeira vez só abre o item (tarefa, ficha): o módulo e a aba já
  * nasceram do endereço na Plataforma.
  */
-function SincronizarRota() {
+function SincronizarRota({ fecharItem }: { fecharItem: () => void }) {
   const hash = useHash()
   const nav = useNavegacao()
   const primeira = useRef(true)
@@ -100,7 +100,10 @@ function SincronizarRota() {
     // Lê o endereço de agora (no modo estrito o efeito roda de novo com o valor antigo da renderização).
     const atual = window.location.hash
     if (atual !== hash) return
-    if (d && atual !== rotaAtual()) nav.irPara(d)
+    if (!d || atual === rotaAtual()) return
+    // O endereço mudou por fora (Voltar, link) e não fala de tarefa, ficha nem trilha: a gaveta delas não fica para trás.
+    if (!d.tarefa && !d.ficha && !d.trilha) fecharItem()
+    nav.irPara(d)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hash])
   return null
@@ -157,7 +160,7 @@ export function FluxosProvider({ children }: { children: ReactNode }) {
   return (
     <NavegacaoProvider value={navInterna}>
       <Ctx.Provider value={fluxos}>
-        <SincronizarRota />
+        <SincronizarRota fecharItem={() => setAberto((a) => (a && ['tarefa', 'ficha', 'trilha'].includes(a.tipo) ? null : a))} />
         {children}
         {aberto?.tipo === 'tarefa' && (
           <FichaTarefa

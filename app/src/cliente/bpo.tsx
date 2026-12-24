@@ -15,6 +15,7 @@ import { ErroServico, servicos } from '@/servicos'
 import { FluxoMensal } from '@/telas/financeiro/pecas'
 import { agoraBpo, aprovadoresPara, contaAberta, dataHora, diasAte, quando, useEmpresaBpo } from '@/telas/bpo/dados'
 import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
+import { concorda, plural } from '@/lib/plural'
 
 /*
  * S08 · Contrato C10: as telas do BPO no app do cliente (S08-T10). Continua
@@ -218,7 +219,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
                 rotulo="Contas a pagar neste lote"
                 valor={mantidas}
                 config={{ tipo: 'multipla', outra: false, opcoes: l.itens.map((i) => ({ valor: i.conta, rotulo: `${i.fornecedor} · ${brl(i.valor)}` })) }}
-                formatar={(v) => `${v.length} de ${l.itens.length} contas`}
+                formatar={(v) => `${v.length} de ${plural(l.itens.length, 'conta', 'contas')}`}
                 desfazer={false}
                 onMudar={(v) => {
                   if (!v.length) throw new Error('Deixe ao menos uma conta, ou recuse o lote.')
@@ -235,7 +236,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
       {aberto && e && <EscalonamentoApp l={l} e={e} />}
       <p className="text-muted-foreground text-xs">
         Preparado por {l.preparado_por} · conferido por {l.conferido_por}
-        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} aprovam`}
+        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} ${concorda(podem.length, 'aprova', 'aprovam')}`}
       </p>
 
       {aberto && !jaAprovei && posso && !recusando && !zap && (

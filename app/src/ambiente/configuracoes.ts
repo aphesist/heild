@@ -28,7 +28,7 @@ export function useEscritorioCfg(): [EscritorioCfg, (v: EscritorioCfg | ((x: Esc
       segundoFator: c.segundo_fator ?? padrao.segundoFator,
       modoBpo: linha.modo_bpo,
       resumoHora: (c.resumo_hora as string | undefined) ?? padrao.resumoHora,
-      silencio: (c.silencio as EscritorioCfg['silencio'] | undefined) ?? padrao.silencio,
+      silencio: { ...padrao.silencio, ...(c.silencio as Partial<EscritorioCfg['silencio']> | undefined) },
     }
   }, [linha])
   const definir = (v: EscritorioCfg | ((x: EscritorioCfg) => EscritorioCfg)) => {
@@ -44,7 +44,7 @@ export function useEscritorioCfg(): [EscritorioCfg, (v: EscritorioCfg | ((x: Esc
       carteira_ligada: n.carteiraLigada,
       modo_bpo: n.modoBpo,
       configuracao: { ...linha.configuracao, segundo_fator: n.segundoFator, resumo_hora: n.resumoHora, silencio: n.silencio },
-    })
+    }, { padrao: { configuracao: { ...linha.configuracao, segundo_fator: e.segundoFator, resumo_hora: e.resumoHora, silencio: e.silencio } } })
   }
   return [e, definir]
 }

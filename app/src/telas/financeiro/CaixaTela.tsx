@@ -130,8 +130,7 @@ export function CaixaTela() {
                         aria-label={`Excluir o cenário ${c.nome}`}
                         onClick={async () => {
                           if (!(await confirmar({ titulo: `Excluir o cenário “${c.nome}”?`, acao: 'Excluir', perigo: true }))) return
-                          const antes = executar(() => repos.cenariosCaixa.excluir(c.id))
-                          if (antes) executar(() => undefined, { sucesso: 'Cenário excluído.', desfazer: () => repos.cenariosCaixa.reverter(antes) })
+                          executar(() => repos.cenariosCaixa.excluir(c.id), { sucesso: 'Cenário excluído.', desfazer: true })
                         }}
                       >
                         <TrashIcon />

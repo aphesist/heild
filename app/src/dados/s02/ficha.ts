@@ -42,12 +42,15 @@ const fichaDoBanco = (clienteId: string): FichaCliente | undefined => {
   return (c?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[clienteId] : undefined)
 }
 
+/** A entrega com o padrão completando o que falta (o digital). */
+export const entregaDe = (f?: { entrega?: Partial<PreferenciaEntrega> }): PreferenciaEntrega => ({ modo: 'digital', ...f?.entrega })
+
 /**
  * Preferência de entrega do cliente (A72, C2-09), para o Societário e as
  * tarefas de entrega física. Sem preferência: digital.
  */
 export function preferenciaEntrega(clienteId: string): PreferenciaEntrega {
-  return fichaDoBanco(clienteId)?.entrega ?? { modo: 'digital' }
+  return entregaDe(fichaDoBanco(clienteId))
 }
 
 /** Frase curta: "Malote com protocolo · às sextas". */
@@ -73,7 +76,7 @@ export function diffFicha(antes: FichaCliente, depois: FichaCliente, servicos: S
   const nomesAntes = antes.contatos.map((c) => c.nome)
   const nomesDepois = depois.contatos.map((c) => c.nome)
   for (const c of depois.contatos) {
-    const a = antes.contatos.find((x) => x.nome === c.nome)
+    const a = antes.contatos.find((x) => (c.id && x.id ? x.id === c.id : x.nome === c.nome))
     if (!a) {
       m.push(`incluiu o contato ${c.nome} (${c.papel})`)
       continue
@@ -95,8 +98,8 @@ export function diffFicha(antes: FichaCliente, depois: FichaCliente, servicos: S
   }
   const sv = new Set([...Object.keys(antes.servicos ?? {}), ...Object.keys(depois.servicos ?? {})])
   for (const k of sv) if ((antes.servicos?.[k] ?? 'disponivel') !== (depois.servicos?.[k] ?? 'disponivel')) m.push(`serviço ${k}: ${antes.servicos?.[k] ?? 'disponivel'} → ${depois.servicos?.[k] ?? 'disponivel'}`)
-  const ea = antes.entrega ? resumoEntrega(antes.entrega) : rotuloModoEntrega.digital
-  const ed = depois.entrega ? resumoEntrega(depois.entrega) : rotuloModoEntrega.digital
+  const ea = resumoEntrega(entregaDe(antes))
+  const ed = resumoEntrega(entregaDe(depois))
   if (ea !== ed || (antes.entrega?.observacao ?? '') !== (depois.entrega?.observacao ?? '')) m.push(`entrega: ${ea} → ${ed}`)
   return m
 }

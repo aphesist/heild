@@ -11,6 +11,8 @@ import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type R
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
 
 export * from './contexto'
+export * from './desfazer'
+export { retoques } from '../banco/diario'
 export * from './repositorio'
 export * from './s06-timesheet'
 export { ehGestorBpo, eventoBpo } from './bpo'
@@ -128,9 +130,14 @@ export class RepositorioNotificacoes extends Repositorio<'notificacao'> {
 /* ---------- Estado de tela: chave e valor, sem evento ---------- */
 
 export class RepositorioTela extends Repositorio<'registro_tela'> {
-  lembrar(chave: string, valor: unknown) {
+  /**
+   * `inicial`: o que a tela mostrava antes da primeira gravação (o "Desfazer" volta a ele).
+   * Obrigatório: sem ele, desfazer a primeira mudança levaria junto o que veio depois.
+   */
+  lembrar(chave: string, valor: unknown, inicial: unknown) {
     const atual = this.obter(chave)
     banco.transacao((tx) => tx.gravar('registro_tela', { ...(atual ?? { id: chave, escritorio_id: banco.escritorioId ?? '', criado_em: agora() }), valor, atualizado_em: agora() }))
+    banco.anotarInicial(chave, inicial, atual?.valor)
   }
   esquecer(chave: string) {
     if (this.obter(chave)) banco.transacao((tx) => tx.remover('registro_tela', chave))

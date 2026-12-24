@@ -30,6 +30,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useAcoesInternas, usePresenca, rotuloPresenca, type DadosEnvio, type Presenca } from '@/ambiente/interna'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { FormularioModal, SeloDemonstracao, useFormulario } from '@/components/kit'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -40,6 +41,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { Tooltip } from '@/components/ui/tooltip'
 import { dadoSensivel, extrasDe, linkReuniao, partesDoTexto, quando, type Citacao, type Mencao } from '@/dados/interna'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import type { PedidoNovaTarefa } from '@/dados/tipos'
 import type { ConversaInterna, Id, MensagemInterna } from '@/nucleo/modelo/entidades'
@@ -122,15 +124,15 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       type="button"
       onClick={abrir}
       disabled={!pode}
-      className={cn('bg-raised shadow-contorno flex max-w-xs items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
+      className={cn('bg-raised shadow-contorno flex w-fit max-w-[min(20rem,100%)] items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
     >
       <span className="bg-sunken text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full">
         <Icone className="size-3.5" />
       </span>
       <span className="min-w-0">
         <span className="text-muted-foreground block text-xs tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
-        <span className="block truncate font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</span>
-        {pode && tarefa && <span className="text-muted-foreground block truncate">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</span>}
+        <TextoLinha className="font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</TextoLinha>
+        {pode && tarefa && <TextoLinha className="text-muted-foreground">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</TextoLinha>}
       </span>
     </button>
   )
@@ -145,10 +147,10 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
   return (
     <div className="flex flex-wrap gap-2">
       {anexos.map((a) => (
-        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
-          <PaperclipIcon className="text-muted-foreground size-3.5" />
+        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
+          <PaperclipIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
-          <span className="text-muted-foreground">{a.tamanho}</span>
+          <span className="text-muted-foreground shrink-0 whitespace-nowrap">{a.tamanho}</span>
         </button>
       ))}
     </div>
@@ -551,6 +553,8 @@ function useSugestoes() {
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMoverParaTarefa, placeholder }: { conversa: ConversaInterna; respondeA?: Id | null; compacto?: boolean; onEnviado?: () => void; onMoverParaTarefa: (texto: string) => void; placeholder?: string }) {
+  // O campo fica no canto de baixo: os avisos sobem a altura dele e não cobrem o enviar.
+  const refCampo = useDesvioCampo()
   const loja = useLoja()
   const acoes = useAcoesInternas()
   const sugestoes = useSugestoes()
@@ -616,7 +620,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
     }
   }
   return (
-    <div className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
+    <div ref={refCampo} className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
       {lista.length > 0 && (
         <AreaRolagem as="ul" role="listbox" aria-label={gatilho?.[1] === '@' ? 'Mencionar' : 'Citar'} className="bg-popover shadow-lg absolute right-3 bottom-full left-3 z-20 mb-1 flex max-h-72 flex-col rounded-lg border p-1">
           <li className="text-muted-foreground px-3 py-1 text-xs">{gatilho?.[1] === '@' ? 'Mencionar pessoa, equipe ou integrante' : 'Citar cliente, tarefa, obrigação ou documento'}</li>
@@ -624,8 +628,8 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
             <li key={s.chave} role="option" aria-selected={i === sel}>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
                 <span className="text-muted-foreground flex size-5 items-center justify-center">{s.icone}</span>
-                <span className="min-w-0 flex-1 truncate">{s.rotulo}</span>
-                <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{s.detalhe}</span>
+                <TextoLinha className="flex-1">{s.rotulo}</TextoLinha>
+                <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{s.detalhe}</TextoLinha>
               </button>
             </li>
           ))}

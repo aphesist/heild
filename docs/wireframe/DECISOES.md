@@ -1560,6 +1560,59 @@ Formato de cada registro:
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** pedido da coordenação.
 
+#### 2026-12-23 · WF-QA-A · Edição no lugar também na manipulação do painel
+
+- **Decisão:** as alças do widget (mover em cima, tamanho no canto, menu nos três pontos) aparecem ao passar o mouse, no foco ou no toque longo, sem entrar num modo; "Organizar" fica para adicionar, ver tudo de uma vez e restaurar. No celular não há arrasto: o menu do widget move e muda o tamanho. Tudo tem "Desfazer", inclusive restaurar o padrão.
+- **Por quê:** é a regra do adendo (o valor se muda onde está). No celular o toque longo brigaria com a rolagem da página.
+- **Telas e ações:** Início › Visão geral e todas as abas do Painel.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/widgets/{grade,widget}.tsx`, `components/widgets/tipos.ts`, `index.css`.
+- **Situação:** decidida pela coordenação (23/12/2026).
+
+#### 2026-12-23 · WF-QA-A · O que é edição no lugar e o que continua formulário
+
+- **Decisão:** mudar um valor é sempre no lugar. Continua em formulário o que não é mudar um valor: criar, propor, contestar, o que nasce como versão com vigência (custo-hora, perfil, declarações estaduais) e a decisão que ensina o integrante (corrigir de-para e classificação, calibrar). Gavetas que só juntam ajustes (Timesheet, tempos padrão, integrante) ficam sem "Salvar": cada valor grava sozinho.
+- **Por quê:** essas ações pedem vários campos coerentes entre si e um motivo; gravar campo a campo criaria versões pela metade.
+- **Telas e ações:** ficha do cliente, Notas (configuração de captura), Societário (digitação), Contábil (lista mensal), documentos, Tarefas e trilhas, Timesheet, integrante.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (`telas/painel/ajustes.tsx` é do grupo).
+- **Situação:** decidida pela coordenação (23/12/2026).
+
+#### 2026-12-23 · WF-QA-A · Seletor de hora, limpar na data e cor livre no kit
+
+- **Decisão:** `ValorEditavel` ganha o tipo `hora` (aceita "8", "830", "8h30"), `limpar` na data e na competência (o botão leva o nome do que fica no lugar, por exemplo "Fora do paralelo") e `livre` na cor.
+- **Por quê:** eram as três peças que faltavam para tirar as últimas gavetas de edição; pedido da coordenação nesta onda.
+- **Telas e ações:** Timesheet (início e fim do lançamento, janelas de trabalho). `limpar` e a cor livre estão no Lab, prontos para as telas de BPO e de tema.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/*`, `lab/fichas-edicao.tsx`.
+- **Situação:** decidida pela coordenação (as peças); o desenho segue na proposta 7 do design system.
+
+#### 2026-12-23 · WF-QA-A · Dado de demonstração não aparece em outro escritório
+
+- **Decisão:** a semente de uma coleção (certificados, acessos, licenças, notas) só entra com os clientes que o escritório tem; a Folha da carteira também. Sem nenhum, o widget mostra o vazio com o próximo passo. Obrigação sem prazo legal conta pelo prazo interno em todos os lugares (contador, ordem e selo), e obrigação aberta sem competência aparece em qualquer competência.
+- **Por quê:** o Horizonte mostrava "c4" no lugar do nome, linhas sem cliente e "0 vencidas" ao lado de uma obrigação "atrasada".
+- **Telas e ações:** Painel › Societário, Notas, DP e Obrigações na visão de carteira.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/s02/colecao.ts`.
+- **Situação:** decidida pela coordenação (23/12/2026).
+
+#### 2026-12-23 · WF-QA-A · O botão Chat sobe acima do campo no Assistente e no Time
+
+- **Decisão:** Assistente e Time registram a altura do campo de escrever em `--desvio-campo`, como o CRM já fazia; o botão Chat e os avisos ficam acima dele.
+- **Por quê:** em 1024 e 768 o botão cobria o microfone, a ajuda e o enviar. O detector passou a acusar controle coberto.
+- **Telas e ações:** Início › Assistente e Time.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `telas/Plataforma.tsx` (uma condição), `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx`.
+- **Situação:** decidida pela coordenação (23/12/2026).
+
+#### 2026-12-23 · WF-QA-A · Reticências não escondem data, hora, prazo nem valor
+
+- **Decisão:** nome de pessoa, de empresa e e-mail podem terminar em reticências; data, competência, hora, prazo, valor e percentual, nunca. A linha quebra e só o pedaço sem dado é cortado (`TextoLinha`). A exceção se marca com `data-corte-livre` e vale para prévia de mensagem, que abre inteira ao clicar, e para rótulo fixo.
+- **Por quê:** em 390 e 768 as listas escondiam justamente o prazo ("Metalúrgica Aurora Comércio… · 06/11"). O detector passou a acusar o caso (`corte-esconde-dado`).
+- **Telas e ações:** todas as listas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/texto-linha.tsx` (novo), `kit/linha-colunas.tsx`, `kit/ordenavel.tsx`, `compostos/{calendario,painel-aba}.tsx`, `widgets/widget.tsx`, `scripts/lib/detector.cjs`.
+- **Situação:** regra aprovada pela coordenação; a exceção segue como proposta (23/12/2026).
 #### 2026-12-23 · WF-CRM · E-mail sem remetente confirmado
 
 - **Decisão:** quando o provedor não comprova o endereço, a conversa e a lista avisam por extenso. Até uma pessoa confirmar, a tela não oferece anexar documento, reenviar, ligar a cliente nem registrar autorização; o cartão de envio aparece sem o botão de aprovar, e a central de aprovações recusa. O integrante nunca manda sozinho. Confirmar pede para falar antes por um telefone do cadastro, vale para as mensagens que já chegaram e guarda quem e quando. A mensagem marcada nunca serve de prova de autorização, nem depois de confirmada, como no servidor.
@@ -1786,4 +1839,75 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum. Regra da coordenação, igual no servidor.
 - **Arquivos compartilhados:** `dados/tipos.ts` (campo opcional `aoCliente` no cartão), `components/compostos/cartoes-chat.tsx` (mostra o campo e o que falta), `components/compostos/ao-cliente.tsx` (novo) e `ambiente/aprovacoes.tsx` (preenche o campo e o lote).
 - **Outros módulos:** basta preencher `aoCliente` no cartão. A lista dos que ainda não preenchem está em `entregas/WF-CRM.md`.
+
+#### 2026-12-23 · WF-QA-A · Avisos ficam acima do botão Chat, do campo e da janela flutuante
+
+- **Decisão:** a pilha de avisos soma a altura do botão Chat (`--espaco-chat`) à do campo de escrever (`--desvio-campo`), agora também o da gaveta do Chat e o da comunicação interna. Com a janela flutuante de conversa aberta, fica acima do campo dela; minimizada, acima da barra (`--desvio-janela`).
+- **Por quê:** o aviso cobria o botão Chat em toda tela a partir de 768px e, com a conversa aberta, o campo e o "Enviar".
+- **Telas e ações:** todas; o botão Chat não muda de lugar por causa da janela.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/desvio-campo.ts`, `ambiente/interface.tsx`, `telas/ModuloTela.tsx`, `telas/interna/{pecas,JanelaFlutuante}.tsx`.
+- **Situação:** pedido da coordenação; a janela flutuante foi achada na prova.
+
+#### 2026-12-23 · WF-QA-A · Escolha múltipla: "Pronto" à vista também até 7 opções
+
+- **Decisão:** até 7 opções a lista também tem teto e rola por dentro, com o "Pronto" embaixo, sempre à vista. A ficha de várias linhas tem canto `rounded-xl` em vez de pílula.
+- **Por quê:** com nomes longos, o "Pronto" ficava abaixo da dobra do seletor em 768 e 1024, e o texto de três linhas encostava na curva.
+- **Telas e ações:** todo valor editável de escolha múltipla. Completa a decisão da WF-QA-C acima.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · "Desfazer" devolve a linha inteira, nunca refaz ao contrário
+
+- **Decisão:** a ação anota toda linha que gravou, com o antes e o depois, e o "Desfazer" repõe as linhas de antes. O que outra pessoa mudou no meio continua; se foi no mesmo ponto, o Desfazer recusa e diz por quê. Vale para o `ValorEditavel` e para o aviso das ações (`fazerComDesfazer`, `useAcao({ desfazer: true })`).
+- **Por quê:** desfazer chamava a edição com o valor antigo, e a regra da ação rodava de novo: o início do lançamento voltava com o fim trocado, e responsável fora das opções não voltava.
+- **Telas e ações:** todo valor editável e todo aviso com "Desfazer".
+- **Impacto no plano:** nenhum; sem tabela nova.
+- **Arquivos compartilhados:** `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,index}.ts`, `ambiente/loja.tsx`, `components/kit/{permissao,valor-editavel/valor-editavel}.tsx`, `dados/s02/colecao.ts`.
+- **Situação:** pedido da coordenação (leitura do `c9f607e1`).
+
+#### 2026-12-23 · WF-QA-A · Número e nome concordam: `plural` em todo o sistema
+
+- **Decisão:** toda contagem passa por `plural(n, 'dia', 'dias')`. "(s)" e plural fixo depois de número barram o build (`regra-plural.cjs`), e a régua acusa "1 dias" na tela.
+- **Por quê:** com um item só, o sistema dizia "1 tarefas" e "1 atras.".
+- **Telas e ações:** todas; textos de aviso, cartão, evento e título.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/plural.ts` (novo), `package.json`, `scripts/regra-plural.cjs` (novo) e os textos em cada módulo.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-QA-A · Tempo interno nunca é faturável
+
+- **Decisão:** lançamento sem cliente grava `faturavel: false`, e o interruptor fica travado com o motivo. Escolher um cliente libera.
+- **Por quê:** a tela dizia que interno não se fatura e deixava ligar.
+- **Telas e ações:** Timesheet › Lançar tempo e a ficha do lançamento.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/repositorios/s06-timesheet.ts`.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-QA-A · O rascunho do tema fica guardado até publicar ou descartar
+
+- **Decisão:** cor, nome, fonte e raio mudados em Configurações › Tema ficam num rascunho guardado, um por tema em uso; a tela diz "há mudanças em rascunho" e ganha "Descartar". Publicar leva o rascunho para a versão nova.
+- **Por quê:** o teste novo achou que tudo se perdia ao sair da tela, e publicar não guardava as cores escolhidas.
+- **Telas e ações:** Configurações › Tema.
+- **Impacto no plano:** nenhum; guarda em `registro_tela`. O tema publicado ainda não troca as cores do próprio sistema: isso é da ligação com os dados (BE-SYNC).
+- **Arquivos compartilhados:** nenhum (`telas/config/TemaTela.tsx`).
+- **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · Aprovação de pergunta frequente vale para o texto aprovado
+
+- **Decisão:** a aprovação guarda o texto que alguém leu (pergunta e resposta). Mudou uma palavra, a pergunta volta a rascunho; voltou ao texto aprovado, por desfazer ou à mão, vale de novo sem aprovar outra vez.
+- **Por quê:** editar a pergunta, depois a resposta, e desfazer a pergunta devolvia a aprovação a uma resposta que ninguém tinha aprovado, e ela podia ir sozinha ao cliente.
+- **Telas e ações:** CRM › Números › Base de perguntas.
+- **Impacto no plano:** o servidor (BE-E6) deve comparar o texto do mesmo jeito.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/{perguntas,usePerguntas}.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · Ler um aviso não conta como mudança para o "Desfazer"
+
+- **Decisão:** a marca de leitura de um aviso fica fora da comparação: alguém ler o aviso que a ação criou não impede desfazê-la. A marca que a própria ação pôs (descartar um aviso) volta junto.
+- **Por quê:** abrir o sino no meio bastava para o desfazer recusar a ação inteira.
+- **Telas e ações:** toda ação com "Desfazer" que publica ou descarta aviso.
+- **Impacto no plano:** o servidor deve comparar do mesmo jeito.
+- **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`.
 - **Situação:** proposta.

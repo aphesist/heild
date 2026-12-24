@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
-import { cancelarContaPendente, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, reativarConta, revogarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
+import { cancelarContaPendente, conferirVoltaDoCodigo, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, reativarConta, revogarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CabecalhoConfig } from './EscritorioTela'
 import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAcesso } from './equipe-codigo'
@@ -103,9 +103,8 @@ export function UsuariosTela() {
   const cancelarPorCodigo = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Cancelar a conta de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta fica desativada.', acao: 'Cancelar conta', perigo: true }))) return
     try {
-      const desfazer = cancelarContaPendente(u.id)
+      loja.fazerComDesfazer(`Conta de ${u.email} cancelada.`, () => cancelarContaPendente(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'desativado') })
       setFicha(null)
-      loja.toastDesfazer(`Conta de ${u.email} cancelada.`, () => tentar(desfazer))
     } catch (e) {
       avisar(e)
     }
@@ -114,8 +113,7 @@ export function UsuariosTela() {
   const revogar = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Revogar o código de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta continua aguardando o primeiro acesso, até você gerar outro.', acao: 'Revogar código', perigo: true }))) return
     try {
-      const desfazer = revogarCodigoAcesso(u.id)
-      loja.toastDesfazer(`Código de ${u.email} revogado.`, () => tentar(desfazer))
+      loja.fazerComDesfazer(`Código de ${u.email} revogado.`, () => revogarCodigoAcesso(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'convidado') })
     } catch (e) {
       avisar(e)
     }
@@ -139,14 +137,12 @@ export function UsuariosTela() {
   const cancelarConvite = async (c: Convite) => {
     if (!(await confirmar({ titulo: `Cancelar o convite de ${c.destino}?`, descricao: 'O link deixa de funcionar na hora. A conta convidada fica desativada.', acao: 'Cancelar convite', perigo: true }))) return
     try {
-      const antes = repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
-      const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
-      if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
-      setFicha(null)
-      loja.toastDesfazer(`Convite de ${c.destino} cancelado.`, () => {
-        if (antes) repos.convites.reverter(antes)
-        if (u) salvarContas([{ ...u, situacao: 'convidado' }])
+      loja.fazerComDesfazer(`Convite de ${c.destino} cancelado.`, () => {
+        repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
+        const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
+        if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
       })
+      setFicha(null)
     } catch (e) {
       avisar(e)
     }
@@ -190,7 +186,7 @@ export function UsuariosTela() {
   }
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Equipe"

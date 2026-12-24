@@ -1,3 +1,4 @@
+import { retoques } from '@/nucleo/repositorios'
 import { integranteDoSetor } from '@/ambiente/fluxos'
 import type { useLoja } from '@/ambiente/loja'
 import { P } from '@/dados/arquivos'
@@ -100,7 +101,7 @@ export function prepararTermo(loja: Loja, a: { clienteId: string; clienteNome: s
 export function prepararReenvio(loja: Loja, a: { clienteId: string; clienteNome: string; docId: string; docNome: string; canal: 'whatsapp' | 'email'; contato: string; conversa?: string }) {
   const id = novoCartao('reenvio')
   guardarPayload(loja, id, { tipo: 'reenvio', ...a })
-  loja.lembrar('s10:reenvios', {}, (m: Record<string, Reenvio>) => ({ ...m, [a.docId]: { docId: a.docId, canal: a.canal, situacao: 'preparado', em: agoraTexto(), cartao: id } }))
+  loja.lembrar('s10:reenvios', retoques(), (m: Record<string, Reenvio>) => ({ ...m, [a.docId]: { docId: a.docId, canal: a.canal, situacao: 'preparado', em: agoraTexto(), cartao: id } }))
   trabalhar(loja, {
     id: `s10-reenvio-${a.docId}`,
     setor: 'gestao_atendimento',
@@ -148,7 +149,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     return
   }
   if (!aprovou) {
-    if (p.tipo === 'reenvio') loja.lembrar('s10:reenvios', {}, (m: Record<string, Reenvio>) => ({ ...m, [p.docId]: { ...m[p.docId], situacao: 'recusado', em: agoraTexto() } }))
+    if (p.tipo === 'reenvio') loja.lembrar('s10:reenvios', retoques(), (m: Record<string, Reenvio>) => ({ ...m, [p.docId]: { ...m[p.docId], situacao: 'recusado', em: agoraTexto() } }))
     loja.registrar(quem, `Recusou: ${p.tipo === 'reenvio' ? `reenvio de ${p.docNome}` : p.tipo === 'simulado' ? `envio do simulado de ${p.empregado}` : p.tipo === 'declaracao' ? 'envio da declaração de faturamento' : p.tipo === 'termo' ? `envio do termo "${p.titulo}"` : 'a resposta rascunhada'} (${'clienteNome' in p ? p.clienteNome : p.clienteId})`)
     loja.toast('Recusado. Nada foi ao cliente; o trabalho volta para uma pessoa decidir.')
     return
@@ -158,7 +159,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     const conversa = p.conversa ?? conversaDe(loja.clientes.find((c) => c.id === p.clienteId)?.nome ?? '', 'gestao_atendimento', p.contato)
     loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'integrante', autor: 'Atendimento', setor: 'gestao_atendimento', canal: p.canal === 'whatsapp' ? 'whatsapp' : 'email', texto: `Oi, ${p.contato.split(' ')[0]}! Reenviando ${p.docNome}: está no app, é só tocar no link (pede login). Qualquer dúvida, é por aqui.`, anexos: [{ nome: p.docNome, tipo: 'pdf' }], entrega: 'enviada' })
     if (doc) loja.ajustarDocumento(doc.id, { entregas: [...(doc.entregas ?? []), { quem: `${p.contato} (reenvio por ${p.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'})`, acao: 'enviado', quando: `hoje ${agoraTexto().slice(6)}` }] })
-    loja.lembrar('s10:reenvios', {}, (m: Record<string, Reenvio>) => ({ ...m, [p.docId]: { ...m[p.docId], situacao: 'enviado', em: agoraTexto() } }))
+    loja.lembrar('s10:reenvios', retoques(), (m: Record<string, Reenvio>) => ({ ...m, [p.docId]: { ...m[p.docId], situacao: 'enviado', em: agoraTexto() } }))
     loja.registrar(quem, `Aprovou${editado} o reenvio de ${p.docNome} por ${p.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'} (D-17)`)
     loja.toast(`Reenviado a ${p.contato}. O farol volta a contar.`, { modulo: 'crm', aba: 'conversas', conversa }, 'Ver a conversa')
     return
@@ -166,7 +167,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
   if (p.tipo === 'simulado') {
     const s = simuladoRescisao(p.empregado, p.tipoRescisao, p.data)
     const doc = loja.adicionarDocumento({ nome: `Simulado de rescisão - ${p.empregado}.pdf`, clienteId: p.clienteId, pasta: P.folha, tipo: 'folha', competencia: '11/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '96 KB', quando: HOJE, por: 'DP (integrante)', dados: { empregado: p.empregado, tipo: p.tipoRescisao, total: brl(s.total) }, forcarVisivel: true })
-    loja.lembrar(`s10:pedidos:${p.clienteId}`, {}, (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], simulado: { entregueEm: agoraTexto(), lembretes: ['D+1 agendado (19/11)', 'D+3 agendado (23/11)'] }, resultado: doc.id } }))
+    loja.lembrar(`s10:pedidos:${p.clienteId}`, retoques(), (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], simulado: { entregueEm: agoraTexto(), lembretes: ['D+1 agendado (19/11)', 'D+3 agendado (23/11)'] }, resultado: doc.id } }))
     loja.atualizarTarefa(p.tarefaId, { status: 'aguardando_cliente' })
     const conversa = conversaDe(p.clienteNome, 'dp', p.contato)
     loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'integrante', autor: 'DP', setor: 'dp', canal: 'app', texto: `Oi, ${p.contato.split(' ')[0]}! O simulado de rescisão de ${p.empregado} está no app, em Pedidos. Total líquido: ${brl(s.total)}. Vai seguir com a rescisão?`, anexos: [{ nome: doc.nome, tipo: 'pdf' }] })
@@ -177,7 +178,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
   }
   if (p.tipo === 'declaracao') {
     const doc = loja.adicionarDocumento({ nome: `Declaração de faturamento - ${p.periodo}.pdf`, clienteId: p.clienteId, pasta: P.contabil, tipo: 'relatorio', competencia: '11/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '74 KB', quando: HOJE, por: 'Contábil (assinado pelo contador)', dados: { receita: brl(p.receita), finalidade: p.finalidade, periodo: p.periodo }, forcarVisivel: true })
-    loja.lembrar(`s10:pedidos:${p.clienteId}`, {}, (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], declaracao: { receita12m: p.receita, fontes: 'notas (XML) × PGDAS-D', assinadaEm: agoraTexto(), docId: doc.id }, resultado: doc.id } }))
+    loja.lembrar(`s10:pedidos:${p.clienteId}`, retoques(), (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], declaracao: { receita12m: p.receita, fontes: 'notas (XML) × PGDAS-D', assinadaEm: agoraTexto(), docId: doc.id }, resultado: doc.id } }))
     loja.atualizarTarefa(p.tarefaId, { status: 'concluida' })
     publicarAviso(loja, p.clienteId, { categoria: 'documento', prioridade: 'alta', titulo: 'Declaração de faturamento assinada', corpo: `${p.periodo}: ${brl(p.receita)} · assinatura do contador conferida`, area: 'guias', destino: { tela: 'documentos', item: doc.id } })
     loja.registrar(quem, `Assinou como contador${editado} e enviou a declaração de faturamento da ${p.clienteNome} (C2-14, D-16)`)

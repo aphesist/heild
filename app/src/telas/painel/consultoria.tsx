@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Carregando, EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CampoArea, CampoEscolha, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -17,6 +18,7 @@ import { BotaoNivel, Rotulo, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -114,7 +116,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
       inicio: 'Vou percorrer a base legal e montar o rascunho com as citações conferidas.',
       etapas: ['Classificando a pergunta', 'Buscando na base legal (versão de hoje)', 'Conferindo citações e vigência', 'Escrevendo com a data de referência'],
       seg: 1.1,
-      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length} citação(ões). O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
+      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${plural(r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length, 'citação', 'citações')}. O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
     })
     window.setTimeout(() => {
       if (r.abstencao) setAbst((x) => ({ ...x, [q.id]: r.abstencao! }))
@@ -136,7 +138,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           const pend = estado.pendentes[`parecer:${x.id}`]
           return (
             <li key={x.id} className="flex flex-col gap-1.5 py-2 first:pt-0">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <span className="min-w-0 grow basis-40">
                   <span className="block text-sm">{x.pergunta}</span>
                   <span className="text-muted-foreground block text-xs">
@@ -144,8 +146,10 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
                     {x.risco ? ' · risco: segunda opinião' : ''}
                   </span>
                 </span>
-                <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
-                <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                <span className="flex max-w-full basis-full flex-wrap gap-1.5 sm:basis-auto">
+                  <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
+                  <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                </span>
               </div>
               {abst[x.id] && (
                 <p className="bg-sunken flex items-start gap-2 rounded-sm px-3 py-2 text-xs">
@@ -199,7 +203,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           )
         })}
       </ul>
-      {avulsos.length > 0 && <span className="sr-only">{avulsos.length} avulsos</span>}
+      {avulsos.length > 0 && <span className="sr-only">{plural(avulsos.length, 'avulso', 'avulsos')}</span>}
       <Aprendizado acao="consultoria.parecer.enviar" />
       {q && <EditorParecer pergunta={q} cliente={cliente} onFechar={() => setEditar(null)} />}
     </div>
@@ -224,14 +228,14 @@ function EditorParecer({ pergunta, cliente, onFechar }: { pergunta: PerguntaS03 
       acao="Salvar revisão"
       onAcao={() => {
         atualizar((x) => ({ ...x, perguntas: { ...x.perguntas, [pergunta.id]: { ...x.perguntas[pergunta.id], status: 'revisada', rascunho: pars } } }))
-        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${semSuporte.length} afirmação(ões) sem suporte)`)
-        loja.toast(semSuporte.length ? `Revisão salva com ${semSuporte.length} afirmação(ões) sem suporte destacada(s).` : 'Revisão salva. Pronto para enviar com aprovação.')
+        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte)`)
+        loja.toast(semSuporte.length ? `Revisão salva com ${plural(semSuporte.length, 'afirmação sem suporte destacada', 'afirmações sem suporte destacadas')}.` : 'Revisão salva. Pronto para enviar com aprovação.')
         onFechar()
       }}
     >
       {semSuporte.length > 0 && (
         <p className="bg-warning/12 flex items-center gap-2 rounded-sm px-3 py-2 text-xs">
-          <WarningIcon weight="fill" className="text-warning size-4" /> {semSuporte.length} afirmação(ões) sem suporte. Cite uma norma ou um cálculo, ou reescreva.
+          <WarningIcon weight="fill" className="text-warning size-4" /> {plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte. Cite uma norma ou um cálculo, ou reescreva.
         </p>
       )}
       {pars.map((par, i) => {
@@ -277,7 +281,7 @@ function PareceresBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
         <Linha
           key={p.id}
           titulo={p.titulo}
-          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${p.citacoes} citações`}
+          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${plural(p.citacoes, 'citação', 'citações')}`}
           fim={
             <Button size="sm" variant="ghost" onClick={() => reaproveitar(p.titulo)}>
               Modelo
@@ -355,7 +359,7 @@ function SegundaOpiniaoBloco({ cliente }: { cliente: Cliente }) {
         <li key={s.id} className={cn('rounded-md px-3 py-2 text-sm', s.resultado === 'confere' ? 'bg-raised' : 'bg-warning/10')}>
           <span className="flex items-center gap-2">
             {s.resultado === 'confere' ? <CheckIcon weight="bold" className="text-success size-4" /> : <WarningIcon weight="fill" className="text-warning size-4" />}
-            <span className="min-w-0 flex-1 truncate">{s.tarefa}</span>
+            <TextoLinha className="flex-1">{s.tarefa}</TextoLinha>
             <Rotulo tom={s.resultado === 'confere' ? 'ok' : 'atencao'}>{s.resultado}</Rotulo>
           </span>
           <span className="text-muted-foreground block pl-6 text-xs">
@@ -528,7 +532,7 @@ function RecuperacaoBloco({ cliente }: { cliente: Cliente }) {
       {k.creditos.map((c) => (
         <li key={c.id} className="flex items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{c.oportunidade}</span>
+            <TextoLinha>{c.oportunidade}</TextoLinha>
             <span className="text-muted-foreground block text-xs">
               até {brl0(c.valor)} (5 anos) · {c.etapa}
             </span>
@@ -557,7 +561,7 @@ function EntradaSaidaBloco({ cliente }: { cliente: Cliente }) {
       {itens.map((i) => (
         <li key={i.cod} className="flex items-center gap-2 text-sm">
           <BookBookmarkIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{i.nome}</span>
+          <TextoLinha className="flex-1">{i.nome}</TextoLinha>
           <SeloFase fase={i.fase} />
           <Button size="sm" variant="ghost" onClick={() => fluxos.preparar({ cliente: cliente.nome, setor: 'consultor', documento: `${i.cod} · ${i.nome}` })}>
             Preparar

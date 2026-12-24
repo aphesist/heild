@@ -25,6 +25,7 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { Confianca } from '@/components/compostos/painel-aba'
 import { Carregando, EstadoErro, Quadro, SeloDemonstracao, useConfirmar, usePode, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -39,8 +40,10 @@ import { Aprendizado, CartaoPendente, usePostarS03 } from './s03/cartoes'
 import { CHAVE_KANBAN, chaveContabil, contabilVazio, hojeCurto, lerEstado, useDadosS03, useEstadoContabil, type EstadoContabil, type EstadoRelatorio, type RegraFavorecido } from './s03/estado'
 import { Barra, BotaoNivel, Rotulo, SaudeConectores, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
+import { GavetaAjustes } from './ajustes'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Contábil (03, 6.6; mapa S03-T02): fechar a competência. Com cliente: as cinco
@@ -183,7 +186,7 @@ function FechamentoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
                   {s === 'feito' ? <CheckIcon weight="bold" className="text-success size-3" /> : <span className="tabular-nums">{i + 1}</span>}
                   {s === 'feito' ? 'feito' : s === 'andamento' ? 'em andamento' : 'a fazer'}
                 </span>
-                <span className="truncate text-sm font-medium">{e.rotulo}</span>
+                <TextoLinha className="text-sm font-medium">{e.rotulo}</TextoLinha>
                 <span className="text-muted-foreground line-clamp-2 text-xs leading-tight">{s === 'feito' ? (e.id === 'core' && estado.core ? `lote ${estado.core.lote}` : 'sem pendência') : trava.length ? `${trava.length} travando` : 'nada travando'}</span>
               </button>
             </li>
@@ -219,17 +222,23 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   const docs = d.deveChegar.filter((x) => !estado.lista || estado.lista.documentos.includes(x.id))
   const contas = d.contas.filter((x) => !estado.lista || estado.lista.contas.includes(x.id))
   const faltam = [...docs.filter((x) => !x.chegou && !estado.chegou[x.id]).map((x) => ({ id: x.id, nome: x.item })), ...contas.filter((x) => !x.chegou && !estado.chegou[x.id]).map((x) => ({ id: x.id, nome: `Extrato ${x.banco}` }))]
-  const [selDocs, setSelDocs] = useState<string[]>(estado.lista?.documentos ?? d.deveChegar.map((x) => x.id))
-  const [selContas, setSelContas] = useState<string[]>(estado.lista?.contas ?? d.contas.map((x) => x.id))
+  const selDocs = estado.lista?.documentos ?? d.deveChegar.map((x) => x.id)
+  const selContas = estado.lista?.contas ?? d.contas.map((x) => x.id)
+  const mudarLista = (patch: { documentos?: string[]; contas?: string[] }) => {
+    const nova = { documentos: selDocs, contas: selContas, ...patch }
+    atualizar((x) => ({ ...x, lista: nova }))
+    loja.registrar(usuario.nome, `Definiu a lista do que deve chegar de ${cliente.nome}: ${plural(nova.documentos.length, 'documento', 'documentos')}, ${plural(nova.contas.length, 'conta', 'contas')} (CTB-001)`)
+  }
   const pend = estado.pendentes['cobrar']
   const marcar = (id: string, nome: string) => {
-    atualizar((x) => ({ ...x, chegou: { ...x.chegou, [id]: hojeCurto() } }))
-    loja.registrar(usuario.nome, `Marcou como chegou: ${nome} · ${cliente.nome}`)
-    loja.toastDesfazer(`${nome}: chegou. A pendência baixou.`, () => atualizar((x) => { const { [id]: _f, ...r } = x.chegou; return { ...x, chegou: r } }))
+    loja.fazerComDesfazer(`${nome}: chegou. A pendência baixou.`, () => {
+      atualizar((x) => ({ ...x, chegou: { ...x.chegou, [id]: hojeCurto() } }))
+      loja.registrar(usuario.nome, `Marcou como chegou: ${nome} · ${cliente.nome}`)
+    })
   }
   const abrir = () => {
     atualizar((x) => ({ ...x, competenciaAberta: hojeCurto() }))
-    loja.iniciarTrabalho({ id: `s03-abrir-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: `Abrir a competência ${COMPETENCIA}`, cliente: cliente.nome, inicio: `Abrindo ${COMPETENCIA} de ${cliente.nome}: gero a lista do mês e ligo a régua.`, etapas: ['Gerando a lista do que deve chegar', `Conferindo ${perfil.bancos.length} conta(s) esperada(s) por banco`, 'Ligando a régua “Documentos da competência”'], seg: 1.1, fim: { texto: `Competência ${COMPETENCIA} aberta. ${faltam.length ? `Faltam ${faltam.length}: ${faltam.map((f) => f.nome).join(', ')}. A régua cobra às 9h.` : 'Já chegou tudo.'}`, aviso: `Competência aberta: ${cliente.nome}` } })
+    loja.iniciarTrabalho({ id: `s03-abrir-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: `Abrir a competência ${COMPETENCIA}`, cliente: cliente.nome, inicio: `Abrindo ${COMPETENCIA} de ${cliente.nome}: gero a lista do mês e ligo a régua.`, etapas: ['Gerando a lista do que deve chegar', `Conferindo ${plural(perfil.bancos.length, 'conta esperada', 'contas esperadas')} por banco`, 'Ligando a régua “Documentos da competência”'], seg: 1.1, fim: { texto: `Competência ${COMPETENCIA} aberta. ${faltam.length ? `${concorda(faltam.length, 'Falta', 'Faltam')} ${faltam.length}: ${faltam.map((f) => f.nome).join(', ')}. A régua cobra às 9h.` : 'Já chegou tudo.'}`, aviso: `Competência aberta: ${cliente.nome}` } })
   }
   const cobrar = () =>
     postar({
@@ -237,9 +246,9 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
       acao: 'contabil.cobrar',
       cliente: { id: cliente.id, nome: cliente.nome },
       chave: 'cobrar',
-      texto: `Faltam ${faltam.length} itens de ${COMPETENCIA} de ${cliente.nome}. Mando a régua “Documentos da competência” com a lista?`,
+      texto: `${concorda(faltam.length, 'Falta', 'Faltam')} ${plural(faltam.length, 'item', 'itens')} de ${COMPETENCIA} de ${cliente.nome}. Mando a régua “Documentos da competência” com a lista?`,
       resumo: `Cobrar documentos de ${COMPETENCIA} · ${cliente.nome}`,
-      argumentos: faltam.map((f) => ({ rotulo: f.nome, valor: `${estado.cobrancas[f.id] ?? 0} cobrança(s)` })),
+      argumentos: faltam.map((f) => ({ rotulo: f.nome, valor: `${plural(estado.cobrancas[f.id] ?? 0, 'cobrança', 'cobranças')}` })),
       dados: { itens: faltam.map((f) => f.id), texto: `Oi! Para fechar ${COMPETENCIA}, ainda falta: ${faltam.map((f) => f.nome).join('; ')}. Pode mandar por aqui ou pelo app.` },
     })
   if (tamanho === 'P')
@@ -282,22 +291,10 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
         )}
       </div>
       {definir && (
-        <GavetaFormulario
-          aberta
-          onFechar={() => setDefinir(false)}
-          titulo="O que deve chegar todo mês"
-          descricao={`${cliente.nome}. A lista vira a pendência do mês e a régua de cobrança; cada banco esperado é conferido (D-03).`}
-          acao="Salvar lista"
-          onAcao={() => {
-            atualizar((x) => ({ ...x, lista: { documentos: selDocs, contas: selContas } }))
-            loja.registrar(usuario.nome, `Definiu a lista do que deve chegar de ${cliente.nome}: ${selDocs.length} documento(s), ${selContas.length} conta(s) (CTB-001)`)
-            setDefinir(false)
-            loja.toast('Lista salva. Vale a partir desta competência.')
-          }}
-        >
-          <Campo rotulo="Documentos">{() => <Fichas rotulo="Documentos" valores={selDocs} onMudar={setSelDocs} opcoes={d.deveChegar.map((x) => ({ valor: x.id, rotulo: x.item }))} />}</Campo>
-          <Campo rotulo="Contas esperadas por banco" ajuda="O integrante aponta o banco que não mandou extrato.">{() => <Fichas rotulo="Contas" valores={selContas} onMudar={setSelContas} opcoes={d.contas.map((x) => ({ valor: x.id, rotulo: `${x.banco} ${x.conta}` }))} />}</Campo>
-        </GavetaFormulario>
+        <GavetaAjustes onFechar={() => setDefinir(false)} titulo="O que deve chegar todo mês" descricao={`${cliente.nome}. Toque para incluir ou tirar; vale a partir desta competência. A lista vira a pendência do mês e a régua de cobrança; cada banco esperado é conferido (D-03).`}>
+          <Campo rotulo="Documentos">{() => <Fichas rotulo="Documentos" valores={selDocs} onMudar={(v) => mudarLista({ documentos: v })} opcoes={d.deveChegar.map((x) => ({ valor: x.id, rotulo: x.item }))} />}</Campo>
+          <Campo rotulo="Contas esperadas por banco" ajuda="O integrante aponta o banco que não mandou extrato.">{() => <Fichas rotulo="Contas" valores={selContas} onMudar={(v) => mudarLista({ contas: v })} opcoes={d.contas.map((x) => ({ valor: x.id, rotulo: `${x.banco} ${x.conta}` }))} />}</Campo>
+        </GavetaAjustes>
       )}
     </div>
   )
@@ -306,13 +303,13 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
 function ItemChegada({ chegou, nome, detalhe, onMarcar }: { chegou: boolean; nome: string; detalhe: string; onMarcar: () => void }) {
   return (
     <li className="flex items-center gap-2 text-sm">
-      <Rotulo tom={chegou ? 'ok' : 'atencao'}>
+      <Rotulo tom={chegou ? 'ok' : 'atencao'} className="min-w-[4.75rem] justify-center">
         {chegou ? <CheckIcon weight="bold" className="text-success size-3" /> : <WarningIcon weight="fill" className="text-warning size-3" />}
         {chegou ? 'chegou' : 'falta'}
       </Rotulo>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{nome}</span>
-        <span className="text-muted-foreground block truncate text-xs">{detalhe}</span>
+        <TextoLinha>{nome}</TextoLinha>
+        <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
       </span>
       {!chegou && (
         <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onMarcar} aria-label={`Marcar ${nome} como chegou`}>
@@ -347,8 +344,8 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       .then((r) => {
         setFonte(r.fonte)
         atualizar((x) => ({ ...x, extratos: [{ nome: arquivo, formato: r.dados.formato, linhas: r.dados.linhas, duplicadas: r.dados.duplicadas, socios: r.dados.socios.map((s) => `${s.nome} (${s.como})`).join(', '), quando: hojeCurto() }, ...x.extratos] }))
-        loja.registrar(usuario.nome, `Importou ${arquivo} de ${cliente.nome}: ${r.dados.linhas} linhas, ${r.dados.duplicadas} duplicadas descartadas (D-11, demonstração)`)
-        loja.toast(`${r.dados.formato} lido: ${r.dados.linhas} linhas${r.dados.duplicadas ? `, ${r.dados.duplicadas} repetidas do CSV descartadas` : ''}. Sócios reconhecidos: ${r.dados.socios.map((s) => s.como).join(', ')}.`)
+        loja.registrar(usuario.nome, `Importou ${arquivo} de ${cliente.nome}: ${plural(r.dados.linhas, 'linha', 'linhas')}, ${plural(r.dados.duplicadas, 'duplicada descartada', 'duplicadas descartadas')} (D-11, demonstração)`)
+        loja.toast(`${r.dados.formato} lido: ${plural(r.dados.linhas, 'linha', 'linhas')}${r.dados.duplicadas ? `, ${plural(r.dados.duplicadas, 'repetida', 'repetidas')} do CSV ${concorda(r.dados.duplicadas, 'descartada', 'descartadas')}` : ''}. Sócios reconhecidos: ${r.dados.socios.map((s) => s.como).join(', ')}.`)
         setImportar(false)
       })
       .catch((e: Error) => setErro(e.message))
@@ -370,9 +367,9 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
             <li key={t.id} className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0">
               <span className="min-w-0 grow basis-40">
                 <span className="block truncate font-mono text-xs">{t.nome}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <TextoLinha className="text-muted-foreground text-xs">
                   {t.canal} · {conf ? `confirmado ${conf.confirmado}` : `${t.regra}: ${t.detalhe}`}
-                </span>
+                </TextoLinha>
               </span>
               <Rotulo tom={conf ? 'ok' : t.situacao === 'ok' || t.situacao === 'zip aberto' ? 'neutro' : 'atencao'}>{conf ? conf.competencia : t.situacao === 'ok' ? t.competencia : t.situacao}</Rotulo>
               {!conf && (
@@ -393,7 +390,7 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
         <ul className="flex flex-col gap-1 text-xs">
           {estado.extratos.map((x) => (
             <li key={x.nome + x.quando} className="bg-raised rounded-sm px-2 py-1">
-              <strong className="font-medium">{x.nome}</strong> · {x.formato} · {x.linhas} linhas{x.duplicadas ? ` · ${x.duplicadas} duplicadas descartadas` : ''} · sócios: {x.socios || '—'} · {x.quando}
+              <strong className="font-medium">{x.nome}</strong> · {x.formato} · {plural(x.linhas, 'linha', 'linhas')}{x.duplicadas ? ` · ${plural(x.duplicadas, 'duplicada descartada', 'duplicadas descartadas')}` : ''} · sócios: {x.socios || '—'} · {x.quando}
             </li>
           ))}
         </ul>
@@ -452,7 +449,7 @@ function ClassificacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
       <div className="flex h-full flex-col justify-end gap-1">
         <span className="font-heading text-3xl font-light tabular-nums">{baixas.length}</span>
         <span className="text-muted-foreground text-xs">
-          com confiança baixa · {classificadas} de {d.totalLinhas} classificadas
+          com confiança baixa · {classificadas} de {plural(d.totalLinhas, 'classificada', 'classificadas')}
         </span>
         <Barra valor={classificadas} total={d.totalLinhas} rotulo="Linhas classificadas" />
       </div>
@@ -461,7 +458,7 @@ function ClassificacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     <div className="flex h-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground">
-          {classificadas} de {d.totalLinhas} linhas classificadas · {estado.depara.length} regra(s) aprendida(s)
+          {classificadas} de {plural(d.totalLinhas, 'linha classificada', 'linhas classificadas')} · {plural(estado.depara.length, 'regra aprendida', 'regras aprendidas')}
         </span>
         <span className="ml-auto">
           {baixas.length > 0 && !pend && (
@@ -477,8 +474,8 @@ function ClassificacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
                   acao: 'contabil.perguntar',
                   cliente: { id: cliente.id, nome: cliente.nome },
                   chave: 'perguntar',
-                  texto: `Não consegui identificar ${baixas.length} lançamento(s) de ${cliente.nome}. Mando a pergunta ao cliente?`,
-                  resumo: `Perguntar ao cliente sobre ${baixas.length} lançamento(s) · ${cliente.nome}`,
+                  texto: `Não consegui identificar ${plural(baixas.length, 'lançamento', 'lançamentos')} de ${cliente.nome}. Mando a pergunta ao cliente?`,
+                  resumo: `Perguntar ao cliente sobre ${plural(baixas.length, 'lançamento', 'lançamentos')} · ${cliente.nome}`,
                   argumentos: baixas.map((l) => ({ rotulo: `${l.data} ${l.descricao}`, valor: brl(l.valor) })),
                   dados: { texto: `Oi! Para fechar ${COMPETENCIA}, me ajuda a identificar: ${baixas.map((l) => `${l.data} ${l.descricao} (${brl(l.valor)})`).join('; ')}. Pode responder por aqui mesmo.` },
                 })
@@ -578,7 +575,7 @@ function ConciliacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
         <li key={c.id} className={cn('flex items-center gap-3 rounded-md px-3 py-1', c.diferenca === 0 ? 'bg-raised' : 'bg-warning/10')}>
           {c.diferenca === 0 ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="conciliada" /> : <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{c.conta}</span>
+            <TextoLinha className="text-sm">{c.conta}</TextoLinha>
             <span className="text-muted-foreground block text-xs tabular-nums">{c.diferenca === 0 ? 'conciliada' : `diferença de ${brl(c.diferenca)}${estado.diferencas[c.id] ? ' · tarefa aberta' : ''}`}</span>
           </span>
           {c.diferenca > 0 && (
@@ -679,12 +676,12 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
         ))}
       </Tabela>
       <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">{duvidas.length ? `${duvidas.length} dúvida(s) do integrante` : 'Sem dúvidas: todas as saídas classificadas.'}</span>
+        <span className="text-muted-foreground text-xs">{duvidas.length ? `${plural(duvidas.length, 'dúvida', 'dúvidas')} do integrante` : 'Sem dúvidas: todas as saídas classificadas.'}</span>
         {duvidas.slice(0, tamanho === 'XL' ? 4 : 2).map((s) => (
           <div key={s.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1 text-sm">
-            <span className="min-w-0 grow basis-40 truncate">
+            <TextoLinha className="grow basis-40">
               {s.data} · {s.favorecido} · {brl(s.valor)}
-            </span>
+            </TextoLinha>
             {travado(s.mes) ? (
               <Rotulo tom="neutro">
                 <LockSimpleIcon className="size-3" /> travado: vira complementar
@@ -757,7 +754,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
   const confirmar = useConfirmar()
   const b = bloqueios(d, estado)
   const etapa = estado.etapa ?? d.etapaInicial
-  const falta = b.conciliacao.length ? `${b.conciliacao.length} diferença(s) de conciliação` : ordemEtapa(etapa) < 3 ? `etapa ${etapasFechamento[ordemEtapa(etapa)].rotulo.toLowerCase()}` : undefined
+  const falta = b.conciliacao.length ? `${plural(b.conciliacao.length, 'diferença', 'diferenças')} de conciliação` : ordemEtapa(etapa) < 3 ? `etapa ${etapasFechamento[ordemEtapa(etapa)].rotulo.toLowerCase()}` : undefined
   const pend = estado.pendentes['core'] ?? estado.pendentes['reabrir']
   const enviar = () =>
     postar({ setor: 'contabil', acao: 'contabil.core.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'core', texto: `Competência ${COMPETENCIA} de ${cliente.nome} conciliada. Aprova o envio do lote ao core?`, resumo: `Enviar lote ${COMPETENCIA} ao core · ${cliente.nome}`, argumentos: [{ rotulo: 'Lançamentos', valor: String(d.totalLinhas) }, { rotulo: 'Sistema', valor: 'Alterdata (ePlugin)' }], dados: { lancamentos: d.totalLinhas, sistema: 'Alterdata' } })
@@ -773,7 +770,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
           <Rotulo tom="ok">
             <CheckIcon weight="bold" className="text-success size-3" /> no core
           </Rotulo>{' '}
-          lote {estado.core.lote} · {estado.core.aceitos} aceitos{estado.core.rejeitados ? `, ${estado.core.rejeitados} rejeitado` : ''} · {estado.core.quando}
+          lote {estado.core.lote} · {plural(estado.core.aceitos, 'aceito', 'aceitos')}{estado.core.rejeitados ? `, ${estado.core.rejeitados} rejeitado` : ''} · {estado.core.quando}
         </p>
       ) : (
         <p className="text-muted-foreground text-sm">Lote de {COMPETENCIA}: {falta ? `aguardando (${falta})` : 'pronto para enviar'}.</p>
@@ -785,7 +782,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
               Imobilizado: {i.item} · {brl0(i.valor)} · depreciação {i.depreciacao}
             </li>
           ))}
-          <li>Inventário: {perfilS03(cliente).atividade === 'comercio' || perfilS03(cliente).atividade === 'industria' ? 'contagem de 31/12 agendada (CTB-046)' : 'não se aplica'}</li>
+          <li>Inventário: {perfilS03(cliente).atividade === 'comercio' || perfilS03(cliente).atividade === 'industria' ? semQuebrarCodigo('contagem de 31/12 agendada (CTB-046)') : 'não se aplica'}</li>
         </ul>
       )}
       {pend && <CartaoPendente id={pend} />}
@@ -821,7 +818,7 @@ function useRelatorios(cliente: Cliente) {
     const precisaTrava = r.tipo === 'balancete' || r.tipo === 'dre' || r.tipo === 'comparativo' || r.tipo === 'demonstracoes'
     if (precisaTrava && abertas.length) {
       mudar(r.id, { situacao: 'trava', motivo: abertas.map((t) => t.rotulo).join(', ') })
-      loja.toast(`“${r.nome}” não vira cartão: ${abertas.length} trava(s) aberta(s). Corrija ou justifique (D-26).`)
+      loja.toast(`“${r.nome}” não vira cartão: ${plural(abertas.length, 'trava aberta', 'travas abertas')}. Corrija ou justifique (D-26).`)
       return
     }
     mudar(r.id, { situacao: 'rascunho', quando: hojeCurto() })
@@ -879,7 +876,7 @@ function RelatoriosBloco({ cliente }: { cliente: Cliente }) {
     <div className="flex flex-col gap-2">
       {r.abertas.length > 0 && (
         <p className="bg-destructive/10 flex items-center gap-2 rounded-sm px-2 py-1 text-xs">
-          <ShieldWarningIcon className="text-destructive size-4" /> {r.abertas.length} trava(s) aberta(s): balancete, DRE e comparativo não viram cartão (D-26).
+          <ShieldWarningIcon className="text-destructive size-4" /> {plural(r.abertas.length, 'trava aberta', 'travas abertas')}: balancete, DRE e comparativo não viram cartão (D-26).
         </p>
       )}
       <ul className="divide-border/70 flex flex-col divide-y">
@@ -892,14 +889,14 @@ function RelatoriosBloco({ cliente }: { cliente: Cliente }) {
             <li key={rel.id} className="flex flex-col gap-1.5 py-1.5 first:pt-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 grow basis-40">
-                  <span className="block truncate text-sm">
+                  <TextoLinha className="text-sm">
                     {rel.nome} {rel.fase > 1 && <SeloFase fase={rel.fase} />}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
+                  </TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
                     {rel.assina ? 'sai assinado pelo contador' : 'sem assinatura'}
                     {e?.motivo ? ` · ${e.motivo}` : ''}
                     {e?.recibo ? ` · recibo ${e.recibo}` : ''}
-                  </span>
+                  </TextoLinha>
                 </span>
                 <Rotulo tom={tom}>{rot}</Rotulo>
                 {(!e || e.situacao === 'trava') && (
@@ -949,8 +946,8 @@ function TravasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
           <div key={t.id} className="flex items-center gap-2 text-sm">
             {!t.aberta ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="ok" /> : j ? <CheckIcon className="text-warning size-4 shrink-0" aria-label="justificada" /> : <WarningIcon weight="fill" className="text-destructive size-4 shrink-0" aria-label="trava aberta" />}
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{t.rotulo}</span>
-              <span className="text-muted-foreground block truncate text-xs">{j ? `justificada: ${j}` : t.detalhe}</span>
+              <TextoLinha>{t.rotulo}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">{j ? `justificada: ${j}` : t.detalhe}</TextoLinha>
             </span>
             {t.aberta && !j && (
               <Button size="sm" variant="ghost" onClick={() => (setJust(t.id), setTexto(''))}>
@@ -990,7 +987,7 @@ function FilaAssinaturaBloco({ cliente }: { cliente: Cliente }) {
   const [fonte, setFonte] = useState<string | null>(null)
   const itens = [
     ...r.d.relatorios.filter((x) => ['na fila', 'assinado', 'conferido', 'recusado', 'aguardando envio'].includes(r.estado.relatorios[x.id]?.situacao ?? '')).map((x) => ({ id: x.id, nome: x.nome, campo: 'relatorios' as const, e: r.estado.relatorios[x.id] })),
-    ...r.d.pedidosDeclaracao.filter((x) => ['na fila', 'assinado', 'conferido', 'recusado', 'aguardando envio'].includes(r.estado.declaracoes[x.id]?.situacao ?? '')).map((x) => ({ id: x.id, nome: `Declaração de faturamento (${x.meses} meses)`, campo: 'declaracoes' as const, e: r.estado.declaracoes[x.id] })),
+    ...r.d.pedidosDeclaracao.filter((x) => ['na fila', 'assinado', 'conferido', 'recusado', 'aguardando envio'].includes(r.estado.declaracoes[x.id]?.situacao ?? '')).map((x) => ({ id: x.id, nome: `Declaração de faturamento (${plural(x.meses, 'mês', 'meses')})`, campo: 'declaracoes' as const, e: r.estado.declaracoes[x.id] })),
   ]
   const assinarFora = (id: string, nome: string, campo: 'relatorios' | 'declaracoes') => {
     servicos.assinatura.enviar({ documento: nome, signatarios: [{ nome: 'Fernanda Lima (contadora responsável)', email: 'contadora@escritorio' }] }).then((res) => {
@@ -1095,7 +1092,7 @@ function DeclaracaoBloco({ cliente }: { cliente: Cliente }) {
               <span className="min-w-0 grow basis-40">
                 {pd.pedidoPor} pediu em {pd.quando}
                 <span className="text-muted-foreground block text-xs">
-                  {pd.finalidade} · últimos {pd.meses} meses
+                  {pd.finalidade} · {pd.meses === 1 ? 'último mês' : `últimos ${pd.meses} meses`}
                 </span>
               </span>
               <Rotulo tom={tom}>{rot}</Rotulo>
@@ -1133,7 +1130,7 @@ function DeclaracaoBloco({ cliente }: { cliente: Cliente }) {
           onAcao={() => {
             r.paraFila(gerar, 'Declaração de faturamento', 'declaracoes')
             setGerar(null)
-            loja.registrar(usuario.nome, `Gerou a declaração de faturamento de ${cliente.nome} (${meses} meses)`)
+            loja.registrar(usuario.nome, `Gerou a declaração de faturamento de ${cliente.nome} (${plural(Number(meses), 'mês', 'meses')})`)
           }}
         >
           <Campo rotulo="Período">{() => <Segmentado rotulo="Período" valor={meses} onMudar={setMeses} opcoes={[{ valor: '6', rotulo: '6 meses' }, { valor: '12', rotulo: '12 meses' }]} />}</Campo>
@@ -1195,7 +1192,7 @@ function Fase4Bloco({ cliente }: { cliente: Cliente }) {
       <ul className="flex flex-col gap-1">
         {['Orçamento do cliente (CTB-029)', 'Consolidação de grupo (CTB-033)', 'Auditoria e revisão analítica (CTB-045)'].map((x) => (
           <li key={x} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">{x}</span>
+            <TextoLinha className="flex-1">{x}</TextoLinha>
             <SeloFase fase={4} />
             <Button size="sm" variant="ghost" onClick={() => fluxos.preparar({ cliente: cliente.nome, setor: 'contabil', documento: x })}>
               Preparar
@@ -1265,10 +1262,10 @@ function KanbanCarteira() {
           }}
           render={(l) => (
             <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5 text-sm">
-              <span className="truncate font-medium" title={l.c.nome}>{l.c.nome}</span>
+              <TextoLinha className="font-medium" title={l.c.nome}>{l.c.nome}</TextoLinha>
               <span className="text-muted-foreground text-xs">
                 {l.p.analista} · {etapasFechamento[ordemEtapa(l.etapa)].rotulo}
-                {l.d.atrasoDias ? ` · ${l.d.atrasoDias} dias de atraso` : ''}
+                {l.d.atrasoDias ? ` · ${plural(l.d.atrasoDias, 'dia', 'dias')} de atraso` : ''}
               </span>
               <span className="flex flex-wrap gap-1">
                 <Rotulo tom={l.d.fase === 'Completo' ? 'ok' : l.d.fase === 'Pendente' || l.d.fase === 'Estrutura incompleta' ? 'atencao' : 'neutro'}>{l.d.fase}</Rotulo>
@@ -1293,7 +1290,7 @@ function MinhaFila({ tamanho }: { tamanho: TamanhoWidget }) {
       <span className="text-muted-foreground text-xs">{minhas.length ? `Meus clientes (${usuario.nome}), do mais atrasado ao menos` : 'Você não é analista de nenhum cliente; a fila mostra a carteira'}</span>
       <ul className="divide-border/70 flex flex-col divide-y">
         {lista.slice(0, tamanho === 'M' ? 2 : 6).map((l) => (
-          <Linha key={l.c.id} titulo={l.c.nome} detalhe={`${etapasFechamento[ordemEtapa(l.etapa)].rotulo} · ${l.d.fase}`} fim={<Rotulo tom={l.d.atrasoDias > 5 ? 'erro' : l.d.atrasoDias ? 'atencao' : 'neutro'}>{l.d.atrasoDias ? `${l.d.atrasoDias} dias` : 'em dia'}</Rotulo>} />
+          <Linha key={l.c.id} titulo={l.c.nome} detalhe={`${etapasFechamento[ordemEtapa(l.etapa)].rotulo} · ${l.d.fase}`} fim={<Rotulo tom={l.d.atrasoDias > 5 ? 'erro' : l.d.atrasoDias ? 'atencao' : 'neutro'}>{l.d.atrasoDias ? `${plural(l.d.atrasoDias, 'dia', 'dias')}` : 'em dia'}</Rotulo>} />
         ))}
       </ul>
     </div>

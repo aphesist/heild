@@ -107,7 +107,7 @@ export function aplicarEfeitoS04(id: string, decisao: string, ctx: Omit<CtxEfeit
   if (!aprovou || ctx.editado || decisao === 'editar_e_aprovar') {
     const lista = (repos.telas.obter(CHAVE_APRENDIZADOS)?.valor as Aprendizado[] | undefined) ?? []
     const texto = !aprovou ? (ctx.comentario?.trim() ? ctx.comentario : 'Recusado sem comentário: perguntar antes da próxima vez.') : `Editado antes de aprovar${ctx.comentario ? `: ${ctx.comentario}` : ''}`
-    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, { integrante: String(e.integrante ?? ''), setor: String(e.setor ?? ''), acao: String(e.acao ?? ''), texto, quando: new Date().toISOString(), por: ctx.usuario.nome }])
+    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, { integrante: String(e.integrante ?? ''), setor: String(e.setor ?? ''), acao: String(e.acao ?? ''), texto, quando: new Date().toISOString(), por: ctx.usuario.nome }], [])
   }
   if (!aprovou) {
     ctx.loja.toast(`Recusado. O integrante ${String(e.integrante ?? '')} não executa e guardou o motivo para a próxima vez.`)

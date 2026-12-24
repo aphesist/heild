@@ -41,6 +41,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
   const linhas = useMemo(() => (custoHora ? rentabilidadeDe(ts, competencia, pacote, soMedidas, custoHora, custoBpo) : []), [ts, competencia, pacote, soMedidas, custoHora, custoBpo])
   const filtradas = linhas.filter((l) => (grupo === 'todos' || ts.clientes.find((c) => c.id === l.cliente_id)?.extras?.grupo === grupo) && (setor === 'todos' || l.porSetor.some((p) => p.nome === setor)))
   const comContrato = filtradas.filter((l) => l.margem != null)
+  const semContrato = filtradas.filter((l) => l.margem == null)
   const honorarios = comContrato.reduce((s, l) => s + l.honorario!, 0)
   const custoTotal = comContrato.reduce((s, l) => s + l.custo, 0)
   const deficit = comContrato.filter((l) => l.deficitario)
@@ -53,7 +54,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
   if (ts.vazio) return <TimesheetVazio />
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs
           titulo="Rentabilidade"
@@ -117,18 +118,18 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Caixa>
                   <Pergunta acao={<span className="text-muted-foreground text-xs">clique num cliente para ver o detalhe</span>}>Quais clientes dão prejuízo?</Pergunta>
                   <Divergente
-                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: Math.round(l.pct!), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
+                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}
                   />
-                  {filtradas.some((l) => l.margem == null) && (
+                  {semContrato.length > 0 && (
                     <p className="text-muted-foreground text-xs" data-testid="ts-sem-contrato">
                       Sem contrato estruturado (honorário não informado, margem em branco):{' '}
-                      {filtradas
-                        .filter((l) => l.margem == null)
+                      {semContrato
+                        .slice(0, 5)
                         .map((l) => `${l.nome}, ${String(l.horas).replace('.', ',')} h`)
                         .join('; ')}
-                      .
+                      {semContrato.length > 5 && ` e mais ${semContrato.length - 5}`}.
                     </p>
                   )}
                 </Caixa>
@@ -163,8 +164,8 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         </div>
                       )}
                     </Caixa>
-                    {/* T-3: de lg a xl, custo e setores lado a lado sob a margem; no xl, em pilha ao lado dela. */}
-                    <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex xl:flex-col">
+                    {/* T-3: custo e setores em pilha, sob a margem ou, no xl, ao lado dela. Um tem três vezes a altura do outro: lado a lado sobrava um vão. */}
+                    <div className="flex flex-col gap-4">
                       <Caixa>
                         <Pergunta
                           acao={
@@ -175,9 +176,9 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         >
                           De onde vem o custo?
                         </Pergunta>
-                        <dl className="grid grid-cols-2 gap-2 text-sm">
+                        <dl className="grid grid-cols-2 gap-2 text-sm lg:max-xl:grid-cols-4">
                           {[
-                            ['Horas × custo-hora', admin ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
+                            ['Horas × custo-hora', admin && escolhido.custoHora ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(escolhido.custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],
                             ['Custo do período', brl(escolhido.custo)],
                             ['Honorário', escolhido.honorario != null ? brl(escolhido.honorario) : 'não informado'],
@@ -189,7 +190,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                           ))}
                         </dl>
                         {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{String(escolhido.horasExtra).replace('.', ',')} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
-                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas {soMedidas ? '(tiradas pelo filtro)' : ''}.</p>}
+                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
                       </Caixa>
                       <Caixa>
                         <Pergunta>Em que setores foram as horas?</Pergunta>
@@ -215,7 +216,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
       </div>
 
       {editandoCusto && <CustoHora onFechar={() => setEditandoCusto(false)} />}
-      {reajuste && escolhido && <ProporReajuste r={escolhido} custoHora={custoHora} onFechar={() => setReajuste(false)} />}
+      {reajuste && escolhido && <ProporReajuste r={escolhido} onFechar={() => setReajuste(false)} />}
     </AreaRolagem>
   )
 }

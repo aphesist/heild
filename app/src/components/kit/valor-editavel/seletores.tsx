@@ -1,8 +1,10 @@
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react'
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
 import { SeletorCor } from './seletor-cor'
 import { SeletorHora } from './seletor-hora'
@@ -96,8 +98,8 @@ function SeletorLista({ config, valor, rotulo, aplicar }: PropsSeletor) {
             <button key={o.valor} type="button" role="option" aria-selected={o.valor === valor} autoFocus={!comBusca && (o.valor === valor || (!valor && i === 0))} className={classeItem} onClick={() => aplicar(o.valor, true)}>
               {o.icone ? <o.icone className="text-muted-foreground size-4 shrink-0" aria-hidden /> : null}
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{o.rotulo}</span>
-                {o.detalhe && <span className="text-muted-foreground block truncate text-xs">{o.detalhe}</span>}
+                <TextoLinha>{o.rotulo}</TextoLinha>
+                {o.detalhe && <TextoLinha className="text-muted-foreground text-xs">{o.detalhe}</TextoLinha>}
               </span>
               {o.valor === valor && <CheckIcon className="size-4 shrink-0" weight="bold" aria-hidden />}
             </button>
@@ -142,12 +144,13 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
         </div>
       )}
       <EstadoDasOpcoes estado={c}>
-        <AreaRolagem className={longa ? 'max-h-[min(12rem,25dvh)]' : undefined}>
-          <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-0.5">
+        {/* Até 7 opções também têm teto: com nomes longos, o "Pronto" continua à vista embaixo. */}
+        <AreaRolagem className={longa ? 'max-h-[min(12rem,25dvh)]' : 'max-h-[min(17rem,40dvh)]'}>
+          <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-1">
             {visiveis.map((o) => {
               const sim = marcados.includes(o.valor)
               return (
-                <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-left text-sm transition-colors pointer-coarse:min-h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
+                <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1 text-left text-sm transition-colors pointer-coarse:min-h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
                   {o.icone ? <o.icone className="size-4 shrink-0" aria-hidden /> : null}
                   {/* Quebra em vez de cortar: a ficha pode terminar num valor em reais. */}
                   <span className="min-w-0 break-words">{o.rotulo}</span>
@@ -268,7 +271,8 @@ const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 
 /** Data: campo de data e atalhos. Competência: os 12 meses do ano, com o ano ao lado. */
 function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
-  const hoje = new Date()
+  // "Hoje" é o da demonstração, como nas telas: o relógio da máquina não muda os atalhos nem o mês padrão.
+  const hoje = new Date(`${HOJE_TS}T12:00:00`)
   const iso = isoLocal
   const limpar = config.tipo === 'data' || config.tipo === 'competencia' ? config.limpar : undefined
   if (config.tipo === 'competencia') {
@@ -276,7 +280,7 @@ function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
     return <SeletorCompetencia atual={atual} marcada={!!valor} rotulo={rotulo} aplicar={aplicar} limpar={valor ? limpar : undefined} />
   }
   const somar = (dias: number) => {
-    const d = new Date()
+    const d = new Date(hoje)
     d.setDate(d.getDate() + dias)
     return iso(d)
   }

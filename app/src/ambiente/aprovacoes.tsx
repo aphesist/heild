@@ -29,6 +29,7 @@ import { useSessao } from './sessao'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { aoClienteDoCartao } from '@/telas/crm/numero-unico/motor'
 import { usePerguntas } from '@/telas/crm/numero-unico/usePerguntas'
+import { concorda, plural } from '@/lib/plural'
 
 /*
  * Central de aprovações (fase 6; decisão em docs/wireframe/DECISOES.md, UI Lab
@@ -191,10 +192,10 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: <ResumoDoLote itens={lista} />, acao: `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar ${concorda(lista.length, 'o', 'os')} ${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]}?`, descricao: <ResumoDoLote itens={lista} />, acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
     if (!ok) return
     lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
-    setUltima(`${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados.`)
+    setUltima(`${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]} ${concorda(lista.length, 'aprovado', 'aprovados')}.`)
   }
 
   if (carregando) return <Carregando linhas={3} rotulo="Lendo os cartões" className={cn('p-4', className)} />
@@ -243,7 +244,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
             titulo={`Nada de ${filtro.cliente ? (nomeCliente(filtro.cliente) ?? 'este cliente') : 'este setor'} esperando você`}
             acao={
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => onFiltro({})}>
-                Ver todos os {itens.length}
+                Ver todos ({itens.length})
               </Button>
             }
           />
@@ -351,7 +352,7 @@ export function CentralAprovacoes() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative shrink-0 rounded-full"
+          className={cn('relative shrink-0 rounded-full', itens.length > 99 && 'mr-4')}
           aria-label={`Aprovações (${itens.length} esperando você)`}
           onClick={() => {
             setFiltro({})
@@ -359,7 +360,7 @@ export function CentralAprovacoes() {
           }}
         >
           <ShieldCheckIcon weight="duotone" className="size-5" />
-          <Contador valor={itens.length} className="absolute top-1 right-1" />
+          <Contador valor={itens.length} className="absolute top-0 left-[58%]" />
         </Button>
       </Tooltip>
       <Sheet open={aberto} onOpenChange={setAberto}>

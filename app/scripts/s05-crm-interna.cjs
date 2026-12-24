@@ -87,11 +87,71 @@ const { esperasDe } = require('./lib/esperas.cjs')
   await p.keyboard.press('Escape')
   await shot('03-gaveta-conversa')
 
+  // 2b. No modo compacto (gaveta e janela flutuante) o fio e os detalhes cobrem a conversa: ao fechar, ela volta
+  // aonde estava (no fim, ou no ponto que a pessoa relia).
+  await p.setViewportSize({ width: 1440, height: 520 })
+  const compacta = p.getByRole('list', { name: 'Mensagens' }).last()
+  const onde = () => compacta.evaluate((e) => ({ topo: Math.round(e.scrollTop), falta: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }))
+  const abreEFecha = {
+    'o fio': async () => {
+      const m = compacta.locator('li').last()
+      await m.hover()
+      await m.getByRole('button', { name: 'Responder em fio' }).click()
+      await espera(400)
+      await p.getByRole('button', { name: 'Fechar o fio' }).last().click()
+    },
+    'os detalhes': async () => {
+      await p.getByRole('button', { name: 'Detalhes da conversa' }).last().click()
+      await espera(400)
+      await p.getByRole('button', { name: /^Fechar( os)? detalhes/ }).last().click()
+    },
+  }
+  for (const modo of ['gaveta', 'janela flutuante']) {
+    if (modo === 'janela flutuante') await p.getByRole('button', { name: 'Abrir em janela flutuante' }).click()
+    await espera(700)
+    for (const [oQue, fazer] of Object.entries(abreEFecha)) {
+      await compacta.evaluate((e) => e.scrollTo({ top: e.scrollHeight }))
+      await espera(200)
+      await fazer()
+      await espera(500)
+      const fim = await onde()
+      ok(fim.topo > 0 && fim.falta <= 2, `${modo}: fechar ${oQue} volta ao fim da conversa (${JSON.stringify(fim)})`)
+    }
+    await compacta.evaluate((e) => e.scrollTo({ top: 40 }))
+    await espera(200)
+    await abreEFecha['os detalhes']()
+    await espera(500)
+    ok(Math.abs((await onde()).topo - 40) <= 2, `${modo}: quem relia volta ao ponto em que estava (${JSON.stringify(await onde())})`)
+  }
+  await p.setViewportSize({ width: 1440, height: 900 })
+
   // 3. Tela cheia com rota própria
   await p.getByLabel('Abrir em tela cheia').first().click()
   await espera(700)
   ok((await hash()).startsWith('#/interna/conversas') && (await hash()).includes('conversaInterna=ci-geral'), `tela cheia com rota própria (${await hash()})`)
   ok((await p.getByRole('button', { name: 'Conversas internas', exact: true }).count()) === 0, 'não há item novo na barra lateral')
+
+  // 3b. A conversa abre na última mensagem; quem subiu para reler não é puxado, e escrever leva ao fim
+  await p.setViewportSize({ width: 1440, height: 460 })
+  await p.goto(base + '#/inicio/visao')
+  await espera(600)
+  await p.goto(base + '#/interna/conversas?conversaInterna=ci-geral')
+  await espera(1200)
+  const area = p.getByRole('list', { name: 'Mensagens' })
+  const rolagem = () => area.evaluate((e) => ({ topo: Math.round(e.scrollTop), falta: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }))
+  const aoAbrir = await rolagem()
+  ok(aoAbrir.topo > 0 && aoAbrir.falta <= 2, `a conversa interna abre na última mensagem (${JSON.stringify(aoAbrir)})`)
+  await area.evaluate((e) => e.scrollTo({ top: 0 }))
+  await espera(300)
+  await p.setViewportSize({ width: 1440, height: 440 })
+  await espera(300)
+  ok((await rolagem()).topo === 0, 'quem subiu para reler continua onde estava')
+  await p.getByLabel('Mensagem para a equipe').fill('Teste de rolagem.')
+  await p.keyboard.press('Enter')
+  await espera(500)
+  ok((await rolagem()).falta <= 2, 'escrever leva à mensagem enviada')
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await espera(300)
 
   // 4. Menção ao integrante no canal do Fiscal: responde no fio, marcado como IA
   await p.goto(base + '#/interna/conversas?conversaInterna=ci-fiscal')

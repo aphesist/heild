@@ -68,7 +68,7 @@ export const atividadesInternas = [
 const indice = new Map(catalogoTs.map((x) => [x.id, x]))
 export const atividadeTs = (id?: string | null) => (id ? indice.get(id) : undefined)
 export const rotuloAtividade = (id?: string | null) => (id ? (indice.get(id)?.rotulo ?? atividadesInternas.find((x) => x.id === id)?.rotulo ?? id) : 'sem atividade')
-export const ehInterna = (id?: string | null) => !!id && id.startsWith('INT-')
+export { ehInterna } from './timesheet-tempo'
 
 /** Setor da atividade pelo prefixo do código. */
 export function setorDaAtividade(id?: string | null): string {
