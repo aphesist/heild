@@ -5,7 +5,7 @@ import { FILAS_ARQUIVOS as F } from './filas.ts'
 import { clienteVeDocumento, type AtorCliente } from './nucleo.ts'
 import { exigirChaveDoEscritorio } from './objetos/contrato.ts'
 import { hashDoToken } from './segredo.ts'
-import { em, pedir, sistema, VALIDADE, type L } from './trabalhador/comum.ts'
+import { em, pedir, sistema, tarefasDe, VALIDADE, type L } from './trabalhador/comum.ts'
 import { copiaValida, sendoAtualizado } from './trabalhador/documentos.ts'
 
 export interface LinkAberto {
@@ -37,11 +37,12 @@ export async function abrirLink(b: Base, token: string, espera_ms: number): Prom
         where l.id = ${achado.id} and l.revogado_em is null and l.expira_em > now() and (l.criado_por like 'cliente:%' or exists (
           select 1 from login_cliente g join conta_cliente k on k.escritorio_id = g.escritorio_id and k.login_id = g.id where g.escritorio_id = l.escritorio_id and g.id = l.criado_por and g.situacao = 'ativo' and k.cliente_id = l.cliente_id and k.situacao = 'ativa'))`
       if (!l) return null
-      const contas = String(l.criado_por).startsWith('cliente:') ? null : await tx`select areas from conta_cliente where login_id = ${l.criado_por} and cliente_id = ${l.cliente_id} and situacao = 'ativa'`
-      const dono: AtorCliente = { tipo: 'pessoa_cliente', nome: '', cliente_id: l.cliente_id, ...(contas ? { login_id: l.criado_por, areas: contas.flatMap((c) => c.areas) } : {}) }
-      const todos = (await tx`select d.id, d.cliente_id, d.tipo, d.origem, d.visivel_ao_cliente, d.extras, d.arquivado_em, d.nome_arquivo, d.mime, d.tamanho_bytes, d.hash_sha256, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao, a.raiz_id, a.id_externo from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
+      const contas = String(l.criado_por).startsWith('cliente:') ? null : await tx`select areas, papel_cliente from conta_cliente where login_id = ${l.criado_por} and cliente_id = ${l.cliente_id} and situacao = 'ativa'`
+      const dono: AtorCliente = { tipo: 'pessoa_cliente', nome: '', cliente_id: l.cliente_id, ...(contas ? { login_id: l.criado_por, areas: contas.flatMap((c) => c.areas), papeis: contas.map((c) => String(c.papel_cliente)) } : {}) }
+      const todos = (await tx`select d.id, d.cliente_id, d.tipo, d.origem, d.visivel_ao_cliente, d.extras, d.tarefa_id, d.arquivado_em, d.nome_arquivo, d.mime, d.tamanho_bytes, d.hash_sha256, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao, a.raiz_id, a.id_externo from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where d.id = any(${l.documento_ids}) and d.cliente_id = ${l.cliente_id} and d.tipo <> 'holerite' and coalesce(d.extras->>'tipo_sugerido', '') <> 'holerite' and a.estado = 'disponivel' order by d.nome_arquivo, d.id`) as unknown as L[]
-      const docs = todos.filter((d) => clienteVeDocumento(dono, d) && !naoLido(d))
+      const tarefas = await tarefasDe(tx, todos)
+      const docs = todos.filter((d) => clienteVeDocumento(dono, d, tarefas.get(d.tarefa_id)) && !naoLido(d))
       return docs.length ? { l: l as L, docs } : null
     })
   let x = await ler()

@@ -51,7 +51,7 @@ import { escopoDaSessao } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { limparArgumentos, operacoes } from './operacoes.ts'
-import { conferirPorta, conferirRecorte, daE2, podeLer } from './recorte.ts'
+import { conferirPorta, conferirRecorte, daE2, podeLer, projetar, tarefasDoCliente } from './recorte.ts'
 import { resumoDoDocumento } from './resumo-documento.ts'
 import { guardarTimesheet, prepararLinhasDoTimesheet, sanearEventos } from '../timesheet.ts'
 
@@ -136,7 +136,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
-        linhas: comoAContaVe(p, aplicado.linhas),
+        linhas: await comoAContaVe(tx, p, aplicado.linhas),
         removidas: aplicado.removidas,
         ...eventosQueLe(p, aplicado),
         versao: aplicado.versao,
@@ -268,13 +268,13 @@ export async function restringirCusto(tx: Tx, sessao: Sessao, linhas: Aplicado['
  * só vão as linhas que ela lê: o que a ação dela mexeu por dentro (o cartão, a trilha) não volta. À equipe,
  * o documento de folha também não volta para quem não o lê.
  */
-export const comoAContaVe = (p: Pick<Pedido, 'sessao'>, linhas: Aplicado['linhas']): Aplicado['linhas'] => {
-  const escopo = { ctx: p.sessao.ctx }
+export async function comoAContaVe(tx: Tx, p: Pick<Pedido, 'sessao'>, linhas: Aplicado['linhas']): Promise<Aplicado['linhas']> {
+  const escopo = { ctx: p.sessao.ctx, ...(await tarefasDoCliente(tx, p.sessao.ctx)) }
   const cliente = p.sessao.ctx.ator.tipo === 'pessoa_cliente'
   const vai = (t: NomeTabela, l: Registro & Record<string, unknown>) => (cliente ? podeLer(escopo, t, l) : t !== 'documento' || podeLerDocumento(p.sessao.ctx, l))
   return Object.fromEntries(
     Object.entries(linhas)
-      .map(([t, ls]) => [t, (ls as (Registro & Record<string, unknown>)[]).filter((l) => vai(t as NomeTabela, l)).map((l) => projetarLinha(escopo, t as NomeTabela, l))] as const)
+      .map(([t, ls]) => [t, (ls as (Registro & Record<string, unknown>)[]).filter((l) => vai(t as NomeTabela, l)).map((l) => projetar(escopo, t as NomeTabela, l))] as const)
       .filter(([, ls]) => !cliente || ls.length),
   )
 }
@@ -595,7 +595,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p, true)
-  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), ...eventosQueLe(p, aplicado) }
+  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: await comoAContaVe(tx, p, aplicado.linhas), ...eventosQueLe(p, aplicado) }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }
 }

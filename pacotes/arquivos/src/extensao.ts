@@ -5,12 +5,12 @@ import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
 import { FILAS_ARQUIVOS as F } from './filas.ts'
-import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, dispositivoDe, ehSocio, PEDIDOS_DO_SOCIO, quemFez, temArea, type AtorCliente } from './nucleo.ts'
+import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, dispositivoDe, ehSocio, PEDIDOS_DO_SOCIO, quemFez, setoresForaDoCliente, tarefaAVista, temArea, type AtorCliente } from './nucleo.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from './objetos/contrato.ts'
 import { abreNaAba, AREA_POR_TIPO, type Area, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
 import { anexoSemProva, avisoSemProva, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from './remetente.ts'
 import { copiaValida, sendoAtualizado } from './trabalhador/documentos.ts'
-import { avisarSemCopia, HORA, pedir, VALIDADE, type L } from './trabalhador/comum.ts'
+import { avisarSemCopia, HORA, pedir, tarefasDe, VALIDADE, type L } from './trabalhador/comum.ts'
 import { criarFilas, iniciarWorkers } from './trabalhador/index.ts'
 import { TETO_PACOTE } from './trabalhador/pacote.ts'
 
@@ -64,13 +64,16 @@ function recorteDoCliente(tx: Tx, a: AtorCliente) {
   if (!a.cliente_id) return tx`and false`
   const porArea = new Map<string, string[]>()
   for (const [t, area] of Object.entries(AREA_POR_TIPO)) porArea.set(area, [...(porArea.get(area) ?? []), t])
-  const proprio = a.login_id ? tx`d.extras->>'enviado_por_login' = ${a.login_id}` : tx`false`
-  if (!a.areas) return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')))`
+  const proprio = a.login_id ? tx`coalesce(d.extras->>'enviado_por_login' = ${a.login_id}, false)` : tx`false`
+  // O anexo segue a tarefa: some a quem não alcança o setor dela e, no pedido de acesso, a quem não é sócio.
+  const tarefa = tx`and (d.tarefa_id is null or ${proprio} or exists (select 1 from tarefa t where t.escritorio_id = d.escritorio_id and t.id = d.tarefa_id and (t.cliente_id is distinct from d.cliente_id
+    or (not (coalesce(t.setor_id, '') = any(${setoresForaDoCliente(a)})) ${ehSocio(a) ? tx`` : tx`and coalesce(t.extras -> 'pedido' ->> 'tipo', '') <> all(${[...PEDIDOS_DO_SOCIO]})`}))))`
+  if (!a.areas) return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app'))) ${tarefa}`
   const tipos = a.areas.flatMap((x) => porArea.get(x) ?? [])
   const semArea = a.areas.includes('documentos') ? tx`or not (d.tipo = any(${Object.keys(AREA_POR_TIPO)}))` : tx``
   const naArea = tx`(d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))`
   return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or (${lidoOuSemLeitor(tx)} and (d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
-    and case when ${dePessoal(tx)} or ${semTipoCerto(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end))`
+    and case when ${dePessoal(tx)} or ${semTipoCerto(tx)} then ${a.areas.includes('folha')}::boolean else ${naArea} end)) ${tarefa}`
 }
 /** O recorte da equipe: a carteira e, para folha e holerite, a tabela de quem lê (`podeLerDocumento`). */
 function recorteDaEquipe(tx: Tx, ctx: ContextoExec) {
@@ -116,10 +119,16 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const r = autorizarFerramenta(ctx, meta, alvo, estaNoCatalogo(nome) ? 'ler' : undefined)
     if (!r.permitido) throw new ErroPermissao(nome, r.motivo)
   }
+  /** Os que a pessoa do cliente vê, pela regra e pela tarefa de cada um. O id da tarefa que ela não vê não sai. */
+  async function documentos(tx: Tx, a: AtorCliente | null, ds: L[]): Promise<L[]> {
+    if (!a) return ds
+    const tarefas = await tarefasDe(tx, ds)
+    return ds.filter((d) => clienteVeDocumento(a, d, tarefas.get(d.tarefa_id))).map((d) => (d.tarefa_id && !tarefaAVista(a, tarefas.get(d.tarefa_id)) ? { ...d, tarefa_id: null } : d))
+  }
   /** O documento se quem pede pode vê-lo. Para quem não pode, a resposta é a de um id que não existe. */
   async function ver(tx: Tx, ctx: ContextoExec, a: AtorCliente | null, nome: string, id: string): Promise<{ doc: L; arq: L }> {
-    const [doc] = await tx`select * from documento where id = ${id}`
-    if (!doc || (a && !clienteVeDocumento(a, doc)) || !podeLerDocumento(ctx as never, doc)) throw nao('esse documento')
+    const [doc] = await documentos(tx, a, await tx`select * from documento where id = ${id}`)
+    if (!doc || !podeLerDocumento(ctx as never, doc)) throw nao('esse documento')
     if (!a) exigir(ctx, nome, { cliente_id: doc.cliente_id })
     const [arq] = await tx`select * from documento_arquivo where id = ${id}`
     if (!arq) throw new ErroHeild('REGRA_DE_NEGOCIO', 'Esse documento ainda não está no índice de arquivos.')
@@ -284,7 +293,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         texto = { trecho: t.slice(e.a_partir_de, e.a_partir_de + 20_000), proximo: t.length > e.a_partir_de + 20_000 ? e.a_partir_de + 20_000 : null }
       }
       return ok({
-        ...compacto(doc, arq, a), ...dele, motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, ...situacaoDaLeitura(arq), paginas: l?.paginas ?? null, campos: l?.campos ?? null,
+        ...compacto(doc, arq, a), ...dele, motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, ...situacaoDaLeitura(arq), paginas: l?.paginas ?? null, campos: l?.campos ?? null, avisos: a ? [] : (l?.avisos ?? []),
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(suspeita ? { aviso: avisoSemProva(suspeita) } : {}),
@@ -313,11 +322,13 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const depois = decodificar(e.cursor, filtro)
     const comp = e.competencia ? competenciaIso(e.competencia)! : null
     const [ls, dele] = await em(ctx, async (tx) => {
-      const ls = (await tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
+      // O filtro pela tarefa que ela não vê não acha nada: nem o arquivo que ela mesma mandou diz a que foi ligado.
+      if (a && e.tarefa_id && !tarefaAVista(a, (await tarefasDe(tx, [{ tarefa_id: e.tarefa_id }])).get(e.tarefa_id))) return [[] as L[], null] as const
+      const ls = await documentos(tx, a, (await tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where true ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
         ${comp ? tx`and d.competencia in (${comp}, ${competenciaDaTela(comp)})` : tx``} ${e.tarefa_id ? tx`and d.tarefa_id = ${e.tarefa_id}` : tx``} ${e.conferencia ? tx`and a.conferencia = ${e.conferencia}` : tx``}
         ${a && e.ciencia ? esperaCiencia(tx, a) : tx``} ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
-        order by d.criado_em desc, d.id desc limit ${e.limite + 1}`) as unknown as L[]
+        order by d.criado_em desc, d.id desc limit ${e.limite + 1}`) as unknown as L[])
       return [ls, a ? await doCliente(tx, a, ls) : null] as const
     })
     const { pagina, proxima } = comCursor(ls, e.limite, filtro)
@@ -343,8 +354,8 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const filtro = assinatura('documento.listar_entregas', e)
       const depois = decodificar(e.cursor, filtro)
       const ls = (await em(ctx, async (tx) => {
-        const [d] = await tx`select * from documento where id = ${e.documento_id}`
-        if (!d || (a && !clienteVeDocumento(a, d)) || !podeLerDocumento(ctx as never, d)) throw nao('esse documento')
+        const [d] = await documentos(tx, a, await tx`select * from documento where id = ${e.documento_id}`)
+        if (!d || !podeLerDocumento(ctx as never, d)) throw nao('esse documento')
         if (!a) exigir(ctx, 'documento.listar_entregas', { cliente_id: d.cliente_id })
         return tx`select r.*, to_char(r.em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando from registro_entrega r where r.documento_id = ${e.documento_id} ${a ? minhas(tx, a) : tx``} ${depois ? tx`and (em, id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``} order by em desc, id desc limit ${e.limite + 1}`
       })) as unknown as L[]
@@ -564,13 +575,13 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         const l = await tx`select *, to_char(criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando from tarefa where cliente_id = ${cliente_id} and origem = 'pedido_cliente' and arquivado_em is null ${setores ? tx`and setor_id = any(${setores})` : tx``}
           ${a && !ehSocio(a) ? tx`and coalesce(extras -> 'pedido' ->> 'tipo', '') <> all(${[...PEDIDOS_DO_SOCIO]})` : tx``}
           ${depois ? tx`and (criado_em, id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
-        return { ls: l as unknown as L[], docs: l.length ? ((await tx`select * from documento where tarefa_id = any(${l.map((t) => String(t.id))}) and arquivado_em is null order by criado_em limit 1000`) as unknown as L[]) : [] }
+        return { ls: l as unknown as L[], docs: l.length ? await documentos(tx, a, (await tx`select * from documento where tarefa_id = any(${l.map((t) => String(t.id))}) and arquivado_em is null order by criado_em limit 1000`) as unknown as L[]) : [] }
       })
       const { pagina, proxima } = comCursor(ls, e.limite, filtro)
       return ok({
         pedidos: pagina.map((t) => ({
           id: t.id, titulo: t.titulo, tipo: t.extras?.pedido?.tipo ?? null, criado_em: iso(t.criado_em), previsao: t.prazo_interno, situacao: STATUS_PEDIDO[t.status] ?? t.status, pode_cancelar: t.status === 'a_fazer',
-          documentos: docs.filter((d) => d.tarefa_id === t.id && (!a || clienteVeDocumento(a, d)) && podeLerDocumento(ctx as never, d)).map((d) => ({ id: d.id, nome_arquivo: d.nome_arquivo, tipo: d.tipo as TipoDocumento, enviado_pelo_cliente: d.origem === 'upload_cliente_app' })),
+          documentos: docs.filter((d) => d.tarefa_id === t.id && podeLerDocumento(ctx as never, d)).map((d) => ({ id: d.id, nome_arquivo: d.nome_arquivo, tipo: d.tipo as TipoDocumento, enviado_pelo_cliente: d.origem === 'upload_cliente_app' })),
         })),
         ...proxima,
       })

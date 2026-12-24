@@ -23,7 +23,7 @@ export { avisarGravacoesParadas, avisarLeiturasParadas, limpar, retomarLeituras,
 export { varrer } from './trabalhador/indice.ts'
 export { buscarOrigem, conferir as conferirDocumento, copiaValida, ler as lerDocumento, recalcular } from './trabalhador/documentos.ts'
 export { VALIDADE } from './trabalhador/comum.ts'
-export { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, temArea, type AtorCliente } from './nucleo.ts'
+export { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, tarefaAVista, temArea, type AtorCliente } from './nucleo.ts'
 export { alcadaDe } from './ferramentas/bpo.ts'
 export { idDaConta, idDaPendencia, idDoLogin, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
 export { aoMudarPastas, idDaRaiz, type PastasDaConexao } from './ferramentas/armazenamento.ts'

@@ -252,7 +252,7 @@ async function responder(
 ): Promise<Resultado> {
   const tudo = juntar(...r.aplicados)
   await restringirCusto(tx, s, tudo.linhas)
-  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
+  const juntas = { ...tudo, linhas: await comoAContaVe(tx, { sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
   const corpo = {
     resultado: 'ok' as const,
     dados: { cartao_id: c.id, status: r.status, executado: resumirRetorno(r.retorno), ...(r.outra ? { aguardando_aprovacao: r.outra.cartao_id } : {}), ...(r.diferenca ? { diferenca: r.diferenca } : {}) },

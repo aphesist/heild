@@ -398,7 +398,7 @@ function avulsoProposto(c: ChamadaEscrita, id: string): Linha {
 
 definirEscrita({
   nome: 'servico_avulso.autorizar',
-  descricao: 'O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa.',
+  descricao: 'O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa, a não ser que o escritório ainda espere algum item do cliente.',
   entrada: z.object({ servico_avulso_id: Id, valor_centavos: z.number().int().positive().describe('O valor que apareceu na tela: se mudou, não autoriza.') }),
   meta: { modulo: 'financeiro' },
   so: 'cliente',
@@ -412,7 +412,8 @@ definirEscrita({
       gravar(tx, 'servico_avulso', { ...s, situacao: 'aceito', aceite_ref: recibo, extras: { ...s.extras, aceite: { por: c.cliente!.nome, login_id: c.cliente!.login_id ?? null, em: quando } }, atualizado_em: quando })
       // Só o pedido do próprio cliente que ninguém começou, ou que esperava por ele: o resto quem move é o escritório.
       const t = s.tarefa_id ? obter('tarefa', s.tarefa_id) : undefined
-      const comeca = !!t && t.cliente_id === s.cliente_id && t.origem === 'pedido_cliente' && !t.arquivado_em && ['a_fazer', 'aguardando_cliente'].includes(t.status)
+      // Com item pendente, ele continua esperando: o aceite do valor não é a resposta do que falta.
+      const comeca = !!t && t.cliente_id === s.cliente_id && t.origem === 'pedido_cliente' && !t.arquivado_em && ['a_fazer', 'aguardando_cliente'].includes(t.status) && !t.aguardando_detalhe?.itens?.length
       if (comeca) gravar(tx, 'tarefa', { ...t, status: 'em_andamento', status_desde: quando, aguardando_detalhe: null, atualizado_em: quando })
       c.evento(tx, { texto: `autorizou o serviço avulso "${s.descricao}"`, ref: s.id, cliente_id: s.cliente_id, setor_id: 'financeiro_escritorio', resumo: { valor_centavos: e.valor_centavos, protocolo: recibo } })
       return { servico_avulso_id: s.id, situacao: 'aceito', protocolo: recibo, pedido_iniciado: comeca }
@@ -440,10 +441,22 @@ definirEscrita({
 
 /* ---------- Conversa ---------- */
 
+/**
+ * A conversa do pedido foi para um setor que a pessoa não alcança: ela continua noutra, ligada ao mesmo pedido. O id
+ * sai do pedido, para a mensagem seguinte cair na mesma. Se essa também mudou de setor, vale a próxima.
+ */
+function segundaDoPedido(p: Linha, alcanca: (x: Linha | undefined) => Linha | undefined): { id: string; antes?: Linha } {
+  for (let n = 2; ; n++) {
+    const id = `cv${resumo(`pedido\u0000${p.id}\u0000${n}`)}`
+    const antes = obter('conversa', id)
+    if (!antes || alcanca(antes)) return { id, antes }
+  }
+}
+
 definirEscrita({
   // `conversa.responder` é a resposta do escritório (BE-E6): nome próprio, para as duas conviverem.
   nome: 'conversa.escrever_no_app',
-  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele); sem os dois, abre uma nova no setor dito ou no Atendimento.',
+  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.',
   entrada: z.object({
     conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Só para a conversa nova.'),
     corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]),
@@ -461,20 +474,23 @@ definirEscrita({
     // A conversa é da empresa: os colegas a leriam.
     if (pedido && pedidoDoSocio(tipoDoPedido(pedido))) throw erro('REGRA_DE_NEGOCIO', 'Pedido sobre o acesso de outra pessoa não tem conversa, porque os colegas a veriam. O escritório responde no próprio pedido.')
     if (e.setor && !clienteVeSetor(a, e.setor)) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso não fala com esse setor.')
+    const alcanca = (x: Linha | undefined) => (x && x.cliente_id === a.cliente_id && clienteVeSetor(a, x.setor_id) ? x : undefined)
     const achada = e.conversa_id ?? pedido?.conversa_id
-    const cvAchada = achada ? obter('conversa', achada) : undefined
-    const antes = cvAchada && cvAchada.cliente_id === a.cliente_id && clienteVeSetor(a, cvAchada.setor_id) ? cvAchada : undefined
+    const dele = alcanca(achada ? obter('conversa', achada) : undefined)
+    const segunda = !dele && pedido?.conversa_id ? segundaDoPedido(pedido, alcanca) : undefined
+    const antes = dele ?? segunda?.antes
     if (e.conversa_id && !antes) throw naoEncontrei('essa conversa')
     const setor_id = antes?.setor_id ?? pedido?.setor_id ?? e.setor ?? 'gestao_atendimento'
     c.autorizar({ setor_id, cliente_id: a.cliente_id })
     return bancoAtual().transacao((tx) => {
       const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
-      const cv = antes ?? { ...base, id: novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
+      const cv = antes ?? { ...base, id: segunda?.id ?? novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
       const id = novoIdPadrao('m')
       gravar(tx, 'conversa', { ...cv, status: !antes || antes.status === 'resolvida' ? 'nova' : antes.status === 'aguardando_cliente' ? 'em_atendimento' : antes.status, canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando })
       const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, mensagem_id: id }))
       gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })) } : {}) } })
-      if (pedido && pedido.conversa_id !== cv.id) gravar(tx, 'tarefa', { ...pedido, conversa_id: cv.id, atualizado_em: quando })
+      // O vínculo que o escritório já tem com o pedido não muda por aqui: a nova fica ligada pelo lado dela (`conversa.tarefa_id`).
+      if (pedido && !pedido.conversa_id) gravar(tx, 'tarefa', { ...pedido, conversa_id: cv.id, atualizado_em: quando })
       // O mesmo evento do repositório de mensagens: é ele que acorda a triagem.
       c.evento(tx, { nome: 'mensagem.criar', texto: 'escreveu pelo app', ref: id, cliente_id: a.cliente_id, setor_id: cv.setor_id, resumo: { conversa_id: cv.id, documentos: ds.map((d) => d.id) }, interno: true })
       return { conversa_id: cv.id, mensagem_id: id, documentos: ds.map((d) => d.id) }

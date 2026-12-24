@@ -64,10 +64,15 @@ export const dispositivoDe = (ctx: object): string | null => (ctx as { dispositi
  * e holerite pedem a área de folha, diga a pasta o que disser, e a suspeita conta como certeza até
  * alguém classificar. O documento de tipo que ninguém confirmou também (`tipoIncerto`): o acesso parcial, só de
  * guias ou só do financeiro, não o vê. O que o leitor ainda não leu só aparece a quem o enviou.
+ *
+ * O documento ligado a uma tarefa herda o recorte dela: quem não vê a tarefa não vê o anexo. `tarefa` é a linha da
+ * tarefa de `d.tarefa_id`; sem ela, o documento ligado fica fechado, para quem esquecer de buscá-la não o abrir.
  */
-export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
+export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>, tarefa: Record<string, any> | null | undefined): boolean {
   if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
   if (a.login_id && d.extras?.enviado_por_login === a.login_id) return true
+  // A tarefa que ficou no cliente anterior de um documento que trocou de cliente não diz nada sobre este.
+  if (d.tarefa_id && (!tarefa || (tarefa.cliente_id === a.cliente_id && !clienteVePedido(a, tarefa)))) return false
   if (naoLido(d)) return false
   if (!d.visivel_ao_cliente && d.origem !== 'upload_cliente_app') return false
   if (regraDoDocumento(d) || tipoIncerto(d)) return temArea(a, 'folha')
@@ -112,9 +117,16 @@ export const PEDIDOS_DO_SOCIO = ['acesso_novo', 'acesso_retirar'] as const
 export const pedidoDoSocio = (tipo: unknown) => (PEDIDOS_DO_SOCIO as readonly unknown[]).includes(tipo)
 export const ehSocio = (a: AtorCliente) => !a.papeis || a.papeis.includes('socio')
 export const tipoDoPedido = (t: Record<string, any>): unknown => t.extras?.pedido?.tipo
+/** O setor da tarefa é dos que ele alcança e, no pedido de acesso, ele é o sócio. */
 export const clienteVePedido = (a: AtorCliente, t: Record<string, any>) => clienteVeSetor(a, t.setor_id) && (!pedidoDoSocio(tipoDoPedido(t)) || ehSocio(a))
+/** O id da tarefa só sai a quem a vê: quem enviou o arquivo continua com ele, sem saber a que foi ligado. */
+export const tarefaAVista = (a: AtorCliente, tarefa: Record<string, any> | null | undefined): boolean => !!tarefa && tarefa.cliente_id === a.cliente_id && clienteVePedido(a, tarefa)
+/** Os setores que ele não alcança, para o recorte em SQL. */
+export const setoresForaDoCliente = (a: AtorCliente) => Object.keys(AREAS_DO_SETOR).filter((s) => !clienteVeSetor(a, s))
 
 export const obter = (tabela: string, id: string): Linha | undefined => bancoAtual().obter(tabela as NomeTabela, id) as Linha | undefined
+/** A tarefa a que o documento está ligado. */
+export const tarefaDe = (d: Record<string, any>) => (d.tarefa_id ? obter('tarefa', d.tarefa_id) : null)
 export const gravar = (tx: Transacao, tabela: string, linha: Record<string, unknown>) => tx.gravar(tabela as NomeTabela, linha as never)
 export const agora = () => new Date().toISOString()
 export const erro = (codigo: CodigoErro, mensagem: string) => new ErroRegra(mensagem, codigo)
@@ -191,7 +203,7 @@ export function definirEscrita<E extends z.ZodObject>(d: {
           },
           documento(id) {
             const doc = obter('documento', id)
-            if (!doc || (cliente && !clienteVeDocumento(cliente, doc)) || !podeLerDocumento(ctx, doc)) throw naoEncontrei('esse documento')
+            if (!doc || (cliente && !clienteVeDocumento(cliente, doc, tarefaDe(doc))) || !podeLerDocumento(ctx, doc)) throw naoEncontrei('esse documento')
             c.autorizar({ cliente_id: doc.cliente_id ?? null, id })
             return doc
           },

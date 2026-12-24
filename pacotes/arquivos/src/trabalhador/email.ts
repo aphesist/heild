@@ -5,7 +5,7 @@ import type { JobEmail } from '../filas.ts'
 import { clienteVeDocumento } from '../nucleo.ts'
 import { resumo, type Area } from '../regras.ts'
 import { tokenDe } from '../segredo.ts'
-import { em, sistema, type L } from './comum.ts'
+import { em, sistema, tarefasDe, type L } from './comum.ts'
 
 /**
  * Envia o e-mail pedido na transação do efeito. O link do convite é montado aqui, na hora de sair:
@@ -31,12 +31,13 @@ export async function enviarEmail(b: Base, j: JobEmail) {
     const docs = (await tx`select * from documento where id = any(${ids}) and arquivado_em is null`) as unknown as L[]
     const cliente_id = docs[0]?.cliente_id as string | undefined
     if (!cliente_id) return []
-    const pessoas = await tx`select l.id, l.nome, l.email, array_agg(a) as areas from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id, unnest(c.areas) a
+    const pessoas = await tx`select l.id, l.nome, l.email, array_agg(a) as areas, array_agg(distinct c.papel_cliente) as papeis from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id, unnest(c.areas) a
       where c.cliente_id = ${cliente_id} and c.situacao = 'ativa' and l.situacao = 'ativo' ${j.login_id ? tx`and l.id = ${j.login_id}` : tx``} group by l.id, l.nome, l.email`
     const nomeEmpresa = await empresa(cliente_id)
+    const tarefas = await tarefasDe(tx, docs)
     return pessoas.flatMap((p) => {
       // Só quem pode abrir o documento recebe o aviso dele.
-      const ve = docs.filter((d) => clienteVeDocumento({ tipo: 'pessoa_cliente', nome: p.nome, cliente_id, login_id: p.id, areas: p.areas as Area[] }, d))
+      const ve = docs.filter((d) => clienteVeDocumento({ tipo: 'pessoa_cliente', nome: p.nome, cliente_id, login_id: p.id, areas: p.areas as Area[], papeis: p.papeis as string[] }, d, tarefas.get(d.tarefa_id)))
       if (!ve.length) return []
       return [{ para: String(p.email), dados: { escritorio, nome: String(p.nome), empresa: nomeEmpresa, quantidade: ve.length, url: `${b.url_app}/documentos/${encodeURIComponent(ve[0]!.id)}` } }]
     })

@@ -27,7 +27,7 @@ describe('a área do documento no app', () => {
     expect(p({ tipo: 'guia' })).toBe('documentos')
     for (const tipo of ['folha', 'holerite']) expect(p({ tipo }), tipo).toBe('folha')
     const doc = { cliente_id: 'c1', visivel_ao_cliente: true, origem: 'manual', tipo: 'outro', extras: { area: 'documentos', tipo_sugerido: 'holerite' } }
-    const ve = (areas: Area[], d: object = doc) => clienteVeDocumento({ tipo: 'pessoa_cliente', nome: 'x', cliente_id: 'c1', login_id: 'l1', areas } as AtorCliente, d)
+    const ve = (areas: Area[], d: object = doc) => clienteVeDocumento({ tipo: 'pessoa_cliente', nome: 'x', cliente_id: 'c1', login_id: 'l1', areas } as AtorCliente, d, null)
     expect([ve(['documentos', 'guias']), ve(['folha']), ve(['documentos'], { ...doc, extras: { ...doc.extras, enviado_por_login: 'l1' } })]).toEqual([false, true, true])
   })
 })

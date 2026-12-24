@@ -28,6 +28,9 @@ import { escopoDaSessao, marcaDaLinha, podeSaberDaSaida } from './executor/sincr
  * isso a leitura olha também os últimos segundos e descarta o que já mandou.
  */
 
+/** O que muda as tarefas do escopo da pessoa do cliente (`tarefasDoCliente`). */
+const DO_RECORTE_DA_TAREFA = new Set(['tarefa', 'documento', 'servico_avulso'])
+
 interface Conexao {
   sessao: Sessao
   escopo: EscopoLeitura
@@ -171,6 +174,12 @@ export class Fluxo {
     // Conta do app do cliente mudou (acesso dado, revogado): o evento avisa, e a conexão daquele login se refaz ou fecha.
     const logins = new Set([...linhas.values()].filter((l) => String(l.nome).startsWith('conta_cliente.')).map((l) => String(l.resultado_ref)))
     for (const c of e.conexoes) if (c.sessao.claims.login_id && logins.has(c.sessao.claims.login_id)) await this.remontar(c)
+    // O documento da pessoa do cliente segue a tarefa a que está ligado: o escopo dela leva as tarefas de agora.
+    const mexidos = new Set([...linhas].flatMap(([k, l]) => (DO_RECORTE_DA_TAREFA.has(k.split('\u0000')[0]) ? [l.cliente_id] : [])))
+    for (const c of e.conexoes) {
+      const a = c.sessao.ctx.ator
+      if (a.tipo === 'pessoa_cliente' && mexidos.has(a.cliente_id)) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
+    }
     for (const c of e.conexoes) {
       const porTabela = new Map<string, { ids: string[]; marcas?: { marca: string; versao: number }[]; versao: number }>()
       for (const m of mudancas) {

@@ -242,7 +242,12 @@ describe('visibilidade e app do cliente', () => {
     expect(await espera(pessoa.token)).toEqual([id])
     const r = await recusar(pessoa.token)
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
-    expect((await recusar(pessoa.token, 'Outro motivo')).corpo.dados.entrega_id).toBe(r.corpo.dados.entrega_id)
+    expect(r.corpo.dados).toMatchObject({ ja_recusada: false, motivo: 'Os números não conferem' })
+    // De novo, com outro motivo: fica o primeiro, e a resposta diz isso.
+    const { em, entrega_id, hash } = r.corpo.dados
+    expect(Object.fromEntries(Object.entries((await recusar(pessoa.token, 'Outro motivo')).corpo.dados).filter(([k]) => k !== 'em'))).toEqual({ entrega_id, hash, ja_recusada: true, motivo: 'Os números não conferem', aviso: expect.stringContaining('vale o motivo dado da primeira vez') })
+    expect((await recusar(pessoa.token)).corpo.dados).not.toHaveProperty('aviso')
+    expect(em).toEqual(expect.any(String))
     expect(await ciencia(pessoa.token)).toMatchObject({ situacao: 'recusada', motivo: 'Os números não conferem', respondida_em: expect.any(String) })
     expect(await espera(pessoa.token)).toEqual([])
     // Cada pessoa responde por si, e a resposta de uma não chega à outra.

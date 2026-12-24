@@ -64,6 +64,8 @@ export const LeituraEsquema = z.object({
       contas: z.number().int().min(1).default(1),
       lancamentos: z.array(LancamentoEsquema).max(20_000),
       /** Linhas do arquivo que não viraram lançamento, por motivo, com o número das primeiras. */
+      /** Lançamentos fora de todo par de saldos: o valor deles ninguém pôde conferir pela conta. */
+      sem_conta: z.number().int().min(0).default(0),
       descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'resumo', 'futuro', 'outra_conta', 'limite', 'texto', 'pagina']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
     })
     .nullable(),

@@ -2,7 +2,7 @@ import { bancoAtual, CompetenciaEsquema, ErroPermissao, idDoAtor, IdEsquema as I
 import { z } from 'zod'
 import { comSugestao, depoisDaEspera, esperaPorSuspeita, recusaDaTroca, semIdentificacao, setoresDaTroca, suspeitaDePessoal } from '../acesso.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, substituida, temArea, versaoAssume, deOutroCliente, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, clienteVeDocumento, clienteVePedido, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, substituida, tarefaDe, temArea, versaoAssume, deOutroCliente, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
   AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, naPastaDoEscritorio, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, pessoalNoNome, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
   ESPERA_DONO, type EstadoDaPosicao, type TipoDocumento,
@@ -54,6 +54,11 @@ function conferirTroca(c: ChamadaEscrita, d: Linha, para: string, cliente_id: st
   if (motivo) throw new ErroPermissao('documento.classificar', motivo)
 }
 
+/** Liga-se o documento a uma tarefa do mesmo cliente, e a pessoa do cliente só à que ela vê. */
+function conferirTarefa(c: ChamadaEscrita, t: Linha | undefined, cliente_id: string | null) {
+  if (!t || (t.cliente_id ?? null) !== cliente_id || (c.cliente && !clienteVePedido(c.cliente, t))) throw naoEncontrei('essa tarefa')
+}
+
 /** Do envio (bytes já no armazenamento de objetos) ao Documento. Serve a todas as portas de entrada. */
 export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pasta?: string; tarefa_id?: string; mensagem_id?: string; versao_de?: string; origem_portal?: string }): Linha {
   // Lê pela transação: o mesmo envio duas vezes na mesma chamada já aparece usado na segunda.
@@ -71,10 +76,8 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   if (anterior && (anterior.cliente_id ?? null) !== (envio.cliente_id ?? null)) throw erro('REGRA_DE_NEGOCIO', 'A versão nova precisa ser do mesmo cliente.')
   if (anterior?.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Esse documento já foi arquivado ou substituído.')
   if (anterior) semVersaoNova(anterior)
-  if (e.tarefa_id) {
-    const t = obter('tarefa', e.tarefa_id)
-    if (!t || (t.cliente_id ?? null) !== (envio.cliente_id ?? null)) throw naoEncontrei('essa tarefa')
-  }
+  // Pela transação: o pedido que nasce na mesma chamada já tem os anexos dele.
+  if (e.tarefa_id) conferirTarefa(c, tx.obter('tarefa', e.tarefa_id) as Linha | undefined, envio.cliente_id ?? null)
   const quando = agora()
   const nome = nomeSeguro(e.nome_arquivo ?? envio.nome_arquivo)
   // A versão nova tira a anterior da lista e entra no lugar dela, à vista de quem a via, depois de lida (`versaoAssume`).
@@ -104,7 +107,9 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     enviado_por_tipo: c.cliente ? 'pessoa' : c.ctx.ator.tipo === 'integrante' ? 'integrante' : 'usuario', enviado_por_id: idDoAtor(c.ctx.ator),
     backend_id: 'arq:processamento', caminho: pasta ? `${pasta}/${nome}` : nome,
     visivel_ao_cliente: c.cliente ? true : false,
-    versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null,
+    versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null,
+    // A versão nova é o mesmo anexo: continua na tarefa, e com o recorte dela.
+    tarefa_id: e.tarefa_id ?? anterior?.tarefa_id ?? null,
     // A versão nova de um anexo continua sendo daquela mensagem.
     mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
     // `leitura`: até o leitor ler, só a equipe e quem enviou veem (`naoLido`).
@@ -131,7 +136,7 @@ function trocarAnterior(tx: Transacao, nova: Linha) {
   let de: string | null = nova.versao_de ?? null
   const espera = ESPERA_DONO.includes((tx.obter('documento_arquivo' as never, nova.id) as Linha | undefined)?.conferencia)
   while (de) {
-    const a = obter('documento', de)
+    const a = tx.obter('documento', de) as Linha | undefined
     if (!a || a.arquivado_em) return
     if (nova.arquivado_em) return void gravar(tx, 'documento', { ...a, extras: { ...a.extras, versao_nova: undefined }, atualizado_em: agora() })
     if (!versaoAssume(nova, a, espera)) return
@@ -166,14 +171,17 @@ function devolverAnterior(tx: Transacao, saiu: Linha) {
 /**
  * O documento sai do cliente em que era versão de outro. Se era a vigente, a anterior volta (`devolverAnterior`). Se já
  * tinha sido superada, ou arquivada, ninguém volta: a corrente se fecha sem ela, e a mais nova passa a suceder a anterior.
- * `versao_em` guarda o lugar que ela tinha, para o caso de voltar.
+ * `versao_em` guarda o lugar que ela tinha, para o caso de voltar, e `sucessora`, na que ficou, quem saiu, para o caso de ela ir atrás.
  */
 function sairDaCorrente(tx: Transacao, saiu: Linha, anterior: Linha | undefined): void {
   const seguinte = saiu.arquivado_em && saiu.extras?.substituido_por ? (tx.obter('documento', String(saiu.extras.substituido_por)) as Linha | undefined) : undefined
   if (seguinte?.versao_de === saiu.id && deOutroCliente(seguinte, saiu)) gravar(tx, 'documento', { ...seguinte, versao_de: anterior?.id ?? null, atualizado_em: agora() })
   if (!anterior) return
-  if (!saiu.arquivado_em) devolverAnterior(tx, saiu)
-  else if (seguinte && anterior.extras?.substituido_por === saiu.id) gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, substituido_por: seguinte.id }, atualizado_em: agora() })
+  if (!saiu.arquivado_em) {
+    devolverAnterior(tx, saiu)
+    const ficou = tx.obter('documento', anterior.id) as Linha
+    if (!ficou.arquivado_em) gravar(tx, 'documento', { ...ficou, extras: { ...ficou.extras, sucessora: saiu.id } })
+  } else if (seguinte && anterior.extras?.substituido_por === saiu.id) gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, substituido_por: seguinte.id }, atualizado_em: agora() })
   Object.assign(saiu, { versao: 1, versao_de: null, extras: { ...saiu.extras, versao_em: { de: anterior.id, versao: Number(saiu.versao) } } })
 }
 
@@ -204,6 +212,39 @@ function voltarACorrente(tx: Transacao, volta: Linha): void {
   Object.assign(volta, refeito, outra && volta.extras?.substituido_por !== outra.id ? { extras: substituida(extras, outra.id) } : {})
 }
 
+/**
+ * O documento chegou ao cliente para onde a versão que o sucedia já tinha ido (levaram a vigente primeiro): o
+ * vínculo se refaz pelo outro lado, e o cliente não vê a superada ao lado da nova.
+ */
+function seguirASucessora(tx: Transacao, veio: Linha): void {
+  const nova = veio.extras?.sucessora ? (tx.obter('documento', String(veio.extras.sucessora)) as Linha | undefined) : undefined
+  const { versao_em, ...extras } = (nova?.extras ?? {}) as { versao_em?: { de: string; versao: number } } & Record<string, unknown>
+  if (!nova || nova.versao_de || versao_em?.de !== veio.id || (nova.cliente_id ?? null) !== (veio.cliente_id ?? null)) return
+  // A que sucedia pode já ter sido superada neste cliente: vale a ponta. Se a ponta foi arquivada, ninguém tomou o lugar desta.
+  let ponta = nova
+  while (ponta.arquivado_em) {
+    const p = ponta.extras?.substituido_por ? (tx.obter('documento', String(ponta.extras.substituido_por)) as Linha | undefined) : undefined
+    if (!p || (p.cliente_id ?? null) !== (veio.cliente_id ?? null)) return
+    ponta = p
+  }
+  const refeita = { ...nova, versao: versao_em.versao, versao_de: veio.id, extras, atualizado_em: agora() } as Linha
+  gravar(tx, 'documento', refeita)
+  if (nova.arquivado_em) return void gravar(tx, 'documento', { ...veio, arquivado_em: agora(), visivel_ao_cliente: false, extras: substituida(veio.extras, nova.id) })
+  gravar(tx, 'documento', { ...veio, extras: { ...veio.extras, versao_nova: nova.id } })
+  trocarAnterior(tx, refeita)
+}
+
+/** O que uma pessoa mostrou ou escondeu vale para o cliente em que ela o fez. Fica guardado na saída, por cliente, e volta se a troca for desfeita. */
+type Forcadas = Record<string, { forcada: boolean; motivo: string | null; por: string }>
+function forcaDoCliente(doc: Linha, arq: Linha, cliente_id: string | null) {
+  const { [cliente_id ?? '']: volta, ...guardadas } = (doc.extras?.forcada_em ?? {}) as Forcadas
+  if (doc.cliente_id) {
+    if (arq.visibilidade_forcada != null && arq.visibilidade_por && arq.visibilidade_por !== 'sistema') guardadas[doc.cliente_id] = { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo ?? null, por: arq.visibilidade_por }
+    else delete guardadas[doc.cliente_id]
+  }
+  return { volta, guardadas }
+}
+
 const doArquivo = (id: string): Linha => {
   const a = obter('documento_arquivo', id)
   if (!a) throw erro('REGRA_DE_NEGOCIO', 'Esse documento ainda não está no índice de arquivos.')
@@ -220,27 +261,34 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   const cliente_id = m.cliente_id !== undefined ? m.cliente_id : (doc.cliente_id ?? null)
   const tipo = m.tipo ?? doc.tipo
   const pasta = normalizarPasta(m.pasta ?? arq.pasta)
-  const forcada = m.forcada !== undefined ? m.forcada : (arq.visibilidade_forcada ?? null)
-  const fisica = { ...arq, ...m.arquivo } as Linha
+  const trocou = cliente_id !== (doc.cliente_id ?? null)
+  const f = trocou ? forcaDoCliente(doc, arq, cliente_id) : null
+  // Quem escolheu a pasta junto escolheu o que aparece.
+  const volta = m.forcada == null && m.pasta === undefined ? f?.volta : undefined
+  const forcada = volta ? volta.forcada : m.forcada !== undefined ? m.forcada : (arq.visibilidade_forcada ?? null)
+  const arquivo = { ...m.arquivo, ...(volta ? { visibilidade_motivo: volta.motivo, visibilidade_por: volta.por } : {}) }
+  const fisica = { ...arq, ...arquivo } as Linha
   const v = posicaoAtual({ cliente_id, tipo, origem: doc.origem, pasta, forcada, estado: fisica.estado, conferencia: fisica.conferencia, dono_confirmado: fisica.dono_confirmado, arquivado_em: doc.arquivado_em })
   const novo = {
     ...doc, cliente_id, tipo, visivel_ao_cliente: v.visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
-    extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
+    extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...(f ? { forcada_em: Object.keys(f.guardadas).length ? f.guardadas : undefined } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
   // Virou documento de pessoal: o trecho e o valor lidos saem de `metadados`, que os procedimentos leem.
   if (regraDoDocumento(novo) && novo.metadados) novo.metadados = { ...novo.metadados, texto_extraido: undefined, valor_centavos: undefined }
   if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   const anterior = novo.versao_de ? (tx.obter('documento', novo.versao_de) as Linha | undefined) : undefined
-  if (cliente_id !== (doc.cliente_id ?? null)) {
+  if (trocou) {
     if (!anterior || deOutroCliente(novo, anterior)) sairDaCorrente(tx, novo, anterior)
     voltarACorrente(tx, novo)
   }
   gravar(tx, 'documento', novo)
-  gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
+  gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...arquivo })
   trocarAnterior(tx, novo)
+  if (trocou && !novo.arquivado_em) seguirASucessora(tx, novo)
+  const visivel = Boolean(tx.obter('documento', doc.id)!.visivel_ao_cliente)
   // Uma pessoa respondeu por um arquivo que está só na pasta do escritório: o hash de agora é o do que ela viu.
   if (doc.extras?.leitura === 'a_confirmar' && novo.extras?.leitura === 'conferida' && arq.raiz_id && arq.id_externo && !/^[0-9a-f]{64}$/.test(doc.hash_sha256)) pedirJob({ fila: FILAS_ARQUIVOS.buscarOrigem, dados: { escritorio_id: doc.escritorio_id, documento_id: doc.id, para: 'entrega' }, singleton: doc.id })
-  return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta, ...(naoLido(novo) ? { nao_lido: true } : tipoIncerto(novo) ? { tipo_a_confirmar: true } : {}) }
+  return { documento_id: doc.id, visivel_ao_cliente: visivel, mudou_visibilidade: visivel !== doc.visivel_ao_cliente, area: v.area, pasta, ...(naoLido(novo) ? { nao_lido: true } : tipoIncerto(novo) ? { tipo_a_confirmar: true } : {}) }
 }
 
 /**
@@ -376,10 +424,7 @@ definirEscrita({
     void _i
     if (!Object.values(m).some((v) => v !== undefined)) throw erro('CAMPO_OBRIGATORIO', 'Informe o que mudar.')
     if (e.metadados && 'do_escritorio' in e.metadados) throw erro('REGRA_DE_NEGOCIO', 'Para dizer que o documento é do escritório, use documento.marcar_do_escritorio.')
-    if (e.tarefa_id) {
-      const t = obter('tarefa', e.tarefa_id)
-      if (!t || (t.cliente_id ?? null) !== (d.cliente_id ?? null)) throw naoEncontrei('essa tarefa')
-    }
+    if (e.tarefa_id) conferirTarefa(c, obter('tarefa', e.tarefa_id), d.cliente_id ?? null)
     return bancoAtual().transacao((tx) => {
       gravar(tx, 'documento', {
         ...d, ...(e.nome_arquivo ? { nome_arquivo: nomeSeguro(e.nome_arquivo) } : {}), ...(e.competencia !== undefined ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),
@@ -420,7 +465,7 @@ definirEscrita({
   erros: ['NAO_ENCONTRADO'],
   executar: (e, c) => {
     const d = obter('documento', e.documento_id)
-    if (!d || !podeLerDocumento(c.ctx, d) || (c.cliente && !clienteVeDocumento(c.cliente, d))) throw naoEncontrei('esse documento')
+    if (!d || !podeLerDocumento(c.ctx, d) || (c.cliente && !clienteVeDocumento(c.cliente, d, tarefaDe(d)))) throw naoEncontrei('esse documento')
     for (const setor_id of setoresDaTroca(d.tipo, e.tipo, e.setor_id, suspeitaDePessoal(d))) c.autorizar({ setor_id, cliente_id: d.cliente_id ?? null })
     const arq = doArquivo(d.id)
     // A pasta acompanha o tipo só enquanto ninguém a escolheu e ela não veio da origem.
@@ -727,7 +772,7 @@ definirEscrita({
 
 definirEscrita({
   nome: 'documento.recusar_ciencia',
-  descricao: 'A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa.',
+  descricao: 'A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa. Recusar de novo o mesmo pedido não troca o motivo: a resposta traz `ja_recusada` e o que ficou registrado.',
   entrada: z.object({ documento_id: Id, motivo: z.string().trim().min(3).max(500) }),
   so: 'cliente',
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
@@ -740,12 +785,13 @@ definirEscrita({
     // Uma recusa por pessoa, conteúdo e pedido: se o escritório pede de novo, dá para recusar de novo.
     const id = `re${resumo(`recusa\u0000${d.id}\u0000${d.hash_sha256}\u0000${c.quem}\u0000${pedida.em}`)}`
     const antes = obter('registro_entrega', id)
-    if (antes) return { entrega_id: id, em: antes.em, hash: d.hash_sha256 }
+    // A recusa é prova, e prova não se reescreve: diz que já havia uma, e com que motivo.
+    if (antes) return { entrega_id: id, em: antes.em, hash: d.hash_sha256, ja_recusada: true, motivo: antes.extras?.motivo ?? null, ...(antes.extras?.motivo !== e.motivo ? { aviso: 'Você já tinha recusado a ciência deste documento, e vale o motivo dado da primeira vez. Para acrescentar algo, escreva ao escritório pela conversa.' } : {}) }
     return bancoAtual().transacao((tx) => {
       gravarEntrega(tx, c, d, 'ciencia_recusada', { id, pessoa_id: pessoaDoLogin(c), extras: { motivo: e.motivo } })
       avisarSetor(tx, d, setorDoDocumento(d) ?? setoresDaTroca(d.tipo, d.tipo)[0]!, 'Ciência recusada pelo cliente', `${c.cliente!.nome} recusou declarar ciência de ${nomeNaTrilha(d)}. O motivo está nas entregas do documento.`)
       c.evento(tx, { texto: `recusou declarar ciência de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256 } })
-      return { entrega_id: id, em: agora(), hash: d.hash_sha256 }
+      return { entrega_id: id, em: agora(), hash: d.hash_sha256, ja_recusada: false, motivo: e.motivo }
     })
   },
 })

@@ -21,6 +21,13 @@ export async function carregarDocumento(tx: Tx, id: string, travar = false): Pro
   return arq ? { doc, arq } : null
 }
 
+/** As tarefas a que estes documentos estão ligados, pelo id: o documento herda o recorte da dele (`clienteVeDocumento`). */
+export async function tarefasDe(tx: Tx, docs: L[]): Promise<Map<string, L>> {
+  const ids = [...new Set(docs.flatMap((d) => (d.tarefa_id ? [String(d.tarefa_id)] : [])))]
+  const ls = ids.length ? await tx`select id, cliente_id, setor_id, origem, extras from tarefa where id = any(${ids})` : []
+  return new Map(ls.map((t) => [String(t.id), t as L]))
+}
+
 /** As marcas de pasta que interessam a um conjunto de documentos, numa consulta. */
 export async function carregarMarcas(tx: Tx, alvos: { pasta: string; cliente_id: string | null }[]): Promise<(id: string) => Marca | undefined> {
   const ids = [...new Set(alvos.flatMap((a) => (a.cliente_id ? idsDasMarcas(a.pasta, a.cliente_id) : [])))]

@@ -1,4 +1,4 @@
-import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerDocumento, podeLerLinha, projetarLinha, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerDocumento, podeLerLinha, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { createHash } from 'node:crypto'
 import { atorCliente } from '@heild/arquivos'
 import type { Sessao } from '../auth/sessao.ts'
@@ -6,7 +6,7 @@ import { paraJson, type Tx } from '../banco/pg.ts'
 import { config } from '../config.ts'
 import { colunasDe } from './colunas.ts'
 import { portaFechada } from './porta-generica.ts'
-import { podeLer } from './recorte.ts'
+import { podeLer, projetar, tarefasDoCliente, type Escopo } from './recorte.ts'
 
 /**
  * `GET /v1/sincronizar?desde=&classes=` (ARQUITETURA 6.3): as linhas das classes pedidas
@@ -66,10 +66,10 @@ function soDoProprio(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
 const soAusente = (l: Record<string, unknown>) => ({ id: l.id, escritorio_id: l.escritorio_id, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha, usuario_id: l.usuario_id, inicio: l.inicio, fim: l.fim, tipo: 'ausente' })
 
 /** O escopo de leitura da sessão: o contexto, as conversas internas de que a pessoa participa e as de cliente que ela lê. */
-export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
+export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<Escopo> {
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
-  if (!perfil) return { ctx: sessao.ctx }
+  if (!perfil) return { ctx: sessao.ctx, ...(await tarefasDoCliente(tx, sessao.ctx)) }
   const geridos = perfil.papel === 'gestor' ? perfil.vinculos.filter((v) => v.modo === 'gestao').map((v) => String(v.setor)) : []
   const [part, canais, conversas, integrantes, escritorio, equipe] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
@@ -219,9 +219,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         : tx``
     // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
+    // O documento segue a tarefa: se ela mudou de setor, ele entra ou sai da vista do login sem ter mudado.
+    const daTarefa = cliente && t === 'documento' && o.desde != null ? tx`or tarefa_id in (select id from tarefa where versao_linha > ${o.desde} or id = any(${tardias.get('tarefa') ?? []}))` : tx``
     const atrasadas = tardias.has(t) ? tx`or id = any(${tardias.get(t)!})` : tx``
     return o.desde != null
-      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${atrasadas} ${daConversa}) ${janela} ${semPessoal} ${proprio} order by ordem nulls last, criado_em, id`
+      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${atrasadas} ${daConversa} ${daTarefa}) ${janela} ${semPessoal} ${proprio} order by ordem nulls last, criado_em, id`
       : tx`select * from ${tx(t)} where true ${janela} ${semPessoal} ${proprio} order by ordem nulls last, criado_em, id`
   }
   // Todas de uma vez: a conexão manda as consultas em fila, sem esperar uma ida e volta por tabela. A que leva a
@@ -241,7 +243,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      if (podeLer(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
+      if (podeLer(escopo, t, l)) visiveis.push(projetar(escopo, t, l))
       else if (t === 'ausencia' && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
       else if (o.desde != null && podeSaberDaSaida(sessao.ctx, t, l)) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
     }

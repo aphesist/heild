@@ -1,0 +1,233 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { LIMITES } from '../src/limites.ts'
+import { banco } from './ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
+
+/**
+ * O documento ligado a uma tarefa herda o recorte dela: quem, no cliente, não vê a tarefa não vê o anexo nem o id
+ * dela, e não anexa nela (coordenação, 24/12/2026). O caso que abriu a regra é o pedido sobre o acesso de um colega.
+ */
+const ESC = 'esc-andrade'
+type L = Record<string, any>
+let m: Mundo
+let adm: string
+const logins = {} as Record<'socio' | 'outroSocio' | 'folha' | 'guias' | 'tudo', string>
+const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as L
+const tarefa = async (id: string) => (await banco()`select * from tarefa where escritorio_id = ${ESC} and id = ${id}`)[0] as L
+const pronto = (id: string) => esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado === 'disponivel')
+const certo = (r: { status: number; corpo: L }) => {
+  expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+  return r.corpo.dados as L
+}
+const chamar = (t: string, nome: string, e: L) => ferramenta(m.app, t, nome, e)
+const ler = async (t: string, nome: string, e: L = {}) => certo(await ferramenta(m.app, t, nome, e, { chave: null }))
+const tudo = async (t: string, mais = '') => {
+  const r = await m.app.inject({ method: 'GET', url: `/v1/sincronizar${mais}`, headers: { authorization: `Bearer ${t}` } })
+  expect(r.statusCode, r.body.slice(0, 300)).toBe(200)
+  return r.json() as L
+}
+const envio = async (t: string, nome = 'certidao.pdf', o: L = {}) => ({ envio_id: (await enviar(m, t, nome, { bytes: papelDe('guia'), ...o })).envio_id })
+
+/** O que a pessoa do cliente vê do documento, por todas as portas de leitura; elas dizem o mesmo, ou o teste cai. */
+async function ve(t: string, id: string) {
+  const naFoto = ((await tudo(t)).tabelas.documento ?? []).find((d: L) => d.id === id)
+  const naLista = (await ler(t, 'documento.listar_no_app', { limite: 100 })).documentos.find((d: L) => d.id === id)
+  const aberto = await ferramenta(m.app, t, 'documento.obter', { documento_id: id }, { chave: null })
+  const portas = {
+    sincronizar: !!naFoto, listar: !!naLista, obter: aberto.status === 200,
+    link: (await ferramenta(m.app, t, 'documento.obter_link', { documento_id: id }, { chave: null })).status === 200,
+    entregas: (await ferramenta(m.app, t, 'documento.listar_entregas', { documento_id: id }, { chave: null })).status === 200,
+    escrever: (await chamar(t, 'documento.registrar_entrega', { documento_id: id, acao: 'visto' })).status === 200,
+  }
+  expect(new Set(Object.values(portas)).size, JSON.stringify(portas)).toBe(1)
+  if (!naFoto) return null
+  expect([naLista.tarefa_id, aberto.corpo.dados.tarefa_id]).toEqual([naFoto.tarefa_id, naFoto.tarefa_id])
+  return { tarefa_id: naFoto.tarefa_id as string | null }
+}
+const quemVe = async (id: string) => {
+  const r: string[] = []
+  for (const [n, t] of Object.entries(logins)) if (await ve(t, id)) r.push(n)
+  return r
+}
+const novaTarefa = (id: string, setor: string, o: { origem?: string; status?: string; itens?: string[]; conversa_id?: string } = {}) =>
+  banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, origem, quem_conclui, status, status_desde, prioridade, risco, checklist, extras, aguardando_detalhe, conversa_id)
+    values (${ESC}, ${id}, 'c2', ${setor}, 'FIS-036', 'Tarefa', ${o.origem ?? 'pedido_cliente'}, 'agente_prepara_pessoa_conclui', ${o.status ?? 'a_fazer'}, now(), 'normal', false, '[]', '{}', ${o.itens ? banco().json({ itens: o.itens }) : null}, ${o.conversa_id ?? null})`
+
+beforeAll(async () => {
+  LIMITES.equipe.porMinuto = LIMITES.cliente.porMinuto = 1_000_000
+  m = await montarMundo()
+  adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
+  const areas = { folha: ['folha', 'documentos', 'pedidos', 'chat'], guias: ['guias', 'documentos', 'pedidos', 'chat'], tudo: ['documentos', 'guias', 'folha', 'societario', 'financeiro', 'bpo', 'pedidos', 'chat'] } as L
+  for (const n of ['socio', 'outroSocio', 'folha', 'guias', 'tudo'] as const)
+    logins[n] = (await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: `Login ${n}`, email: `${n.toLowerCase()}.tarefa@exemplo.test`, papel: areas[n] ? 'financeiro' : 'socio', ...(areas[n] ? { areas: areas[n] } : {}) })).token
+})
+afterAll(() => m?.parar())
+
+describe('o anexo do pedido segue o pedido', () => {
+  it('pedido.abrir aceita anexo, em qualquer tipo de pedido', async () => {
+    const r = certo(await chamar(logins.socio, 'pedido.abrir', { tipo: 'certidao', campos: { qual: 'CND' }, envios: [await envio(logins.socio), await envio(logins.socio, 'outra.pdf')] }))
+    expect(r.documentos).toHaveLength(2)
+    for (const id of r.documentos) expect(await pronto(id)).toMatchObject({ tarefa_id: r.pedido_id, cliente_id: 'c2' })
+    // E o pedido que a pessoa confirma na conversa passa pelo mesmo caminho.
+    const cv = certo(await chamar(logins.socio, 'conversa.escrever_no_app', { corpo: 'Contratei uma pessoa' })).conversa_id
+    const c = certo(await chamar(logins.socio, 'pedido.confirmar_implicito', { conversa_id: cv, tipo: 'duvida', campos: { pergunta: 'E agora?' }, envios: [await envio(logins.socio)] }))
+    expect(await doc(c.documentos[0])).toMatchObject({ tarefa_id: c.pedido_id })
+  })
+
+  it('o do pedido de acesso só o sócio vê, e ninguém mais anexa', async () => {
+    for (const [tipo, campos] of [['acesso_retirar', { nome: 'Rita Fictícia', motivo: 'Saiu da empresa' }], ['acesso_novo', { nome: 'Novo Fictício', email: 'novo@exemplo.test', papel: 'folha' }]] as const) {
+      const { versao } = await tudo(logins.tudo)
+      const { pedido_id, documentos: [id] } = certo(await chamar(logins.socio, 'pedido.abrir', { tipo, campos, envios: [await envio(logins.socio)] }))
+      await pronto(id)
+      expect(await quemVe(id), tipo).toEqual(['socio', 'outroSocio'])
+      expect(await ve(logins.outroSocio, id)).toEqual({ tarefa_id: pedido_id })
+      for (const n of ['folha', 'guias', 'tudo'] as const) {
+        const t = logins[n]
+        // Nem a lista por tarefa, nem a fotografia, nem o que mudou desde antes citam o pedido ou o arquivo.
+        expect((await ler(t, 'documento.listar_no_app', { tarefa_id: pedido_id })).documentos, n).toEqual([])
+        for (const foto of [await tudo(t), await tudo(t, `?desde=${versao}`)]) for (const x of [pedido_id, id]) expect(JSON.stringify(foto), n).not.toContain(x)
+        const r = await chamar(t, 'documento.registrar', { ...(await envio(t)), tarefa_id: pedido_id })
+        expect(r.corpo.codigo, n).toBe('NAO_ENCONTRADO')
+      }
+      // O outro sócio anexa.
+      const dele = certo(await chamar(logins.outroSocio, 'documento.registrar', { ...(await envio(logins.outroSocio)), tarefa_id: pedido_id })).documento_id
+      await pronto(dele)
+      expect(await quemVe(dele)).toEqual(['socio', 'outroSocio'])
+      // A versão nova que a equipe registra continua no pedido.
+      const v2 = certo(await chamar(adm, 'documento.registrar', { ...(await envio(adm, 'certidao.pdf', { cliente_id: 'c2' })), versao_de: id, tipo: 'guia', competencia: '2026-10' })).documento_id
+      await pronto(v2)
+      expect(await doc(v2)).toMatchObject({ tarefa_id: pedido_id })
+      await chamar(adm, 'documento.forcar_visibilidade', { documento_id: v2, visivel: true, motivo: 'mostrar' })
+      expect(await quemVe(v2)).toEqual(['socio', 'outroSocio'])
+    }
+  })
+
+  it('o aviso ao vivo também segue: quem não é sócio não recebe o id do anexo', async () => {
+    const base = await m.app.listen({ port: 0, host: '127.0.0.1' })
+    const ctl = new AbortController()
+    const ouvir = async (t: string) => {
+      const x = { texto: '' }
+      const r = await fetch(`${base}/v1/eventos/fluxo`, { headers: { authorization: `Bearer ${t}` }, signal: ctl.signal })
+      const [leitor, dec] = [r.body!.getReader(), new TextDecoder()]
+      void (async () => {
+        for (let p = await leitor.read(); !p.done; p = await leitor.read()) x.texto += dec.decode(p.value, { stream: true })
+      })().catch(() => {})
+      return x
+    }
+    const [socio, colega] = [await ouvir(logins.outroSocio), await ouvir(logins.tudo)]
+    const { pedido_id, documentos: [id] } = certo(await chamar(logins.socio, 'pedido.abrir', { tipo: 'acesso_retirar', campos: { nome: 'Rita Fictícia', motivo: 'Saiu' }, envios: [await envio(logins.socio)] }))
+    const livre = certo(await chamar(logins.socio, 'pedido.abrir', { tipo: 'outro', campos: { detalhe: 'Oi' }, envios: [await envio(logins.socio)] })).documentos[0]
+    for (const x of [id, livre]) await pronto(x)
+    await esperar(async () => [socio.texto.includes(id), colega.texto.includes(livre)], (v) => v.every(Boolean))
+    for (const x of [id, pedido_id]) expect(colega.texto).not.toContain(x)
+    ctl.abort()
+  })
+
+  it('quem deixou de ser sócio continua com o que enviou, sem saber a que pedido foi ligado', async () => {
+    const ex = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Ex Sócio', email: 'ex.tarefa@exemplo.test', papel: 'socio' })
+    const { pedido_id, documentos: [id] } = certo(await chamar(ex.token, 'pedido.abrir', { tipo: 'acesso_retirar', campos: { nome: 'Rita Fictícia', motivo: 'Saiu' }, envios: [await envio(ex.token)] }))
+    await pronto(id)
+    expect(await ve(ex.token, id)).toEqual({ tarefa_id: pedido_id })
+    // O anexo de outro sócio, que ele compartilhou enquanto via: o link para de abrir.
+    const alheio = certo(await chamar(logins.socio, 'pedido.abrir', { tipo: 'acesso_retirar', campos: { nome: 'Rita Fictícia', motivo: 'Saiu' }, envios: [await envio(logins.socio)] })).documentos[0]
+    await pronto(alheio)
+    const { url } = certo(await chamar(ex.token, 'documento.compartilhar', { documento_ids: [alheio], destinatario_nome: 'Banco Fictício' }))
+    const abrir = async () => (await m.app.inject({ method: 'POST', url: '/v1/links/abrir', payload: { token: /#(.+)$/.exec(url)![1]! } })).statusCode
+    expect(await abrir()).toBe(200)
+    await banco()`update conta_cliente set papel_cliente = 'financeiro' where escritorio_id = ${ESC} and login_id = ${ex.login_id}`
+    expect(await ve(ex.token, id)).toEqual({ tarefa_id: null })
+    expect((await ler(ex.token, 'documento.listar_no_app', { tarefa_id: pedido_id })).documentos).toEqual([])
+    expect(JSON.stringify(await tudo(ex.token))).not.toContain(pedido_id)
+    expect(await ve(ex.token, alheio)).toBeNull()
+    expect(await abrir()).toBeGreaterThanOrEqual(400)
+  })
+
+  it('o zip do mês e o aviso por e-mail também deixam de fora quem não vê', async () => {
+    const { documentos: [id] } = certo(await chamar(logins.socio, 'pedido.abrir', { tipo: 'acesso_retirar', campos: { nome: 'Rita Fictícia', motivo: 'Saiu' }, envios: [{ ...(await envio(logins.socio)), competencia: '2031-01' }] }))
+    await pronto(id)
+    const zip = (t: string) => ferramenta(m.app, t, 'documento.baixar_mes', { competencia: '2031-01' })
+    for (const n of ['folha', 'guias', 'tudo'] as const) expect((await zip(logins[n])).corpo.codigo, n).toBe('NAO_ENCONTRADO')
+    expect((await zip(logins.outroSocio)).status).toBeLessThan(300)
+    certo(await chamar(adm, 'documento.enviar_cliente', { documento_id: id, avisar_por_email: true }))
+    const avisados = async () => (await m.email.caixa()).filter((x) => x.texto.includes(`/documentos/${id}`)).map((x) => x.para)
+    await esperar(avisados, (l) => l.includes('outrosocio.tarefa@exemplo.test') && l.includes('socio.tarefa@exemplo.test'))
+    // Todos saem do mesmo trabalho: se o de quem não vê fosse sair, sairia junto.
+    await new Promise((ok) => setTimeout(ok, 1500))
+    for (const n of ['folha', 'guias', 'tudo']) expect(await avisados()).not.toContain(`${n}.tarefa@exemplo.test`)
+  })
+
+  it('a classe: em qualquer tarefa, o anexo segue o setor dela, e muda de mãos quando ela muda', async () => {
+    await novaTarefa('tk-segue', 'dp')
+    const id = certo(await chamar(adm, 'documento.registrar', { ...(await envio(adm, 'das-10-2026.pdf', { cliente_id: 'c2' })), tipo: 'guia', tarefa_id: 'tk-segue' })).documento_id
+    await pronto(id)
+    expect(await quemVe(id)).toEqual(['socio', 'outroSocio'].concat('tudo'))
+    const { versao } = await tudo(logins.guias)
+    await banco()`update tarefa set setor_id = 'fiscal' where escritorio_id = ${ESC} and id = 'tk-segue'`
+    expect(await quemVe(id)).toEqual(['socio', 'outroSocio', 'guias', 'tudo'])
+    // O documento não mudou, e o que mudou desde antes o traz do mesmo jeito.
+    expect(((await tudo(logins.guias, `?desde=${versao}`)).tabelas.documento ?? []).map((d: L) => d.id)).toContain(id)
+    const agora = (await tudo(logins.guias)).versao
+    await banco()`update tarefa set setor_id = 'dp' where escritorio_id = ${ESC} and id = 'tk-segue'`
+    const saiu = await tudo(logins.guias, `?desde=${agora}`)
+    expect((saiu.tabelas.documento ?? []).map((d: L) => d.id)).not.toContain(id)
+    expect(saiu.removidas.filter((x: L) => x.tabela === 'documento')).toHaveLength(1)
+    // O aviso por e-mail só vai a quem vê o documento.
+    await chamar(adm, 'documento.enviar_cliente', { documento_id: id, avisar_por_email: true })
+    const avisados = await esperar(async () => (await m.email.caixa()).filter((x) => x.texto.includes(`/documentos/${id}`)).map((x) => x.para).sort(), (l) => l.length >= 3)
+    expect(avisados.filter((x) => x.endsWith('.tarefa@exemplo.test') && !x.startsWith('ex.'))).toEqual(['outrosocio.tarefa@exemplo.test', 'socio.tarefa@exemplo.test', 'tudo.tarefa@exemplo.test'])
+    // O link que alguém fez quando via deixa de abrir quando a tarefa sai do setor dele.
+    await banco()`update tarefa set setor_id = 'fiscal' where escritorio_id = ${ESC} and id = 'tk-segue'`
+    const { url } = certo(await chamar(logins.guias, 'documento.compartilhar', { documento_ids: [id], destinatario_nome: 'Banco Fictício' }))
+    const abrir = async () => (await m.app.inject({ method: 'POST', url: '/v1/links/abrir', payload: { token: /#(.+)$/.exec(url)![1]! } })).statusCode
+    expect(await abrir()).toBe(200)
+    await banco()`update tarefa set setor_id = 'dp' where escritorio_id = ${ESC} and id = 'tk-segue'`
+    expect(await abrir()).toBeGreaterThanOrEqual(400)
+  })
+
+  it('o documento que trocou de cliente não fica preso à tarefa do anterior', async () => {
+    await novaTarefa('tk-ficou', 'dp')
+    const id = certo(await chamar(adm, 'documento.registrar', { ...(await envio(adm, 'das-11-2026.pdf', { cliente_id: 'c2' })), tipo: 'guia', tarefa_id: 'tk-ficou' })).documento_id
+    await pronto(id)
+    const c3 = (await convidarEAceitar(m, adm, { cliente_id: 'c3', nome: 'Do três', email: 'c3.tarefa@exemplo.test', papel: 'financeiro', areas: ['guias', 'documentos'] })).token
+    certo(await chamar(adm, 'documento.mover', { documento_id: id, cliente_id: 'c3' }))
+    expect(await ve(c3, id)).toEqual({ tarefa_id: null })
+    expect(await quemVe(id)).toEqual([])
+  })
+})
+
+describe('o que o escritório espera não se perde', () => {
+  it('autorizar o avulso não apaga os itens pendentes nem tira o pedido da espera', async () => {
+    for (const [n, status] of (['aguardando_cliente', 'a_fazer'] as const).entries()) {
+      const id = `tk-itens${n}`
+      await novaTarefa(id, 'fiscal', { status, itens: ['Balanço assinado', 'Contrato social'] })
+      await banco()`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao, tarefa_id) values (${ESC}, ${`sa-itens${n}`}, 'c2', 'Declaração', 350, 'pedido_app', 'proposto', ${id})`
+      expect(certo(await chamar(logins.socio, 'servico_avulso.autorizar', { servico_avulso_id: `sa-itens${n}`, valor_centavos: 35000 }))).toMatchObject({ situacao: 'aceito', pedido_iniciado: false })
+      expect(await tarefa(id)).toMatchObject({ status, aguardando_detalhe: { itens: ['Balanço assinado', 'Contrato social'] } })
+    }
+    // Respondido o último item, aí sim o pedido anda.
+    for (const item of ['Balanço assinado', 'Contrato social']) certo(await chamar(logins.socio, 'pendencia.enviar', { tarefa_id: 'tk-itens0', item, informacao: 'Segue' }))
+    expect((await tarefa('tk-itens0')).status).toBe('em_andamento')
+  })
+})
+
+describe('a conversa do pedido', () => {
+  it('foi para um setor que a pessoa não alcança: ela escreve noutra, e a do pedido continua a mesma', async () => {
+    const conversas = async () => (await banco()`select id, setor_id, tarefa_id from conversa where escritorio_id = ${ESC} and tarefa_id = 'tk-conversa' order by criado_em`) as unknown as L[]
+    const [cv] = [certo(await chamar(logins.socio, 'conversa.escrever_no_app', { setor: 'dp', corpo: 'Sobre a certidão' })).conversa_id]
+    await novaTarefa('tk-conversa', 'fiscal', { conversa_id: cv })
+    const escrever = async (n: 'guias' | 'socio') => certo(await chamar(logins[n], 'conversa.escrever_no_app', { pedido_id: 'tk-conversa', corpo: 'Tudo certo?' })).conversa_id as string
+    const segunda = await escrever('guias')
+    expect(segunda).not.toBe(cv)
+    expect((await tarefa('tk-conversa')).conversa_id).toBe(cv)
+    expect(await conversas()).toEqual([{ id: segunda, setor_id: 'fiscal', tarefa_id: 'tk-conversa' }])
+    // A mensagem seguinte continua nela; quem alcança a do pedido escreve na do pedido.
+    expect(await escrever('guias')).toBe(segunda)
+    expect(await escrever('socio')).toBe(cv)
+    // Se a segunda também muda de setor, abre a próxima, e o vínculo do pedido segue de pé.
+    await banco()`update conversa set setor_id = 'dp' where escritorio_id = ${ESC} and id = ${segunda}`
+    const terceira = await escrever('guias')
+    expect([cv, segunda]).not.toContain(terceira)
+    expect(await escrever('guias')).toBe(terceira)
+    expect((await tarefa('tk-conversa')).conversa_id).toBe(cv)
+  })
+})

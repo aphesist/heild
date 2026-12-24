@@ -232,6 +232,18 @@ describe('a confirmação do tipo', () => {
   })
 })
 
+describe('o extrato sem saldo', () => {
+  it('chega à equipe com o aviso de que a conta não foi conferida, e o cliente não recebe o aviso', async () => {
+    const linhas = ['BANCO FICTICIO S.A.', 'Extrato de conta corrente', 'Agencia 1234 Conta 56789-0', 'Periodo 01/10/2026 a 31/10/2026', 'Data Historico Valor', '01/10/2026 TED RECEBIDA ALFA 1.500,00 C', '05/10/2026 PAGAMENTO BOLETO BETA 320,45 D', '09/10/2026 TARIFA PACOTE 45,90 D']
+    const id = await enviado('extrato.pdf', pdfCom([...linhas, `Ref ${++vez}`]), { tipo: 'extrato', pasta: 'Entregáveis' })
+    const visto = await equipe('documento.obter', { documento_id: id }, { chave: null })
+    expect(visto.extrato).toMatchObject({ total_lancamentos: 3, sem_conta: 3, saldo_confere: null })
+    expect(visto.avisos).toContain('Este extrato não traz saldo: os valores não puderam ser conferidos pela conta')
+    const dele = certo(await ferramenta(m.app, logins.socio, 'documento.obter', { documento_id: id }, { chave: null }))
+    expect(dele.avisos).toEqual([])
+  })
+})
+
 describe('a versão que não toma o lugar da anterior', () => {
   const guia = () => enviado('papel.pdf', papelDe('guia')!, { tipo: 'guia', pasta: 'Entregáveis' })
   /** A nova parada antes da leitura, como fica com a fila cheia. */
@@ -320,6 +332,61 @@ describe('a versão que não toma o lugar da anterior', () => {
     await mover(v2, 'c3')
     await mover(v3, 'c3')
     expect(await vistas(v1, v2, v3)).toEqual([true, false, false])
+  })
+
+  it('só aparecia por ter sido enviada ao cliente: desfeita a troca, volta a aparecer', async () => {
+    // Pasta que o cliente não vê: o que mostra as duas é a decisão de quem enviou.
+    const v1 = await enviado('papel.pdf', papelDe('guia')!, { tipo: 'guia', pasta: 'Interno' })
+    expect(await ve(logins.guias, v1)).toBe(false)
+    await equipe('documento.enviar_cliente', { documento_id: v1, avisar_por_email: false })
+    const v2 = await enviado('papel.pdf', papelDe('guia')!, { versao_de: v1 })
+    expect(await vistas(v1, v2)).toEqual([false, true])
+    const { visibilidade_por: por, visibilidade_motivo: motivo } = (await doc(v2)).arq
+    for (const ida of [['c3'], ['c3', 'c5']]) {
+      for (const c of ida) await mover(v2, c)
+      // No outro cliente, o envio a este não vale.
+      expect((await doc(v2)).visivel_ao_cliente).toBe(false)
+      expect(await vistas(v1, v2), ida.join()).toEqual([true, false])
+      await mover(v2, 'c2')
+      expect(await vistas(v1, v2), ida.join()).toEqual([false, true])
+      expect((await doc(v2)).arq).toMatchObject({ visibilidade_forcada: true, visibilidade_por: por, visibilidade_motivo: motivo })
+      expect((await doc(v2)).extras).not.toHaveProperty('forcada_em')
+    }
+    // O que alguém escondeu também volta escondido, e quem escolhe a pasta na volta escolhe o que aparece.
+    await equipe('documento.forcar_visibilidade', { documento_id: v2, visivel: false, motivo: 'esconder' })
+    await mover(v2, 'c3')
+    await mover(v2, 'c2')
+    expect((await doc(v2)).arq).toMatchObject({ visibilidade_forcada: false, visibilidade_motivo: 'esconder' })
+    await mover(v2, 'c3')
+    await equipe('documento.mover', { documento_id: v2, cliente_id: 'c2', pasta: 'Entregáveis' })
+    expect((await doc(v2)).visivel_ao_cliente).toBe(true)
+  })
+
+  it('levadas todas a outro cliente, a vigente primeiro, a corrente se refaz lá', async () => {
+    const noTres = async (...ids: string[]) => (await Promise.all(ids.map(doc))).map((d) => d.cliente_id === 'c3' && !d.arquivado_em && d.visivel_ao_cliente)
+    const { v1, v2 } = await comNova({ lida: true })
+    await mover(v2, 'c3')
+    const r = await mover(v1, 'c3')
+    expect(await noTres(v1, v2)).toEqual([false, true])
+    // A resposta diz como ficou: a que foi agora não aparece.
+    expect(r).toMatchObject({ visivel_ao_cliente: false, mudou_visibilidade: true })
+    expect(await doc(v2)).toMatchObject({ versao: 2, versao_de: v1 })
+    expect((await doc(v1)).extras).toMatchObject({ substituido_por: v2 })
+    // E a volta, na mesma ordem, dá no mesmo.
+    await mover(v2, 'c2')
+    await mover(v1, 'c2')
+    expect(await vistas(v1, v2)).toEqual([false, true])
+    // Com três, uma de cada vez.
+    const v3 = await enviado('papel.pdf', papelDe('guia')!, { versao_de: v2 })
+    for (const id of [v3, v2, v1]) await mover(id, 'c3')
+    expect(await noTres(v1, v2, v3)).toEqual([false, false, true])
+    expect([(await doc(v3)).versao_de, (await doc(v2)).versao_de, (await doc(v3)).versao]).toEqual([v2, v1, 3])
+    // A que foi arquivada lá não tira a que chega.
+    const outro = await comNova({ lida: true })
+    await mover(outro.v2, 'c3')
+    await equipe('documento.arquivar', { documento_id: outro.v2, motivo: 'não vale mais' })
+    await mover(outro.v1, 'c3')
+    expect(await noTres(outro.v1, outro.v2)).toEqual([true, false])
   })
 
   it('volta quando outra já tomou o lugar: vale a que está lá', async () => {

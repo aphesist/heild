@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "be74b36fb7aabab9",
+    "version": "ec77e894ca925410",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -48607,7 +48607,7 @@
     "/v1/ferramentas/conversa.escrever_no_app": {
       "post": {
         "operationId": "conversa_escrever_no_app",
-        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele); sem os dois, abre uma nova no setor dito ou no Atendimento.",
+        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.",
         "tags": [
           "plataforma"
         ],
@@ -78962,7 +78962,7 @@
     "/v1/ferramentas/documento.recusar_ciencia": {
       "post": {
         "operationId": "documento_recusar_ciencia",
-        "summary": "A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa.",
+        "summary": "A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa. Recusar de novo o mesmo pedido não troca o motivo: a resposta traz `ja_recusada` e o que ficou registrado.",
         "tags": [
           "plataforma"
         ],
@@ -152238,7 +152238,7 @@
     "/v1/ferramentas/servico_avulso.autorizar": {
       "post": {
         "operationId": "servico_avulso_autorizar",
-        "summary": "O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa.",
+        "summary": "O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa, a não ser que o escritório ainda espere algum item do cliente.",
         "tags": [
           "plataforma"
         ],

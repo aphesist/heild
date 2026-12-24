@@ -1,5 +1,6 @@
-import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, suspeitaDePessoal, temArea, type Area } from '@heild/arquivos'
+import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, projetarLinha, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, suspeitaDePessoal, tarefaAVista, temArea, type Area } from '@heild/arquivos'
+import { paraJson, type Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
 import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
 import { ErroApi } from './erro.ts'
@@ -14,15 +15,33 @@ type Linha = Registro & Record<string, unknown>
 
 const AREA_DA_TABELA: Record<string, Area> = { cobranca: 'financeiro', contrato_honorarios: 'financeiro', servico_avulso: 'financeiro', despesa_adiantada: 'financeiro', nota_servico_escritorio: 'financeiro' }
 
+/** O escopo da pessoa do cliente leva também as tarefas a que os documentos e os avulsos dela estão ligados: eles herdam o recorte da tarefa. */
+export type Escopo = EscopoLeitura & { tarefas?: ReadonlyMap<string, Linha> }
+
+/** Nulo para a equipe, que não tem esse recorte. Sem as tarefas no escopo, o documento ligado a uma fica fechado (`clienteVeDocumento`). */
+export async function tarefasDoCliente(tx: Tx, ctx: EscopoLeitura['ctx']): Promise<{ tarefas?: Map<string, Linha> }> {
+  const a = atorCliente(ctx)
+  if (!a?.cliente_id) return {}
+  const ls = await tx`select id, cliente_id, setor_id, origem, extras from tarefa where id in (select tarefa_id from documento where cliente_id = ${a.cliente_id} and tarefa_id is not null union select tarefa_id from servico_avulso where cliente_id = ${a.cliente_id} and tarefa_id is not null)`
+  return { tarefas: new Map(ls.map((t) => [String(t.id), paraJson(t) as Linha])) }
+}
+
+/** `projetarLinha` do domínio, sem o id da tarefa que a pessoa do cliente não vê. */
+export function projetar(e: Escopo, t: NomeTabela, l: Linha): Linha {
+  const r = projetarLinha(e, t, l) as Linha
+  const a = atorCliente(e.ctx)
+  return a && r.tarefa_id && !tarefaAVista(a, e.tarefas?.get(String(r.tarefa_id))) ? { ...r, tarefa_id: null } : r
+}
+
 /**
  * `podeLerLinha` do domínio e, para a pessoa do cliente, o que depende de quem é o login: o documento
  * que ela vê e as áreas dela. Que tabelas e campos o app recebe está em `CAMPOS_DO_CLIENTE` (domínio).
  */
-export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
+export function podeLer(e: Escopo, t: NomeTabela, l: Linha): boolean {
   if (!podeLerLinha(e, t, l)) return false
   const a = atorCliente(e.ctx)
   if (!a) return true
-  if (t === 'documento') return clienteVeDocumento(a, l)
+  if (t === 'documento') return clienteVeDocumento(a, l, e.tarefas?.get(String(l.tarefa_id)))
   if (!a.areas) return true
   if (t === 'tarefa' && l.origem === 'pedido_cliente') return clienteVePedido(a, l)
   if (t === 'conversa' && !temArea(a, 'chat')) return false
@@ -99,8 +118,8 @@ function fecharEvento(bs: BancoServidor, evento: Linha) {
 
 const escritasDaE2 = new Set(nomesDasEscritas())
 const PROTEGIDOS = ['tipo', 'visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem', 'arquivado_em'] as const
-/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê), quem disse que não é, o de outro cliente, se o leitor já leu, quem confirmou o tipo e a versão nova que espera. */
-const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'nao_e_pessoal', 'cliente_sugerido', 'leitura', 'tipo_confirmado', 'versao_nova', 'sugestoes_recusadas'] as const
+/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê), quem disse que não é, o de outro cliente, se o leitor já leu, quem confirmou o tipo, a versão nova que espera, o lugar na corrente de versões e o que uma pessoa mostrou ou escondeu para um cliente anterior. */
+const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'nao_e_pessoal', 'cliente_sugerido', 'leitura', 'tipo_confirmado', 'versao_nova', 'versao_em', 'sucessora', 'forcada_em', 'sugestoes_recusadas'] as const
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null, p: Pedido) {
   if (!linha) return

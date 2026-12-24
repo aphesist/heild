@@ -1,11 +1,11 @@
-import { autorizar, canonizar, codigoDaNegacao, projetarLinha, sha256Hex, TABELAS_DO_SERVIDOR, type FerramentaLeitura, type Registro } from '@heild/dominio'
+import { autorizar, canonizar, codigoDaNegacao, sha256Hex, TABELAS_DO_SERVIDOR, type FerramentaLeitura, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import type { Resultado } from './executor.ts'
 import { traduzir } from './executor.ts'
-import { podeLer } from './recorte.ts'
+import { podeLer, projetar } from './recorte.ts'
 import { escopoDaSessao } from './sincronizar.ts'
 
 /**
@@ -60,7 +60,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
       const mostrar = (bruta: Registro & Record<string, unknown>) => {
-        const l = projetarLinha(escopo, f.tabela, bruta) as Registro & Record<string, unknown>
+        const l = projetar(escopo, f.tabela, bruta)
         // A tabela interna não tem recorte por campo: dela só sai o que a visão compacta declara.
         return visao === 'tela' && !interna ? l : f.compacta(l)
       }

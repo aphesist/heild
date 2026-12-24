@@ -1,10 +1,10 @@
-import { alvoDaLinha, canonizar, motivoParaNaoDecidir, projetarLinha, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento } from '@heild/arquivos'
+import { alvoDaLinha, canonizar, motivoParaNaoDecidir, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { atorCliente, clienteVeDocumento, clienteVePedido } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
 import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
-import { podeLer } from './recorte.ts'
+import { podeLer, projetar, tarefasDoCliente, type Escopo } from './recorte.ts'
 
 /**
  * A pessoa do cliente só mexe no que é do cliente dela (BE-SYNC). A autorização confere o alvo que o
@@ -62,9 +62,9 @@ function devolver(antes: unknown, visto: unknown, novo: unknown): unknown {
  * O registro como estava é da vista dela? Na tabela que o app do cliente não recebe, a escrita é a que a
  * operação dela faz por dentro (o cartão do lote), e o cartão só muda se a nomeia.
  */
-function podeMexer(ctx: Contexto, tabela: NomeTabela, antes: Linha): boolean {
-  if (tabela === 'cartao_aprovacao') return motivoParaNaoDecidir(ctx, antes as CartaoADecidir) === null
-  return (REGRAS_DE_LEITURA[tabela]?.cliente ?? 'nunca') === 'nunca' || podeLer({ ctx }, tabela, antes)
+function podeMexer(e: Escopo, tabela: NomeTabela, antes: Linha): boolean {
+  if (tabela === 'cartao_aprovacao') return motivoParaNaoDecidir(e.ctx, antes as CartaoADecidir) === null
+  return (REGRAS_DE_LEITURA[tabela]?.cliente ?? 'nunca') === 'nunca' || podeLer(e, tabela, antes)
 }
 /** O que muda numa tarefa quando a pessoa do cliente responde, conclui ou cancela. Prazo, setor, responsável e título são do escritório. */
 const DA_TAREFA = new Set(['status', 'status_desde', 'aguardando_detalhe', 'concluida_em', 'concluida_por_tipo', 'concluida_por_id', 'cancelada_motivo', 'conversa_id', 'extras', 'atualizado_em', 'ordem', 'versao_linha'])
@@ -84,6 +84,12 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
   if (!meu) return recusar('cliente_id')
   const login = atorCliente(ctx)!
   const colunas = await colunasDe(tx)
+  const escopo: Escopo = { ctx, ...(await tarefasDoCliente(tx, ctx)) }
+  const buscar = async (tabela: string, id: string) => {
+    const [gravado] = await tx`select * from ${tx(tabela)} where id = ${id}`
+    // O que nasce no mesmo pedido (a conversa, com a primeira mensagem dela) ainda não está no banco, e passa por esta mesma conferência.
+    return (gravado ?? escritas.find((e) => e.tabela === tabela && e.id === id)?.linha) as Linha | undefined
+  }
   /** O avulso deste pedido, que o sócio aceita neste mesmo comando. */
   const autorizaOAvulso = (tarefa: string) => escritas.some((x) => x.tabela === 'servico_avulso' && (x.linha as Linha | null)?.tarefa_id === tarefa && (x.linha as Linha).situacao === 'aceito' && (bs.antes('servico_avulso', x.id) as Linha | undefined)?.situacao === 'proposto')
   for (const { tabela, id, linha } of escritas) {
@@ -92,7 +98,7 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     if (!por.daE2 && !GRAVA.has(tabela) && !(tabela === 'cartao_aprovacao' && escritas.some((x) => x.tabela === 'bpo_lote'))) recusar(tabela)
     // A linha inteira que a tela regravou; na operação, só o `extras`, que ela também monta do que recebeu.
     if (!por.daE2 && antes && linha) {
-      const visto = projetarLinha({ ctx }, tabela, antes)
+      const visto = projetar(escopo, tabela, antes)
       if (por.linhas) Object.assign(linha, devolver(antes, visto, linha))
       else if ('extras' in antes) (linha as Linha).extras = devolver(antes.extras, visto.extras, (linha as Linha).extras) as Linha['extras']
     }
@@ -115,16 +121,17 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
       // Na linha dele, a ligação que já estava lá não é escolha de quem chama.
       if (dele && antes && canonizar(antes[coluna] ?? null) === canonizar((linha as Linha | null)?.[coluna] ?? null)) continue
       for (const v of valores) {
-        const [gravado] = await tx`select * from ${tx(alvo)} where id = ${v}`
-        // O que nasce no mesmo pedido (a conversa, com a primeira mensagem dela) ainda não está no banco, e passa por esta mesma conferência.
-        const r = (gravado ?? escritas.find((e) => e.tabela === alvo && e.id === v)?.linha) as Linha | undefined
-        if (!r || r.cliente_id !== meu || (alvo === 'documento' && !clienteVeDocumento(login, r))) recusar(`${tabela}.${coluna}`)
+        const r = await buscar(alvo, v)
+        if (!r || r.cliente_id !== meu) return recusar(`${tabela}.${coluna}`)
+        if (alvo === 'documento' && !clienteVeDocumento(login, r, r.tarefa_id ? await buscar('tarefa', String(r.tarefa_id)) : null)) recusar(`${tabela}.${coluna}`)
+        // Só anexa quem vê a tarefa.
+        if (alvo === 'tarefa' && tabela === 'documento' && !clienteVePedido(login, r)) recusar(`${tabela}.${coluna}`)
         dele = true
       }
     }
     // O próprio login não é de uma empresa só: é da pessoa.
     if (!dele && !SEM_CLIENTE.has(tabela) && !(por.daE2 && (tabela as string) === 'login_cliente' && id === login.login_id)) recusar(tabela)
-    if (antes && !podeMexer(ctx, tabela, antes)) recusar(tabela)
+    if (antes && !podeMexer(escopo, tabela, antes)) recusar(tabela)
     // O envio dele vai para a pasta interna do escritório, e ele o vê assim mesmo (`clienteVeDocumento`).
     if (!por.daE2 && tabela === 'documento' && !antes && linha && (linha as Linha).origem !== 'upload_cliente_app') recusar('documento')
     if (tabela === 'tarefa' && antes?.arquivado_em) throw new ErroApi('NEGADO', { campo: 'tarefa.arquivado_em', mensagem: 'Esta tarefa foi arquivada pelo escritório: escreva na conversa.' })
