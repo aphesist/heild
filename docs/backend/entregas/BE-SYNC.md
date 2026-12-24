@@ -807,23 +807,24 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, numa rodada só, sobre o `d2c0741b`, sem falha. Depois da junção do `136d453d` (cofre, conectores e documento), rodaram de novo o servidor e o `test:e4a`: os números deles são os da junção.
+Contra o Postgres local, numa rodada só, sem falha, sobre a junção com o `backend` do #67 (CRM).
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 22 de 22 scripts, 1140 checagens |
-| Tela, modo local | 17 de 17 scripts, 816 checagens |
+| Tela, modo `api` | 23 de 23 scripts, 1292 checagens |
+| Tela, modo local | 17 de 17 scripts, 817 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 623 passaram, 2 pulados (precisam da nuvem) |
-| B2 / B3 | 59 / 79 |
+| Servidor | 691 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 59 / 214 |
+| CRM (`test:e6`) | 528 |
 | MCP aberto (`test:mcp`) | 170 |
 | Cofre, conectores e notas (`test:e4a`) | 98, 90 e 154 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 51 (local 42), e só no `api`: `api-tela-ligada` 76, `fila-da-tela` 158, `app-conta-do-cliente` 57, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos.
+Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80, s06b 24, s07 72, s08 51, s08a 76, s08b 63, s08c 37, s08d 69, s09 48, s09b 24, s10 52, `api-tela-ligada` 93, `fila-da-tela` 160, `troca-de-sessao` 126, `app-conta-do-cliente` 58, `identidade-da-sessao` 22 e `api-simulacao` 5. Typecheck, lint, `contratos:conferir`, `conferir:escrita` e as três regras de tela limpos.
 
-**Repetições no modo `api`:** fumaça 10 em 10.
+**Repetições no modo `api`:** fumaça 10 em 10. As de `troca-de-sessao`, `fila-da-tela` e `identidade-da-sessao`, 20 vezes cada, estão no PR.
 
 ### Fora de `app/`
 
@@ -881,3 +882,7 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
   - `servidor/test/timesheet-horas.test.ts` e `timesheet-travas-relogio.test.ts` (da BE-E7A): esperavam o 409 e agora esperam o 503. O caso "a restauração começa primeiro" dependia de ela seguir sem as travas, e passou a pausá-la depois de tê-las.
   - `docs/backend/IMPLEMENTACAO.md`: o comando do worker com `HEILD_WORKER_LOCAL=1`, autorizado no #86.
   - Testes: `prazo-no-meio.test.ts` (novo), `cadastro-do-integrante`, `sincronizar`, `semear` e `testes/ecd.test.ts`; `app/scripts/fila-da-tela.cjs` (novo) e `suite-tela.cjs`.
+- **Na troca de pessoa (só testes; nenhum código do servidor nem dos pacotes mudou):**
+  - `servidor/test/sessao-tela.test.ts` (novo): a resposta que chega depois da troca, por porta de entrada, com um `fetch` que ignora o cancelamento; e a correção num cartão do CRM.
+  - `servidor/test/regra-continuacao.test.ts` (novo): a regra do build que barra espera fora da sessão.
+  - `servidor/test/extensao-tela.test.ts`: declara quem está na tela.
