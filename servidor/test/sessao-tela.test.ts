@@ -390,3 +390,19 @@ describe('o que a tela deixou para depois', () => {
     expect(await ate(() => pedidos.some((p) => p.quem === 'u1' && p.caminho.endsWith('mensagem_interna.enviar'))), 'vai quando a dona volta').toBe(true)
   })
 })
+
+describe('cartão do CRM na troca de pessoa', () => {
+  it('a correção de quem saiu não vai na decisão de quem entrou, e a decisão diz o que era', async () => {
+    const { banco: daTela } = await import('../../app/src/nucleo/banco')
+    const { correcoesDe, corrigirCartaoDoServidor, decidirCartaoDoServidor } = await import('../../app/src/ambiente/cartoes-servidor')
+    const chamadas: { entrada: Record<string, unknown>; oque?: string }[] = []
+    daTela.adaptador = { nome: 'api', chamarFerramenta: async (_f: string, entrada: Record<string, unknown>, o: { oque?: string }) => (chamadas.push({ entrada, oque: o.oque }), { status: 200, dados: null, codigo: 'X', mensagem: 'x' }) } as never
+    const cartao = { id: 'ct-crm', resumo_humano: 'Responder à Padaria', argumentos: { crm: 'conversa.responder', entrada: { texto: 'Do servidor' } } } as never
+    corrigirCartaoDoServidor(cartao, 'texto', 'Escrito por quem saiu')
+    expect(correcoesDe('ct-crm')).toEqual({ texto: 'Escrito por quem saiu' })
+    daTela.trocarSessao({} as never)
+    expect(correcoesDe('ct-crm')).toEqual({})
+    await decidirCartaoDoServidor(cartao, 'aprovar')
+    expect(chamadas).toEqual([{ entrada: { cartao_id: 'ct-crm', decisao: 'aprovado' }, oque: 'a decisão do cartão “Responder à Padaria”' }])
+  })
+})
