@@ -5081,6 +5081,58 @@ describe('sexta leitura: um cenário por item', () => {
         ok(await aprovar(segundo.id))
         expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
       }))
+    /** Transferida pela ferramenta do CRM. O aviso ao cliente é gravado na antiga, e pode ter hora depois da nova. */
+    const transferir = async (id: string) => {
+      const { setor_id } = await um(adm`select setor_id from conversa where escritorio_id = ${ESC} and id = ${id}`)
+      const { transferidas } = ok(await f(fernanda, 'conversa.transferir', { conversa_ids: [id], setor: setor_id === 'fiscal' ? 'contabil' : 'fiscal' }))
+      const nova = transferidas[0].conversa_id as string
+      await adm`update conversa set ultima_mensagem_em = (select ultima_mensagem_em + interval '1 second' from conversa where escritorio_id = ${ESC} and id = ${nova}) where escritorio_id = ${ESC} and id = ${id}`
+      return nova
+    }
+    it('12ª. a conversa transferida não recebe o lembrete: ele vai à que continua dela', async () =>
+      comLembrete(['Marina Reis'], async ({ conversas, cartao, aprovar, saiu }) => {
+        const nova = await transferir(conversas[0]!)
+        await andarEm('2026-11-23')
+        const k = await cartao()
+        expect(k.argumentos.congelado.conversa_id).toBe(nova)
+        ok(await aprovar(k.id))
+        expect(await saiu()).toEqual([{ conversa_id: nova, corpo: expect.stringContaining('Olá, Marina.') }])
+      }))
+    it('12ª. transferida, e a que continua dela arquivada: o lembrete vai a outra conversa do cliente, com o nome certo já no pedido', async () =>
+      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, c, cartao, aprovar, saiu }) => {
+        const nova = await transferir(conversas[1]!)
+        await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${nova}`
+        await andarEm('2026-11-23')
+        expect((await um(adm`select extras->>'contato' as nome from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)).nome).toBe('Lucas')
+        const k = await cartao()
+        expect(k.argumentos.congelado.conversa_id).toBe(conversas[0])
+        ok(await aprovar(k.id))
+        expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
+      }))
+    it('12ª. transferida depois do cartão: ele não sai, e o novo mostra e usa a conversa que continua', async () =>
+      comLembrete(['Marina Reis'], async ({ conversas, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        const primeiro = await cartao()
+        const nova = await transferir(conversas[0]!)
+        const r = await aprovar(primeiro.id)
+        expect([r.status, r.corpo.codigo, await saiu()]).toEqual([409, 'VERSAO_DESATUALIZADA', []])
+        const segundo = await cartao()
+        expect([segundo.id, segundo.argumentos.congelado.conversa_id]).toEqual([r.corpo.detalhes.cartao_novo, nova])
+        ok(await aprovar(segundo.id))
+        expect((await saiu()).map((m) => m.conversa_id)).toEqual([nova])
+      }))
+    it('12ª. na categoria automática, sem cartão, o lembrete também vai à que continua da transferida', async () =>
+      comLembrete(['Marina Reis'], async ({ conversas, k, saiu }) => {
+        const { configuracao } = await um(adm`select configuracao from escritorio where id = ${ESC}`)
+        await adm`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${adm.json({ envio_ao_cliente: { cobranca_honorarios: 'automatico' }, envio_pilotos: [k] })} where id = ${ESC}`
+        try {
+          const nova = await transferir(conversas[0]!)
+          await andarEm('2026-11-23')
+          expect((await saiu()).map((m) => m.conversa_id)).toEqual([nova])
+        } finally {
+          await adm`update escritorio set configuracao = ${adm.json(configuracao)} where id = ${ESC}`
+        }
+      }))
     it('11ª, E. um pagamento em parte antes de aprovar não prende o cartão: nasce outro, com o valor de agora e sem o boleto antigo', async () =>
       comLembrete(['Lucas Prado'], async ({ c, cartao, aprovar, saiu }) => {
         await andarEm('2026-11-23')

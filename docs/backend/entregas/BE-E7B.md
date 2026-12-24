@@ -744,7 +744,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 
 ## 22. Junção com o CRM (#67)
 
-- **Migração:** passou a se chamar `20261224130000_e7b_financeiro.sql`, depois da do CRM e da dos arquivos (BE-E2, `20261223230000_e2_arquivos`).
+- **Migração:** passou a se chamar `20261224130000_e7b_financeiro.sql`, depois das duas do CRM (a do #91 é `20261224090000`). Faixas reservadas pela coordenação: #93 em `120000`, esta em `130000`, #68 em `140000`, #95 em `150000`.
 - **Cartão do sistema:** `OPERACOES_DO_SISTEMA` tem as quatro operações, `crm.conversa.responder`, `crm.mensagem.enviar_modelo`, `financeiro.cobranca.enviar_lembrete` e `financeiro.suspensao.aplicar`. A regra é a mesma para todas: pedido pelo sistema, sem dono, e o CRM ou o executor, nunca os dois no mesmo cartão. Regressão em `cartao-assinatura.test.ts`.
 - **Clientes-piloto (D-31):** a régua lia só o modo da categoria. No automático, mandaria a cliente fora da lista `envio_pilotos`. Agora usa `modoDeEnvioPara`, a regra comum: fora da lista, vale o cartão.
 - **Conversa por WhatsApp ou e-mail:** com canal ligado, o banco só aceita mensagem gravada pelas ferramentas do CRM. O lembrete daria erro no banco. **A régua ainda não envia por esses canais:** ela não pede cartão, marca o passo como `a_escrever` e avisa a gestão, para uma pessoa escrever pela conversa. Aprovar um lembrete pedido antes de o canal ser ligado é recusado com a mesma orientação. Na conversa do chat do app, tudo segue como antes.
@@ -801,6 +801,7 @@ As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirand
 | **B.** Cartão pedido antes da contestação, aprovado depois | Lembrete, aviso formal e pausa parcial: a aprovação é recusada, nenhum cartão nasce no lugar, e nada sai ao cliente. Vale com o cartão já aberto na tela de alguém |
 | **C.** As cinco sementes | Abaixo |
 | **D.** Lembrete na conversa errada | Vai à conversa mais recente **não arquivada** do cliente, e a saudação leva o nome do contato **daquela** conversa. Se a conversa mudou entre o pedido e a aprovação, o cartão novo já traz o nome certo. Vale na fila e na API |
+| Junção com o #91: a conversa transferida é só leitura | O lembrete e o aviso formal podiam ir à antiga: o aviso da transferência é gravado nela e pode deixá-la com hora mais nova, e, com a que continua arquivada, ela voltava a ser a escolhida. Agora a fila e a API pulam a transferida. Se a transferência vem depois do cartão, ele não sai, e o novo mostra a conversa que continua. Regressões "12ª" |
 | **E.** `argumentos.cliente_id` forjado | O cartão do sistema só aceita os campos que o sistema põe, e a tela mostra o cliente do alvo assinado |
 | **E.** Pagamento parcial prendia o cartão | Pago em parte antes da decisão, o cartão velho caduca e nasce outro, com o valor de agora. Só sai o que se aprovou no novo |
 | **E.** "Outro" sem resto avisava R$ 0,00 | Sem resto, não há aviso de crédito |

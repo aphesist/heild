@@ -1278,7 +1278,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
     await registrar('aviso à gestão')
     return 1
   }
-  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id, canal_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc, id limit 1`
+  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id, canal_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null and motivo_resolucao is distinct from 'transferida' order by ultima_mensagem_em desc, id limit 1`
   const [pc] = await tx`select case when e.id is not null then e.linha_digitavel when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.linha_digitavel end as linha_digitavel, case when e.id is not null then e.pix_copia_cola when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.pix_copia_cola end as pix_copia_cola, e.url from parcela p left join emissao_cobranca e on e.escritorio_id = p.escritorio_id and e.parcela_id = p.id and e.situacao = 'emitida' where p.cobranca_id = ${c.id} and p.situacao = 'aberta' order by p.numero limit 1`
   // Sozinha, só para os clientes-piloto: para os outros, vale o cartão.
   const daCategoria = await modoDeEnvioPara(tx, CATEGORIA_COBRANCA, c.cliente_id)
