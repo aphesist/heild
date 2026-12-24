@@ -285,10 +285,10 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
 | `npm run test:e4a`: cofre, conectores e notas | 84, 90 e 154 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
-| Tela, modo `local` | 17 de 17 roteiros, 813 checagens |
-| Tela, modo `api` | 19 de 19 roteiros, 891 checagens |
+| Tela, modo `local` | 17 de 17 roteiros, 815 checagens |
+| Tela, modo `api` | 21 de 21 roteiros, 962 checagens |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | No código final, 800 roteiros inteiros (sementes 312, 341, 343 e 344, 200 cada) e 3.200 da marca em dinheiro (as mesmas, 200 cada, e 321 a 324 e 331 a 334, 300 cada), sem falha. A 312 falhava antes da correção que está na tabela da seção 18. As sementes das rodadas anteriores e o que acharam estão nas seções 14 e 16 |
+| Teste por modelo, fora do CI | No modelo final (seção 19), 1.200 roteiros da marca em dinheiro (sementes 912, 916 e 931 a 936, 150 cada), sem falha. O modelo inteiro também passou nas sementes 921 a 924 (100 da marca e 200 dos outros cada), antes de dois ajustes na conferência dele. Esses ajustes vieram das sementes 912 e 916: a gestão dizia que um dinheiro retido não entrou, e o modelo ainda o esperava; o Financeiro não mudou. As sementes das rodadas anteriores e o que acharam estão nas seções 14, 16 e 18 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
