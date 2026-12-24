@@ -560,7 +560,7 @@ export function GavetaFundir({ cliente, onFechar }: { cliente: Cliente; onFechar
       <Campo rotulo="Cadastro duplicado">{(id) => <CampoEscolha id={id} valor={outro} onMudar={setOutro} opcoes={clientes.map((c) => ({ valor: c.id, rotulo: `${c.codigo} - ${c.nome}` }))} />}</Campo>
       {alvo && (
         <p className="text-muted-foreground text-sm">
-          {plural(repos.tarefas.listar((t) => t.cliente_id === alvo.id).length, 'tarefa', 'tarefas')} e {plural(repos.conversas.listar((c) => c.cliente_id === alvo.id).length, 'conversa', 'conversas')} vão para {cliente.nome}.
+          Para {cliente.nome}: {plural(repos.tarefas.listar((t) => t.cliente_id === alvo.id).length, 'tarefa', 'tarefas')} e {plural(repos.conversas.listar((c) => c.cliente_id === alvo.id).length, 'conversa', 'conversas')}.
         </p>
       )}
     </GavetaFormulario>

@@ -479,7 +479,7 @@ function FichaToasts({ p }: { p: ParamsLab }) {
   const n = quantos(p.itens, 5)
   useEffect(() => {
     for (let i = 0; i < n; i++) {
-      if (p.estado === 'selecionado') loja.toastDesfazer(textoDe(p.texto, i), () => {})
+      if (p.estado === 'selecionado') loja.fazerComDesfazer(textoDe(p.texto, i), () => {})
       else loja.toast(textoDe(p.texto, i))
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps

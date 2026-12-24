@@ -19,7 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -232,9 +232,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                 onClick={() =>
                   pedir({
                     integrante: 'i-bpo-receber',
-                    titulo: `Lembrete aos ${plural(atrasadas.length, 'atrasado', 'atrasados')} de ${e.nome}`,
+                    titulo: `Lembrete ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'atrasado', 'atrasados')} de ${e.nome}`,
                     cliente: e.nome,
-                    inicio: `Vou preparar um lembrete amigável aos ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
+                    inicio: `Vou preparar um lembrete amigável ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
                     etapas: ['Lendo os vencidos no ERP', 'Escrevendo o lembrete no tom da empresa', 'Passando ao Atendimento'],
                     fim: { texto: `Lembretes prontos e enviados pelo Atendimento (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
                     efeito: { tipo: 'cobrar', clienteId: e.clienteId },

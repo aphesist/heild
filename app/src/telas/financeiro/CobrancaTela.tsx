@@ -204,7 +204,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   return (
     <Caixa>
-      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${lote.agregado.clientes} clientes da carteira entram só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
+      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">

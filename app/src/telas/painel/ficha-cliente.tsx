@@ -399,8 +399,9 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
 /** Uma linha da ficha: o nome do campo à esquerda e o valor, editável no lugar, à direita. */
 function Propriedade({ rotulo, className, children }: { rotulo: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <div className={cn('flex min-w-0 items-baseline justify-between gap-4 py-2 text-sm', className)}>
-      <dt className="text-muted-foreground max-w-[70%] shrink-0 text-pretty">{rotulo}</dt>
+    // O rótulo fica do tamanho dele (até 70%) e o valor quebra; nenhum dos dois encolhe abaixo da sua maior palavra.
+    <div className={cn('grid min-w-0 grid-cols-[fit-content(70%)_minmax(5.5rem,1fr)] items-baseline gap-4 py-2 text-sm', className)}>
+      <dt className="text-muted-foreground text-pretty [overflow-wrap:normal]">{rotulo}</dt>
       <dd className="min-w-0 text-right break-words">{children}</dd>
     </div>
   )

@@ -154,7 +154,7 @@ export function VisaoGeralTela({ dados, contexto, onAbrirIntegrante }: { dados: 
   })
   const hoje = new Date(`${HOJE_DEMO}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
   return (
-    <AreaRolagem className="h-full px-4 pb-8 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <GradeWidgets
         key={`${usuario.id}:${clienteId ? 'cliente' : 'carteira'}`}
         chave={`visao-geral:${usuario.id}:${clienteId ? 'cliente' : 'carteira'}`}

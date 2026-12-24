@@ -94,7 +94,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
         <>
           {politica && politica.provedor.nome !== 'a escolher' && (
             <p className="bg-sunken/60 rounded-lg px-3 py-2 text-sm">
-              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {politica.provedor.autorizacoes_pix} autorizações de Pix Automático
+              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático
             </p>
           )}
           <Campo rotulo="Como cobrar">
@@ -126,7 +126,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
             <Interruptor
               ligado={migrar}
               onMudar={setMigrar}
-              rotulo={`Levar as ${politica.provedor.autorizacoes_pix} autorizações de Pix Automático`}
+              rotulo={`Levar ${plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático`}
               detalhe="Os títulos em aberto continuam no provedor atual até a baixa; os novos saem pelo novo. Quem não puder ser levado recebe um pedido de nova autorização no app."
             />
           )}

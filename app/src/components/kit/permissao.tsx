@@ -48,17 +48,15 @@ export function SePode({ ferramenta, alvo, mostrarMotivo, children, senao = null
  *   const executar = useAcao()
  *   executar(() => repos.tarefas.mudarStatus(id, 'concluida'), { sucesso: 'Tarefa concluída', desfazer: true })
  *
- * `desfazer: true` devolve as linhas inteiras de antes; a função é só para o que não está no banco
+ * `desfazer: true` devolve só o que a ação levou (ver nucleo/repositorios/desfazer.ts).
  */
 export function useAcao() {
   const loja = useLoja()
-  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: true | ((resultado: R) => void) } = {}): R | undefined => {
+  return <R,>(fazer: () => R, opcoes: { sucesso?: string; desfazer?: true } = {}): R | undefined => {
     try {
-      if (opcoes.sucesso && opcoes.desfazer === true) return loja.fazerComDesfazer(opcoes.sucesso, fazer)
+      if (opcoes.sucesso && opcoes.desfazer) return loja.fazerComDesfazer(opcoes.sucesso, fazer)
       const r = fazer()
-      const { desfazer } = opcoes
-      if (opcoes.sucesso && typeof desfazer === 'function') loja.toastDesfazer(opcoes.sucesso, () => desfazer(r))
-      else if (opcoes.sucesso) loja.toast(opcoes.sucesso)
+      if (opcoes.sucesso) loja.toast(opcoes.sucesso)
       return r
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : String(e))

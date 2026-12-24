@@ -41,7 +41,7 @@ import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Fiscal (03, 6.4; mapa S03-T01): cada obrigação do mês conferida, transmitida
@@ -1240,7 +1240,7 @@ function CaixasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
     return (
       <div className="flex h-full flex-col justify-end">
         <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning-text')}>{itens.length}</span>
-        <span className="text-muted-foreground text-xs">não abertas na carteira</span>
+        <span className="text-muted-foreground text-xs">{concorda(itens.length, 'não aberta', 'não abertas')} na carteira</span>
       </div>
     )
   if (!itens.length) return <Vazio>Nenhuma mensagem pendente na carteira.</Vazio>

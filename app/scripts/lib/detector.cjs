@@ -614,6 +614,11 @@ function detectar(opcoes) {
 
   // Dado cru na tela: id no lugar do nome, valor que faltou virando "undefined" ou separador dobrado.
   const cru = /(^|[\s·(])((h-)?[cu]\d{1,2}|undefined|null|NaN|Invalid Date|\[object Object\])(?=$|[\s·).,])|·\s*·/
+  // E o resto da frase: "1 lançamento acima da faixa (R$ 4,00) vão", "1 guia gerada que somam", "São 1 decisão".
+  const VERBO = '(?:são|vão|estão|foram|eram|serão|ficam|somam|esperam|faltam|restam|vencem|entram|saem|precisam|passam|chegaram|voltaram|ficaram)'
+  const PLURAIS = '(?:enviad|transmitid|aplicad|aprovad|gerad|abert|entregue|repetid|descartad|recebid|pendente|atrasad|marcad|cadastrad|conciliad|conferid|criad|excluíd|arquivad|importad|publicad|vencid|pag|feit)(?:o|a)?s'
+  const UM_FRASE = new RegExp(`(?<![\\d.,:/\\-+−]|\\d |de |e |R\\$ )1 (?:\\(${VERBO}|(?!(?:h|min|mês|dia|de|mil|mi)(?!\\p{L}))\\p{L}[\\p{L}-]*(?<!s)(?: (?!e |com )[^\\s.;:,·?!]+){0,6}? (?:${VERBO}|(?<!s )${PLURAIS})(?!\\p{L})|\\p{Lu}[\\p{L}-]+ ${PLURAIS}(?!\\p{L}))`, 'u')
+  const VARIOS_DE_UM = /(?:^|[\s(])(?:São|são|Faltam|faltam|Restam|restam|Foram|foram|Vão|vão|[Oo]s|[Aa]s|[Aa]os|últimos|últimas) 1 (?!\p{Ll}*[^\s]s(?!\p{L})|h(?!\p{L}))\p{Ll}/u
   for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option')) {
     if ([...el.children].some((k) => !/^(svg|b|strong|em|i|br)$/i.test(k.tagName)) || el.closest('code, pre, [data-tecnico]')) continue
     const t = (el.textContent ?? '').trim()
@@ -680,6 +685,9 @@ function detectar(opcoes) {
     if (linhas.length > TETO_DO_CARD) add('lista-sem-teto', `${linhas.length} linhas de uma vez no card: ${desc(card)}`, card)
   }
 
+  // Lista com filho que não é item: o leitor de tela perde a contagem.
+  for (const el of document.querySelectorAll('ul > :not(li, script, template, [role=none], [role=presentation]), ol > :not(li, script, template, [role=none], [role=presentation])')) if (visivel(el) && !/^(?:tree|listbox|menu|grid|table|rowgroup|tablist)$/.test(el.parentElement.getAttribute('role') ?? '')) add('lista-sem-item', `${el.tagName.toLowerCase()} direto na lista: ${desc(el)}`, el)
+
   // Contagem que não concorda: "3 conta(s)", "1 dias". Lê o texto como a pessoa lê (o React parte "1 dias" em dois nós).
   const PARENTESES = /\p{L}{3,}\((?:s|es|ões|ns|is)\)/u
   const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais)(?!\p{L}))\p{Ll}{2,}s(?!\p{L})/u
@@ -688,7 +696,7 @@ function detectar(opcoes) {
   for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em')) {
     if (el.closest('[contenteditable], [data-previa-mensagem], [data-corte-livre="mensagem"]') || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
     const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-    const m = t.length < 400 && (t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO))
+    const m = t.length < 400 && (t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE))
     if (m && (visivel(el) || el.tagName === 'OPTION')) add('plural', `"${m[0]}" em "${t.slice(0, 80)}"`, el)
   }
 

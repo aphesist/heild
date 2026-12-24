@@ -26,12 +26,12 @@ const path = require('path')
       f()
       return false
     } catch (e) {
-      return /mudou de novo/.test(e.message)
+      return /mudou de novo|foi excluído depois/.test(e.message)
     }
   }
   try {
     const { banco } = await vite.ssrLoadModule('/src/nucleo/banco/index.ts')
-    const { repos, anotando } = await vite.ssrLoadModule('/src/nucleo/repositorios/index.ts')
+    const { repos, anotando, retoques } = await vite.ssrLoadModule('/src/nucleo/repositorios/index.ts')
     const { semAMudanca } = await vite.ssrLoadModule('/src/nucleo/banco/diario.ts')
     const { definirEstadoConector, estadoConector } = await vite.ssrLoadModule('/src/dados/conectores.ts')
     const { gravarGestao, lerGestao } = await vite.ssrLoadModule('/src/telas/painel/gestao/estado.ts')
@@ -98,6 +98,106 @@ const path = require('path')
     ok(igual(semAMudanca({ id: 1 }, { id: 1, extras: { a: 1 } }, { id: 1, extras: { a: 1, b: 2 } }), { id: 1, extras: { b: 2 } }), 'grupo criado pela primeira edição: sai só o campo dela')
     ok(recusa(() => semAMudanca({ id: 1 }, { id: 1, recibo: { a: 1, b: 1 } }, { id: 1, recibo: { a: 1, b: 2 } })), 'grupo que a leitura não completa com o padrão: recusa, não deixa pela metade')
     ok(igual(semAMudanca({ versao: 1, a: 1, b: 1 }, { versao: 2, a: 2, b: 1 }, { versao: 3, a: 2, b: 2 }), { versao: 3, a: 1, b: 2 }), 'contador de versão não impede o desfazer nem volta')
+
+    // A mesma chave gravada várias vezes na mesma ação (o teto que pausa nove conectores), e outro mudado no meio.
+    banco.transacao((tx) => tx.remover('registro_tela', banco.ler('registro_tela').find((x) => x.valor?.dfe)?.id ?? ''))
+    const nove = Object.keys((await vite.ssrLoadModule('/src/dados/conectores.ts')).listarConectores().reduce((o, c) => ({ ...o, [c.id]: 1 }), {})).slice(0, 9)
+    const eram = nove.map((id) => estadoConector(id).estado)
+    const teto = anotando(() => nove.forEach((id) => definirEstadoConector(id, { estado: 'pausado_teto' })), 'teto')
+    definirEstadoConector(nove[0], { fila: 77 })
+    teto.desfazer()
+    ok(nove.every((id, i) => estadoConector(id).estado === eram[i]) && estadoConector(nove[0]).fila === 77, 'uma ação que grava a mesma chave nove vezes: as nove voltam e a mudança do meio fica')
+
+    // Mapa por chave: a entrada nasce na primeira edição, com o registro novo e com ele já gravado; e o rascunho que era nulo.
+    const padraoDe = { versoes: [1], rascunho: { a: 1, b: 1 } }
+    const doMapa = () => banco.obter('registro_tela', 'prova.mapa')?.valor
+    for (const [nome, base] of [['registro novo', undefined], ['outra entrada já gravada', { n1: { versoes: [9], rascunho: null } }], ['rascunho nulo', { n2: { versoes: [1], rascunho: null } }]]) {
+      banco.transacao((tx) => (base ? tx.gravar('registro_tela', { id: 'prova.mapa', valor: base }) : tx.remover('registro_tela', 'prova.mapa')))
+      const edita = (campo, v) => repos.telas.lembrar('prova.mapa', { ...doMapa(), n2: { versoes: [1], rascunho: { ...(doMapa()?.n2?.rascunho ?? padraoDe.rascunho), [campo]: v } } }, { n2: padraoDe })
+      const um = anotando(() => edita('a', 2), 'a')
+      const dois = anotando(() => edita('b', 2), 'b')
+      um.desfazer()
+      ok(igual(doMapa().n2.rascunho, { a: 1, b: 2 }), `mapa, ${nome}: desfazer o primeiro campo mantém o segundo`)
+      dois.desfazer()
+      const sozinho = anotando(() => edita('a', 3), 'a')
+      sozinho.desfazer()
+      ok(nome === 'registro novo' ? igual(doMapa()?.n2 ?? padraoDe, padraoDe) : igual(doMapa().n2?.rascunho ?? padraoDe.rascunho, padraoDe.rascunho), `mapa, ${nome}: desfazer os dois volta ao começo`)
+    }
+    banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.mapa', valor: { n2: { versoes: [1], rascunho: null } } }))
+    anotando(() => repos.telas.lembrar('prova.mapa', { n2: { versoes: [1], rascunho: { a: 5, b: 1 } } }, { n2: padraoDe }), 'a').desfazer()
+    ok(igual(doMapa(), { n2: { versoes: [1], rascunho: null } }), 'desfazer a única edição devolve o registro como era, sem rascunho')
+
+    // Mapa de retoques (`guias`, por id): a entrada nasce na primeira ação, e cada campo dela é uma mudança à parte.
+    for (const base of [undefined, { guias: {} }, { guias: { g9: { paga: true } } }]) {
+      banco.transacao((tx) => (base ? tx.gravar('registro_tela', { id: 'prova.retoques', valor: base }) : tx.remover('registro_tela', 'prova.retoques')))
+      const agoraEh = () => banco.obter('registro_tela', 'prova.retoques')?.valor
+      const retoca = (patch) => repos.telas.lembrar('prova.retoques', { ...agoraEh(), guias: { ...agoraEh()?.guias, g1: { ...agoraEh()?.guias?.g1, ...patch } } }, { guias: retoques() })
+      const paga = anotando(() => retoca({ paga: true }), 'paga')
+      retoca({ lida: true })
+      paga.desfazer()
+      ok(igual(agoraEh().guias.g1, { lida: true }) && igual(agoraEh().guias.g9, base?.guias.g9), `retoques, ${base ? JSON.stringify(base) : 'registro novo'}: desfazer um campo mantém o outro`)
+    }
+
+    // Papéis do contato no app: cada serviço tem o seu padrão, e o grupo nasce com a primeira escolha.
+    const contatosDe = () => repos.clientes.obter(cli.id).extras.ficha.contatos
+    const extrasDe = repos.clientes.obter(cli.id).extras
+    const comPapel = (s, v) => repos.clientes.atualizar(cli.id, { extras: { ...extrasDe, ficha: { ...extrasDe.ficha, contatos: [{ id: 'ct:qa', nome: 'QA', papeis: { ...contatosDe()?.[0]?.papeis, [s]: v } }] } } })
+    repos.clientes.atualizar(cli.id, { extras: { ...extrasDe, ficha: { ...extrasDe?.ficha, contatos: [{ id: 'ct:qa', nome: 'QA' }] } } })
+    const papel = anotando(() => comPapel('contabil', 'RH'), 'papel')
+    comPapel('bpo_financeiro', 'leitura')
+    papel.desfazer()
+    ok(igual(contatosDe()[0].papeis, { bpo_financeiro: 'leitura' }), 'papel de um serviço: desfazer mantém o do outro serviço')
+    repos.clientes.atualizar(cli.id, { extras: extrasDe })
+
+    // Criação: o item criado sai, menos se alguém mexeu nele; ler o aviso que a ação criou não é mexer.
+    const cr = anotando(() => col.criar({ id: 'x9', nome: 'Novo', nota: 'n' }), 'criação')
+    col.atualizar('x9', { nota: 'mexida' })
+    ok(recusa(cr.desfazer) && col.obter('x9')?.nota === 'mexida', 'item criado e editado depois: recusa e fica')
+    const nova = anotando(() => repos.tarefas.criar({ titulo: 'Tarefa do QA', cliente_id: cli.id, setor_id: 'fiscal', atividade_id: 'FIS-001', origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', prioridade: 'normal', checklist: [], risco: false, ordem: 0 }), 'tarefa')
+    repos.tarefas.atualizar(nova.resultado.id, { titulo: 'Tarefa mexida' })
+    ok(recusa(nova.desfazer) && !!repos.tarefas.obter(nova.resultado.id), 'tarefa criada e editada depois: recusa e fica')
+    const aviso = { id: 'av-qa', escritorio_id: 'esc-andrade', criado_em: '', atualizado_em: '', destinatario_tipo: 'todos', destinatario_ids: [], categoria: 'sistema', prioridade: 'normal', titulo: 'QA', publicada_por_tipo: 'sistema', lida_por: [], quando: 'agora' }
+    const av = anotando(() => { repos.clientes.atualizar(cli.id, { nome: 'Com aviso' }); banco.transacao((tx) => tx.gravar('notificacao', aviso)) }, 'aviso')
+    banco.transacao((tx) => tx.gravar('notificacao', { ...aviso, lida_por: ['u1'] }))
+    av.desfazer()
+    ok(repos.clientes.obter(cli.id).nome === cli.nome && !banco.obter('notificacao', 'av-qa'), 'ler o aviso que a ação criou não impede o desfazer, e o aviso sai')
+    const semLinha = anotando(() => repos.bpo.rotinas.atualizar(r.id, { nome: 'Outra' }), 'rotina')
+    repos.bpo.rotinas.excluir(r.id)
+    let frase = ''
+    try { semLinha.desfazer() } catch (e) { frase = e.message }
+    ok(/foi excluído depois/.test(frase), `linha excluída: a recusa não manda acertar um campo que sumiu ("${frase}")`)
+    const doCliente = anotando(() => col.atualizar('x1', { nome: 'De cliente' }, { texto: 'QA mudou', cliente_id: cli.id }), 'coleção')
+    doCliente.desfazer()
+    ok(banco.ler('evento').at(-1).cliente_id === cli.id, 'desfazer numa coleção registra o cliente da ação')
+
+    // Conta que ainda não entrou: cancelar e desfazer não leva o que mudou na ficha.
+    const equipe = await vite.ssrLoadModule('/src/nucleo/repositorios/equipe.ts')
+    const { comoAtor: como } = await vite.ssrLoadModule('/src/nucleo/repositorios/contexto.ts')
+    const adm = banco.ler('usuario').find((x) => x.papel === 'administrador' && x.situacao === 'ativo')
+    const ctxAdm = { ator: { tipo: 'pessoa', perfil: { usuario_id: adm.id, nome: adm.nome, papel: 'administrador', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: banco.ler('assinatura')[0].modulos } }, origem: 'tela' }
+    const id = 'u-qa'
+    banco.transacao((tx) => {
+      tx.gravar('usuario', { ...adm, id, papel: 'colaborador', email_login: 'qa@exemplo.com', situacao: 'convidado', extras: { sem_nome: true }, preferencias: {} })
+      tx.gravar('convite', { id: 'cv-qa', tipo: 'usuario_escritorio', destino: 'qa@exemplo.com', papel_proposto: 'colaborador', expira_em: '2099-01-01T00:00:00Z', extras: { forma: 'codigo', codigo_hash: 'x', gerado_em: '2026-01-01T00:00:00Z', tentativas: 0 } })
+    })
+    como(ctxAdm, () => {
+      const canc = anotando(() => equipe.cancelarContaPendente(id), 'conta', { conferir: () => equipe.conferirVoltaDoCodigo(id, 'desativado') })
+      repos.usuarios.atualizar(id, { papel: 'gestor' })
+      canc.desfazer()
+      const u2 = banco.obter('usuario', id)
+      ok(u2.situacao === 'convidado' && u2.papel === 'gestor' && !!equipe.codigoVigente(banco.ler('convite'), 'qa@exemplo.com'), 'cancelar a conta, mudar o papel e desfazer: a conta volta, o papel novo fica e o código vale')
+      const rev = anotando(() => equipe.revogarCodigoAcesso(id), 'código', { conferir: () => equipe.conferirVoltaDoCodigo(id, 'convidado') })
+      banco.transacao((tx) => tx.gravar('convite', { ...banco.obter('convite', 'cv-qa'), id: 'cv-qa2', recusado_em: null }))
+      let motivo = ''
+      try { rev.desfazer() } catch (e) { motivo = e.message }
+      ok(/código novo/.test(motivo) && !!banco.obter('convite', 'cv-qa').recusado_em, 'revogar o código, gerar outro e desfazer: recusa, não ficam dois valendo')
+      repos.usuarios.atualizar(id, { segundo_fator: true, extras: { ...banco.obter('usuario', id).extras, verificacao: { codigos: ['h'], ligada_em: 'x' } } })
+      const red = anotando(() => equipe.redefinirVerificacao(id), 'verificação')
+      repos.usuarios.atualizar(id, { papel: 'colaborador' })
+      red.desfazer()
+      const u3 = banco.obter('usuario', id)
+      ok(u3.segundo_fator && u3.extras.verificacao?.codigos[0] === 'h' && u3.papel === 'colaborador', 'redefinir a verificação, mudar o papel e desfazer: ela volta, o papel fica')
+    })
 
     // Timesheet: atividade interna com cliente nunca é faturável.
     const base = { cliente_id: cli.id, rotulo: 'QA', setor_id: 'fiscal', inicio: '2026-11-16T19:00:00-03:00', fim: '2026-11-16T20:00:00-03:00', faturavel: true }

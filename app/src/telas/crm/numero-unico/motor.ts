@@ -31,6 +31,8 @@ type Mensagem = Extract<ItemConversa, { tipo: 'mensagem' }>
 
 export { NOME_TRIAGEM }
 export const CHAVE_FLUXOS = 'crm.fluxos'
+/** O fluxo de cada número, só dos que já foram mexidos. */
+export const lerFluxos = () => guardado<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})
 /** Tempo de "digitando" do integrante e do chatbot (demonstração). */
 const PENSA = 1300
 
@@ -275,7 +277,7 @@ function contextoFluxo(c: ConversaCrm, canal: CanalNumero, versao: number): CtxF
 }
 
 function conduzirFluxo(loja: Loja, c: ConversaCrm, canal: CanalNumero) {
-  const doNumero = guardado<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})[canal.id] ?? fluxoGuardadoInicial
+  const doNumero = lerFluxos()[canal.id] ?? fluxoGuardadoInicial
   const antes = c.execucao_fluxo as unknown as ExecucaoFluxo | undefined
   // Conversa em andamento segue na versão em que entrou; as novas pegam a publicada.
   const v = (antes && doNumero.versoes.find((x) => x.versao === antes.versao)) ?? publicada(doNumero)
@@ -312,7 +314,7 @@ export function passarTempoNoFluxo(loja: Loja, id: string, minutos: number) {
   const canal = c && numeroDaConversa(c, lerNumeros())
   const antes = c?.execucao_fluxo as unknown as ExecucaoFluxo | undefined
   if (!c || !canal || !antes || c.no_fluxo !== 'menu') return
-  const v = publicada(guardado<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})[canal.id] ?? fluxoGuardadoInicial)
+  const v = publicada(lerFluxos()[canal.id] ?? fluxoGuardadoInicial)
   if (v) aplicarPasso(loja, c, passarTempo(antes, minutos, v.fluxo, contextoFluxo(c, canal, v.versao)))
 }
 

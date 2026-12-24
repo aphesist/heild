@@ -102,7 +102,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
         titulo="Contratos"
         exportar="contratos"
         status={estouradas.length ? `${estouradas.length === 1 ? '1 cliente passou' : `${estouradas.length} clientes passaram`} da faixa; proponho aditivo ou cobrança do excedente, você escolhe` : 'Contratos em dia; o próximo reajuste eu preparo 60 dias antes'}
-        sub={`Honorários de ${fin.contratos.length + agregado.clientes} clientes · cada mudança vira uma versão nova, a partir de uma competência`}
+        sub={`Honorários de ${plural(fin.contratos.length + agregado.clientes, 'cliente', 'clientes')} · cada mudança vira uma versão nova, a partir de uma competência`}
       >
         {somenteLeitura ? (
           <Badge variant="outline">somente leitura · liberado pelo Administrador</Badge>
@@ -353,7 +353,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                 </li>
               ))}
               {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhum contrato com esse filtro.</li>}
-              {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {agregado.clientes} contratos vigentes da carteira (fora da demonstração)…</li>}
+              {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {plural(agregado.clientes, 'contrato vigente', 'contratos vigentes')} da carteira (fora da demonstração)…</li>}
             </ul>
           </ListaRolavel>
         )}

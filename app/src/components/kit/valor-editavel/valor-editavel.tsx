@@ -105,22 +105,25 @@ export function ValorEditavel<V extends QualquerValor>({
         if (esta === gravacao.current) setMostrado(antes)
         return
       }
-      const { resultado, desfazer: devolver, gravou } = anotando(() => ultimoOnMudar.current(novo as V), rotulo)
+      const gravar = () => ultimoOnMudar.current(novo as V)
+      // Sem "Desfazer" (o que já saiu daqui, o que é só da tela), não há o que anotar.
+      const { resultado, desfazer: devolver, gravou } = !desfazer ? { resultado: gravar(), desfazer: null, gravou: false } : anotando(gravar, rotulo, {
+        soDaTela: () => { // desfazer: só corre quando nada foi gravado (o valor vive no estado da tela)
+          setMostrado(antes)
+          void ultimoOnMudar.current(antes as V)
+        },
+      })
       await resultado
       // Dá a vez ao React: quem chama pode ter guardado outra coisa (o telefone formatado, o nome sem espaço sobrando).
       await new Promise((r) => setTimeout(r, 0))
       if (esta !== gravacao.current) return
       const gravado = naTela.current ? deFora.current : (novo as V)
       setMostrado(gravado)
-      if (desfazer && (gravou || (antes !== null && antes !== undefined)) && JSON.stringify(gravado) !== JSON.stringify(antes)) {
+      if (devolver && (gravou || (antes !== null && antes !== undefined)) && JSON.stringify(gravado) !== JSON.stringify(antes)) {
         const vazioAgora = gravado === null || gravado === undefined
         const textoNovo = vazioAgora ? '' : formatar ? formatar(gravado) : textoDoValor(config, gravado)
         // Valor limpo ("Sem prazo"): o aviso diz o que ficou no lugar.
-        loja.toastDesfazer(`${rotulo}: ${textoNovo || vazio}`, () => {
-          if (gravou) return devolver()
-          setMostrado(antes)
-          void ultimoOnMudar.current(antes as V)
-        })
+        loja.toastDesfazer(`${rotulo}: ${textoNovo || vazio}`, devolver)
       }
     } catch (e) {
       if (esta !== gravacao.current) return

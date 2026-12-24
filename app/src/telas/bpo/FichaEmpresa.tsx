@@ -295,7 +295,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                 </>
               ) : implantando ? (
                 <>
-                  <TituloBloco descricao={`${feitos} de ${passosImplantacao.length} passos (10, 3.3). Cada passo tem a ação dele; a caixa marca o que foi feito fora da plataforma.`}>Implantação</TituloBloco>
+                  <TituloBloco descricao={`${feitos} de ${plural(passosImplantacao.length, 'passo', 'passos')} (10, 3.3). Cada passo tem a ação dele; a caixa marca o que foi feito fora da plataforma.`}>Implantação</TituloBloco>
                   <ImplantacaoBpo e={e} perfil={perfil} nome={nome} onConectar={setConectar} onAba={irPara} />
                 </>
               ) : (
@@ -591,7 +591,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
           if (antigo) repos.bpo.perfis.atualizar(antigo.id, { ...perfil, encerramento: null }, { ferramenta: 'bpo.onboarding', texto: 'Reabriu o BPO da empresa (nova implantação)' })
           else repos.bpo.perfis.criar(perfil, { texto: `Começou a implantação do BPO de ${banco.obter('cliente', clienteId)?.nome}` })
           if (!banco.ler('bpo_rotina').some((x) => x.cliente_id === clienteId)) for (const rt of rotinasPadrao) repos.bpo.rotinas.criar({ ...rt, cliente_id: clienteId }, { ferramenta: 'bpo.onboarding' })
-          eventoBpo(banco, `Implantação do BPO aberta (${passosOnboarding.length} passos)`, clienteId, 'bpo.onboarding')
+          eventoBpo(banco, `Implantação do BPO aberta (${plural(passosOnboarding.length, 'passo', 'passos')})`, clienteId, 'bpo.onboarding')
           return clienteId
         }, { sucesso: 'Implantação aberta: siga os oito passos na ficha' })
         if (id) {

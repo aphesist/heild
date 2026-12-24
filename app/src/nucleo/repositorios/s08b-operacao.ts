@@ -236,7 +236,7 @@ export const conciliacaoOperacao = {
     if (!t) throw new ErroRegra('Linha do extrato não encontrada.')
     if (baixaDe(t) === 'manual_feita') throw new ErroRegra('A baixa já foi lançada à mão no ERP: estorne lá primeiro.')
     const { modo, provedor } = modoDe(banco, t.cliente_id)
-    return repos.bpo.transacoes.atualizar(id, { situacao: 'pendente', categoria: null, conciliada_por: null, extras: { ...t.extras, baixa: null } }, { ...op, ctx, ferramenta: 'conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} desfez a conciliação de ${t.descricao}${modo === 'E1' ? ` (estorno da baixa no ${provedor})` : ''}` })
+    return repos.bpo.transacoes.atualizar(id, { situacao: 'pendente', categoria: null, conciliada_por: null, extras: { ...t.extras, baixa: null, conciliada_em: null } }, { ...op, ctx, ferramenta: 'conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} desfez a conciliação de ${t.descricao}${modo === 'E1' ? ` (estorno da baixa no ${provedor})` : ''}` })
   },
   /** Modo arquivo: a pessoa lançou a baixa no ERP do cliente. Conta no SLA com a marca "manual". */
   marcarBaixaLancada(id: Id, op: OpcoesEscrita = {}) {

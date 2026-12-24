@@ -157,6 +157,13 @@
   width: 100%;
   max-width: var(--largura-pagina);
 }
+/* O pé de toda página que rola: a folga do botão Chat e, quando há aviso no canto, a altura dele (lib/desvio-campo.ts). O último botão da página sempre rola para fora do aviso. */
+@utility pe-pagina {
+  padding-bottom: max(2.5rem, calc(var(--altura-avisos, 0px) + 1.5rem));
+  @media (min-width: 768px) {
+    padding-bottom: max(6rem, calc(var(--altura-avisos, 0px) + var(--espaco-chat, 0px) + 1.5rem));
+  }
+}
 @media (max-height: 760px) {
   :root {
     --celula-widget: 136px;

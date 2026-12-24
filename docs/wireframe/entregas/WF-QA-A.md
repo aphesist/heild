@@ -185,6 +185,36 @@ Quatro pontos impediam, duas provas não pegavam a classe e algumas exceções e
 
 **Frente de widgets.** A medição com as regras novas achou nove widgets com defeito, todos corrigidos na raiz: no tamanho P, a palavra do título que não cabe ao lado do ícone desce inteira ("Comprovaçã/o"); a linha mínima do corpo cresceu; na tabela de documentos a coluna do nome tem largura mínima; "IE" e "IM" não se partem.
 
+### 9. Leitura curta do `e071ea37`
+
+Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido central foi trocar a confiança na regra estática por uma prova: **todo "Desfazer" que existe tem o seu par "faz A, muda B na mesma linha, desfaz A: B fica"**.
+
+| # | Ponto | Como ficou | O que pega a classe |
+| --- | --- | --- | --- |
+| 1 | Desfazer o teto dos conectores devolvia 1 de 9 | a ação que grava a mesma chave várias vezes junta o que a tela mostrava em cada entrada, até a última | `nucleo-desfazer.cjs` (nove conectores, com um mudado no meio) e a vigia |
+| 2 | Cancelar uma conta e desfazer apagava o que mudou depois | os desfazeres próprios de `equipe.ts` acabaram: saem do diário, com a conferência de cada um (não ficam dois códigos valendo) | `regra-desfazer.cjs`, agora também em `nucleo/`, e `s09c` com a vigia |
+| 3 | O fluxo de atendimento recusava o desfazer à toa | a entrada que nasce na primeira edição parte do que a tela mostrava, em qualquer profundidade; mapa de retoques por cima de um padrão declara `retoques()` | a vigia falha quando um grupo nasce com a ação e ninguém disse de onde ele parte |
+| 4 | Verbo e particípio sem concordar, em 8 frases | `concorda()` nas 8 e em mais cerca de 50 lugares da mesma classe | `regra-plural.cjs` lê a frase inteira pela árvore do código (acusa 58 pontos no código anterior, com as 8 da leitura) e o detector ganhou os padrões |
+
+**A prova de dois passos.** A vigia (`scripts/lib/vigia-desfazer.cjs`) entra no navegador junto de qualquer roteiro. A cada ação com "Desfazer", ela muda outra coisa em cada linha e em cada grupo que a ação mexeu, desfaz, confere que a ação voltou inteira e que a outra mudança ficou, e devolve o banco ao ponto de antes. O `scripts/qa-desfazer.cjs` leva a cada ponto do inventário e falha se algum ficar sem prova. O inventário é lido do código (68 pontos e 4 botões), e o build falha se um ponto novo não disser em `scripts/lib/pontos-desfazer.cjs` qual roteiro o prova.
+
+**O que a prova achou, e já está corrigido:**
+
+- horário de silêncio, configurações do Timesheet e dos integrantes: o grupo dentro de outro grupo ainda recusava;
+- descartar um aviso e desfazer devolvia o aviso como não lido, ou recusava tudo se alguém o tivesse lido;
+- guia paga, relatório contábil, pergunta da Consultoria, pedido e reenvio do app do cliente: a segunda mudança na mesma entrada travava o desfazer da primeira;
+- arquivo mostrado ou ocultado no app: idem;
+- papel do contato no app: mudar o do BPO travava o desfazer do Contábil;
+- desfazer a conciliação do BPO deixava a data da conciliação na linha pendente.
+
+**Os pontos pequenos:** o aviso não cobre mais o fim de nenhuma página (a altura da pilha entra no espaço de baixo, em `pe-pagina`); desfazer uma criação recusa se o item mudou depois; o excedente do BPO é uma transação só; o evento do desfazer leva o cliente também em coleções e notas; "volume volume 2026-11" virou uma palavra; linha excluída tem frase própria; `div` dentro de `ul` no app do cliente virou `li`, com a regra `lista-sem-item` no detector; as exceções da `regra-raios` e da `regra-plural` valem por linha.
+
+**Leitura de aviso não é mudança.** Alguém ler um aviso não impede mais ninguém de desfazer a ação que o criou ou o marcou.
+
+**Régua parada por um intervalo.** `pisca` acompanha o tamanho das peças por doze quadros, em todas as frentes. No código, nenhum outro componente decide o rodapé medindo a altura que o próprio rodapé muda.
+
+**O que apareceu no caminho:** a ficha do cliente partia o valor no meio da palavra ("disponív/el") em App e serviços, no computador. A régua não via porque só abria a primeira aba da ficha: agora abre as seis, e também as 12 seções de CRM › Números. A tela "Minha fila" do Início, que nenhuma rota abria, saiu do código, e `desfazerCriacao`, que apagava sem conferir, saiu do núcleo.
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -294,6 +324,10 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `telas/crm/numero-unico/{perguntas,usePerguntas}.ts`, `nucleo/semente/cenarios/crm.ts` | a aprovação vale para o texto aprovado (seção 8) |
 | `hooks/usePreferencia.ts`, `components/compostos/cabecalho-integrante.tsx` | desfazer depois de sair da tela; fila, cartões e limite à vista no celular |
 | `scripts/{nucleo-desfazer,regra-desfazer}.cjs` (novos) | prova do núcleo e regra do build |
+| `scripts/qa-desfazer.cjs`, `scripts/lib/{inventario-desfazer,pontos-desfazer,vigia-desfazer,frases}.cjs` (novos) | a prova de dois passos e a concordância por frase (seção 9) |
+| `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,equipe,index,regras-conta,repositorio,s08b-operacao}.ts` | desfazer em profundidade, `retoques()`, fim dos desfazeres próprios e de `desfazerCriacao` (seção 9) |
+| `cliente/{estado,motor}.ts`, `telas/painel/s03/estado.ts`, `dados/conectores.ts`, `ambiente/loja.tsx` | `retoques()` nos mapas que nascem na primeira edição (seção 9) |
+| `index.css` (`pe-pagina`), `ambiente/interface.tsx`, `lib/desvio-campo.ts` e o rodapé de 22 telas | o aviso não cobre o fim da página (seção 9) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"); nenhuma verificação saiu |
 
@@ -314,6 +348,8 @@ node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1
 node scripts/ui-lab-qa.cjs /tmp/qa --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --variantes=demo,horizonte,membro,escuro
 node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --larguras=390,1024,1440 --variantes=cen:i0,cen:i1,cen:i3,cen:i15.tl.ve.dv.oa,cen:i15.ts:escuro,cen:i50,cen:i200.tl.ve.dv.oa
 node scripts/nucleo-desfazer.cjs
+# todo "Desfazer" em dois passos; o s09c pede o servidor de desenvolvimento (npx vite --port 6310)
+URL_DEV=http://localhost:6310/ node scripts/qa-desfazer.cjs
 node scripts/qa-edicao.cjs
 node scripts/qa-grade.cjs
 node scripts/kit-comum.cjs

@@ -142,7 +142,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
   )
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs titulo="Meu tempo" sub={clienteNome ? `Só ${clienteNome} · troque o cliente no topo para ver tudo` : `${ts.usuario.nome} · o que o sistema registrou; você confirma ou contesta`} papel={papel}>
           {chip}

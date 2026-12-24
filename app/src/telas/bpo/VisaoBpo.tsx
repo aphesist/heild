@@ -16,7 +16,7 @@ import { agoraBpo, contaAberta, corAudit, dataHora, diasAte, hora, ordemCor, qua
 import { BarraCaixa, FichaEmpresa, NovaEmpresaBpo, useEquipeBpo } from './FichaEmpresa'
 import { explicarAudit, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { gravarS08a } from './perfil-s08a'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 interface Decisao {
   id: string
@@ -99,7 +99,7 @@ function resumoDoDia(lista: EmpresaVista[], decisoes: Decisao[]) {
   const conferir = lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'capturada').length, 0)
   const lotes = lista.reduce((s, e) => s + e.lotesAbertos.length, 0)
   const primeiro = vermelhas.length ? ` Para hoje: ${vermelhas.slice(0, 3).map((d) => `${d.texto} (${d.detalhe.split(' · ')[0]})`).join('; ')}.` : ' Nada vermelho hoje.'
-  return `Bom dia! São ${plural(decisoes.length, 'decisão', 'decisões')} na carteira, ${vermelhas.length} para hoje.${primeiro} Do meu lado: ${plural(casam, 'lançamento do extrato casa', 'lançamentos do extrato casam')} por regra e eu concilio quando pedirem; ${conferir} conta${conferir === 1 ? '' : 's'} espera${conferir === 1 ? '' : 'm'} a conferência de uma pessoa (eu não confiro) e ${lotes} lote${lotes === 1 ? '' : 's'} está${lotes === 1 ? '' : 'ão'} com o cliente. Nenhum pagamento sai sem o cliente aprovar.`
+  return `Bom dia! ${decisoes.length ? `${concorda(decisoes.length, 'É', 'São')} ${plural(decisoes.length, 'decisão', 'decisões')}` : 'Nenhuma decisão'} na carteira, ${vermelhas.length} para hoje.${primeiro} Do meu lado: ${plural(casam, 'lançamento do extrato casa', 'lançamentos do extrato casam')} por regra e eu concilio quando pedirem; ${conferir} conta${conferir === 1 ? '' : 's'} espera${conferir === 1 ? '' : 'm'} a conferência de uma pessoa (eu não confiro) e ${lotes} lote${lotes === 1 ? '' : 's'} está${lotes === 1 ? '' : 'ão'} com o cliente. Nenhum pagamento sai sem o cliente aprovar.`
 }
 
 /**
@@ -292,7 +292,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                   </ul>
                   {risco.length > 5 && (
                     <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => onEscolher(null, 'fila')}>
-                      Ver os {risco.length} na fila <ArrowRightIcon />
+                      {risco.length === 1 ? 'Ver na fila' : `Ver os ${risco.length} na fila`} <ArrowRightIcon />
                     </Button>
                   )}
                   </>

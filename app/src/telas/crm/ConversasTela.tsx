@@ -339,7 +339,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
           largo && <div className="text-muted-foreground flex flex-1 items-center justify-center text-sm">Escolha uma conversa.</div>
         )}
 
-        {aberta && lateralFixa && <AreaRolagem className="w-80 shrink-0 border-l pb-24">
+        {aberta && lateralFixa && <AreaRolagem className="w-80 shrink-0 border-l pe-pagina">
             <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} />
           </AreaRolagem>}
       </div>

@@ -37,12 +37,14 @@ const rotasDetalhe = [
   detalhe('Tarefas e trilhas', '#/painel/fiscal?cliente=todos&tarefa=t1', 'ficha-tarefa'),
   detalhe('Tarefas e trilhas', '#/painel/fiscal?cliente=todos&tarefa=t1', 'ficha-tarefa-aguardar', ['Aguardar órgão']),
   detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&ficha=c2', 'ficha-cliente'),
+  ...['Responsáveis', 'App e serviços', 'Entrega', 'Relação', 'Histórico'].map((a) => detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&ficha=c2', `ficha-cliente-${a.split(' ')[0].toLowerCase()}`, [a])),
   detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&trilha=c2', 'trilha'),
   detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'semana', ['Semana']),
   detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'mes', ['Mês']),
   detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'lancar', ['Lançar tempo']),
   detalhe('Timesheet', '#/timesheet/meu?cliente=todos', 'portais', ['Ver portais']),
   detalhe('Timesheet', '#/timesheet/equipe?cliente=todos', 'ausencia', ['Ausência']),
+  ...['Horário', 'Fluxo do chatbot', 'Modelos', 'Mensagens automáticas', 'Prazos de resposta', 'Etiquetas', 'Respostas rápidas', 'Nome de quem atende', 'Caixas de e-mail', 'Provedor e saúde', 'Bloqueados', 'Privacidade'].map((a) => detalhe('CRM e interna', '#/crm/numeros', a.toLowerCase().replace(/\s+/g, '-'), [a])),
   detalhe('CRM e interna', '#/interna/conversas?conversaInterna=ci-s05-grupo-fechamento', 'grupo'),
 ]
 module.exports = { abas, rotas, rotasApp, rotasContratantes, rotasDetalhe }

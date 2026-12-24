@@ -12,6 +12,7 @@ import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes }
 
 export * from './contexto'
 export * from './desfazer'
+export { retoques } from '../banco/diario'
 export * from './repositorio'
 export * from './s06-timesheet'
 export { ehGestorBpo, eventoBpo } from './bpo'
@@ -136,7 +137,7 @@ export class RepositorioTela extends Repositorio<'registro_tela'> {
   lembrar(chave: string, valor: unknown, inicial: unknown) {
     const atual = this.obter(chave)
     banco.transacao((tx) => tx.gravar('registro_tela', { ...(atual ?? { id: chave, escritorio_id: banco.escritorioId ?? '', criado_em: agora() }), valor, atualizado_em: agora() }))
-    banco.anotarInicial(chave, inicial)
+    banco.anotarInicial(chave, inicial, atual?.valor)
   }
   esquecer(chave: string) {
     if (this.obter(chave)) banco.transacao((tx) => tx.remover('registro_tela', chave))

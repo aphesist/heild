@@ -54,7 +54,7 @@ import {
 import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Clientes e Societário (03, 6.1; S02-T02): a base de tudo. Ficha com versões,
@@ -1085,7 +1085,7 @@ registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem }) => {
     const a = colAcessos.obter(id)
     if (a) colAcessos.atualizar(id, { situacao: 'pedida', pedida_em: a.pedida_em ?? HOJE_DEMO, cobrancas: (a.cobrancas ?? 0) + 1 }, { texto: `${quem} aprovou o pedido de ${a.servico} (lote)` })
   })
-  loja.toast(`${plural(ids.length, 'pedido', 'pedidos')} de autorização enviados pelo app, com o passo a passo.`)
+  loja.toast(`${plural(ids.length, 'pedido', 'pedidos')} de autorização ${concorda(ids.length, 'enviado', 'enviados')} pelo app, com o passo a passo.`)
 })
 
 const acessosCarteira: DefWidget = {

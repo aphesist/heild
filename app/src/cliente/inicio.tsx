@@ -284,13 +284,13 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         <Bloco titulo="Avisos do escritório">
           <TetoDeFilhos teto={3} vazio={null} titulo="Avisos do escritório" classeLista="flex flex-col gap-2">
             {avisosEscritorio.map((c) => (
-              <div key={c.id} className="flex gap-2 text-sm">
+              <li key={c.id} className="flex gap-2 text-sm">
                 <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                 <span>
                   <span className="block font-medium">{c.titulo}</span>
                   <span className="text-muted-foreground block text-xs">{c.texto}</span>
                 </span>
-              </div>
+              </li>
             ))}
           </TetoDeFilhos>
         </Bloco>

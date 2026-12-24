@@ -28,7 +28,7 @@ export { Falta, ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
  */
 export function PaginaBpo({ children }: { children: ReactNode }) {
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">{children}</div>
     </AreaRolagem>
   )

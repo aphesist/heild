@@ -38,7 +38,7 @@ import {
   type Consulta,
 } from '@/nucleo/mapeadores'
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
-import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
+import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
 /**
@@ -454,7 +454,7 @@ function aplicar(a: Acao): void {
       return repos.telas.lembrar(CHAVES_BPO.lotes, { ...valorTela(CHAVES_BPO.lotes, {}), [a.id]: a.decisao }, {})
     case 'bpoConta': {
       const contas = valorTela<Record<string, Partial<ContaBpo>>>(CHAVES_BPO.contas, {})
-      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } }, {})
+      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } }, retoques())
     }
   }
 }
@@ -471,9 +471,9 @@ interface Loja {
   conversasTime: Record<string, Mensagem[]>
   toast: (texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast) => void
   /** Toast com o botão Desfazer (o kit usa depois de editar, mover ou excluir). */
-  toastDesfazer: (texto: string, desfazer: () => void) => void
+  toastDesfazer: (texto: string, desfazer: Devolver) => void
   /** Faz e avisa com "Desfazer", que devolve as linhas inteiras de antes (tudo o que `fazer` gravou). */
-  fazerComDesfazer: <R>(texto: string, fazer: () => R) => R
+  fazerComDesfazer: <R>(texto: string, fazer: () => R, opcoes?: OpcoesDesfazer) => R
   /** Toast de erro (permissão negada, regra de negócio). */
   toastErro: (texto: string) => void
   fecharToast: (id: string) => void
@@ -852,8 +852,8 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       conversasTime,
       toast,
       toastDesfazer,
-      fazerComDesfazer: (texto, fazer) => {
-        const { resultado, desfazer } = anotando(fazer, texto.replace(/[.…]$/, ''))
+      fazerComDesfazer: (texto, fazer, opcoes) => {
+        const { resultado, desfazer } = anotando(fazer, texto.replace(/[.…]$/, ''), opcoes)
         toastDesfazer(texto, desfazer)
         return resultado
       },

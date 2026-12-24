@@ -20,7 +20,7 @@ import { HistoricoPerfil } from '@/telas/painel/anatomia'
 import { DocumentosDaAba } from '@/telas/painel/documentos-aba'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -226,7 +226,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
         titulo: a.rotulo,
         cliente: ctx.cliente,
         clienteId: ctx.clienteId,
-        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando os ${plural(clientes.length, 'cliente', 'clientes')}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
+        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando ${concorda(clientes.length, 'o', 'os')} ${plural(clientes.length, 'cliente', 'clientes')}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
         seg: 0.9,
         texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${plural(clientes.length, 'cliente', 'clientes')}, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
         cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${plural(clientes.length, 'cliente', 'clientes')}`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },

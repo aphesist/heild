@@ -221,13 +221,25 @@ async function pisca() {
     }
   })
   mo.observe(document.body, { childList: true, subtree: true })
-  for (let i = 0; i < 12; i++) await new Promise((r) => requestAnimationFrame(() => r()))
+  // A medida que depende do que ela mesma mostra também vai e volta: a altura da área que recua, da lista com
+  // rodapé, do card, e a letra do número que encolhe. Guarda o tamanho de cada uma a cada quadro.
+  const medidos = [...document.querySelectorAll('[data-area-rolagem], article, [data-conta-lista], [style*="font-size"], [style*="height"]')].slice(0, 1500)
+  const tamanhos = medidos.map(() => [])
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => requestAnimationFrame(() => r()))
+    medidos.forEach((el, k) => tamanhos[k].push(`${el.offsetWidth}x${el.offsetHeight}`))
+  }
   mo.disconnect()
+  /** Voltou a um tamanho que já tinha deixado, duas vezes ou mais: não é animação que chega ao fim. */
+  const vaiEVolta = (xs) => xs.filter((x, i) => i > 1 && x !== xs[i - 1] && xs.slice(0, i - 1).includes(x)).length >= 2
   const nome = (e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 50)}"`
-  return [...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
-    const r = alvo.getBoundingClientRect()
-    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em 12 quadros)`, caixa: [r.x, r.y, r.width, r.height].map(Math.round) }
-  })
+  const caixaDe = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) }
+  // Só o de dentro: quem está em volta muda junto.
+  const tremendo = medidos.filter((_, k) => vaiEVolta(tamanhos[k]))
+  const medidas = tremendo.filter((el) => !tremendo.some((o) => o !== el && el.contains(o))).map((el) => ({ regra: 'pisca', detalhe: `${nome(el)} muda de tamanho sem parar (${[...new Set(tamanhos[medidos.indexOf(el)])].join(' e ')} em 12 quadros)`, caixa: caixaDe(el) }))
+  return medidas.concat([...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
+    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em 12 quadros)`, caixa: caixaDe(alvo) }
+  }))
 }
 
 /**

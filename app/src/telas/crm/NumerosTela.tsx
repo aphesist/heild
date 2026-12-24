@@ -148,7 +148,7 @@ export function NumerosTela() {
   const notasADireita = altura[1] < altura[0]
 
   return (
-    <AreaRolagem className="h-full px-4 pb-24 sm:px-5">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-5 pt-1">
         <header className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 grow basis-full sm:basis-40">

@@ -190,7 +190,7 @@ export function FilaContasPagar({
         ) : (
           aprovaveis.length > 0 && (
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setMarcadas(aprovaveis.map((c) => c.id))}>
-              Marcar as {aprovaveis.length} dentro da sua alçada
+              {aprovaveis.length === 1 ? 'Marcar a única' : `Marcar as ${aprovaveis.length}`} dentro da sua alçada
             </Button>
           )
         )}

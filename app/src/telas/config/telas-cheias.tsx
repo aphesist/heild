@@ -46,7 +46,7 @@ export function MolduraTelaCheia({ titulo, sub, onFechar, children, acao }: { ti
               </Button>
             </DialogPrimitive.Close>
           </header>
-          <AreaRolagem className="flex-1 px-3 py-4 sm:px-6">{children}</AreaRolagem>
+          <AreaRolagem className="pe-pagina flex-1 px-3 pt-4 sm:px-6">{children}</AreaRolagem>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

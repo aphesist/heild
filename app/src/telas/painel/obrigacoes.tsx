@@ -549,7 +549,7 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
             </li>
           ))}
         </ul>
-        <p className="text-muted-foreground text-xs">{todasEntregues ? 'Tudo entregue nesta competência.' : `${itens.filter((o) => o.status === 'entregue').length} já entregues, com recibo`}</p>
+        <p className="text-muted-foreground text-xs">{todasEntregues ? 'Tudo entregue nesta competência.' : `${plural(itens.filter((o) => o.status === 'entregue').length, 'já entregue', 'já entregues')}, com recibo`}</p>
       </div>
     )
   return (
@@ -727,7 +727,7 @@ function Comprovacao({ tamanho }: { tamanho: TamanhoWidget }) {
       titulo: 'Buscar recibos das entregas',
       atividade: 'FIS-003',
       etapas: ['Consultando os recibos no e-CAC e no PAGTOWEB', 'Conferindo o hash de cada arquivo', 'Anexando às obrigações'],
-      texto: sem.length ? `Achei e anexei ${sem.length} ${sem.length === 1 ? 'recibo' : 'recibos'} que faltavam.` : 'Conferi: todas as entregas já têm recibo.',
+      texto: sem.length ? `Achei e anexei ${plural(sem.length, 'recibo que faltava', 'recibos que faltavam')}.` : 'Conferi: todas as entregas já têm recibo.',
       aoTerminar: () =>
         sem.forEach((o) => {
           const t = repos.tarefas.obter(o.id)
@@ -902,11 +902,10 @@ function Eventuais({ tamanho }: { tamanho: TamanhoWidget }) {
     const r = regras.find((x) => x.id === 'ob-ibge')
     if (!r) return
     const legal = new Date(Date.parse(`${HOJE_DEMO}T12:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10)
-    const nova = repos.tarefas.criar(
+    loja.fazerComDesfazer('Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.criar(
       { cliente_id: clienteId, setor_id: r.gera_tarefa_para_setor, atividade_id: r.atividade_id, titulo: `${r.nome} 2026`, competencia: '2026', origem: 'obrigacao', origem_ref: r.id, quem_conclui: 'pessoa', status: 'a_fazer', status_desde: new Date().toISOString(), prazo_legal: legal, prazo_interno: legal, prioridade: 'normal', checklist: [{ item: 'Receber a carta do IBGE', feito: true }, { item: 'Separar receita e pessoal ocupado do ano', feito: false }, { item: 'Responder no portal do IBGE', feito: false }], risco: false, extras: { obrigacao_nome: r.nome, eventual: true, chamada: true } },
       { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} registrou que ${clientes.find((c) => c.id === clienteId)?.nome} foi chamada pelo IBGE (C2-15)` },
-    )
-    loja.toastDesfazer('Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.desfazerCriacao(nova.id))
+    ))
   }
   return (
     <div className="flex flex-col gap-2">

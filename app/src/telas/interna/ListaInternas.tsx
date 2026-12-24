@@ -14,7 +14,6 @@ import type { ConversaInterna, Id } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { PontoPresenca } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
 
 const icone = { pessoal: UserIcon, grupo: UsersThreeIcon, canal_setor: HashIcon, canal_geral: MegaphoneIcon }
 type Periodo = 'todos' | 'hoje' | '7' | '30'
@@ -138,7 +137,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
         </div>
         {(pessoa || cliente || periodo !== 'todos') && (
           <div className="flex flex-wrap gap-1.5 text-xs">
-            {periodo !== 'todos' && <Ficha texto={periodo === 'hoje' ? 'últimas 24 h' : `últimos ${plural(Number(periodo), 'dia', 'dias')}`} onTirar={() => setPeriodo('todos')} />}
+            {periodo !== 'todos' && <Ficha texto={periodo === 'hoje' ? 'últimas 24 h' : `últimos ${periodo} dias`} onTirar={() => setPeriodo('todos')} />}{/* plural: 7 ou 30 */}
             {pessoa && <Ficha texto={`de ${contas.find((u) => u.id === pessoa)?.nome}`} onTirar={() => setPessoa(null)} />}
             {cliente && <Ficha texto={`cita ${loja.clientes.find((c) => c.id === cliente)?.nome}`} onTirar={() => setCliente(null)} />}
           </div>

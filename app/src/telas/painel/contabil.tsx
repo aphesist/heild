@@ -43,7 +43,7 @@ import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { GavetaAjustes } from './ajustes'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Contábil (03, 6.6; mapa S03-T02): fechar a competência. Com cliente: as cinco
@@ -238,7 +238,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   }
   const abrir = () => {
     atualizar((x) => ({ ...x, competenciaAberta: hojeCurto() }))
-    loja.iniciarTrabalho({ id: `s03-abrir-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: `Abrir a competência ${COMPETENCIA}`, cliente: cliente.nome, inicio: `Abrindo ${COMPETENCIA} de ${cliente.nome}: gero a lista do mês e ligo a régua.`, etapas: ['Gerando a lista do que deve chegar', `Conferindo ${plural(perfil.bancos.length, 'conta esperada', 'contas esperadas')} por banco`, 'Ligando a régua “Documentos da competência”'], seg: 1.1, fim: { texto: `Competência ${COMPETENCIA} aberta. ${faltam.length ? `Faltam ${faltam.length}: ${faltam.map((f) => f.nome).join(', ')}. A régua cobra às 9h.` : 'Já chegou tudo.'}`, aviso: `Competência aberta: ${cliente.nome}` } })
+    loja.iniciarTrabalho({ id: `s03-abrir-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: `Abrir a competência ${COMPETENCIA}`, cliente: cliente.nome, inicio: `Abrindo ${COMPETENCIA} de ${cliente.nome}: gero a lista do mês e ligo a régua.`, etapas: ['Gerando a lista do que deve chegar', `Conferindo ${plural(perfil.bancos.length, 'conta esperada', 'contas esperadas')} por banco`, 'Ligando a régua “Documentos da competência”'], seg: 1.1, fim: { texto: `Competência ${COMPETENCIA} aberta. ${faltam.length ? `${concorda(faltam.length, 'Falta', 'Faltam')} ${faltam.length}: ${faltam.map((f) => f.nome).join(', ')}. A régua cobra às 9h.` : 'Já chegou tudo.'}`, aviso: `Competência aberta: ${cliente.nome}` } })
   }
   const cobrar = () =>
     postar({
@@ -246,7 +246,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
       acao: 'contabil.cobrar',
       cliente: { id: cliente.id, nome: cliente.nome },
       chave: 'cobrar',
-      texto: `Faltam ${plural(faltam.length, 'item', 'itens')} de ${COMPETENCIA} de ${cliente.nome}. Mando a régua “Documentos da competência” com a lista?`,
+      texto: `${concorda(faltam.length, 'Falta', 'Faltam')} ${plural(faltam.length, 'item', 'itens')} de ${COMPETENCIA} de ${cliente.nome}. Mando a régua “Documentos da competência” com a lista?`,
       resumo: `Cobrar documentos de ${COMPETENCIA} · ${cliente.nome}`,
       argumentos: faltam.map((f) => ({ rotulo: f.nome, valor: `${plural(estado.cobrancas[f.id] ?? 0, 'cobrança', 'cobranças')}` })),
       dados: { itens: faltam.map((f) => f.id), texto: `Oi! Para fechar ${COMPETENCIA}, ainda falta: ${faltam.map((f) => f.nome).join('; ')}. Pode mandar por aqui ou pelo app.` },
@@ -345,7 +345,7 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
         setFonte(r.fonte)
         atualizar((x) => ({ ...x, extratos: [{ nome: arquivo, formato: r.dados.formato, linhas: r.dados.linhas, duplicadas: r.dados.duplicadas, socios: r.dados.socios.map((s) => `${s.nome} (${s.como})`).join(', '), quando: hojeCurto() }, ...x.extratos] }))
         loja.registrar(usuario.nome, `Importou ${arquivo} de ${cliente.nome}: ${plural(r.dados.linhas, 'linha', 'linhas')}, ${plural(r.dados.duplicadas, 'duplicada descartada', 'duplicadas descartadas')} (D-11, demonstração)`)
-        loja.toast(`${r.dados.formato} lido: ${plural(r.dados.linhas, 'linha', 'linhas')}${r.dados.duplicadas ? `, ${plural(r.dados.duplicadas, 'repetida', 'repetidas')} do CSV descartadas` : ''}. Sócios reconhecidos: ${r.dados.socios.map((s) => s.como).join(', ')}.`)
+        loja.toast(`${r.dados.formato} lido: ${plural(r.dados.linhas, 'linha', 'linhas')}${r.dados.duplicadas ? `, ${plural(r.dados.duplicadas, 'repetida', 'repetidas')} do CSV ${concorda(r.dados.duplicadas, 'descartada', 'descartadas')}` : ''}. Sócios reconhecidos: ${r.dados.socios.map((s) => s.como).join(', ')}.`)
         setImportar(false)
       })
       .catch((e: Error) => setErro(e.message))
@@ -1092,7 +1092,7 @@ function DeclaracaoBloco({ cliente }: { cliente: Cliente }) {
               <span className="min-w-0 grow basis-40">
                 {pd.pedidoPor} pediu em {pd.quando}
                 <span className="text-muted-foreground block text-xs">
-                  {pd.finalidade} · últimos {plural(pd.meses, 'mês', 'meses')}
+                  {pd.finalidade} · {pd.meses === 1 ? 'último mês' : `últimos ${pd.meses} meses`}
                 </span>
               </span>
               <Rotulo tom={tom}>{rot}</Rotulo>

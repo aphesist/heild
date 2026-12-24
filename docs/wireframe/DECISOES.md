@@ -1892,3 +1892,12 @@ Formato de cada registro:
 - **Impacto no plano:** o servidor (BE-E6) deve comparar o texto do mesmo jeito.
 - **Arquivos compartilhados:** `telas/crm/numero-unico/{perguntas,usePerguntas}.ts`.
 - **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · Ler um aviso não conta como mudança para o "Desfazer"
+
+- **Decisão:** a marca de leitura de um aviso fica fora da comparação: alguém ler o aviso que a ação criou não impede desfazê-la. A marca que a própria ação pôs (descartar um aviso) volta junto.
+- **Por quê:** abrir o sino no meio bastava para o desfazer recusar a ação inteira.
+- **Telas e ações:** toda ação com "Desfazer" que publica ou descarta aviso.
+- **Impacto no plano:** o servidor deve comparar do mesmo jeito.
+- **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`.
+- **Situação:** proposta.

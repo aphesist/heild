@@ -357,7 +357,7 @@ export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integ
                   })}
                 </span>
                 <Button type="button" size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => setAberto(aberto === j.id ? null : j.id)}>
-                  {aberto === j.id ? 'esconder' : `últimos ${Math.min(30, j.resultados.length)}`}
+                  {aberto === j.id ? 'esconder' : j.resultados.length === 1 ? 'o último' : `últimos ${Math.min(30, j.resultados.length)}`}
                 </Button>
                 <Button
                   size="sm"

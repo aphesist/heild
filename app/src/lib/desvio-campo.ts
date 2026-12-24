@@ -70,6 +70,23 @@ export function refEspacoChat(el: HTMLElement | null) {
 }
 
 /**
+ * `--altura-avisos`: quanto a pilha de avisos em repouso ocupa no canto. A página (classe `pe-pagina`, no
+ * index.css) soma essa altura à folga de baixo, e o que está no fim dela sempre rola para fora dos avisos.
+ */
+export function refAlturaAvisos(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  // Aberta com o mouse em cima, a pilha cresce por um instante: a página não acompanha.
+  const medir = () => el.dataset.pilhaAvisos === 'repouso' && definir('--altura-avisos', el.offsetHeight)
+  medir()
+  const ro = new ResizeObserver(medir)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    definir('--altura-avisos', 0)
+  }
+}
+
+/**
  * Ref de callback (React 19, com limpeza): registra o elemento quando ele entra
  * no DOM e o tira quando sai, inclusive dentro de gavetas e modais que só montam
  * o conteúdo quando abrem.

@@ -123,7 +123,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         total += cb.valor
       }
       repos.lotesFaturamento.atualizar(lote.id, { situacao: lote.excecoes.length ? 'parcial' : 'emitido' }, { texto: `${quem} aprovou o lote de ${rotuloCompetencia(lote.competencia)}: ${plural(lote.quantidade, 'cobrança', 'cobranças')} com NFS-e por serviço` })
-      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${plural(n, 'cobrança', 'cobranças')} de exemplo (${brl(total)}) e mais ${lote.agregado?.clientes ?? 0} da carteira saem com boleto, Pix e NFS-e por serviço.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
+      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${plural(n, 'cobrança', 'cobranças')} de exemplo (${brl(total)}) e mais ${lote.agregado?.clientes ?? 0} da carteira, com boleto, Pix e NFS-e por serviço.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
     }
     case 'cancelar_cobranca': {
       const cb = repos.cobrancas.cancelar(a.cobranca_id, a.motivo)

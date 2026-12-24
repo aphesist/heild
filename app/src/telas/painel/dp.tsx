@@ -97,7 +97,7 @@ function Visao({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWid
     <div className="flex h-full flex-col justify-center gap-2">
       <div role="tablist" aria-label="Visão do DP" className="bg-sunken/70 flex w-full rounded-full p-1">
         {(['rotina', 'rescisao'] as const).map((x) => (
-          <button key={x} role="tab" aria-selected={v === x} type="button" onClick={() => repos.telas.lembrar(CHAVE_VISAO, x, null)} className={cn('flex-1 cursor-pointer rounded-full px-3 py-1.5 text-sm', v === x ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+          <button key={x} role="tab" aria-selected={v === x} type="button" onClick={() => repos.telas.lembrar(CHAVE_VISAO, x, 'rotina')} className={cn('flex-1 cursor-pointer rounded-full px-3 py-1.5 text-sm', v === x ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
             {x === 'rotina' ? 'Admissão e rotina' : 'Rescisão'}
           </button>
         ))}

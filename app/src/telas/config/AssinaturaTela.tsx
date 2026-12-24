@@ -42,7 +42,7 @@ export function AssinaturaTela() {
   const mudarCobranca = (p: Partial<Cobranca>) => setA((x) => ({ ...x, cobranca: { ...x.cobranca, ...p } }))
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Assinatura"

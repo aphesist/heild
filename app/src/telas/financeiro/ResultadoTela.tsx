@@ -1,3 +1,4 @@
+import { concorda } from '@/lib/plural'
 import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
@@ -61,7 +62,7 @@ export function ResultadoTela() {
       acao: { tipo: 'fechar_mes', competencia: COMPETENCIA_ATUAL, custo_hora: custoProposto },
       resumo: `Fechar o financeiro de ${rotuloCompetencia(COMPETENCIA_ATUAL)}`,
       argumentos: [
-        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (ficam para o mês seguinte)` : 'nenhuma' },
+        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (${concorda(pendencias, 'fica', 'ficam')} para o mês seguinte)` : 'nenhuma' },
         { rotulo: 'Custo-hora', valor: brl(custoProposto) },
         { rotulo: 'Depois', valor: 'sem lançamento retroativo' },
       ],

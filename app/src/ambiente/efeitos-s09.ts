@@ -4,7 +4,7 @@ import { banco } from '@/nucleo/banco'
 import { clienteParaModelo } from '@/nucleo/mapeadores'
 import { repos } from '@/nucleo/repositorios'
 import type { useLoja } from './loja'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * O que os cartões da S09 fazem quando a pessoa decide (chaves `s09-*`):
@@ -29,8 +29,8 @@ export function efeitoS09(loja: Loja, quem: string, cartao: string, decisao: str
     const decisoes: Record<string, Decisao> = { ...rx.decisoes }
     for (const a of achados) if (!decisoes[a.id]) decisoes[a.id] = a.tipo === 'ex_cliente' ? 'ex_cliente' : a.tipo === 'ignorar' ? 'ignorado' : 'aprovado'
     repos.telas.lembrar(CHAVE_RAIOX, { ...rx, decisoes, aplicado_em: new Date().toISOString() }, estadoRaioXInicial)
-    loja.registrar(quem, `Aprovou em lote as ${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X das pastas (D-10)`)
-    loja.toast(`${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X aplicadas. O mapeamento do Drive passou a valer.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
+    loja.registrar(quem, `Aprovou em lote ${concorda(achados.length, 'a', 'as')} ${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X das pastas (D-10)`)
+    loja.toast(`${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X ${concorda(achados.length, 'aplicada', 'aplicadas')}. O mapeamento do Drive passou a valer.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
     return true
   }
   if (cartao.startsWith('s09-importar')) {

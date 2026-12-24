@@ -113,7 +113,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
         integrante: 'i-bpo',
         titulo: `Sugerir o próximo lote de ${e.nome}`,
         cliente: e.nome,
-        inicio: `Vou juntar as ${contaIds.length} conta${contaIds.length > 1 ? 's' : ''} já conferida${contaIds.length > 1 ? 's' : ''} de ${e.nome} na janela das ${e.perfil.janela.abertura}. Não confiro, não mando e não aprovo.`,
+        inicio: `Vou juntar ${contaIds.length === 1 ? 'a conta já conferida' : `as ${contaIds.length} contas já conferidas`} de ${e.nome} na janela das ${e.perfil.janela.abertura}. Não confiro, não mando e não aprovo.`,
         etapas: ['Lendo as contas conferidas', 'Checando a janela e o limite da alçada', 'Pondo no próximo lote'],
         fim: { texto: `Lote sugerido para ${e.nome}: ${contaIds.length} conta${contaIds.length > 1 ? 's' : ''}. O Gestor do BPO confere o total e manda ao cliente.`, aviso: `Contas a Pagar sugeriu o lote de ${e.nome}` },
         efeito: { tipo: 'sugerir_lote', clienteId: e.clienteId, contaIds },

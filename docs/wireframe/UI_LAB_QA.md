@@ -61,15 +61,17 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | `dado-some` | detector | Data ou valor que a linha ou o cartão tem no HTML, o CSS esconde nesta largura (`display: none`, transparente ou sem largura) e nada na linha repete. É a regra do prazo que saía da lista de tarefas entre 1044 e 1095 px: medir a 1080 não bastava, porque nada fica torto quando um dado falta |
 | `lista-sem-teto` | detector | Mais de 60 linhas de uma vez esticando a página ou a gaveta, ou mais de 12 num card do Início do app do cliente, sem "Ver todos (N)" nem rolagem própria (eram 102 em "Próximos vencimentos", com 200 itens) |
 | `plural` | detector | "(s)" à vista e "1" seguido de plural ("1 tarefas", "1 atras.") ou de verbo no plural ("1 esperam"). Rode com `cen:i1`: é o cenário de um item que mostra o erro |
-| `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. O certo é `plural(n, 'dia', 'dias')` e, no verbo, `concorda(n, 'espera', 'esperam')` (`src/lib/plural.ts`) |
-| `regra-desfazer.cjs` | `npm run build` | "Desfazer" que regrava uma cópia de antes. O certo é `loja.fazerComDesfazer` ou `executar(acao, { desfazer: true })` |
+| `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. A regra lê a frase inteira: verbo e particípio também concordam. O certo é `plural(n, 'dia', 'dias')` e, no verbo, `concorda(n, 'espera', 'esperam')` (`src/lib/plural.ts`) |
+| `regra-desfazer.cjs` | `npm run build` | "Desfazer" escrito à mão, em `src/` inteiro, e ponto novo sem prova no inventário. O certo é `loja.fazerComDesfazer` ou `executar(acao, { desfazer: true })` |
+| `qa-desfazer.cjs` | à mão, com o app servido | "Desfazer" que recusa à toa, não volta inteiro ou leva junto o que mudou depois, em cada ponto do inventário |
+| `lista-sem-item` | detector | Filho de `ul` ou `ol` que não é `li` |
 | `botao-editar` | detector | Botão ou item de menu "Editar": o valor se muda no lugar |
 | `corte-livre` e `regra-corte-livre.cjs` | detector e `npm run build` | `data-corte-livre` fora de prévia de mensagem. A lista de prévias é fechada, no script; o resto usa `TextoLinha` |
 | `dado-cru`, o "0" solto | detector | Agora também em `span`, `li`, `p` e linha flex, e não só entre blocos. Número de propósito ao lado de texto vai no seu próprio elemento |
 | `conversa-no-topo` | detector | Conversa (`data-conversa`) que abre na mensagem mais antiga, com mais embaixo |
 | `vao`, embaixo da área que rola | detector | O rodapé, o campo de escrever ou a legenda que sobe quando a área acima recua o corte e deixa um vão no fim da coluna |
 | `corpo-sem-linha` | detector | Widget que rola sem mostrar nem uma linha: título, ação e "Ver tudo" tomaram o lugar do conteúdo |
-| `pisca` | `ui-lab-qa.cjs`, todas as frentes | Peça que entra e sai sozinha com a tela parada, contada em doze quadros. Uma foto só pega isso quando cai na metade ruim |
+| `pisca` | `ui-lab-qa.cjs`, todas as frentes | Peça que entra e sai, ou muda de tamanho, sozinha com a tela parada, medida em doze quadros. Uma foto só pega isso quando cai na metade ruim |
 | App do cliente | `ui-lab-qa.cjs` | Cada aba só conta com o menu do app à vista. Sem ele (não entrou, ou a sessão caiu), o caso **não conta como certo**: sai na lista "FALHA", no "Casos sem medir" do resumo, e o script termina com erro |
 
 **Esmaecido: o que a regra cobra, e por quê.** `rolagem-sem-esmaecido` vale em repouso (antes de a pessoa rolar) e com 16px ou mais escondidos.

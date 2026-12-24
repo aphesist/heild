@@ -1,6 +1,6 @@
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { anotando, registrar } from '@/nucleo/repositorios'
+import { anotando, devolverTodas, registrar, type Devolver } from '@/nucleo/repositorios'
 import { useEnvio } from './envio'
 import { CHAVE_PERGUNTAS, comAprovacaoValida, exemplosDePerguntas, pedeDadoDoCliente, perguntasIniciais, textoAprovado, type PerguntaFrequente } from './perguntas'
 import { agoraCrm } from './relogio'
@@ -9,7 +9,7 @@ type Base = PerguntaFrequente[]
 /** O que o último aviso de retirada desfaz: cada retirada, na ordem em que aconteceu. */
 interface Retirada {
   texto: string
-  saidas: { desfazer: () => void }[]
+  saidas: Devolver[]
   volta: boolean
 }
 /** Fora do hook: quem sai da tela e volta ainda encontra o mesmo aviso. */
@@ -79,13 +79,12 @@ export function usePerguntas() {
         if (caiu) setEnvio((x) => ({ ...x, resposta_factual: 'cartao' }))
         registrar(`${usuario.nome} tirou da base a pergunta frequente “${p.pergunta}”`, 'base_perguntas.tirar', { setor_id: 'gestao_atendimento' })
       }, `a pergunta frequente “${p.pergunta}” saiu da base`)
-      const saidas = [...(antes?.saidas ?? []), { desfazer }]
+      const saidas = [...(antes?.saidas ?? []), desfazer]
       if (anterior) loja.fecharToast(anterior.id)
       retirada = { texto, saidas, volta }
-      loja.toastDesfazer(texto, () => {
+      loja.toastDesfazer(texto, devolverTodas(saidas, () => {
         retirada = null
-        for (const s of [...saidas].reverse()) s.desfazer()
-      })
+      }))
     },
   }
 }

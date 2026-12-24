@@ -1,3 +1,4 @@
+import { concorda } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
@@ -15,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoVolume } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { agora, anotando, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
+import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
 import { Falta, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, pct, plural, MostrarMais } from './comum'
@@ -603,19 +604,15 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
     const ok = await confirmar({ titulo: `Lançar ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
     if (ok !== true || !e.volume) return
     const antes = e.volume
-    let voltarVolume = () => {}
     const r = executar(
       () => {
         const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
-        voltarVolume = anotando(() => repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` }), 'o volume faturado').desfazer
+        repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` })
         return av
       },
       {
-        sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) vão na próxima fatura única`,
-        desfazer: (av) => {
-          voltarVolume()
-          repos.servicosAvulsos.atualizar(av.id, { situacao: 'cancelado', motivo: 'desfeito no BPO › Volume' })
-        },
+        sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) ${concorda(n, 'vai', 'vão')} na próxima fatura única`,
+        desfazer: true,
       },
     )
     if (r) eventoBpo(banco, `Excedente de ${e.nome} visível em Financeiro › Contratos › Avulsos`, e.clienteId)

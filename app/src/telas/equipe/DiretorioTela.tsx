@@ -127,7 +127,7 @@ export function DiretorioTela() {
   const acoes = useAcoesInternas()
   const { irPara } = useNavegacao()
   return (
-    <AreaRolagem className="h-full px-4 pb-24 sm:px-5">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="min-w-0">
           <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Diretório</h1>

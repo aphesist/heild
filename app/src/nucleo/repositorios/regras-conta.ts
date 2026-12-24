@@ -48,9 +48,4 @@ export class RepositorioContas extends Repositorio<'usuario'> {
     this.conferirSaida(id)
     return super.arquivar(id, op)
   }
-
-  override desfazerCriacao(id: Id, op: OpcoesEscrita = {}): void {
-    this.conferirSaida(id)
-    super.desfazerCriacao(id, op)
-  }
 }

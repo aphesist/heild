@@ -170,14 +170,14 @@ export class Banco {
     }
   }
 
-  /** Estado de tela gravado pela primeira vez: o diário fica sabendo o que a tela mostrava. */
-  anotarInicial(chave: Id, inicial: unknown) {
-    this.diario?.anotarInicial('registro_tela', chave, inicial)
+  /** Estado de tela: o diário fica sabendo o que a tela mostrava antes desta gravação. */
+  anotarInicial(chave: Id, inicial: unknown, gravado: unknown) {
+    this.diario?.anotarInicial('registro_tela', chave, inicial, gravado)
   }
 
   /** Linha que ainda não tinha o grupo gravado agora: o diário fica sabendo o padrão que a tela mostrava. */
-  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>) {
-    this.diario?.anotarPadrao(tabela, id, padrao)
+  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>, gravado: unknown) {
+    this.diario?.anotarPadrao(tabela, id, padrao, gravado)
   }
 
   /** Cópia do escritório inteiro (exportar, depurar). */

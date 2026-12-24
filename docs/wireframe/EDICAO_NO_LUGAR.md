@@ -105,6 +105,16 @@ O campo que pergunta antes de gravar entra no roteiro com `pergunta: { campo: /r
 
 O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se o roteiro não passar por algum**. Valor novo em tela nova: acrescente a tela em `scripts/lib/roteiro-edicao.cjs`. `--filtro=<regex>` roda só umas telas; `--notas` mostra o que ficou sem outra opção para escolher. O histórico, o carimbo `atualizado_em` e a hora de leitura da conversa ficam fora da comparação.
 
+### Todo "Desfazer" tem prova
+
+`node scripts/qa-desfazer.cjs` leva a cada ponto que oferece "Desfazer" e confere o par: faz A, muda B na mesma linha, desfaz A, B fica. Ao criar um ponto novo:
+
+1. use `loja.fazerComDesfazer(texto, () => ação)` ou `executar(ação, { sucesso, desfazer: true })`; a volta nunca se escreve à mão;
+2. diga em `scripts/lib/pontos-desfazer.cjs` qual roteiro chega a ele (ou acrescente um fluxo no `qa-desfazer.cjs`): sem isso o build falha;
+3. se a ação grava uma entrada que ainda não existia, diga do que ela parte: o valor inicial no `lembrar`, `padrao` no `atualizar`, ou `retoques()` quando o mapa guarda só o que mudou por cima de um padrão. Sem isso a prova falha com "nasceu com a ação".
+
+Para conferir um roteiro qualquer com a mesma vigia: `QA_DESFAZER=/tmp/provas.jsonl node --require ./scripts/lib/vigia-desfazer.cjs scripts/<roteiro>.cjs`.
+
 Também foram corrigidos no kit, durante a conversão:
 
 - o "Aplicar" de um seletor dentro de gaveta não fecha mais a gaveta: o submit subia pela árvore do React a partir do portal;

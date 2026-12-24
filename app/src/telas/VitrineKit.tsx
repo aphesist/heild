@@ -102,7 +102,6 @@ function QuadroTarefas() {
   const { permissoes } = useSessao()
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const loja = useLoja()
   const [nova, setNova] = useState(false)
   const [setor, setSetor] = useState<SetorIntegrante>(permissoes.setores.find((s) => s !== 'bpo_financeiro') ?? 'fiscal')
   const tarefas = useMemo(() => repos.tarefas.listar((t) => t.setor_id === setor && t.status !== 'cancelada'), [tTarefa, setor]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -193,12 +192,13 @@ function QuadroTarefas() {
       ) : (
         <EstadoVazio icone={TrayIcon} titulo="Nenhuma tarefa neste setor" descricao="Crie uma para ver o quadro funcionando." compacto />
       )}
-      {nova && <NovaTarefa setor={setor} onFechar={() => setNova(false)} onCriada={(t) => loja.toastDesfazer(`Tarefa criada: ${t.titulo}`, () => repos.tarefas.desfazerCriacao(t.id))} />}
+      {nova && <NovaTarefa setor={setor} onFechar={() => setNova(false)} />}
     </Secao>
   )
 }
 
-function NovaTarefa({ setor, onFechar, onCriada }: { setor: SetorIntegrante; onFechar: () => void; onCriada: (t: Tarefa) => void }) {
+function NovaTarefa({ setor, onFechar }: { setor: SetorIntegrante; onFechar: () => void }) {
+  const loja = useLoja()
   const clientes = useTabela('cliente')
   const f = useFormulario({ titulo: '', atividade: '', cliente: clientes[0]?.id ?? '', prazo: '' }, (v) => ({
     titulo: v.titulo.trim().length >= 3 ? null : 'Escreva um título (pelo menos 3 letras)',
@@ -214,8 +214,7 @@ function NovaTarefa({ setor, onFechar, onCriada }: { setor: SetorIntegrante; onF
       formulario={f}
       acao="Criar tarefa"
       onSalvar={(v) => {
-        const t = repos.tarefas.criar({ titulo: v.titulo.trim(), atividade_id: v.atividade.trim(), cliente_id: v.cliente || null, setor_id: setor, origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', status_desde: agora(), prazo_interno: v.prazo || null, prioridade: 'normal', checklist: [], risco: false, ordem: 0 })
-        onCriada(t)
+        loja.fazerComDesfazer(`Tarefa criada: ${v.titulo.trim()}`, () => repos.tarefas.criar({ titulo: v.titulo.trim(), atividade_id: v.atividade.trim(), cliente_id: v.cliente || null, setor_id: setor, origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', status_desde: agora(), prazo_interno: v.prazo || null, prioridade: 'normal', checklist: [], risco: false, ordem: 0 }))
       }}
     >
       <Campo rotulo="Título" erro={f.erro('titulo')}>

@@ -1,3 +1,4 @@
+import { concorda, plural } from '@/lib/plural'
 import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 // S06b · Lançamento manual de tempo, ao lado da captura automática: formulário, cronômetro,
@@ -118,7 +119,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
     >
       {/* Atalho para não preencher nada: fica antes dos campos, e o rodapé guarda só Cancelar e Lançar. */}
       {deOntem.length > 0 && (
-        <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => executar(() => deOntem.map((s) => repos.sessoes.duplicarManual(s.id, dia, { sobreposicao: 'manter', cfg: ts.cfg })), { sucesso: `${deOntem.length} ${deOntem.length === 1 ? 'lançamento de' : 'lançamentos de'} ${rotuloDia(ontem)} repetidos em ${rotuloDia(dia)}` }) && onFechar()}>
+        <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => executar(() => deOntem.map((s) => repos.sessoes.duplicarManual(s.id, dia, { sobreposicao: 'manter', cfg: ts.cfg })), { sucesso: `${plural(deOntem.length, 'lançamento', 'lançamentos')} de ${rotuloDia(ontem)} ${concorda(deOntem.length, 'repetido', 'repetidos')} em ${rotuloDia(dia)}` }) && onFechar()}>
           <ClockCounterClockwiseIcon /> Repetir os de {rotuloDia(ontem)} ({deOntem.length})
         </Button>
       )}

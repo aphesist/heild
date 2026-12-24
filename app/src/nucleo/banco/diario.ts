@@ -14,18 +14,50 @@ export interface Mudanca {
   depois?: Registro
   /** A ferramenta que gravou (do evento): é ela que confere a permissão ao desfazer. */
   ferramenta?: string
-  /** Estado de tela gravado pela primeira vez: o valor que a tela mostrava antes. */
+  /** Estado de tela: o que a tela mostrava sem nada gravado. Vale para a linha nova e para a entrada nova de um mapa. */
   inicial?: unknown
   /** Grupos que a linha ainda não tinha e a tela mostrava com o padrão (ver `OpcoesEscrita.padrao`). */
   padrao?: Record<string, unknown>
+  /** O cliente do evento da ação: o estado de tela não diz de quem é, e o registro do desfazer precisa dizer. */
+  cliente_id?: Id | null
+}
+
+const vazio = (v: unknown) => (v ?? null) === null
+const RETOQUES = Symbol.for('heild:retoques')
+/**
+ * Mapa vazio de retoques por cima de um padrão (`guias`, por id: o que a pessoa mudou em cada guia). Usado no
+ * valor inicial de um estado de tela, diz que a entrada nova parte de `{}`: cada campo dela é uma mudança à parte,
+ * e desfazer um não esbarra no outro.
+ */
+export const retoques = <T>(): Record<string, T> => Object.defineProperty({}, RETOQUES, { value: true })
+const ehRetoques = (v: unknown) => objeto(v) && RETOQUES in v
+const comMarca = <T extends object>(novo: T, ...de: unknown[]): T => (de.some(ehRetoques) ? Object.defineProperty(novo, RETOQUES, { value: true }) : novo)
+
+/** Do que a tela mostrava, só o que ainda não estava gravado, em qualquer profundidade. */
+function oQueFaltava(mostrava: unknown, gravado: unknown): unknown {
+  if (vazio(gravado)) return mostrava
+  if (!objeto(mostrava) || !objeto(gravado)) return undefined
+  const partes = Object.entries(mostrava).flatMap(([k, v]) => {
+    const falta = oQueFaltava(v, gravado[k])
+    return falta === undefined ? [] : [[k, falta] as const]
+  })
+  return partes.length ? comMarca(Object.fromEntries(partes), mostrava) : undefined
+}
+/** Junta o que a tela mostrava em duas gravações da mesma ação: vale a primeira. */
+function vale(primeira: unknown, depois: unknown): unknown {
+  if (primeira === undefined) return depois
+  if (!objeto(primeira) || !objeto(depois)) return primeira
+  return comMarca(Object.fromEntries([...new Set([...Object.keys(primeira), ...Object.keys(depois)])].map((k) => [k, vale(primeira[k], depois[k])])), primeira, depois)
 }
 
 export class Diario {
   private porLinha = new Map<string, Mudanca>()
+  private cliente: Id | null = null
 
   anotar(tabela: NomeTabela, id: Id, antes: Registro | undefined, depois: Registro | undefined) {
     if (tabela === 'evento') {
-      const e = depois as (Registro & { resultado_ref?: string | null; ferramenta?: string }) | undefined
+      const e = depois as (Registro & { resultado_ref?: string | null; ferramenta?: string; cliente_id?: Id | null }) | undefined
+      this.cliente ??= e?.cliente_id ?? null
       for (const m of this.porLinha.values()) if (e?.resultado_ref === m.id && !m.ferramenta) m.ferramenta = e.ferramenta
       return
     }
@@ -35,27 +67,38 @@ export class Diario {
     else this.porLinha.set(chave, { tabela, id, antes, depois })
   }
 
-  anotarInicial(tabela: NomeTabela, id: Id, inicial: unknown) {
+  /**
+   * A ação pode gravar a mesma chave várias vezes: vale o que a tela mostrava antes da primeira. As seguintes só
+   * acrescentam a entrada que ainda não existia (`gravado` é o valor de antes desta escrita).
+   */
+  anotarInicial(tabela: NomeTabela, id: Id, inicial: unknown, gravado: unknown) {
     const m = this.porLinha.get(`${tabela}:${id}`)
-    if (m && !m.antes) m.inicial = inicial
+    if (!m) return
+    m.inicial = m.inicial === undefined ? inicial : vale(m.inicial, oQueFaltava(inicial, gravado))
   }
 
-  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>) {
+  /** O mesmo para os grupos de uma linha (as configurações do escritório): só o que ela não tinha antes desta escrita. */
+  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>, gravado: unknown) {
     const m = this.porLinha.get(`${tabela}:${id}`)
-    if (m?.antes) m.padrao = { ...padrao, ...m.padrao }
+    if (m?.antes) m.padrao = (vale(m.padrao, oQueFaltava(padrao, gravado)) ?? m.padrao) as Record<string, unknown> | undefined
   }
 
   juntar(outro: Diario) {
     for (const m of outro.porLinha.values()) {
       const chave = `${m.tabela}:${m.id}`
       const ja = this.porLinha.get(chave)
-      if (ja) ja.depois = m.depois
-      else this.porLinha.set(chave, { ...m })
+      if (ja) {
+        ja.depois = m.depois
+        ja.ferramenta ??= m.ferramenta
+        if (m.inicial !== undefined) this.anotarInicial(m.tabela, m.id, m.inicial, (m.antes as { valor?: unknown } | undefined)?.valor)
+        if (m.padrao) this.anotarPadrao(m.tabela, m.id, m.padrao, undefined)
+      } else this.porLinha.set(chave, { ...m })
     }
+    this.cliente ??= outro.cliente
   }
 
   get mudancas(): Mudanca[] {
-    return [...this.porLinha.values()].filter((m) => m.antes !== m.depois)
+    return [...this.porLinha.values()].filter((m) => m.antes !== m.depois).map((m) => ({ ...m, cliente_id: this.cliente }))
   }
 }
 
@@ -69,10 +112,16 @@ export const igual = (a: unknown, b: unknown): boolean => {
 }
 
 export class MudouDepois extends Error {
-  constructor() {
-    super('Isto mudou de novo depois. Para não perder a mudança mais nova, acerte pelo próprio campo.')
+  /** `saiu`: o que a ação mexeu foi excluído depois, e não há mais campo para acertar. */
+  constructor(saiu = false) {
+    super(saiu ? 'Isto foi excluído depois. Não há mais o que desfazer aqui.' : 'Isto mudou de novo depois. Para não perder a mudança mais nova, acerte pelo próprio campo.')
   }
 }
+
+/** O carimbo de quando mudou e a marca de quem leu não são conteúdo: não contam como mudança de outra pessoa. */
+const NAO_E_CONTEUDO = new Set(['atualizado_em', 'lida_por', 'lidoPor'])
+const conteudo = (v: unknown) => (objeto(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !NAO_E_CONTEUDO.has(k))) : v)
+export const mesmoConteudo = (a: unknown, b: unknown) => igual(conteudo(a), conteudo(b))
 
 const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const comId = (xs: unknown[]) => xs.every((x) => objeto(x) && typeof x.id === 'string')
@@ -82,7 +131,7 @@ const comId = (xs: unknown[]) => xs.every((x) => objeto(x) && typeof x.id === 's
  * um campo é seguro. Um grupo que a tela lê inteiro não entra aqui: quem grava diz
  * o que ela mostrava antes (`padrao`, em `atualizar`), ou o desfazer recusa.
  */
-const SACOLAS = new Set(['extras', 'configuracao', 'entrega'])
+const SACOLAS = new Set(['extras', 'configuracao', 'entrega', 's09', 'papeis'])
 
 /**
  * Tira de `atual` só o que levou de `antes` a `depois`. Se nada mudou no meio, o
@@ -100,11 +149,17 @@ export function semAMudanca(antes: unknown, depois: unknown, atual: unknown, gru
   if (objeto(antes) && objeto(depois) && objeto(atual)) {
     const r: Record<string, unknown> = { ...atual }
     for (const k of new Set([...Object.keys(antes), ...Object.keys(depois)])) {
-      // O carimbo de quando mudou não é conteúdo: fica o mais novo.
       if (k === 'atualizado_em' || (igual(antes[k], depois[k]) && k in antes === k in depois)) continue
       // Contador de versão que as duas ações subiram: também não é conteúdo, e versão não volta.
       if (k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])) continue
-      const v = semAMudanca(antes[k], depois[k], atual[k], k)
+      let v: unknown
+      try {
+        v = semAMudanca(antes[k], depois[k], atual[k], k)
+      } catch (e) {
+        // A marca de leitura volta quando dá; quando não dá, não é motivo para recusar.
+        if (!NAO_E_CONTEUDO.has(k)) throw e
+        v = atual[k]
+      }
       if (v === undefined && !(k in antes)) delete r[k]
       else r[k] = v
     }
@@ -130,6 +185,33 @@ function ordemDeAntes(antes: unknown[], depois: unknown[], r: unknown[]): unknow
   })
 }
 
+/**
+ * O que nasceu aos pedaços: a entrada de um mapa (um fluxo por número), o grupo que estava nulo (o rascunho) ou o
+ * grupo de configurações que a linha ainda não tinha (o silêncio dos avisos). A comparação
+ * parte do que a tela mostrava ali (`inicial`), só no que a ação criou: o que alguém tirou antes não volta.
+ */
+export function comOQueMostrava(antes: unknown, depois: unknown, inicial: unknown): unknown {
+  if (vazio(antes)) return vazio(depois) || inicial === undefined ? antes : objeto(inicial) ? comOQueMostrava(inicial, depois, inicial) : inicial
+  if (!objeto(antes) || !objeto(depois) || !objeto(inicial)) return antes
+  const r = { ...antes }
+  for (const k of Object.keys(depois)) {
+    const v = comOQueMostrava(antes[k], depois[k], inicial[k] ?? (ehRetoques(inicial) ? {} : undefined))
+    if (v !== antes[k]) r[k] = v
+  }
+  return r
+}
+
+/** O que voltou a ser o que a tela mostrava deixa de estar gravado, como era antes. */
+export function semOQueMostrava(volta: unknown, antes: unknown, base: unknown): unknown {
+  if (vazio(antes)) return igual(volta, base) ? antes : volta
+  if (!objeto(volta) || !objeto(antes) || !objeto(base)) return volta
+  return Object.fromEntries(
+    Object.entries(volta)
+      .map(([k, v]) => [k, k in base ? semOQueMostrava(v, antes[k], base[k]) : v] as const)
+      .filter(([k, v]) => v !== undefined || k in antes),
+  )
+}
+
 /** Onde o item `i` de `antes` volta em `r`: logo depois do vizinho que vinha antes dele e ainda está lá. */
 function lugarDeAntes(antes: unknown[], i: number, r: unknown[]): number {
   const id = (x: unknown) => (x as { id: string }).id
@@ -146,7 +228,11 @@ function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[])
     const [a, d, t] = [de(antes), de(depois), de(atual)]
     const r = atual.flatMap((x) => {
       const id = (x as { id: string }).id
-      if (!a.has(id) && d.has(id)) return []
+      // Item que a ação criou: sai, a não ser que alguém já tenha mexido nele.
+      if (!a.has(id) && d.has(id)) {
+        if (!mesmoConteudo(x, d.get(id))) throw new MudouDepois()
+        return []
+      }
       return a.has(id) && d.has(id) ? [semAMudanca(a.get(id), d.get(id), x)] : [x]
     })
     // Quem a ação tirou volta ao lugar; quem mudou e saiu depois não tem mais onde desfazer.
@@ -154,7 +240,7 @@ function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[])
       const id = (x as { id: string }).id
       if (t.has(id)) return
       if (!d.has(id)) r.splice(lugarDeAntes(antes, i, r), 0, x)
-      else if (!igual(x, d.get(id))) throw new MudouDepois()
+      else if (!igual(x, d.get(id))) throw new MudouDepois(true)
     })
     return ordemDeAntes(antes, depois, r)
   }

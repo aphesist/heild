@@ -108,7 +108,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
   const irParaPastaDe = (d: { clienteId?: string; pasta: string[] }) =>
     aba === 'recentes' ? nav.irPara({ modulo: 'arquivos', aba: 'pastas', pasta: { clienteId: d.clienteId, caminho: d.pasta } }) : irPara(d.clienteId ?? '_escritorio', d.pasta)
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-72">

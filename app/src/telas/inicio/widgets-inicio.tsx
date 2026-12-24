@@ -23,11 +23,15 @@ import { cn } from '@/lib/utils'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { useTabela, useBanco } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { ordemPrazo } from './minha-fila'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
+
+const ordemPrazo = (p?: string) => {
+  const m = p?.match(/^(\d{2})\/(\d{2})/)
+  return m ? Number(m[2]) * 100 + Number(m[1]) : 9999
+}
 
 /*
  * Widgets vivos da Visão geral (S01-T05; 03, 4): tudo sai das tarefas,
@@ -272,7 +276,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             variant="link"
             className="text-muted-foreground h-auto px-0"
             onClick={async () => {
-              if (!(await confirmar({ titulo: `Aprovar as ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
+              if (!(await confirmar({ titulo: `Aprovar ${concorda(pendentesDecisao.length, 'a', 'as')} ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
               pendentesDecisao.forEach((a) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, 'aprovar'))
             }}
           >

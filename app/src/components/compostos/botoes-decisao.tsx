@@ -33,7 +33,7 @@ export function BotoesDecisao({
   return (
     <div className="flex flex-wrap gap-2">
       <Button size={tamanho} onClick={() => onDecidir?.('aprovar')}>
-        <CheckIcon weight="bold" /> {rotuloAprovar ?? (lote ? `Aprovar os ${lote}` : 'Aprovar')}
+        <CheckIcon weight="bold" /> {rotuloAprovar ?? (lote && lote !== 1 ? `Aprovar os ${lote}` : 'Aprovar')}
       </Button>
       {onCorrigir && !semEditar && (
         <Button size={tamanho} variant="outline" onClick={onCorrigir}>

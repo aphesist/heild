@@ -87,7 +87,7 @@ export function ConciliacaoTela() {
 
   return (
     <PaginaFin fin={fin}>
-      <CabecalhoFin titulo="Conciliação" exportar="extrato" status={`Casei ${plural(conciliados.length, 'lançamento', 'lançamentos')} sozinho; ${plural(sugeridos.length, 'sugestão', 'sugestões')} e ${plural(divergencias.length, 'divergência', 'divergências')} esperam você`} sub={`Extrato pelo provedor de cobrança e pelo Open Finance · ${plural(fin.contasBancarias.length, 'conta', 'contas')} · nada muda o valor do banco: correção é ajuste`}>
+      <CabecalhoFin titulo="Conciliação" exportar="extrato" status={`Casei ${plural(conciliados.length, 'lançamento', 'lançamentos')} sozinho; ${plural(sugeridos.length, 'sugestão', 'sugestões')} e ${plural(divergencias.length, 'divergência', 'divergências')} para você`} sub={`Extrato pelo provedor de cobrança e pelo Open Finance · ${plural(fin.contasBancarias.length, 'conta', 'contas')} · nada muda o valor do banco: correção é ajuste`}>
         <SeloTitular titular={titular} />
         {pode && (
           <Button size="sm" variant="outline" className="rounded-full" disabled={integrante.fazendo('conciliar')} onClick={conciliarAgora}>

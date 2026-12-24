@@ -1,7 +1,7 @@
 import { BellIcon, CalendarCheckIcon, ChatCircleDotsIcon, CheckIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, GearSixIcon, InfoIcon, ListChecksIcon, ShieldCheckIcon, SparkleIcon, TrayIcon, UserCircleIcon, WarningCircleIcon, WhatsappLogoIcon, XIcon, type Icon } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Avatar } from '@/components/ui/avatar'
-import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Badge, Contador } from '@/components/ui/badge'
 import { Tooltip } from '@/components/ui/tooltip'
 import { BotoesDecisao } from '@/components/compostos/botoes-decisao'
@@ -22,6 +22,7 @@ import { useLoja, useNavegacao, usePersistente, type Destino, type Toast } from 
 import { useSessao } from './sessao'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useMedia } from '@/hooks/useMedia'
+import { refAlturaAvisos } from '@/lib/desvio-campo'
 
 /**
  * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord.
@@ -37,6 +38,11 @@ export function Toasts() {
   const celular = useMedia('(max-width: 639px)')
   const nav = useNavegacao()
   const pilha = useRef<HTMLDivElement>(null)
+  // Estável: a medida da pilha não recomeça a cada render.
+  const refPilha = useCallback((el: HTMLDivElement | null) => {
+    pilha.current = el
+    return refAlturaAvisos(el)
+  }, [])
   const [aberta, setAberta] = useState(false)
   const avisos = celular ? loja.estado.toasts.slice(-1) : loja.estado.toasts
   // O aviso que tinha o foco ou o mouse pode sair sozinho (o tempo dele acabou): aí não há "sair" para fechar a pilha.
@@ -51,7 +57,7 @@ export function Toasts() {
     // Acima do campo de escrever (--desvio-campo), do botão Chat (--espaco-chat) e da janela flutuante (--desvio-janela); no celular, acima do menu inferior e só o mais novo.
     <div className="pointer-events-none fixed right-4 bottom-[calc(max(var(--desvio-campo,0px)+var(--espaco-chat,0px),var(--desvio-janela,0px))+1rem)] left-4 z-(--camada-aviso) max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
       <div
-        ref={pilha}
+        ref={refPilha}
         data-pilha-avisos={aberta ? 'aberta' : 'repouso'}
         className={cn('relative flex flex-col gap-2', avisos.length > 0 && 'pointer-events-auto')}
         onMouseEnter={() => setAberta(true)}

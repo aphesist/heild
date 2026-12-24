@@ -8,7 +8,6 @@ import { EstadoErro, SeloDemonstracao, useFormulario } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoTexto, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { corrigirNomeWindows, estadoNotas, mudarNotas, type CaminhoCaptura, type Divergencia, type ModeloDoc } from '@/dados/s02/notas'
-import { anotando } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { CamposLidos } from '@/servicos'
 import { nomeCliente } from './acoes'
@@ -99,19 +98,21 @@ export function GavetaDivergencia({ clienteId, item, onFechar }: { clienteId: st
       acaoDesabilitada={modo === 'corrigir' && correcao.trim().length < 5}
       onAcao={() => {
         const nome = nomeCliente(clienteId)
-        const { desfazer } = anotando(() => mudarNotas(
-          clienteId,
-          (e) => ({ ...e, tributaria: e.tributaria.map((t) => (t.id === item.id ? { ...t, situacao: modo === 'aceitar' ? 'aceita' : 'corrigida', correcao: modo === 'corrigir' ? correcao : undefined } : t)) }),
-          `${usuario.nome} ${modo === 'aceitar' ? 'aceitou' : 'corrigiu'} a divergência ${item.tipo} da ${item.nota} (${item.regra})`,
-        ), `${item.tipo} da ${item.nota}`)
-        loja.mensagemTime(integranteDoSetor('notas'), {
-          autor: { tipo: 'integrante', setor: 'notas' },
-          texto:
-            modo === 'aceitar'
-              ? `Anotei: ${usuario.nome} aceitou “${item.sugestao}” na ${item.nota} de ${nome}. Nas próximas notas iguais deste fornecedor eu já aplico a mesma regra (${item.regra}) e deixo para conferência.`
-              : `Anotei a correção de ${usuario.nome} na ${item.nota} de ${nome}: “${correcao}”. Troquei a minha regra por essa para este cliente.`,
+        const texto = modo === 'aceitar' ? 'Sugestão aceita. O integrante aprendeu a regra.' : 'Correção salva. O integrante aprendeu com ela.'
+        loja.fazerComDesfazer(texto, () => {
+          mudarNotas(
+            clienteId,
+            (e) => ({ ...e, tributaria: e.tributaria.map((t) => (t.id === item.id ? { ...t, situacao: modo === 'aceitar' ? 'aceita' : 'corrigida', correcao: modo === 'corrigir' ? correcao : undefined } : t)) }),
+            `${usuario.nome} ${modo === 'aceitar' ? 'aceitou' : 'corrigiu'} a divergência ${item.tipo} da ${item.nota} (${item.regra})`,
+          )
+          loja.mensagemTime(integranteDoSetor('notas'), {
+            autor: { tipo: 'integrante', setor: 'notas' },
+            texto:
+              modo === 'aceitar'
+                ? `Anotei: ${usuario.nome} aceitou “${item.sugestao}” na ${item.nota} de ${nome}. Nas próximas notas iguais deste fornecedor eu já aplico a mesma regra (${item.regra}) e deixo para conferência.`
+                : `Anotei a correção de ${usuario.nome} na ${item.nota} de ${nome}: “${correcao}”. Troquei a minha regra por essa para este cliente.`,
+          })
         })
-        loja.toastDesfazer(modo === 'aceitar' ? 'Sugestão aceita. O integrante aprendeu a regra.' : 'Correção salva. O integrante aprendeu com ela.', desfazer)
         onFechar()
       }}
     >
