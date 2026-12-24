@@ -43,6 +43,8 @@ export const POLITICAS = new Map<string, PoliticaConector>([
     hosts: ['pix.banco-a.com.br', 'boleto.banco-a.com.br'],
     capacidades: {
       pix: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://pix.banco-a.com.br/cob', autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: 'https://pix.banco-a.com.br/oauth/token', pedido_do_token: 'basic_json' }] }] },
+      // O mesmo pedido num ato que só sai com cartão.
+      pix_com_cartao: { servico: 'cobranca', tipos: ['oauth'], cartao: { ferramenta: 'cobranca.criar' }, pedidos: [{ metodo: 'POST', url: 'https://pix.banco-a.com.br/cob', autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: 'https://pix.banco-a.com.br/oauth/token', pedido_do_token: 'basic_json' }] }] },
       boleto: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://boleto.banco-a.com.br/cob', autenticacao: [{ forma: 'oauth2_cliente', url_token: 'https://boleto.banco-a.com.br/token', pedido_do_token: 'basic_json' }] }] },
     },
   }],

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Cofre, CofreRemoto, GuardaMemoria, KmsLocal } from '@heild/cofre'
+import { Cofre, CofreRemoto, GuardaMemoria, KmsLocal, type PoliticaConector } from '@heild/cofre'
 import { normalizarCnpj } from '@heild/dominio'
 import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
@@ -37,6 +37,8 @@ const registros: string[] = []
 const logs = { write: (linha: string) => void registros.push(linha) }
 /** O par do selo: a privada só na API, a pública no worker e no cofre. */
 const par = generateKeyPairSync('ed25519')
+/** Um banco que emite o próprio certificado para a conta. */
+const BANCO: PoliticaConector = { hosts: ['banco.teste'], capacidades: { cobrar: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://banco.teste/cob', autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: 'https://banco.teste/token' }] }] } } }
 const adm = sqlAdmin()
 let m: Simulador
 let worker: Processos
@@ -63,7 +65,7 @@ beforeAll(async () => {
   sqlCofre = conectar(config.pgCofre, 4)
   sqlDeposito = conectar(config.pgDeposito, 2)
   sessoes = conectarDaApi(config.pgDeposito, 'heild-deposito-teste', 2)
-  const cofre = new Cofre({ sql: sqlCofre, sql_deposito: sqlDeposito, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede, chaves_do_selo: [par.publicKey] })
+  const cofre = new Cofre({ sql: sqlCofre, sql_deposito: sqlDeposito, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: new Map([...politicasDoCofre(conectores), ['banco', BANCO]]), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede, chaves_do_selo: [par.publicKey] })
   publico = criarCofrePublico({ cofre, sql: comPapel(sessoes, PAPEL_DEPOSITO), logs })
   interno = criarCofreInterno({ cofre, tokens: TOKENS, logs })
   await interno.listen({ port: 0, host: '127.0.0.1' })
@@ -295,7 +297,7 @@ describe('E4A pela API', () => {
     const porta = criarCofrePublico({ cofre: falso, sql: comPapel(sessoes, PAPEL_DEPOSITO), logs })
     const b64 = (x: string) => Buffer.from(x).toString('base64')
     // Outra pessoa: o limite de envios é por pessoa, e os outros testes contam com o dele.
-    const deFora = await entrar(app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
+    const deFora = await entrar(app, { escritorio_id: 'esc-horizonte', usuario_id: 'h-u3' })
     const enviar = (certificado?: object) => porta.inject({ method: 'POST', url: '/cofre/v1/credenciais', payload: { tipo: 'oauth', destino: 'banco', campos: { client_id: 'i', client_secret: 's' }, ...(certificado ? { certificado } : {}) }, headers: { authorization: `Bearer ${deFora}` } })
     const certos = [undefined, { pfx_b64: b64('arquivo'), senha: '' }, { certificado_b64: b64('o crt'), chave_b64: b64('a chave') }]
     for (const c of certos) expect((await enviar(c)).statusCode).toBe(201)
@@ -329,6 +331,21 @@ describe('E4A pela API', () => {
     expect(registros.length).toBeGreaterThan(20)
     expect(tudo).toContain('/v1/webhooks/nada/[chave]')
     for (const x of [...a1.segredos, a1.senha, corpo.pfx_b64.slice(0, 200), TOKENS.worker, TOKENS.api, chave]) expect(tudo).not.toContain(x)
+  })
+
+  it('nem o certificado do banco, a chave dele, a senha ou o segredo da conta', async () => {
+    const c = gerarA1({ cnpj, sem_icp: true, senha: 'senha-do-arquivo-do-banco' })
+    const quem = await entrar(app, { escritorio_id: 'esc-horizonte', usuario_id: 'h-u1' })
+    const b64 = (x: string) => Buffer.from(x).toString('base64')
+    const campos = { client_id: 'conta-no-banco', client_secret: 'segredo-da-conta-no-banco' }
+    const enviar = (certificado: object) => depositar({ tipo: 'oauth', destino: 'banco', campos, certificado }, quem)
+    const corpos = [{ pfx_b64: c.pfx.toString('base64'), senha: c.senha }, { certificado_b64: b64(c.certificado_pem), chave_b64: b64(c.chave_pem) }]
+    const respostas = [await enviar(corpos[0]!), await enviar(corpos[1]!), await enviar({ ...corpos[0]!, senha: `${c.senha}-errada` }), await enviar({ ...corpos[1]!, chave_b64: b64(c.chave_pem.slice(0, 900)) })]
+    expect(respostas.map((r) => r.statusCode)).toEqual([201, 201, 422, 422])
+    const [banco] = await adm`select (select string_agg(e::text, ' ') from evento e where escritorio_id = 'esc-horizonte') as eventos, (select string_agg(x::text, ' ') from credencial x where escritorio_id = 'esc-horizonte') as credenciais`
+    expect(banco!.credenciais).toContain('banco')
+    const tudo = [...registros, ...respostas.map((r) => r.body), JSON.stringify(banco)].join('\n')
+    for (const x of [...c.segredos, c.senha!, campos.client_secret, corpos[0]!.pfx_b64!.slice(0, 200), corpos[1]!.chave_b64!.slice(0, 200), 'PRIVATE KEY']) expect(tudo).not.toContain(x)
   })
 
   it('webhook de conector que não existe é 404, com corpo de qualquer tipo; as outras rotas seguem lendo JSON', async () => {

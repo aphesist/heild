@@ -63,6 +63,8 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
         if (!('url_token' in a)) continue
         const t = enderecoLimpo(a.url_token)
         if (!t || !hosts.includes(t.hostname)) erros.push(`${onde}: o endereço do token não está nos hosts do conector`)
+        // O id e o segredo de produção não podem ir para o endereço de teste, nem o contrário.
+        else if (!((ambienteDe(p, q) === 'teste' ? p.hosts_teste : p.hosts) ?? []).includes(t.hostname)) erros.push(`${onde}: o endereço do token é do outro ambiente`)
       }
     }
     if (c.assina && !c.tipos.some(eCertificado)) erros.push(`${onde}: assina sem credencial de certificado`)

@@ -87,10 +87,10 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 94 |
+| Cofre | 98 |
 | Conectores | 90 |
 | Notas | 154 |
-| API, com a ponta a ponta da E4A (13) | 596, mais 2 que só rodam na nuvem |
+| API, com a ponta a ponta da E4A (13) | 597, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo, da desistência e do órgão fora do ar | 59 |
 | Integrantes (B3), sem mudança | 79 |
 
@@ -428,6 +428,25 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 - Só o worker o apresenta. A API não emite Pix nem cancela.
 - Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade.
 - Certificado da ICP-Brasil é recusado aqui: ele entra como A1, com titular e termo, e o cliente consegue revogá-lo.
+
+**O que está garantido, com teste**
+
+| Garantia | Como |
+| --- | --- |
+| Não sai do cofre | O certificado, a chave, a senha, o segredo da conta e o token são procurados no banco, no arquivo cifrado, na resposta, no erro e no log da porta HTTP no nível mais falante |
+| Cifrado em repouso | O `.p12` sem senha vira um registro cifrado com a chave do escritório, como todo o resto. O arquivo original não é guardado |
+| Só sai para o banco | O endereço do pedido e o do token estão na lista de hosts do conector, e são do mesmo ambiente. Redirecionamento não é seguido |
+| Cartão | Na capacidade que declara `cartao`, ele é conferido antes de abrir o segredo: sem um que valha para este cliente e estes dados, nem o token é pedido |
+| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais |
+
+**O que fica em aberto: o cartão das cobranças.** O cofre só o exige de quem o declara, e as capacidades `cobranca.emitir` e `cobranca.cancelar` do Financeiro (#64) não o declaram. Há um motivo: um cartão do cofre vale para um envio, e a aprovação de um lote ou de um contrato vale para muitas cobranças. Hoje, quem tomar o worker emite uma cobrança sem aprovação, em qualquer provedor. A lista de endereços limita o estrago a criar, consultar e cancelar cobrança: nenhum deles envia dinheiro. **Proposta:** o cofre confere, no lugar do cartão, que a cobrança está registrada no banco com uma decisão selada (o lote, o contrato ou o cartão avulso), com este cliente e este valor. É trabalho das duas trilhas, a decidir com a coordenação.
+
+**Condições do piloto com banco**
+
+- Ensaiar cada banco no ambiente de teste dele antes de ligar a conta de verdade. Até lá o conector fica com `a_confirmar`.
+- **Inter, a confirmar no ensaio com o banco:** o par `.crt` e `.key`, o token em formulário, os nomes dos escopos e a validade do certificado.
+- Efí: a validade do certificado, e o token em JSON na API Cobranças.
+- Criar no banco uma aplicação só para a Heild, sem permissão de enviar Pix nem de pagar.
 
 **Fontes.** Efí: [credenciais da API Pix](https://dev.efipay.com.br/docs/api-pix/credenciais) e [da API Cobranças](https://dev.efipay.com.br/docs/api-cobrancas/credenciais/), lidas em 24/12/2026. O certificado é um `.p12` sem senha, da conta e de um ambiente só, exigido em toda a API Pix, inclusive no token; o token se pede em JSON nas duas. A validade não está escrita lá. Inter: a documentação oficial não abre sem navegador, e o par de arquivos e o formulário vêm de bibliotecas de terceiros. **Nenhum banco foi chamado:** os testes usam um servidor local que só aceita quem mostra certificado, e o `.p12` sem senha foi conferido também com arquivos feitos pelo OpenSSL, nos formatos antigo e novo.
 

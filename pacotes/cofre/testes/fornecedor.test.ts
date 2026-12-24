@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
 import { CHAMADORES, errosDaPolitica, type ArquivoDoFornecedor, type Autenticacao, type ErroCofre, type PedidoUso, type PoliticaConector, type TipoCredencial } from '../src/index.ts'
 import { gerarA1, servidorHttps, type A1DeTeste, type PedidoRecebido, type RespostaSimulada } from './a1.ts'
-import { conectarTeste, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
+import { cartao, conectarTeste, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
 
 /** O certificado que o fornecedor emite para a conta do escritório (Efí Pix, Inter), guardado junto do id e do segredo. */
 const sql = conectarTeste()
@@ -13,7 +13,9 @@ let boleto: Awaited<ReturnType<typeof servidorHttps>>
 const CNPJ = '11222333000181'
 let cert: A1DeTeste
 
-const atender = (p: PedidoRecebido): RespostaSimulada => (p.caminho.endsWith('/token') ? { corpo: JSON.stringify({ access_token: 'token-do-banco-abcdefgh', expires_in: 3600 }) } : { corpo: `atendido ${p.certificado}` })
+/** Quando dito, é o que o endereço do token responde. */
+let noToken: RespostaSimulada | null = null
+const atender = (p: PedidoRecebido): RespostaSimulada => (noToken && p.caminho.endsWith('/token') ? noToken : p.caminho.endsWith('/token') ? { corpo: JSON.stringify({ access_token: 'token-do-banco-abcdefgh', expires_in: 3600 }) } : { corpo: `atendido ${p.certificado}` })
 beforeAll(async () => {
   cert = gerarA1({ cnpj: CNPJ, sem_icp: true, senha: '' })
   banco = await servidorHttps(['pix.banco-a.com.br', 'api.banco-b.com.br'], atender, { mtls: true })
@@ -24,6 +26,7 @@ afterAll(async () => {
   await sql.end()
 })
 beforeEach(async () => {
+  noToken = null
   s = await semear(sql)
   admin = await pessoa(sql, s.esc, 'u-admin', 'tela')
 })
@@ -127,6 +130,62 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await codigo(m.cofre.usar(uso(id, 'banco_a', 'boleto', 'https://boleto.banco-a.com.br/cob'), CHAMADORES.api))).toBe('passou')
   })
 
+  it('no ato que pede cartão, sem um que valha para este cliente e estes dados nem o token é pedido', async () => {
+    const m = montar()
+    const { id } = await guardar(m, 'banco_a', arquivo(cert))
+    await sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${s.esc}, 'c-2', 'pj', '002', '22333444000181', 'Outra', 'ativo', now(), 'simples')`
+    const entrada = { valor_centavos: 15_000 }
+    const argumentos = { ...entrada, cliente_id: s.cliente }
+    const usar = (cartao_id: string | null, o: Partial<PedidoUso> = {}) => m.usar({ ...pix(id), capacidade: 'pix_com_cartao', cliente_id: s.cliente, entrada, cartao_id, ...o })
+    const bom = await cartao(sql, s.esc, { ferramenta: 'cobranca.criar', argumentos })
+    const antes = banco.recebidos.length
+    const recusados = [
+      () => usar(null),
+      async () => usar(await cartao(sql, s.esc, { ferramenta: 'cobranca.criar', argumentos, status: 'pendente' })),
+      async () => usar(await cartao(sql, s.esc, { ferramenta: 'cobranca.criar', argumentos, status: 'recusado' })),
+      async () => usar(await cartao(sql, s.esc, { ferramenta: 'cobranca.criar', argumentos: { ...argumentos, cliente_id: 'c-2' } })),
+      async () => usar(await cartao(sql, s.esc, { ferramenta: 'cobranca.cancelar', argumentos })),
+      () => usar(bom, { entrada: { valor_centavos: 99_000 } }),
+      () => usar(bom, { cliente_id: 'c-2' }),
+      () => usar(bom, { cliente_id: null }),
+    ]
+    for (const r of recusados) expect(await codigo(r())).toBe('SEM_CARTAO')
+    expect(banco.recebidos).toHaveLength(antes)
+    expect(texto(await usar(bom))).toContain('atendido')
+    expect(banco.recebidos.slice(antes).map((p) => p.caminho)).toEqual(['/oauth/token', '/cob'])
+  })
+
+  it('trocada ou revogada, o token guardado não serve mais; e a nova se apresenta com o certificado dela', async () => {
+    const m = montar()
+    const velha = await guardar(m, 'banco_a', arquivo(cert))
+    const tokens = () => banco.recebidos.filter((p) => p.caminho === '/oauth/token')
+    const antes = tokens().length
+    await m.usar(pix(velha.id))
+    await m.usar(pix(velha.id))
+    expect(tokens()).toHaveLength(antes + 1)
+    const nova = await guardar(m, 'banco_a', arquivo(gerarA1({ cnpj: CNPJ, sem_icp: true, senha: '', nome: 'conta nova' })))
+    expect(await codigo(m.usar(pix(velha.id)))).toBe('CREDENCIAL_REVOGADA')
+    await m.usar(pix(nova.id))
+    expect(tokens()).toHaveLength(antes + 2)
+    expect(tokens().at(-1)!.certificado).toBe('conta nova')
+    await m.credenciais.revogar(admin, { credencial_id: nova.id, motivo: 'troca de banco' })
+    const total = banco.recebidos.length
+    expect(await codigo(m.usar(pix(nova.id)))).toBe('CREDENCIAL_REVOGADA')
+    expect(banco.recebidos).toHaveLength(total)
+  })
+
+  it('o banco que manda pedir o token em outro lugar não é seguido', async () => {
+    const m = montar()
+    const { id } = await guardar(m, 'banco_a', arquivo(cert))
+    const [no_banco, no_boleto] = [banco.recebidos.length, boleto.recebidos.length]
+    for (const status of [301, 302, 307, 308]) {
+      noToken = { status, cabecalhos: { location: 'https://boleto.banco-a.com.br/token' }, corpo: JSON.stringify({ access_token: 'token-do-banco-abcdefgh' }) }
+      expect(await codigo(m.usar(pix(id)))).toBe('FALHA_DE_REDE')
+    }
+    expect(banco.recebidos.slice(no_banco).map((p) => p.caminho)).toEqual(Array(4).fill('/oauth/token'))
+    expect(boleto.recebidos).toHaveLength(no_boleto)
+  })
+
   it('a credencial vence com o certificado, ou antes se for dito, e o aviso fala do fornecedor, não de captura', async () => {
     let agora = new Date()
     const vence = new Date(Date.now() + 20 * 86_400_000)
@@ -158,6 +217,13 @@ describe('o certificado que o fornecedor emite', () => {
 })
 
 describe('a política', () => {
+  it('o token só é pedido num host da lista, e do mesmo ambiente do pedido', () => {
+    const em = (url_token: string, url = 'https://a.com.br/') => errosDaPolitica('x', { hosts: ['a.com.br', 'login.a.com.br'], hosts_teste: ['teste.a.com.br'], capacidades: { c: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'GET', url, autenticacao: [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token, pedido_do_token: 'basic_json' }] }] } } })
+    for (const u of ['https://a.com.br/token', 'https://login.a.com.br/token']) expect(em(u)).toEqual([])
+    expect(em('https://teste.a.com.br/token', 'https://teste.a.com.br/')).toEqual([])
+    for (const u of ['https://fora.com.br/token', 'http://a.com.br/token', 'https://a.com.br.fora.com.br/token', 'https://a.com.br:8443/token', 'https://a.com.br@fora.com.br/token', 'https://teste.a.com.br/token']) expect(em(u), u).toHaveLength(1)
+    expect(em('https://a.com.br/token', 'https://teste.a.com.br/')).toEqual(['x.c: o endereço do token é do outro ambiente'])
+  })
   const erros = (tipos: TipoCredencial[], autenticacao: Autenticacao[]) => errosDaPolitica('x', { hosts: ['a.com.br'], capacidades: { c: { servico: 'cobranca', tipos, pedidos: [{ metodo: 'GET', url: 'https://a.com.br/', autenticacao }] } } } satisfies PoliticaConector)
   it('só aceita o certificado de onde ele pode estar, e um por conexão', () => {
     expect(erros(['oauth'], [{ forma: 'mtls', emissor: 'fornecedor' }])).toEqual([])

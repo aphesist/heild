@@ -52,7 +52,7 @@ export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date;
   const senha = o.senha === undefined ? `senha-secreta-${Math.random().toString(36).slice(2, 10)}` : o.senha
   const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
   const t = certificado({
-    cn: o.sem_icp ? 'servidor qualquer' : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
+    cn: o.sem_icp ? (o.nome ?? 'servidor qualquer') : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
     emissor: ac,
     de: o.de,
     ate: o.ate,
