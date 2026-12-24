@@ -554,6 +554,8 @@ A `regra-numeros` recusa o `onMudar` que joga fora o "não vale" (`v !== null &&
 
 **Um widget não passa por cima do outro.** Quando um widget crescia, o de baixo deslizava até o lugar novo com atraso, e por cerca de um quarto de segundo os dois se cobriam (a WF-CRM mediu quadro a quadro). O mesmo acontecia ao mover, redimensionar, desfazer e arrastar. Agora ninguém desliza: todos mudam no mesmo quadro, e quem a pessoa fez mudar de lugar aparece já na posição final, com um esmaecido curto (sem ele, no movimento reduzido). A `prova-movimento` (nova) amostra cada quadro dessas ações no Início e no Fiscal, em quatro larguras, com e sem movimento reduzido, e acusa qualquer sobreposição. Na grade antiga ela acusa quase todas as cenas.
 
+**Tempo de rolagem sem depender da carga.** No `s09d`, a gaveta com 200 linhas é rolada do topo ao fim três vezes, o tempo é contado dentro da página e vale a melhor passada. Com a máquina ocupada deu cerca de 190 ms; com a página travada de propósito (`TRAVAR=1200`), reprova nas três.
+
 **O que as regras pegam, e o que passa.**
 
 | Forma | Quem pega |
