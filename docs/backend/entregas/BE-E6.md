@@ -63,7 +63,8 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
 | `HEILD_SEGREDO_TOKEN` | API, worker | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`). O worker do CRM lê a mesma configuração para assinar o cartão, e pede as duas também |
-| `HEILD_SEGREDO_CARTAO` | API, worker | Do #58: assina o cartão que nasce. **A mesma nos dois processos**, com 32 caracteres ou mais. Sem ela, o worker só sobe com `HEILD_WORKER_LOCAL=1` (`BE-MCP.md`) |
+| `HEILD_SEGREDO_CARTAO` | Só API | Do #58: assina o cartão que nasce. **O worker não sobe com ela no ambiente:** quem a tem assina um cartão em nome de qualquer um |
+| `HEILD_SEGREDO_CARTAO_SISTEMA` | API, worker | Assina o cartão que o sistema pede no worker (a resposta automática que virou cartão). **A mesma nos dois processos**, com 32 caracteres ou mais, e diferente da `HEILD_SEGREDO_CARTAO`. A API só a aceita com o sistema como quem pede e nas operações de `OPERACOES_DO_SISTEMA`: `conversa.responder` e `mensagem.enviar_modelo`. Fora do desenvolvimento, nem a API nem o worker sobem sem ela |
 | `HEILD_CARTAO_CHAVE_PRIVADA` | Só API | Do #65: sela a decisão, também a do cartão do CRM. O worker não sobe com ela no ambiente (`BE-E4A.md`) |
 | `HEILD_CARTAO_CHAVE_PUBLICA` | Worker | Do #65: confere a decisão. Obrigatória fora do desenvolvimento declarado |
 | `HEILD_WORKER_LOCAL=1` | Worker | Declara a máquina de desenvolvimento. Só vale com o banco na própria máquina, sem `NODE_ENV` de produção e sem `HEILD_AMBIENTE` |
@@ -132,6 +133,10 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar` (com `assunto`, nulo quando vai o da categoria), `whatsapp_cloud.janela`. Em `modelo_mensagem.salvar`, `assunto` é opcional: sem ele, o que havia é apagado |
+| Contato com dado que um integrante escreveu | `endereco_a_confirmar` e `nome_a_confirmar` em `conversa.obter` (o nome de quem escreveu, ou nulo) → `identidade.confirmar` (`setor`, `identidade_id`, `valor` como está no cadastro e, para confirmar o nome, `nome`). Só pessoa, na tela. Se o cadastro mudou: `ENDERECO_DIFERENTE` ou `NOME_DIFERENTE` |
+| A quem o cartão manda | Está no resumo. Separado, em `argumentos.para.texto.destino` (JSON) nos cartões do CRM e em `argumentos.para` nos dos procedimentos: `nome`, `canal`, `endereco` e `a_confirmar` (quem cadastrou o endereço novo). Se mudou antes de aprovar, volta `DESTINO_MUDOU`: recusar e pedir outro |
+| Cartão pedido pelo sistema | `pedido_por_tipo: "sistema"`, com o integrante em `argumentos.em_nome_de`. Decide-se como os outros |
+| Códigos novos em mensagem que falhou | `DESTINO_MUDOU`, `ENDERECO_A_CONFIRMAR`, `CARTAO_SEM_SELO` e `FORA_DO_APROVADO` |
 | Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. O assunto está em `argumentos.para.texto.assunto`, vazio no WhatsApp. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`); se o assunto mudou, `ASSUNTO_MUDOU`; se o arquivo, ou o nome dele, mudou, `ANEXO_MUDOU`; se o cliente foi arquivado, `CLIENTE_ARQUIVADO` (na pergunta frequente e na guia, `CARTAO_DESATUALIZADO`). Os campos que se corrigem vêm em `extras.edicao.editaveis`. No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir pede `argumentos_editados`, só com `texto` e `variaveis`: outro campo que mude é `CAMPO_NAO_EDITAVEL` (422), com o nome em `campo`. Repetir o pedido inteiro vale, e editar sem mudar nada é aprovar. No cartão da pergunta frequente, o texto da resposta está em `argumentos.texto` e é o único que se corrige; no da guia, nada se corrige: errado o tributo ou a competência, recuse. Com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
@@ -492,6 +497,38 @@ Testes em `pacotes/crm/testes/decima-revisao.test.ts`, com o motor, o cartão e 
 | Assunto do cliente que não passa na regra | O cartão mostra o padrão, que é o que sai. |
 | Sequências da migração | O acesso de `anon` e `authenticated` sai na própria migração. |
 
+## Oitava leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/decima-primeira-revisao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada correção, uma por vez, e conferi que o teste dela cai.
+
+**A regra dos itens 1 e 2:** o dado de contato que um integrante escreve não é confirmado até uma pessoa confirmar. Quem escreveu sai do registro de eventos, não de marca no cadastro (`pacotes/integrantes/src/contato.ts`). O assistente externo de alguém conta como integrante, e não confirma nada.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. O integrante cadastrava um telefone, e a guia ia sozinha para lá | Para endereço que um integrante criou ou mudou, nada dele sai sem cartão, ao pedir e na hora de sair. O cartão diz que o endereço é novo e quem o cadastrou. Aprovar vale para aquela mensagem; quem libera o endereço é uma pessoa, em `identidade.confirmar`, repetindo o endereço que leu. O caminho inteiro pela API está em `servidor/test/crm.test.ts`. |
+| 2. O nome que ele escrevia saía na mensagem automática | O nome fica de fora, em toda saudação, até uma pessoa confirmar (`identidade.confirmar` com `nome`) ou escrever o nome à mão. A marca `nome_de_integrante` deixou de existir. Um teste declara todas as colunas do contato e cai se nascer coluna nova; outro escreve "GOLPE" em todas as de texto e prova que nada chega ao provedor. |
+| 3. O cartão não dizia a quem vai | O resumo traz nome, canal e endereço, no cartão do CRM e no dos procedimentos. Se o contato ou o endereço muda antes de aprovar, o cartão não vale (`DESTINO_MUDOU`). Se o endereço muda depois, a mensagem não sai. O destinatário está nos argumentos, que o selo cobre. |
+| 4. O worker não conferia o selo antes de enviar | Mensagem nascida de cartão só sai depois de o worker conferir a decisão assinada e comparar com ela o texto, quem assina, o assunto, os anexos, o modelo e o destinatário (`pacotes/crm/src/aprovado.ts`). Sem chave, sem cartão ou sem selo, não sai (`CARTAO_SEM_SELO`); diferente do aprovado, também não (`FORA_DO_APROVADO`). |
+| 4. O worker tinha o segredo dos cartões | Agora ele recebe só o `HEILD_SEGREDO_CARTAO_SISTEMA`. O cartão que ele pede sai com o sistema como quem pede e diz, nos argumentos assinados, em nome de que integrante a ação roda. |
+| 5. A trava da resposta pronta lia o documento | Lê a mensagem do cliente. Sem o texto dela, uma pessoa decide. |
+| 6. Pergunta editada, ou outra mensagem sem resposta | Editada ou apagada antes do envio, a resposta vira cartão. Também vira se há outra mensagem do cliente sem resposta desde a última fala da equipe, mesmo de antes da pergunta. |
+| 7. Desarquivar soltava a que estava a caminho | O gatilho marca também as que estão `enviando` e `em_duvida`. Se ficar provado que não saíram, elas não saem mais. |
+| 8. O teste dos campos não via o arquivo que sobe à Meta | O teste confere tudo o que se escreve no fornecedor, em qualquer formato. Corpo que ele não sabe abrir o derruba. |
+| 9. Automática recusada em vez de virar cartão | A conversa que nasce de um `email.enviar` aprovado não leva a marca de assunto de integrante. A fala automática barrada pelo assunto vira cartão. |
+| 10. O log mascarava só a forma exata do endereço | A consulta de qualquer caminho sai mascarada. A chave do conector, no caminho, também: com outra caixa, barra dobrada ou escapada. |
+| 11. Direção e invisível no assunto | Recusados. Emoji composto continua valendo. |
+| 12. O cartão da fusão não dizia quem | "Fundir o lead X em Y". |
+| 13. A fusão devolvia o contato que alguém tinha tirado | A retirada feita por uma pessoa vale. |
+
+**Dois achados meus no caminho:**
+
+- Se o contato passasse a escrever de outro número, a mensagem já escrita iria para o novo. Ela vai para o endereço que tinha quando foi escrita.
+- Documento do tipo mensagem preso a uma fala do escritório respondia sozinho pelo texto do documento. Vai a cartão.
+
+**Limite:** na demonstração, a porta genérica aberta aceita gravar o contato com um evento escrito pela tela, e aí o registro não diz que ele mudou. Fora da demonstração a porta é fechada, e a escrita passa pela ferramenta, que sempre registra.
+
+**Cartões e mensagens de antes:** o cartão pendente que não diz a quem vai, e a mensagem que já estava na fila, não saem depois desta versão. Quem aprovou ou escreveu é avisado. Nada disto roda em produção ainda.
+
 ## Junção com a fundação (BE-SYNC)
 
 Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor/test/crm.test.ts`. Retirei as correções do cartão, do aviso e da mensagem, uma por vez, e conferi que o teste de cada uma cai.
@@ -536,7 +573,7 @@ O `backend` em `b4ad4c5` traz também o Timesheet (#66) e a extensão (#81). Tes
 | Assinatura | O cartão do CRM nasce assinado por `assinarCartao`, a função do executor, que cobre o id, o prazo, o pedido, quem pediu e quem decide. A decisão confere. Cartão plantado no banco, copiado ou mudado não executa (`CARTAO_ALTERADO`) e fica no log (`CARTAO_SEM_ASSINATURA`). Recusar o tira da fila, e nada do que ele guarda é lido nem vai à trilha. |
 | Como o CRM recebe a função | Por `extensaoCrm({ assinatura })`, obrigatória: o pacote não lê a configuração da API. Quem liga é `servidor/src/b2.ts` e o worker do CRM. |
 | Cartões do CRM pendentes na subida | Deixam de valer, como os do executor: recusar e pedir de novo. |
-| Segredo no worker | `pacotes/crm/testes/worker.test.ts`: o processo de verdade não sobe sem `HEILD_SEGREDO_CARTAO` com `NODE_ENV=production` nem com o banco em outra máquina. |
+| Segredo no worker | `pacotes/crm/testes/worker.test.ts`: o processo de verdade não sobe sem o segredo dos cartões (hoje `HEILD_SEGREDO_CARTAO_SISTEMA`) com `NODE_ENV=production` nem com o banco em outra máquina. |
 | Edição nos cartões do CRM | Só `texto` e `variaveis`, pela `campoNaoEditavel` do domínio. Dentro das variáveis, id, CNPJ, CPF e chave também não mudam. |
 | Edição nos cartões da fábrica (`escolha.ts`) | A fábrica declara só `texto`, e só no procedimento que tem texto ao cliente. A escolha (pergunta, tributo, competência, conta), o documento e os `extras` ficam fechados. |
 | `GES-FAQ-RESPONDER` v4 | O texto da resposta saiu de `extras.resposta`, que a tela não mostra, para `texto`. Versão nova porque a conta dos argumentos mudou; a v3 continua carregada para as execuções em andamento, sem edição. Testes em `envio.test.ts`, `setima-revisao.test.ts` e `oitava-revisao.test.ts`. |
@@ -651,6 +688,10 @@ Segui com estas decisões para não parar:
 21. **Cliente fundido com mensagem na fila:** ela é cancelada, com aviso, em vez de seguir para o cliente que fica. O texto foi escrito com o cadastro antigo.
 22. **Quem guarda redação sem gerir o setor** deixa em rascunho. Só quem gere, ou o Administrador, faz a frase valer na hora.
 23. **Assunto que o cliente escreveu e não passa na regra** dá lugar ao padrão, para não travar a resposta.
+24. **`identidade.confirmar`** é nome novo: confirma o endereço e, se a pessoa disser, o nome.
+25. **Quem escreve de um endereço não confirmado** recebe o atendimento da hora (saudação, menu, fora do horário), sem o nome do contato. O resto pede uma pessoa.
+26. **O que uma pessoa escreve à mão** sai para endereço não confirmado, sem cartão: ela está vendo a conversa.
+27. **`HEILD_SEGREDO_CARTAO_SISTEMA`** foi implementado aqui, em `servidor/src/executor/assinatura.ts`, porque a BE-E7B ainda não tinha o mecanismo no #64. Quem entrar depois acrescenta as suas operações a `OPERACOES_DO_SISTEMA`.
 
 ## O que falta
 
@@ -678,7 +719,8 @@ Segui com estas decisões para não parar:
 - `servidor/src/app.ts`: cartão do CRM, dados do pedido (IP, navegador, chave) e registro das rotas. `servidor/src/b2.ts`: extensão e procedimento. Novo: `servidor/src/crm.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as 12 tabelas. `app/src/nucleo/repositorios/index.ts`: o texto do evento da mensagem. Os dois a pedido da coordenação.
 - `app/src/ambiente/loja.tsx` (autorizado pela coordenação) e `servidor/src/executor/linhas.ts`: descritos em "Junção com a leva 2 da fundação". Os dois são da BE-SYNC.
-- `servidor/test/partida.test.ts`: o caso sem `HEILD_SEGREDO_CARTAO`.
+- `servidor/test/partida.test.ts`: os casos sem `HEILD_SEGREDO_CARTAO` e sem `HEILD_SEGREDO_CARTAO_SISTEMA`.
+- `servidor/src/executor/assinatura.ts` e `servidor/src/config.ts`: a chave do sistema e a exigência dela na partida. `servidor/src/app.ts`: o log sem consulta. `.github/workflows/backend-nuvem.yml`: o segredo novo, sorteado por execução.
 - `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `package.json`, `package-lock.json`: o pacote novo.
 - `.github/workflows/backend.yml`: um passo de teste.
 - `pacotes/integrantes` (B3), a pedido da coordenação:
@@ -696,6 +738,7 @@ Segui com estas decisões para não parar:
   - `src/escolha.ts`, `src/setores/atendimento.ts` e `src/integrantes.ts`: o campo `texto`, `editaveis` e a v4 da pergunta frequente.
   - `src/base-perguntas.ts`, `src/setores/atendimento.ts`, `src/metas.ts` e `src/extensao.ts`: as outras redações da pergunta e as duas ferramentas delas; a trava por comparação no lugar da gramática.
   - `src/escolha.ts`: a mensagem leva o id da que a motivou. `src/horario.ts`: `semVariaveis`. `src/setores/triagem-conversa.ts`: o nome de contato escrito por integrante não é usado, e o texto de fora do horário ruim dá lugar ao fixo.
+  - `src/contato.ts` (novo): quem escreveu o nome e o endereço, pelo registro de eventos. `src/saida-cliente.ts`: o destinatário. `src/escolha.ts`, `src/setores/atendimento.ts`, `src/setores/triagem.ts` e `src/setores/triagem-conversa.ts`: o cartão diz a quem vai, a pergunta é lida da mensagem e o nome não confirmado não sai.
   - `testes/envio.test.ts`, `testes/setores.test.ts` e `testes/triagem.test.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; em `falhar`, o aviso a quem aprovou ou, se já saiu, a quem gere o setor, que vale para todo procedimento; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria.
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
