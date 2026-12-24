@@ -20,12 +20,13 @@ type AbertoDoFornecedor = { aberto: CertificadoAberto; dados: DadosDoFornecedor 
 
 /**
  * Abre o certificado numa thread à parte, com prazo e memória contados. Um arquivo feito para gastar
- * processador prende só a thread dele, e por poucos segundos: o cofre segue atendendo.
+ * processador prende só a thread dele, e por poucos segundos: o cofre segue atendendo. Devolve os que
+ * servem, o melhor primeiro.
  */
-export async function abrirPfx(pfx: Buffer, senha: string, prazo_ms = PRAZO_MS): Promise<Aberto> {
-  const r = await naVez<Aberto>({ icp: { pfx: new Uint8Array(pfx), senha } }, prazo_ms)
-  r.dados.titular_documento = soDocumento(r.dados.titular_documento)
-  return r
+export async function abrirPfx(pfx: Buffer, senha: string, prazo_ms = PRAZO_MS): Promise<Aberto[]> {
+  const abertos = await naVez<Aberto[]>({ icp: { pfx: new Uint8Array(pfx), senha } }, prazo_ms)
+  for (const { dados } of abertos) dados.titular_documento = soDocumento(dados.titular_documento)
+  return abertos
 }
 
 /** O certificado que o fornecedor emitiu, com o mesmo cuidado. */

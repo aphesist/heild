@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
-import { CHAMADORES, errosDaPolitica, type ArquivoDoFornecedor, type Autenticacao, type ErroCofre, type PedidoUso, type PoliticaConector, type TipoCredencial } from '../src/index.ts'
+import { CHAMADORES, errosDaPolitica, GuardaMemoria, type ArquivoDoFornecedor, type Autenticacao, type ErroCofre, type PedidoUso, type PoliticaConector, type TipoCredencial } from '../src/index.ts'
+import { conferirCadeia } from '../src/cadeia.ts'
 import { abrirCertificadoDoFornecedor } from '../src/pfx.ts'
 import { gerarA1, servidorHttps, type A1DeTeste, type PedidoRecebido, type RespostaSimulada } from './a1.ts'
-import { cartao, conectarTeste, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
+import { cartao, conectarTeste, doCliente, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
 
 /** O certificado que o fornecedor emite para a conta do escritório (Efí Pix, Inter), guardado junto do id e do segredo. */
 const sql = conectarTeste()
@@ -119,6 +120,8 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await frase(enviar(arquivo(gerarA1({ cnpj: CNPJ, sem_icp: true }))))).toContain('ICP-Brasil')
     expect(await frase(enviar(arquivo(gerarA1({ cnpj: CNPJ, do_banco: 'cliente', de: new Date(Date.now() + 5 * 86_400_000) }))))).toContain('só começa a valer em')
     expect(await frase(enviar(arquivo(gerarA1({ cnpj: CNPJ, do_banco: 'autoridade' }))))).toContain('quem emite')
+    // Marcado como autoridade, mesmo sem poder assinar outros.
+    expect(await frase(enviar(par(gerarA1({ cnpj: CNPJ, do_banco: 'marcado' }))))).toContain('quem emite')
     expect(await frase(enviar(arquivo(gerarA1({ cnpj: CNPJ, do_banco: 'servidor' }))))).toContain('não serve para se apresentar')
     expect(await frase(enviar(par(cert, a1.chave_pem)))).toContain('não é a deste certificado')
     expect(await frase(enviar(par(gerarA1({ cnpj: CNPJ, do_banco: 'cliente', bits: 1024 }))))).toContain('2048')
@@ -245,6 +248,120 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await codigo(m.usar(pix(id)))).toBe('passou')
   })
 
+  it('o 403 repetido derruba o token, um só não, e a permissão que falta sempre não faz pedir token sem parar', async () => {
+    let agora = new Date()
+    const m = montar({ agora: () => agora })
+    const { id } = await guardar(m, 'banco_a', arquivo(cert))
+    const tokens = () => banco.recebidos.filter((p) => p.caminho === '/oauth/token').length
+    const antes = tokens()
+    const pedir = async (status: number | null) => ((noPedido = status ? { status } : null), await m.usar(pix(id)), tokens() - antes)
+    expect([await pedir(null), await pedir(403), await pedir(null), await pedir(403)]).toEqual([1, 1, 1, 1])
+    // Este é o segundo seguido: vai com o token de antes, e o próximo pede outro.
+    expect([await pedir(403), await pedir(null), await pedir(null)]).toEqual([1, 2, 2])
+    // Dentro de dez minutos, por mais 403 que venham, com ou sem sucesso no meio, não pede de novo.
+    expect([await pedir(403), await pedir(403), await pedir(403), await pedir(null), await pedir(403), await pedir(403), await pedir(403)]).toEqual(Array(7).fill(2))
+    agora = new Date(agora.getTime() + 10 * 60_000)
+    expect([await pedir(403), await pedir(403), await pedir(403), await pedir(403)]).toEqual([2, 3, 3, 3])
+    // O 401 continua derrubando na hora.
+    expect([await pedir(401), await pedir(null)]).toEqual([3, 4])
+  })
+
+  it('revogada, trocada, sem o serviço no termo ou com a conexão parada enquanto o token era pedido: o pedido não sai', async () => {
+    const m = montar()
+    const pedidos = () => banco.recebidos.filter((p) => p.caminho === '/cob').length
+    const token = { corpo: JSON.stringify({ access_token: 'token-do-banco-abcdefgh', expires_in: 3600 }) }
+    const noMeio = async (id: string, f: () => Promise<unknown>) => {
+      const chamou = new Promise<void>((ok) => (noToken = { ...token, get segurar() { return (ok(), acabou) } }))
+      const acabou = chamou.then(f)
+      const antes = pedidos()
+      const r = await codigo(m.usar(pix(id)))
+      noToken = null
+      expect(pedidos()).toBe(antes)
+      const [u] = await comEscritorio(sql, s.esc, (tx) => tx`select situacao, codigo from credencial_uso order by criado_em desc, id desc limit 1`)
+      return [r, u!.situacao, u!.codigo]
+    }
+    const { id } = await guardar(m, 'banco_a', arquivo(cert))
+    expect(await noMeio(id, () => m.credenciais.revogar(admin, { credencial_id: id, motivo: 'saiu do escritório' }))).toEqual(['CREDENCIAL_REVOGADA', 'negado', 'CREDENCIAL_REVOGADA'])
+    const outra = await guardar(m, 'banco_a', arquivo(cert))
+    expect(await noMeio(outra.id, () => guardar(m, 'banco_a', arquivo(cert)))).toEqual(['CREDENCIAL_REVOGADA', 'negado', 'CREDENCIAL_REVOGADA'])
+    const semServico = await guardar(m, 'banco_a', arquivo(cert))
+    expect(await noMeio(semServico.id, () => m.credenciais.vincular(admin, { credencial_id: semServico.id, servicos_autorizados: ['captura'], termo_versao: 'v1' }))).toEqual(['SERVICO_NAO_AUTORIZADO', 'negado', 'SERVICO_NAO_AUTORIZADO'])
+    const terceira = await guardar(m, 'banco_a', arquivo(cert))
+    expect(await noMeio(terceira.id, () => sql`update conexao set situacao = 'pausada' where escritorio_id = ${s.esc} and id = 'cx-banco_a'`)).toEqual(['CREDENCIAL_INCOMPATIVEL', 'negado', 'CREDENCIAL_INCOMPATIVEL'])
+  })
+
+  it('revogada enquanto o cofre lia o segredo: nem o pedido nem o token saem, com ele guardado ou não', async () => {
+    let noMeio: (() => Promise<unknown>) | null = null
+    const guarda = new (class extends GuardaMemoria {
+      override async ler(ref: string) {
+        const lido = await super.ler(ref)
+        await noMeio?.()
+        return lido
+      }
+    })()
+    const m = montar({ guarda })
+    for (const guardado of [true, false]) {
+      const { id } = await guardar(m, 'banco_a', arquivo(cert))
+      if (guardado) await m.usar(pix(id))
+      const antes = banco.recebidos.length
+      noMeio = () => m.credenciais.revogar(admin, { credencial_id: id, motivo: 'saiu do escritório' })
+      expect(await codigo(m.usar(pix(id)))).toBe('CREDENCIAL_REVOGADA')
+      noMeio = null
+      expect(banco.recebidos).toHaveLength(antes)
+    }
+  })
+
+  it('renovado com a mesma chave: do arquivo com o velho e o novo, fica o que vale', async () => {
+    const m = montar()
+    const velho = { de: new Date('2024-01-01'), ate: new Date('2025-01-01') }
+    const futuro = { de: new Date(Date.now() + 30 * 86_400_000), ate: new Date(Date.now() + 900 * 86_400_000) }
+    for (const junto_de of [velho, futuro]) {
+      const c = gerarA1({ cnpj: CNPJ, do_banco: 'cliente', senha: '', junto_de })
+      for (const certificado of [arquivo(c), par(c)]) {
+        const { id } = await guardar(m, 'banco_a', certificado)
+        expect(texto(await m.usar(pix(id)))).toContain('atendido')
+      }
+      const { aberto } = await abrirCertificadoDoFornecedor(par(c))
+      expect(aberto.certificados_pem).toHaveLength(1)
+      expect(await codigo(m.cofre.depositar(doCliente(s), { tipo: 'a1_cliente', ...((a) => ({ pfx: a.pfx, senha: a.senha }))(gerarA1({ cnpj: s.cnpj, junto_de })) }))).toBe('passou')
+    }
+  })
+
+  it('de vários da mesma chave, fica o que serve para se apresentar e que o banco emitiu, e não o que dura mais', async () => {
+    const ate = new Date(Date.now() + 900 * 86_400_000)
+    for (const junto_de of [{ ate, como: 'servidor' }, { ate, como: 'marcado' }, { ate, de_si: true }] as const) {
+      const c = gerarA1({ cnpj: CNPJ, do_banco: 'cliente', senha: '', junto_de })
+      for (const x of [arquivo(c), par(c)]) {
+        const { dados } = await abrirCertificadoDoFornecedor(x)
+        expect(dados.emissor, JSON.stringify(junto_de)).toBe('AC BANCO DE TESTE')
+        expect(dados.valido_ate.getTime()).toBeLessThan(ate.getTime() - 86_400_000)
+      }
+    }
+  })
+
+  it('a cadeia não sobe por assinatura SHA-1 nem MD5, também na RSA-PSS, em que o resumo vem à parte', () => {
+    const pasta = mkdtempSync(path.join(tmpdir(), 'heild-cadeia-'))
+    const openssl = (...a: string[]) => execFileSync('openssl', a, { cwd: pasta, stdio: 'pipe' })
+    const ler = (f: string) => readFileSync(path.join(pasta, f), 'utf8')
+    try {
+      writeFileSync(path.join(pasta, 'ca'), 'basicConstraints=CA:TRUE\nkeyUsage=keyCertSign\n')
+      openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'raiz.key', '-out', 'raiz.crt', '-days', '30', '-subj', '/CN=RAIZ')
+      for (const n of ['meio', 'titular']) openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', `${n}.key`, '-out', `${n}.csr`, '-subj', `/CN=${n}`)
+      const pss = ['-sigopt', 'rsa_padding_mode:pss']
+      const sobe = (doMeio: string[], doTitular: string[]) => {
+        openssl('x509', '-req', '-in', 'meio.csr', '-CA', 'raiz.crt', '-CAkey', 'raiz.key', '-set_serial', '2', '-days', '20', '-extfile', 'ca', '-out', 'meio.crt', ...doMeio)
+        openssl('x509', '-req', '-in', 'titular.csr', '-CA', 'meio.crt', '-CAkey', 'meio.key', '-set_serial', '3', '-days', '20', '-out', 'titular.crt', ...doTitular)
+        return conferirCadeia([ler('titular.crt'), ler('meio.crt')], [ler('raiz.crt')], new Date(Date.now() + 1_000))
+      }
+      expect([sobe(['-sha256'], ['-sha256']), sobe(['-sha256'], ['-sha256', ...pss])]).toEqual(['ok', 'ok'])
+      expect([sobe(['-sha256'], ['-sha1']), sobe(['-sha256'], ['-md5']), sobe(['-sha256'], ['-sha1', ...pss])]).toEqual(Array(3).fill('assinatura_fraca'))
+      // Na intermediária também.
+      expect(sobe(['-sha1'], ['-sha256'])).toBe('assinatura_fraca')
+    } finally {
+      rmSync(pasta, { recursive: true, force: true })
+    }
+  })
+
   it('a resposta torta do token, que repete o pedido, não chega a quem pediu', async () => {
     const m = montar()
     const { id } = await guardar(m, 'banco_b', arquivo(cert))
@@ -290,6 +407,8 @@ describe('o certificado que o fornecedor emite', () => {
     await conexao('producao')
     expect(await frase(usar(teste, 'api'))).toBe('Esta credencial é da conta de teste, e a conexão está em produção.')
     expect(boleto.recebidos).toHaveLength(antes)
+    // Na trilha, é recusa do cofre, e não falha do banco.
+    expect((await comEscritorio(sql, s.esc, (tx) => tx`select situacao, codigo from credencial_uso where credencial_id = ${teste}`))).toEqual([{ situacao: 'negado', codigo: 'CREDENCIAL_INCOMPATIVEL' }])
     await conexao('teste')
     expect(await codigo(usar(teste, 'teste'))).toBe('passou')
   })
