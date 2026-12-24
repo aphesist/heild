@@ -268,7 +268,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     avisos: list = []
     # O que do arquivo não foi lido com certeza: quem decide sozinho pela leitura espera uma pessoa.
     faltou: set = set()
-    extrato, mini = None, False
+    extrato, mini, parece_extrato = None, False, False
     if tipo == "application/pdf":
         texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos, faltou)
         campos, tipo_doc, confianca = extrair(texto)
@@ -287,6 +287,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
             extrato = lido
         elif linhas >= 3 and (tipo_doc not in ("holerite", "folha") or titulo or re.search(r"\bsaldo (?:anterior|do dia)\b", simples(texto))):
             confianca = min(confianca, 0.5) if tipo_doc not in ("holerite", "folha") else confianca
+            parece_extrato = True
             avisos.append(f"O arquivo tem {linhas} linhas com data e valor, como um extrato, mas parece ser outro documento: confira o tipo")
         if extrato and lidas < paginas:
             # O saldo final é o da última página, que não foi lida.
@@ -313,6 +314,11 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     if tipo != "application/pdf" and tipo_doc in ("holerite", "folha") and not pessoal:
         # O arquivo que cita a folha sem ser uma: o tipo é o que sobra.
         tipo_doc, confianca = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
+    if tipo_doc == "guia" and confianca < 0.8 and not (pessoal or extrato or parece_extrato):
+        # A GPS "sobre a folha de pagamento" empatava com a folha, e a estrutura já disse que ela não é uma.
+        # Se há pessoa no papel, o limiar fraco (`achar_pessoa`) continua a segurar.
+        outro, certeza = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
+        confianca = certeza if outro == "guia" else confianca
     if len(texto) > TETO_TEXTO:
         faltou.add("texto_cortado")
     if extrato:

@@ -92,6 +92,12 @@ FRACO = {
     "gps da empresa": (["Guia da Previdência Social - GPS", EMPRESA, "Valor do INSS sobre a remuneração dos empregados 1.200,00"], "guia", None),
     "fgts sem nomes": (["GRF - GUIA DE RECOLHIMENTO DO FGTS", EMPRESA, "Qtde trabalhadores 3 Remuneração 5.432,65 Total a recolher 434,61"], "guia", None),
     "certidao": (["CERTIDÃO NEGATIVA DE DÉBITOS", EMPRESA], "certidao", None),
+    "gps que diz folha de pagamento": (["Guia da Previdência Social - GPS", EMPRESA, "Valor do INSS sobre a folha de pagamento 1.200,00"], "guia", None),
+    "gps sobre a folha com os nomes": (["Guia da Previdência Social - GPS", EMPRESA, "Valor do INSS sobre a folha de pagamento 1.200,00", "JOAO DA SILVA 160,00", "MARIA SOUZA 180,00"], "guia", "lista_de_pessoas"),
+    "gps sobre a folha com um nome": (["Guia da Previdência Social - GPS", EMPRESA, "Valor do INSS sobre a folha de pagamento 1.200,00", "JOAO DA SILVA 160,00"], "guia", "vocabulario"),
+    "fgts de cnpj alfanumerico": (["GFD - Guia do FGTS Digital", "CNPJ 12.ABC.345/01DE-35 PADARIA SOL", "Quantidade de trabalhadores 7 Total a recolher 994,61"], "guia", None),
+    "darf da raiz alfanumerica": (["Documento de Arrecadação de Receitas Federais", "CNPJ 12.ABC.345 PADARIA SOL", "1138 CP PATRONAL - EMPREGADOS/AVULSOS 2.340,00"], "guia", None),
+    "darf sem dizer de quem": (["Documento de Arrecadação de Receitas Federais", "1138 CP PATRONAL - EMPREGADOS/AVULSOS 2.340,00"], "guia", "vocabulario"),
 }
 
 

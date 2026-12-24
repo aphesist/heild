@@ -589,6 +589,28 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 
 **O custo do limiar fraco.** Dos 50 comuns da revisão, o leitor confirmava 28 sozinho e confirma **13**; os outros 15 esperam a equipe dizer o tipo antes de chegar a quem tem acesso parcial. Nos cinco conjuntos juntos (297 comuns), eram 145 e ficaram 54. Dos 268 de pessoal, nenhum é confirmado. O que mais passa a esperar: extrato de banco (cita salário, vale ou nome de gente), contrato com CPF dos sócios, recibo e nota para pessoa física, balancete e DRE com a linha de salários.
 
+O que deixou de chegar sozinho, por tipo. "Confirmava" é o que o leitor confirmava antes do limiar fraco; o motivo é o primeiro sinal achado no papel:
+
+| Tipo que o leitor achou | Confirmava | Espera a equipe | Por palavra | Por lista de pessoas com valor | Por CPF | Na revisão (50) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Extrato de banco ou razão | 69 | 47 | 25 | 20 | 2 | 4 de 7 |
+| Guia de tributo da empresa | 22 | 2 | 2 | 0 | 0 | 1 de 6 |
+| Outra coisa que o leitor chama de guia | 7 | 7 | 3 | 0 | 4 | 2 de 2 |
+| Nota fiscal | 12 | 10 | 5 | 0 | 5 | 2 de 3 |
+| Contrato | 10 | 8 | 0 | 0 | 8 | 2 de 3 |
+| Balancete e DRE | 10 | 9 | 9 | 0 | 0 | 2 de 2 |
+| Certidão | 7 | 2 | 0 | 0 | 2 | 0 de 2 |
+| Recibo | 5 | 4 | 0 | 0 | 4 | 1 de 2 |
+| Procuração | 2 | 2 | 0 | 0 | 2 | 1 de 1 |
+| Cartão do CNPJ | 1 | 0 | 0 | 0 | 0 | 0 de 0 |
+| **Soma** | **145** | **91** | **44** | **20** | **27** | **15 de 28** |
+
+O boleto não está na lista: o leitor não tem esse tipo, e ele já esperava a equipe antes.
+
+**A guia da empresa chega.** Nenhuma guia de tributo com o CNPJ ou a razão social da empresa ficou presa: as 20 dos conjuntos chegam, com DAS, DARF, GPS e FGTS que falam de empregados e de salários. As 2 presas (uma GPS e um DARF previdenciário) não dizem de quem são. As outras 7 são a guia da contribuição sindical, o DARF de uma pessoa, o DAE do empregado doméstico, o recibo da DCTFWeb com o CPF de quem transmitiu, uma circular e duas listas de contas pagas.
+
+A exceção é da guia de arrecadação que traz a empresa, não traz pessoa nem CPF e não é de autônomo ou doméstico. O leitor não sabe quem é o cliente: ele olha se há empresa no papel, e não se o CNPJ é o do cadastro. Dois casos fora dos conjuntos ficavam presos e foram corrigidos depois do `f669a64d`: a GPS "sobre a **folha de pagamento**", que empatava com o tipo folha e saía com confiança 0,60, e a guia de empresa com **CNPJ alfanumérico**. Continua esperando a equipe a guia (DARF, GPS ou FGTS) do empresário individual cujo nome vem sozinho numa linha, porque ele é igual ao nome de um empregado, e qualquer guia com o CPF do responsável.
+
 **O que ainda escapa.** O papel de pessoal sem CPF, sem duas pessoas com valor e sem nenhuma palavra da lista, que o leitor tome por outro tipo (um recibo que só diz "referente ao combinado"), chega ao acesso parcial. Está nas condições do piloto (seção 9).
 
 ## 3. Como rodar

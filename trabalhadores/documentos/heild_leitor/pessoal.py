@@ -392,8 +392,8 @@ CITA = re.compile(r"\b(?:" + "|".join(re.escape(_borrado(x.rstrip("$"))) + (r"\b
 NAO_CITA = re.compile(_borrado("ponto") + r" (?:de (?:" + "|".join(_borrado(x) for x in ("venda", "encontro", "partida", "referencia", "atendimento", "vista", "equilibrio")) + ")|" + _borrado("comercial") + "|" + _borrado("facultativo") + ")|" + _borrado("dispensa") + r" (?:de|da) (?:" + "|".join(_borrado(x) for x in ("licitac", "emiss", "retenc", "apresent", "alvara", "autentic", "reconhec")) + ")")
 # A guia de tributo da empresa: fala de empregados e de salários em bloco, sem dizer de quem.
 ARRECADACAO = re.compile(r"documento de arrecadacao|\bdarf\b|\bdas\b|\bdae\b|\bgare\b|guia da previdencia social|\bgps\b|guia do fgts|\bfgts digital\b|\bgfd\b|\bgrf\b")
-# Quem paga é empresa: o CNPJ, inteiro ou só a raiz, ou a razão social. E não é o autônomo, que se identifica pelo NIT.
-DE_EMPRESA = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}|\bcnpj\b\D{0,30}\d{2}\.\d{3}\.\d{3}|\b(?:ltda|eireli|epp|s[./]a)\b")
+# Quem paga é empresa: o CNPJ (numérico ou alfanumérico), inteiro ou só a raiz, ou a razão social. E não é o autônomo, que se identifica pelo NIT.
+DE_EMPRESA = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}|\b[0-9a-z]{2}\.[0-9a-z]{3}\.[0-9a-z]{3}/[0-9a-z]{4}-\d{2}\b|\bcnpj\b\D{0,30}\d{2}\.\d{3}\.\d{3}|\bcnpj\b\W{0,10}[0-9a-z]{2}\.[0-9a-z]{3}\.[0-9a-z]{3}\b|\b(?:ltda|eireli|epp|s[./]a)\b")
 DE_AUTONOMO = re.compile(r"\b(?:nit|pis|pasep|nis|autonomo|domestic\w*)\b")
 
 
