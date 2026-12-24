@@ -17,10 +17,9 @@ const COB = { producao: 'https://cobrancas.api.efipay.com.br', teste: 'https://c
 const PIX = { producao: 'https://pix.api.efipay.com.br', teste: 'https://pix-h.api.efipay.com.br' }
 const cob = (x: ContextoConector) => COB[x.ambiente]
 const pix = (x: ContextoConector) => PIX[x.ambiente]
-const pedidosCob = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(COB), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/v1/authorize` }], p)
-// A API Pix exige também o certificado que a Efí emite para a conta (mTLS), e o cofre só apresenta
-// certificado ICP-Brasil (A1): enquanto não guardar o da Efí, o Pix não passa lá. Está em `a_confirmar`.
-const pedidosPix = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(PIX), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/oauth/token` }], p)
+const pedidosCob = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(COB), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/v1/authorize`, pedido_do_token: 'basic_json' }], p)
+// A API Pix exige também o certificado que a Efí emite para a conta (mTLS). Só o worker o apresenta.
+const pedidosPix = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(PIX), (r) => [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: `${r}/oauth/token`, pedido_do_token: 'basic_json' }], p)
 
 const Configuracao = z
   .object({
@@ -58,7 +57,7 @@ export const efi: Provedor = {
     id: 'cobranca_efi', nome: 'Efí', versao_api: 'Cobranças v1, Pix v2', hosts: ['cobrancas.api.efipay.com.br', 'pix.api.efipay.com.br'], hosts_teste: ['cobrancas-h.api.efipay.com.br', 'pix-h.api.efipay.com.br'],
     credenciais: ['oauth'], modo_teste: 'sandbox', configuracao: Configuracao,
     // O roteiro do ensaio está em BE-E7B.md. Até lá, só em teste.
-    a_confirmar: 'falta conferir na homologação o caminho e os valores da consulta do aviso de boleto, o formato de erro da API Cobranças e o CNPJ do devedor no Pix, e o cofre ainda não guarda o certificado que a Efí emite para a API Pix',
+    a_confirmar: 'falta conferir na homologação o caminho e os valores da consulta do aviso de boleto, o formato de erro da API Cobranças e o CNPJ do devedor no Pix',
     pedidos: {
       emitir: [...pedidosPix(['PUT', '/v2/cobv/{txid}']), ...pedidosCob(['POST', '/v1/charge/one-step'])],
       procurar: pedidosPix(['GET', '/v2/cobv/{txid}']),

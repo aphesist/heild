@@ -137,7 +137,8 @@ export class EfiSimulado {
   http: Http = async (p) => {
     const u = new URL(p.url)
     if (!p.autenticacao.some((a) => a.forma === 'oauth2_cliente')) return resposta(401, { error: 'invalid_client' })
-    // A de verdade exige também o certificado da conta no host do Pix (mTLS), que o cofre ainda não guarda: `a_confirmar`.
+    // Só o host do Pix exige o certificado que a Efí emite para a conta, e os dois hosts pedem o token em JSON.
+    if (u.pathname.startsWith('/v2/') !== p.autenticacao.some((a) => a.forma === 'mtls' && a.emissor === 'fornecedor') || !p.autenticacao.some((a) => a.forma === 'oauth2_cliente' && a.pedido_do_token === 'basic_json')) return resposta(401, { error: 'invalid_client' })
     const rec = /^\/v2\/pix\/(\w+)$/.exec(u.pathname)
     if (rec) return this.recebidos.has(rec[1]!) ? resposta(200, this.recebidos.get(rec[1]!)) : resposta(404, { nome: 'pix_nao_encontrado', mensagem: 'Nenhum Pix encontrado' })
     const cobv = /^\/v2\/cobv\/(\w+)$/.exec(u.pathname)
@@ -188,6 +189,7 @@ export class InterSimulado {
   }
   http: Http = async (p) => {
     const u = new URL(p.url)
+    if (!p.autenticacao.some((a) => a.forma === 'mtls' && a.emissor === 'fornecedor') || !p.autenticacao.some((a) => a.forma === 'oauth2_cliente' && a.pedido_do_token === 'formulario')) return resposta(401, { error: 'invalid_client' })
     if (p.metodo === 'POST' && u.pathname === '/cobranca/v3/cobrancas') {
       const v = z.object({ seuNumero: z.string().max(15), valorNominal: z.number(), dataVencimento: DataIso, numDiasAgenda: z.number(), pagador: z.looseObject({ cpfCnpj: z.string(), tipoPessoa: z.enum(['FISICA', 'JURIDICA']), nome: z.string() }), multa: z.looseObject({}).optional(), mora: z.looseObject({}).optional() }).strict().parse(corpoDe(p))
       const id = `sol-${this.cobrancas.size + 1}`

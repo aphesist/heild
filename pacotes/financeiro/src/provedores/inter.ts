@@ -14,9 +14,8 @@ import { conectorDeCobranca, depoisDeCriar, exigir, naoConfirmado, nosDoisAmbien
  */
 const RAIZES = { producao: 'https://cdpj.partners.bancointer.com.br', teste: 'https://cdpj-sandbox.partners.uatinter.co' }
 const raiz = (x: ContextoConector) => RAIZES[x.ambiente]
-// O Inter exige também o certificado que ELE emite para a conta (mTLS), e o cofre só apresenta certificado
-// ICP-Brasil (A1): enquanto não guardar o do banco, nenhum pedido passa no Inter. Está em `a_confirmar`.
-const pedidos = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(RAIZES), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/oauth/v2/token`, escopo: 'boleto-cobranca.read boleto-cobranca.write' }], p)
+// O Inter exige também o certificado que ele emite para a conta (mTLS). Só o worker o apresenta.
+const pedidos = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(RAIZES), (r) => [{ forma: 'mtls', emissor: 'fornecedor' }, { forma: 'oauth2_cliente', url_token: `${r}/oauth/v2/token`, escopo: 'boleto-cobranca.read boleto-cobranca.write', pedido_do_token: 'formulario' }], p)
 const Configuracao = z.object({ conta_corrente: z.string().regex(/^\d{1,20}$/).optional() }).strict()
 const cabecalhos = (x: ContextoConector): Record<string, string> => {
   const c = Configuracao.parse(x.configuracao).conta_corrente
@@ -40,7 +39,7 @@ export const inter: Provedor = {
   cabecalho_segredo: null,
   conector: conectorDeCobranca({
     id: 'cobranca_inter', nome: 'Banco Inter', versao_api: 'Cobrança v3 (não conferida)', hosts: ['cdpj.partners.bancointer.com.br'], hosts_teste: ['cdpj-sandbox.partners.uatinter.co'], credenciais: ['oauth'], modo_teste: 'sandbox', configuracao: Configuracao,
-    a_confirmar: 'a documentação do Inter não pôde ser lida (endereços, campos e situações), e o cofre ainda não guarda o certificado que o banco emite',
+    a_confirmar: 'a documentação do Inter não pôde ser lida (endereços, campos e situações)',
     pedidos: {
       emitir: pedidos(['POST', '/cobranca/v3/cobrancas'], ['GET', '/cobranca/v3/cobrancas/{id}']),
       procurar: [],

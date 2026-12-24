@@ -124,7 +124,7 @@ Antes de qualquer provedor:
 
 ### Efí
 
-1. Cadastrar a aplicação com escopos de Cobranças e Pix e gerar o certificado. Cofre: `client_id` e `client_secret`. **O certificado que a Efí emite para a API Pix ainda não tem onde ficar:** o cofre da BE-E4A só apresenta certificado ICP-Brasil (A1). Até isso existir, o Pix da Efí não sai; o boleto não precisa dele.
+1. Cadastrar a aplicação com escopos de Cobranças e Pix e gerar o certificado. Cofre: `client_id` e `client_secret`. Para o Pix, também o certificado que a Efí emite para a conta, na mesma credencial (#87); o boleto não precisa dele.
 2. Conexão como no Asaas, com `configuracao.chave_pix` (e `configuracao.url_notificacao`, a URL pública do webhook, para boletos), em `teste`.
 3. A Efí não assina o aviso. A prova é o mTLS, que se termina na borda, e o endereço secreto. Sem o mTLS na borda, não ligar em produção.
 4. **Conferir na homologação o que não está confirmado:** caminho e valores da consulta do aviso de boleto (`GET /v1/notification/:token`), valores de `charge_type`, tipo de conteúdo do aviso, formato de erro da API Cobranças e o CNPJ do devedor no Pix com vencimento.
@@ -140,9 +140,10 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 
 1. Pôr `Object.values(provedores).map((p) => p.conector)` ao lado de `conectoresDeNotas()` nos quatro lugares que têm de ter a mesma lista: `servidor/src/b2.ts`, `servidor/src/cofre/servico.ts`, `pacotes/notas/scripts/worker.ts` e `publicar.ts`.
 2. Em `financeiroDoWorker` (`servidor/src/cartoes-do-sistema.ts`), trocar `conectores: null` por `portaDaEstrutura((p) => conectores.chamar(p))`. O `conexao_ref` daqui é o `conexao_id` de lá.
-3. Guardar no cofre o certificado que o banco emite, para o Pix da Efí e o Inter. O Asaas não depende disso.
 
-**Até lá a emissão fica `pendente`, à vista, e isso é condição do piloto** (decisão da coordenação: a ligação é uma rodada própria, depois do merge, e o certificado emitido pelo banco é da BE-E4A). `EM_DUVIDA` chama uma pessoa, e `AGUARDANDO_ENSAIO` espera, sem perder a cobrança. Não testado: a emissão passando pelo cofre de verdade.
+O certificado que o banco emite (Pix da Efí e Inter) já tem onde ficar, desde o #87: os adaptadores o pedem como `mtls` com `emissor: 'fornecedor'`, na mesma credencial do `client_id`. Só o worker o apresenta. **O Asaas ainda não passa pelo cofre:** ele recusa cabeçalho com `_` no nome, e o do Asaas é `access_token`. A BE-E4A corrige no PR seguinte dela.
+
+**Até lá a emissão fica `pendente`, à vista, e isso é condição do piloto** (decisão da coordenação: a ligação é uma rodada própria, depois do merge). `EM_DUVIDA` chama uma pessoa, e `AGUARDANDO_ENSAIO` espera, sem perder a cobrança. Não testado: a emissão passando pelo cofre de verdade.
 
 **NFS-e (BE-E4A).** `pacotes/notas` captura e manifesta notas dos clientes; **não emite**. O Financeiro pede por `PortaNotas` (`emitir`, `consultar`, `cancelar`), com uma chave fixa por nota. Falta quem implemente. Sem a porta, a nota fica `pendente`, à vista. A alíquota e o código de tributação municipal não estão no pedido: precisam vir da configuração da emissão.
 
@@ -171,6 +172,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, as linhas de uma lista de ids, numa volta só, só para mostrar, sem travar.
 - `pacotes/dominio/src/alcada.ts` (`quem_pede_decide` na alçada) e `executor.ts` (`quemDecide` não tira o dono do integrante quando a alçada o declara).
 - `pacotes/dominio/src/ferramentas.ts` e `aprovacao.ts`: a ferramenta tipada também declara `editaveis`. `cobranca.enviar_lembrete` não está no catálogo com o próprio nome, e era lá que se procurava.
+- `app/src/telas/financeiro/comum.tsx`: o cartão do servidor nas abas do Financeiro mostra as linhas de `argumentos`, que são assinadas, e não as de `extras` (pedido da coordenação).
 - `app/scripts/s07-financeiro.cjs`: o roteiro espera a busca simulada do DDA terminar antes de seguir (aval da coordenação).
 - `servidor/src/config.ts`: `foraDoLocal` exportada, para o worker.
 - `pacotes/notas/scripts/worker.ts` e `publicar.ts`: o worker completo e o passo de publicação ganham o Financeiro. `servidor/src/cartoes-do-sistema.ts`: `financeiroDoWorker`, usado pelos dois workers. `pacotes/cofre/src/index.ts`: exporta `acharPedido`, a regra com que a execução local dos testes confere os pedidos.
@@ -674,7 +676,11 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 |---|---|
 | O próximo aviso nunca chega | O aviso de marca desfeita, e o de boleto pago e devolvido, dizem quanto a cobrança com acordo ou perda tem como pago sem dinheiro, e não só "decida como cobrar" |
 | `decidir_retido` com o retido igual ao recebimento inteiro (`valor` 0) | Não se alcança: a baixa digitada vale mais que zero, e o retido é só o que passa dela. Há uma recusa explícita, para nunca chegar ao banco e virar erro 500 |
-| 4. O cartão do sistema mostrava uma coisa e mandava outra | Antes de aprovar, com ou sem edição, a API refaz o cartão a partir do comando assinado, sem gravar nada (`conferirCartaoDoSistema`). O comando não pode ter nada além da operação e de um argumento; a `entrada`, que a tela mostra e a edição usa, tem de ser idêntica a esse argumento; o cliente e o setor têm de ser os dele; e o resumo é comparado inteiro, **com os valores**. Diferente, recusa. Se só o valor mudou desde o pedido, o cartão é cancelado e nasce outro, com o valor de agora (`VERSAO_DESATUALIZADA`, com o id do novo em `detalhes.cartao_novo`), e o passo da régua passa a esperar o novo |
+| 4. O cartão do sistema mostrava uma coisa e mandava outra | Antes de aprovar, com ou sem edição, a API refaz o cartão a partir do comando assinado, sem gravar nada (`conferirCartaoDoSistema`). O comando não pode ter nada além da operação e de um argumento; a `entrada`, que a tela mostra e a edição usa, tem de ser idêntica a esse argumento; o cliente e o setor têm de ser os da cobrança; o texto do pedido tem de estar inteiro no resumo; e `extras`, que não é assinado, só pode ter o que se edita. Diferente, recusa |
+| O cartão não mostrava a mensagem que saía | O lembrete dizia "com o boleto ou o Pix que valer na hora do envio", e o aviso formal não mostrava o texto. Agora o resumo traz a **mensagem inteira**, com o boleto, o Pix, a conversa, a pessoa e o canal, e é ela que sai. O que se envia fica também em `argumentos.congelado`, que é assinado, e a operação confere de novo ao executar |
+| O que o sistema calcula muda entre o pedido e a decisão (valor, prazo do aviso formal, boleto, destinatário) | Não é alarme: o cartão é cancelado e nasce outro, com o conteúdo de agora (`VERSAO_DESATUALIZADA`, com o id do novo em `detalhes.cartao_novo`), e o passo da régua passa a esperar o novo. O texto do lembrete já vinha pronto e congelado, com datas por extenso |
+| Quem aprova o cartão do sistema | Quem pode fazer aquela operação naquele registro pela regra de agora (`exigirCartao`), e não a lista nem a alçada que vieram no cartão |
+| A baixa que cobria também uma cobrança com acordo cai com o boleto devolvido | Achado pelo modelo (sementes 41002 e 41004). A falta sumia: ninguém lia que a cobrança tinha como pago um dinheiro que voltou. Ela volta a ficar anotada, e o aviso do estorno diz quanto |
 
 **Exemplo da regra I.** Cobrança de R$ 1.000,00, baixa de R$ 500,00, marca de R$ 300,00 respondida "outro", perda do resto, e o boleto de R$ 1.000,00 pago:
 
@@ -684,7 +690,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 | "mesmo": a baixa era parte do boleto | R$ 800,00 | R$ 200,00 | R$ 1.000,00 |
 | "outro": são dois pagamentos | R$ 800,00 | R$ 700,00 | R$ 1.500,00 |
 
-**O que a chave do sistema ainda permite.** Quem a tiver pode pedir um cartão verdadeiro, com o texto que quiser, para uma cobrança que existe. A pessoa lê exatamente esse texto, o valor e o cliente antes de aprovar. E o `app_worker`, que envia mensagens, continua podendo gravar uma mensagem sem cartão: isso é permissão do banco, não do cartão.
+**O que a chave do sistema ainda permite.** Quem a tiver pode pedir um cartão verdadeiro, com o texto que quiser, para uma cobrança que existe. A pessoa lê exatamente esse texto, o valor, o cliente e o boleto antes de aprovar. E o `app_worker`, que envia mensagens, continua podendo gravar uma mensagem sem cartão: isso é permissão do banco, não do cartão.
 
 **O modelo escondia dois defeitos.** Dois ajustes meus da rodada anterior mudavam o valor esperado para o que o sistema tinha. No código anterior, com o modelo de antes deles, os seis roteiros apontados (58004/128, 58005/77, 58005/175, 58009/143, 912/56 e 916/144) falham em M10; com os ajustes, cinco dos seis passavam. Os ajustes saíram. No código de agora, os seis passam nas três versões do modelo (antes dos ajustes, no meio e com eles).
 
