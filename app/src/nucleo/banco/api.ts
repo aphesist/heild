@@ -4,9 +4,10 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { FOTO_POR_LER, fotografiaVazia } from './navegador'
+import { comecarDecisao, decisaoEmCurso, type DecisaoEmCurso } from '../continuar'
 import { concluirSaida, contaGuardada } from '../sessao-guardada'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, decisaoParada, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
+import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoParada, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -89,8 +90,10 @@ interface ItemFila {
   reler?: boolean
   /** O efeito de uma decisão de cartão, feito junto com ela na tela: a chave da decisão. Sem ela, não vai. */
   decorre?: string
-  /** Decisão de cartão: a sessão da tela em que foi feita. Só vai nela. */
+  /** Decisão ou correção de cartão: a sessão da tela em que foi feita. Só vai nela. */
   decidida?: string
+  /** Correção de cartão: como ele estava antes. Se ela para, a tela volta a mostrar o que vale. */
+  voltar?: { tabela: NomeTabela; linha: Registro }
   /** Instante a partir do qual não se envia mais (sinal de presença). */
   vence?: number
   /**
@@ -325,12 +328,17 @@ interface Saida {
 /** Decidir um cartão: vai na hora ou não vai. Depois, o cartão pode ser outro. (Aprovar ou recusar o lote de pagamento decide o cartão dele.) */
 const DECIDE_CARTAO = new Set(['aprovacao.decidir', 'cartoes.decidir', 'bpo.lotes.aprovar', 'bpo.lotes.recusar'])
 const ehDecisao = ({ comando: c }: ItemFila) => (c.tipo === 'linhas' ? c.gravar.some((l) => l.tabela === 'cartao_aprovacao' && (l.linha as Registro & { decidido_em?: string | null }).decidido_em) : DECIDE_CARTAO.has(rotuloDe(c)))
+/** A correção que uma pessoa faz no cartão antes de decidir. (O integrante que prepara o cartão de novo não corrige: refaz.) */
+const ehCorrecao = ({ comando: c, ator }: ItemFila) => ator.tipo === 'pessoa' && c.tipo === 'ferramenta' && c.ferramenta === 'cartao.atualizar' && 'argumentos' in ((c.entrada.campos ?? {}) as object)
+/** Vai na hora ou não vai. */
+const naoEspera = (x: ItemFila) => ehDecisao(x) || ehCorrecao(x)
+const paradaDita = (x: ItemFila, talvez: boolean): RecusaDita => ({ pessoa: (ehDecisao(x) ? decisaoParada : correcaoParada)(x.oque, talvez), ...(talvez ? { talvez } : {}) })
 const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tipo === 'operacao' ? c.operacao : 'linhas')
 
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
 export interface AdaptadorApi extends Adaptador {
   nome: 'api'
-  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'linhas' | 'saem' | 'oque' | 'criou' | 'silenciosa' | 'reler' | 'vence'>): void
+  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'linhas' | 'saem' | 'oque' | 'criou' | 'silenciosa' | 'reler' | 'vence' | 'voltar'>): void
   /**
    * Chama uma ferramenta e espera a resposta, como a pessoa da tela: para o que não é otimista
    * (decidir um cartão do servidor, falar com o Assistente). Recusa não é exceção: volta em
@@ -398,22 +406,38 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const efeitos = lerFila(item.escritorio).filter((x) => x.decorre === item.chave && !x.recusa)
       efeitos.forEach((x) => x.toca?.forEach((k) => desfeitas.add(k)))
       if (efeitos.length) tirarDaFila(item.escritorio, efeitos.map((x) => x.chave))
+      // O efeito que ainda espera um serviço ou um tempo fica sabendo.
+      const d = emAndamento.get(item.chave)
+      if (d) d.parou = true
+      emAndamento.delete(item.chave)
+    }
+    if (ehCorrecao(item)) {
+      // A decisão que vinha atrás aprovava o cartão corrigido: sem a correção, seria outra.
+      const cartao = item.toca?.find((k) => k.startsWith('cartao_aprovacao '))
+      for (const x of lerFila(item.escritorio).filter((x) => !x.recusa && ehDecisao(x) && !!cartao && x.toca?.includes(cartao))) recusar(x, 'a correção de que ela dependia não valeu', paradaDita(x, !!(x.enviado || x.semResposta)))
     }
     if (!item.silenciosa) return guardarAviso(item, tecnica, dita)
     // O sinal automático não vira aviso na tela, mas não some: fica no console.
     console.warn('[heild] o servidor recusou um sinal automático:', `${rotuloDe(item.comando)}: ${tecnica}`)
     tirarDaFila(item.escritorio, [item.chave])
   }
-  /** A decisão que não foi, e o que a tela fez por causa dela: nada disso vai depois. A pessoa lê, e decide de novo olhando o cartão. */
+  /** A decisão (ou a correção) que não foi, e o que a tela fez por causa dela: nada disso vai depois. A pessoa lê, e decide de novo olhando o cartão. */
   const pararDecisoes = (escritorio: Id, quais: (x: ItemFila) => boolean, tecnica: string) => {
-    for (const x of lerFila(escritorio).filter((x) => !x.recusa && ehDecisao(x) && quais(x))) {
-      const talvez = !!(x.enviado || x.semResposta)
-      recusar(x, tecnica, { pessoa: decisaoParada(x.oque, talvez), ...(talvez ? { talvez } : {}) })
+    const eram = new Map<string, { tabela: NomeTabela; linha: Registro }>()
+    for (const { chave } of lerFila(escritorio).filter((x) => !x.recusa && naoEspera(x) && quais(x))) {
+      // Parar uma pode parar a que vinha atrás dela.
+      const x = lerFila(escritorio).find((x) => x.chave === chave)
+      if (!x || x.recusa) continue
+      // Corrigido mais de uma vez: vale o de antes da primeira.
+      if (x.voltar && !eram.has(x.voltar.linha.id)) eram.set(x.voltar.linha.id, x.voltar)
+      recusar(x, tecnica, paradaDita(x, !!(x.enviado || x.semResposta)))
     }
+    // A leitura que desfaz pode demorar (sem rede), e quem decidisse agora aprovaria o que a tela mostra, e não o que vale.
+    if (eram.size && naTela(escritorio)) banco!.aplicarDoServidor([...eram.values()])
   }
   const DE_OUTRA_HORA = 'a decisão é de uma sessão que já acabou'
-  /** A decisão que a tela está fazendo agora, até o fim deste passo. */
-  let decidindo: string | null = null
+  /** As decisões feitas aqui que ainda não tiveram resposta. */
+  const emAndamento = new Map<string, DecisaoEmCurso>()
   const geracao = new Map<Id, number>()
   let banco: Banco | null = null
   let simulacao = false
@@ -817,7 +841,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const de = nascer()
       const proximo = lerFila(escritorio).find((x) => !x.recusa && podeSair(x))
       if (!proximo || (geracao.get(escritorio) ?? 0) !== minha) return
-      if (ehDecisao(proximo) && (proximo.decidida !== nomeDaSessao() || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+      if (naoEspera(proximo) && (proximo.decidida !== nomeDaSessao() || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         pararDecisoes(escritorio, (x) => x.chave === proximo.chave, proximo.decidida === nomeDaSessao() ? 'sem rede' : DE_OUTRA_HORA)
         continue
       }
@@ -840,7 +864,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // Não chegou a ir: continua como estava, à espera de quem fez.
         if (e instanceof SessaoAcabou) {
           // A decisão já virou aviso quando a sessão acabou: agora se sabe que não foi.
-          if (ehDecisao(proximo)) recusar(proximo, DE_OUTRA_HORA, proximo.semResposta ? { pessoa: decisaoParada(proximo.oque, true), talvez: true } : { pessoa: decisaoParada(proximo.oque) })
+          if (naoEspera(proximo)) recusar(proximo, DE_OUTRA_HORA, paradaDita(proximo, !!proximo.semResposta))
           else trocarNaFila(proximo)
           continue
         }
@@ -884,6 +908,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         continue
       }
       if (r.status === 200 || r.status === 202) {
+        emAndamento.delete(item.chave)
         // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
         // estava resolvido) não é erro.
         const pulados = puladosDoLote(r.json.dados)
@@ -1156,6 +1181,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     sessaoLida = sessao
     semEfeito.forEach((k) => desfeitas.delete(k))
     garantirFluxo(escritorio)
+    // `garantirFluxo` olha quem está na tela, e pode ser quem descobre que ela saiu: a fotografia já não é de ninguém aqui.
+    if (de !== sessao) return DE_OUTRA_SESSAO
     retomarDaFoto(escritorio, versaoDaFoto)
     return paraFotografia(tabelas)
   }
@@ -1518,13 +1545,23 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const autor = autorDe(escritorio, ator)
       if (ator.tipo === 'pessoa') ultimaPessoa.set(escritorio, ator.usuario_id)
       const item: ItemFila = { escritorio, chave: novaChave(), comando, ator: autor, feita_em: Date.now(), ...(toca?.length ? { toca } : {}), ...mais }
-      // O que a tela faz em seguida, no mesmo instante, é efeito da decisão.
+      // No app do cliente aberto pelo sistema, a escrita não leva o carimbo da sessão (abaixo), mas a decisão é dela.
+      if (naoEspera(item) && (daMao(item) || (item.ator.aberto_por && item.ator.aberto_por === pessoaGuardada(escritorio)))) item.decidida = nomeDaSessao()
+      // O que a tela faz em seguida, no mesmo passo ou no que ela adiou, é efeito da decisão. Num lote, cada efeito segue a sua.
       if (ehDecisao(item)) {
-        // No app do cliente aberto pelo sistema, a escrita não leva o carimbo da sessão (abaixo), mas a decisão é dela.
-        if (daMao(item) || (item.ator.aberto_por && item.ator.aberto_por === pessoaGuardada(escritorio))) item.decidida = nomeDaSessao()
-        decidindo ??= item.chave
-        queueMicrotask(() => (decidindo = null))
-      } else if (decidindo) item.decorre = decidindo
+        const d: DecisaoEmCurso = { chave: item.chave, parou: false }
+        emAndamento.set(item.chave, d)
+        comecarDecisao(d)
+      } else {
+        const d = decisaoEmCurso()
+        if (d?.parou) {
+          // A decisão não valeu, e este efeito dela só ficou pronto agora: não entra na fila, e a próxima leitura o desfaz na tela.
+          toca?.forEach((k) => desfeitas.add(k))
+          acessos.set(escritorio, '0'.repeat(32))
+          return pedirDelta(escritorio)
+        }
+        if (d) item.decorre = d.chave
+      }
       // A sessão da tela só responde pelo que é de quem está nela. O que chega em nome de outra conta (algo que ela
       // deixou para depois) não leva este carimbo: sem ele nada sai, e a escrita espera a dona voltar.
       guardarFila(escritorio, [...lerFila(escritorio), daMao(item) ? { ...item, sessao: nomeDaSessao() } : item])
@@ -1796,6 +1833,8 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
           }
           traducoes = null
         }
+        // Corrigir um cartão: se a correção parar, a tela volta a este.
+        const eraCartao = operacao === 'cartoes.atualizar' ? (d.banco.obter('cartao_aprovacao', String(args[0])) as Registro | undefined) : undefined
         capturando = atual
         d.definirGeradorId((p) => {
           const id = d.novoIdPadrao(p)
@@ -1821,6 +1860,7 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
                 ...(t.provisorias && i === traducoes!.length - 1 && criadas.length ? { criou: criadas } : {}),
                 ...(t.silenciosa ? { silenciosa: true } : {}),
                 ...(t.reler ? { reler: true } : {}),
+                ...(eraCartao && 'argumentos' in ((args[1] ?? {}) as object) ? { voltar: { tabela: 'cartao_aprovacao' as const, linha: eraCartao } } : {}),
                 ...(t.vale_ms ? { vence: Date.now() + t.vale_ms } : {}),
               }),
             )

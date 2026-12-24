@@ -1,7 +1,7 @@
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
 import { CartaoRascunho } from './cartao-rascunho'
 import { ArrowsLeftRightIcon, CircleNotchIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { corrigirCartaoDoServidor } from '@/ambiente/cartoes-servidor'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
@@ -73,6 +73,21 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
   const [original] = useState(() => assinatura(cartao.argumentos ?? []))
   const atual = assinatura(args)
+  // A correção que não chegou ao servidor é desfeita no banco da tela: o cartão mostra de novo o que seria aprovado.
+  const doBanco = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => {
+      const linha = banco.obter('cartao_aprovacao', cartao.id)
+      return linha ? String(linha.extras?.assinatura_argumentos ?? original) : null
+    },
+  )
+  const mostrados = useRef(new Map([[original, cartao.argumentos ?? []], [doBanco ?? original, cartao.argumentos ?? []]]))
+  useEffect(() => {
+    const valem = doBanco ? mostrados.current.get(doBanco) : undefined
+    if (!valem) return
+    setArgs(valem)
+    setAlteracoes(alteracoesGuardadas(cartao.id))
+  }, [doBanco, cartao.id])
   const [etapa, setEtapa] = useState<'botoes' | 'comentando' | 'recusando'>('botoes')
   const [nota, setNota] = useState('')
   const campoNota = useRef<HTMLInputElement>(null)
@@ -86,6 +101,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     const texto = textoDoValor(a.editavel, v)
     const novos = args.map((x, k) => (k === i ? { ...x, valor: texto, bruto: v } : x))
     const alteracao = { rotulo: a.rotulo, de: a.valor, para: texto }
+    mostrados.current.set(assinatura(novos), novos)
     setArgs(novos)
     setAlteracoes((xs) => [...xs.filter((x) => x.rotulo !== a.rotulo), { ...alteracao, de: xs.find((x) => x.rotulo === a.rotulo)?.de ?? a.valor }])
     // A ação guardada no cartão muda junto: aprovar (aqui, no sino ou na Visão geral) executa o corrigido.

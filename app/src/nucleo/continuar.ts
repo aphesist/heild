@@ -31,11 +31,46 @@ export function aoEncerrarContinuacoes(f: () => void): () => void {
   return () => void ouvintes.delete(f)
 }
 
-/** `setTimeout` da sessão. O id serve para `clearTimeout`. */
+/** A decisão de um cartão enquanto não se sabe se valeu. `parou`: não foi ao servidor, ou ele a recusou. */
+export interface DecisaoEmCurso {
+  chave: string
+  parou: boolean
+}
+let emCurso: DecisaoEmCurso | null = null
+/** A decisão que a tela está fazendo agora: o que ela escreve neste passo é efeito dela, e só vale se ela valer. */
+export const decisaoEmCurso = () => emCurso
+/** Vale até o fim deste passo. Num lote, cada decisão começa a sua, e os efeitos seguintes são dela. */
+export function comecarDecisao(d: DecisaoEmCurso) {
+  emCurso = d
+  queueMicrotask(() => {
+    if (emCurso === d) emCurso = null
+  })
+}
+/** Roda `f` como efeito de `d`. */
+export function comDecisao(d: DecisaoEmCurso | null, f: () => void) {
+  const antes = emCurso
+  emCurso = d
+  try {
+    f()
+  } finally {
+    emCurso = antes
+  }
+}
+/**
+ * O efeito que espera um serviço ou um tempo para acontecer, preso à decisão de agora: se ela não valeu, ele não roda.
+ * Sem decisão em curso, é a própria função.
+ */
+export function efeitoDaDecisao<A extends unknown[]>(f: (...a: A) => void): (...a: A) => void {
+  const d = emCurso
+  return d ? (...a) => void (d.parou || comDecisao(d, () => f(...a))) : f
+}
+
+/** `setTimeout` da sessão. O id serve para `clearTimeout`. O que `f` escreve continua sendo da decisão que a adiou. */
 export function adiar(f: () => void, ms = 0): number {
+  const d = emCurso
   const id = window.setTimeout(() => {
     temporizadores.delete(id)
-    f()
+    comDecisao(d, f)
   }, ms)
   temporizadores.add(id)
   return id

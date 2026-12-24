@@ -40,7 +40,7 @@ import {
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
-import { adiar, aoEncerrarContinuacoes, repetir, sessaoDaTela } from '@/nucleo/continuar'
+import { adiar, aoEncerrarContinuacoes, comDecisao, decisaoEmCurso, repetir, sessaoDaTela, type DecisaoEmCurso } from '@/nucleo/continuar'
 
 /**
  * Loja do escritório de demonstração: o que as ações mudam e que outros
@@ -203,7 +203,11 @@ const trabalhosDaqui = (): string[] => {
     return []
   }
 }
+/** O trabalho que uma decisão pôs para andar: se ela não valeu, ele não termina, e o que ele gravaria não vai. */
+const decisaoDoTrabalho = new Map<string, DecisaoEmCurso>()
 const anotarTrabalho = (uid: string) => {
+  const d = decisaoEmCurso()
+  if (d) decisaoDoTrabalho.set(uid, d)
   try {
     sessionStorage.setItem(CHAVE_DAQUI, JSON.stringify([...trabalhosDaqui(), uid].slice(-50)))
   } catch {
@@ -907,7 +911,10 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     if (!chaveRodando) return
     const id = repetir(() => {
       if (!simulacaoLigada()) return
-      for (const t of rodandoRef.current) if (concluoEu(t) && Date.now() - t.inicioEm >= duracaoTrabalho(t)) concluirTrabalho(t)
+      for (const t of rodandoRef.current) {
+        const d = decisaoDoTrabalho.get(t.uid) ?? null
+        if (concluoEu(t) && !d?.parou && Date.now() - t.inicioEm >= duracaoTrabalho(t)) comDecisao(d, () => concluirTrabalho(t))
+      }
     }, 400)
     return () => window.clearInterval(id)
   }, [chaveRodando, concluirTrabalho])

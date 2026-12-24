@@ -45,6 +45,8 @@ let versao = 100
 const credenciais: string[] = []
 
 const linha = (id: string, mais: Record<string, unknown> = {}) => ({ id, escritorio_id: ESC, criado_em: '2026-11-01T10:00:00.000Z', atualizado_em: '2026-11-01T10:00:00.000Z', versao_linha: ++versao, ...mais })
+/** O que mais o servidor de mentira tem, além do básico. */
+let doServidor: Record<string, unknown[]> = {}
 const escritorioDe = (quem: string) => ({
   versao: ++versao,
   acesso: `acesso-${quem}`,
@@ -52,6 +54,7 @@ const escritorioDe = (quem: string) => ({
     escritorio: [linha(ESC, { nome: 'Escritório' })],
     usuario: ['u1', 'u2'].map((id) => linha(id, { nome: id, situacao: 'ativo', papel: 'administrador' })),
     tarefa: [linha(`tarefa-de-${quem}`, { titulo: `só de ${quem}` })],
+    ...doServidor,
   },
 })
 const responder = (p: Pedido): Resposta => {
@@ -130,6 +133,7 @@ beforeEach(async () => {
   pedidos = []
   presos = []
   segurar = null
+  doServidor = {}
   const { Banco } = await import('../../app/src/nucleo/banco/banco')
   const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
   api = adaptadorApi({ url: 'https://api.heild.test' })
@@ -583,12 +587,41 @@ describe('a pessoa saiu por outra aba', () => {
   })
 })
 
+it('a pessoa sai por outra aba enquanto o escritório abre, na última página do histórico: a memória da entrada não recebe o que era dela', async () => {
+  // Enquanto abre não há tela para ouvir a saída: quem a descobre é o primeiro pedido depois da página, o do fluxo.
+  const ultima = pedidos.filter((p) => p.caminho.includes('.listar')).at(-1)!.caminho
+  daAba.setItem('heild:sessao-desde', String(Date.now() - 1000))
+  segurar = (p) => (p.caminho === ultima && p.quem === 'u1' ? { json: { dados: { linhas: [], proximo_cursor: null } } } : null)
+  vi.resetModules()
+  const { Banco } = await import('../../app/src/nucleo/banco/banco')
+  const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
+  const daAbertura = adaptadorApi({ url: 'https://api.heild.test' })
+  const novo = new Banco(daAbertura)
+  ;(daAbertura as AdaptadorApi & { ligar(b: Banco): void }).ligar(novo)
+  daAbertura.definirLeitor(() => naTela)
+  // O que o banco teve na memória em algum instante, e não só no fim: a leitura da entrada viria por cima.
+  const vistas: string[] = []
+  novo.assinar(() => void vistas.push(JSON.stringify(novo.exportar())))
+  const aberta = novo.abrir(ESC, () => {
+    throw new Error('sem semente')
+  })
+  expect(await ate(() => presos.length > 0), 'a última página está presa').toBe(true)
+  local.setItem('heild:saiu', JSON.stringify({ [`${ESC}|u1`]: { em: Date.now() } }))
+  naTela = { tipo: 'sistema' }
+  segurar = null
+  presos.splice(0).forEach((f) => f())
+  await aberta
+  await pausa(500)
+  expect(vistas.length).toBeGreaterThan(0)
+  expect(vistas.filter((v) => v.includes('de-u1'))).toEqual([])
+}, 15_000)
+
 describe('decisão de cartão não vai depois', () => {
   const cartao = (id: string, mais: Record<string, unknown> = {}) => linha(id, { ferramenta: 'das.enviar', argumentos: {}, resumo_humano: 'Enviar o DAS à Padaria', pedido_por_tipo: 'integrante', pode_aprovar: [], status: 'pendente', ...mais })
   /** Os repositórios de verdade sobre o adaptador de verdade, como na tela. */
   let repos: typeof import('../../app/src/nucleo/repositorios').repos
   let definirContexto: typeof import('../../app/src/nucleo/repositorios').definirContexto
-  const pessoa = (id: string) => definirContexto({ ator: { tipo: 'pessoa', perfil: { usuario_id: id, nome: id, escritorio_id: ESC, papel: 'administrador', situacao: 'ativo', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel', 'agentes', 'crm'] } }, origem: 'tela' } as never)
+  const pessoa = (id: string) => definirContexto({ ator: { tipo: 'pessoa', perfil: { usuario_id: id, nome: id, escritorio_id: ESC, papel: 'administrador', situacao: 'ativo', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel', 'agentes', 'crm', 'financeiro'] } }, origem: 'tela' } as never)
   const decisoes = () => pedidos.filter((p) => p.caminho.endsWith('aprovacao.decidir') || (p.caminho === '/v1/operacoes' && JSON.stringify(p.corpo).includes('cartoes.decidir')))
   const escritas = () => pedidos.filter((p) => p.caminho === '/v1/operacoes' || /tela\.lembrar|aprovacao\.decidir/.test(p.caminho))
   const passar = (id: string) => {
@@ -703,6 +736,160 @@ describe('decisão de cartão não vai depois', () => {
     expect(await ate(() => local.getItem(outra) === null && guardado().includes('não foi enviada'))).toBe(true)
     await pausa(200)
     expect(decisoes()).toEqual([])
+  })
+
+  /** Um lote de cartões que só a tela tem: cada decisão seguida do que a tela faz por causa dela. */
+  const recusando = (qual: (corpo: string) => boolean) => {
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, o: { body?: string }) => (/aprovacao\.decidir|cartao\.atualizar|operacoes/.test(url) && qual(o.body ?? '') ? Promise.resolve(new Response(JSON.stringify({ codigo: 'JA_DECIDIDO', mensagem: 'Outra pessoa já decidiu.' }), { status: 409 })) : original(url, o as never)))
+    return () => void vi.stubGlobal('fetch', original)
+  }
+  const efeitosMandados = () => pedidos.filter((p) => p.caminho.endsWith('tela.lembrar')).map((p) => /efeito-k\d/.exec(JSON.stringify(p.corpo))?.[0]).filter(Boolean)
+
+  it.each([
+    [2, 1],
+    [2, 2],
+    [3, 1],
+    [3, 2],
+    [3, 3],
+    [3, 0],
+  ])('lote de %i com o %iº recusado: cada efeito segue a sua decisão', async (quantos, recusado) => {
+    const lote = Array.from({ length: quantos }, (_, i) => `k${i + 1}`)
+    const voltar = recusando((corpo) => corpo.includes(`"k${recusado}"`) && corpo.includes('cartoes.decidir'))
+    const avisos = vi.fn()
+    banco.aoErro(avisos)
+    try {
+      for (const id of lote) {
+        repos.cartoes.decidir(id, 'aprovado', { criarSeFaltar: { resumo_humano: `Cartão ${id}` } })
+        repos.telas.lembrar(`efeito-${id}`, 'feito')
+      }
+      const valem = lote.filter((id) => id !== `k${recusado}`).map((id) => `efeito-${id}`)
+      expect(await ate(() => efeitosMandados().length >= valem.length)).toBe(true)
+      await pausa(300)
+      expect(efeitosMandados()).toEqual(valem)
+      if (recusado) expect(avisos.mock.calls.flat().join(' ')).toContain('Outra pessoa já decidiu')
+    } finally {
+      voltar()
+    }
+  })
+
+  it('o que a decisão deixou para depois não acontece se ela não valeu, nem quando a rede volta', async () => {
+    const { adiar, efeitoDaDecisao } = await import('../../app/src/nucleo/continuar')
+    let chegou = () => {}
+    const servico = new Promise<void>((ok) => (chegou = ok))
+    const rodou: string[] = []
+    const decidirCom = (id: string) => {
+      repos.cartoes.decidir(id, 'aprovado', { criarSeFaltar: { resumo_humano: id } })
+      adiar(() => (rodou.push(`tempo ${id}`), repos.telas.lembrar(`efeito-${id}`, 'tempo')), 400)
+      void servico.then(efeitoDaDecisao(() => (rodou.push(`serviço ${id}`), repos.telas.lembrar(`efeito-${id}`, 'serviço'))))
+    }
+    const voltar = recusando((corpo) => corpo.includes('"k1"'))
+    decidirCom('k1')
+    decidirCom('k2')
+    expect(await ate(() => guardado().includes('JA_DECIDIDO') || !guardado().includes('cartoes.decidir'))).toBe(true)
+    await pausa(150)
+    voltar()
+    chegou()
+    await pausa(1200)
+    // O relógio da tela anda (é ele que fecha um aviso), mas o que ele grava não vai. O serviço nem chama.
+    expect(rodou.sort()).toEqual(['serviço k2', 'tempo k1', 'tempo k2'])
+    expect(efeitosMandados()).toEqual(['efeito-k2', 'efeito-k2'])
+    // E a escrita que não tem a ver com decisão nenhuma continua indo.
+    repos.telas.lembrar('efeito-k9', 'outra')
+    expect(await ate(() => efeitosMandados().includes('efeito-k9'))).toBe(true)
+  }, 15_000)
+
+  it('no Financeiro, sem rede: "Cliente aceitou no app" e a assinatura do aditivo não vão quando ela volta', async () => {
+    const { decidirCartaoFin } = await import('../../app/src/telas/financeiro/cartoes')
+    doServidor = {
+      servico_avulso: [linha('av-1', { cliente_id: 'c1', descricao: 'Certidão', valor: 100, situacao: 'proposto', origem: 'pedido' })],
+      contrato_honorarios: [linha('ch-1', { cliente_id: 'c1', numero: 'CT-1', versao: 1, situacao: 'ativo' })],
+      cartao_aprovacao: [cartao('s07-av', { argumentos: { tipo: 'propor_avulso', avulso_id: 'av-1' } }), cartao('s07-ad', { argumentos: { tipo: 'aditivo_assinatura', contrato_id: 'ch-1', resumo: 'Faixa' } })],
+    }
+    banco.aplicarDoServidor(Object.entries(doServidor).flatMap(([tabela, ls]) => ls.map((l) => ({ tabela, linha: l }))) as never)
+    const loja = { decidir: (id: string) => repos.cartoes.decidir(id, 'aprovado'), toast: () => {}, toastErro: (m: string) => { throw new Error(m) } }
+    const ctx = { loja, usuario: { nome: 'u1', papel: 'administrador' }, permissoes: { gere: [] } } as never
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, o: never) => (/ferramentas|operacoes/.test(url) ? Promise.reject(new TypeError('caiu')) : original(url, o)))
+    try {
+      decidirCartaoFin('s07-av', 'aprovar', ctx)
+      decidirCartaoFin('s07-ad', 'aprovar', ctx)
+      expect(await ate(() => guardado().includes('sua decisão'))).toBe(true)
+      // Os dois efeitos vêm 5 s e 6 s depois, ainda sem rede. Ela volta em seguida.
+      await pausa(8000)
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+    repos.telas.lembrar('efeito-k9', 'a fila anda')
+    expect(await ate(() => efeitosMandados().includes('efeito-k9'), 9000)).toBe(true)
+    await pausa(500)
+    expect(pedidos.filter((p) => /av-1|aceitou|assinado|adit/i.test(JSON.stringify(p.corpo) + p.caminho)).map((p) => p.caminho)).toEqual([])
+  }, 25_000)
+
+  describe('correção de cartão', () => {
+    const corrigir = (valor: number) => repos.cartoes.atualizar('ct-1', { argumentos: { valor }, extras: { assinatura_argumentos: `v${valor}` } })
+    const valorNaTela = () => (repos.cartoes.obter('ct-1')!.argumentos as { valor: number }).valor
+    const correcoes = () => pedidos.filter((p) => p.caminho.endsWith('cartao.atualizar'))
+    beforeEach(() => banco.aplicarDoServidor([{ tabela: 'cartao_aprovacao', linha: cartao('ct-1', { argumentos: { valor: 100 } }) as never }]))
+
+    it('com o servidor de pé, vai na hora, e a decisão atrás', async () => {
+      corrigir(80)
+      repos.cartoes.decidir('ct-1', 'editado_e_aprovado')
+      expect(await ate(() => correcoes().length === 1 && decisoes().length === 1)).toBe(true)
+      await pausa(200)
+      expect(guardado()).not.toMatch(/não foi enviada/)
+    })
+
+    it('sem rede, não vai depois: a pessoa lê, e o cartão volta na hora ao que valia, mesmo corrigido duas vezes', async () => {
+      const original = globalThis.fetch
+      vi.stubGlobal('fetch', () => Promise.reject(new TypeError('caiu')))
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      try {
+        corrigir(80)
+        corrigir(70)
+        expect(valorNaTela()).toBe(70)
+        expect(await ate(() => valorNaTela() === 100)).toBe(true)
+        expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+        expect(avisos.mock.calls.flat().join(' ')).toMatch(/correção/)
+      } finally {
+        vi.stubGlobal('fetch', original)
+      }
+      await pausa(2500)
+      expect(correcoes()).toEqual([])
+    }, 15_000)
+
+    it('recusada, a decisão que vinha atrás dela não vai: aprovaria o cartão sem a correção', async () => {
+      const voltar = recusando((corpo) => corpo.includes('"campos"'))
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      try {
+        corrigir(80)
+        repos.cartoes.decidir('ct-1', 'editado_e_aprovado')
+        repos.telas.lembrar('efeito-k1', 'feito')
+        expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+        await pausa(300)
+        expect(decisoes()).toEqual([])
+        expect(efeitosMandados()).toEqual([])
+        expect(avisos.mock.calls.flat().join(' ')).toMatch(/a sua decisão sobre o cartão “Enviar o DAS à Padaria” não foi enviada/)
+      } finally {
+        voltar()
+      }
+    })
+
+    it('a pessoa sai com a correção presa: não vai nem quando ela volta', async () => {
+      segurar = (p) => (p.caminho.endsWith('tela.lembrar') ? { json: { resultado: 'ok', dados: {} } } : null)
+      repos.telas.lembrar('na-frente', 1)
+      corrigir(80)
+      expect(await ate(() => presos.length > 0)).toBe(true)
+      passar('u2')
+      segurar = null
+      presos.splice(0).forEach((f) => f())
+      await pausa(500)
+      passar('u1')
+      await pausa(1200)
+      expect(correcoes()).toEqual([])
+    }, 15_000)
   })
 
   it('o aviso da mensagem que não entrou diz com quem é a conversa, e não o id dela', async () => {

@@ -28,6 +28,9 @@ export const SESSAO_ACABOU_ANTES = 'a sua sessão terminou neste navegador antes
 /** A decisão de um cartão não espera a rede nem a pessoa voltar. */
 export const decisaoParada = (oque = 'um cartão', talvez = false) =>
   talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Veja o cartão antes de decidir de novo.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
+/** A correção de um cartão vale para a decisão que vem depois dela: também não espera. */
+export const correcaoParada = (oque = 'um cartão', talvez = false) =>
+  talvez ? `a resposta sobre a sua correção não chegou (${oque}). Veja o cartão antes de decidir.` : `a sua correção não foi enviada (${oque}). Veja o cartão, que voltou ao que era, e corrija de novo.`
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
 /** Alguém apagou, na tela de entrada, o que esperava por ela. */

@@ -6,6 +6,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { CartaoChat } from '@/components/compostos/cartoes-chat'
 import { brl, COMPETENCIA, ddmm, HOJE, somarDias } from '@/dados/painel-s03'
 import type { Cartao } from '@/dados/tipos'
+import { efeitoDaDecisao } from '@/nucleo/continuar'
 import { servicos } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import {
@@ -223,7 +224,7 @@ export function useEfeitosS03() {
         const decl = d.nome as string
         const tx = decl === 'EFD-Reinf' ? servicos.reinf.fechar({ documento: d.documento ?? '', competencia: d.competencia }).then((r) => ({ ...r, dados: { recibo: r.dados.recibo, protocolo: r.dados.protocolo } })) : servicos.integraContador.transmitir({ cnpj: d.documento ?? '', declaracao: (['PGDAS-D', 'DCTFWeb', 'DEFIS'].includes(decl) ? decl : 'DCTFWeb') as 'PGDAS-D', competencia: d.competencia, valor: d.valor })
         loja.toast(`Transmitindo ${decl} ${d.competencia} de ${p.cliente}…`)
-        tx.then((r) => {
+        tx.then(efeitoDaDecisao((r) => {
           fiscal((x) => {
             const { [d.declId]: _f, ...falhas } = x.falhas
             return { ...x, falhas, transmitidas: { ...x.transmitidas, [d.declId]: { recibo: r.dados.recibo, protocolo: r.dados.protocolo, quando: hojeCurto(), por: quem } } }
@@ -234,10 +235,10 @@ export function useEfeitosS03() {
           loja.registrar(quem, `Aprovou${sufixo} a transmissão do ${decl} ${d.competencia} · ${p.cliente} · recibo ${r.dados.recibo} (${r.fonte}, demonstração)`)
           loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${decl} transmitido`, detalhe: `${p.cliente} · recibo ${r.dados.recibo}`, destino: { modulo: 'painel', aba: 'fiscal', cliente: cli?.id } })
           loja.toast(`${decl} de ${p.cliente} transmitido. Recibo ${r.dados.recibo} guardado; a obrigação foi baixada.`, { modulo: 'painel', aba: 'fiscal', cliente: cli?.id }, 'Ver na aba Fiscal')
-        }).catch((e: Error) => {
+        })).catch(efeitoDaDecisao((e: Error) => {
           fiscal((x) => ({ ...x, falhas: { ...x.falhas, [d.declId]: e.message } }))
           loja.toastErro(`${decl} de ${p.cliente} não foi transmitido: ${e.message}`)
-        })
+        }))
         return true
       }
       case 'fiscal.lote': {
@@ -296,12 +297,12 @@ export function useEfeitosS03() {
         loja.toast(`Enviando o lote de ${p.cliente} ao core…`)
         servicos.coreContabil
           .enviarLote({ cliente: p.cliente ?? '', competencia: COMPETENCIA, lancamentos: d.lancamentos, sistema: d.sistema ?? 'Alterdata' })
-          .then((r) => {
+          .then(efeitoDaDecisao((r) => {
             contabil((x) => ({ ...x, etapa: 'core', core: { lote: r.dados.lote, aceitos: r.dados.aceitos, rejeitados: r.dados.rejeitados.length, quando: hojeCurto() }, reaberta: undefined }))
             loja.registrar(quem, `Aprovou${sufixo} o lote ${r.dados.lote} ao core · ${p.cliente}: ${r.dados.aceitos} aceitos, ${r.dados.rejeitados.length} rejeitados (CTB-047, demonstração)`)
             loja.toast(`Lote ${r.dados.lote} no core: ${r.dados.aceitos} aceitos${r.dados.rejeitados.length ? `, ${r.dados.rejeitados.length} rejeitado (${r.dados.rejeitados[0].motivo})` : ''}.`)
-          })
-          .catch((e: Error) => loja.toastErro(`O core não recebeu o lote: ${e.message}`))
+          }))
+          .catch(efeitoDaDecisao((e: Error) => loja.toastErro(`O core não recebeu o lote: ${e.message}`)))
         return true
       }
       case 'contabil.reabrir': {

@@ -13,8 +13,8 @@
 // regra não vê (e a proteção também não) o que o navegador chama de volta sem promessa: `requestAnimationFrame`,
 // `addEventListener`, `onmessage`, observadores e `setTimeout` com outro nome.
 //
-// E em todo o src/ (menos o adaptador do Supabase, que o modo `api` não usa), um `fetch` só: o de `irAoServidor`, em
-// `nucleo/banco/api.ts`, que confere a sessão no instante de pôr a credencial.
+// E em todo o src/, um `fetch` só: o de `irAoServidor`, em `nucleo/banco/api.ts`, que confere a sessão no instante de pôr
+// a credencial. Nos outros arquivos, os nomes de quem fala com a rede não aparecem, nem como texto entre aspas.
 //
 // O que é do navegador e não da pessoa leva, na linha ou na de cima, `não é da sessão: <motivo>`.
 //
@@ -91,16 +91,19 @@ export function protegerEsperas(fonte, tsx = true) {
   const linhas = fonte.split('\n')
   const trechos = []
   const visitar = (n) => {
-    const alvo = n.type === 'AwaitExpression' ? n.argument : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && /^(then|catch|finally)$/.test(n.callee.property.name) && !temOpcional(n.callee) ? n.callee.object : null
-    if (alvo && !isenta(linhas, fonte.slice(0, n.start).split('\n').length)) trechos.push([alvo.start, alvo.end])
+    const espera = n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && /^(then|catch|finally)$/.test(n.callee.property.name)
+    const alvo = n.type === 'AwaitExpression' ? n.argument : espera ? n.callee.object : null
+    // Em `a?.b.then(f)`, o parêntese da proteção corta o caminho opcional: quem decide se há o que esperar passa a ser o `?.` antes do `then`.
+    const semNada = espera && !n.callee.optional && temOpcional(n.callee.object)
+    if (alvo && !isenta(linhas, fonte.slice(0, n.start).split('\n').length)) trechos.push([alvo.start, alvo.end, semNada])
     for (const v of Object.values(n)) for (const x of Array.isArray(v) ? v : [v]) if (ehNo(x)) visitar(x)
   }
   visitar(parseAst(fonte, { lang: tsx ? 'tsx' : 'ts' }))
   if (!trechos.length) return null
   // De dentro para fora no mesmo ponto: o que abre antes fecha depois.
-  const pontos = trechos.flatMap(([de, ate]) => [{ em: de, fecha: false, outro: ate }, { em: ate, fecha: true, outro: de }]).sort((a, b) => b.em - a.em || Number(a.fecha) - Number(b.fecha) || (a.fecha ? a.outro - b.outro : a.outro - b.outro))
+  const pontos = trechos.flatMap(([de, ate, semNada]) => [{ em: de, fecha: false, outro: ate }, { em: ate, fecha: true, outro: de, semNada }]).sort((a, b) => b.em - a.em || Number(a.fecha) - Number(b.fecha) || (a.fecha ? a.outro - b.outro : a.outro - b.outro))
   let saida = fonte
-  for (const p of pontos) saida = saida.slice(0, p.em) + (p.fecha ? ')' : '__naSessao(') + saida.slice(p.em)
+  for (const p of pontos) saida = saida.slice(0, p.em) + (p.fecha ? (p.semNada ? ')?' : ')') : '__naSessao(') + saida.slice(p.em)
   return `${saida}\nimport { naSessao as __naSessao } from '@/nucleo/continuar'\n`
 }
 
@@ -116,27 +119,43 @@ export const esperasDaSessao = () => ({
   },
 })
 
-/** Todo uso de `fetch` e de quem mais fala com a rede num arquivo, com as linhas (`typeof fetch` não conta). */
+const DA_REDE = new Set(['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket', 'sendBeacon'])
+/** Onde um arquivo diz o nome de quem fala com a rede, seja como for: identificador, propriedade ou texto entre aspas. */
 export function saidasParaARede(fonte, tsx = true) {
   const achadas = []
-  const visitar = (n, pai) => {
-    const nome = n.type === 'Identifier' ? n.name : null
-    const propriedade = pai && ((pai.type === 'MemberExpression' && pai.property === n && !pai.computed && !GLOBAL.has(semCasca(pai.object)?.name) && semCasca(pai.object)?.name !== 'navigator') || (pai.type === 'Property' && pai.key === n && !pai.computed && !pai.shorthand))
-    if (nome && /^(fetch|XMLHttpRequest|EventSource|WebSocket|sendBeacon)$/.test(nome) && !propriedade && !(pai?.type === 'UnaryExpression' && pai.operator === 'typeof')) achadas.push(fonte.slice(0, n.start).split('\n').length)
-    for (const v of Object.values(n)) for (const x of Array.isArray(v) ? v : [v]) if (ehNo(x)) visitar(x, n)
+  const visitar = (n) => {
+    const nome = n.type === 'Identifier' || n.type === 'JSXIdentifier' ? n.name : n.type === 'Literal' ? n.value : n.type === 'TemplateElement' ? n.value?.cooked : null
+    if (typeof nome === 'string' && DA_REDE.has(nome)) achadas.push(fonte.slice(0, n.start).split('\n').length)
+    for (const v of Object.values(n)) for (const x of Array.isArray(v) ? v : [v]) if (ehNo(x)) visitar(x)
   }
-  visitar(parseAst(fonte, { lang: tsx ? 'tsx' : 'ts' }), null)
+  visitar(parseAst(fonte, { lang: tsx ? 'tsx' : 'ts' }))
+  return [...new Set(achadas)].sort((a, b) => a - b)
+}
+
+/** Num `.ts` da saída, as linhas com uma chamada de `fetch`: só pode haver uma. */
+export function chamadasDeFetch(fonte) {
+  const achadas = []
+  const visitar = (n) => {
+    if (n.type === 'CallExpression' && nomeGlobal(n.callee) === 'fetch') achadas.push(fonte.slice(0, n.start).split('\n').length)
+    for (const v of Object.values(n)) for (const x of Array.isArray(v) ? v : [v]) if (ehNo(x)) visitar(x)
+  }
+  visitar(parseAst(fonte, { lang: 'ts' }))
   return achadas
 }
+const SAIDA = 'nucleo/banco/api.ts'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const todos = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).map((a) => a.split(path.sep).join('/'))
   const arquivos = todos.filter(daTela)
-  const naRede = todos.filter((a) => /\.tsx?$/.test(a) && !/\.stories\.tsx?$/.test(a)).flatMap((a) => saidasParaARede(readFileSync(path.join(SRC, a), 'utf8'), a.endsWith('x')).map((linha) => `src/${a}:${linha}`))
-  if (naRede.length !== 1 || !naRede[0].startsWith('src/nucleo/banco/api.ts:')) {
-    console.error('Regra da continuação: o app fala com a rede por um `fetch` só, o de `irAoServidor` (src/nucleo/banco/api.ts). Achei:')
-    for (const a of naRede) console.error('  ' + a)
+  const ler = (a) => readFileSync(path.join(SRC, a), 'utf8')
+  const fora = todos.filter((a) => /\.tsx?$/.test(a) && a !== SAIDA).flatMap((a) => saidasParaARede(ler(a), a.endsWith('x')).map((linha) => `src/${a}:${linha}`))
+  // Na saída, o nome aparece duas vezes: na chamada e no `typeof` de quem só pergunta se o navegador tem `fetch`.
+  const naSaida = saidasParaARede(ler(SAIDA), false)
+  const chamadas = chamadasDeFetch(ler(SAIDA))
+  if (fora.length || chamadas.length !== 1 || naSaida.length !== 2) {
+    console.error(`Regra da continuação: o app fala com a rede por um \`fetch\` só, o de \`irAoServidor\` (src/${SAIDA}). Em outro arquivo, estes nomes não aparecem nem entre aspas: ${[...DA_REDE].join(', ')}. Achei:`)
+    for (const a of [...fora, ...naSaida.map((l) => `src/${SAIDA}:${l}`)]) console.error('  ' + a)
     process.exit(1)
   }
   const achados = arquivos.flatMap((a) => esperasSoltas(readFileSync(path.join(SRC, a), 'utf8'), a.endsWith('x')).map((x) => `src/${a}:${x.linha}: ${x.oque}`))
