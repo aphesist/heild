@@ -694,23 +694,23 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, numa rodada só, sobre o 735c2672. Nela o `api-tela-ligada` falhou, sempre no mesmo ponto: esperava a recusa sumir em 6 s, e desde esta leva ela fica até a pessoa fechar. O roteiro agora confere isso, fecha o aviso e passa 6 em 6. Depois do 735c2672 só mudaram ele e este documento.
+Contra o Postgres local, numa rodada só, sobre o `d2c0741b`, sem falha. Depois da junção do `136d453d` (cofre, conectores e documento), rodaram de novo o servidor e o `test:e4a`: os números deles são os da junção.
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 22 de 22 scripts, 1086 checagens (com o `api-tela-ligada` já corrigido) |
+| Tela, modo `api` | 22 de 22 scripts, 1140 checagens |
 | Tela, modo local | 17 de 17 scripts, 816 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 611 passaram, 2 pulados (precisam da nuvem) |
+| Servidor | 623 passaram, 2 pulados (precisam da nuvem) |
 | B2 / B3 | 59 / 79 |
 | MCP aberto (`test:mcp`) | 170 |
-| Cofre, conectores e notas (`test:e4a`) | 84, 90 e 154 |
+| Cofre, conectores e notas (`test:e4a`) | 98, 90 e 154 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 51 (local 42), e só no `api`: `api-tela-ligada` 75, `fila-da-tela` 106, `app-conta-do-cliente` 56, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 51 (local 42), e só no `api`: `api-tela-ligada` 76, `fila-da-tela` 158, `app-conta-do-cliente` 57, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos.
 
-**Repetições no modo `api`:** fumaça 10 em 10, `api-tela-ligada` 6 em 6, `app-conta-do-cliente` 3 em 3, `s06-timesheet` 2 em 2.
+**Repetições no modo `api`:** fumaça 10 em 10.
 
 ### Fora de `app/`
 
