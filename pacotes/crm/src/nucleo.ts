@@ -31,6 +31,7 @@ import {
   type Tx,
 } from '@heild/processos'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
+import { cortar } from './texto.ts'
 import type { Armazem } from './armazem.ts'
 import type { Buscar, PortaSegredos } from './externo.ts'
 
@@ -179,7 +180,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<Carregado<S>>
   /** Conferência além de `autorizar` (ex.: só Gestor de Gestão e Atendimento). Lança `ErroPermissao`. */
   conferir?: (ctx: ContextoExec, e: z.output<E>, s: S) => void
-  resumo?: (e: z.output<E>, s: S, tx: Tx) => string | Promise<string>
+  /** `corta` encurta o texto do cliente; no cartão do sistema, devolve inteiro. */
+  resumo?: (e: z.output<E>, s: S, tx: Tx, corta: typeof cortar) => string | Promise<string>
   /** O que o cartão pede, sem o texto da mensagem: é assim que ele aparece na trilha. Padrão: o resumo. */
   pedido?: string
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
@@ -209,8 +211,8 @@ export interface FerramentaCrm {
   /** Pede o cartão desta ação, dentro da transação de quem chama, mesmo que o integrante pudesse agir sem ele. `do_sistema`: quem pede é o sistema, em nome do integrante de `ctx`. */
   pedir: (tx: Tx, ctx: ContextoExec, entrada: unknown, do_sistema?: boolean) => Promise<Envelope>
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
-  /** O que o cartão desta ação diria agora. */
-  resumir: (tx: Tx, ctx: ContextoExec, entrada: unknown) => Promise<string>
+  /** O que o cartão do sistema diria agora desta ação, e de quem ela é. */
+  resumir: (tx: Tx, ctx: ContextoExec, entrada: unknown) => Promise<{ resumo: string; alvo: Alvo }>
   aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
 
@@ -230,6 +232,8 @@ class Respondida extends Error {
 }
 
 const HORAS_CARTAO = 72
+/** Quem decide o cartão do sistema lê tudo o que vai ao cliente: um corte esconderia o fim do texto. */
+const inteiro: typeof cortar = (s) => s
 
 /**
  * Uma ferramenta do CRM no registro da B2, com o que o executor da B1 dá às tipadas: idempotência
@@ -260,7 +264,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
 
   const cartaoDe = async (tx: Tx, ctx: ContextoExec, e: z.output<E>, { alvo, s, certo, dados }: Carregado<S>, do_sistema = false) => {
     const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, do_sistema, ...quem })
+    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx, do_sistema ? inteiro : cortar)) ?? o.descricao, pedido: o.pedido ?? null, alvo, do_sistema, ...quem })
   }
 
   const executar = async (bruta: Record<string, unknown>, ctx: ContextoExec): Promise<Envelope> => {
@@ -333,7 +337,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     },
     resumir: async (tx, ctx, bruta) => {
       const e = o.entrada.strict().parse(bruta) as z.output<E>
-      return (await o.resumo?.(e, (await carregar(tx, e, ctx)).s, tx)) ?? o.descricao
+      const { alvo, s } = await carregar(tx, e, ctx)
+      return { resumo: (await o.resumo?.(e, s, tx, inteiro)) ?? o.descricao, alvo }
     },
     aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
@@ -461,8 +466,13 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       if (c.pedido_por_tipo === 'sistema') {
         // Quem tomar o worker assina o resumo que quiser. Vale o que a ação diria agora, com o texto como foi pedido; o contato
         // que uma pessoa confirmou enquanto o cartão esperava só perde o aviso.
-        const agora = resumoDoSistema(como, await f.resumir(tx, como, args.entrada))
-        if (agora !== c.resumo_humano && agora !== semAvisoDeNovo(String(c.resumo_humano))) {
+        const { resumo, alvo } = await f.resumir(tx, como, args.entrada)
+        const agora = resumoDoSistema(como, resumo)
+        // Nem escolhe quem aprova: quem está na lista do cartão precisa poder fazer isto nesta conversa.
+        const pode = autorizarFerramenta(ctx, f.meta, alvo)
+        if (!pode.permitido) throw new ErroPermissao(args.crm, pode.motivo)
+        const outroAlvo = (alvo.setor_id ?? null) !== args.alvo.setor_id || (alvo.cliente_id ?? null) !== args.alvo.cliente_id
+        if (outroAlvo || (agora !== c.resumo_humano && agora !== semAvisoDeNovo(String(c.resumo_humano)))) {
           console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_COM_OUTRO_RESUMO', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id }))
           throw new ErroRegra('CARTAO_ALTERADO', 'O que este cartão mostra não é o que ele faria agora: não executo. Recuse e, se ainda fizer sentido, responda pela conversa.')
         }

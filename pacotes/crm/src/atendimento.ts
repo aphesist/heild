@@ -44,7 +44,8 @@ export async function rotear(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa,
 }
 
 /** O responsável que já saiu do escritório não lê aviso: vai a quem gere o setor. */
-export const avisarResponsavel = async (tx: Tx, c: Conversa, titulo: string, corpo?: string) => avisarDaConversa(tx, c, c.responsavel_id ? await quemAvisar(tx, [c.responsavel_id], c.setor_id) : [], titulo, corpo)
+/** A que espera alguém do escritório não muda de status quando o cliente escreve: sem responsável, também vai a quem gere. */
+export const avisarResponsavel = async (tx: Tx, c: Conversa, titulo: string, corpo?: string) => avisarDaConversa(tx, c, c.responsavel_id || c.status === 'aguardando_interno' ? await quemAvisar(tx, [c.responsavel_id], c.setor_id) : [], titulo, corpo)
 /** Uma notificação por conversa enquanto a anterior não foi lida: dez mensagens não viram dez avisos. */
 export async function avisarDaConversa(tx: Tx, c: Conversa, para: string[], titulo: string, corpo?: string) {
   if (!para.length) return

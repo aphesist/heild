@@ -79,10 +79,10 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const registro = await doRegistro(k.cliente_id, certo)
         return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao, ...(await paraOnde(null, k.identidade_id, setor_id)) } }
       },
-      resumo: async (e, s, tx) => {
+      resumo: async (e, s, tx, corta) => {
         const texto = preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores })
         const q = await quemEOque(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids, texto, s.destino)
-        return `Enviar a ${q.para}, o modelo “${s.modelo.nome}”${s.assunto ? `, no e-mail “${s.assunto}”` : ''}: “${cortar(texto, 200)}”${q.anexos}`
+        return `Enviar a ${q.para}, o modelo “${s.modelo.nome}”${s.assunto ? `, no e-mail “${s.assunto}”` : ''}: “${corta(texto, 200)}”${q.anexos}`
       },
       pedido: 'enviar um modelo de mensagem ao cliente',
       // Quem escolhe o registro não digita as variáveis: antes de enviar, lê o texto com o dado do cliente dentro.

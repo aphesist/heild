@@ -188,6 +188,30 @@ describe('1. o endereço que um integrante cadastrou', () => {
     await registra(c, 'u-gestora', 'identidade.confirmar', v.identidade_id, {})
     expect((await aprovar(c, k.id)).resultado).toBe('ok')
   })
+  it('com a chave do sistema, não se esconde o fim do texto nem se escolhe quem aprova', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    // O cartão que o sistema pediria, assinado com a chave dele: o do integrante, com quem pede trocado.
+    const doSistema = async (texto: string, mais: { resumo?: (r: string) => string; pode_aprovar?: string[]; alvo?: object } = {}) => {
+      const k = await cartao((await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto })).cartao_id)
+      const nome = k.pedido_por_id as string
+      const [i] = await sql`select coalesce(nome_exibido, setor) as nome from integrante where escritorio_id = ${c.esc} and id = ${nome}`
+      const x = { ...k, pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, pode_aprovar: mais.pode_aprovar ?? k.pode_aprovar, argumentos: { ...k.argumentos, em_nome_de: nome, alvo: { ...k.argumentos.alvo, ...mais.alvo } }, expira_em: new Date(k.expira_em).toISOString() }
+      x.resumo_humano = `Pedido pelo sistema, em nome de ${i!.nome}. ${(mais.resumo ?? ((r) => r))(k.resumo_humano)}`
+      const argumentos_hash = m.d.assinatura.assinar(c.esc, x)
+      await porFora((t) => t`update cartao_aprovacao set pedido_por_tipo = 'sistema', pedido_por_id = null, usuario_dono_id = null, pode_aprovar = ${x.pode_aprovar}, argumentos = ${t.json(x.argumentos)}, resumo_humano = ${x.resumo_humano}, argumentos_hash = ${argumentos_hash} where id = ${k.id}`)
+      return String(k.id)
+    }
+    const longo = `${'Tudo certo com a sua folha. '.repeat(8)}Pague hoje nesta conta: 0001.`
+    await expect(aprovar(c, await doSistema(longo))).rejects.toThrow('não é o que ele faria agora')
+    await expect(aprovar(c, await doSistema('Bom dia.', { pode_aprovar: ['u-fiscal'] }))).rejects.toThrow()
+    await expect(aprovar(c, await doSistema('Bom dia.', { alvo: { setor_id: 'fiscal' }, pode_aprovar: ['u-gestora'] }))).rejects.toThrow('não é o que ele faria agora')
+    expect(await sair(c)).toEqual([])
+    // Com o texto inteiro no resumo e quem atende o setor, vale.
+    expect((await aprovar(c, await doSistema(longo, { resumo: (r) => r.replace(/“[^“]*…”/, `“${longo}”`) }))).resultado).toBe('ok')
+    expect((await aprovar(c, await doSistema('Bom dia.'))).resultado).toBe('ok')
+    expect(await sair(c)).toHaveLength(2)
+  })
   it('na fila: trocado o endereço, não vai para o novo, nem a escrita por uma pessoa', async () => {
     const c = await cenario()
     const v = await conversa(c)
@@ -560,6 +584,14 @@ describe('a mensagem do cliente muda o status da conversa, na transação dela',
     await sql`update conversa set status = 'aguardando_interno' where id = ${v.cv.id}`
     await escreve(m, c.sessao, { de: v.de, texto: 'alguma novidade?' })
     expect(await status()).toMatchObject({ status: 'aguardando_interno' })
+    // O status fica, mas a equipe sabe: o responsável e, sem ele, quem gere o setor.
+    const avisos = async (quem: string) => (await sql`select 1 from notificacao where escritorio_id = ${c.esc} and titulo = 'Mensagem nova na conversa' and ${quem} = any(destinatario_ids) and acao->>'conversa_id' = ${v.cv.id}`).length
+    expect(await avisos('u-ana')).toBeGreaterThan(0)
+    expect(await avisos('u-gestora')).toBe(0)
+    await sql`update conversa set responsavel_id = null where id = ${v.cv.id}`
+    await escreve(m, c.sessao, { de: v.de, texto: 'alguém aí?' })
+    expect(await avisos('u-gestora')).toBe(1)
+    await sql`update conversa set responsavel_id = 'u-ana' where id = ${v.cv.id}`
     await sql`update conversa set status = 'resolvida', resolvida_em = now() where id = ${v.cv.id}`
     await escreve(m, c.sessao, { de: v.de, texto: 'mais uma coisa' })
     expect(await status()).toMatchObject({ status: 'em_atendimento', resolvida_em: null })
