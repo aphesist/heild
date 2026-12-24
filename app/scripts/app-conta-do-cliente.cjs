@@ -17,12 +17,22 @@ const FALTA = {
 const api = process.env.URL_API
 const vistas = new Map()
 let doCliente = 0
+/** Na última cena, a escrita que ele pode fazer é gravada mesmo com a conta dele, e a tela recebe a resposta que ele receberia. */
+let gravar = false
+let gravadas = 0
 const tokens = new Map()
 const entrar = (pedido) => {
   const k = JSON.stringify(pedido)
   if (!tokens.has(k)) tokens.set(k, fetch(`${api}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: ESC, ...pedido }) }).then(async (r) => (await r.json()).token))
   return tokens.get(k)
 }
+let nomes = null
+/** Nome da empresa, como no topo do app, para o id. */
+const empresas = () =>
+  (nomes ??= entrar({ papel: 'administrador' })
+    .then((token) => fetch(`${api}/v1/sincronizar?classes=1`, { headers: { authorization: `Bearer ${token}` } }))
+    .then(async (r) => new Map((await r.json()).tabelas.cliente.map((c) => [c.nome, c.id]))))
+let semEmpresa = 0
 /** Quem escreveu, pelo item da fila da tela (a chave de idempotência é a dele). */
 const quemEscreveu = (pagina, chave) =>
   pagina.evaluate((chave) => {
@@ -48,8 +58,9 @@ async function comContaDoCliente(p) {
     const chave = q.headers()['idempotency-key']
     const quem = q.method() === 'POST' && chave ? await quemEscreveu(p, chave).catch(() => null) : null
     if (quem?.tipo !== 'pessoa_cliente') return rota.fallback()
-    const empresa = { 'Padaria Pão Quente ME': 'c2' }[quem.empresa] ?? quem.cliente_id
-    if (!empresa) return rota.fallback()
+    const empresa = quem.cliente_id ?? (await empresas()).get(quem.empresa)
+    // Fora do app aberto (a entrada, o convite) não há empresa.
+    if (!empresa) return void semEmpresa++, rota.fallback()
     doCliente++
     const token = await entrar({ cliente_id: empresa, nome: quem.nome })
     const corpo = JSON.parse(q.postData())
@@ -59,14 +70,44 @@ async function comContaDoCliente(p) {
     if (recusa) {
       const k = nome(q.url(), corpo, recusa.codigo ?? r.status)
       vistas.set(k, { n: (vistas.get(k)?.n ?? 0) + 1, mensagem: recusa.mensagem })
+    } else if (gravar) {
+      gravadas++
+      return rota.fulfill({ response: await rota.fetch({ headers: { ...q.headers(), authorization: `Bearer ${token}` } }) })
     }
     return rota.fallback()
   })
 }
-/** Chamado no fim: nenhuma recusa fora da lista, e a lista sem sobra. */
-function conferirContaDoCliente(ok) {
+/** Chamado no fim: a conversa nova gravada com a conta dele não derruba a tela, nenhuma recusa fora da lista, e a lista sem sobra. */
+async function conferirContaDoCliente(p, ok) {
+  // A leitura traz as conversas da empresa como o servidor as entrega à conta dela: sem a ficha do escritório.
+  const lerComo = (rota, token) => rota.fetch({ headers: { ...rota.request().headers(), authorization: `Bearer ${token}` } })
+  let recortadas = 0
+  await p.route(/\/v1\/sincronizar/, async (rota) => {
+    if (rota.request().method() !== 'GET') return rota.fallback()
+    const [r, dela] = await Promise.all([rota.fetch(), entrar({ cliente_id: 'c2', nome: 'João Batista' }).then((t) => lerComo(rota, t))])
+    const json = await r.json()
+    const porId = new Map(((await dela.json()).tabelas?.conversa ?? []).map((c) => [c.id, c]))
+    if (json.tabelas?.conversa) json.tabelas.conversa = json.tabelas.conversa.map((c) => (porId.has(c.id) ? (recortadas++, porId.get(c.id)) : c))
+    return rota.fulfill({ response: r, json })
+  })
+  // O sócio, que vê todos os setores, num em que ainda não há conversa.
+  await p.evaluate(() => (localStorage.setItem('ui-lab:s10:sessao', 'João Batista'), sessionStorage.clear(), (location.hash = '#/app/conversa')))
+  await p.reload()
+  const direto = p.getByText('Ou escreva direto para:').locator('xpath=..').getByRole('button').first()
+  const abriu = await direto.waitFor({ timeout: 20000 }).then(() => true, () => false)
+  ok(abriu && recortadas > 0, `o app abre com as conversas como a conta do cliente as recebe (${recortadas})`)
+  if (abriu) {
+    gravar = true
+    await direto.click()
+    await p.getByLabel('Mensagem', { exact: true }).fill('Primeira mensagem neste setor')
+    await p.getByRole('button', { name: 'Enviar', exact: true }).click()
+    for (let i = 0; i < 40 && !gravadas; i++) await p.waitForTimeout(250)
+    await p.waitForTimeout(1500)
+    ok(gravadas > 0 && (await p.getByRole('navigation', { name: 'Menu do app' }).count()) > 0, `a conversa nova, gravada com a conta do cliente, não deixa o app em branco (${gravadas})`)
+  }
+  gravar = false
   for (const [k, v] of vistas) console.log(`     recusada ${v.n}x: ${k} (${FALTA[k] ?? v.mensagem})`)
-  ok(doCliente > 50, `as escritas do app foram conferidas com a conta do cliente (${doCliente})`)
+  ok(doCliente > 50, `as escritas do app foram conferidas com a conta do cliente (${doCliente}; sem empresa aberta, ${semEmpresa})`)
   const novas = [...vistas.keys()].filter((k) => !FALTA[k])
   ok(!novas.length, `com a conta do cliente, só é recusado o que está na lista do que falta${novas.length ? `: ${novas.join(' | ')}` : ''}`)
   const sobra = Object.keys(FALTA).filter((k) => !vistas.has(k))

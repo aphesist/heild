@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ferramentasTipadas, TABELAS_DO_SERVIDOR } from '@heild/dominio'
+import { conversaParaTela } from '@/nucleo/mapeadores'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -138,6 +139,15 @@ describe('a pessoa do cliente', () => {
     const r = await pedido('cv-teste-minha', 'c1')
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     expect((await linhaDe('mensagem', 'cv-teste-minha-m1')).conversa_id).toBe('cv-teste-minha')
+  })
+
+  it('recebe a conversa sem a ficha do escritório, e a tela a monta mesmo assim', async () => {
+    const minhas = await recebe(c1, 'conversa')
+    expect(minhas.length).toBeGreaterThan(0)
+    for (const c of minhas) {
+      expect(c.extras).toBeNull()
+      expect(conversaParaTela(c as never, [])).toMatchObject({ id: c.id, status: c.status, pessoa: { nome: '', papel: '', contato: '' }, etiquetas: [], previa: '', itens: [] })
+    }
   })
 
   it('só aprova o lote da empresa dela, em nome próprio e se o cartão a nomeia', async () => {

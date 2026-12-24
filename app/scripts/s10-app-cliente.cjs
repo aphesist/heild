@@ -204,7 +204,7 @@ const { chromium } = require('playwright');
   await p.getByRole('button', { name: 'Computador' }).click(); await espera(400); await shot('computador');
   ok(await p.getByRole('navigation', { name: 'Menu do app' }).count() > 0, 'app no computador com menu lateral');
 
-  conta?.conferirContaDoCliente(ok);
+  await conta?.conferirContaDoCliente(p, ok);
   console.log('erros', JSON.stringify(errs.slice(0, 6)));
   console.log(falhas ? `${falhas} FALHA(S)` : 'tudo ok');
   await b.close(); process.exit(falhas ? 1 : 0);
