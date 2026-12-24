@@ -2,7 +2,10 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta } from '../../../servidor/test/ajuda.ts'
-import { fecharConexoes } from '../../../servidor/src/banco/pg.ts'
+import { fecharConexoes, sqlApi } from '../../../servidor/src/banco/pg.ts'
+import { portasDoAgente } from '../../../servidor/src/agente.ts'
+import { Canais } from '../src/canal.ts'
+import { FECHAR_REVOGADO } from '../src/protocolo.ts'
 import { pastas, REPASSE } from './apoio/repasse.ts'
 
 // As rotas do agente sem o programa: o que alguém sem a chave, de outro escritório ou já
@@ -202,5 +205,21 @@ describe('rotas do agente', () => {
     }
     // Quem não tem a chave não descobre que foi revogado.
     expect((await chamar(a, '/v1/agentes/comandos?espera=0', undefined, { privada: b.privada })).status).toBe(401)
+  })
+
+  it('revogar derruba o canal sem o agente pedir nada', async () => {
+    const v = await vincular('Canal')
+    const recebidas: { tipo: string }[] = []
+    let fechar!: (codigo: number) => void
+    const fechado = new Promise<number>((r) => (fechar = r))
+    const canais = new Canais(portasDoAgente(sqlApi()), 20)
+    await canais.ligar({ id: v.maquina.id, escritorio_id: ESC, canal_vence_em: Date.now() + 3_600_000 } as Parameters<Canais['ligar']>[0], { enviar: (m) => recebidas.push(m), fechar })
+    try {
+      expect((await ferramenta(app, admin, 'agente.revogar', { dispositivo_id: v.maquina.id })).status).toBe(200)
+      expect(await fechado).toBe(FECHAR_REVOGADO)
+      expect(recebidas.at(-1)).toEqual({ tipo: 'revogado' })
+    } finally {
+      await canais.fechar()
+    }
   })
 })
