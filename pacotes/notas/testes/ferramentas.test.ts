@@ -671,6 +671,24 @@ describe('manifestação conclusiva', () => {
     expect((await x.ver()).estado).toBe('cancelada')
   }, 90_000)
 
+  it('o cofre não conhece a chave de quem decidiu: nada chega à SEFAZ, e com a chave de volta a mesma decisão sai ao retomar', async () => {
+    const n = await comNota()
+    a.cofreConhece(false)
+    let x: Awaited<ReturnType<typeof aprovada>>
+    try {
+      x = await aprovada(n.id)
+      await x.em('falhou')
+      expect(envios()).toHaveLength(0)
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'DA_CIENCIA' })
+    } finally {
+      a.cofreConhece(true)
+    }
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([1, 1])
+    expect(await a.sql`select id from cartao_aprovacao where execucao_id = ${x.id}`).toHaveLength(1)
+  }, 90_000)
+
   it('da que pode ter saído ninguém desiste', async () => {
     const { n, x } = await paradaSemSair('envio')
     expect(await linhaDoEnvio()).toMatchObject({ pode_ter_saido: true })

@@ -77,7 +77,13 @@ PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outfor
 2. Na API, a privada nova. O que for decidido daqui em diante leva o selo novo; o decidido antes segue valendo pela anterior.
 3. Tirar a anterior quando não houver execução nem envio na fila ou parado de antes da troca.
 
-Tirar a anterior cedo demais faz a execução parar com `CARTAO_SEM_SELO`. O que ainda não saiu precisa de cartão novo. O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou. Se a privada anterior vazou, a pública dela sai na hora.
+**Se a ordem falhar** (a privada nova na API antes da pública nova no worker e no cofre, ou a anterior tirada cedo demais), o que for decidido ou estiver esperando nesse intervalo é recusado antes de sair, e **nada volta sozinho**, nem depois de a chave chegar: a mesma recusa é também o sinal de cartão adulterado.
+
+1. Pôr a pública que falta no worker e no cofre, e reiniciar os dois.
+2. Achar o que parou. No motor: `select id, cliente_id, erro from execucao where estado = 'falhou' and erro ->> 'codigo' in ('CARTAO_SEM_SELO', 'DA_CIENCIA')`. O primeiro código é do worker sem a chave; o segundo, do cofre ou dos conectores, e vale também para cartão que não serve por outro motivo. No CRM, ver "troca do par" no `BE-E6.md`: a mensagem não se retoma, e alguém a escreve de novo.
+3. Em cada execução, `execucao.retomar`, por uma pessoa. A decisão já tomada passa por todas as conferências de novo e sai, sem outro cartão. Se ainda assim parar com `CARTAO_SEM_SELO`, a decisão não foi assinada por nenhuma das chaves da lista: não insistir, e investigar como adulteração.
+
+O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou. Se a privada anterior vazou, a pública dela sai na hora e não volta: o que ela assinou e ainda não saiu precisa de cartão novo.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
