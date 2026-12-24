@@ -50,7 +50,7 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
       <ul className="divide-border/70 flex flex-col divide-y">
         {bancos.map((b) => (
           <li key={b.id} className="flex items-center gap-3 py-2 text-sm">
-            <BankIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
+            <BankIcon className="text-muted-foreground size-5 shrink-0" />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{b.nome}</span>
               <span className="text-muted-foreground block text-xs">
@@ -58,7 +58,7 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
                 {b.fatura && ` · ${b.fatura}`}
               </span>
             </span>
-            <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive')}>{brl(b.saldo).replace('-', '−')}</span>
+            <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo).replace('-', '−')}</span>
           </li>
         ))}
       </ul>
@@ -94,14 +94,14 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
             <Tooltip key={m} conteudo={`${m}${proj ? ' (projetado)' : ''}: entram R$ ${entradas[i]} mil, saem R$ ${d.saidas[i]} mil, sobra R$ ${entradas[i] - d.saidas[i]} mil${marco ? ` · ${marco.texto}` : ''}`}>
               <span className="relative flex h-full flex-1 items-end justify-center gap-[2px]">
                 {marco && <span className="bg-warning absolute -top-1 size-2 rounded-full ring-2 ring-[var(--surface)]" />}
-                <span className="w-full max-w-4 rounded-t-[4px]" style={{ height: `${(entradas[i] / max) * 100}%`, background: proj ? listras(corE) : corE, boxShadow: proj ? `inset 0 0 0 1px ${corE}` : undefined }} />
-                <span className="w-full max-w-4 rounded-t-[4px]" style={{ height: `${(d.saidas[i] / max) * 100}%`, background: proj ? listras(corS) : corS, boxShadow: proj ? `inset 0 0 0 1px ${corS}` : undefined }} />
+                <span className="w-full max-w-4 rounded-t-xs" style={{ height: `${(entradas[i] / max) * 100}%`, background: proj ? listras(corE) : corE, boxShadow: proj ? `inset 0 0 0 1px ${corE}` : undefined }} />
+                <span className="w-full max-w-4 rounded-t-xs" style={{ height: `${(d.saidas[i] / max) * 100}%`, background: proj ? listras(corS) : corS, boxShadow: proj ? `inset 0 0 0 1px ${corS}` : undefined }} />
               </span>
             </Tooltip>
           )
         })}
       </div>
-      <div className="text-muted-foreground flex gap-1.5 text-[11px] sm:gap-3">
+      <div className="text-muted-foreground flex gap-1.5 text-xs sm:gap-3">
         {d.meses.map((m, i) => (
           <span key={m} className={cn('flex-1 text-center', i === d.inicio && 'text-foreground font-medium')}>
             {m}
@@ -110,13 +110,13 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
       </div>
       <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <span className="flex items-center gap-1.5">
-          <span className="size-3 rounded-[3px]" style={{ background: corE }} /> entradas
+          <span className="size-3 rounded-xs" style={{ background: corE }} /> entradas
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-3 rounded-[3px]" style={{ background: corS }} /> saídas
+          <span className="size-3 rounded-xs" style={{ background: corS }} /> saídas
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-3 rounded-[3px]" style={{ background: listras(corE), boxShadow: `inset 0 0 0 1px ${corE}` }} /> projetado
+          <span className="size-3 rounded-xs" style={{ background: listras(corE), boxShadow: `inset 0 0 0 1px ${corE}` }} /> projetado
         </span>
         <span className="flex items-center gap-1.5">
           <span className="bg-warning size-2 rounded-full" /> marco
@@ -211,7 +211,7 @@ export function FilaContasPagar({
                   {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
                 </span>
                 {c.alerta && (
-                  <span className="text-warning-foreground flex items-center gap-1 text-xs">
+                  <span className="text-warning-text flex items-center gap-1 text-xs">
                     <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
                   </span>
                 )}
@@ -219,7 +219,7 @@ export function FilaContasPagar({
               <Badge variant={c.situacao === 'a_aprovar' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className="hidden sm:inline-flex">
                 {rotuloConta[c.situacao]}
               </Badge>
-              <span className="w-24 text-right tabular-nums">{brl(c.valor, true)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
               {c.situacao === 'a_aprovar' && (acima || c.alerta) && (
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onPedir(c)}>
                   {c.alerta ? 'Conferir' : 'Pedir aprovação'}
@@ -275,7 +275,7 @@ export function PendentesConciliacao({
       ) : (
         <ul className="divide-border/70 flex flex-col divide-y">
           {transacoes.map((t) => (
-            <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_7rem_auto]">
+            <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_minmax(7rem,max-content)_auto]">
               <span className="min-w-0">
                 <span className="block truncate font-mono text-xs">{t.descricao}</span>
                 <span className="text-muted-foreground block text-xs">

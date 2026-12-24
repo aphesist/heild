@@ -11,6 +11,14 @@ const { chromium } = require('playwright')
   const b = await chromium.launch()
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
   const p = await ctx.newPage()
+  // No modo `api`, como fora da demonstração: a sincronização não traz `pulso_portal`, e a tela o lê por página.
+  await p.route('**/v1/sincronizar*', async (rota) => {
+    const r = await rota.fetch()
+    if (r.status() !== 200) return rota.fulfill({ response: r })
+    const j = await r.json()
+    if (j.tabelas) delete j.tabelas.pulso_portal
+    return rota.fulfill({ response: r, json: j })
+  })
   const erros = []
   p.on('pageerror', (e) => erros.push(e.message))
   p.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && erros.push(m.text()))
@@ -132,6 +140,7 @@ const { chromium } = require('playwright')
   await p.getByRole('button', { name: 'Religar' }).click()
   await espera(400)
   ok(await p.getByText('ativa', { exact: true }).count(), 'religar a extensão')
+  ok((await p.getByTestId('ts-pulsos').locator('li').count()) >= 3, 'Meu tempo mostra os tempos nos portais')
   // S06-A09: portais
   await p.getByRole('button', { name: 'Ver portais' }).click()
   ok(await dialogo().getByText('cav.receita.fazenda.gov.br').count(), 'S06-A09 lista de portais da extensão')
@@ -184,13 +193,30 @@ const { chromium } = require('playwright')
   await ir('timesheet/meu')
   const aoVivo = p.getByTestId('ts-lista-dia').locator('li', { hasText: 'contando agora' })
   ok((await aoVivo.count()) || (await p.getByTestId('ts-lista-dia').getByText(/tarefa aberta/).count()), 'captura: abrir a tarefa abre a sessão no Timesheet (ao vivo)')
-  const sessaoTarefa = p.getByTestId('ts-lista-dia').locator('li', { hasText: /contando agora|tarefa aberta/ }).last()
-  await sessaoTarefa.locator('button').first().click()
-  await espera(300)
-  if (await dialogo().getByText(/Não era esta tarefa/).count()) {
-    await dialogo().getByText(/Não era esta tarefa/).click()
-    await espera(500)
-  } else await p.keyboard.press('Escape')
+  const daTarefa = p.getByTestId('ts-lista-dia').locator('li', { hasText: /contando agora|tarefa aberta/ })
+  const naoEra = async (sessao) => {
+    await sessao.locator('button').first().click()
+    await espera(300)
+    if (await dialogo().getByText(/Não era esta tarefa/).count()) {
+      await dialogo().getByText(/Não era esta tarefa/).click()
+      await espera(500)
+    } else await p.keyboard.press('Escape')
+  }
+  await naoEra(daTarefa.last())
+  // Com o servidor, a sessão que a captura acabou de abrir só existe na tela: o pedido sobre ela é
+  // recusado com o porquê, não vira item, e vale sobre a sessão que o servidor conhece.
+  // Conforme a hora, o servidor já a conhece, e o pedido entra: a conferência é uma só nos dois casos.
+  if (process.env.URL_API) {
+    const recusado = (await p.getByText(/ainda está sendo medida/).count()) > 0
+    if (recusado) await p.keyboard.press('Escape')
+    await ir('timesheet/confirmacoes')
+    const virouItem = (await p.getByText('não era esta', { exact: true }).count()) > 0
+    ok(virouItem !== recusado, '"não era esta" logo depois da captura: ou vira item, ou é recusado com o porquê, sem virar')
+    if (recusado) {
+      await ir('timesheet/meu')
+      await naoEra(daTarefa.nth((await daTarefa.count()) - 2))
+    }
+  }
   await ir('timesheet/confirmacoes')
   ok(await p.getByText('não era esta').count(), 'S06-A22 "não era esta" vira item de correção em Confirmações')
   // O mesmo pela ficha da tarefa (S04-A52, contrato s04:timesheet:nao-era-esta)
@@ -305,12 +331,24 @@ const { chromium } = require('playwright')
   ok(await p.getByText(/começou a proposta/).count(), 'S06-A34 propor reajuste: o integrante de Gestão trabalha e devolve cartão')
   ok(await p.getByRole('button', { name: /DRE e contrato/ }).count(), 'S06-A37 ir ao Financeiro (DRE e contrato)')
   ok(await p.getByText(/Valor-hora de cobrança/).count(), 'S06-A38 valor-hora de cobrança distinto do custo-hora')
+  // O custo-hora salvo abaixo vale desde outubro, que já está fechado: outubro não muda, novembro sim.
+  const custoDoMes = async (competencia) => {
+    await p.getByRole('combobox', { name: 'Competência' }).selectOption(competencia)
+    await espera(500)
+    return (await texto(p.locator('dl').filter({ hasText: 'Custo do período' }).first())).replace(/\s+/g, ' ')
+  }
+  const fechadoAntes = await custoDoMes('2026-10')
+  const abertoAntes = await custoDoMes('2026-11')
   await p.getByRole('button', { name: /Custo-hora: R\$/ }).click()
   await dialogo().getByRole('radio', { name: 'Informar o valor' }).click()
   await dialogo().getByLabel('Custo por hora').fill('320')
   await dialogo().getByRole('button', { name: /Salvar/ }).click()
   await espera(400)
   ok(await p.getByRole('button', { name: /Custo-hora: R\$\s?320/ }).count(), 'S06-A40 custo-hora do escritório (nova versão)')
+  const fechadoDepois = await custoDoMes('2026-10')
+  ok(/R\$\s?300/.test(fechadoAntes) && fechadoDepois === fechadoAntes, `S06-A40 mês fechado fica com o custo-hora da fotografia (${fechadoDepois})`)
+  const abertoDepois = await custoDoMes('2026-11')
+  ok(/R\$\s?320/.test(abertoDepois) && abertoDepois !== abertoAntes, `S06-A40 mês aberto passa ao custo-hora novo (${abertoDepois})`)
 
   // 7. Configurações do módulo e exportar (S06-T05)
   await p.getByRole('button', { name: 'Configurar' }).click()
@@ -378,18 +416,25 @@ const { chromium } = require('playwright')
   await espera(400)
   ok(!(await p.getByText('Antes de começar:').count()), 'termo aceito (fica guardado com data e hora)')
   await p.getByRole('button', { name: 'Vincular extensão' }).click()
-  await dialogo().getByRole('button', { name: 'Continuar' }).click()
-  await dialogo().getByRole('button', { name: 'Abrir a loja' }).click()
-  await dialogo().getByText(/encontrada neste navegador/).waitFor({ timeout: 6000 })
-  await dialogo().getByRole('button', { name: 'Continuar' }).click()
-  await dialogo().getByRole('button', { name: /Vincular com o meu login/ }).click()
-  await dialogo().getByText(/Vinculada a/).waitFor({ timeout: 6000 })
-  await dialogo().getByRole('button', { name: 'Continuar' }).click()
-  await dialogo().getByRole('checkbox').check()
-  await dialogo().getByRole('button', { name: 'Continuar' }).click()
-  await dialogo().getByRole('button', { name: 'Concluir' }).click()
-  await espera(400)
-  ok(await p.getByText('ativa', { exact: true }).count(), 'S06-A11 vincular a extensão (navegador, loja, login, ciência, pronto)')
+  if (process.env.URL_API) {
+    // Com o servidor, o vínculo é da própria extensão: a gaveta explica e não grava nada.
+    ok(await dialogo().getByTestId('ts-vinculo-pela-extensao').count(), 'S06-A11 com o servidor, o vínculo é pela própria extensão')
+    await dialogo().getByRole('button', { name: 'Fechar' }).last().click()
+    await espera(400)
+  } else {
+    await dialogo().getByRole('button', { name: 'Continuar' }).click()
+    await dialogo().getByRole('button', { name: 'Abrir a loja' }).click()
+    await dialogo().getByText(/encontrada neste navegador/).waitFor({ timeout: 6000 })
+    await dialogo().getByRole('button', { name: 'Continuar' }).click()
+    await dialogo().getByRole('button', { name: /Vincular com o meu login/ }).click()
+    await dialogo().getByText(/Vinculada a/).waitFor({ timeout: 6000 })
+    await dialogo().getByRole('button', { name: 'Continuar' }).click()
+    await dialogo().getByRole('checkbox').check()
+    await dialogo().getByRole('button', { name: 'Continuar' }).click()
+    await dialogo().getByRole('button', { name: 'Concluir' }).click()
+    await espera(400)
+    ok(await p.getByText('ativa', { exact: true }).count(), 'S06-A11 vincular a extensão (navegador, loja, login, ciência, pronto)')
+  }
   await ir('timesheet/rentabilidade')
   ok(await p.getByText('O custo-hora do escritório ainda não foi definido').count(), 'Horizonte: estado vazio sem custo-hora')
   await p.getByRole('button', { name: 'Definir o custo-hora' }).click()

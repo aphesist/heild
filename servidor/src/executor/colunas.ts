@@ -8,19 +8,34 @@ import { ErroApi } from './erro.ts'
  */
 
 let cache: Map<string, Map<string, string>> | null = null
+const obrigatorias = new Map<string, string[]>()
 
 export async function colunasDe(tx: Tx): Promise<Map<string, Map<string, string>>> {
   if (cache) return cache
-  const linhas = await tx<{ table_name: string; column_name: string; udt_name: string }[]>`
-    select table_name, column_name, udt_name from information_schema.columns where table_schema = 'public' order by table_name, ordinal_position`
+  const linhas = await tx<{ table_name: string; column_name: string; udt_name: string; obrigatoria: boolean }[]>`
+    select table_name, column_name, udt_name, is_nullable = 'NO' and column_default is null as obrigatoria from information_schema.columns where table_schema = 'public' order by table_name, ordinal_position`
   const m = new Map<string, Map<string, string>>()
+  obrigatorias.clear()
   for (const l of linhas) {
     const t = m.get(l.table_name) ?? new Map<string, string>()
     t.set(l.column_name, l.udt_name)
     m.set(l.table_name, t)
+    if (l.obrigatoria && l.column_name !== 'escritorio_id') obrigatorias.set(l.table_name, [...(obrigatorias.get(l.table_name) ?? []), l.column_name])
   }
   cache = m
   return m
+}
+
+/**
+ * Diz o campo que o banco exige e a linha não trouxe, ou que não é texto. Depois de `colunasDe`, que
+ * toda leitura de linha chama.
+ */
+export function conferirObrigatorias(tabela: string, linha: Record<string, unknown>) {
+  for (const c of obrigatorias.get(tabela) ?? []) {
+    const v = linha[c]
+    if (v === undefined || v === null) throw new ErroApi('CAMPO_OBRIGATORIO', { campo: `${tabela}.${c}`, mensagem: `Falta o campo ${c}.` })
+    if (typeof v !== 'string' && cache?.get(tabela)?.get(c) === 'text') throw new ErroApi('ENTRADA_INVALIDA', { campo: `${tabela}.${c}`, mensagem: `O campo ${c} é texto.` })
+  }
 }
 
 /** Colunas que só o servidor escreve. */

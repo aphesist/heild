@@ -196,8 +196,13 @@ export interface PedidoCartao {
 const quandoExpira = (dias: number) => new Date(Date.parse(`${HOJE}T12:00:00Z`) + dias * 864e5).toISOString()
 
 function gravarCartao(p: PedidoCartao, visivelApos = 0): string {
-  const id = `s07-${p.id}`
-  const atual = repos.cartoes.obter(id)
+  let id = `s07-${p.id}`
+  let atual = repos.cartoes.obter(id)
+  // No servidor, cartão decidido não volta a pendente: preparar de novo é outro cartão, e a decisão antiga fica.
+  for (let n = 2; atual && atual.status !== 'pendente' && banco.adaptador.nome === 'api'; n++) {
+    id = `s07-${p.id}-${n}`
+    atual = repos.cartoes.obter(id)
+  }
   if (atual && atual.status === 'pendente') return id
   const dados: Omit<CartaoAprovacao, 'id' | 'escritorio_id' | 'criado_em' | 'atualizado_em'> = {
     ferramenta: p.ferramenta,
@@ -237,6 +242,7 @@ export function useIntegranteFin() {
       return id
     },
     trabalhar(t: { id: string; titulo: string; inicio: string; etapas: string[]; fim: string; aviso?: string; seg?: number; cartao?: PedidoCartao; cliente?: string; aoTerminar?: () => void }) {
+      if (!loja.podeSimular()) return
       const seg = t.seg ?? 1.6
       const espera = 1500 + duracaoEscrita(t.inicio) + 300 + t.etapas.length * seg * 1000 + 1800 + duracaoEscrita(t.fim) + 300
       const cartoes: Cartao[] = []

@@ -1,5 +1,7 @@
 import {
+  autorizar,
   canonizar,
+  catalogo,
   codigoDaNegacao,
   codigoDaRegra,
   comBanco,
@@ -7,30 +9,47 @@ import {
   comoAtor,
   definirGeradorId,
   definirModoAprovacao,
+  ErroAlcada,
   ErroAprovacao,
   ErroPermissao,
   ErroRegra,
+  ferramentaDoCatalogo,
+  ferramentaTipada,
   nomeDoAtor,
+  podeLerLinha,
   novoIdPadrao,
+  podeAprovar,
+  projetarLinha,
   registrarEvento,
   repos,
   sha256Hex,
+  type Alcada,
   type ComandoValidado,
+  type Contexto,
   type NomeTabela,
   type Registro,
   type RespostaOk,
   type RespostaValidado,
+  SEM_ADMINISTRADOR,
 } from '@heild/dominio'
-import type { Sessao } from '../auth/sessao.ts'
-import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
+import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { ErroDePrazo, passouDoTeto } from '@heild/processos'
+import { alvoDaAcao } from './alvo.ts'
+import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { assinarCartao } from './assinatura.ts'
+import { decideCartao, protegerCartao } from './cartao.ts'
+import { conferirCliente } from './cliente.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
+import { escopoDaSessao } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
+import { guardarTimesheet, prepararLinhasDoTimesheet, sanearEventos } from '../timesheet.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -79,10 +98,14 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
   try {
     if (!p.validarApenas && !p.chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
     const hashArgumentos = sha256Hex(canonizar({ rotulo: p.rotulo, entrada: p.entradaOriginal }))
-    const r = await noEscritorio(sql, claims, async (tx): Promise<Resultado> => {
+    const r = await gravarNoEscritorio(sql, claims, async (tx): Promise<Resultado> => {
       if (p.chave && !p.validarApenas) {
         const novo = await tx`insert into idempotencia (escritorio_id, chave, ferramenta, hash_argumentos, usuario_id)
-          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`
+          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`.catch((e: { code?: string }) => {
+          // A primeira tentativa ainda não terminou, e pode gravar: quem repete não pode ler uma recusa.
+          if (e.code === '55P03') throw new ErroApi('PEDIDO_EM_ANDAMENTO')
+          throw e
+        })
         if (!novo.length) {
           // Já existe: a outra transação terminou (o insert esperou por ela). Mesmo pedido devolve a mesma resposta.
           const [antes] = await tx`select ferramenta, hash_argumentos, status_http, resposta from idempotencia where escritorio_id = ${esc} and chave = ${p.chave}`
@@ -99,17 +122,18 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         throw e
       }
       if (p.validarApenas) {
+        await conferirEscritas(tx, bs, p, escritasFinais(bs))
         const corpo: RespostaValidado = { resultado: 'validado', erros: [], previa: contarPorTabela(bs) }
         return { status: 200, corpo }
       }
       const aplicado = await aplicar(tx, bs, p)
+      await restringirCusto(tx, p.sessao, aplicado.linhas)
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
-        linhas: aplicado.linhas,
+        linhas: comoAContaVe(p, aplicado.linhas),
         removidas: aplicado.removidas,
-        eventos: aplicado.eventos,
-        evento_id: aplicado.eventos.at(-1) ?? null,
+        ...eventosQueLe(p, aplicado),
         versao: aplicado.versao,
         cartoes: [],
       }
@@ -137,16 +161,33 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
+  await prepararOperacao(tx, bs, p)
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
-      return comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      const retorno = comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      // Escrita vinda de fora (operação genérica ou linhas): as travas do Timesheet.
+      if (!p.confiavel) guardarTimesheet(bs, p.sessao.ctx)
+      return retorno
     } catch (e) {
       if (!(e instanceof PrecisaCarregar)) throw e
       await carregar(tx, bs, e)
     }
   }
   throw new ErroApi('ERRO_INTERNO', { mensagem: 'A operação pediu dados demais para carregar.' })
+}
+
+/** Operação interna só por ferramenta tipada; a que precisa, carrega o seu recorte antes. */
+async function prepararOperacao(tx: Tx, bs: BancoServidor, p: Pedido) {
+  const ator = p.sessao.ctx.ator
+  const usuarioId = ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null
+  // A gravação por linhas não tem operação que prepare: o Timesheet trava a pessoa antes das linhas dela.
+  if (p.comando.tipo === 'linhas') return prepararLinhasDoTimesheet(tx, p.comando, usuarioId)
+  const op = operacoes.get(p.comando.operacao)
+  if (!op) return
+  if ((op.interna || (op.soNaDemonstracao && !config.demonstracao)) && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
+  if (!op.preparar) return
+  await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId, ctx: p.sessao.ctx, validarApenas: p.validarApenas })
 }
 
 /**
@@ -209,17 +250,173 @@ export interface Aplicado {
   versao: number | null
 }
 
-/** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Aplicado> {
-  const esc = p.sessao.claims.escritorio_id
-  const colunas = await colunasDe(tx)
-  // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
-  const finais = new Map<string, { tabela: NomeTabela; id: string; linha: Registro | null }>()
+/** As horas que voltam a quem escreveu ou decidiu seguem a restrição do custo, como a sincronização. */
+export async function restringirCusto(tx: Tx, sessao: Sessao, linhas: Aplicado['linhas']) {
+  if (!linhas.sessao_trabalho?.some((l) => l.custo)) return
+  const escopo = await escopoDaSessao(tx, sessao)
+  linhas.sessao_trabalho = linhas.sessao_trabalho.map((l) => projetarLinha(escopo, 'sessao_trabalho', l as Registro & Record<string, unknown>))
+}
+
+/**
+ * As linhas da resposta, sem o campo que a conta não pode ver, como no `sincronizar`. À pessoa do cliente
+ * só vão as linhas que ela lê: o que a ação dela mexeu por dentro (o cartão, a trilha) não volta.
+ */
+export const comoAContaVe = (p: Pick<Pedido, 'sessao'>, linhas: Aplicado['linhas']): Aplicado['linhas'] => {
+  const escopo = { ctx: p.sessao.ctx }
+  const cliente = p.sessao.ctx.ator.tipo === 'pessoa_cliente'
+  return Object.fromEntries(
+    Object.entries(linhas)
+      .map(([t, ls]) => [t, (ls as (Registro & Record<string, unknown>)[]).filter((l) => !cliente || podeLerLinha(escopo, t as NomeTabela, l)).map((l) => projetarLinha(escopo, t as NomeTabela, l))] as const)
+      .filter(([, ls]) => !cliente || ls.length),
+  )
+}
+
+/** O id do evento só volta a quem pode ler o evento: à pessoa do cliente, a trilha não vai. */
+export function eventosQueLe(p: Pick<Pedido, 'sessao'>, a: Aplicado): { eventos: string[]; evento_id: string | null } {
+  const lidos = new Set(((a.linhas.evento ?? []) as (Registro & Record<string, unknown>)[]).filter((l) => podeLerLinha({ ctx: p.sessao.ctx }, 'evento', l)).map((l) => l.id))
+  const eventos = a.eventos.filter((id) => lidos.has(id))
+  return { eventos, evento_id: eventos.at(-1) ?? null }
+}
+
+/**
+ * O histórico segue a conversa transferida (`conversa_anterior_id`): só liga a anterior quem já a lê.
+ * Sem isto, criar uma conversa no próprio setor abriria a de outro.
+ */
+async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
+  for (const e of bs.escritas) {
+    const anterior = e.tabela === 'conversa' ? (e.linha as { conversa_anterior_id?: string | null } | null)?.conversa_anterior_id : null
+    if (!anterior || (bs.antes('conversa', e.id) as { conversa_anterior_id?: string | null } | undefined)?.conversa_anterior_id === anterior) continue
+    const [c] = await tx`select id, setor_id, cliente_id from conversa where id = ${anterior}`
+    if (!c || !podeLerLinha({ ctx: p.sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'conversa_anterior_id', mensagem: `Não encontrei a conversa ${anterior}.` })
+  }
+}
+
+type MensagemDoIntegrante = Registro & { sessao_chave?: string; autor_tipo?: string; extras?: Record<string, unknown> | null }
+/**
+ * A mensagem fica na conversa em que nasceu. A conversa com o Assistente é de quem a escreve: o dono vem da
+ * sessão e não muda, e só ele a lê e a altera. (Fora da demonstração, nenhuma porta escreve nesta tabela.)
+ */
+async function conferirMensagem(tx: Tx, antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  const l = linha as MensagemDoIntegrante
+  const era = antes as MensagemDoIntegrante | undefined
+  if (era) {
+    const integrantes = new Map((await tx`select id, setor from integrante`).map((i) => [String(i.id), String(i.setor)]))
+    // Na demonstração, o motor simulado termina de escrever a fala do integrante na sessão de quem estiver na tela.
+    const doMotorSimulado = config.demonstracao && era.sessao_chave?.startsWith('time:') && era.autor_tipo === 'integrante'
+    if (!doMotorSimulado && !podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+    if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
+  }
+  if (l.sessao_chave != null && typeof l.sessao_chave !== 'string') throw new ErroApi('ENTRADA_INVALIDA', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A conversa da mensagem é um texto.' })
+  if (!l.sessao_chave?.startsWith('assistente:')) return
+  const dono = era?.extras?.dono_id
+  const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
+  l.extras = { ...l.extras, dono_id: dono ?? quem }
+}
+
+/** Quem não vê o honorário copia a versão do perfil sem ele: a nova fica com o da anterior, em vez de perdê-lo. */
+async function manterHonorario(tx: Tx, linha: Registro, ctx: Contexto) {
+  const v = linha as Registro & { cliente_id: string; honorario?: unknown }
+  if (v.honorario != null) return
+  const [era] = await tx`select * from versao_perfil where cliente_id = ${v.cliente_id} and id <> ${v.id} and honorario is not null order by vigente_de desc, criado_em desc limit 1`
+  if (!era) return
+  const l = paraJson(era) as Registro & Record<string, unknown>
+  if (projetarLinha({ ctx }, 'versao_perfil', l).honorario == null) v.honorario = l.honorario
+}
+
+type ConversaInterna = Registro & { tipo?: string; criada_por?: string | null }
+const quemE = (ctx: Contexto) => (ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null)
+
+/** Quem criou a conversa interna é quem está na sessão, e não muda: é o que deixa chamar os primeiros participantes. */
+function conferirConversaInterna(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  const [era, l] = [antes as ConversaInterna | undefined, linha as ConversaInterna]
+  if (era ? (era.criada_por ?? null) !== (l.criada_por ?? null) || era.tipo !== l.tipo : !!l.criada_por && l.criada_por !== quemE(ctx)) throw new ErroApi('IMUTAVEL', { campo: 'conversa_interna.criada_por', mensagem: 'Quem criou a conversa e o tipo dela não mudam.' })
+}
+
+/**
+ * Quem põe alguém numa conversa interna privada é quem a criou ou já está nela, e a pessoal é só dos dois.
+ * O canal é de todos: entrar nele não abre nada. Sair, cada um sai; quem está na conversa tira outro.
+ */
+async function conferirParticipacao(tx: Tx, bs: BancoServidor, antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  type P = Registro & { conversa_interna_id: string; usuario_id: string; saiu_em?: string | null }
+  const [era, p] = [antes as P | undefined, linha as P]
+  const recusar = (mensagem: string): never => {
+    throw new ErroApi('NEGADO', { campo: 'participacao', mensagem })
+  }
+  if (era && (era.conversa_interna_id !== p.conversa_interna_id || era.usuario_id !== p.usuario_id)) throw new ErroApi('IMUTAVEL', { campo: 'participacao', mensagem: 'A participação não muda de conversa nem de pessoa.' })
+  const nova = bs.escritas.find((e) => e.tabela === 'conversa_interna' && e.id === p.conversa_interna_id && !bs.antes('conversa_interna', e.id))?.linha as ConversaInterna | undefined
+  const [c] = nova ? [nova] : ((await tx`select id, tipo, criada_por from conversa_interna where id = ${p.conversa_interna_id}`) as unknown as ConversaInterna[])
+  if (!c) return recusar('Essa conversa não existe.')
+  if (c.tipo === 'canal_geral' || c.tipo === 'canal_setor') return
+  const eu = quemE(ctx)
+  const outras = (await tx`select id, usuario_id, saiu_em from participacao where conversa_interna_id = ${c.id}`) as unknown as P[]
+  const naConversa = outras.some((o) => o.usuario_id === eu && !o.saiu_em)
+  if (era && p.saiu_em && p.usuario_id === eu) return
+  // Na pessoal, quem saiu pode voltar: ela continua sendo dos mesmos dois.
+  if (c.tipo === 'pessoal' && era && p.usuario_id === eu) return
+  if (!eu || (c.criada_por !== eu && !naConversa)) recusar('Só quem participa da conversa chama outra pessoa para ela.')
+  if (c.tipo === 'pessoal' && new Set([...outras.map((o) => o.usuario_id), ...bs.escritas.filter((e) => e.tabela === 'participacao' && (e.linha as P | null)?.conversa_interna_id === c.id).map((e) => (e.linha as P).usuario_id)]).size > 2) recusar('A conversa pessoal é só das duas pessoas: para chamar mais gente, crie um grupo.')
+}
+
+/** O estado de tela é do escritório, menos a cópia da conversa com o Assistente (só do dono). O app do cliente só mexe no que é dele (`s10:`). */
+function conferirTela(linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  const pode = ctx.ator.tipo === 'pessoa_cliente' ? linha.id.startsWith('s10:') : podeLerLinha({ ctx }, 'registro_tela', linha as never)
+  if (!pode) throw new ErroApi('NEGADO', { campo: 'registro_tela', mensagem: 'Este estado de tela não é seu.' })
+}
+
+type Escrita = { tabela: NomeTabela; id: string; linha: Registro | null }
+
+/** A última escrita de cada (tabela, id) vale; a ordem é a da primeira. */
+function escritasFinais(bs: BancoServidor): Escrita[] {
+  const finais = new Map<string, Escrita>()
   for (const e of bs.escritas) {
     const k = `${e.tabela}\u0000${e.id}`
     if (finais.has(k)) finais.delete(k)
     finais.set(k, e)
   }
+  return [...finais.values()]
+}
+
+/** A operação que decide um cartão, quando o pedido é uma delas. */
+const decisaoDe = (p: Pedido) => (p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao) ? p.comando.operacao : null)
+
+/** O que o servidor confere em cada linha, antes de gravar a primeira. `validar_apenas` passa pela mesma conferência. */
+async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, finais: Escrita[], cartaoInterno = false) {
+  const ctx = p.sessao.ctx
+  await conferirConversaAnterior(tx, bs, p)
+  await conferirCliente(tx, bs, ctx, finais)
+  for (const { tabela, id, linha } of finais) {
+    const antes = bs.antes(tabela, id)
+    if (tabela === 'cartao_aprovacao') {
+      if (linha) protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx, decide: decisaoDe(p), interno: cartaoInterno, daAcao: p.aprovacaoId ?? null })
+      else if (antes) throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
+    }
+    if (tabela === 'mensagem_integrante' && linha) await conferirMensagem(tx, antes, linha, ctx)
+    if (tabela === 'versao_perfil' && linha && !antes) await manterHonorario(tx, linha, ctx)
+    if (tabela === 'participacao' && linha) await conferirParticipacao(tx, bs, antes, linha, ctx)
+    if (tabela === 'conversa_interna' && linha) conferirConversaInterna(antes, linha, ctx)
+    if (tabela === 'registro_tela') conferirTela(antes ?? linha!, ctx)
+  }
+}
+
+/** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
+/**
+ * O repositório já recusa tirar o último Administrador. Aqui é para dois que saem ao mesmo tempo: cada um
+ * ainda via o outro. Com a trava, o segundo confere depois de o primeiro confirmar.
+ */
+async function exigirAdministrador(tx: Tx, escritorioId: string) {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`administrador:${escritorioId}`}, 0))`
+  const [um] = await tx`select 1 from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null limit 1`
+  if (!um) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: SEM_ADMINISTRADOR })
+}
+
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
+  const esc = p.sessao.claims.escritorio_id
+  const finais = escritasFinais(bs)
+  await conferirEscritas(tx, bs, p, finais, cartaoInterno)
+  const colunas = await colunasDe(tx)
   const r: Aplicado = { linhas: {}, removidas: {}, eventos: [], versao: null }
   const anotar = (t: string, l: Record<string, unknown>) => {
     ;(r.linhas[t] ??= []).push(l)
@@ -227,7 +424,10 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
     if (Number.isFinite(v)) r.versao = Math.max(r.versao ?? 0, v)
   }
   const eventos: Registro[] = []
-  for (const { tabela, id, linha } of finais.values()) {
+  // O banco também recusa mudar o estado do cartão fora da decisão (gatilho `cartao_so_pela_decisao`).
+  const comCartao = finais.some((e) => e.tabela === 'cartao_aprovacao')
+  if (comCartao) await tx`select set_config('heild.cartao', ${decisaoDe(p) || cartaoInterno ? 'decisao' : 'fechado'}, true)`
+  for (const { tabela, id, linha } of finais) {
     const antes = bs.antes(tabela, id)
     if (tabela === 'evento') {
       if (antes) throw new ErroApi('IMUTAVEL', { campo: `evento.${id}`, mensagem: 'O registro de eventos é imutável: correção é um evento novo (5.2).' })
@@ -240,7 +440,8 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
       if (!antes) continue
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
-      await tx`insert into remocao (escritorio_id, tabela, id) values (${esc}, ${tabela}, ${id})`
+      const [saida] = await tx`insert into remocao (escritorio_id, tabela, id, cliente_id) values (${esc}, ${tabela}, ${id}, ${(antes as { cliente_id?: string | null }).cliente_id ?? null}) returning versao_linha`
+      r.versao = Math.max(r.versao ?? 0, Number(saida!.versao_linha))
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
@@ -256,9 +457,12 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
       anotar(tabela, paraJson(nova))
     }
   }
+  if (comCartao) await tx`select set_config('heild.cartao', '', true)`
+  if (finais.some((e) => e.tabela === 'usuario' && bs.antes('usuario', e.id))) await exigirAdministrador(tx, esc)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
+    sanearEventos(eventos, p.sessao.ctx)
     const gravados = await gravarEventos(tx, esc, eventos, { sessao_auth_id: p.sessao.claims.sid, idempotencia_chave: p.chave, aprovacao_id: p.aprovacaoId ?? null })
     for (const g of gravados) {
       anotar('evento', g)
@@ -269,9 +473,6 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
   }
   return r
 }
-
-/** O hash do que o cartão vai executar: aprovar confere que é exatamente o que foi pedido. */
-export const hashDoComando = (rotulo: string, comando: unknown) => sha256Hex(canonizar({ rotulo, comando }))
 
 /**
  * As linhas que o pedido leu uma a uma, com a versão de cada uma: se alguma mudar até a
@@ -292,18 +493,60 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   return r
 }
 
+/** O que quem aprova pode corrigir: o que a ferramenta tipada pedida declara no catálogo ou, sem ela, a do cartão. */
+export const editaveisDoPedido = (rotulo: string, entrada: unknown, ferramenta: string): string[] =>
+  catalogo.find((x) => x.nome === (entrada && ferramentaTipada(rotulo) ? rotulo : ferramenta))?.editaveis ?? []
+
+/** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
+export interface CartaoDeFora {
+  resumo_humano: string
+  usuario_id: string
+  extras: Record<string, unknown>
+}
+
 /**
- * Integrante pediu algo irreversível (ou que pede aprovação): vira cartão para o dono decidir
- * (Fundações 3.3, 6.4). O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
- * tipada (para editar antes de aprovar) e as versões das linhas lidas.
+ * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu), salvo se a regra pede outra
+ * pessoa quando o próprio dono faz a ação: aí vale a mesma alçada, com o dono fora. Pessoa, sistema,
+ * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
+ * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
+ * vez de um cartão que pessoa alguma poderia decidir.
  */
-export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor): Promise<Resultado> {
+async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
+  const ator = p.sessao.ctx.ator
+  const dono = ator.tipo === 'integrante' ? ator.dono : null
+  if (dono && !(e instanceof ErroAlcada)) {
+    const d = autorizar({ ...p.sessao.ctx, ator: { tipo: 'pessoa', perfil: dono } }, e.ferramenta, e.alvo)
+    if (!d.permitido || !d.aprovacao) return { pode_aprovar: [dono.usuario_id] }
+  }
+  const quemPediu = ator.tipo === 'pessoa' ? ator.perfil : dono
+  const alcada: Alcada = e instanceof ErroAlcada ? { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
+  const f = ferramentaDoCatalogo(e.ferramenta)
+  const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
+  if (!pode_aprovar.length) {
+    const quem = alcada.papel_minimo === 'administrador' ? 'um Administrador' : 'um Administrador ou um Gestor do setor'
+    throw new ErroApi('SEM_APROVADOR', {
+      ferramenta: e.ferramenta,
+      mensagem: `Isto precisa da aprovação de ${quem}${alcada.fora.length ? ', que não seja quem pediu, lançou ou já aprovou' : ''}, e não há ninguém ativo assim no escritório. Dê o papel ou o setor a outra pessoa em Configurações e peça de novo.`,
+      detalhes: { papel_minimo: alcada.papel_minimo, nao_podem: alcada.fora },
+    })
+  }
+  return { pode_aprovar, alcada }
+}
+
+/**
+ * Algo pede a aprovação de uma pessoa: vira cartão (Fundações 3.3, 6.4), para o dono do integrante
+ * ou para quem tem alçada. O cartão sai assinado (assinatura.ts) e guarda o comando exato, a entrada da ferramenta
+ * tipada (para editar antes de aprovar), as versões das linhas lidas e a alçada, conferida de novo
+ * na decisão.
+ */
+export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor, deFora?: CartaoDeFora): Promise<Resultado> {
   const esc = p.sessao.claims.escritorio_id
   const ator = p.sessao.ctx.ator
-  const dono = ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const dono = deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : e.acao ? `${nomeDoAtor(ator)} quer ${e.acao}` : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -315,16 +558,16 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
             argumentos: {
               rotulo: p.rotulo,
               comando: p.comando,
-              alvo: e.alvo,
+              alvo: lido ? alvoDaAcao(lido, e.ferramenta, e) : e.alvo,
               confiavel: p.confiavel,
               ...(p.confiavel ? { entrada: p.entradaOriginal } : {}),
               ...(p.texto !== undefined ? { texto: p.texto } : {}),
               versoes: lido ? versoesLidas(lido, e.registro) : {},
+              ...(alcada ? { alcada } : {}),
+              ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
-            // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
-            ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
-            resumo_humano: resumo, pedido_por_tipo: 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : null, usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
-          { ctx: p.sessao.ctx, semAutorizar: true, texto: `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, extras: { ...deFora?.extras, edicao: { editaveis: editaveisDoPedido(p.rotulo, p.confiavel ? p.entradaOriginal : null, e.ferramenta) } }, usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
+          { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )
     } catch (x) {
@@ -333,10 +576,12 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
     }
   }
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
+  // Assinado depois de montado, porque a assinatura cobre o id. `argumentos_hash` é coluna da B2, fora do tipo do wireframe.
+  for (const x of bs.escritas) if (x.tabela === 'cartao_aprovacao' && x.linha) Object.assign(x.linha, { argumentos_hash: assinarCartao(esc, x.linha as unknown as Record<string, unknown>) })
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
-  const aplicado = await aplicar(tx, bs, p)
-  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: aplicado.linhas, eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
+  const aplicado = await aplicar(tx, bs, p, true)
+  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), ...eventosQueLe(p, aplicado) }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }
 }
@@ -371,25 +616,66 @@ function contarPorTabela(bs: BancoServidor): Record<string, number> {
   return r
 }
 
+const RETORNO_MAX = 2000
+const PULADOS_MAX = 100
+
+/**
+ * O que o lote pulou, do jeito que a tela precisa para avisar: cada item com o código do motivo, e o texto de cada
+ * motivo uma vez. Passando do teto, `recusados_a_mais` diz quantos ficaram fora da lista: nunca some calado.
+ */
+function pulados(v: unknown): { recusados?: { item_id: string; codigo: string; encerrado?: true }[]; motivos?: Record<string, string>; recusados_a_mais?: number } {
+  const lista = (v as { recusados?: unknown }).recusados
+  if (!Array.isArray(lista)) return {}
+  const itens = lista as { item_id?: unknown; motivo?: unknown; encerrado?: boolean }[]
+  // Os que só se encerraram não pedem nada da pessoa: se algum fica fora da lista, são eles.
+  const abertos = itens.filter((x) => !x.encerrado)
+  const naLista = itens.length <= PULADOS_MAX ? itens : [...abertos, ...itens.filter((x) => x.encerrado)].slice(0, PULADOS_MAX)
+  const codigos = new Map<string, string>()
+  const recusados = naLista.map((x) => {
+    const texto = String(x.motivo ?? 'O servidor não aceitou este item.').slice(0, 500)
+    const codigo = codigos.get(texto) ?? `m${codigos.size + 1}`
+    codigos.set(texto, codigo)
+    return { item_id: String(x.item_id), codigo, ...(x.encerrado ? { encerrado: true as const } : {}) }
+  })
+  const aMais = abertos.length - PULADOS_MAX
+  return { recusados, motivos: Object.fromEntries([...codigos].map(([texto, codigo]) => [codigo, texto])), ...(aMais > 0 ? { recusados_a_mais: aMais } : {}) }
+}
+
+/**
+ * O retorno da operação na resposta. O grande não vai inteiro (as linhas já vão em `linhas`), mas a resposta diz
+ * que foi cortado, e o que o lote pulou vai sempre: é por ali que a pessoa fica sabendo.
+ */
 export function resumirRetorno(v: unknown): unknown {
   if (v === undefined || v === null) return null
-  if (typeof v === 'object' && !Array.isArray(v) && 'id' in (v as object)) return { id: (v as { id: unknown }).id }
-  const texto = JSON.stringify(v)
-  return texto && texto.length <= 2000 ? v : null
+  const objeto = typeof v === 'object' && !Array.isArray(v)
+  const fora = objeto ? pulados(v) : {}
+  if (objeto && 'id' in (v as object)) return { id: (v as { id: unknown }).id, ...fora }
+  const texto = JSON.stringify(objeto ? { ...v, recusados: undefined } : v)
+  if (texto && texto.length <= RETORNO_MAX) return objeto ? { ...v, ...fora } : v
+  return { cortado: true, ...fora }
 }
 
 /** Tudo vira ErroApi com código estável. */
 export function traduzir(e: unknown): ErroApi {
   if (e instanceof ErroApi) return e
+  // O tempo acabou, ou o banco interrompeu a consulta pelo teto dela: a transação voltou inteira.
+  if (passouDoTeto(e)) return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: (e instanceof ErroDePrazo ? e : new ErroDePrazo()).message })
   if (e instanceof ErroPermissao) return new ErroApi(codigoDaNegacao(e.message), { mensagem: e.message, ferramenta: e.ferramenta })
   if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message })
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)
+    if (pg.constraint_name === 'cliente_documento_unico') return new ErroApi('DOCUMENTO_REPETIDO', { campo: 'documento', mensagem: 'Este CNPJ ou CPF já está no cadastro, talvez em um cliente arquivado. O cadastro é um só: use o que existe.' })
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
+    // Impasse ou trava que não veio a tempo: passa sozinho. É 503, e não 409, para a fila da tela repetir em vez de descartar.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
+    if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
+    // Gatilho do Timesheet (migração e7a): competência fechada não muda.
+    if (pg.code === 'HE001') return new ErroApi('COMPETENCIA_FECHADA', { mensagem: pg.message })
     if (pg.code === '42501') {
       const m = pg.message ?? ''
       if (m.includes('row-level security')) return new ErroApi('FORA_DO_ESCRITORIO', { mensagem: 'O registro não é do escritório da sessão.' })

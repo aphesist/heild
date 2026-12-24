@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { comPrazoDoPedido as comPrazo, comTls, papelDe, transacaoNoPrazo } from '@heild/processos'
 import { config } from '../config.ts'
 
 /**
@@ -31,6 +32,9 @@ const tipos = {
 /** Fora da máquina (Supabase), a conexão é sempre com TLS. */
 const local = (url: string) => ['127.0.0.1', 'localhost', '::1'].includes(new URL(url).hostname)
 
+/** A mesma regra para quem recebe só a URL (a fila, os conectores, o worker e a publicação). */
+export { comTls }
+
 export function conectar(url: string, nome: string, max = 10): Sql {
   return postgres(url, {
     max,
@@ -62,17 +66,45 @@ export interface ClaimsBanco {
   escritorio_id: string
 }
 
+/** O pedido que está rodando (`@heild/processos`, `prazo.ts`): toda transação dele desiste antes de o servidor cortar a conexão. */
+export const comPrazoDoPedido = (p: { inicio: number; livre: () => boolean }, fazer: () => void) =>
+  comPrazo({ ate: p.inicio + limiteDaTransacao(), consulta_ms: config.pgTempoConsultaMs, livre: p.livre }, fazer)
+/** A última consulta ainda pode levar o teto dela; sobra um segundo para confirmar e responder. */
+const limiteDaTransacao = () => Math.max(config.tempoPedidoMs - config.pgTempoConsultaMs - 1_000, config.tempoPedidoMs / 3)
+
 /**
  * Uma transação de pedido: fixa o escritório (RLS) e o papel numa ida só e roda `fazer`.
  * Se `fazer` lançar, tudo volta (efeito, evento, idempotência e jobs juntos).
  */
 export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> {
   const jwt = JSON.stringify({ sub: claims.sub, role: 'authenticated', app_metadata: { escritorio_id: claims.escritorio_id } })
-  return (await sql.begin(async (tx) => {
-    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', 'api_executor', true)`
+  return transacaoNoPrazo(sql as never, async (t) => {
+    const tx = t as unknown as Tx
+    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', ${papelDe(sql)}, true)`
     return fazer(tx)
-  })) as T
+  })
 }
+
+/** Impasse (40P01) e conflito de transação (40001): o Postgres desfez tudo, e repetir a transação inteira é seguro. */
+export const desfeitaPeloBanco = (e: unknown) => ['40P01', '40001'].includes(String((e as { code?: string } | null)?.code))
+
+/** Repete a transação que o banco desfez por impasse. Só serve à que não deixa nada fora do banco. */
+export async function repetirNoImpasse<T>(transacao: () => Promise<T>, o: { vezes?: number; espera?: number; dizer?: (m: string) => void; quando?: (e: unknown) => boolean } = {}): Promise<T> {
+  const { vezes = 3, espera = 40, dizer = console.warn, quando = desfeitaPeloBanco } = o
+  for (let vez = 1; ; vez++) {
+    try {
+      return await transacao()
+    } catch (e) {
+      if (!quando(e) || vez >= vezes) throw e
+      dizer(`O banco desfez a transação (${(e as { code: string }).code}); tentando de novo, ${vez + 1} de ${vezes}.`)
+      // Com sorteio, para as duas que se travaram não voltarem juntas.
+      await new Promise((ok) => setTimeout(ok, espera * vez * (0.5 + Math.random())))
+    }
+  }
+}
+
+/** A escrita de uma pessoa: quem perde o impasse é o servidor, que tenta de novo, e não ela. */
+export const gravarNoEscritorio = <T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> => repetirNoImpasse(() => noEscritorio(sql, claims, fazer))
 
 /** Converte bytea (Buffer) em hexadecimal para a resposta JSON. */
 export function paraJson<T extends Record<string, unknown>>(linha: T): T {

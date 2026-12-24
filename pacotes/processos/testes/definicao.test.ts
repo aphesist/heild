@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { ctbEcd, definirProcedimento, rodarValidadores, type Passo } from '../src/index.ts'
+import { ctbEcd, definirProcedimento, RegistroFerramentas, rodarValidadores, type DefinicaoFerramenta, type Passo } from '../src/index.ts'
 import { esperar, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 import { fornecedorDoAmbiente } from '../src/operarios/anthropic.ts'
 
@@ -21,6 +21,12 @@ const concluir: Passo = { tipo: 'concluir', nome: 'fim', saida: () => ({}) }
 const esquema = z.object({ cliente_id: z.string() }).strict()
 
 describe('regras de definição (o que o CI recusa)', () => {
+  it('ferramenta com nome repetido diz quais são os dois pacotes', () => {
+    const registro = new RegistroFerramentas(null as never, null as never)
+    const f = { nome: 'cadastro.consultar_cnpj' } as DefinicaoFerramenta
+    registro.registrar(f, 'notas')
+    expect(() => registro.registrar(f, 'dados_abertos')).toThrow('Ferramenta repetida: cadastro.consultar_cnpj vem do pacote notas e do pacote dados_abertos.')
+  })
   it('ato irreversível sem cartão humano não compila', () => {
     expect(() =>
       definirProcedimento({ ...base, passos: [{ tipo: 'externo', nome: 'transmitir', ferramenta: 'contabil.ecd_ecf.transmitir', conector: 'sped', metodo: 'x', aprovacao: 'nada', chave: () => 'k', resultado: z.object({}).strict() }, concluir] }),
@@ -46,6 +52,13 @@ describe('regras de definição (o que o CI recusa)', () => {
         ],
       }),
     ).toThrow(/outra ferramenta/)
+  })
+
+  it('o que diz sobre quem ou o quê o ato recai não se declara editável no cartão', () => {
+    const com = (editaveis: string[]) => () =>
+      definirProcedimento({ ...base, passos: [{ tipo: 'aprovacao', nome: 'ap', ferramenta: 'documento.classificar', exigida: 'sempre', esquema, editaveis, argumentos: (s) => s.entrada, resumo: () => 'x' }, concluir] })
+    for (const c of ['cliente_id', 'clienteID', 'cnpj', 'socio_cpf', 'nota.chave']) expect(com([c]), c).toThrow(new RegExp(`${c} é id, CNPJ, CPF ou chave`))
+    expect(com(['competencia'])).not.toThrow()
   })
 
   it('entrada aberta, validador desconhecido e escalada sem operário não compilam', () => {

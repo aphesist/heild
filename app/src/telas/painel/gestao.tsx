@@ -20,7 +20,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { salvarContas, useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { perfilDe, useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SeloDemonstracao, useAcao } from '@/components/kit'
+import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -41,6 +41,7 @@ import { gravarGestao, useGestao, type Processo } from './gestao/estado'
 import { Linha, Numero, Tabela } from './Tabela'
 import { moldes, type IdMolde } from './trilha/modelo'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
  * Gestão (S04-T02; 03, 6.9): equipe, carteira, permissões, produtividade,
@@ -95,7 +96,7 @@ function Equipe({ t }: { t: TamanhoWidget }) {
                 <span className="bg-sunken h-1.5 flex-1 overflow-hidden rounded-full">
                   <span className={cn('block h-full rounded-full', abertasDe(u) / max > 0.8 ? 'bg-warning' : 'bg-foreground/60')} style={{ width: `${(abertasDe(u) / max) * 100}%` }} />
                 </span>
-                <span className="w-5 text-right text-xs tabular-nums">{abertasDe(u)}</span>
+                <span className="min-w-5 shrink-0 whitespace-nowrap text-right text-xs tabular-nums">{abertasDe(u)}</span>
               </span>
               {admin && t !== 'M' && (
                 <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-xs underline" onClick={() => setEditando(editando === u.id ? null : u.id)}>
@@ -132,7 +133,7 @@ function EditarVinculos({ u, contas, onFechar }: { u: UsuarioCfg; contas: Usuari
   const [motivo, setMotivo] = useState('')
   const setores: SetorIntegrante[] = ['societario', 'fiscal', 'notas', 'dp', 'contabil', 'consultor', 'gestao_atendimento', 'financeiro_escritorio', 'bpo_financeiro']
   return (
-    <div className="bg-raised flex flex-col gap-2 rounded-[12px] p-3 text-xs">
+    <div className="bg-raised flex flex-col gap-2 rounded-md p-3 text-xs">
       <div className="flex flex-wrap gap-1.5">
         {setores.map((s) => {
           const v = vinculos.find((x) => x.setor === s)
@@ -195,7 +196,7 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
   const abertas = tarefas.filter((t) => responsavelE(t)?.id === de && !['concluida', 'cancelada'].includes(t.status))
   const conversas = loja.conversas.filter((c) => c.responsavel === origem?.nome && c.status !== 'resolvida')
   return (
-    <div className="bg-raised flex flex-col gap-2 rounded-[12px] p-3 text-xs">
+    <div className="bg-raised flex flex-col gap-2 rounded-md p-3 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
         {modo === 'ferias' ? 'Quem sai de férias' : 'De'}
         <select aria-label="De" className="bg-popover h-7 rounded-md border px-1" value={de} onChange={(e) => setDe(e.target.value)}>
@@ -288,16 +289,16 @@ function Permissoes() {
               const n = nivel(u, a)
               return (
                 <td key={a} className="py-1 pr-2 text-center">
-                  <span className={cn('inline-flex size-6 items-center justify-center rounded-md text-[11px] font-medium', n === 'E' ? 'bg-foreground/80 text-background' : n === 'L' ? 'bg-sunken' : 'text-muted-foreground')}>{n}</span>
+                  <span className={cn('inline-flex size-6 items-center justify-center rounded-md text-xs font-medium', n === 'E' ? 'bg-foreground/80 text-background' : n === 'L' ? 'bg-sunken' : 'text-muted-foreground')}>{n}</span>
                 </td>
               )
             })}
           </tr>
         ))}
       </Tabela>
-      <p className="text-muted-foreground text-[11px]">E executa · L lê · · sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
+      <p className="text-muted-foreground text-xs">E executa · L lê · · sem acesso. Calculado pela mesma função que autoriza (sem lógica própria na tela). Clique no nome: “o que Fulano vê?”.</p>
       {sel && (
-        <div className="bg-raised flex flex-col gap-1 rounded-[12px] p-3 text-xs" aria-label={`O que ${sel.nome} vê`}>
+        <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-xs" aria-label={`O que ${sel.nome} vê`}>
           <span className="text-sm font-medium">O que {sel.nome} vê</span>
           {(() => {
             const p = permissoesDoPerfil(perfilDe(sel, extra))
@@ -308,7 +309,7 @@ function Permissoes() {
                 <span>CRM: {p.abas.crm?.join(', ')} · Timesheet: {p.abas.timesheet?.join(', ')}</span>
                 <span>Financeiro: {p.abas.financeiro?.join(', ') || 'não vê'}</span>
                 {sel.excecoes.map((x) => (
-                  <span key={x.id} className="text-warning-foreground">
+                  <span key={x.id} className="text-warning-text">
                     Exceção: {x.efeito} {x.tela} ({x.motivo})
                   </span>
                 ))}
@@ -348,7 +349,7 @@ function Produtividade({ t }: { t: TamanhoWidget }) {
                 <span className="bg-foreground/70 h-full" style={{ width: `${(x.feitas / max) * 100}%` }} />
                 <span className="bg-foreground/25 h-full" style={{ width: `${(x.abertas / max) * 100}%` }} />
               </span>
-              <span className={cn('w-36 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive font-medium' : 'text-muted-foreground')}>
+              <span className={cn('w-36 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
                 {x.abertas} abertas · {x.atrasadas} atras.{t === 'XL' ? ` · ${x.revisao} em revisão · ${x.reabertas} correções` : ''}
               </span>
             </button>
@@ -380,11 +381,11 @@ function Ia({ t }: { t: TamanhoWidget }) {
       <div className="flex items-end gap-4">
         <div className="flex flex-col">
           <span className="font-heading text-3xl font-light tabular-nums">{pct(aprovados)}%</span>
-          <span className="text-muted-foreground text-[11px]">cartões aprovados sem edição</span>
+          <span className="text-muted-foreground text-xs">cartões aprovados sem edição</span>
         </div>
         <div className="flex flex-col">
           <span className="font-heading text-xl font-light tabular-nums">R$ 412,80</span>
-          <span className="text-muted-foreground text-[11px]">custo no mês (mês passado R$ 398,10)</span>
+          <span className="text-muted-foreground text-xs">custo no mês (mês passado R$ 398,10)</span>
         </div>
       </div>
       {t !== 'M' && (
@@ -397,10 +398,10 @@ function Ia({ t }: { t: TamanhoWidget }) {
           <p className="text-muted-foreground text-xs">
             {pct(aprovados)}% aprovados · {pct(editados)}% editados · {pct(recusados)}% recusados · 318 ações feitas sozinhas · tempo humano médio de aprovação 2 min
           </p>
-          <div className={cn('grid gap-3', t === 'XL' && 'grid-cols-2')}>
+          <div className={cn('grid items-start gap-3', t === 'XL' && '@3xl:grid-cols-2')}>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">Faz sozinho (o Administrador só tira)</span>
-              <ul className="flex flex-col gap-0.5 text-xs">
+              <TetoDeFilhos classeLista="flex flex-col gap-0.5 text-xs" vazio={<p className="text-muted-foreground text-xs">Nada faz sozinho ainda.</p>}>
                 {g.sozinho.map((s) => (
                   <li key={s.id} className="flex items-center gap-2">
                     <span className={cn('min-w-0 flex-1 truncate', !s.ligado && 'text-muted-foreground line-through')}>
@@ -413,13 +414,14 @@ function Ia({ t }: { t: TamanhoWidget }) {
                     )}
                   </li>
                 ))}
-              </ul>
+              </TetoDeFilhos>
             </div>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">Pedidos de promoção (30 cartões, 95% sem edição)</span>
+              <TetoDeFilhos classeLista="flex flex-col gap-1" vazio={<p className="text-muted-foreground text-xs">Nenhum pedido de promoção.</p>}>
               {g.promocoes.map((p) => (
-                <div key={p.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-[10px] px-2 py-1.5 text-xs">
-                  <span className="min-w-0 flex-1">
+                <li key={p.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1.5 text-xs">
+                  <span className="min-w-0 grow basis-40">
                     {p.integrante}: {p.atividade} · {p.base}
                   </span>
                   {p.decidida ? (
@@ -432,8 +434,9 @@ function Ia({ t }: { t: TamanhoWidget }) {
                   ) : (
                     <span className="text-muted-foreground">o Administrador decide</span>
                   )}
-                </div>
+                </li>
               ))}
+              </TetoDeFilhos>
               {aprendizados.length > 0 && (
                 <>
                   <span className="mt-1 text-xs font-medium">Aprendidos com as decisões</span>
@@ -444,7 +447,7 @@ function Ia({ t }: { t: TamanhoWidget }) {
                   ))}
                 </>
               )}
-              <span className="text-muted-foreground text-[11px]">Nunca promovível: transmitir, pagar, assinar, alterar regime.</span>
+              <span className="text-muted-foreground text-xs">Nunca promovível: transmitir, pagar, assinar, alterar regime.</span>
             </div>
           </div>
         </>
@@ -495,15 +498,15 @@ function Catalogo() {
           )
         })}
       </Tabela>
-      {!admin && <p className="text-muted-foreground text-[11px]">Só o Administrador edita o catálogo.</p>}
+      {!admin && <p className="text-muted-foreground text-xs">Só o Administrador edita o catálogo.</p>}
     </div>
   )
 }
 
 /* ---------- Processos e moldes (S04-A26, A80) ---------- */
 
-const processos: DefWidget = { id: 'processos', titulo: 'Processos e recorrências do escritório', atividades: 'GES-206', descricao: 'Rotinas sem obrigação formal, com checklist padrão; moldes das trilhas', icone: TreeStructureIcon, tamanhos: ['G', 'XL'], conteudo: (t) => <Processos t={t} /> }
-function Processos({ t }: { t: TamanhoWidget }) {
+const processos: DefWidget = { id: 'processos', titulo: 'Processos e recorrências do escritório', atividades: 'GES-206', descricao: 'Rotinas sem obrigação formal, com checklist padrão; moldes das trilhas', icone: TreeStructureIcon, tamanhos: ['G', 'XL'], conteudo: () => <Processos /> }
+function Processos() {
   const g = useGestao()
   const clientes = useClientesE()
   const executar = useAcao()
@@ -525,13 +528,14 @@ function Processos({ t }: { t: TamanhoWidget }) {
       { sucesso: `Tarefas de “${p.nome}” geradas com o checklist padrão` },
     )
   return (
-    <div className={cn('flex flex-col gap-3', t === 'XL' && 'grid grid-cols-2 gap-x-6')}>
+    // Uma coluna: a lista de processos cresce e os moldes são um campo só; lado a lado, sobrava um vão sob os moldes.
+    <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2">
-        <ul className="flex flex-col gap-1.5">
+        <TetoDeFilhos classeLista="flex flex-col gap-1.5" vazio={<p className="text-muted-foreground text-sm">Nenhum processo recorrente ainda.</p>}>
           {g.processos.map((p) => (
-            <li key={p.id} className="bg-raised flex flex-col gap-1 rounded-[12px] px-3 py-2 text-sm">
-              <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1">
+            <li key={p.id} className="bg-raised flex flex-col gap-1 rounded-md px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="block truncate">{p.nome}</span>
                   <span className="text-muted-foreground block truncate text-xs">
                     {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${p.clientes.length} clientes` : 'interna'} · {p.geradas} geradas
@@ -544,13 +548,13 @@ function Processos({ t }: { t: TamanhoWidget }) {
                   Gerar agora
                 </Mini>
               </div>
-              <span className="text-muted-foreground text-[11px]">Checklist: {p.checklist.join(' · ')}</span>
+              <span className="text-muted-foreground text-xs">Checklist: {p.checklist.join(' · ')}</span>
             </li>
           ))}
-        </ul>
+        </TetoDeFilhos>
         {novo ? (
           <form
-            className="bg-raised flex flex-col gap-1.5 rounded-[12px] p-3 text-xs"
+            className="bg-raised flex flex-col gap-1.5 rounded-md p-3 text-xs"
             onSubmit={(e) => {
               e.preventDefault()
               if (!nome.trim()) return
@@ -592,7 +596,7 @@ function Processos({ t }: { t: TamanhoWidget }) {
           ))}
         </select>
         {molde && (
-          <ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto text-xs">
+          <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
             {moldes[molde].marcos.map((mc) => (
               <li key={mc.codigo} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">
@@ -609,9 +613,9 @@ function Processos({ t }: { t: TamanhoWidget }) {
                 <span className="text-muted-foreground">dias</span>
               </li>
             ))}
-          </ul>
+          </AreaRolagem>
         )}
-        <span className="text-muted-foreground text-[11px]">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
+        <span className="text-muted-foreground text-xs">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
       </div>
     </div>
   )
@@ -678,7 +682,7 @@ function Compliance() {
       <span className="text-xs font-medium">Incidentes</span>
       <ul className="flex flex-col gap-1">
         {g.incidentes.map((i) => (
-          <li key={i.id} className="bg-raised rounded-[10px] px-2.5 py-1.5 text-xs">
+          <li key={i.id} className="bg-raised rounded-sm px-2.5 py-1.5 text-xs">
             <span className="font-medium">
               {diaMes(i.quando)} · {i.cliente}
             </span>
@@ -792,7 +796,7 @@ function Auditoria() {
           Exportar CSV
         </Mini>
       </div>
-      <ol className="flex flex-col gap-0.5 overflow-y-auto text-[11px]">
+      <AreaRolagem as="ol" className="flex flex-col gap-0.5 text-xs">
         {filtrados.map((e) => (
           <li key={e.id} className="truncate">
             <span className="text-muted-foreground tabular-nums">{new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> · <span className="font-mono">{e.ferramenta}</span> · {e.texto}
@@ -800,15 +804,15 @@ function Auditoria() {
           </li>
         ))}
         {!filtrados.length && <li className="text-muted-foreground">Nenhum evento com estes filtros.</li>}
-      </ol>
-      <span className="text-muted-foreground text-[11px]">
+      </AreaRolagem>
+      <span className="text-muted-foreground text-xs">
         Métricas do app e custo: dados da demonstração <SeloDemonstracao fonte="indicadores" />
       </span>
     </div>
   )
 }
 const Kpi = ({ v, r }: { v: string; r: string }) => (
-  <div className="bg-raised flex flex-col rounded-[10px] px-2 py-1.5">
+  <div className="bg-raised flex flex-col rounded-sm px-2 py-1.5">
     <span className="font-heading text-lg font-light tabular-nums">{v}</span>
     <span className="text-muted-foreground">{r}</span>
   </div>
@@ -834,7 +838,7 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
           <div className="flex items-center gap-2">
             <span className={cn('size-2 shrink-0 rounded-full', r.status === 'ok' ? 'bg-success' : r.status === 'erro' ? 'bg-destructive' : 'bg-warning animate-pulse')} aria-hidden />
             <span className="min-w-0 flex-1 truncate">{r.nome}</span>
-            <span className="text-muted-foreground shrink-0 text-xs">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
+            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
             {r.status === 'erro' && (
               <Mini onClick={() => reprocessar(r.id)}>
                 <ArrowsClockwiseIcon /> Reprocessar
@@ -891,6 +895,7 @@ function Pauta() {
   const clientes = useClientesE()
   const [gerando, setGerando] = useState(false)
   const gerar = () => {
+    if (!loja.podeSimular()) return
     setGerando(true)
     loja.iniciarTrabalho({ id: `s04-pauta-${Date.now()}`, integrante: 'i-geral', setor: 'geral', titulo: 'Pauta da reunião semanal', inicio: 'Vou juntar os atrasos, os riscos e as pendências da semana.', etapas: ['Lendo as tarefas atrasadas de cada setor', 'Separando as ocorrências críticas', 'Juntando as pendências paradas com o cliente'], seg: 1.4, fim: { texto: 'A pauta da reunião está pronta na aba Gestão.', aviso: 'Pauta semanal pronta' } })
     window.setTimeout(() => {

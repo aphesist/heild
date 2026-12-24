@@ -2,8 +2,9 @@ import { z } from 'zod'
 import type { Tx } from '../banco.ts'
 import { hashDe } from '../banco.ts'
 import type { ContextoExec, Origem } from '../contexto.ts'
+import type { PortaEventos } from '../eventos.ts'
 import type { Contrato } from '../operarios/contrato.ts'
-import { exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta, type Nivel } from '../dominio.ts'
+import { campoDeId, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta, type Nivel } from '../dominio.ts'
 import { validador } from '../validadores/registro.ts'
 
 /** O que um passo enxerga: a entrada, as saídas compactas dos passos anteriores e a memória (só leitura). */
@@ -35,6 +36,8 @@ export interface Facilidades {
    * sombra). Para retomar trabalho mais tarde (ex.: a triagem que espera o expediente abrir).
    */
   enfileirar?: (fila: string, dados: object, opcoes?: { depois?: Date; singleton?: string }) => Promise<unknown>
+  /** Para a operação que grava o próprio evento de dentro do passo (`desistirDaExecucaoParada`). */
+  eventos?: PortaEventos
 }
 
 /** Cartão visual gerado pelo sistema (AGENTICO 8 e 13): o modelo nunca escreve tabela nem número. */
@@ -89,6 +92,12 @@ export type Passo<E = any> =
       esquema: z.ZodType
       resumo: (s: Estado<E>) => string
       cartoes?: (s: Estado<E>) => CartaoVisual[]
+      /**
+       * Os campos que quem aprova pode mudar no cartão. Sem declarar, nenhum: mudar outro é `CAMPO_NAO_EDITAVEL`.
+       * Declare só o que `revalidar` confere de novo e o que o efeito lê do cartão. O que diz sobre
+       * quem ou o quê o ato recai (id, CNPJ, CPF, chave) não se declara. Mudar esta lista pede versão nova.
+       */
+      editaveis?: string[]
       /** Validadores que rodam de novo sobre argumentos editados no cartão. */
       revalidar?: string[]
       expira_horas?: number
@@ -107,6 +116,12 @@ export type Passo<E = any> =
       chave: (s: Estado<E>) => string
       /** Esquema da resposta do órgão: fora dele é `ESQUEMA_EXTERNO` (OWASP API10; 08, 2.5). */
       resultado: z.ZodObject
+      /**
+       * Até quando insistir com o órgão fora do ar (erro `INDISPONIVEL`: nada saiu). O passo volta em 5, 15 e
+       * 60 minutos, e depois de hora em hora. Passado o prazo, o ato não sai mais (`PRAZO_ENCERRADO`), nem na
+       * primeira tentativa. Sem o prazo, repete poucas vezes e falha, como qualquer outro erro.
+       */
+      esperar_ate?: (s: Estado<E>) => Date
       /** No modo sombra o órgão nunca é chamado: o que o passo devolve no lugar (marcado como sombra). */
       sombra?: (s: Estado<E>) => Record<string, unknown>
     }
@@ -194,6 +209,7 @@ export function definirProcedimento<E extends z.ZodObject>(d: DefinicaoProcedime
     if (p.tipo === 'aprovacao') {
       if (!resolver(p.ferramenta)) erros.push(`${p.nome}: ferramenta desconhecida ${p.ferramenta}`)
       for (const v of p.revalidar ?? []) if (!validador(v)) erros.push(`${p.nome}: validador não registrado ${v}`)
+      for (const c of p.editaveis ?? []) if (campoDeId(c)) erros.push(`${p.nome}: ${c} é id, CNPJ, CPF ou chave, e a edição não muda sobre quem ou o quê o ato recai`)
       const f = resolver(p.ferramenta)
       if (f && exigeCartaoSempre(f) && p.exigida === 'por_regra') erros.push(`${p.nome}: ${p.ferramenta} exige aprovação sempre`)
       if (p.exigida === 'por_categoria' && !p.categoria) erros.push(`${p.nome}: aprovação por categoria sem a categoria`)

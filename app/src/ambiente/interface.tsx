@@ -1,16 +1,18 @@
 import { BellIcon, CalendarCheckIcon, ChatCircleDotsIcon, CheckIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, GearSixIcon, InfoIcon, ListChecksIcon, ShieldCheckIcon, SparkleIcon, TrayIcon, UserCircleIcon, WarningCircleIcon, WhatsappLogoIcon, XIcon, type Icon } from '@phosphor-icons/react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Avatar } from '@/components/ui/avatar'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Contador } from '@/components/ui/badge'
 import { Tooltip } from '@/components/ui/tooltip'
 import { BotoesDecisao } from '@/components/compostos/botoes-decisao'
 import * as exemplo from '@/dados/exemplo'
 import type { Notificacao } from '@/nucleo/modelo/entidades'
+import { banco } from '@/nucleo/banco'
 import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useEfeitosCartao } from './efeitos'
+import { abrirAprovacoes } from './cartoes-aprovacao'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -19,6 +21,9 @@ import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja, useNavegacao, usePersistente, type Destino, type Toast } from './loja'
 import { useSessao } from './sessao'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { useAvisoMostrado } from '@/hooks/useAvisoMostrado'
+import { useMedia } from '@/hooks/useMedia'
 
 /**
  * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord: a
@@ -29,28 +34,52 @@ import { useSessao } from './sessao'
  */
 export function Toasts() {
   const loja = useLoja()
+  // No celular (em pé ou deitado) só cabe o mais novo.
+  const cabem = useMedia('(max-width: 639px), (max-height: 559px)') ? 1 : 3
+  const [aberta, setAberta] = useState(false)
   const nav = useNavegacao()
+  // A tela mostra o feito antes da resposta. Se o servidor recusa, a mudança sai: a pessoa precisa saber. Quem ouve
+  // é quem mostra: na tela de entrada não há ninguém para ler, e o aviso espera.
+  const avisar = useRef(loja.toastErro)
+  useEffect(() => void (avisar.current = loja.toastErro))
+  useEffect(() => banco.aoErro((texto, fica, mostrado) => avisar.current(texto, fica, mostrado)), [])
+  const largar = useRef(loja.largarToastsGuardados)
+  useEffect(() => void (largar.current = loja.largarToastsGuardados))
+  useEffect(() => () => largar.current(), [])
   const abrir = (t: Toast) => {
     if (t.destino) nav.irPara(t.destino)
     loja.fecharToast(t.id)
   }
+  const todos = loja.estado.toasts
+  // Os que passam sozinhos não contam: some a conta junto com eles.
+  const escondidos = todos.slice(0, -cabem).filter((t) => t.fica).length
+  if (aberta && !escondidos) setAberta(false)
+  const cartoes = (
+    <AnimatePresence initial={false}>
+      {(aberta ? todos : todos.slice(-cabem)).map((t) => (
+        <motion.div
+          key={t.id}
+          layout
+          initial={{ opacity: 0, x: 32, scale: 0.96 }}
+          animate={{ opacity: 1, x: 0, scale: 1 }}
+          exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
+          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+          className="pointer-events-auto w-full shrink-0"
+        >
+          <Notificacao t={t} sozinha={cabem === 1} onAbrir={() => abrir(t)} onFechar={() => loja.fecharToast(t.id)} onMostrada={() => loja.toastMostrado(t.id)} />
+        </motion.div>
+      ))}
+    </AnimatePresence>
+  )
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 left-4 z-[60] max-md:bottom-20 flex flex-col items-end gap-2 sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
-      <AnimatePresence initial={false}>
-        {loja.estado.toasts.map((t) => (
-          <motion.div
-            key={t.id}
-            layout
-            initial={{ opacity: 0, x: 32, scale: 0.96 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
-            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="pointer-events-auto w-full"
-          >
-            <Notificacao t={t} onAbrir={() => abrir(t)} onFechar={() => loja.fecharToast(t.id)} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
+    // Acima do campo de escrever da tela (--desvio-campo) e, no celular, do menu inferior; só os mais novos. Os que ficam até fechar são contados, e a conta abre a lista.
+    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+1rem)] left-4 z-[60] flex flex-col items-end gap-2 max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
+      {escondidos > 0 && (
+        <button type="button" aria-expanded={aberta} onClick={() => setAberta(!aberta)} className="bg-raised shadow-campo hover:bg-surface pointer-events-auto cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors">
+          {aberta ? 'Mostrar menos' : `Mais ${escondidos} ${escondidos === 1 ? 'aviso' : 'avisos'}`}
+        </button>
+      )}
+      {aberta ? <AreaRolagem className="pointer-events-auto flex max-h-[60dvh] w-full flex-col gap-2">{cartoes}</AreaRolagem> : cartoes}
     </div>
   )
 }
@@ -67,7 +96,8 @@ function semNome(texto: string, nome: ReactNode) {
 const rotuloCanal = { whatsapp: 'WhatsApp', email: 'E-mail', app: 'App' } as const
 const fraseEstado = { trabalhando: 'começou', concluido: 'terminou', precisa_de_voce: 'precisa de você' } as const
 
-function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; onFechar: () => void }) {
+function Notificacao({ t, sozinha, onAbrir, onFechar, onMostrada }: { t: Toast; sozinha: boolean; onAbrir: () => void; onFechar: () => void; onMostrada: () => void }) {
+  useAvisoMostrado(t.id, t.mostrado && onMostrada)
   const { integrante } = useTema()
   const q = t.quem
   const pede = q?.tipo === 'integrante' && q.estado === 'precisa_de_voce'
@@ -114,7 +144,7 @@ function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; 
       tabIndex={t.destino ? 0 : undefined}
       onClick={t.destino ? onAbrir : undefined}
       onKeyDown={(e) => t.destino && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onAbrir())}
-      className={cn('bg-raised shadow-campo group relative flex gap-3 rounded-[20px] p-3.5 pr-9 text-sm', t.destino && 'hover:bg-surface cursor-pointer transition-colors')}
+      className={cn('bg-raised shadow-campo group relative flex gap-3 rounded-cartao p-3.5 pr-9 text-sm', t.destino && 'hover:bg-surface cursor-pointer transition-colors')}
     >
       {pede && <span aria-hidden className="bg-highlight absolute top-4 left-0 h-6 w-[3px] rounded-r-full" />}
       {visual}
@@ -122,11 +152,14 @@ function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; 
         {nome && (
           <p className="flex min-w-0 items-baseline gap-1.5">
             <span className="max-w-[70%] shrink-0 truncate font-semibold">{nome}</span>
-            {meta && <span className={cn('min-w-0 truncate text-xs', pede ? 'text-highlight font-medium' : 'text-muted-foreground')}>{meta}</span>}
+            {meta && <span className={cn('min-w-0 truncate text-xs', pede ? 'text-highlight-text font-medium' : 'text-muted-foreground')}>{meta}</span>}
             <span className="text-muted-foreground ml-auto shrink-0 text-xs">agora</span>
           </p>
         )}
-        <p className={cn('line-clamp-2 leading-snug', nome ? 'text-muted-foreground' : 'text-foreground pt-0.5')}>{semNome(t.texto, q?.tipo === 'integrante' ? nome : null)}</p>
+        {/* O texto comprido rola dentro do cartão: o botão de fechar fica sempre à vista. */}
+        <AreaRolagem className={sozinha ? 'max-h-[40dvh]' : 'max-h-[20dvh]'}>
+          <p className={cn('leading-snug', t.erro ? 'break-words' : 'line-clamp-2', nome ? 'text-muted-foreground' : 'text-foreground pt-0.5')}>{semNome(t.texto, q?.tipo === 'integrante' ? nome : null)}</p>
+        </AreaRolagem>
         {t.destino && <span className="mt-1 text-xs font-medium">{t.rotuloDestino ?? 'Abrir'}</span>}
         {t.acao && (
           <button
@@ -146,7 +179,7 @@ function Notificacao({ t, onAbrir, onFechar }: { t: Toast; onAbrir: () => void; 
         type="button"
         aria-label="Fechar notificação"
         onClick={(e) => (e.stopPropagation(), onFechar())}
-        className="text-muted-foreground hover:text-foreground hover:bg-sunken absolute top-2.5 right-2.5 flex size-6 cursor-pointer items-center justify-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
+        className={cn('text-muted-foreground hover:text-foreground hover:bg-sunken absolute top-2.5 right-2.5 flex size-6 cursor-pointer items-center justify-center rounded-full transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100', !t.fica && 'opacity-0')}
       >
         <XIcon className="size-3.5" />
       </button>
@@ -263,7 +296,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
                 <span className={cn('text-sm', !lido(n) && 'font-medium')}>{n.titulo}</span>
               </span>
               {n.corpo && <span className="text-muted-foreground block text-xs">{n.corpo}</span>}
-              <span className="text-muted-foreground block text-[11px]">
+              <span className="text-muted-foreground block text-xs">
                 {rotuloCategoria[n.categoria]} · {n.quando}
                 {n.cliente_id && nomeCliente(n.cliente_id) ? ` · ${nomeCliente(n.cliente_id)}` : ''}
               </span>
@@ -279,12 +312,13 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
         {pendente && (
           <div className="px-3 pb-3 pl-12">
             <BotoesDecisao
+              // Corrigir no padrão novo: a central de aprovações abre com este cartão, e o argumento se corrige no lugar.
+              onCorrigir={() => {
+                setAberto(false)
+                repos.notificacoes.ler(n.id, usuario.id)
+                abrirAprovacoes({ cartao: pendente.cartao.id })
+              }}
               onDecidir={(d) => {
-                if (d === 'editar_e_aprovar') {
-                  setAberto(false)
-                  nav.irPara({ modulo: 'inicio', aba: 'time', integrante: pendente.integrante })
-                  return
-                }
                 efeitos(pendente.cartao.id, d)
                 repos.notificacoes.ler(n.id, usuario.id)
               }}
@@ -315,15 +349,15 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
           </div>
         </div>
         {categorias.length > 1 && (
-          <div role="radiogroup" aria-label="Categoria" className="flex gap-1.5 overflow-x-auto border-b px-3 py-2 [scrollbar-width:none]">
+          <AreaRolagem eixo="x" role="radiogroup" aria-label="Categoria" className="flex gap-1.5 border-b px-3 py-2 [scrollbar-width:none]">
             {(['todas', ...categorias] as const).map((c) => (
               <button key={c} type="button" role="radio" aria-checked={categoria === c} onClick={() => setCategoria(c)} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', categoria === c ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
                 {c === 'todas' ? 'Todas' : rotuloCategoria[c]}
               </button>
             ))}
-          </div>
+          </AreaRolagem>
         )}
-        <ul className="area-rolagem-dupla max-h-[60vh] overflow-y-auto py-1">
+        <AreaRolagem as="ul" className="max-h-[60vh] py-1">
           {linhas.length === 0 && <li className="text-muted-foreground px-4 py-8 text-center text-sm">{filtro === 'nao_lidos' ? 'Tudo lido.' : 'Nada por aqui.'}</li>}
           {linhas.map((l) => {
             if (l.tipo === 'um') return item(l.n)
@@ -354,7 +388,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
               </li>
             )
           })}
-        </ul>
+        </AreaRolagem>
         <div className="flex items-center gap-1 border-t px-2 py-1.5">
           <Button size="sm" variant="ghost" className="rounded-full" disabled={!naoLidos} onClick={() => repos.notificacoes.lerTodas(usuario.id, meus.map((n) => n.id))}>
             <CheckIcon /> Marcar todos como lidos

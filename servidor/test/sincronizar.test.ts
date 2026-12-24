@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
 /**
@@ -9,7 +10,7 @@ import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
 const app = api()
 let adm: string, rafael: string, ana: string, joao: string
-type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; id: string }[]; versao: number; classes: number[] }
+type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; versao: number; foto: string; acesso: string; classes: number[] }
 const sinc = async (t: string, q = ''): Promise<Foto> => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
@@ -118,7 +119,8 @@ describe('delta', () => {
     expect((await ferramenta(app, adm, 'tarefa.atualizar', { tarefa_id: t.id, campos: { titulo: 'Mudou para o delta da B5' } })).status).toBe(200)
     await banco()`update tarefa set setor_id = ${fora.id} where escritorio_id = 'esc-andrade' and id = ${t.id}`
     const delta = await sinc(rafael, `?desde=${v}`)
-    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', id: t.id })
+    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', t.id), versao: expect.any(Number) })
+    expect(JSON.stringify(delta)).not.toContain(`"${t.id}"`)
     expect(delta.tabelas.tarefa.map((x) => x.id)).not.toContain(t.id)
   })
 })
@@ -196,5 +198,36 @@ describe('equipe: diretório para todos, custo e timesheet só para quem gere (d
     // No Fiscal ele só executa: de lá, só as próprias.
     expect(sessoes.filter((x) => x.setor_id === 'fiscal').every((x) => x.usuario_dono_id === 'u2')).toBe(true)
     expect(sessoes.some((x) => x.setor_id === 'dp')).toBe(false)
+  })
+})
+
+describe('a mudança que confirma fora de ordem', () => {
+  it('vem no delta seguinte, demore o que demorar, e uma vez só', async () => {
+    const adminSql = banco()
+    const volta = async (f: Foto) => sinc(adm, `?desde=${f.versao}&acesso=${f.acesso}&foto=${f.foto}`)
+    const f0 = await sinc(adm)
+    let soltar!: () => void
+    const solta = new Promise<void>((ok) => (soltar = ok))
+    let feita!: () => void
+    const pronta = new Promise<void>((ok) => (feita = ok))
+    // Com ponto de retorno: a linha é da subtransação, e quem conta é a transação de fora.
+    const lenta = adminSql.begin(async (tx) => {
+      await tx.savepoint((sp) => sp`update cliente set nome = 'Confirmou depois' where escritorio_id = 'esc-andrade' and id = 'c2'`)
+      await tx`insert into remocao (escritorio_id, tabela, id) values ('esc-andrade', 'nota_interna', 'saiu-depois')`
+      feita()
+      await solta
+    })
+    await pronta
+    await adminSql`update cliente set nome = 'Confirmou antes' where escritorio_id = 'esc-andrade' and id = 'c3'`
+    const f1 = await volta(f0)
+    expect(f1.tabelas.cliente.map((c) => c.id)).toEqual(['c3'])
+    soltar()
+    await lenta
+    const f2 = await volta(f1)
+    expect(f2.tabelas.cliente.map((c) => [c.id, c.nome])).toEqual([['c2', 'Confirmou depois']])
+    expect(f2.removidas.map((r) => r.marca)).toContain(marcaDaLinha('nota_interna', 'saiu-depois'))
+    expect(f2.versao).toBe(f1.versao)
+    const f3 = await volta(f2)
+    expect([f3.tabelas.cliente, f3.removidas]).toEqual([[], []])
   })
 })

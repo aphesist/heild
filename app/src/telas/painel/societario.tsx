@@ -1,3 +1,4 @@
+import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
 import { ArrowsClockwiseIcon, BuildingsIcon, CertificateIcon, ClockCounterClockwiseIcon, CopyIcon, DeviceMobileIcon, GavelIcon, HandshakeIcon, IdentificationCardIcon, KeyIcon, PackageIcon, PlusIcon, StampIcon, TreeStructureIcon, WarningIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
@@ -130,7 +131,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
       {gaveta === 'fundir' && <GavetaFundir cliente={cliente} onFechar={() => setGaveta(null)} />}
       <div className="flex items-start gap-2">
         {div ? (
-          <div className="bg-warning/10 flex min-w-0 flex-1 items-start gap-2 rounded-[14px] px-3 py-2 text-sm">
+          <div className="bg-warning/10 flex min-w-0 flex-1 items-start gap-2 rounded-md px-3 py-2 text-sm">
             <IconeSituacao s="atencao" className="mt-0.5" />
             <span className="min-w-0 flex-1">
               <span className="block">Receita × cadastro: {div.campo}</span>
@@ -145,7 +146,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
             )}
           </div>
         ) : (
-          <div className="bg-success/10 flex min-w-0 flex-1 items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+          <div className="bg-success/10 flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-sm">
             <IconeSituacao s="ok" /> Cadastro igual ao da Receita (conferido hoje às 06:10)
           </div>
         )}
@@ -218,7 +219,7 @@ function PessoasDoCliente({ t }: { t: TamanhoWidget }) {
               titulo={p.nome}
               detalhe={`${p.papel} · recebe ${p.assuntos.join(', ').replace('documentos_pendentes', 'documentos').replace('honorarios', 'honorários').replace('societario', 'societário') || 'nada'}`}
               fim={
-                <span className="flex flex-col items-end gap-0.5 text-[11px]">
+                <span className="flex flex-col items-end gap-0.5 text-xs">
                   <span>{app?.situacao === 'ativo' ? 'usa o app' : app?.situacao === 'convite_pendente' ? 'convite pendente' : app?.situacao === 'revogado' ? 'acesso revogado' : 'sem app'}</span>
                   {!p.whatsapp && <span className="text-muted-foreground">sem WhatsApp</span>}
                 </span>
@@ -300,7 +301,7 @@ function Acessos({ t }: { t: TamanhoWidget }) {
       <div className="flex h-full items-end justify-between gap-3">
         {gavetas}
         <Numero valor={`${lista.filter((a) => a.situacao === 'confirmada').length}/${lista.length}`} legenda="acessos em dia" />
-        <span className="text-muted-foreground pb-0.5 text-right text-xs">
+        <span className="text-muted-foreground line-clamp-3 min-w-0 pb-0.5 text-right text-xs">
           {lista.some((a) => a.situacao !== 'confirmada')
             ? `falta: ${lista
                 .filter((a) => a.situacao !== 'confirmada')
@@ -380,7 +381,7 @@ function Certificados({ t }: { t: TamanhoWidget }) {
         <GavetaFormulario aberta onFechar={() => setTrilha(null)} titulo={`Trilha de uso · ${trilha.tipo}`} descricao="Quem usou o certificado, para quê e quando. O arquivo e a senha nunca aparecem." acao="Fechar" onAcao={() => setTrilha(null)}>
           <ol className="flex flex-col gap-1.5 text-sm">
             {trilha.trilha.map((x, i) => (
-              <li key={i} className="bg-sunken rounded-[12px] px-3 py-2">
+              <li key={i} className="bg-sunken rounded-md px-3 py-2">
                 <span className="text-muted-foreground block text-xs">
                   {new Date(x.quando).toLocaleString('pt-BR')} · {x.quem}
                 </span>
@@ -505,11 +506,11 @@ function Contrato({ t }: { t: TamanhoWidget }) {
           {podeSoc && (
             <div className="flex flex-wrap gap-1">
               <Button size="sm" variant="outline" className="h-7 rounded-full" onClick={gerar}>
-                Gerar proposta e contrato <span className="text-muted-foreground text-[11px]">preparar</span>
+                Gerar proposta e contrato <span className="text-muted-foreground text-xs">preparar</span>
               </Button>
               {c.contrato === 'rascunho' && (
                 <Button size="sm" variant="secondary" className="h-7 rounded-full" onClick={enviar}>
-                  Enviar para assinatura <span className="text-muted-foreground text-[11px]">com aprovação</span>
+                  Enviar para assinatura <span className="text-muted-foreground text-xs">com aprovação</span>
                 </Button>
               )}
             </div>
@@ -568,7 +569,7 @@ function Processos({ t }: { t: TamanhoWidget }) {
           const feitos = p.checklist.filter((c) => c.feito).length
           return (
             <li key={p.id}>
-              <button type="button" onClick={() => setAberto(p)} className={cn('flex w-full cursor-pointer items-start gap-3 rounded-[14px] px-3 py-2 text-left', p.situacao === 'exigencia' ? 'bg-warning/10' : 'bg-raised hover:bg-sunken')}>
+              <button type="button" onClick={() => setAberto(p)} className={cn('flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-2 text-left', p.situacao === 'exigencia' ? 'bg-warning/10' : 'bg-raised hover:bg-sunken')}>
                 <IconeSituacao s={p.situacao === 'concluido' ? 'ok' : p.situacao === 'exigencia' ? 'atencao' : 'neutro'} className="mt-0.5" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{p.titulo}</span>
@@ -632,7 +633,7 @@ function Comunicacoes() {
         <ul className="divide-border/70 flex flex-col divide-y">
           {lista.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 grow basis-40">
                 <span className="block text-sm">
                   {c.tipo} · {c.tribunal}
                 </span>
@@ -642,7 +643,7 @@ function Comunicacoes() {
               </span>
               {!c.aberta_em && podeSoc && (
                 <Button size="sm" variant="outline" className="h-7 rounded-full" onClick={() => abrir(c, () => colComunicacoes.atualizar(c.id, { aberta_em: new Date().toISOString(), aberta_por: usuario.nome }))}>
-                  <WarningIcon className="text-warning" /> Abrir (dá ciência)
+                  <WarningIcon className="text-warning-text" /> Abrir (dá ciência)
                 </Button>
               )}
             </li>
@@ -683,7 +684,7 @@ function Ciclo({ t }: { t: TamanhoWidget }) {
         {trilhaVisivel.map((e, i) => (
           <li key={e} className="flex min-w-0 flex-1 flex-col gap-1">
             <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-            {t === 'XL' && <span className={cn('truncate text-[11px]', i === atual ? 'font-medium' : 'text-muted-foreground')}>{rotuloEstado[e]}</span>}
+            {t === 'XL' && <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{rotuloEstado[e]}</span>}
           </li>
         ))}
       </ol>
@@ -755,7 +756,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
                 {[a.papeis.contabil && `Contábil: ${a.papeis.contabil}`, a.papeis.bpo_financeiro && `BPO: ${a.papeis.bpo_financeiro}`].filter(Boolean).join(' · ')}
               </span>
             </span>
-            <span className="text-muted-foreground shrink-0 text-right text-[11px]">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</span>
+            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-right text-xs">{a.situacao === 'ativo' ? `${a.instalado ? 'instalado · ' : ''}${a.ultimo_acesso ?? ''}` : a.situacao === 'convite_pendente' ? `convite de ${ddmm(a.convidado_em)}` : `revogado por ${a.revogado_por}`}</span>
             {podeSoc && a.situacao !== 'revogado' && (
               <BotaoAcoes
                 rotulo={`Ações de ${a.pessoa}`}
@@ -877,11 +878,11 @@ function Repetidos() {
   const docs = useDocumentos()
   const { usuario } = useSessao()
   if (!cliente) return null
-  if (!lista.length) return <p className="text-muted-foreground text-sm">Nenhum arquivo salvo duas vezes.</p>
+  if (!lista.length) return <VazioWidget>Nenhum arquivo salvo duas vezes.</VazioWidget>
   return (
     <ul className="flex flex-col gap-2">
       {lista.map((r) => (
-        <li key={r.id} className="bg-sunken flex flex-col gap-1.5 rounded-[14px] px-3 py-2 text-sm">
+        <li key={r.id} className="bg-sunken flex flex-col gap-1.5 rounded-md px-3 py-2 text-sm">
           <span className="flex items-center gap-1.5">
             <CopyIcon className="text-muted-foreground size-4" /> Mesmo arquivo salvo duas vezes (hash {r.hash})
           </span>
@@ -919,6 +920,7 @@ function CertificadosCarteira() {
   const clientes = useTabela('cliente')
   const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
   const ordenados = [...lista].sort((a, b) => a.validade.localeCompare(b.validade))
+  if (!ordenados.length) return <VazioWidget>Nenhum certificado digital na carteira. Eles entram pela ficha de cada cliente.</VazioWidget>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {ordenados.map((c) => (
@@ -983,9 +985,9 @@ function EstadosCarteira({ t }: { t: TamanhoWidget }) {
     <div className="flex h-full flex-col gap-2">
       <div className={cn('grid gap-2', t === 'M' ? 'grid-cols-4' : 'grid-cols-3 sm:grid-cols-4')}>
         {porEstado.slice(0, t === 'M' ? 4 : 8).map(([e, l]) => (
-          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-[12px] px-2 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
+          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-2 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
             <span className="font-heading text-2xl font-light tabular-nums">{l.length}</span>
-            <span className="text-muted-foreground truncate text-[11px]">{rotuloEstado[e]}</span>
+            <span className="text-muted-foreground truncate text-xs">{rotuloEstado[e]}</span>
           </button>
         ))}
       </div>

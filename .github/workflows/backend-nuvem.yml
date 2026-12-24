@@ -40,6 +40,18 @@ jobs:
       HEILD_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.HEILD_SUPABASE_SERVICE_ROLE_KEY }}
       HEILD_CONVITE_SEM_ENVIO: '1'
     steps:
+      # Com projeto Supabase o servidor recusa os segredos padrão do repositório: um sorteado por execução para cada.
+      - name: Segredos do token de demonstração, dos cartões e do MCP aberto desta execução
+        run: |
+          for nome in HEILD_SEGREDO_TOKEN HEILD_SEGREDO_CARTAO HEILD_MCP_SEGREDO; do
+            segredo=$(openssl rand -hex 32)
+            echo "::add-mask::$segredo"
+            echo "$nome=$segredo" >> "$GITHUB_ENV"
+          done
+          # A decisão dos cartões é assinada com um par Ed25519; a API só precisa da chave privada.
+          chave=$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)
+          echo "::add-mask::$chave"
+          echo "HEILD_CARTAO_CHAVE_PRIVADA=$chave" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

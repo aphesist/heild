@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { rotuloStatusLongo } from '@/components/compostos/rotulos'
-import { useAcao, useConfirmar, usePode } from '@/components/kit'
+import { useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { atividade, nomeCurtoAtividade, rotuloAutonomia } from '@/dados/atividades-s04'
@@ -145,6 +145,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const sessoes = sessoesDia.filter((s) => s.cliente === cliente && s.atividade === t.atividade_id)
   const fatura = faturas.find((f) => f.cliente === cliente && f.situacao !== 'paga')
   const integranteId = repos.integrantes.listar((i) => i.setor === setor && i.tipo !== 'criado_pelo_usuario')[0]?.id ?? `i-${setor}`
+  const argumentosDoPreparado = { Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }
   const cartaoPendenteLegado = !!t.extras?.cartao_pendente && !cartoes.some((c) => c.status === 'pendente')
   const ir = (d: Destino) => {
     onFechar()
@@ -158,6 +159,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const lembrete = !!t.extras?.exige_confirmacao
 
   const pedirIntegrante = () => {
+    if (!loja.podeSimular()) return
     acoesFeitas.current++
     const nome = tom.nome
     const prepara = (a?.autonomia ?? 'P') !== 'S'
@@ -291,8 +293,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             </Badge>
           )}
         </div>
-        <dl className="bg-sunken/60 grid grid-cols-2 gap-x-4 gap-y-2 rounded-[14px] p-3 text-sm sm:grid-cols-3">
-          <Dado rotulo="Prazo interno" valor={<span className={cn(atrasadaE(t) && 'text-destructive font-medium')}>{diaMes(t.prazo_interno)}</span>} />
+        <dl className="bg-sunken/60 grid grid-cols-2 gap-x-4 gap-y-2 rounded-md p-3 text-sm sm:grid-cols-3">
+          <Dado rotulo="Prazo interno" valor={<span className={cn(atrasadaE(t) && 'text-destructive-text font-medium')}>{diaMes(t.prazo_interno)}</span>} />
           <Dado rotulo="Prazo legal" valor={diaMes(t.prazo_legal)} />
           <Dado
             rotulo="Responsável"
@@ -337,22 +339,22 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
 
       {/* Evidência e motivos */}
       {t.status === 'concluida' && !!t.extras?.resultado && (
-        <p className="bg-success/10 flex items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+        <p className="bg-success/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
           <CheckCircleIcon className="text-success size-4" weight="fill" />
           {t.extras?.concluida_por_evidencia ? 'Concluída por evidência' : 'Concluída'}: {String(t.extras.resultado)}
           {!!t.extras?.aprovada_por && <span className="text-muted-foreground">· aprovada por {String(t.extras.aprovada_por)}</span>}
         </p>
       )}
-      {t.status === 'cancelada' && <p className="bg-sunken rounded-[14px] px-3 py-2 text-sm">Cancelada: {t.cancelada_motivo}</p>}
+      {t.status === 'cancelada' && <p className="bg-sunken rounded-md px-3 py-2 text-sm">Cancelada: {t.cancelada_motivo}</p>}
       {(t.status === 'aguardando_cliente' || t.status === 'aguardando_terceiro') && t.aguardando_detalhe && (
-        <p className="bg-warning/10 rounded-[14px] px-3 py-2 text-sm">
+        <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">
           {t.status === 'aguardando_terceiro' ? `Aguardando ${t.aguardando_detalhe.orgao ?? 'órgão'}: ` : 'O cliente precisa enviar: '}
           {t.aguardando_detalhe.itens?.join('; ')}
         </p>
       )}
-      {!!t.extras?.devolvida && t.status === 'em_andamento' && <p className="bg-warning/10 rounded-[14px] px-3 py-2 text-sm">Devolvida na revisão: {String(t.extras.devolvida)}</p>}
+      {!!t.extras?.devolvida && t.status === 'em_andamento' && <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">Devolvida na revisão: {String(t.extras.devolvida)}</p>}
       {t.status === 'em_revisao' && !!t.extras?.segunda_opiniao && (
-        <p className="bg-raised rounded-[14px] px-3 py-2 text-sm">
+        <p className="bg-raised rounded-md px-3 py-2 text-sm">
           <SparkleIcon className="mr-1 inline size-4" />
           Segunda opinião · {String(t.extras.segunda_opiniao)}
         </p>
@@ -397,13 +399,13 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <ul className="flex flex-col gap-1">
             {lista.map((i, k) => (
               <li key={k}>
-                <label className={cn('hover:bg-accent/60 flex cursor-pointer items-start gap-2 rounded-[10px] px-2 py-1.5 text-sm', fechada && 'cursor-default')}>
+                <label className={cn('hover:bg-accent/60 flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-sm', fechada && 'cursor-default')}>
                   <input type="checkbox" className="accent-primary mt-0.5 size-4" checked={i.feito} disabled={fechada} onChange={(e) => fazer(() => acoesTarefa.marcarItem(t.id, k, e.target.checked))} />
                   <span className="min-w-0 flex-1">
                     <span className={cn(i.feito && 'text-muted-foreground line-through')}>{i.item}</span>
-                    {i.obrigatorio && <span className="text-muted-foreground ml-1 text-[11px]">· obrigatório</span>}
+                    {i.obrigatorio && <span className="text-muted-foreground ml-1 text-xs">· obrigatório</span>}
                     {i.feito && (nomesChecklist[k] || i.feito_em) && (
-                      <span className="text-muted-foreground block text-[11px]">
+                      <span className="text-muted-foreground block text-xs">
                         {nomesChecklist[k] || 'marcado'}
                         {i.feito_em ? `, ${new Date(i.feito_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}
                       </span>
@@ -422,14 +424,14 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             <CartaoNaTarefa
               id={`s04-legado-${t.id}`}
               resumo={`${tom.nome} preparou ${t.titulo.toLowerCase()} de ${cliente}`}
-              argumentos={{ Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }}
+              argumentos={argumentosDoPreparado}
               pedidoPor={`integrante ${tom.nome}`}
               pode={gere || podeConcluir}
               podeNomes={[]}
-              onDecidir={(d, comentario) => {
+              onDecidir={(d, comentario, editados) => {
                 acoesFeitas.current++
                 try {
-                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
+                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, ...(d === 'editar_e_aprovar' ? { argumentos_editados: editados } : {}), criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, argumentos: argumentosDoPreparado, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
                   repos.tarefas.atualizar(t.id, { extras: { ...t.extras, cartao_pendente: false } }, { ferramenta: 'tarefa.atualizar', texto: '' })
                   loja.toast(d === 'recusar' ? 'Recusado: a tarefa volta para uma pessoa.' : 'Aprovado. O integrante segue com o trabalho.')
                 } catch (e) {
@@ -458,7 +460,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             />
           ))}
           {aprendizados.length > 0 && (
-            <p className="text-muted-foreground text-[11px]">
+            <p className="text-muted-foreground text-xs">
               O {tom.nome} aprendeu: {aprendizados.map((x) => `“${x.texto}”`).join(' · ')}
             </p>
           )}
@@ -509,7 +511,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
                 <li key={d.id} className="flex items-center gap-2">
                   <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{d.nome_arquivo}</span>
-                  <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-[11px] underline" onClick={() => fazer(() => repos.documentos.atualizar(d.id, { visivel_ao_cliente: !d.visivel_ao_cliente }))}>
+                  <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-xs underline" onClick={() => fazer(() => repos.documentos.atualizar(d.id, { visivel_ao_cliente: !d.visivel_ao_cliente }))}>
                     {d.visivel_ao_cliente ? 'visível no app' : 'só escritório'}
                   </button>
                 </li>
@@ -520,7 +522,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
 
         <Secao titulo="Conversa ligada">
           {conversa ? (
-            <div className="bg-raised flex flex-col gap-1 rounded-[14px] p-3 text-sm">
+            <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-sm">
               <span className="font-medium">
                 {conversa.pessoa.nome} · {conversa.status.replace('_', ' ')}
               </span>
@@ -557,7 +559,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <ul className="flex flex-col gap-1 text-sm">
             {filhas.map((f) => (
               <li key={f.id}>
-                <button type="button" onClick={() => onAbrirTarefa(f.id)} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1 text-left">
+                <button type="button" onClick={() => onAbrirTarefa(f.id)} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left">
                   <span className="text-muted-foreground font-mono text-xs">{f.atividade_id}</span>
                   <span className="min-w-0 flex-1 truncate">{f.titulo}</span>
                   <StatusE t={f} />
@@ -608,7 +610,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           {!!t.extras?.conversa_interna && <Ligacao icone={<ChatCircleDotsIcon />} titulo="Conversa interna que originou" detalhe={String(t.extras.conversa_interna)} rotulo="Abrir" onClick={() => ir({ modulo: 'inicio', aba: 'assistente' })} />}
         </ul>
       </Secao>
-      <p className="text-muted-foreground text-[11px]">Setor {nomeDoSetor(setor)} · {t.id}</p>
+      <p className="text-muted-foreground text-xs">Setor {nomeDoSetor(setor)} · {t.id}</p>
     </GavetaLarga>
   )
 }
@@ -718,22 +720,24 @@ export function CartaoNaTarefa({
   podeNomes: string[]
   onDecidir: (d: 'aprovar' | 'editar_e_aprovar' | 'recusar', comentario?: string, argumentos?: Record<string, string>) => void
 }) {
-  const [modo, setModo] = useState<null | 'editar' | 'recusar'>(null)
+  const [modo, setModo] = useState<null | 'recusar'>(null)
   const [args, setArgs] = useState(argumentos)
+  // Fase 6: os argumentos se corrigem no próprio cartão; com correção, aprovar vale como "editado e aprovado".
+  const corrigido = Object.keys(argumentos).some((k) => args[k] !== argumentos[k])
   const [texto, setTexto] = useState('')
   const decidido = status !== 'pendente'
   return (
-    <div data-cartao={id} className={cn('flex flex-col gap-2 rounded-[14px] border p-3 text-sm', decidido ? 'bg-sunken/50' : 'bg-warning/8 border-warning/40')}>
+    <div data-cartao={id} className={cn('flex flex-col gap-2 rounded-md border p-3 text-sm', decidido ? 'bg-sunken/50' : 'bg-warning/8 border-warning/40')}>
       <span className="font-medium">{resumo}</span>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         {Object.entries(args).map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted-foreground">{k}</dt>
-            <dd>{modo === 'editar' ? <Entrada aria-label={k} className="h-7 text-xs" value={v} onChange={(e) => setArgs({ ...args, [k]: e.target.value })} /> : v}</dd>
+            <dd className="min-w-0">{pode && !decidido ? <ValorEditavel rotulo={k} valor={v} config={{ tipo: 'texto', validar: (t) => (t.trim() ? null : 'Não pode ficar vazio') }} desfazer={false} onMudar={(t) => setArgs({ ...args, [k]: t.trim() })} /> : v}</dd>
           </div>
         ))}
       </dl>
-      <span className="text-muted-foreground text-[11px]">
+      <span className="text-muted-foreground text-xs">
         pedido por {pedidoPor}
         {expira && !decidido ? ` · ${expira}` : ''}
       </span>
@@ -759,18 +763,15 @@ export function CartaoNaTarefa({
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
-          {modo === 'editar' ? (
+          {corrigido ? (
             <Button size="sm" className="rounded-full" onClick={() => onDecidir('editar_e_aprovar', 'argumentos editados', args)}>
-              Salvar e aprovar
+              Aprovar com a correção
             </Button>
           ) : (
             <Button size="sm" className="rounded-full" onClick={() => onDecidir('aprovar')}>
               Aprovar
             </Button>
           )}
-          <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModo(modo === 'editar' ? null : 'editar')}>
-            {modo === 'editar' ? 'Cancelar edição' : 'Editar e aprovar'}
-          </Button>
           <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModo('recusar')}>
             Recusar
           </Button>
@@ -812,7 +813,7 @@ function PainelAcao({
   const exige = resultadoExigido(t)
   const outras = tarefas.filter((x) => x.id !== t.id && !['concluida', 'cancelada'].includes(x.status)).slice(0, 40)
   const caixa = (titulo: string, corpo: ReactNode, acao: ReactNode) => (
-    <div className="bg-raised flex flex-col gap-2 rounded-[14px] p-3" role="group" aria-label={titulo}>
+    <div className="bg-raised flex flex-col gap-2 rounded-md p-3" role="group" aria-label={titulo}>
       <span className="text-sm font-medium">{titulo}</span>
       {corpo}
       <div className="flex flex-wrap gap-1.5">

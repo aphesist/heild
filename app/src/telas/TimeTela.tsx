@@ -14,6 +14,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { ListaMensagens } from './ListaMensagens'
 import { useEnviarAoIntegrante } from './inicio/chat-integrante'
 import { GavetaConfigurar, GavetaHistorico, GavetaJobs, GavetaMemoria } from './inicio/gavetas-integrante'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 interface Props {
   nomeUsuario: string
@@ -54,7 +55,7 @@ export function TimeTela({ nomeUsuario, contexto, integrantes: iniciais, selecio
   return (
     <EspelhoOrbs aberto={atual.id} dormeVivo={(conversas[atual.id] ?? []).length === 0}>
       <div className="h-full px-2 pb-2 sm:px-4 sm:pb-4">
-        <div className="bg-surface shadow-painel flex h-full overflow-hidden rounded-[24px] sm:rounded-[34px]">
+        <div className="bg-surface shadow-painel flex h-full overflow-hidden rounded-campo sm:rounded-painel">
           <ListaIntegrantes variante="coluna" className="hidden w-72 shrink-0 md:flex lg:w-80 2xl:w-[360px]" integrantes={integrantes} selecionado={atual.id} onSelecionar={(i) => onSelecionar(i.id)} onCriar={() => setCriando(true)} />
           {/* key: cada integrante tem histórico próprio; trocar remonta a conversa. */}
           <ChatIntegrante
@@ -145,7 +146,7 @@ function ChatIntegrante({
 
       {(pausado || limiteAtingido) && (
         <div className="px-4 sm:px-6">
-          <div className="bg-sunken mx-auto flex max-w-3xl items-center gap-3 rounded-[16px] px-4 py-3 text-sm ultra:max-w-4xl">
+          <div className="bg-sunken mx-auto flex max-w-3xl items-center gap-3 rounded-lg px-4 py-3 text-sm ultra:max-w-4xl">
             {limiteAtingido ? (
               <>
                 <HourglassMediumIcon weight="duotone" className="text-destructive size-5 shrink-0" />
@@ -168,15 +169,15 @@ function ChatIntegrante({
         </div>
       )}
 
-      <div className="area-rolagem-dupla flex-1 overflow-y-auto px-4 pt-4 sm:px-6">
+      <AreaRolagem className="flex-1 px-4 pt-4 sm:px-6">
         {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}
         {trabalhos.map((x) => (
           <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 max-w-3xl ultra:max-w-4xl" />
         ))}
-      </div>
+      </AreaRolagem>
       <div className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
         <FilaIntegrante className="mx-auto w-full max-w-3xl ultra:max-w-4xl" integrante={integrante} />
-        <CampoChat className="mx-auto w-full max-w-3xl ultra:max-w-4xl" onEnviar={enviar} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
+        <CampoChat className="mx-auto w-full max-w-3xl ultra:max-w-4xl" onEnviar={enviar} suposicoes={{ setor: integrante.setor }} desabilitado={pensando} placeholder={`Escreva para ${t.nome}`} />
       </div>
     </div>
   )

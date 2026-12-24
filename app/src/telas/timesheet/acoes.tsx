@@ -12,7 +12,7 @@ import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, Sessa
 import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nucleo/repositorios'
 import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
-import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
+import { brl, confiancaDaLinha, depoisDaRecusa, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
 
 const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
@@ -78,7 +78,7 @@ export function Corrigir({ titulo, descricao, inicio, fim, sugestao, alternativa
           </Campo>
           <Campo rotulo="Segundo cliente">{(id) => <CampoEscolha id={id} valor={cliente2} onMudar={setCliente2} opcoes={opcoesClientes.filter((c) => c.valor !== cliente)} />}</Campo>
           <Campo rotulo="Atividade do segundo">{(id) => <CampoEscolha id={id} valor={atividade2} onMudar={setAtividade2} opcoes={opcoesAtividade} />}</Campo>
-          <p className="bg-sunken flex items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+          <p className="bg-sunken flex items-center gap-2 rounded-lg px-3 py-2 text-sm">
             <ScissorsIcon className="size-4 shrink-0" /> {ini}–{corte} {ts.nomeCliente(cliente)} · {corte}–{f} {ts.nomeCliente(cliente2)}
           </p>
         </>
@@ -177,7 +177,7 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Amostra c={c} /> {rotuloConfianca[c]}
         {s && <span className="text-muted-foreground">· origem: {rotuloOrigem(s)}</span>}
-        {s?.fora_da_jornada && <span className="text-warning">· fora da jornada</span>}
+        {s?.fora_da_jornada && <span className="text-warning-text">· fora da jornada</span>}
         {extra && (
           <Badge variant="outline">
             <TagIcon /> serviço extra (C2-25)
@@ -190,7 +190,7 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
           <span className="text-sm font-medium">Evidências</span>
           <ul className="flex flex-col gap-1">
             {s.evidencias.map((e, k) => (
-              <li key={k} className="bg-sunken rounded-[10px] px-3 py-1.5 text-sm">
+              <li key={k} className="bg-sunken rounded-md px-3 py-1.5 text-sm">
                 {e}
               </li>
             ))}
@@ -202,15 +202,15 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
           )}
         </div>
       )}
-      {i && <p className="bg-sunken rounded-[14px] px-3 py-2.5 text-sm">Pista: {i.pista}. Use Confirmações para resolver em um clique.</p>}
+      {i && <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">Pista: {i.pista}. Use Confirmações para resolver em um clique.</p>}
       {s?.contestacao && (
-        <p className="bg-sunken rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
           Contestada: {rotuloMotivoContestacao(s.contestacao.motivo)} → {s.contestacao.correcao} ·{' '}
-          {s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status === 'aceita' ? `aceita por ${s.contestacao.decidido_por_nome}` : `recusada por ${s.contestacao.decidido_por_nome}: ${s.contestacao.motivo_recusa}`}
+          {s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status === 'aceita' ? `aceita por ${s.contestacao.decidido_por_nome}` : `recusada por ${s.contestacao.decidido_por_nome}: ${s.contestacao.motivo_recusa}${depoisDaRecusa(s.contestacao)}`}
         </p>
       )}
       {s?.anomalia && (
-        <p className="bg-warning/10 rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-warning/10 rounded-lg px-3 py-2.5 text-sm">
           Sessão anômala: {s.anomalia.texto}
           {s.anomalia.revisao ? ` · revisada (${s.anomalia.revisao})` : ''}
         </p>
@@ -280,7 +280,7 @@ export function DecidirContestacao({ s, onFechar }: { s: SessaoTrabalho; onFecha
         if (executar(() => repos.sessoes.decidirContestacao(s.id, decisao === 'aceitar', decisao === 'recusar' ? motivo : ''), { sucesso: decisao === 'aceitar' ? 'Contestação aceita: a sessão foi corrigida' : 'Contestação recusada; a pessoa vê o motivo' })) onFechar()
       }}
     >
-      <div className="bg-sunken flex flex-col gap-1 rounded-[14px] px-3 py-2.5 text-sm">
+      <div className="bg-sunken flex flex-col gap-1 rounded-lg px-3 py-2.5 text-sm">
         <span>
           <strong className="font-medium">Motivo:</strong> {rotuloMotivoContestacao(c.motivo)} → {c.correcao}
         </span>
@@ -290,7 +290,7 @@ export function DecidirContestacao({ s, onFechar }: { s: SessaoTrabalho; onFecha
         <span className="text-sm font-medium">Evidências</span>
         <ul className="flex flex-col gap-1">
           {s.evidencias.map((e, k) => (
-            <li key={k} className="bg-sunken rounded-[10px] px-3 py-1.5 text-sm">
+            <li key={k} className="bg-sunken rounded-md px-3 py-1.5 text-sm">
               {e}
             </li>
           ))}
@@ -411,10 +411,10 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Revisar sessão anômala" descricao={`${ts.nomeUsuario(s.usuario_dono_id)} · ${diaDe(s.inicio).split('-').reverse().join('/')} · ${hm(s.inicio)}–${hm(s.fim)} · ${s.atividade_id ?? ''} ${s.rotulo}`} acao="Revisar" onAcao={revisar}>
-      <p className="bg-warning/10 rounded-[14px] px-3 py-2.5 text-sm">{s.anomalia?.texto}</p>
+      <p className="bg-warning/10 rounded-lg px-3 py-2.5 text-sm">{s.anomalia?.texto}</p>
       <ul className="flex flex-col gap-1">
         {s.evidencias.map((e, k) => (
-          <li key={k} className="bg-sunken rounded-[10px] px-3 py-1.5 text-sm">
+          <li key={k} className="bg-sunken rounded-md px-3 py-1.5 text-sm">
             {e}
           </li>
         ))}
@@ -439,12 +439,13 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
 }
 
 /** Propor reajuste (GES-014): o integrante de Gestão monta a proposta e devolve um cartão; nada vai ao cliente sem você. */
-export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custoHora: number; onFechar: () => void }) {
+export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => void }) {
   const loja = useLoja()
   const [margem, setMargem] = useState('25')
   const sugerido = Math.round(r.custo / (1 - Number(margem) / 100) / 50) * 50
   const atual = r.honorario ?? 0
   const pedir = () => {
+    if (!loja.podeSimular()) return
     loja.iniciarTrabalho({
       id: `s06-reajuste-${r.cliente_id}-${Date.now()}`,
       integrante: 'i-atendimento',
@@ -469,17 +470,17 @@ export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custo
         {[
           ['Honorário no período', r.honorario != null ? brl(r.honorario) : 'não informado'],
           ['Custo medido', brl(r.custo)],
-          ['Horas', `${String(r.horas).replace('.', ',')} h × ${brl(custoHora)}`],
+          ['Horas', `${String(r.horas).replace('.', ',')} h${r.custoHora ? ` × ${brl(r.custoHora)}` : ''}`],
           ['Variáveis (agentes, serviços)', brl(r.variaveis)],
         ].map(([k, v]) => (
-          <div key={k} className="bg-sunken rounded-[12px] px-3 py-2">
-            <dt className="text-muted-foreground text-[11px]">{k}</dt>
+          <div key={k} className="bg-sunken rounded-md px-3 py-2">
+            <dt className="text-muted-foreground text-xs">{k}</dt>
             <dd className="font-medium tabular-nums">{v}</dd>
           </div>
         ))}
       </dl>
       <Campo rotulo="Margem alvo (%)">{(id) => <CampoTexto id={id} tipo="number" valor={margem} onMudar={setMargem} className="w-28 tabular-nums" />}</Campo>
-      <p className="bg-sunken flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+      <p className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
         <SparkleIcon className="mt-0.5 size-4 shrink-0" /> Honorário sugerido: <strong className="font-medium tabular-nums">{brl(sugerido)}</strong>
         {atual ? ` (${sugerido > atual ? '+' : ''}${Math.round(((sugerido - atual) / atual) * 100)}%)` : ''}. O integrante junta os marcos do ano como justificativa.
       </p>

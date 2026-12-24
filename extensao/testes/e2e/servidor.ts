@@ -4,11 +4,11 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import * as z from 'zod'
 import * as c from '../../src/contrato.ts'
@@ -62,6 +62,8 @@ export async function subirServidor(apiReal?: string) {
     tarefa: { id: 't1', titulo: 'Fechamento' } as { id: string; titulo: string } | null,
     /** Quantas vezes cada arquivo do portal foi pedido. */
     pedidos: {} as Record<string, number>,
+    /** O aplicativo construído, servido em app.heild.test no lugar da página de mentira. */
+    appDist: null as string | null,
     /** O que o servidor real respondeu. */
     reais: [] as { caminho: string; entrada: Record<string, unknown>; status: number; resposta: { resultado: string; dados?: Record<string, unknown>; codigo?: string; mensagem?: string } }[],
   }
@@ -163,13 +165,14 @@ export async function subirServidor(apiReal?: string) {
       'extensao.pausar': c.EntradaPausar,
       'extensao.desvincular': c.EntradaDesvincular,
       'timesheet.contexto_atual': c.EntradaContexto,
+      'extensao.clientes': c.EntradaClientes,
       'documento.preparar_envio': c.EntradaPrepararEnvio,
       'documento.registrar': c.EntradaRegistrar,
     }
     const esquema = esquemas[nome]
     if (!esquema) return recusar(404, 'FERRAMENTA_DESCONHECIDA', 'ferramenta fora do escopo da extensão')
     if (!valida(esquema)) return falha(400, 'ENTRADA_INVALIDA')
-    if (!['extensao.configuracao', 'timesheet.contexto_atual', 'documento.preparar_envio'].includes(nome)) {
+    if (!['extensao.configuracao', 'extensao.clientes', 'timesheet.contexto_atual', 'documento.preparar_envio'].includes(nome)) {
       if (!chave || !/^[A-Za-z0-9_.:-]{8,200}$/.test(chave)) return recusar(400, 'FALTA_CHAVE_IDEMPOTENCIA')
       const anteriorCorpo = estado.chaves.get(`${nome} ${chave}`)
       if (anteriorCorpo && anteriorCorpo !== bruto) return recusar(409, 'CHAVE_REUSADA')
@@ -188,6 +191,8 @@ export async function subirServidor(apiReal?: string) {
       case 'extensao.desvincular':
         estado.revogado = true
         return ok({ dispositivo_id: 'dsp-1' })
+      case 'extensao.clientes':
+        return ok({ linhas: [{ id: 'c2', nome: 'Maria da Silva', documento: null }], tem_mais: false })
       case 'timesheet.contexto_atual':
         return ok({ tarefa: estado.tarefa, cliente: estado.cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
       case 'documento.preparar_envio': {
@@ -257,12 +262,23 @@ export async function subirServidor(apiReal?: string) {
           }
           return res.end()
         }
+        if (host === 'app.heild.test' && estado.appDist) {
+          const pedido = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
+          const caminho = join(estado.appDist, pedido)
+          if (!caminho.startsWith(estado.appDist) || !existsSync(caminho)) {
+            res.statusCode = 404
+            return res.end()
+          }
+          const tipos: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+          res.writeHead(200, { 'content-type': tipos[extname(caminho)] ?? 'application/octet-stream' })
+          return res.end(readFileSync(caminho))
+        }
         if (host === 'app.heild.test') {
           const codigo = apiReal ? await codigoReal() : randomBytes(12).toString('hex')
           codigos.add(codigo)
           return html(res, `<button id="aceitar">Li e estou ciente</button><output></output><script>
             document.getElementById('aceitar').onclick = () => chrome.runtime.sendMessage(
-              new URLSearchParams(location.search).get('extensao'), { tipo: 'heild:vincular', codigo: '${codigo}' },
+              new URLSearchParams(location.hash.split('?')[1]).get('extensao'), { tipo: 'heild:vincular', codigo: '${codigo}' },
               (r) => { document.querySelector('output').textContent = JSON.stringify(r ?? chrome.runtime.lastError) })</script>`, 'Vincular a extensão')
         }
         if (url.pathname.endsWith('.pdf')) estado.pedidos[url.pathname] = (estado.pedidos[url.pathname] ?? 0) + 1

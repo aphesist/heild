@@ -129,7 +129,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
         {l && (
           <span className="mt-1 block text-xs">
             {l.fornecedor} · <span className="tabular-nums">{brl(l.valor, true)}</span> · vence {dataCurta(l.vencimento)} · {l.categoria}
-            {l.confianca === 'baixa' && <span className="text-warning-foreground"> · leitura incerta</span>}
+            {l.confianca === 'baixa' && <span className="text-warning-text"> · leitura incerta</span>}
             {d.lido_por && <span className="text-muted-foreground"> · lido por {d.lido_por}</span>}
           </span>
         )}
@@ -162,7 +162,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
             <LinkIcon /> Guardar com a conta {comprovanteDe.contraparte}
           </Button>
         ) : d.situacao === 'lido' ? (
-          <SePode ferramenta="conta_pagar.capturar">
+          <SePode ferramenta="bpo.conta.capturar">
             <Button size="sm" variant="outline" className="rounded-full" onClick={onRevisar}>
               Revisar e lançar
             </Button>
@@ -215,13 +215,13 @@ function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: Empres
       {l.banco && <p className="text-muted-foreground text-xs">Dados bancários no documento: {l.banco}</p>}
       <ul className="flex flex-col gap-1.5">
         {checagens.map((c) => (
-          <li key={c.tipo} className={cn('rounded-[12px] px-3 py-2 text-xs', c.tipo === 'ok' ? 'bg-success/10' : c.tipo === 'duplicidade' || c.tipo === 'dados_bancarios' ? 'bg-destructive/10' : 'bg-warning/10')}>
+          <li key={c.tipo} className={cn('rounded-md px-3 py-2 text-xs', c.tipo === 'ok' ? 'bg-success/10' : c.tipo === 'duplicidade' || c.tipo === 'dados_bancarios' ? 'bg-destructive/10' : 'bg-warning/10')}>
             {c.texto}
           </li>
         ))}
       </ul>
       {dup && <Campo rotulo="Por que não é duplicada?" erro={r.duplicidade.trim() ? undefined : 'Obrigatório para lançar'}>{(id) => <CampoTexto id={id} valor={r.duplicidade} onMudar={(v) => setR((x) => ({ ...x, duplicidade: v }))} placeholder="Ex.: é a segunda parcela, confirmada com o cliente" />}</Campo>}
-      {erro && !dup && <p className="text-destructive text-xs">{erro}</p>}
+      {erro && !dup && <p className="text-destructive-text text-xs">{erro}</p>}
     </GavetaFormulario>
   )
 }

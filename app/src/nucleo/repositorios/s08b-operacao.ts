@@ -126,7 +126,7 @@ export class RepositorioDocumentosBpo extends Repositorio<'bpo_documento'> {
         resultado_ref: conta.id,
       }),
     )
-    this.atualizar(id, { situacao: 'lancado', leitura: l, checagens, conta_id: conta.id, lancado_por: nomeDoAtor(ctx.ator) }, { ...op, ferramenta: 'conta_pagar.capturar', texto: `${nomeDoAtor(ctx.ator)} lançou a conta de ${d.nome_arquivo}: outra pessoa confere` })
+    this.atualizar(id, { situacao: 'lancado', leitura: l, checagens, conta_id: conta.id, lancado_por: nomeDoAtor(ctx.ator) }, { ...op, ferramenta: 'bpo.conta.capturar', texto: `${nomeDoAtor(ctx.ator)} lançou a conta de ${d.nome_arquivo}: outra pessoa confere` })
     return conta
   }
 
@@ -149,7 +149,7 @@ export class RepositorioDocumentosBpo extends Repositorio<'bpo_documento'> {
     const c = repos.bpo.contas.obter(contaId)
     if (!c) throw new ErroRegra('Conta não encontrada.')
     if (c.cliente_id !== d.cliente_id) throw new ErroRegra('A conta é de outra empresa.')
-    repos.bpo.contas.atualizar(contaId, { extras: { ...c.extras, comprovante_id: id } }, { ...op, ferramenta: 'conta_pagar.capturar', texto: `Comprovante ${d.nome_arquivo} guardado com a conta ${c.contraparte}` })
+    repos.bpo.contas.atualizar(contaId, { extras: { ...c.extras, comprovante_id: id } }, { ...op, ferramenta: 'bpo.conta.capturar', texto: `Comprovante ${d.nome_arquivo} guardado com a conta ${c.contraparte}` })
     return this.atualizar(id, { situacao: 'anexado', conta_id: contaId }, { ...op, ferramenta: 'documento_bpo.receber', texto: `${d.nome_arquivo} vinculado à conta ${c.contraparte}` })
   }
 
@@ -225,7 +225,7 @@ export const conciliacaoOperacao = {
     if (t.situacao === 'conciliada') throw new ErroRegra('Esta linha já foi conciliada.')
     const { modo, provedor } = modoDe(b, t.cliente_id)
     const baixa: SituacaoBaixa = modo === 'E1' ? 'erp' : modo === 'E2' ? 'manual_pendente' : 'nativo'
-    const depois = repos.bpo.transacoes.atualizar(id, { situacao: 'conciliada', categoria, conciliada_por: nomeDoAtor(ctx.ator), extras: { ...t.extras, baixa, conciliada_em: agoraDemo() } }, { ...op, ctx, ferramenta: 'conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} conciliou ${t.descricao} como ${categoria}` })
+    const depois = repos.bpo.transacoes.atualizar(id, { situacao: 'conciliada', categoria, conciliada_por: nomeDoAtor(ctx.ator), extras: { ...t.extras, baixa, conciliada_em: agoraDemo() } }, { ...op, ctx, ferramenta: 'bpo.conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} conciliou ${t.descricao} como ${categoria}` })
     if (modo === 'E1') b.transacao((tx) => registrarEvento(tx, ctx, { nome: 'bpo.atividade', ferramenta: 'erp.baixar', texto: `Baixa de ${t.descricao} enviada ao ${provedor} (erp.baixar) e relida no espelho`, cliente_id: t.cliente_id, setor_id: 'bpo_financeiro', resultado_ref: id }))
     return depois
   },
@@ -236,7 +236,7 @@ export const conciliacaoOperacao = {
     if (!t) throw new ErroRegra('Linha do extrato não encontrada.')
     if (baixaDe(t) === 'manual_feita') throw new ErroRegra('A baixa já foi lançada à mão no ERP: estorne lá primeiro.')
     const { modo, provedor } = modoDe(bancoAtual(), t.cliente_id)
-    return repos.bpo.transacoes.atualizar(id, { situacao: 'pendente', categoria: null, conciliada_por: null, extras: { ...t.extras, baixa: null } }, { ...op, ctx, ferramenta: 'conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} desfez a conciliação de ${t.descricao}${modo === 'E1' ? ` (estorno da baixa no ${provedor})` : ''}` })
+    return repos.bpo.transacoes.atualizar(id, { situacao: 'pendente', categoria: null, conciliada_por: null, extras: { ...t.extras, baixa: null } }, { ...op, ctx, ferramenta: 'bpo.conciliacao.confirmar', texto: `${nomeDoAtor(ctx.ator)} desfez a conciliação de ${t.descricao}${modo === 'E1' ? ` (estorno da baixa no ${provedor})` : ''}` })
   },
   /** Modo arquivo: a pessoa lançou a baixa no ERP do cliente. Conta no SLA com a marca "manual". */
   marcarBaixaLancada(id: Id, op: OpcoesEscrita = {}) {

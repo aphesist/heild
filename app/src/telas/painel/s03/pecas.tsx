@@ -6,7 +6,7 @@ import { usePermissao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useConectores, useEstadoConector, type IdConector } from '@/dados/conectores'
-import { cn } from '@/lib/utils'
+import { cn, textoDoNo } from '@/lib/utils'
 
 export type Nivel = 'preparar' | 'executar com aprovação' | 'executar' | 'só pessoa'
 
@@ -66,24 +66,30 @@ export function BotaoNivel({
       </Tooltip>
     )
   return (
-    <Button size="sm" variant={variante ?? (nivel === 'preparar' ? 'outline' : 'secondary')} className={cn('h-auto flex-col items-start gap-0 rounded-[14px] py-1.5 text-left', className)} onClick={onClick} aria-label={rotuloAria}>
+    <Button size="sm" variant={variante ?? (nivel === 'preparar' ? 'outline' : 'secondary')} className={cn('h-auto flex-col items-start gap-0 rounded-md py-1.5 text-left', className)} onClick={onClick} aria-label={rotuloAria}>
       <span className="flex items-center gap-1.5 text-[13px]">
         {icone[nivel]} {children}
       </span>
-      <span className="text-muted-foreground text-[11px] font-normal">{nivel}</span>
+      <span className="text-muted-foreground text-xs font-normal">{nivel}</span>
     </Button>
   )
 }
 
 /** Selo discreto da fase do plano (Anexo A): o que vem depois aparece, marcado. */
 export function SeloFase({ fase, className }: { fase: number; className?: string }) {
-  return <span className={cn('bg-sunken text-muted-foreground shrink-0 rounded-full px-1.5 py-0.5 text-[10px] whitespace-nowrap', className)}>fase {fase}</span>
+  return <span className={cn('bg-sunken text-muted-foreground shrink-0 rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap', className)}>fase {fase}</span>
 }
 
 /** Rótulo de situação: texto e cor (nunca só cor, 1.5). */
 export function Rotulo({ tom, children, className }: { tom: 'ok' | 'atencao' | 'erro' | 'neutro' | 'info'; children: ReactNode; className?: string }) {
-  const cor = { ok: 'bg-success/15', atencao: 'bg-warning/15', erro: 'bg-destructive/12 text-destructive', neutro: 'bg-sunken text-muted-foreground', info: 'bg-raised shadow-contorno' }[tom]
-  return <span className={cn('inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] whitespace-nowrap', cor, className)}>{children}</span>
+  const cor = { ok: 'bg-success/15', atencao: 'bg-warning/15', erro: 'bg-destructive/12 text-foreground', neutro: 'bg-sunken text-muted-foreground', info: 'bg-raised shadow-contorno' }[tom]
+  // Nunca passa da largura de onde está (texto sem espaço, longo): trunca, com o texto inteiro no título.
+  const texto = textoDoNo(children)
+  return (
+    <span title={texto || undefined} className={cn('inline-flex w-fit max-w-[60%] min-w-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs whitespace-nowrap', cor, className)}>
+      <span className="min-w-0 truncate [&_svg]:inline [&_svg]:align-[-2px]">{children}</span>
+    </span>
+  )
 }
 
 /**
@@ -98,8 +104,8 @@ export function SaudeConectores({ ids, className }: { ids: IdConector[]; classNa
   const erro = parados.some((c) => c.tom === 'erro')
   const um = parados.length === 1 ? parados[0] : undefined
   return (
-    <div role="status" className={cn('flex items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-xs', erro ? 'bg-destructive/10' : 'bg-warning/10', className)}>
-      <PlugsIcon className={cn('size-4 shrink-0', erro ? 'text-destructive' : 'text-warning')} />
+    <div role="status" className={cn('flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs', erro ? 'bg-destructive/10' : 'bg-warning/10', className)}>
+      <PlugsIcon className={cn('size-4 shrink-0', erro ? 'text-destructive-text' : 'text-warning-text')} />
       <span className="min-w-0 flex-1">
         {um ? (
           <>
@@ -127,10 +133,8 @@ export function useConectorParado(id: IdConector) {
   return c.funcionando ? undefined : `${c.nome} ${c.rotulo.toLowerCase()}`
 }
 
-/** Bloco vazio de um widget, com o porquê. */
-export function Vazio({ children }: { children: ReactNode }) {
-  return <p className="text-muted-foreground py-2 text-sm">{children}</p>
-}
+/** Bloco vazio de um widget, com o porquê (o mesmo VazioWidget de todos os widgets). */
+export { VazioWidget as Vazio } from '@/components/widgets/widget'
 
 /** Mini-barra de progresso com rótulo. */
 export function Barra({ valor, total, alerta, rotulo }: { valor: number; total: number; alerta?: boolean; rotulo: string }) {

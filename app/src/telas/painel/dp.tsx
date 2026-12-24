@@ -25,7 +25,8 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Contagem, Selo } from '@/components/compostos/painel-aba'
-import { EstadoVazio, SeloDemonstracao, useAcao } from '@/components/kit'
+import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
+import { VazioWidget } from '@/components/widgets/widget'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -69,7 +70,8 @@ export function widgetsDP(ctx: CtxAba): WidgetsAba {
 function useFazer() {
   return useAcao()
 }
-const Lista = ({ children, vazio }: { children: ReactNode[]; vazio: string }) => (children.length ? <ul className="divide-border/70 flex flex-col divide-y">{children}</ul> : <p className="text-muted-foreground py-2 text-sm">{vazio}</p>)
+// Contrato de transbordo: até o teto do tamanho do widget; além dele, "Ver todos (N)" numa gaveta.
+const Lista = ({ children, vazio }: { children: ReactNode[]; vazio: string }) => <TetoDeFilhos vazio={<VazioWidget>{vazio}</VazioWidget>}>{children}</TetoDeFilhos>
 const Mini = (p: React.ComponentProps<typeof Button>) => <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-full px-2.5 text-xs" {...p} />
 const nomeCliente = (id: string) => repos.clientes.obter(id)?.nome ?? ''
 const dias = (iso: string) => diasEntre(HOJE_ISO, iso)
@@ -252,7 +254,7 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
     })
   const s2200 = a.etapas.find((x) => x.rotulo === 'S-2200')
   return (
-    <li className="bg-raised flex flex-col gap-2 rounded-[16px] p-3">
+    <li className="bg-raised flex flex-col gap-2 rounded-lg p-3">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{a.nome}</span>
@@ -266,7 +268,7 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
       </div>
       <div className="flex flex-wrap gap-1">
         {a.etapas.map((x) => (
-          <button key={x.rotulo} type="button" title={x.feito ? 'feito' : 'marcar como feito'} onClick={() => x.rotulo !== 'S-2200' && x.rotulo !== 'Contrato' && etapa(x.rotulo, !x.feito)} className="cursor-pointer">
+          <button key={x.rotulo} type="button" title={x.feito ? 'feito' : 'marcar como feito'} onClick={() => x.rotulo !== 'S-2200' && x.rotulo !== 'Contrato' && etapa(x.rotulo, !x.feito)} className="max-w-full min-w-0 cursor-pointer">
             <Selo feito={x.feito} alerta={x.decisao}>
               {x.rotulo}
             </Selo>
@@ -357,7 +359,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
               {v.recebido ? 'recebida' : 'falta'}
             </Selo>
             <span className="min-w-0 flex-1 truncate">{v.item}</span>
-            <span className="text-muted-foreground shrink-0 text-xs">{v.via ?? v.esperado}</span>
+            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{v.via ?? v.esperado}</span>
           </li>
         ))}
         {!e.variaveis.length && <li className="text-muted-foreground text-sm">Nenhuma variável esperada.</li>}
@@ -410,8 +412,8 @@ function Esocial({ id, t }: { id: string; t: TamanhoWidget }) {
       <div className="grid h-full grid-cols-3 items-end gap-2">
         {(['aceito', 'rejeitado', 'pendente'] as const).map((s) => (
           <div key={s} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', s === 'rejeitado' && 'text-destructive')}>{e.esocial.filter((x) => x.situacao === s).length}</span>
-            <span className="text-muted-foreground text-[11px]">{s === 'aceito' ? 'aceitos' : s === 'rejeitado' ? 'rejeitados' : 'pendentes'}</span>
+            <span className={cn('font-heading text-2xl font-light tabular-nums', s === 'rejeitado' && 'text-destructive-text')}>{e.esocial.filter((x) => x.situacao === s).length}</span>
+            <span className="text-muted-foreground text-xs">{s === 'aceito' ? 'aceitos' : s === 'rejeitado' ? 'rejeitados' : 'pendentes'}</span>
           </div>
         ))}
       </div>
@@ -430,7 +432,7 @@ function Esocial({ id, t }: { id: string; t: TamanhoWidget }) {
     <ul className="flex flex-col gap-2">
       {!e.esocial.length && <li className="text-muted-foreground py-2 text-sm">Nenhum evento pendente no eSocial.</li>}
       {e.esocial.map((x) => (
-        <li key={x.evento} className={cn('flex items-start gap-3 rounded-[14px] px-3 py-2', x.situacao === 'rejeitado' ? 'bg-destructive/8' : 'bg-raised')}>
+        <li key={x.evento} className={cn('flex items-start gap-3 rounded-md px-3 py-2', x.situacao === 'rejeitado' ? 'bg-destructive/8' : 'bg-raised')}>
           {x.situacao === 'aceito' ? <CheckIcon weight="bold" className="text-success mt-0.5 size-4 shrink-0" /> : x.situacao === 'rejeitado' ? <XCircleIcon weight="fill" className="text-destructive mt-0.5 size-4 shrink-0" /> : <WarningIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{x.evento}</span>
@@ -477,7 +479,7 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
       depois: () => gravarDP(id, (x) => ({ boletos: x.boletos.map((y) => (y.id === b.id ? { ...y, status: 'emitido', arquivo: `${b.nome}.pdf` } : y)) })),
     })
   return (
-    <div className={cn('flex flex-col gap-3', t === 'XL' && 'grid grid-cols-2 gap-x-6')}>
+    <div className={cn('flex flex-col gap-3', t === 'XL' && '@3xl:grid @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6')}>
       <div className="flex flex-col gap-1.5">
         <Lista vazio="Sem guias nesta competência.">
           {e.guias.map((g) => (
@@ -517,7 +519,7 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
             />
           ))}
         </Lista>
-        <p className="text-muted-foreground text-[11px]">
+        <p className="text-muted-foreground text-xs">
           O DP emite sozinho pelo robô de portal quando o boleto libera <SeloDemonstracao fonte="robô de portal" />
         </p>
       </div>
@@ -560,7 +562,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
             </div>
             {programando === f.nome && (
               <form
-                className="bg-raised flex flex-wrap items-center gap-2 rounded-[12px] p-2 text-xs"
+                className="bg-raised flex flex-wrap items-center gap-2 rounded-md p-2 text-xs"
                 onSubmit={(ev) => {
                   ev.preventDefault()
                   gravarDP(id, (x) => ({ ferias: x.ferias.map((y) => (y.nome === f.nome ? { ...y, alerta: false, programada: { inicio, dias: qtd, abono } } : y)) }))
@@ -576,7 +578,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
                 <label className="flex items-center gap-1">
                   <input type="checkbox" checked={abono} onChange={(ev) => setAbono(ev.target.checked)} /> abono (1/3)
                 </label>
-                <span className={cn(inicio > '2026-12-28' ? 'text-destructive' : 'text-muted-foreground')}>{inicio > '2026-12-28' ? 'depois do limite: férias em dobro' : 'sem risco de dobra'}</span>
+                <span className={cn(inicio > '2026-12-28' ? 'text-destructive-text' : 'text-muted-foreground')}>{inicio > '2026-12-28' ? 'depois do limite: férias em dobro' : 'sem risco de dobra'}</span>
                 <Button type="submit" size="sm" className="h-7 rounded-full">
                   Programar e avisar o cliente
                 </Button>
@@ -645,14 +647,15 @@ function Convencoes({ id, t }: { id: string; t: TamanhoWidget }) {
       depois: () => gravarDP(id, (x) => ({ cct: { ...x.cct, resumo: 'preparado', texto: ['Reajuste de 5,2% a partir de 01/11/2026 (retroativo na folha de novembro).', 'Piso da categoria: R$ 2.480,00.', 'Vale-refeição sobe para R$ 34,00 por dia.', 'Seguro de vida em grupo passa a ser obrigatório (boleto no dia 25).', 'Banco de horas: compensação em até 6 meses.'] } })),
     })
   return (
-    <div className={cn('flex flex-col gap-2', t === 'XL' && 'grid grid-cols-2 gap-x-6')}>
-      <div className="flex flex-col gap-1.5 text-sm">
+    <div className={cn('flex flex-col gap-2', t === 'XL' && '@3xl:grid @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6')}>
+      {/* No XL lado a lado, a CCT fica parada no topo enquanto a lista de benefícios rola (lateral sticky). */}
+      <div className="flex flex-col gap-1.5 text-sm @3xl:sticky @3xl:top-0">
         <p>
           <span className="font-medium">{e.cct.sindicato}</span>
           <span className="text-muted-foreground"> · vigência {e.cct.vigencia}</span>
         </p>
         {e.cct.nova && e.cct.resumo === 'pendente' && (
-          <div className="bg-warning/10 flex items-center gap-2 rounded-[12px] px-3 py-2 text-xs">
+          <div className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-xs">
             <ScalesIcon className="size-4" /> CCT 2026/2027 registrada no Mediador.
             <Mini className="ml-auto h-7 rounded-full" onClick={resumir}>
               Resumir CCT
@@ -660,7 +663,7 @@ function Convencoes({ id, t }: { id: string; t: TamanhoWidget }) {
           </div>
         )}
         {e.cct.texto && (
-          <div className="bg-raised flex flex-col gap-1 rounded-[12px] p-3 text-xs">
+          <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-xs">
             <span className="font-medium">Resumo da CCT {e.cct.resumo === 'publicado' ? '(publicado aos clientes)' : '(para revisar)'}</span>
             <ul className="list-disc pl-4">
               {e.cct.texto.map((l) => (
@@ -760,7 +763,7 @@ function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
     <div className="flex flex-col gap-2">
       <ul className={cn('flex flex-col gap-2', t === 'XL' && 'grid grid-cols-2')}>
         {e.simulados.map((s) => (
-          <li key={s.id} className="bg-raised flex flex-col gap-1.5 rounded-[14px] p-3 text-sm">
+          <li key={s.id} className="bg-raised flex flex-col gap-1.5 rounded-md p-3 text-sm">
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{s.nome}</span>
@@ -844,7 +847,7 @@ function Rescisoes({ id, t }: { id: string; t: TamanhoWidget }) {
     <ul className={cn('flex flex-col gap-2', t === 'XL' && 'grid grid-cols-2')}>
       {!e.rescisoes.length && <li className="text-muted-foreground py-2 text-sm">Nenhuma rescisão em andamento.</li>}
       {e.rescisoes.map((r) => (
-        <li key={r.id} className="bg-raised flex flex-col gap-2 rounded-[14px] p-3 text-sm">
+        <li key={r.id} className="bg-raised flex flex-col gap-2 rounded-md p-3 text-sm">
           <div className="flex items-start gap-2">
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{r.nome}</span>
@@ -864,7 +867,7 @@ function Rescisoes({ id, t }: { id: string; t: TamanhoWidget }) {
             </Selo>
           </div>
           {r.kit.seguro === 'conferir' && r.kit.divergencia && (
-            <p className="bg-warning/10 rounded-[10px] px-2 py-1 text-xs">
+            <p className="bg-warning/10 rounded-sm px-2 py-1 text-xs">
               Conferir: {r.kit.divergencia}{' '}
               <button type="button" className="cursor-pointer underline" onClick={() => atualizar(r.id, (x) => ({ kit: { ...x.kit, seguro: 'conferido' } }))}>
                 conferi
@@ -973,7 +976,7 @@ function Termos({ id }: { id: string }) {
           <option>Advertência por atraso</option>
           <option>Ciência do regulamento interno</option>
         </select>
-        <input aria-label="Empregado do termo" value={quem} onChange={(ev) => setQuem(ev.target.value)} placeholder="Empregado" className="bg-background h-8 min-w-0 flex-1 rounded-md border px-2 text-sm" />
+        <input aria-label="Empregado do termo" value={quem} onChange={(ev) => setQuem(ev.target.value)} placeholder="Empregado" className="bg-background h-8 min-w-0 grow basis-40 rounded-md border px-2 text-sm" />
         <Button type="submit" size="sm" variant="outline" className="h-8 rounded-full" disabled={!quem.trim()}>
           Gerar termo
         </Button>

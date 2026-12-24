@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { config } from '../src/config.ts'
-import { limparCachePerfil } from '../src/auth/cache-perfil.ts'
+import { limparCachePerfil, viradaDoDia } from '../src/auth/cache-perfil.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { verificarLeituras } from '../src/leituras.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
@@ -102,6 +103,21 @@ describe('SSE de mudanças, filtrado pela regra de leitura', () => {
     }
   })
 
+  it('a pessoa do cliente só ouve a exclusão do que é dela', async () => {
+    const c1 = await entrar(app, { escritorio_id: 'esc-andrade', cliente_id: 'c1' })
+    const [sc, sa] = [await abrir(c1), await abrir(adm)]
+    try {
+      await banco()`insert into remocao (escritorio_id, tabela, id, cliente_id) values ('esc-andrade', 'excecao_tela', 'x-sse', null), ('esc-andrade', 'notificacao', 'av-sse-c2', 'c2'), ('esc-andrade', 'notificacao', 'av-sse-c1', 'c1')`
+      await volta()
+      const saidas = (avisos: Aviso[]) => avisos.filter((a) => a.evento === 'mudanca').flatMap((a) => ((a.dados.marcas ?? []) as { marca: string }[]).map((m) => m.marca)).sort()
+      expect(saidas(sc.avisos)).toEqual([marcaDaLinha('notificacao', 'av-sse-c1')])
+      expect(saidas(sa.avisos)).toHaveLength(3)
+    } finally {
+      sc.fechar()
+      sa.fechar()
+    }
+  })
+
   it('sem token, 401; o limite de conexões por conta vale', async () => {
     const r = await fetch(`${base}/v1/eventos/fluxo`)
     expect(r.status).toBe(401)
@@ -117,6 +133,19 @@ describe('SSE de mudanças, filtrado pela regra de leitura', () => {
       a.fechar()
       config.fluxoPorConta = antes
     }
+  })
+
+  it('quando o dia vira, cada conexão confere o acesso de novo: o que só venceu não avisa sozinho', async () => {
+    const r = await abrir(rafael)
+    await app.heild.fluxo.passo()
+    const avisosDeAcesso = () => r.avisos.filter((a) => a.evento === 'acesso').length
+    const antes = avisosDeAcesso()
+    await app.heild.fluxo.passo(viradaDoDia() - 1000)
+    await new Promise((ok) => setTimeout(ok, 50))
+    expect(avisosDeAcesso()).toBe(antes)
+    await app.heild.fluxo.passo(viradaDoDia())
+    await expect.poll(avisosDeAcesso).toBe(antes + 1)
+    r.fechar()
   })
 
   it('a conta desativada tem o fluxo desligado na volta seguinte', async () => {

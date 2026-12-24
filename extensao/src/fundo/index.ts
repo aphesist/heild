@@ -15,8 +15,9 @@ import { reconhecidoNaAba, registrarEntrada, situacaoDaAba, tique } from './capt
 import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
 import * as downloads from './downloads.ts'
+import type { ClienteDoArquivo } from '../nucleo/downloads.ts'
 
-export const enderecoDeVinculo = () => `${ORIGENS_APP[0]}/extensao/vincular?extensao=${chrome.runtime.id}`
+export const enderecoDeVinculo = () => `${ORIGENS_APP[0]}/#/extensao/vincular?extensao=${chrome.runtime.id}`
 
 async function vincular(codigo: string) {
   // O token do vínculo anterior, para desligar aquele dispositivo depois que o novo valer.
@@ -114,6 +115,8 @@ export type Painel = Awaited<ReturnType<typeof painel>>
 type Pedido =
   | { tipo: 'painel'; url?: string; aba?: number }
   | { tipo: 'atendimento' }
+  | { tipo: 'clientes'; busca: string }
+  | { tipo: 'escolher'; id: number; cliente: ClienteDoArquivo }
   | { tipo: 'buscado'; id: number }
   | { tipo: 'vincular_abrir' }
   | { tipo: 'desvincular' }
@@ -153,6 +156,10 @@ async function daExtensao(m: Pedido): Promise<unknown> {
       return downloads.listarPendentes()
     case 'contexto':
       return downloads.contexto(m.id)
+    case 'clientes':
+      return downloads.buscarClientes(m.busca)
+    case 'escolher':
+      return downloads.escolher(m.id, m.cliente)
     case 'preparar':
       return downloads.preparar(m.entrada)
     case 'registrar':

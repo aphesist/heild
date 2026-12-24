@@ -44,15 +44,28 @@ export function definirFerramenta<E extends z.ZodObject>(d: DefinicaoFerramenta<
   return d
 }
 
+/** O custo da execução é de quem gere o setor dela e do Administrador, como o resto do custo. O integrante segue a pessoa. */
+function semCusto<T extends { setor: string; custo: unknown; passos: readonly Record<string, unknown>[] }>(ctx: ContextoExec, ex: T) {
+  const a = ctx.ator
+  const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : undefined
+  const setor = ex.setor.startsWith('bpo_') ? 'bpo_financeiro' : ex.setor
+  if (a.tipo === 'sistema' || perfil?.papel === 'administrador' || (perfil?.papel === 'gestor' && perfil.vinculos.some((v) => v.setor === setor && v.modo === 'gestao'))) return ex
+  const { custo: _, ...resto } = ex
+  return { ...resto, passos: ex.passos.map(({ custo_centavos: _c, ...p }) => p) }
+}
+
 export class RegistroFerramentas {
   private readonly defs = new Map<string, DefinicaoFerramenta>()
+  private readonly donos = new Map<string, string>()
   constructor(
     private readonly sql: Sql,
     private readonly eventos: PortaEventos,
   ) {}
 
-  registrar(d: DefinicaoFerramenta) {
-    if (this.defs.has(d.nome)) throw new Error(`Ferramenta repetida: ${d.nome}`)
+  /** `pacote`: quem traz a ferramenta (o nome da extensão), para o erro de nome repetido dizer onde mexer. */
+  registrar(d: DefinicaoFerramenta, pacote = 'processos') {
+    if (this.defs.has(d.nome)) throw new Error(`Ferramenta repetida: ${d.nome} vem do pacote ${this.donos.get(d.nome)} e do pacote ${pacote}. Só um dos dois pode registrar este nome.`)
+    this.donos.set(d.nome, pacote)
     this.defs.set(d.nome, d as unknown as DefinicaoFerramenta)
     return this
   }
@@ -158,7 +171,7 @@ export function ferramentasDoMotor(motor: Motor, sql: Sql, eventos: PortaEventos
       meta: meta('execucao.obter', 'ler'),
       exposta_mcp: true,
       recorte: 'geral',
-      executar: async (e, ctx) => ({ resultado: 'ok', dados: await motor.obter(ctx, e.execucao_id) }),
+      executar: async (e, ctx) => ({ resultado: 'ok', dados: semCusto(ctx, await motor.obter(ctx, e.execucao_id)) }),
     }),
     definirFerramenta({
       nome: 'execucao.retomar',

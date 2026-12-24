@@ -1,3 +1,4 @@
+import { simulacaoLigada } from '@/ambiente/cartoes-servidor'
 import { integranteDoSetor } from '@/ambiente/fluxos'
 import type { useLoja } from '@/ambiente/loja'
 import { P } from '@/dados/arquivos'
@@ -29,6 +30,7 @@ function trabalhar(loja: Loja, f: Omit<FluxoSimulado, 'integrante'> & { setor: S
 
 /** C2-02: pedido de simulado pelo app → o DP lê o cálculo do sistema da folha e monta o modelo do escritório. */
 export function prepararSimulado(loja: Loja, a: { clienteId: string; clienteNome: string; tarefaId: string; empregado: string; tipoRescisao: string; data: string; contato: string }) {
+  if (!simulacaoLigada()) return
   const id = novoCartao('simulado')
   const s = simuladoRescisao(a.empregado, a.tipoRescisao, a.data)
   guardarPayload(loja, id, { tipo: 'simulado', ...a })
@@ -54,6 +56,7 @@ export function prepararSimulado(loja: Loja, a: { clienteId: string; clienteNome
 
 /** C2-14: o Contábil soma a receita de 12 meses pelas notas e pelo PGDAS-D e prepara para o contador assinar (D-16). */
 export function prepararDeclaracao(loja: Loja, a: { clienteId: string; clienteNome: string; tarefaId: string; finalidade: string; periodo: string; receita: number; contato: string }) {
+  if (!simulacaoLigada()) return
   const id = novoCartao('declaracao')
   guardarPayload(loja, id, { tipo: 'declaracao', ...a })
   trabalhar(
@@ -78,6 +81,7 @@ export function prepararDeclaracao(loja: Loja, a: { clienteId: string; clienteNo
 
 /** C2-06: situação de risco registrada → o DP prepara o termo de ciência e o envio para assinatura. */
 export function prepararTermo(loja: Loja, a: { clienteId: string; clienteNome: string; titulo: string; texto: string; contato: string }) {
+  if (!loja.podeSimular()) return
   const id = novoCartao('termo')
   guardarPayload(loja, id, { tipo: 'termo', ...a })
   trabalhar(loja, {
@@ -98,6 +102,7 @@ export function prepararTermo(loja: Loja, a: { clienteId: string; clienteNome: s
 
 /** D-17: documento sem abertura no prazo → o Atendimento prepara o reenvio por outro canal. */
 export function prepararReenvio(loja: Loja, a: { clienteId: string; clienteNome: string; docId: string; docNome: string; canal: 'whatsapp' | 'email'; contato: string; conversa?: string }) {
+  if (!loja.podeSimular()) return
   const id = novoCartao('reenvio')
   guardarPayload(loja, id, { tipo: 'reenvio', ...a })
   loja.lembrar('s10:reenvios', {}, (m: Record<string, Reenvio>) => ({ ...m, [a.docId]: { docId: a.docId, canal: a.canal, situacao: 'preparado', em: agoraTexto(), cartao: id } }))
@@ -119,6 +124,7 @@ export function prepararReenvio(loja: Loja, a: { clienteId: string; clienteNome:
 
 /** Resposta factual na conversa (06, 7.2): o Atendimento rascunha; no início, uma pessoa aprova antes de sair ao cliente. */
 export function prepararResposta(loja: Loja, a: { clienteId: string; clienteNome: string; conversa: string; setor: string; pergunta: string; texto: string; contato: string }) {
+  if (!simulacaoLigada()) return
   const id = novoCartao('resposta')
   guardarPayload(loja, id, { tipo: 'resposta', clienteId: a.clienteId, clienteNome: a.clienteNome, conversa: a.conversa, setor: a.setor, texto: a.texto, contato: a.contato })
   trabalhar(loja, {

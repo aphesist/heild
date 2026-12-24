@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { comColetorDeJobs, pedirJob } from '@heild/dominio'
-import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
-import { operacoes } from '../src/executor/operacoes.ts'
+import { api, banco, entrar, ferramenta, operacao, tabelasDoBanco } from './ajuda.ts'
+import { operacoes, repositorioDaTabela } from '../src/executor/operacoes.ts'
 import { enfileirarNaTransacao } from '../src/executor/jobs.ts'
 
 /** As duas formas de chamar (ferramentas tipadas e operações), a leitura paginada e a sincronização. */
@@ -65,13 +66,20 @@ describe('sincronização por versão', () => {
     await ferramenta(app, adm, 'tarefa.atualizar', { tarefa_id: t.id, campos: { titulo: 'Título mudado para o delta' } })
     // Convite pode ser excluído de vez (exclusao: 'definitiva'): a exclusão aparece no delta.
     const [cv] = await banco()`select id from convite where escritorio_id = 'esc-andrade' order by id limit 1`
-    if (cv) expect((await ferramenta(app, adm, 'convite.excluir', { convite_id: cv.id })).status).toBe(200)
+    const saiu = cv && (await ferramenta(app, adm, 'convite.excluir', { convite_id: cv.id }))
+    if (saiu) expect([saiu.status, saiu.corpo.removidas]).toEqual([200, { convite: [cv.id] }])
     const delta = (await app.inject({ method: 'GET', url: `/v1/sincronizar?desde=${versao}`, headers: { authorization: `Bearer ${adm}` } })).json()
     expect(delta.tabelas.tarefa.map((x: { id: string }) => x.id)).toEqual([t.id])
     expect(delta.tabelas.cliente).toEqual([])
     // Evento é classe 3 (B5): nunca vem no sincronizar; a tela lê por consulta paginada.
     expect(delta.tabelas.evento).toBeUndefined()
-    if (cv) expect(delta.removidas).toContainEqual({ tabela: 'convite', id: cv.id })
+    if (cv) {
+      const saida = delta.removidas.find((x: { marca: string }) => x.marca === marcaDaLinha('convite', cv.id))
+      expect(saida).toMatchObject({ tabela: 'convite', versao: expect.any(Number) })
+      // A resposta traz a maior versão da transação (o evento vem depois da exclusão): nunca menor que a da saída.
+      expect(saida.versao).toBeGreaterThan(versao)
+      expect(saiu.corpo.versao).toBeGreaterThanOrEqual(saida.versao)
+    }
     expect(delta.versao).toBeGreaterThan(versao)
   })
 })
@@ -109,6 +117,22 @@ describe('escrita direta da tela (linhas)', () => {
     const noBanco = await operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela: 'conversa', linha: { id: ld.id, campo_que_nao_existe: 1 } }], remover: [] })
     expect(noBanco.status).toBe(400)
     expect(noBanco.corpo).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'conversa.campo_que_nao_existe' })
+  })
+
+  it('linha sem um texto obrigatório é recusa com o nome do campo, nunca erro interno, em toda tabela', async () => {
+    const mandar = (tabela: string, linha: object) => operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela, linha }], remover: [] }, { validar_apenas: true })
+    const errou = (r: Awaited<ReturnType<typeof operacao>>) => (r.corpo.erros?.[0] ?? r.corpo) as { codigo: string; campo: string }
+    expect(errou(await mandar('pessoa', { id: 'pe-sem-nome', tipo: 'contato_cliente' }))).toMatchObject({ codigo: 'CAMPO_OBRIGATORIO', campo: 'pessoa.nome' })
+    expect(errou(await mandar('pessoa', { id: 'pe-nome-numero', tipo: 'contato_cliente', nome: 5 }))).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'pessoa.nome' })
+    expect((await operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela: 'pessoa', linha: { id: 'pe-sem-nome', tipo: 'contato_cliente' } }], remover: [] })).status).toBe(422)
+    const quebraram: string[] = []
+    const tabelas = (await tabelasDoBanco()).filter((t) => repositorioDaTabela(t))
+    expect(tabelas.length).toBeGreaterThan(40)
+    for (const t of tabelas) {
+      const r = await mandar(t, { id: 'linha-vazia' })
+      if (r.status >= 500 || errou(r)?.codigo === 'ERRO_INTERNO') quebraram.push(t)
+    }
+    expect(quebraram).toEqual([])
   })
 })
 

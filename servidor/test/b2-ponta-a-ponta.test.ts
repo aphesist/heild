@@ -120,6 +120,34 @@ describe('B1 ↔ B2 pela API', () => {
     expect(cartao!.pode_aprovar).toEqual(['u2'])
     expect(orgao.envios).toBe(0)
 
+    // O cartão diz de que setor é: quem não tem o Contábil não o lê, nem com o cliente à vista.
+    expect(cartao!.extras).toMatchObject({ setor: 'contabil', cliente_id: CLIENTE })
+    const le = async (t: string) => (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).json().tabelas.cartao_aprovacao.some((c: { id: string }) => c.id === cartao!.id)
+    expect(await le(joao)).toBe(true)
+    for (const u of ['u3', 'u7', 'u8']) expect(await le(await entrar(app, { escritorio_id: ESC, usuario_id: u })), u).toBe(false)
+
+    // O recado ao integrante repete os totais do cartão: ninguém o recebe. Que o item existe, só quem tem o setor da execução sabe.
+    const [recado] = await adm`select id, resumo from item_fila where execucao_id = ${id} and resumo->>'estado' = 'aguardando_cartao'`
+    expect(JSON.stringify(recado!.resumo)).toContain(cartao!.resumo_humano)
+    const itemDe = async (t: string) => (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).json().tabelas.item_fila.find((i: { id: string }) => i.id === recado!.id)
+    const item = await itemDe(joao)
+    expect(item).toMatchObject({ execucao_id: id, setor_id: 'contabil', cliente_id: CLIENTE })
+    expect(item).not.toHaveProperty('resumo')
+    const doDp = await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })
+    expect(await itemDe(doDp)).toBeUndefined()
+
+    // O custo é de quem gere o setor: a outra pessoa que lê a execução não o recebe, nem por passo.
+    const comCusto = await obter(id)
+    expect(comCusto).toHaveProperty('custo')
+    expect(comCusto.passos.some((p: object) => 'custo_centavos' in p)).toBe(true)
+    await adm`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values (${ESC}, 'vs-teste-custo', 'u7', 'contabil', 'execucao', '2026-01-01')`
+    const semGestao = (await ferramenta(app, await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' }), 'execucao.obter', { execucao_id: id }, { chave: null })).corpo.dados
+    await adm`delete from vinculo_setor where escritorio_id = ${ESC} and id = 'vs-teste-custo'`
+    expect(semGestao).toMatchObject({ estado: 'aguardando_cartao' })
+    expect(semGestao).not.toHaveProperty('custo')
+    expect(semGestao.passos.length).toBe(comCusto.passos.length)
+    expect(semGestao.passos.some((p: object) => 'custo_centavos' in p)).toBe(false)
+
     // O integrante (agindo pelo João) não decide; só a pessoa.
     const pelo_integrante = await ferramenta(app, joao, 'aprovacao.decidir', { cartao_id: cartao!.id, decisao: 'aprovado' }, { integrante: 'i-contabil' })
     expect(pelo_integrante.status).toBe(403)

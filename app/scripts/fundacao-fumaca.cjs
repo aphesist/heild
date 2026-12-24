@@ -121,9 +121,10 @@ const { chromium } = require('playwright')
   // 5. Tela real: Configurações › Escritório
   await p.goto(base + '#/config/escritorio')
   await espera(1000)
-  await p.getByRole('button', { name: 'Editar' }).first().click()
-  await p.getByRole('dialog').getByLabel('Razão social').fill('Contábil Andrade & Lima Ltda (fumaça)')
-  await p.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click()
+  // Fase 6: a razão social se corrige no próprio valor (sublinhado), sem gaveta.
+  await p.getByRole('button', { name: /^Razão social:/ }).click()
+  await p.getByRole('textbox', { name: 'Razão social' }).fill('Contábil Andrade & Lima Ltda (fumaça)')
+  await p.getByRole('button', { name: 'Aplicar', exact: true }).click()
   await espera(500)
   ok(await p.getByText('Contábil Andrade & Lima Ltda (fumaça)').count(), 'Configurações › Escritório grava a razão social')
 
@@ -138,9 +139,17 @@ const { chromium } = require('playwright')
   ok(await p.getByRole('region', { name: 'Concluída' }).getByText('Tarefa da fumaça editada').count(), 'depois de recarregar: tarefa editada e concluída')
   const convitesDepois = p.getByRole('region', { name: 'Convites pendentes' })
   ok((await convitesDepois.getByText('fica@exemplo.com.br').count()) && !(await convitesDepois.getByText('fumaca@exemplo.com.br').count()), 'depois de recarregar: convite criado fica, excluído não volta')
-  ok(await p.getByText(/excluiu o convite para fumaca@exemplo.com.br/).count(), 'a exclusão fica registrada no evento')
+  // Eventos: a lista mostra só os 12 mais recentes, e o trabalho simulado dos integrantes acrescenta
+  // eventos num ritmo que depende da máquina; o evento antigo se acha pela busca, sobre todos os eventos.
+  const eventos = p.getByRole('region', { name: 'Eventos' })
+  const achaEvento = async (termo, padrao) => {
+    await eventos.getByLabel('Buscar nos eventos').fill(termo)
+    return (await eventos.getByText(padrao).count()) > 0
+  }
+  ok(await achaEvento('fumaca@exemplo.com.br', /excluiu o convite para fumaca@exemplo.com.br/), 'a exclusão fica registrada no evento')
   ok(await p.getByText('Mensagem da fumaça').count(), 'depois de recarregar: mensagem interna continua')
-  ok(await p.getByText(/criou a tarefa Tarefa da fumaça/).count(), 'evento registrado com autor (linha do tempo)')
+  ok(await achaEvento('criou a tarefa', /Fernanda Lima criou a tarefa Tarefa da fumaça/), 'evento registrado com autor (linha do tempo)')
+  await eventos.getByLabel('Buscar nos eventos').fill('')
   await shot('recarregado')
 
   // 7. Permissão: agindo como Ana Souza (Membro do DP)

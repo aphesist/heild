@@ -14,9 +14,10 @@ import { useConsultorApp, type MsgConsultor } from './estado'
 import { EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const campo = 'bg-raised shadow-contorno h-10 rounded-[12px] px-3 text-sm outline-none'
+const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
 
 /** Estado do serviço nesta empresa (ficha do cliente, editável pelo escritório). */
 export function useServicos(ctx: Ctx) {
@@ -67,11 +68,11 @@ export function Servicos({ ctx }: { ctx: Ctx }) {
     ['Mais serviços do escritório', visiveis.filter((s) => estado(s.id) === 'disponivel' && s.grupo === 'ideia')],
   ]
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <TituloTela voltar={() => ctx.ir('mais')}>Serviços</TituloTela>
       <p className="text-muted-foreground text-xs">O escritório liga cada serviço para a sua empresa. Pedir aqui não contrata nada: vem uma proposta na conversa.</p>
       {ehSocio && <PainelPorPedido ctx={ctx} />}
-      <button type="button" onClick={() => ctx.ir('passos')} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-[16px] px-3.5 py-3 text-left text-sm">
+      <button type="button" onClick={() => ctx.ir('passos')} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm">
         <BookOpenTextIcon className="size-5" /> <span className="flex-1">Passo a passo do escritório</span>
       </button>
       {grupos.map(
@@ -89,7 +90,7 @@ export function Servicos({ ctx }: { ctx: Ctx }) {
                     acao={<span className={cn('rounded-full px-2 py-0.5 text-xs whitespace-nowrap', e === 'ativo' ? 'bg-success/15' : 'bg-sunken')}>{ped && e !== 'ativo' ? 'pedido enviado' : rotuloEstadoServico[e]}</span>}
                   >
                     <p className="text-muted-foreground text-xs">{s.entrega}</p>
-                    <p className="text-muted-foreground text-[11px]">
+                    <p className="text-muted-foreground text-xs">
                       Precisa: {s.exige} · Cobrança: {s.cobranca}
                     </p>
                     {e === 'ativo' &&
@@ -231,7 +232,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         <CampoEscolha rotulo="Serviço" valor={servico} onMudar={setServico} opcoes={cad.servicos.map((x) => ({ valor: x.id, rotulo: x.descricao }))} />
         <input aria-label="Valor" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor (R$)" className={campo} />
         <input aria-label="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Descrição na nota (opcional)" className={campo} />
-        <p className="text-muted-foreground flex items-start gap-1 text-[11px]">
+        <p className="text-muted-foreground flex items-start gap-1 text-xs">
           <LockSimpleIcon className="mt-0.5 size-3 shrink-0" /> Travado pelo escritório: {sv.codigo}, ISS {sv.iss}%{v ? ` (${brl((v * sv.iss) / 100)})` : ''}, retenções e IBS/CBS pela regra do cadastro. Emite com o {cert}.
         </p>
         {erro && <EstadoErro titulo="O emissor não respondeu" descricao={erro} onTentar={() => setErro(null)} />}
@@ -240,7 +241,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
             Conferir e emitir
           </Button>
         ) : (
-          <div className="bg-sunken/60 flex flex-col gap-2 rounded-[14px] p-3 text-sm">
+          <div className="bg-sunken/60 flex flex-col gap-2 rounded-lg p-3 text-sm">
             <p>
               {brl(v)} para {tomador}, {sv.descricao.toLowerCase()}. {substitui ? `A NFS-e ${substitui} será cancelada e substituída por esta.` : 'Depois de emitida, só cancela ou substitui.'}
             </p>
@@ -266,7 +267,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
           <div key={n.numero} className="flex flex-col gap-1.5 text-sm">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
-                <span className={cn('block', n.situacao === 'cancelada' && 'line-through opacity-60')}>
+                <span className={cn('block', n.situacao === 'cancelada' && 'line-through text-muted-foreground grayscale')}>
                   NFS-e {n.numero} · {brl(n.valor)}
                 </span>
                 <span className="text-muted-foreground block text-xs">
@@ -295,7 +296,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
               )}
             </div>
             {cancelar === n.numero && (
-              <div className="bg-sunken/60 flex flex-col gap-2 rounded-[12px] p-2.5">
+              <div className="bg-sunken/60 flex flex-col gap-2 rounded-md p-2.5">
                 <input aria-label="Motivo do cancelamento" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (vai para a prefeitura)" className={campo} />
                 <div className="flex gap-2">
                   <Button size="sm" className="rounded-full" disabled={motivo.trim().length < 5 || enviando} onClick={() => confirmarCancelamento(n.numero)}>
@@ -402,7 +403,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <div className="flex items-center gap-2">
-        <span className="text-muted-foreground flex-1 text-[11px]">
+        <span className="text-muted-foreground flex-1 text-xs">
           Perguntas do mês: {dados.usadas} de {dados.franquia} (franquia da empresa)
         </span>
         <SeloDemonstracao fonte="Consultor da empresa (IA)" />
@@ -412,11 +413,11 @@ function Consultor({ ctx }: { ctx: Ctx }) {
         {msgs.map((m) => {
           const parcial = escrevendo?.id === m.id ? m.texto.slice(0, escrevendo.ate) : m.texto
           return (
-            <div key={m.id} className={cn('max-w-[88%] rounded-[18px] px-3.5 py-2.5 text-sm', m.de === 'eu' ? 'bg-foreground text-background self-end' : 'bg-surface shadow-cartao self-start')}>
-              {m.de === 'consultor' && <span className="text-muted-foreground block text-[11px]">{nome} (assistente)</span>}
+            <div key={m.id} className={cn('max-w-[88%] rounded-lg px-3.5 py-2.5 text-sm', m.de === 'eu' ? 'bg-foreground text-background self-end' : 'bg-surface shadow-cartao self-start')}>
+              {m.de === 'consultor' && <span className="text-muted-foreground block text-xs">{nome} (assistente)</span>}
               {parcial}
               {escrevendo?.id !== m.id && m.cartao && (
-                <span className="bg-sunken mt-2 flex flex-col gap-0.5 rounded-[12px] px-2.5 py-2 text-xs">
+                <span className="bg-sunken mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-2 text-xs">
                   <span className="font-medium">{m.cartao.titulo}</span>
                   {m.cartao.linhas.map(([r, v]) => (
                     <span key={r} className="flex gap-2">
@@ -426,7 +427,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
                   ))}
                 </span>
               )}
-              {escrevendo?.id !== m.id && m.fonte && <span className="text-muted-foreground mt-1 block text-[11px]">Fonte: {m.fonte}</span>}
+              {escrevendo?.id !== m.id && m.fonte && <span className="text-muted-foreground mt-1 block text-xs">Fonte: {m.fonte}</span>}
               {escrevendo?.id !== m.id && m.tarefa && (
                 <button type="button" className="mt-1 block cursor-pointer text-xs underline underline-offset-2" onClick={() => ctx.ir('pedidos', m.tarefa)}>
                   Acompanhar em Pedidos
@@ -435,7 +436,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
             </div>
           )
         })}
-        {pensando && <div className="bg-surface shadow-cartao text-muted-foreground self-start rounded-[18px] px-3.5 py-2.5 text-sm">Procurando nos dados da empresa…</div>}
+        {pensando && <div className="bg-surface shadow-cartao text-muted-foreground self-start rounded-lg px-3.5 py-2.5 text-sm">Procurando nos dados da empresa…</div>}
         <div ref={fim} />
       </div>
       {esgotou ? (
@@ -444,13 +445,13 @@ function Consultor({ ctx }: { ctx: Ctx }) {
         </Faixa>
       ) : (
         <>
-          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
+          <AreaRolagem eixo="x" className="sem-barra -mx-4 flex snap-x scroll-px-4 gap-1.5 px-4 pb-1 [&>*]:snap-start">
             {sugestoes.map((x) => (
               <button key={x} type="button" onClick={() => enviar(x)} className="bg-sunken shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap">
                 {x}
               </button>
             ))}
-          </div>
+          </AreaRolagem>
           <div className="bg-surface shadow-cartao sticky bottom-0 flex items-center gap-2 rounded-full py-1 pr-1 pl-4">
             <input aria-label="Pergunta ao Consultor" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && enviar(texto)} placeholder="Pergunte sobre a sua empresa" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
             <Button size="icon-sm" className="rounded-full" aria-label="Perguntar" onClick={() => enviar(texto)} disabled={!texto.trim() || pensando}>
@@ -533,10 +534,10 @@ function PainelSocio({ ctx }: { ctx: Ctx }) {
             ['Resultado', brl(p.resultado), 'antes do pró-labore'],
           ] as const
         ).map(([r, v, d]) => (
-          <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-[18px] p-3">
-            <span className="text-muted-foreground text-[11px]">{r}</span>
+          <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
+            <span className="text-muted-foreground text-xs">{r}</span>
             <span className="text-lg font-light tabular-nums">{v}</span>
-            <span className="text-muted-foreground text-[11px]">{d}</span>
+            <span className="text-muted-foreground text-xs">{d}</span>
           </div>
         ))}
       </div>
@@ -810,7 +811,7 @@ function Reforma({ ctx }: { ctx: Ctx }) {
           <div className="bg-sunken h-2 flex-1 overflow-hidden rounded-full">
             <div className="bg-foreground h-full rounded-full" style={{ width: `${(f / 1.1) * 100}%` }} />
           </div>
-          <span className="w-24 text-right tabular-nums">{brl(hoje * f)}</span>
+          <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(hoje * f)}</span>
         </div>
       ))}
       <p className="text-muted-foreground text-xs">Cenário com o seu mix de vendas de outubro. Mudanças grandes, a Consultoria explica em reunião.</p>
@@ -946,7 +947,7 @@ function PainelPorPedido({ ctx }: { ctx: Ctx }) {
     : []
   return (
     <>
-      <button type="button" onClick={() => setAberto(true)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-[16px] px-3.5 py-3 text-left text-sm">
+      <button type="button" onClick={() => setAberto(true)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm">
         <ChartLineUpIcon className="size-5" /> <span className="flex-1">Como está minha empresa?</span>
       </button>
       {aberto && (
@@ -957,10 +958,10 @@ function PainelPorPedido({ ctx }: { ctx: Ctx }) {
             <>
               <div className="grid grid-cols-2 gap-2">
                 {caixas.map(([r, v, f]) => (
-                  <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-[16px] p-3">
-                    <span className="text-muted-foreground text-[11px]">{r}</span>
+                  <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
+                    <span className="text-muted-foreground text-xs">{r}</span>
                     <span className="text-lg font-light tabular-nums">{v}</span>
-                    <span className="text-muted-foreground text-[10px]">{f}</span>
+                    <span className="text-muted-foreground text-xs">{f}</span>
                   </div>
                 ))}
               </div>
@@ -981,7 +982,7 @@ function PainelPorPedido({ ctx }: { ctx: Ctx }) {
                   Gerar link para guardar
                 </Button>
               )}
-              <p className="text-muted-foreground text-[11px]">Números da plataforma, sem opinião; para análise, peça ao contador em Pedidos › Dúvida.</p>
+              <p className="text-muted-foreground text-xs">Números da plataforma, sem opinião; para análise, peça ao contador em Pedidos › Dúvida.</p>
             </>
           )}
         </Folha>

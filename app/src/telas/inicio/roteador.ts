@@ -1,8 +1,11 @@
+import type { Suposicao } from '@/lib/suposicoes'
 import type { Anexo, Cartao, Integrante, Tarefa } from '@/dados/tipos'
 import { useClienteDaRota } from '@/ambiente/contexto-cliente'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import type { TipoDocumento } from '@/dados/arquivos'
+import { anexosDasSuposicoes, assistenteNoServidor, pedirAoAssistente } from '@/ambiente/assistente-servidor'
+import { simulacaoLigada } from '@/ambiente/cartoes-servidor'
+import type { Documento, TipoDocumento } from '@/dados/arquivos'
 import { normalizar } from '@/dados/busca'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
@@ -49,7 +52,7 @@ const ajuda: { re: RegExp; passos: string[]; destino?: { rotulo: string; modulo:
   { re: /certificado|conector|cofre|credencia/, passos: ['Configurações › Conectores e cofre.', 'Cada conector mostra a saúde, o custo e a credencial.', 'O certificado A1 fica no cofre; o integrante usa, nunca vê.'], destino: { rotulo: 'Abrir Conectores', modulo: 'config', aba: 'conectores' } },
   { re: /atalho|tecla/, passos: ['Ctrl+K (ou /): busca global.', 'Ctrl+J: seletor de cliente.', 'Ctrl+B: abre e fecha a barra lateral.', 'Enter envia no chat; Shift+Enter quebra a linha.'] },
   { re: /paus(ar|o) .*integrante|integrante .*paus/, passos: ['Início › Time › abra o integrante.', 'No menu (⋯) do cabeçalho, Pausar.', 'Pausado, ele não roda jobs nem gatilhos; o chat continua respondendo.'], destino: { rotulo: 'Abrir o Time', modulo: 'inicio', aba: 'time' } },
-  { re: /widget|visao geral|editar (o )?painel/, passos: ['Início › Visão geral › Editar painel.', 'Arraste, mude o tamanho, esconda ou adicione widgets pela galeria.', 'Esc conclui; "Restaurar padrão" volta ao arranjo do seu papel.'], destino: { rotulo: 'Abrir a Visão geral', modulo: 'inicio', aba: 'visao' } },
+  { re: /widget|visao geral|editar (o )?painel|organizar (o )?painel/, passos: ['Início › Visão geral: passe o mouse num widget e arraste pela alça de cima (lugar) ou pelo canto (tamanho); no celular, segure o widget.', 'Cada mudança fica gravada e o aviso oferece "Desfazer".', 'Organizar (no cabeçalho) move pelo teclado, esconde, adiciona pela galeria e restaura o padrão do seu papel; Esc conclui.'], destino: { rotulo: 'Abrir a Visão geral', modulo: 'inicio', aba: 'visao' } },
   { re: /aviso|notifica|resumo di[áa]rio|sil[eê]ncio/, passos: ['Sino do cabeçalho › Preferências (ou Minha conta › Avisos).', 'Escolha os canais por categoria, o silêncio e a hora do resumo diário.', 'Urgente fura o silêncio; o resto espera o resumo.'] },
 ]
 
@@ -170,7 +173,70 @@ function rotearPrevia(t: string, ctx: ContextoRoteiro): RespostaRoteiro | null {
         : assunto === 'documentos'
           ? `Oi, ${primeiro}! Ainda faltam alguns documentos para seguirmos. Pode mandar pelo app? A lista está em Pendências.`
           : `Oi, ${primeiro}! Tudo bem? Passando para dar um retorno: seguimos com o que combinamos e aviso assim que concluir.`
+  // Fase 6 (lacunas): o que o integrante não sabe (o prazo, o assunto do retorno) fica em branco, em vez de inventado.
+  const depois = { tipo: 'previa_mensagem' as const, cliente: ctx.cliente.nome, para, setor, canal: 'whatsapp' as const }
+  if (assunto === 'extrato')
+    return {
+      texto: `Deixei o rascunho para ${para}. Só não sei o prazo que você quer dar: preencha e eu monto a mensagem.`,
+      cartoes: [{ tipo: 'rascunho', id: id('rs'), titulo: `Mensagem para ${para}`, depois, partes: [`Oi, ${primeiro}! Para fecharmos outubro, precisamos do extrato bancário do mês. Consegue mandar por aqui ou pelo app até `, { lacuna: { id: 'prazo', pergunta: 'qual prazo', config: { tipo: 'data' } } }, '?'] }],
+    }
+  if (assunto === 'geral')
+    return {
+      texto: `Deixei o rascunho para ${para}. Falta o assunto do retorno: preencha e eu monto a mensagem.`,
+      cartoes: [{ tipo: 'rascunho', id: id('rs'), titulo: `Mensagem para ${para}`, depois, partes: [`Oi, ${primeiro}! Tudo bem? Passando para dar um retorno sobre `, { lacuna: { id: 'assunto', pergunta: 'qual assunto', config: { tipo: 'texto', placeholder: 'Ex.: a alteração do contrato social' } } }, ': ', { lacuna: { id: 'situacao', pergunta: 'em que pé está', config: { tipo: 'escolha', opcoes: [{ valor: 'seguimos com o que combinamos e aviso assim que concluir', rotulo: 'em andamento' }, { valor: 'já concluímos, e o documento está no app', rotulo: 'concluído' }, { valor: 'precisamos de um retorno seu para seguir', rotulo: 'esperando o cliente' }], outra: true } } }, '.'] }],
+    }
   return { texto: `Deixei o rascunho para ${para}. Edite à vontade; nada sai sem a sua aprovação.`, cartoes: [{ tipo: 'previa_mensagem', id: id('pv'), cliente: ctx.cliente.nome, para, setor, canal: 'whatsapp', texto }] }
+}
+
+/* ---------- 6b. Ata e relatório com lacunas (fase 6) ---------- */
+
+function rotearAta(t: string): RespostaRoteiro | null {
+  if (!/\bata\b/.test(t)) return null
+  return {
+    texto: 'Comecei a ata. Não estive na reunião: quem participou, o que se decidiu e a próxima data ficam com você.',
+    cartoes: [
+      {
+        tipo: 'rascunho',
+        id: id('ata'),
+        titulo: 'Ata da reunião',
+        partes: [
+          'Ata da reunião de ',
+          { lacuna: { id: 'data', pergunta: 'que dia', config: { tipo: 'data' } } },
+          '.\nPresentes: ',
+          { lacuna: { id: 'presentes', pergunta: 'quem participou', config: { tipo: 'texto', placeholder: 'Ex.: Fernanda, Rafael e Ana' } } },
+          '.\nDecisões: ',
+          { lacuna: { id: 'decisoes', pergunta: 'o que se decidiu', config: { tipo: 'texto', multilinha: true } } },
+          '.\nPróxima reunião: ',
+          { lacuna: { id: 'proxima', pergunta: 'quando é a próxima', config: { tipo: 'data' } } },
+          '.',
+        ],
+      },
+    ],
+  }
+}
+
+function rotearRelatorio(t: string, ctx: ContextoRoteiro): RespostaRoteiro | null {
+  if (!/\brelatorio\b/.test(t) || !/\b(mes|mensal|cliente|resumo)\b/.test(t)) return null
+  const cliente = ctx.cliente?.nome
+  return {
+    texto: `Montei o começo do relatório${cliente ? ` de ${cliente}` : ''}. O que destacar e a competência ficam com você; os números eu puxo depois de preenchido.`,
+    cartoes: [
+      {
+        tipo: 'rascunho',
+        id: id('rel'),
+        titulo: `Relatório do mês${cliente ? ` · ${cliente}` : ''}`,
+        partes: [
+          `Relatório de `,
+          { lacuna: { id: 'competencia', pergunta: 'qual competência', config: { tipo: 'competencia' } } },
+          cliente ? ` para ${cliente}.` : ' para ',
+          ...(cliente ? [] : [{ lacuna: { id: 'cliente', pergunta: 'qual cliente', config: { tipo: 'texto' as const } } }, '.']),
+          '\nNeste mês, o destaque é ',
+          { lacuna: { id: 'destaques', pergunta: 'o que destacar', config: { tipo: 'multipla', opcoes: [{ valor: 'os impostos pagos em dia', rotulo: 'impostos pagos' }, { valor: 'a folha fechada', rotulo: 'folha' }, { valor: 'as pendências de documento', rotulo: 'pendências' }, { valor: 'a variação do faturamento', rotulo: 'faturamento' }], outra: true } } },
+          '.',
+        ],
+      },
+    ],
+  }
 }
 
 /* ---------- 7. Confiança baixa ---------- */
@@ -190,7 +256,7 @@ function rotearAmbiguo(t: string): RespostaRoteiro | null {
 
 export function roteiroDoGeral(texto: string, ctx: ContextoRoteiro): RespostaRoteiro | null {
   const t = normalizar(texto)
-  return rotearAjuda(t) ?? rotearRegra(t, ctx) ?? rotearPauta(t, ctx) ?? rotearCalculo(t) ?? rotearPrevia(t, ctx) ?? rotearAmbiguo(t)
+  return rotearAjuda(t) ?? rotearRegra(t, ctx) ?? rotearAta(t) ?? rotearPauta(t, ctx) ?? rotearCalculo(t) ?? rotearPrevia(t, ctx) ?? rotearRelatorio(t, ctx) ?? rotearAmbiguo(t)
 }
 
 /** Roteiros da S01 no chat de um integrante (pedidos de regra, cálculo e rascunho valem lá também). */
@@ -212,8 +278,25 @@ const tipoPeloNome = (nome: string): TipoDocumento => {
   if (/balancete/.test(n)) return 'balancete'
   return 'outro'
 }
+const tipoParaServidor = (nome: string) => {
+  const n = normalizar(nome)
+  if (/e-?cac|caixa.?postal|intimac/.test(n)) return 'mensagem_ecac'
+  if (/\.eml$|e-?mail/.test(n)) return 'email'
+  if (/\.txt$|mensagem|recado|whats/.test(n)) return 'mensagem'
+  if (/solicita|pedido/.test(n)) return 'solicitacao'
+  return 'outro'
+}
 const pastaDoTipo: Record<TipoDocumento, string[]> = { extrato: ['contabil', 'extratos'], holerite: ['dp', 'holerites'], folha: ['dp', 'folha'], contrato: ['permanentes', 'contrato social e alterações'], certidao: ['permanentes', 'procurações e certidões'], xml: ['fiscal', 'notas'], guia: ['fiscal', 'guias'], balancete: ['contabil', 'balancetes'], procuracao: ['permanentes', 'procurações e certidões'], cadastro: ['permanentes'], recibo: ['financeiro'], nfse: ['fiscal', 'notas'], relatorio: ['contabil'], intimacao: ['fiscal'], parecer: ['consultoria'], outro: ['recebidos'] }
 const rotuloTipo: Record<TipoDocumento, string> = { extrato: 'extrato bancário', holerite: 'holerite', folha: 'folha', contrato: 'contrato', certidao: 'certidão', xml: 'XML de nota', guia: 'guia', balancete: 'balancete', procuracao: 'procuração', cadastro: 'cadastro', recibo: 'recibo', nfse: 'NFS-e', relatorio: 'relatório', intimacao: 'intimação', parecer: 'parecer', outro: 'documento' }
+
+/** O anexo do chat vira Documento, classificado pelo nome, na pasta do cliente (ou em "recebidos pelo chat"). */
+export function guardarAnexo(loja: ReturnType<typeof useLoja>, a: Anexo, clienteId: string | undefined, por: string): Documento {
+  const daTela = tipoPeloNome(a.nome)
+  // No servidor o tipo do documento decide quais procedimentos podem recebê-lo, e ele conhece tipos que a tela não separa.
+  const tipo = daTela === 'outro' && assistenteNoServidor() ? (tipoParaServidor(a.nome) as TipoDocumento) : daTela
+  const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
+  return loja.adicionarDocumento({ nome: a.nome, ...(clienteId ? { clienteId } : {}), pasta: clienteId ? pastaDoTipo[daTela] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por })
+}
 
 /** Envio no chat do Geral (Início › Assistente e gaveta do Chat): a mesma decisão nos dois lugares. */
 export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
@@ -221,15 +304,26 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
   const { usuario, permissoes } = useSessao()
   const clienteId = useClienteDaRota()
   const cliente = clienteId ? loja.clientes.find((c) => c.id === clienteId) : undefined
-  return (texto: string, anexos: Anexo[]) => {
+  return (texto: string, anexos: Anexo[], suposicoes?: Suposicao[]) => {
     const pedido = pedidosAssistente.find((p) => p.texto.toLowerCase() === texto.trim().toLowerCase())
-    if (pedido && !anexos.length) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
+    if (pedido && !anexos.length && simulacaoLigada()) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
+    // Modo `api`: o pedido vai ao Assistente do servidor. O cliente é o da faixa de suposições (a pessoa pode ter corrigido) ou o da tela.
+    const aoServidor = () => {
+      const supostos = anexosDasSuposicoes(suposicoes)
+      const clienteDoPedido = supostos.clienteId ?? cliente?.id
+      return conversa.enviarAoServidor(texto, anexos, () => {
+        const documentos = anexos.map((a) => guardarAnexo(loja, a, clienteDoPedido, usuario.nome))
+        return pedirAoAssistente(texto, { ...supostos, clienteId: clienteDoPedido, documentoId: documentos[0]?.id })
+      })
+    }
+    // Fora da demonstração não há resposta pronta: quem responde é sempre o servidor.
+    if (texto.trim() && assistenteNoServidor() && (anexos.length || !simulacaoLigada())) return void aoServidor()
     if (anexos.length) {
       // S01-A18: o anexo vira Documento do cliente (classificado pelo nome) e entra no contexto do pedido.
       const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
       const guardados = anexos.map((a) => {
         const tipo = tipoPeloNome(a.nome)
-        loja.adicionarDocumento({ nome: a.nome, ...(cliente ? { clienteId: cliente.id } : {}), pasta: cliente ? pastaDoTipo[tipo] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por: usuario.nome })
+        guardarAnexo(loja, a, cliente?.id, usuario.nome)
         return `${a.nome} (${rotuloTipo[tipo]}${cliente ? `, em ${pastaDoTipo[tipo].join(' › ')}` : ''})`
       })
       loja.registrar(usuario.nome, `Anexou ao chat ${guardados.length === 1 ? 'o arquivo' : `${guardados.length} arquivos`}${cliente ? ` de ${cliente.nome}` : ''}`)
@@ -244,8 +338,9 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
       contatoDe: (id) => loja.fichaDe(id)?.contatos[0]?.nome,
     }
     const roteiro = roteiroDoGeral(texto, ctx)
-    if (roteiro) return conversa.enviar(texto, anexos, roteiro)
+    if (roteiro) return conversa.enviar(texto, anexos, roteiro, suposicoes)
     const pronta = respostasProntas.find((r) => r.re.test(texto))
-    conversa.enviar(texto, anexos, pronta ? { texto: pronta.texto } : undefined)
+    if (!pronta && assistenteNoServidor()) return void aoServidor()
+    conversa.enviar(texto, anexos, pronta ? { texto: pronta.texto } : undefined, suposicoes)
   }
 }

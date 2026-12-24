@@ -20,6 +20,7 @@ import { rotuloBola, slaDe, useAcoesFila } from './comum-fila'
 import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, rotuloCanal, rotuloTipoItem, textoHoras, useDocumentosBpo, useHistorico } from './dados'
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -104,7 +105,7 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
             type="button"
             aria-pressed={atalho === r.id}
             onClick={() => setAtalho((a) => (a === r.id ? null : r.id))}
-            className={cn('bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-sm transition-colors', atalho === r.id && 'ring-foreground/40 ring-2', r.n === 0 && 'opacity-60')}
+            className={cn('bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-sm transition-colors', atalho === r.id && 'ring-foreground/40 ring-2', r.n === 0 && 'text-muted-foreground grayscale')}
           >
             <Badge variant={r.n ? r.tom : 'outline'} className="tabular-nums">
               {r.n}
@@ -212,7 +213,7 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
                   <span className="text-muted-foreground text-xs">
                     {e.nome} · {rotuloBola[f.bola]} · {quando(f.prazo)}
                   </span>
-                  <span className={cn('text-xs', s.tom === 'erro' ? 'text-destructive' : s.tom === 'atencao' ? 'text-warning-foreground' : 'text-muted-foreground')}>{s.texto}</span>
+                  <span className={cn('text-xs', s.tom === 'erro' ? 'text-destructive-text' : s.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>{s.texto}</span>
                 </button>
               )
             }}
@@ -300,9 +301,9 @@ function useExecutar(e: EmpresaVista, f: BpoItemFila, onEscolher: (id: string | 
   const [, setSecao] = usePersistente<string>(CHAVE_SECAO_ROTINAS, 'hoje')
   if (f.situacao !== 'aberto' || f.faltando.length) return null
   if (f.tipo === 'pagamento') return { rotulo: 'Ver em Aprovações', ferramenta: 'bpo.ler', icone: <ArrowRightIcon />, fazer: () => onEscolher(e.clienteId, 'aprovacoes') }
-  if (ehPague(f) && f.valor) return { rotulo: 'Lançar a conta', ferramenta: 'conta_pagar.capturar', icone: <PlusIcon />, fazer: onLancar }
+  if (ehPague(f) && f.valor) return { rotulo: 'Lançar a conta', ferramenta: 'bpo.conta.capturar', icone: <PlusIcon />, fazer: onLancar }
   if (f.codigo === 'FIN-004' && e.erp.modo === 'E2' && /lan[çc]ar|baixa/i.test(f.texto)) return { rotulo: `Lançar no ${e.erp.provedor}`, ferramenta: 'erp.baixar', icone: <ArrowRightIcon />, fazer: () => (setSecao('lancamentos'), onEscolher(e.clienteId, 'rotinas')) }
-  if (f.codigo === 'FIN-004' && /saldo|conferir|diferen/i.test(f.texto)) return { rotulo: 'Abrir a conciliação', ferramenta: 'conciliacao.confirmar', icone: <ArrowRightIcon />, fazer: () => (setSecao('conciliacao'), onEscolher(e.clienteId, 'rotinas')) }
+  if (f.codigo === 'FIN-004' && /saldo|conferir|diferen/i.test(f.texto)) return { rotulo: 'Abrir a conciliação', ferramenta: 'bpo.conciliacao.confirmar', icone: <ArrowRightIcon />, fazer: () => (setSecao('conciliacao'), onEscolher(e.clienteId, 'rotinas')) }
   if (ehErp(f) && f.bola === 'bpo') return { rotulo: 'Abrir a ficha do ERP', ferramenta: 'bpo.ler', icone: <ArrowRightIcon />, fazer: () => onEscolher(e.clienteId, 'carteira') }
   if (ehReceber(f) && f.bola === 'bpo' && !notasDe(f).some((n) => /preparei/i.test(n.texto)))
     return {
@@ -354,9 +355,9 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           {f.detalhe && ` · ${f.detalhe}`}
           {notas > 0 && ` · ${notas} anotaç${notas > 1 ? 'ões' : 'ão'}`}
         </span>
-        <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive' : sla.tom === 'atencao' ? 'text-warning-foreground' : 'text-muted-foreground')}>
+        <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
           {sla.texto}
-          {parada && <span className="text-warning-foreground"> · bola parada há {textoHoras(parada)}</span>}
+          {parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}
           {risco && <span className="text-muted-foreground"> · risco: {risco}</span>}
         </span>
       </button>
@@ -418,14 +419,14 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
         if (ok) onFechar()
       }}
     >
-      {doc && <p className="bg-sunken/60 rounded-[12px] px-3 py-2 text-xs">Preenchido com a leitura de {doc.nome_arquivo} ({doc.lido_por}).</p>}
+      {doc && <p className="bg-sunken/60 rounded-md px-3 py-2 text-xs">Preenchido com a leitura de {doc.nome_arquivo} ({doc.lido_por}).</p>}
       <Campo rotulo="Fornecedor">{(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}</Campo>
       <div className="grid grid-cols-2 gap-2">
         <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento">{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>
-      {erro && <p className="text-destructive text-xs">{erro}</p>}
+      {erro && <p className="text-destructive-text text-xs">{erro}</p>}
       <p className="text-muted-foreground text-xs">{e.erp.modo === 'E1' ? `A conta é criada no ${e.erp.provedor} por comando e relida no espelho.` : e.erp.modo === 'E2' ? `O ${e.erp.provedor} não aceita escrita: a conta fica em “lançar no ERP” nas Rotinas.` : 'Livro próprio: a conta nasce na plataforma.'} Nenhum pagamento sai daqui: o cartão vai ao cliente pelo lote.</p>
     </GavetaFormulario>
   )
@@ -464,7 +465,8 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
     })
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
-      <SheetContent className="gap-0 overflow-y-auto sm:max-w-xl">
+      <SheetContent className="gap-0 sm:max-w-xl">
+        <AreaRolagem className="flex flex-1 flex-col">
         <SheetHeader className="px-5 pt-5">
           <SheetTitle className="text-xl font-light">{f.texto}</SheetTitle>
           <SheetDescription>
@@ -479,7 +481,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
               <span className="text-muted-foreground text-xs">desde {dataHora(bolaDesde(f, eventos))}</span>
               {parada && <Badge variant="destaque">bola parada há {textoHoras(parada)}</Badge>}
             </div>
-            <p className={cn('text-sm', sla.tom === 'erro' ? 'text-destructive' : sla.tom === 'atencao' ? 'text-warning-foreground' : undefined)}>{sla.texto}</p>
+            <p className={cn('text-sm', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : undefined)}>{sla.texto}</p>
             <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               <div>
                 <dt>Responsável</dt>
@@ -545,12 +547,12 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <TituloBloco descricao="BPO-009: o SLA só começa com o pedido completo.">Completude</TituloBloco>
             {f.faltando.length === 0 ? (
               <p className="text-sm">
-                <CheckIcon className="text-success mr-1 inline" /> Completo{f.sla_inicio ? ` desde ${dataHora(f.sla_inicio)}` : ''}.
+                <CheckIcon className="text-success-text mr-1 inline" /> Completo{f.sla_inicio ? ` desde ${dataHora(f.sla_inicio)}` : ''}.
               </p>
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {f.faltando.map((x) => (
-                  <li key={x} className="bg-warning/10 flex items-center gap-2 rounded-[12px] px-3 py-2 text-sm">
+                  <li key={x} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
                     <span className="flex-1">Falta {x}</span>
                     <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
                       <CheckIcon /> Chegou
@@ -579,7 +581,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <TituloBloco descricao="O boleto ou a nota que veio com o pedido.">Documentos</TituloBloco>
             {anexados.length === 0 && <p className="text-muted-foreground text-sm">Nenhum documento anexado.</p>}
             {anexados.map((d) => (
-              <p key={d.id} className="bg-sunken/60 flex items-center gap-2 rounded-[12px] px-3 py-2 text-sm">
+              <p key={d.id} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
                 <PaperclipIcon className="shrink-0" /> <span className="min-w-0 flex-1 truncate">{d.nome_arquivo}</span>
                 {d.leitura && <span className="text-muted-foreground text-xs tabular-nums">{brl(d.leitura.valor, true)}</span>}
               </p>
@@ -609,7 +611,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             {notas.length > 0 && (
               <ul className="flex flex-col gap-2">
                 {notas.map((n, i) => (
-                  <li key={`${n.em}-${i}`} className="bg-sunken/50 rounded-[12px] px-3 py-2 text-sm">
+                  <li key={`${n.em}-${i}`} className="bg-sunken/50 rounded-md px-3 py-2 text-sm">
                     <span className="block">{n.texto}</span>
                     <span className="text-muted-foreground block text-xs">
                       {n.por} · {dataHora(n.em)} · {n.tipo === 'cobranca' ? 'cobrança' : n.tipo === 'resolucao' ? 'como foi resolvido' : n.tipo === 'reabertura' ? 'reabertura' : 'anotação'}
@@ -661,6 +663,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
           )}
         </div>
         {lancar && <GavetaLancarConta e={e} f={f} onFechar={() => setLancar(false)} />}
+        </AreaRolagem>
       </SheetContent>
     </Sheet>
   )
@@ -759,7 +762,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
       </div>
       <Campo rotulo="Responsável">{(id) => <CampoEscolha id={id} valor={r.responsavel} onMudar={(v) => setR((x) => ({ ...x, responsavel: v }))} opcoes={[{ valor: '', rotulo: `O analista da empresa (${empresa?.perfil.analista_nome ?? '—'})` }, ...equipe.map((u) => ({ valor: u.nome, rotulo: u.nome }))]} />}</Campo>
       <Interruptor ligado={r.anexo} onMudar={(v) => setR((x) => ({ ...x, anexo: v }))} rotulo="Veio com o boleto ou a nota" />
-      <p className={cn('rounded-[12px] px-3 py-2 text-xs', faltando.length && !interno ? 'bg-warning/10' : 'bg-success/10')}>
+      <p className={cn('rounded-md px-3 py-2 text-xs', faltando.length && !interno ? 'bg-warning/10' : 'bg-success/10')}>
         {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: falta ${faltando.join(', ')}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
       </p>
     </GavetaFormulario>

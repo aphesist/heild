@@ -106,9 +106,9 @@ export function useHistorico(chave: string, nomeUsuario: string, semente: Record
     [chave, idAtual, mudar],
   )
 
-  const { enviar, pensando } = useEnvioSimulado(AUTOR_GERAL, nomeUsuario, atualizar)
+  const { enviar, enviarAoServidor, pensando } = useEnvioSimulado(AUTOR_GERAL, nomeUsuario, atualizar)
 
   const historico = useMemo(() => ctx.conversas.filter((c) => !vazia(c) || c.id === ctx.atual), [ctx])
 
-  return { atual, historico, enviar, pensando, abrir, criar, limpar, atualizar }
+  return { atual, historico, enviar, enviarAoServidor, pensando, abrir, criar, limpar, atualizar }
 }

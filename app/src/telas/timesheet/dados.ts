@@ -4,7 +4,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { atividadeTs, duracaoCatalogoMin, ehInterna, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { competenciaDe, diaDe, diasUteis, duracaoMin, HOJE_TS, inicioSemana, minDoDia, minHora, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import { banco } from '@/nucleo/banco'
-import type { Ausencia, FechamentoTimesheet, ItemConfirmacao, NomeTabela, PacoteTimesheet, SessaoTrabalho, Tabelas } from '@/nucleo/modelo/entidades'
+import type { Ausencia, ContestacaoSessao, FechamentoTimesheet, ItemConfirmacao, NomeTabela, PacoteTimesheet, SessaoTrabalho, Tabelas } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela, useVersaoBanco } from '@/nucleo/react'
 import { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
 import { configTimesheet, type ConfigTimesheet } from '@/nucleo/repositorios'
@@ -29,7 +29,7 @@ export const noDia = (dia: string) => (s: SessaoTrabalho) => diaDe(s.inicio) ===
 
 export const nomeSetor = (s?: string | null) => (s ? (rotuloSetorCurto[s as SetorIntegrante] ?? s) : '—')
 export const rotuloOrigem = (s: Pick<SessaoTrabalho, 'origem' | 'conversa_id' | 'tarefa_id'>) =>
-  s.origem === 'plataforma' ? (s.conversa_id ? 'conversa no CRM' : s.tarefa_id ? 'tarefa aberta' : 'tela do cliente') : ({ core: 'core', extensao: 'extensão', artefato: 'artefato', confirmacao: 'confirmação' } as const)[s.origem as 'core']
+  s.origem === 'plataforma' ? (s.conversa_id ? 'conversa no CRM' : s.tarefa_id ? 'tarefa aberta' : 'tela do cliente') : ({ core: 'core', extensao: 'extensão', artefato: 'artefato', confirmacao: 'confirmação', manual: 'lançamento manual' } as const)[s.origem as 'core']
 export const rotuloConfianca = { automatica: 'automática', confirmada: 'confirmada', estimada: 'estimada', contestada: 'contestada', sem: 'sem classificação' } as const
 export type ConfiancaVisual = keyof typeof rotuloConfianca
 
@@ -104,6 +104,9 @@ export function diasAusente(a: Ausencia[], usuarioId: string, de: string, ate: s
 
 /* ---------- Rentabilidade (05, 8.4) ---------- */
 
+/** Vínculo ainda não encerrado no dia: sem fim, ou com o fim nele ou depois. */
+export const valeNoDia = (v: { vigente_ate?: string | null }, dia: string) => !v.vigente_ate || v.vigente_ate >= dia
+
 export interface LinhaRent {
   cliente_id: string
   nome: string
@@ -112,6 +115,8 @@ export interface LinhaRent {
   honorario?: number | null
   variaveis: number
   custo: number
+  /** O custo-hora que entrou em `custo`; ausente quando há um por pacote e a linha junta os dois. */
+  custoHora?: number
   margem?: number
   pct?: number
   porSetor: { nome: string; h: number }[]
@@ -162,7 +167,7 @@ export function useTimesheet() {
     }
     const vinculoDe = (u: string) => vinculos.find((v) => v.usuario_id === u)
     /** Pessoas que trabalham num setor (vínculo; o Administrador aparece onde tem sessão). */
-    const pessoasDoSetor = (setores: string[]) => usuarios.filter((u) => u.situacao === 'ativo' && (vinculosSetor.some((v) => v.usuario_id === u.id && setores.includes(v.setor_id) && !v.vigente_ate) || sessoes.some((s) => s.usuario_dono_id === u.id && setores.includes(s.setor_id) && humana(s))))
+    const pessoasDoSetor = (setores: string[]) => usuarios.filter((u) => u.situacao === 'ativo' && (vinculosSetor.some((v) => v.usuario_id === u.id && setores.includes(v.setor_id) && valeNoDia(v, HOJE_TS)) || sessoes.some((s) => s.usuario_dono_id === u.id && setores.includes(s.setor_id) && humana(s))))
     const gestaoS04 = telas.find((t) => t.id === 's04:gestao')?.valor as { ausencias?: { id: string; pessoa: string; de: string; ate: string; substituto: string }[] } | undefined
     const idPorNome = (n?: string) => usuarios.find((u) => u.nome === n)?.id
     const ausenciasS04: Ausencia[] = (gestaoS04?.ausencias ?? [])
@@ -231,7 +236,9 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       const temHon = fs.some((f) => f.honorario != null)
       const honorario = temHon ? fs.reduce((t, f) => t + (f.honorario ?? 0), 0) : null
       const variaveis = fs.reduce((t, f) => t + f.variaveis, 0)
-      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * (f.pacote === 'bpo' ? custoBpo : custoHora), 0) + variaveis
+      // Mês fechado não muda: vale o custo-hora fotografado, não o definido depois.
+      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * f.custo_hora, 0) + variaveis
+      const fotografados = [...new Set(fs.map((f) => f.custo_hora))]
       const margem = honorario != null ? honorario - custo : undefined
       return {
         cliente_id: cid,
@@ -241,6 +248,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
         honorario,
         variaveis,
         custo,
+        custoHora: fotografados.length === 1 ? fotografados[0] : undefined,
         margem,
         pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
         porSetor: fs.map((f) => ({ nome: f.pacote === 'bpo' ? 'BPO' : 'Contábil', h: f.horas })),
@@ -276,6 +284,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       honorario,
       variaveis,
       custo,
+      custoHora: custoBpo === custoHora || !minBpo ? custoHora : minBpo === min ? custoBpo : undefined,
       margem,
       pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
       porSetor: agrupar(doCli, (s) => nomeSetor(s.setor_id), duracaoMin).map((x) => ({ nome: x.nome, h: Math.round((x.v / 60) * 10) / 10 })),
@@ -341,3 +350,6 @@ export function useContadorConfirmacoes() {
   const { usuario } = useSessao()
   return useMemo(() => pendentesDe(itens, usuario.id).length, [itens, usuario.id])
 }
+
+/** O que o Gestor fez depois de recusar a contestação (vai ao fim de "recusada por …"). */
+export const depoisDaRecusa = (c: ContestacaoSessao) => `${c.ajuste ? ` · ajustada depois por ${c.ajuste.por_nome}` : ''}${c.volta ? ` · descarte desfeito por ${c.volta.por_nome}` : ''}`

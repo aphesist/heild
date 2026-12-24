@@ -23,12 +23,12 @@ export interface Perfil {
 export type Ator =
   | { tipo: 'pessoa'; perfil: Perfil }
   | { tipo: 'integrante'; id: Id; nome?: string; dono?: Perfil }
-  | { tipo: 'pessoa_cliente'; nome: string; cliente_id?: Id }
+  | { tipo: 'pessoa_cliente'; nome: string; cliente_id?: Id; /** Qual pessoa da empresa entrou. Sem ela, só chega o que é de todas. */ pessoa_id?: Id }
   | { tipo: 'sistema'; nome?: string }
 
 export interface Contexto {
   ator: Ator
-  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao'
+  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao' | 'extensao'
 }
 
 export const contextoSistema: Contexto = { ator: { tipo: 'sistema', nome: 'Sistema' }, origem: 'job' }

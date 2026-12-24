@@ -1,4 +1,4 @@
-import { ArrowsClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, FileArrowUpIcon, GoogleChromeLogoIcon, KeyIcon, PlusIcon, PuzzlePieceIcon, SpinnerIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { ArrowsClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, FileArrowUpIcon, GoogleChromeLogoIcon, KeyIcon, PlusIcon, PuzzlePieceIcon, SpinnerIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -6,14 +6,16 @@ import { SeloDemonstracao, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
-import { rotuloAtividade } from '@/dados/timesheet-catalogo'
+import { catalogoTs, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, HOJE_TS, hm, rotuloCompetencia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
+import { banco } from '@/nucleo/banco'
 import type { ConectorCore, VinculoExtensao } from '@/nucleo/modelo/entidades'
 import { todosSetores } from '@/nucleo/permissoes/setores'
 import { repos, type ConfigTimesheet } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
+import { TextoDoTermo, VERSAO_TERMO } from './termo'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
@@ -23,7 +25,7 @@ function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
       {nomes.map((p, i) => (
         <li key={p} className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-          <span className={cn('truncate text-[11px]', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</span>
+          <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</span>
         </li>
       ))}
     </ol>
@@ -32,13 +34,11 @@ function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
 
 function Erro({ texto }: { texto: string }) {
   return (
-    <p role="alert" className="bg-destructive/10 text-destructive flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+    <p role="alert" className="bg-destructive/10 text-foreground flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
       <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0" /> {texto}
     </p>
   )
 }
-
-const VERSAO_TERMO = '2026-11-07'
 
 /** Grava (cria ou atualiza) o vínculo da extensão e o termo da pessoa. */
 export function salvarVinculo(usuarioId: string, patch: Partial<VinculoExtensao>, ferramenta = 'extensao.vincular') {
@@ -67,32 +67,9 @@ export function TermoCiencia({ onFechar, onAceitar, somenteLeitura }: { onFechar
       acaoDesabilitada={!somenteLeitura && !lido}
       onAcao={somenteLeitura ? onFechar : aceitar}
     >
-      <div className="flex flex-col gap-4 text-sm leading-relaxed">
-        <p>
-          <strong className="font-medium">Para quê:</strong> saber quanto cada cliente custa ao escritório e acabar com o apontamento manual de horas. Ninguém precisa mais apontar; você confirma o que o sistema deduziu, e vê os seus dados primeiro.
-        </p>
-        <div>
-          <p className="font-medium">O que é registrado</p>
-          <ul className="text-muted-foreground list-disc pl-5">
-            <li>As ações na plataforma (abrir tarefa, responder conversa, emitir guia), com hora e cliente.</li>
-            <li>Com a extensão: um sinal por minuto de que você está ativo num portal da lista, e o CNPJ do cliente que o portal mostra. A extensão lê a página só para achar esse identificador; o conteúdo não sai do seu navegador.</li>
-            <li>Tarefas dos sistemas contábeis conectados e arquivos salvos na pasta do cliente.</li>
-          </ul>
-        </div>
-        <div>
-          <p className="font-medium">O que nunca é registrado</p>
-          <p className="text-muted-foreground">Tela, teclas, mouse, câmera, microfone, localização, programas abertos, sites fora da lista, formulários, senhas, certificados e mensagens para fins de tempo.</p>
-        </div>
-        <div>
-          <p className="font-medium">Quem vê</p>
-          <p className="text-muted-foreground">Você vê tudo o que tem o seu nome. O Gestor vê as horas do setor que gere. O custo-hora, só o Administrador. Não existe ranking de produtividade.</p>
-        </div>
-        <p className="text-muted-foreground">
-          Os sinais brutos ficam 90 dias; as sessões, pelo prazo de guarda do escritório. O Timesheet <strong className="text-foreground font-medium">não substitui o controle de ponto</strong>. Você pode contestar qualquer sessão e pausar a extensão quando quiser, sem aviso a ninguém.
-        </p>
-      </div>
+      <TextoDoTermo />
       {!somenteLeitura && (
-        <label className="bg-sunken flex cursor-pointer items-start gap-2.5 rounded-[14px] px-3 py-2.5 text-sm">
+        <label className="bg-sunken flex cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2.5 text-sm">
           <input type="checkbox" className="accent-foreground mt-0.5 size-4" checked={lido} onChange={(e) => setLido(e.target.checked)} />
           Li e entendi como o meu tempo é registrado. O aceite fica guardado com data e hora.
         </label>
@@ -115,6 +92,8 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
   const [instalada, setInstalada] = useState<string | null>(null)
   const [vinculada, setVinculada] = useState(false)
   const [ciente, setCiente] = useState(false)
+  // Com o servidor, os passos simulados não vinculam nada: o vínculo é da própria extensão.
+  const comServidor = banco.adaptador.nome === 'api'
   const ok = [true, !!instalada, vinculada, ciente, true][passo]
   const ultimo = passo === passosExt.length - 1
   const chamar = async (f: () => Promise<void>) => {
@@ -128,6 +107,15 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
       setCarregando(false)
     }
   }
+  if (comServidor)
+    return (
+      <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo="Vincular a extensão" descricao="Mantém o tempo contando enquanto você trabalha nos portais." acao="Fechar" onAcao={onFechar}>
+        <div className="flex flex-col gap-2 text-sm" data-testid="ts-vinculo-pela-extensao">
+          <p>Instale a extensão no Chrome ou no Edge, clique no ícone dela e escolha Vincular. Ela abre a página de vínculo, onde você lê a ciência e confirma.</p>
+          <p className="text-muted-foreground">Por aqui nada é vinculado.</p>
+        </div>
+      </GavetaFormulario>
+    )
   return (
     <GavetaFormulario
       aberta
@@ -163,7 +151,7 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
         <div className="flex flex-col gap-3 text-sm">
           <p>Abra a loja do {navegador === 'chrome' ? 'Chrome' : 'Edge'}, instale a extensão e volte aqui.</p>
           {instalada ? (
-            <p className="bg-success/10 flex items-center gap-2 rounded-[14px] px-3 py-2.5">
+            <p className="bg-success/10 flex items-center gap-2 rounded-lg px-3 py-2.5">
               <CheckCircleIcon weight="fill" className="text-success size-5" /> Extensão {instalada} encontrada neste navegador. <SeloDemonstracao />
             </p>
           ) : (
@@ -178,7 +166,7 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
         <div className="flex flex-col gap-3 text-sm">
           <p>A extensão usa o login da plataforma; sem login, não envia nada. Vincular liga a extensão à sua conta neste navegador.</p>
           {vinculada ? (
-            <p className="bg-success/10 flex items-center gap-2 rounded-[14px] px-3 py-2.5">
+            <p className="bg-success/10 flex items-center gap-2 rounded-lg px-3 py-2.5">
               <CheckCircleIcon weight="fill" className="text-success size-5" /> Vinculada a {usuario.nome}.
             </p>
           ) : (
@@ -196,7 +184,7 @@ export function VincularExtensao({ onFechar }: { onFechar: () => void }) {
             {ts.portais
               .filter((d) => d.situacao === 'ativo')
               .map((d) => (
-                <li key={d.id} className="bg-sunken rounded-[12px] px-3 py-2">
+                <li key={d.id} className="bg-sunken rounded-md px-3 py-2">
                   <span className="block">{d.portal}</span>
                   <span className="text-muted-foreground block text-xs">lê: {d.leitura}</span>
                 </li>
@@ -305,10 +293,10 @@ export function Dominios({ admin, onFechar }: { admin: boolean; onFechar: () => 
     >
       <ul className="flex flex-col gap-2">
         {lista.map((d) => (
-          <li key={d.id} className={cn('bg-sunken flex items-start gap-3 rounded-[14px] px-3 py-2.5', d.situacao === 'desligado' && 'opacity-60')}>
+          <li key={d.id} className={cn('bg-sunken flex items-start gap-3 rounded-lg px-3 py-2.5', d.situacao === 'desligado' && 'text-muted-foreground grayscale')}>
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-medium">{d.portal}</div>
-              <code className="text-muted-foreground block truncate text-[11px]">{d.dominio}</code>
+              <code className="text-muted-foreground block truncate text-xs">{d.dominio}</code>
               <div className="text-muted-foreground text-xs">
                 lê: {d.leitura} · sugere {d.atividade_sugerida}
               </div>
@@ -381,7 +369,34 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
       <Interruptor ligado={c.extensao} onMudar={(v) => setC({ ...c, extensao: v })} rotulo="Extensão de navegador" detalhe="Cada pessoa vincula e dá ciência; sem ciência, fica inerte." />
       <Interruptor ligado={c.artefatos} onMudar={(v) => setC({ ...c, artefatos: v })} rotulo="Inferir por arquivos e guias (artefatos)" detalhe="Arquivo na pasta do cliente vira sessão estimada com a duração padrão." />
       <Interruptor ligado={c.benchmark} onMudar={(v) => setC({ ...c, benchmark: v })} rotulo="Contribuir com o benchmark anonimizado" detalhe="Medianas por atividade, sem nomes nem clientes, para calibrar o catálogo." />
+      <TemposPadraoEditor lista={c.tempos_padrao} onMudar={(tempos_padrao) => setC({ ...c, tempos_padrao })} />
     </GavetaFormulario>
+  )
+}
+
+/** S06b: tempo padrão do que é feito por fora (ligação, guia no portal...): o lançamento manual já vem com a duração. */
+function TemposPadraoEditor({ lista, onMudar }: { lista: ConfigTimesheet['tempos_padrao']; onMudar: (l: ConfigTimesheet['tempos_padrao']) => void }) {
+  const muda = (i: number, patch: Partial<ConfigTimesheet['tempos_padrao'][number]>) => onMudar(lista.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+  return (
+    <div className="flex flex-col gap-2" data-testid="ts-tempos-padrao">
+      <span className="text-sm font-medium">Tempo padrão do que é feito por fora</span>
+      <p className="text-muted-foreground -mt-1 text-xs">Ao lançar tempo à mão, escolher um destes preenche a duração; a pessoa pode alterar. A captura automática continua sendo o principal.</p>
+      {lista.map((t, i) => (
+        <div key={t.id} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_5rem_auto]">
+          <CampoTexto aria-label={`Nome do tempo padrão ${i + 1}`} valor={t.nome} onMudar={(v) => muda(i, { nome: v })} />
+          <span className="hidden sm:block">
+            <CampoEscolha rotulo={`Atividade do tempo padrão ${i + 1}`} valor={t.atividade_id ?? ''} onMudar={(v) => muda(i, { atividade_id: v || null })} opcoes={[{ valor: '', rotulo: 'sem atividade' }, ...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]} />
+          </span>
+          <CampoTexto aria-label={`Minutos do tempo padrão ${i + 1}`} tipo="number" valor={String(t.minutos)} onMudar={(v) => muda(i, { minutos: Math.max(1, Number(v) || 1) })} className="tabular-nums" />
+          <Button type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => onMudar(lista.filter((_, k) => k !== i))}>
+            <XIcon />
+          </Button>
+        </div>
+      ))}
+      <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => onMudar([...lista, { id: `tp-${Date.now().toString(36)}`, nome: 'Nova tarefa feita por fora', atividade_id: null, minutos: 10 }])}>
+        <PlusIcon /> Acrescentar tempo padrão
+      </Button>
+    </div>
   )
 }
 
@@ -421,8 +436,8 @@ export function Exportar({ papel, onFechar }: { papel: PapelTs; onFechar: () => 
   const noPeriodo = (dia: string) => (periodo === 'mes' || periodo === 'anterior' ? competenciaDe(dia) === comp : dia >= de && dia <= HOJE_TS)
   const setoresVistos = papel === 'admin' ? null : ts.permissoes.gere
   const gerar = () => {
-    const cab = ['dia', 'início', 'fim', 'minutos', 'pessoa', 'setor', 'cliente', 'atividade', 'confiança', 'origem', 'fora da jornada', 'serviço extra', 'contestação']
-    const linha = (s: (typeof ts.sessoes)[number]) => [diaDe(s.inicio), hm(s.inicio), hm(s.fim), duracaoMin(s), ts.nomeUsuario(s.usuario_dono_id), nomeSetor(s.setor_id), s.cliente_id ? ts.nomeCliente(s.cliente_id) : 'interno', `${s.atividade_id ?? ''} ${s.rotulo}`, rotuloConfianca[s.confianca], rotuloOrigem(s), s.fora_da_jornada ? 'sim' : '', ts.ehExtra(s) ? 'sim' : '', s.contestacao ? `${s.contestacao.status}: ${s.contestacao.correcao}` : '']
+    const cab = ['dia', 'início', 'fim', 'minutos', 'pessoa', 'setor', 'cliente', 'atividade', 'confiança', 'origem', 'fora da jornada', 'serviço extra', 'contestação', 'descrição', 'faturável']
+    const linha = (s: (typeof ts.sessoes)[number]) => [diaDe(s.inicio), hm(s.inicio), hm(s.fim), duracaoMin(s), ts.nomeUsuario(s.usuario_dono_id), nomeSetor(s.setor_id), s.cliente_id ? ts.nomeCliente(s.cliente_id) : 'interno', `${s.atividade_id ?? ''} ${s.rotulo}`, rotuloConfianca[s.confianca], rotuloOrigem(s), s.fora_da_jornada ? 'sim' : '', ts.ehExtra(s) ? 'sim' : '', s.contestacao ? `${s.contestacao.status}: ${s.contestacao.correcao}` : '', s.descricao ?? '', s.faturavel == null ? '' : s.faturavel ? 'sim' : 'não']
     if (o === 'csv') {
       const ss = ts.sessoes.filter((s) => s.ator_tipo === 'pessoa' && !s.substituida_por && noPeriodo(diaDe(s.inicio)) && (!setoresVistos || setoresVistos.includes(s.setor_id as never)))
       const nome = `sessoes-${periodo === 'semana' ? 'semana' : comp}.csv`
@@ -481,7 +496,7 @@ export function Exportar({ papel, onFechar }: { papel: PapelTs; onFechar: () => 
       {o === 'csv' && !ts.permissoes.gere.length && papel !== 'admin' && <p className="text-muted-foreground text-xs">Só os setores que você gere.</p>}
       {o === 'benchmark' && <p className="text-muted-foreground text-xs">Só medianas por atividade com 5 ou mais sessões; sem nomes, clientes nem horários.</p>}
       {pronto && (
-        <p className="bg-success/10 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-success/10 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2.5 text-sm">
           <DownloadSimpleIcon className="size-4" /> {pronto} {o === 'pdf' ? 'gerado e guardado em Arquivos › Escritório › Relatórios.' : 'baixado.'}
           {o === 'pdf' && <SeloDemonstracao fonte="relatório mensal" />}
         </p>
@@ -563,7 +578,7 @@ export function ConectarCore({ inicial, onFechar }: { inicial?: ConectorCore['co
             )}
           </Campo>
           {testado != null ? (
-            <p className="bg-success/10 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+            <p className="bg-success/10 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2.5 text-sm">
               <CheckCircleIcon weight="fill" className="text-success size-5" /> Conexão ok · {testado} tarefas encontradas no mês. <SeloDemonstracao />
             </p>
           ) : (
@@ -623,7 +638,7 @@ export function MapasCore({ conector, onFechar }: { conector: ConectorCore; onFe
         <span className="text-sm font-medium">Responsável → pessoa</span>
         {resps.map((r, i) => (
           <div key={r.core} className="grid grid-cols-[1fr_1fr] items-center gap-3 text-sm">
-            <code className={cn(!r.usuario_id && 'text-warning')}>{r.core}</code>
+            <code className={cn(!r.usuario_id && 'text-warning-text')}>{r.core}</code>
             <CampoEscolha valor={r.usuario_id ?? ''} onMudar={(v) => setResps((xs) => xs.map((x, k) => (k === i ? { ...x, usuario_id: v || null } : x)))} opcoes={[{ valor: '', rotulo: 'casar depois' }, ...pessoas.map((p) => ({ valor: p.id, rotulo: p.nome }))]} />
           </div>
         ))}
@@ -650,6 +665,9 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   const calculado = Math.round(total / (Number(horas) || 1))
   const valor = modo === 'gastos' ? calculado : Number(direto) || 0
   const competencia = somarMeses(competenciaDe(HOJE_TS), -1)
+  const mesFechado = ts.fechamentos.some((f) => f.competencia === competencia)
+  /** Definição feita depois do fechamento do mês: não entrou nele. */
+  const depoisDoFechamento = (c: { competencia: string; criado_em: string }) => ts.fechamentos.some((f) => f.competencia === c.competencia && f.criado_em < c.criado_em)
   const salvar = () => {
     const r = executar(
       () =>
@@ -663,6 +681,11 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   }
   return (
     <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo="Custo-hora do escritório" descricao={`Vigência: ${rotuloCompetencia(competencia)}. Só o Administrador vê. É do escritório, não da pessoa nem do cargo; cada definição fica guardada.`} acao={`Salvar ${brl(valor)}/h`} acaoDesabilitada={valor <= 0} onAcao={salvar}>
+      {mesFechado && (
+        <p role="status" className="bg-warning/10 rounded-lg px-3 py-2.5 text-sm">
+          {rotuloCompetencia(competencia)} já foi fechado e não muda: o valor novo vale só para os meses abertos.
+        </p>
+      )}
       <Campo rotulo="Como calcular">
         {() => (
           <Segmentado
@@ -693,7 +716,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
           <Campo rotulo="Horas produtivas registradas no mês" ajuda={`Vem do Timesheet (humanas, sem as de agente${horasMedidas ? `; medidas em ${rotuloCompetencia(competencia)}: ${horasMedidas} h` : ''}). Ajuste se faltar alguém.`}>
             {(id) => <CampoTexto id={id} tipo="number" valor={horas} onMudar={setHoras} className="w-32 tabular-nums" />}
           </Campo>
-          <p className="bg-sunken rounded-[14px] px-3 py-2.5 text-sm">
+          <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
             {brl(total)} ÷ {horas} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
           </p>
         </>
@@ -721,7 +744,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             ['Pleno', 1],
             ['Júnior', 0.7],
           ].map(([c, f]) => (
-            <div key={c as string} className="bg-sunken rounded-[12px] px-3 py-2 text-sm">
+            <div key={c as string} className="bg-sunken rounded-md px-3 py-2 text-sm">
               <div className="text-muted-foreground text-xs">{c as string}</div>
               <div className="font-medium tabular-nums">{brl(Math.round(valor * (f as number)))}/h</div>
             </div>
@@ -737,6 +760,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             .map((c) => (
               <span key={c.id} className="text-muted-foreground text-xs tabular-nums">
                 {rotuloCompetencia(c.competencia)} · {brl(c.valor)}/h · {c.modo === 'gastos' ? 'pelos gastos' : 'valor direto'} · {c.definido_por_nome ?? ts.nomeUsuario(c.definido_por)} em {diaDe(c.criado_em).split('-').reverse().join('/')}
+                {depoisDoFechamento(c) ? ' · mês já fechado: não muda o fechamento' : ''}
               </span>
             ))}
         </div>
@@ -781,7 +805,7 @@ export function ReconstruirPeriodo({ onFechar }: { onFechar: () => void }) {
         </p>
       )}
       {resultado && (
-        <dl className="bg-success/10 grid grid-cols-2 gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+        <dl className="bg-success/10 grid grid-cols-2 gap-2 rounded-lg px-3 py-2.5 text-sm">
           <dt className="text-muted-foreground">sessões relidas</dt>
           <dd className="text-right tabular-nums">{resultado.relidas}</dd>
           <dt className="text-muted-foreground">ajustadas</dt>

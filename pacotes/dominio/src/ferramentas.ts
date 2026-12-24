@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Alvo } from '@/nucleo/permissoes/autorizar'
+import type { Contexto } from '@/nucleo/permissoes/perfil'
 import type { NomeTabela, Registro } from '@/nucleo/modelo/entidades'
 import type { CodigoErro } from './erros'
 import { IdEsquema as Id, Visao } from './contrato'
@@ -51,7 +52,8 @@ export interface FerramentaLeitura<E extends z.ZodObject = z.ZodObject> extends 
   /** Ferramenta do catálogo com que cada linha é autorizada (nível ler). */
   autorizar_com: string
   alvo: (linha: Registro & Record<string, unknown>) => Alvo
-  filtros: (e: z.output<E>) => Filtro[]
+  /** Recebe quem lê para estreitar a consulta (a regra continua linha a linha, em `podeLerLinha`). */
+  filtros: (e: z.output<E>, ctx?: Contexto) => Filtro[]
   /** `obter`: uma linha pelo id, sem paginação. */
   unica?: (e: z.output<E>) => string
   compacta: (linha: Registro & Record<string, unknown>) => Record<string, unknown>
@@ -294,7 +296,7 @@ export const ferramentasTipadas: FerramentaTipada[] = [
         extras: z.record(z.string(), z.unknown()).nullable().optional(),
       })
       .strict(),
-    erros: ['CAMPO_OBRIGATORIO', 'RESTRICAO_DO_BANCO'],
+    erros: ['CAMPO_OBRIGATORIO', 'DOCUMENTO_REPETIDO', 'RESTRICAO_DO_BANCO'],
     chamada: (e, t) => ({ operacao: 'clientes.criar', argumentos: [{ ...e, estado_ciclo_desde: e.estado_ciclo_desde ?? hojeIso() }, t?.texto ? { texto: t.texto } : {}] }),
   }),
   escrita({
@@ -319,7 +321,7 @@ export const ferramentasTipadas: FerramentaTipada[] = [
           .refine((c) => Object.keys(c).length > 0, 'Informe ao menos um campo.'),
       })
       .strict(),
-    erros: ['NAO_ENCONTRADO', 'CAMPO_OBRIGATORIO', 'RESTRICAO_DO_BANCO'],
+    erros: ['NAO_ENCONTRADO', 'CAMPO_OBRIGATORIO', 'DOCUMENTO_REPETIDO', 'RESTRICAO_DO_BANCO'],
     chamada: (e, t) => ({ operacao: 'clientes.atualizar', argumentos: [e.cliente_id, e.campos, t?.texto !== undefined ? { texto: t.texto } : {}] }),
   }),
   escrita({
@@ -427,10 +429,15 @@ export const ferramentasTipadas: FerramentaTipada[] = [
         comentario: z.string().max(1000).optional(),
         argumentos_editados: z.record(z.string(), z.unknown()).optional(),
       })
-      .strict(),
+      .strict()
+      .refine((e) => e.decisao !== 'editado_e_aprovado' || Object.keys(e.argumentos_editados ?? {}).length > 0, { path: ['argumentos_editados'], message: 'Editar e aprovar exige o que mudou.' })
+      .refine((e) => e.decisao !== 'recusado' || !Object.keys(e.argumentos_editados ?? {}).length, { path: ['argumentos_editados'], message: 'Cartão recusado não leva correção.' }),
     erros: ['NAO_ENCONTRADO', 'JA_DECIDIDO', 'SO_PESSOA_DECIDE', 'NEGADO', 'VERSAO_DESATUALIZADA', 'ENTRADA_INVALIDA', 'EXIGE_APROVACAO'],
     exposta_mcp: false,
-    chamada: (e) => ({ operacao: 'cartoes.decidir', argumentos: [e.cartao_id, e.decisao, e.comentario ? { comentario: e.comentario } : {}] }),
+    chamada: (e) => {
+      const editou = Object.keys(e.argumentos_editados ?? {}).length > 0
+      return { operacao: 'cartoes.decidir', argumentos: [e.cartao_id, editou ? 'editado_e_aprovado' : e.decisao, { ...(e.comentario ? { comentario: e.comentario } : {}), ...(editou ? { argumentos_editados: e.argumentos_editados } : {}) }] }
+    },
   }),
 
   /* ---------- Avisos ---------- */

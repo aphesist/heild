@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import {
   autorizarFerramenta,
-  comEscritorio,
+  comEscritorio, comEscritorioNoPrazo,
   contextoDePessoa,
   enfileirar,
   ErroEntrada,
@@ -99,7 +99,7 @@ export class Assistente {
     const solicitante = ctx.ator.perfil.usuario_id
     const texto_hash = hash(texto)
     const chave = p.chave_idempotencia ?? `auto:${crypto.randomUUID()}`
-    const pedido_id = await comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    const pedido_id = await comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       const [ja] = await tx`select id, texto_hash from pedido_assistente where chave_idempotencia = ${chave}`
       if (ja) {
         if (ja.texto_hash !== texto_hash) throw new ErroRegra('IDEMPOTENCIA_CONFLITO', 'A mesma chave de idempotência já foi usada com outro pedido.')

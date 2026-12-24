@@ -1,5 +1,6 @@
 import type { NomeTabela, Registro } from '../modelo/entidades'
 import { ENTIDADES_F1, entidadePorRepo, type Entidade } from '../permissoes/ferramentas-entidade'
+import { operacaoDoModulo } from './traducao/modulos'
 
 /**
  * O caminho de volta (B5; ARQUITETURA 6.2): a chamada que a tela fez num repositório do
@@ -24,7 +25,23 @@ export interface Traducao {
   entrada: Record<string, unknown>
   /** Frase do evento que a tela escolheu (vai no envelope, não na entrada). */
   texto?: string
+  /** O que esta chamada leva, para o aviso, quando o nome da primeira linha mudada não serve ("um lote de 50 itens"). */
+  oque?: string
+  /** O que a tela criou e o servidor não devolveu sai do cache (os ids dele podem ser outros). */
+  provisorias?: boolean
+  /** Sinal automático: a recusa não vira aviso na tela (vai ao console). */
+  silenciosa?: boolean
+  /** A resposta não basta para a tela ficar igual ao servidor: relê o escritório. */
+  reler?: boolean
+  /** Sinal de "agora" (presença): quanto tempo vale na fila; depois disso não é enviado. */
+  vale_ms?: number
 }
+
+/** O corpo que o adaptador `api` manda para a ferramenta: a entrada e o envelope da tela. A bancada dos módulos usa o mesmo. */
+export const corpoDaFerramenta = (c: { entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }) => ({
+  ...c.entrada,
+  heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) },
+})
 
 /** Métodos genéricos do `Repositorio`: nas tabelas da F1, só por ferramenta tipada. */
 export const METODOS_GENERICOS = new Set(['criar', 'atualizar', 'arquivar', 'desarquivar', 'excluir', 'reordenar', 'mover', 'reverter', 'desfazerCriacao'])
@@ -43,7 +60,7 @@ const TRANSICAO: Record<string, string> = {
   concluida: 'tarefa.concluir',
 }
 
-type Obter = (tabela: NomeTabela, id: string) => Registro | undefined
+export type Obter = (tabela: NomeTabela, id: string) => Registro | undefined
 type Args = unknown[]
 
 const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -192,7 +209,7 @@ const ESPECIFICOS: Record<string, (a: Args) => Traducao[] | null> = {
   'cartoes.decidir': (a) => {
     const op = objeto(a[2])
     if (op.criarSeFaltar) return null
-    return [{ ferramenta: 'aprovacao.decidir', entrada: { cartao_id: String(a[0]), decisao: a[1], ...(typeof op.comentario === 'string' && op.comentario ? { comentario: op.comentario } : {}) } }]
+    return [{ ferramenta: 'aprovacao.decidir', entrada: { cartao_id: String(a[0]), decisao: a[1], ...(typeof op.comentario === 'string' && op.comentario ? { comentario: op.comentario } : {}), ...(op.argumentos_editados ? { argumentos_editados: op.argumentos_editados } : {}) } }]
   },
   'notificacoes.ler': (a) => [{ ferramenta: 'notificacao.ler', entrada: { notificacao_id: String(a[0]), usuario_id: String(a[1]) } }],
   'notificacoes.lerTodas': (a) => (Array.isArray(a[1]) && a[1].length ? [{ ferramenta: 'notificacao.ler_todas', entrada: { usuario_id: String(a[0]), notificacao_ids: a[1].map(String) } }] : []),
@@ -209,6 +226,8 @@ const ESPECIFICOS: Record<string, (a: Args) => Traducao[] | null> = {
 export function traduzirOperacao(operacao: string, argumentos: unknown[], obter?: Obter): Traducao[] | null {
   const especifico = ESPECIFICOS[operacao]
   if (especifico) return especifico(argumentos)
+  const doModulo = operacaoDoModulo(operacao)
+  if (doModulo) return doModulo.traduzir(argumentos, obter)
   const ponto = operacao.lastIndexOf('.')
   const repo = operacao.slice(0, ponto)
   const metodo = operacao.slice(ponto + 1)

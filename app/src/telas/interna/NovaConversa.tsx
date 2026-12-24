@@ -10,6 +10,7 @@ import { CampoTexto } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import type { Id } from '@/nucleo/modelo/entidades'
 import { PontoPresenca } from './pecas'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /** Lista de colegas para escolher (conversa pessoal, grupo, adicionar ao grupo). */
 export function EscolherPessoas({ escolhidas, onMudar, excluir = [], unica }: { escolhidas: Id[]; onMudar: (ids: Id[]) => void; excluir?: Id[]; unica?: boolean }) {
@@ -23,7 +24,7 @@ export function EscolherPessoas({ escolhidas, onMudar, excluir = [], unica }: { 
         <MagnifyingGlassIcon className="text-muted-foreground size-4" />
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar colega" aria-label="Buscar colega" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
       </label>
-      <ul className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
+      <AreaRolagem as="ul" className="flex max-h-64 flex-col gap-0.5">
         {colegas.length === 0 && <li className="text-muted-foreground px-3 py-4 text-center text-sm">Ninguém com esse nome.</li>}
         {colegas.map((u) => {
           const sel = escolhidas.includes(u.id)
@@ -33,7 +34,7 @@ export function EscolherPessoas({ escolhidas, onMudar, excluir = [], unica }: { 
                 type="button"
                 aria-pressed={sel}
                 onClick={() => onMudar(unica ? [u.id] : sel ? escolhidas.filter((x) => x !== u.id) : [...escolhidas, u.id])}
-                className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left text-sm', sel ? 'bg-primary/10' : 'hover:bg-sunken')}
+                className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm', sel ? 'bg-primary/10' : 'hover:bg-sunken')}
               >
                 <span className="relative inline-flex shrink-0">
                   <Avatar nome={u.nome} tamanho="sm" />
@@ -41,12 +42,12 @@ export function EscolherPessoas({ escolhidas, onMudar, excluir = [], unica }: { 
                 </span>
                 <span className="min-w-0 flex-1 truncate">{u.nome}</span>
                 <span className="text-muted-foreground text-xs">{u.cargo ?? ''}</span>
-                {sel && <CheckIcon className="text-primary size-4" />}
+                {sel && <CheckIcon className="text-primary-text size-4" />}
               </button>
             </li>
           )
         })}
-      </ul>
+      </AreaRolagem>
     </div>
   )
 }
@@ -78,7 +79,7 @@ export function DialogoNovaConversa({ tipo, onFechar, onCriada }: { tipo: 'pesso
   }
   return (
     <Dialog open={!!tipo} onOpenChange={(v) => !v && fechar()}>
-      <DialogContent className="bg-surface rounded-[24px] border-0 p-5 sm:max-w-md">
+      <DialogContent className="bg-surface rounded-campo border-0 p-5 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-medium">{tipo === 'pessoal' ? 'Nova conversa pessoal' : 'Novo grupo'}</DialogTitle>
           <DialogDescription>{tipo === 'pessoal' ? 'Fechada entre vocês dois. Se já existir, ela reabre com o histórico.' : 'Qualquer pessoa cria grupo. A entrada e a saída de cada um ficam registradas.'}</DialogDescription>
@@ -86,11 +87,11 @@ export function DialogoNovaConversa({ tipo, onFechar, onCriada }: { tipo: 'pesso
         {tipo === 'grupo' && (
           <div className="flex flex-col gap-1">
             <CampoTexto valor={nome} onMudar={setNome} placeholder="Nome do grupo" aria-label="Nome do grupo" />
-            {tentou && !nome.trim() && <span className="text-destructive text-xs">Dê um nome ao grupo.</span>}
+            {tentou && !nome.trim() && <span className="text-destructive-text text-xs">Dê um nome ao grupo.</span>}
           </div>
         )}
         <EscolherPessoas escolhidas={ids} onMudar={setIds} unica={tipo === 'pessoal'} />
-        {tentou && !ids.length && <span className="text-destructive text-xs">{tipo === 'pessoal' ? 'Escolha um colega.' : 'Escolha pelo menos um colega.'}</span>}
+        {tentou && !ids.length && <span className="text-destructive-text text-xs">{tipo === 'pessoal' ? 'Escolha um colega.' : 'Escolha pelo menos um colega.'}</span>}
         <DialogFooter>
           <Button variant="ghost" className="rounded-full" onClick={fechar}>
             Cancelar

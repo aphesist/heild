@@ -3,6 +3,7 @@ import { useLoja } from '@/ambiente/loja'
 import { dpDe } from '@/dados/painel'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
+import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { criarCartaoS04, type DadosCartaoS04 } from '@/telas/tarefas/cartoes'
 import { HOJE_ISO } from '@/telas/tarefas/modelo'
 
@@ -117,7 +118,8 @@ function inicial(clienteId: string): EstadoDP {
   }
 }
 
-export const lerDP = (clienteId: string): EstadoDP => ({ ...inicial(clienteId), ...((repos.telas.obter(chave(clienteId))?.valor as Partial<EstadoDP>) ?? {}) })
+// O estado inicial passa pelo cenário do UI Lab (fora do Lab, é o próprio).
+export const lerDP = (clienteId: string): EstadoDP => ({ ...comCenarioPor(`dp:inicial:${clienteId}`, () => inicial(clienteId)), ...((repos.telas.obter(chave(clienteId))?.valor as Partial<EstadoDP>) ?? {}) })
 export const gravarDP = (clienteId: string, f: (e: EstadoDP) => Partial<EstadoDP>) => {
   const atual = lerDP(clienteId)
   repos.telas.lembrar(chave(clienteId), { ...atual, ...f(atual) })
@@ -139,6 +141,7 @@ export const visaoDP = (): VisaoDP => (repos.telas.obter(CHAVE_VISAO)?.valor as 
 export function useIntegranteDP() {
   const loja = useLoja()
   return (o: { titulo: string; cliente: string; inicio: string; etapas: string[]; fim: string; aviso?: string; depois?: () => void; cartao?: Omit<DadosCartaoS04, 'setor' | 'integrante'> }) => {
+    if (!loja.podeSimular()) return
     const seg = 1.6
     loja.iniciarTrabalho({ id: `s04-dp-${Date.now()}`, integrante: 'i-dp', setor: 'dp', titulo: o.titulo, cliente: o.cliente, inicio: o.inicio, etapas: o.etapas, seg, fim: { texto: o.fim, aviso: o.aviso ?? o.titulo } })
     loja.toast(`DP começou: ${o.titulo}.`, { modulo: 'inicio', aba: 'time', integrante: 'i-dp' }, 'Acompanhar', { tipo: 'integrante', setor: 'dp', estado: 'trabalhando' })
