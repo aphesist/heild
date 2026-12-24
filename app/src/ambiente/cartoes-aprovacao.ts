@@ -118,7 +118,8 @@ export function argumentosDaLinha(c: CartaoAprovacao, nomeCliente: (id: string) 
 
 /** Setor do cartão: o do integrante que pediu; no Financeiro, o da alçada. O cartão do servidor não guarda o setor: vale o de quem pediu (`setorDeQuemPediu`). */
 export function setorDaLinha(c: CartaoAprovacao, setorDeQuemPediu?: string): SetorIntegrante {
-  const s = c.extras?.setor
+  // O do CRM segue a conversa: mudou de setor com o cartão esperando, ele aparece no de agora.
+  const s = (c.argumentos as { crm?: unknown } | null)?.crm ? (c.setor_agora ?? c.extras?.setor) : c.extras?.setor
   if (typeof s === 'string' && s in rotuloSetorCurto) return s as SetorIntegrante
   if (c.id.startsWith('s07-') || c.extras?.s07) return 'financeiro_escritorio'
   const gestor = c.pode_aprovar.find((p) => p.startsWith('gestor:'))?.slice(7)

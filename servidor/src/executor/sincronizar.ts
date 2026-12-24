@@ -74,7 +74,7 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
   const [part, canais, conversas, integrantes, escritorio, equipe] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
-    tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
+    tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo, to_jsonb(conversa) ->> 'transferida_de' as transferida_de from conversa`,
     tx`select id, setor from integrante`,
     tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
     geridos.length ? tx`select distinct usuario_id from vinculo_setor where current_date <= coalesce(vigente_ate, 'infinity') and (${config.demonstracao} or vigente_de <= current_date) and arquivado_em is null and setor_id in ${tx(geridos)}` : [],
@@ -103,6 +103,8 @@ interface LinhaConversa {
   conversa_anterior_id: string | null
   /** Coluna da BE-E6: só o histórico da transferência segue, não o de uma conversa resolvida antes. */
   motivo: string | null
+  /** Idem: de onde esta veio por transferência. Vale ainda que a antiga tenha reaberto e perdido o motivo. */
+  transferida_de: string | null
 }
 
 /** As conversas que a pessoa lê e, atrás de cada uma, as que foram transferidas até ela (04, 10.1). */
@@ -110,7 +112,7 @@ function comHistorico(todas: LinhaConversa[], pode: (c: LinhaConversa) => boolea
   const por = new Map(todas.map((c) => [c.id, c]))
   const anterior = (c: LinhaConversa) => {
     const a = c.conversa_anterior_id ? por.get(c.conversa_anterior_id) : undefined
-    return a && (!a.motivo || a.motivo === 'transferida') ? a : undefined
+    return a && (c.transferida_de === a.id || !a.motivo || a.motivo === 'transferida') ? a : undefined
   }
   const r = new Set<string>()
   for (const c of todas) {
@@ -164,7 +166,7 @@ function resumoDoAcesso(ctx: Sessao['ctx'], e: EscopoLeitura): string {
         ordem(e.participacoes ?? []),
       ]
     : a.tipo === 'pessoa_cliente'
-      ? [a.cliente_id ?? null, a.pessoa_id ?? null]
+      ? [a.cliente_id ?? null, a.pessoa_id ?? null, ...(a.papeis ? [[...a.papeis].sort()] : [])]
       : [a.tipo]
   return createHash('sha256').update(JSON.stringify(partes)).digest('hex').slice(0, 32)
 }

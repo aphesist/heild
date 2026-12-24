@@ -87,6 +87,17 @@ jobs:
           leitor: 'true'
       - name: Testes dos documentos e arquivos (E2)
         run: npm run test:e2
+  # A mesma suíte do leitor, dentro da imagem. No mesmo trabalho as duas somavam de 23 a 30 minutos, conforme a máquina do CI.
+  leitor-imagem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+        with:
+          leitor: 'true'
       # Em produção o leitor roda como root, sem espaços do Linux: um usuário descartável por leitura.
       # Este passo constrói a imagem de verdade e testa dentro dela, com as capacidades do nuvem.yaml.
       - name: Leitor de documentos na imagem de produção

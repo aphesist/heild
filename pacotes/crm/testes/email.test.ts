@@ -312,6 +312,25 @@ describe('caixa local e e-mail que vira tarefa', () => {
     expect(nova!.id).not.toBe(cv.id)
     expect((await ok(w, c.esc, 'u-admin', 'conversa.obter', { conversa_id: nova!.id })).remetente_a_confirmar).toBe(true)
   })
+  it('a resposta no fio da conversa transferida vai para a que continua dela, no mesmo endereço ou em outro', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    await chega(c, { id: 't1', assunto: 'Guia', texto: 'Preciso da guia', fio: 'ft' })
+    await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    const [cv] = await conversasDe(sql, c.esc)
+    const depois = async () => (await sql`select id, setor_id, status, motivo_resolucao from conversa where escritorio_id = ${c.esc} order by criado_em`).map((x) => [x.setor_id, x.motivo_resolucao])
+    const nova = (await ok(w, c.esc, 'u-admin', 'conversa.transferir', { conversa_ids: [cv.id], setor: 'dp' })).transferidas[0].conversa_id
+    for (const [n, fio] of [[2, 'ft'], [3, null]] as const) {
+      // Quem troca de caixa perde o fio na conversa nova: só a antiga o tem.
+      if (fio === null) await sql`update conversa set fio_externo = null where id = ${nova}`
+      // A antiga pode ser a de mensagem mais recente: o aviso da mudança sai por ela.
+      await sql`update conversa set ultima_mensagem_em = now() + interval '1 minute' where id = ${cv.id}`
+      await chega(c, { id: `t${n}`, assunto: 'Re: Guia', texto: 'alguma notícia?', fio: 'ft', em: new Date(Date.now() + n * 1000).toISOString() })
+      const l = await esperar(() => sql`select conversa_id from mensagem where escritorio_id = ${c.esc} and direcao = 'entrada' order by criado_em`, (x) => x.length === n, 60_000)
+      expect(l.at(-1)!.conversa_id, String(n)).toBe(nova)
+    }
+    expect(await depois()).toEqual([[cv.setor_id, 'transferida'], ['dp', null]])
+  })
   it('propaganda é arquivada sem tarefa; na dúvida pede a uma pessoa e nada é criado', async () => {
     const c = await caixa(w, 'email_local')
     await chega(c, { id: 'n1', de: 'news@loja.test', assunto: 'Newsletter', texto: 'newsletter da semana' })

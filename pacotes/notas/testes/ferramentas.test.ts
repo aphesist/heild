@@ -671,6 +671,48 @@ describe('manifestação conclusiva', () => {
     expect((await x.ver()).estado).toBe('cancelada')
   }, 90_000)
 
+  it('o cofre não conhece a chave de quem decidiu: nada chega à SEFAZ, e com a chave de volta a mesma decisão sai ao retomar', async () => {
+    const n = await comNota()
+    a.cofreConhece(false)
+    let x: Awaited<ReturnType<typeof aprovada>>
+    try {
+      x = await aprovada(n.id)
+      await x.em('falhou')
+      expect(envios()).toHaveLength(0)
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'DA_CIENCIA' })
+    } finally {
+      a.cofreConhece(true)
+    }
+    // Com a chave de volta, a ronda dos conectores passa e nada a acorda: só uma pessoa.
+    await a.c.agendar()
+    expect(await a.sql`select name from pgboss.job where state in ('created', 'retry', 'active') and data ->> 'escritorio_id' = ${s.esc} and (data ->> 'execucao_id' = ${x.id} or name like '%envio%')`).toHaveLength(0)
+    expect([(await x.ver()).estado, envios().length]).toEqual(['falhou', 0])
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([1, 1])
+    expect(await a.sql`select id from cartao_aprovacao where execucao_id = ${x.id}`).toHaveLength(1)
+  }, 90_000)
+
+  it('a chave vazou e não volta: retomar repete a recusa, e pedir de novo dá outro cartão, que sai', async () => {
+    const n = await comNota()
+    a.cofreConhece(false)
+    let x: Awaited<ReturnType<typeof aprovada>>
+    try {
+      x = await aprovada(n.id)
+      await x.em('falhou')
+      // Retomar tira a execução de `falhou` antes de devolver: a que se espera aqui é a segunda parada.
+      expect(await a.motor.retomar(s.admin, x.id)).toMatchObject({ estado: 'executando' })
+      await x.em('falhou')
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'DA_CIENCIA' })
+    } finally {
+      a.cofreConhece(true)
+    }
+    // A recusa é definitiva e solta o envio: o pedido novo não esbarra na parada.
+    const y = await aprovada(n.id)
+    await y.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([1, 1])
+  }, 90_000)
+
   it('da que pode ter saído ninguém desiste', async () => {
     const { n, x } = await paradaSemSair('envio')
     expect(await linhaDoEnvio()).toMatchObject({ pode_ter_saido: true })
@@ -1033,7 +1075,7 @@ describe('Consulta CNPJ', () => {
   const CNPJ = '33683111000280'
   const cadastro = { ni: CNPJ, tipoEstabelecimento: '2', nomeEmpresarial: 'SERVICO DE TESTE', nomeFantasia: '', situacaoCadastral: { codigo: '2', data: '2004-05-22', motivo: '' }, naturezaJuridica: { codigo: '2011', descricao: 'Empresa Pública' }, dataAbertura: '1967-06-30', cnaePrincipal: { codigo: '6204000', descricao: 'Consultoria em TI' }, cnaeSecundarias: [], endereco: { tipoLogradouro: 'AVENIDA', logradouro: 'UM', numero: '1', complemento: '', cep: '70836900', bairro: 'ASA NORTE', municipio: { codigo: '9701', descricao: 'BRASILIA' }, uf: 'DF' }, correioEletronico: '', capitalSocial: 106100486250, porte: '05', socios: [{ tipoSocio: '2', cpf: '12345678901', nome: 'FULANA DE TESTE', qualificacao: '16', dataInclusao: '2020-01-02' }] }
   const comSerpro = async () => {
-    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
+    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', ambiente: 'producao', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
     await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
     await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', ambiente: 'producao', aceita_termo: true })
   }

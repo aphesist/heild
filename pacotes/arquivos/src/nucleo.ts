@@ -131,7 +131,7 @@ export function conversaSeguinte(id: string): Linha | undefined {
     const proxima = b.conversaSeguinte(id)
     return proxima ? obter('conversa', proxima) : undefined
   }
-  return (bancoAtual().ler('conversa' as never) as unknown as Linha[]).filter((x) => x.conversa_anterior_id === id).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em)))[0]
+  return (bancoAtual().ler('conversa' as never) as unknown as Linha[]).filter((x) => x.transferida_de === id).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em)) || String(y.id).localeCompare(String(x.id)))[0]
 }
 export const obter = (tabela: string, id: string): Linha | undefined => bancoAtual().obter(tabela as NomeTabela, id) as Linha | undefined
 /** A tarefa a que o documento está ligado. */

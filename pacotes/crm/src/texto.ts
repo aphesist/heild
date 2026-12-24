@@ -7,14 +7,34 @@ export const normal = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/g
 
 export const cortar = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-/** A mesma regra da função `identidade_chave` do banco (migração da E6): 55 e sem o nono dígito. */
+/** O valor já diz de que país é? O "+" diz, e o endereço do WhatsApp ("5541…@c.us") sempre traz o país. */
+const temPais = (valor: string) => /^\s*\+|@/.test(valor)
+
+/** A mesma regra da função `identidade_chave` do banco (migração da entrada única): sem o nono dígito e, no número digitado sem o país, com o 55. */
 export function chaveTelefone(valor: string): string {
   const n = valor.split('@')[0]!.replace(/\D/g, '')
   if (/^55[1-9]\d9\d{8}$/.test(n)) return n.slice(0, 4) + n.slice(5)
+  if (temPais(valor)) return n
   if (/^[1-9]\d9\d{8}$/.test(n)) return `55${n.slice(0, 2)}${n.slice(3)}`
   if (/^[1-9]\d[2-9]\d{7}$/.test(n)) return `55${n}`
   return n
 }
+
+/** A chave de um número que vem do fornecedor, em dígitos e já com o país. */
+export const chaveDoFornecedor = (n: string) => chaveTelefone(`+${n.split('@')[0]!}`)
+
+/**
+ * O número do cadastro com o país, em dígitos: o antigo guarda "41 99277-4581", que sem o 55 se lê (e se disca) como da
+ * Suíça. Só para o que alguém digitou: o que vem do fornecedor já traz o país, e o 55 na frente dele seria outro número.
+ */
+export function comPais(valor: string): string {
+  const n = valor.split('@')[0]!.replace(/\D/g, '')
+  if (temPais(valor)) return n
+  return /^[1-9]\d(9\d{8}|[2-9]\d{7})$/.test(n) ? `55${n}` : n
+}
+const CELULAR = /^\+55[1-9]\d9?[6-9]\d{7}$/
+/** Os dois são o mesmo celular do Brasil, um com e outro sem o nono dígito? Telefone fixo não tem nono dígito. */
+export const soMudaONono = (a: string, b: string) => CELULAR.test(a) && CELULAR.test(b) && a.length !== b.length && chaveTelefone(a) === chaveTelefone(b)
 
 export const ehTelefone = (n: string) => /^\d{10,15}$/.test(n.replace(/[\s()+.-]/g, ''))
 
@@ -29,7 +49,8 @@ export const pedeParaSair = (texto: string, email: boolean) => ehOptOut(email ? 
 const ENCURTADORES = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|cutt\.ly|encurtador\.com\.br|rebrand\.ly|shorturl\.at)$/i
 /** Links só HTTPS e sem encurtador (WHATSAPP.md, 3). Devolve o primeiro problema. */
 export function problemaDeLink(texto: string): string | null {
-  for (const [url] of texto.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi)) {
+  // O que não se vê no meio do endereço não o esconde da trava.
+  for (const [url] of texto.replace(/\p{Default_Ignorable_Code_Point}/gu, '').matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi)) {
     if (!/^https:\/\//i.test(url)) return `O link ${cortar(url, 80)} precisa começar com https://.`
     let host = ''
     try {

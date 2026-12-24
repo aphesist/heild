@@ -340,7 +340,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     anexos: extras.anexos ?? [], junto_de: extras.junto_de ?? null, modelo: extras.modelo ?? null, destino,
   }) : null
   if (fora) {
-    console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: fora.codigo, escritorio_id: canal.escritorio_id, mensagem_id: e.mensagem_id, cartao_id: extras.aprovada_por?.cartao_id ?? null }))
+    console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: fora.codigo, motivo: fora.motivo, escritorio_id: canal.escritorio_id, mensagem_id: e.mensagem_id, cartao_id: extras.aprovada_por?.cartao_id ?? null }))
     return recusar(fora.codigo, fora.mensagem)
   }
 
@@ -496,7 +496,7 @@ async function avisarEspera(tx: Tx, ids: string[], quando: Date, conversa_id: st
 }
 const NAO_SAIU = 'Mensagem ainda não saiu'
 async function avisarUm(tx: Tx, mensagem_id: string, quando: Date, sabem: Set<string>) {
-  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.extras->>'execucao_id' as execucao_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   const quem = (await quemEscreveu(tx, m!)).filter((x) => !sabem.has(x))
   if (!quem.length) return
   for (const x of quem) sabem.add(x)

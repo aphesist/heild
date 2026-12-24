@@ -334,7 +334,7 @@ describe('E4A pela API', () => {
   })
 
   it('nem o certificado do banco, a chave dele, a senha ou o segredo da conta', async () => {
-    const c = gerarA1({ cnpj, sem_icp: true, senha: 'senha-do-arquivo-do-banco' })
+    const c = gerarA1({ cnpj, do_banco: 'cliente', senha: 'senha-do-arquivo-do-banco' })
     const quem = await entrar(app, { escritorio_id: 'esc-horizonte', usuario_id: 'h-u1' })
     const b64 = (x: string) => Buffer.from(x).toString('base64')
     const campos = { client_id: 'conta-no-banco', client_secret: 'segredo-da-conta-no-banco' }

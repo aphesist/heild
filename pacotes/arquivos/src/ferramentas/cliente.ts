@@ -455,12 +455,12 @@ function conversaDoApp(dono: string[], qual: (x: Linha) => Linha | undefined, pr
 }
 
 /**
- * A conversa de agora: a transferida ficou só para leitura, e quem atende está na que a continua. Escrever na antiga a
- * reabriria no setor de antes, e o histórico deixaria de seguir com a nova, que depende de ela estar como transferida.
+ * A conversa de agora: a transferida ficou só para leitura, e quem atende está na que a continua. É a mesma regra da entrada
+ * única do CRM (`seguirTransferencia`), que levaria a mensagem para lá sem perguntar se esta pessoa a alcança.
  */
 function aDeAgora(x: Linha | undefined): Linha | undefined {
   let c = x
-  for (let n = 0; c && n < 20 && c.motivo_resolucao === 'transferida'; n++) {
+  for (let n = 0; c && n < 20 && c.status === 'resolvida'; n++) {
     const proxima = conversaSeguinte(c.id)
     if (!proxima) return c
     c = proxima
@@ -468,10 +468,15 @@ function aDeAgora(x: Linha | undefined): Linha | undefined {
   return c
 }
 
-/** O que a tela da equipe mostra na lista e conta na bolinha do CRM. Sem isto, a conversa que já tem responsável recebe a mensagem calada. */
-function porLer(cv: Linha, corpo: string) {
-  const extras = (cv.extras ?? {}) as { tela?: { naoLidas?: number } }
-  return { ...extras, tela: { ...extras.tela, naoLidas: (extras.tela?.naoLidas ?? 0) + 1, previa: corpo.slice(0, 140) } }
+/**
+ * A equipe do setor de antes precisa saber que o assunto já corre noutro, para os dois não responderem. É nota interna, que
+ * não chega a cliente nenhum: diz um setor que esta pessoa não alcança. Uma por transferência.
+ */
+function avisarTransferida(tx: Transacao, cv: Linha, de: Linha, para: Linha, quando: string) {
+  const id = `m${resumo(['transferida', cv.id, para.id].join('\u0000'))}`
+  if (obter('mensagem', id)) return
+  const texto = `O cliente continuou por aqui um assunto que foi transferido para ${obter('setor', String(para.setor_id))?.nome_exibido ?? para.setor_id}. A conversa transferida segue lá: combinem quem responde.`
+  gravar(tx, 'mensagem', { escritorio_id: cv.escritorio_id, criado_em: quando, atualizado_em: quando, id, conversa_id: cv.id, direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'sistema', corpo: texto, origem_externa: false, extras: { transferida: { de: de.id, para: para.id }, item: { tipo: 'marco', id, texto } } })
 }
 
 definirEscrita({
@@ -502,24 +507,27 @@ definirEscrita({
     const achada = e.conversa_id ?? pedido?.conversa_id
     const pedida = alcanca(achada ? obter('conversa', achada) : undefined)
     if (e.conversa_id && !pedida) throw naoEncontrei('essa conversa')
-    const dele = alcanca(aDeAgora(pedida))
+    const continua = aDeAgora(pedida)
+    const dele = alcanca(continua)
     const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
     // Transferida a um setor que esta pessoa não alcança: a mensagem fica com o setor de antes, em outra conversa, e a transferida não muda.
     const destino = e.setor ?? (e.conversa_id ? pedida?.setor_id : undefined) ?? 'gestao_atendimento'
     const noApp = dele ? undefined
       : pedido ? (pedido.conversa_id ? conversaDoApp(['pedido', pedido.id], (x) => alcanca(aDeAgora(x)), 2) : undefined)
       // A que a equipe transferiu ficou só para leitura no setor de antes: escrever a ele abre outra. E a que ela passou a outra pessoa é dela.
-      : pessoa_id ? conversaDoApp(['app', a.cliente_id, pessoa_id, destino], (x) => (alcanca(x) && x.setor_id === destino && x.pessoa_id === pessoa_id && !x.arquivado_em && x.motivo_resolucao !== 'transferida' ? x : undefined)) : undefined
+      : pessoa_id ? conversaDoApp(['app', a.cliente_id, pessoa_id, destino], (x) => (alcanca(x) && x.setor_id === destino && x.pessoa_id === pessoa_id && !x.arquivado_em && x.motivo_resolucao !== 'transferida' && aDeAgora(x)?.id === x.id ? x : undefined)) : undefined
     const antes = dele ?? noApp?.antes
     const setor_id = antes?.setor_id ?? pedido?.setor_id ?? destino
     c.autorizar({ setor_id, cliente_id: a.cliente_id })
     return bancoAtual().transacao((tx) => {
       const cv = antes ?? { ...base, id: noApp?.id ?? novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
       const id = novoIdPadrao('m')
-      // O status da que já existe é efeito da mensagem, pela regra única do CRM (`clienteEscreveuPeloApp`), que o executor aplica.
-      gravar(tx, 'conversa', { ...cv, status: antes?.status ?? 'nova', canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando, extras: porLer(cv, e.corpo) })
+      // Só a mensagem, e a conversa quando nasce: status, prévia, hora, não lidas e aviso a quem atende são da entrada única do CRM (`chegouPeloApp`), que o executor chama.
+      if (!antes) gravar(tx, 'conversa', { ...cv, status: 'nova', canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando })
+      if (pedida && continua && !dele && continua.id !== pedida.id) avisarTransferida(tx, cv, pedida, continua, quando)
       const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, mensagem_id: id }))
-      gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })) } : {}) } })
+      // O item que a tela da equipe desenha (`extras.item`) quem monta é o servidor (`itemDoCliente`), com o nome do cadastro: daqui vão só os anexos.
+      gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })), item: { tipo: 'mensagem', de: 'cliente', anexos: ds.map((d) => ({ nome: d.nome_arquivo, tipo: String(d.nome_arquivo).split('.').pop() })) } } : {}) } })
       // O vínculo que o escritório já tem com o pedido não muda por aqui: a nova fica ligada pelo lado dela (`conversa.tarefa_id`).
       if (pedido && !pedido.conversa_id) gravar(tx, 'tarefa', { ...pedido, conversa_id: cv.id, atualizado_em: quando })
       // O mesmo evento do repositório de mensagens. A triagem só olha conversa de canal: a do app já nasce com setor, cliente e pessoa.

@@ -5,12 +5,13 @@ import { documentoEcd, esperar, montar, pessoa, semear, sqlAdmin } from './ambie
 
 /** O selo da decisão no motor: quem decide assina, e nada sai de um cartão que a API não decidiu. */
 const { publicKey: publica, privateKey: privada } = generateKeyPairSync('ed25519')
+// Como no meio de uma troca do par: a pública nova na frente, e a do cartão ainda na lista.
+const publicas = [generateKeyPairSync('ed25519').publicKey, publica]
 let h: Awaited<ReturnType<typeof montar>>
 const admin = sqlAdmin()
 
 beforeAll(async () => {
-  // Como no meio de uma troca do par: a pública nova na frente, e a do cartão ainda na lista.
-  h = await montar({ selo: { privada, publicas: [generateKeyPairSync('ed25519').publicKey, publica] } })
+  h = await montar({ selo: { privada, publicas } })
 })
 afterAll(async () => {
   await h.parar()
@@ -57,5 +58,30 @@ describe('selo da decisão', () => {
     await h.boss.send('procedimento.passo', { escritorio_id: x.s.esc, execucao_id: x.execucao_id, ordem: 6, tentativa: 0 })
     expect((await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'falhou')).erro.codigo).toBe('CARTAO_SEM_SELO')
     expect(h.sped.envios).toBe(envios)
+  })
+
+  it('troca do par fora de ordem: a execução para, e com a pública certa de volta a mesma decisão sai ao retomar', async () => {
+    const x = await comCartao()
+    const envios = h.sped.envios
+    publicas.pop()
+    try {
+      await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })
+      expect((await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'falhou')).erro.codigo).toBe('CARTAO_SEM_SELO')
+      expect(h.sped.envios).toBe(envios)
+    } finally {
+      publicas.push(publica)
+    }
+    // A mesma recusa é também o sinal de cartão adulterado: nada tenta de novo sozinho. Não sobrou trabalho na
+    // fila, e outra execução, que começa e termina depois, não a acorda.
+    const naFila = () => admin`select name from pgboss.job where state in ('created', 'retry', 'active') and data ->> 'execucao_id' = ${x.execucao_id}`
+    expect(await naFila()).toHaveLength(0)
+    const y = await comCartao()
+    await h.registro.chamar(y.ctx, 'aprovacao.decidir', { cartao_id: y.cartao_id, decisao: 'aprovar' })
+    await esperar(() => estado(y.s.esc, y.execucao_id), (e) => e.estado === 'concluida')
+    expect([await naFila(), (await estado(x.s.esc, x.execucao_id)).estado, h.sped.envios]).toEqual([[], 'falhou', envios + 1])
+    expect((await h.registro.chamar(x.ctx, 'execucao.retomar', { execucao_id: x.execucao_id })).resultado).toBe('em_execucao')
+    await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'concluida')
+    expect(h.sped.envios).toBe(envios + 2)
+    expect(await admin`select id from cartao_aprovacao where execucao_id = ${x.execucao_id}`).toHaveLength(1)
   })
 })

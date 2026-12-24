@@ -75,6 +75,38 @@ const DA_TAREFA = new Set(['status', 'status_desde', 'aguardando_detalhe', 'conc
  */
 const esperaPorEla = (t: Linha) => t.status === 'aguardando_cliente'
 
+/**
+ * A única linha da conversa que a tela do cliente grava sem ser fala: o separador do dia, igual a este e sem mais nada
+ * preenchido. Só vale na conversa que nasce no mesmo pedido, um por conversa.
+ */
+const SEPARADOR = { direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', corpo: 'Hoje', origem_externa: false, extras: { item: { tipo: 'dia', texto: 'Hoje' } } }
+const DA_LINHA = new Set(['id', 'escritorio_id', 'conversa_id', 'ordem', 'criado_em', 'atualizado_em', 'versao_linha'])
+const ehSeparador = (m: Linha) => canonizar(Object.fromEntries(Object.entries(m).filter(([c, v]) => !DA_LINHA.has(c) && v != null))) === canonizar(SEPARADOR)
+
+const textoDe = (v: unknown) => (typeof v === 'string' ? v : undefined)
+/**
+ * O item que as telas desenham (`extras.item`) sai daqui, não de quem chama: senão o cliente gravaria uma nota de colega ou um
+ * cartão aprovado, com o nome e a hora que quisesse. Dele, só valem o anexo e o áudio.
+ */
+function itemDoCliente(m: Linha, nome: string | null) {
+  const veio = ((m.extras as Linha | null | undefined)?.item ?? null) as Record<string, unknown> | null
+  if (veio !== null && (veio.tipo !== 'mensagem' || veio.de !== 'cliente')) throw new ErroApi('NEGADO', { campo: 'mensagem.extras.item', mensagem: 'Pelo app, só se grava a mensagem de quem entrou nele.' })
+  const prefixo = `${String(m.conversa_id)}:`
+  const audio = veio?.audio as Record<string, unknown> | undefined
+  const item = {
+    tipo: 'mensagem',
+    id: String(m.id).startsWith(prefixo) ? String(m.id).slice(prefixo.length) : String(m.id),
+    de: 'cliente',
+    autor: nome?.split(' ')[0],
+    hora: new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }),
+    canal: 'app',
+    texto: textoDe(m.corpo),
+    anexos: Array.isArray(veio?.anexos) ? veio.anexos.map((a: Record<string, unknown> | null) => ({ nome: textoDe(a?.nome) ?? 'arquivo', tipo: textoDe(a?.tipo) ?? '' })) : undefined,
+    audio: audio ? { duracao: textoDe(audio.duracao) ?? '', transcricao: textoDe(audio.transcricao) ?? '' } : undefined,
+  }
+  return Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined))
+}
+
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[], por: { daE2: boolean; linhas: boolean }): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
   const meu = ctx.ator.cliente_id
@@ -92,6 +124,7 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
   }
   /** O avulso deste pedido, que o sócio aceita neste mesmo comando. */
   const autorizaOAvulso = (tarefa: string) => escritas.some((x) => x.tabela === 'servico_avulso' && (x.linha as Linha | null)?.tarefa_id === tarefa && (x.linha as Linha).situacao === 'aceito' && (bs.antes('servico_avulso', x.id) as Linha | undefined)?.situacao === 'proposto')
+  const comSeparador = new Set<unknown>()
   for (const { tabela, id, linha } of escritas) {
     if (tabela === 'evento') continue
     const antes = bs.antes(tabela, id) as Linha | undefined
@@ -134,6 +167,22 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     if (antes && !podeMexer(escopo, tabela, antes)) recusar(tabela)
     // O envio dele vai para a pasta interna do escritório, e ele o vê assim mesmo (`clienteVeDocumento`).
     if (!por.daE2 && tabela === 'documento' && !antes && linha && (linha as Linha).origem !== 'upload_cliente_app') recusar('documento')
+    // Quem fala é a pessoa do login, e o nome dela sai do cadastro: ninguém escreve por outro, nem como o escritório.
+    // A nota que a ferramenta da E2 deixa à equipe (a conversa anterior foi transferida) não é fala dela, e não chega ao cliente.
+    if (tabela === 'mensagem' && linha && !antes && !(por.daE2 && (linha as Linha).direcao === 'nota_interna' && (linha as Linha).autor_tipo === 'sistema')) {
+      const m = linha as Linha
+      const nasceu = escritas.some((e) => e.tabela === 'conversa' && e.id === m.conversa_id && e.linha && !bs.antes('conversa', e.id))
+      if (nasceu && !comSeparador.has(m.conversa_id) && ehSeparador(m)) {
+        comSeparador.add(m.conversa_id)
+        m.criado_em = m.atualizado_em = new Date().toISOString()
+        m.ordem = 1
+      } else {
+        if (m.direcao !== 'entrada' || m.autor_tipo !== 'pessoa') throw new ErroApi('NEGADO', { campo: 'mensagem.autor_tipo', mensagem: 'Pelo app, a mensagem é de quem entrou nele.' })
+        m.autor_id = ctx.ator.pessoa_id ?? null
+        const [p] = m.autor_id ? await tx`select nome from pessoa where id = ${m.autor_id as string}` : []
+        m.extras = { ...(m.extras as Linha | null | undefined), item: itemDoCliente(m, (p?.nome as string | undefined) ?? null) }
+      }
+    }
     if (tabela === 'tarefa' && antes?.arquivado_em) throw new ErroApi('NEGADO', { campo: 'tarefa.arquivado_em', mensagem: 'Esta tarefa foi arquivada pelo escritório: escreva na conversa.' })
     if (tabela === 'tarefa' && linha && antes) {
       const fora = Object.keys(linha).find((c) => !DA_TAREFA.has(c) && canonizar(antes[c] ?? null) !== canonizar((linha as Linha)[c] ?? null))

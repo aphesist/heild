@@ -16,7 +16,7 @@ export class PrecisaCarregar extends Error {
   constructor(
     readonly tabela: NomeTabela,
     readonly id?: Id,
-    /** Não a linha `id`, e sim a conversa que a continua (`conversa_anterior_id`). */
+    /** Não a linha `id`, e sim a conversa que a continua (`transferida_de`). */
     readonly seguinte = false,
   ) {
     super(`precisa carregar ${tabela}${id ? `/${id}` : ''}`)
@@ -75,7 +75,7 @@ export class BancoServidor extends Banco {
     }
   }
 
-  /** A conversa que continua esta, que foi transferida (`conversa_anterior_id`, com índice): sem carregar a tabela inteira. */
+  /** A conversa que continua esta, que foi transferida (`transferida_de`, com índice): sem carregar a tabela inteira. */
   readonly seguintes = new Map<Id, Id | null>()
   conversaSeguinte(id: Id): Id | null {
     const s = this.seguintes.get(id)

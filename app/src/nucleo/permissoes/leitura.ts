@@ -1,8 +1,8 @@
 import { autorizar, type Alvo } from './autorizar'
-import { alvoDoCartao, estaNaLista, type CartaoADecidir } from './decisao'
+import { alvoDoCartao, estaNaLista, quemPodeAprovar, type CartaoADecidir } from './decisao'
 import { podeLerDocumento } from './documentos'
 import { ferramentas } from './ferramentas'
-import type { Contexto, Perfil } from './perfil'
+import type { Ator, Contexto, Perfil } from './perfil'
 import { FIN, FIN_QUALQUER_ABA, REGRAS_DE_LEITURA, type RegraDeLeitura } from './regras-leitura'
 import type { NomeTabela, Registro } from '../modelo/entidades'
 
@@ -206,7 +206,7 @@ function podeLerDoIntegrante(e: EscopoLeitura, l: Linha, perfil: Perfil | undefi
 function ehDoCartao(ctx: Contexto, l: Linha, perfil: Perfil | undefined): boolean {
   if (ctx.ator.tipo === 'integrante' && l.pedido_por_id === ctx.ator.id) return true
   if (!perfil) return false
-  return [l.usuario_dono_id, l.pedido_por_id, l.decidido_por].includes(perfil.usuario_id) || (Array.isArray(l.pode_aprovar) && estaNaLista(perfil, l.pode_aprovar as string[]))
+  return [l.usuario_dono_id, l.pedido_por_id, l.decidido_por].includes(perfil.usuario_id) || estaNaLista(perfil, quemPodeAprovar(l as CartaoADecidir))
 }
 
 /**
@@ -311,7 +311,7 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> =
   cliente: campos(BASE, 'tipo codigo documento nome estado_ciclo regime servicos_contratados'),
   versao_perfil: campos(DELE, 'vigente_de vigente_ate regime cnaes uf municipio_ibge servicos_contratados'),
   tarefa: campos(DELE, 'setor_id atividade_id titulo competencia origem status status_desde prazo_legal prazo_interno conversa_id'),
-  conversa: campos(DELE, 'setor_id pessoa_id status canal_resposta_atual ultima_mensagem_em'),
+  conversa: campos(DELE, 'setor_id pessoa_id pessoa_nome status canal_resposta_atual ultima_mensagem_em'),
   // Sem `caminho` e `backend_id`: a pasta do escritório e o índice são de dentro.
   documento: campos(DELE, 'tipo competencia nome_arquivo mime tamanho_bytes hash_sha256 origem visivel_ao_cliente versao versao_de tarefa_id'),
   notificacao: campos(DELE, 'setor_id destinatario_tipo categoria prioridade titulo corpo acao publicada_por_tipo quando'),
@@ -341,13 +341,17 @@ const EXTRAS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
 }
 
 /** A linha para a pessoa do cliente: só os campos da lista. Lista que não vai chega vazia, e não ausente: a tela a percorre. */
-function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
+function projetarParaOCliente(t: NomeTabela, l: Linha, a: Extract<Ator, { tipo: 'pessoa_cliente' }>): Linha {
   const vao = new Set(CAMPOS_DO_CLIENTE[t] ?? ['id'])
   const r: Record<string, unknown> = {}
   for (const [c, v] of Object.entries(l)) if (vao.has(c)) r[c] = v
     else if (Array.isArray(v)) r[c] = []
   // Vazia, e não nula: a tela lê o cenário de dentro dela.
   if (t === 'escritorio') r.configuracao = {}
+  // O nome do contato só vai como alguém da equipe o confirmou (`pessoa_nome_cliente`, que o banco calcula), a ele mesmo
+  // ou ao sócio. O do cadastro (`pessoa_nome`), que um integrante pode ter escrito, não vai a ninguém do cliente.
+  if (t === 'conversa') r.pessoa_nome = a.papeis?.includes('socio') || (!!a.pessoa_id && l.pessoa_id === a.pessoa_id) ? (l.pessoa_nome_cliente ?? null) : null
+  if (t === 'mensagem' && l.autor_tipo === 'pessoa' && 'autor_nome' in r) r.autor_nome = null
   if ('extras' in l) {
     const extras = (l.extras ?? {}) as Record<string, unknown>
     const levam = (EXTRAS_DO_CLIENTE[t] ?? []).filter((c) => c in extras)
@@ -396,7 +400,7 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
     const { resumo: _doServidor, ...resto } = l
     return resto as Linha
   }
-  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
+  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l, a)
   // O honorário guardado na versão do perfil é do contrato: a carteira abre o cadastro, não o que a empresa paga.
   if (t === 'versao_perfil' && l.honorario != null && !autorizar(e.ctx, FIN.contratos, alvoDaLinha(t, l), 'ler').permitido) return { ...l, honorario: null } as Linha
   // Com o custo-hora restrito ao Administrador, o custo não sai nem se deduz: o da máquina (sessão de

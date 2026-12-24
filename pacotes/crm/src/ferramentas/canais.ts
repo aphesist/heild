@@ -7,7 +7,7 @@ import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, 
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { chaveTelefone, ehTelefone, problemaDoTexto } from '../texto.ts'
+import { chaveDoFornecedor, ehTelefone, problemaDoTexto } from '../texto.ts'
 
 const Setor = z.enum(SETORES_DE_DESTINO)
 const EMAILS = ['gmail', 'graph', 'email_local']
@@ -232,7 +232,7 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
             await paraPessoa(() => encerrarSessao(d, s))
           }
           const r = await paraPessoa(() => adaptadorDe(d, s).conectar(contextoDoCanal(d, s)))
-          if (s.conector === 'whatsapp_cloud' && chaveTelefone(r.endereco ?? '') !== chaveTelefone(s.endereco)) throw new ErroRegra('NUMERO_DIFERENTE', `Na Meta, este identificador é do número +${r.endereco ?? '?'}, e não do cadastrado. Confira o phone_number_id.`, 'phone_number_id')
+          if (s.conector === 'whatsapp_cloud' && chaveDoFornecedor(r.endereco ?? '') !== chaveDoFornecedor(s.endereco)) throw new ErroRegra('NUMERO_DIFERENTE', `Na Meta, este identificador é do número +${r.endereco ?? '?'}, e não do cadastrado. Confira o phone_number_id.`, 'phone_number_id')
           return r
         } catch (e) {
           await comEscritorio(d.sql, ctx.escritorio_id, (tx) => tx`update canal set situacao = ${s.situacao}, situacao_motivo = ${(e as Error).message.slice(0, 200)} where id = ${s.id} and situacao = 'conectando'`)

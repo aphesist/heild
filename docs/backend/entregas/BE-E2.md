@@ -488,7 +488,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
 
-A migração desta entrega passou a se chamar `20261223230000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
+A migração desta entrega se chama `20261224140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. É a faixa que a coordenação reservou para esta entrega. Se outra entrar antes com número maior, ela muda de novo.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -638,7 +638,7 @@ A tarefa interna, que o cliente não recebe na lista dele, não esconde o docume
 | 4 | Guia lida por OCR era confirmada sozinha, e o valor saía sem marca | O valor de OCR sai com `valor_conferir: leitura_incerta`, e o tipo espera uma pessoa |
 | 5 | Página com metade em imagem perdia lançamentos sem dizer | `extrato.parte_em_imagem` e o aviso "Parte da página é imagem: podem faltar lançamentos". Se a imagem passa da última linha escrita, o saldo final sai nulo |
 | 6 | PDF do banco com muitos ícones pequenos virava digitalização | Imagem pequena não cobre texto e não conta na soma |
-| 7 | A mensagem para uma conversa já transferida ficava na antiga | `conversa.escrever_no_app` percorre a cadeia e grava na que continua. Se ela foi para um setor que a pessoa não alcança, a mensagem abre outra no setor de antes, e a transferida não muda |
+| 7 | A mensagem para uma conversa já transferida ficava na antiga | `conversa.escrever_no_app` percorre a cadeia e grava na que continua. Se ela foi para um setor que a pessoa não alcança, a mensagem abre outra no setor de antes, e a transferida não muda. A equipe do setor de antes vê, no corpo da conversa nova, que o assunto foi transferido e para onde (nota interna, que não chega ao cliente) |
 | 8 | A conversa do setor era reaproveitada sem conferir a pessoa | O predicado leva `pessoa_id` |
 | 9 | Teste "a classe: em qualquer tarefa…" falhou uma vez | A espera contava um e-mail que não era da pergunta. Agora espera só os dela |
 | 10 | Este documento dizia que quem tem folha continuava a ver a guia de FGTS ligada ao DP, e que a linha provada nunca é marcada | Corrigido na seção 2.14 |
@@ -716,7 +716,7 @@ O que os quadros dizem:
 ## 3. Como rodar
 
 ```bash
-npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223230000_e2_arquivos.sql) e semente
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261224140000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
@@ -736,7 +736,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.833 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
-No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
+No CI, os três últimos rodam nos trabalhos `leitor` e `leitor-imagem`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores`, `leitor` e `leitor-imagem`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. O mesmo aconteceu com o `leitor` quando ele rodava a suíte duas vezes, na máquina e dentro da imagem (23 minutos numa rodada, 30 na outra). **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
@@ -812,6 +812,12 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **CI:** quatro trabalhos. `verificar` tem typecheck, lint, contratos, API, B2, B3 e MCP; `crm`, o `test:e6`; `conectores`, as fontes abertas e o `test:e4a`; `leitor`, o `test:e2`, a imagem e o `cfn-lint`. A preparação é a da E2, com o Python só onde se pede.
   - **O que mudou à mão:** `servidor/src/app.ts`, `b2.ts`, `package.json`, `tsconfig.json`, o `package.json` da raiz e `regras-leitura.ts`, com os dois lados mantidos. `package-lock.json` e contratos, gerados de novo.
   - **Testes:** `e2-acesso` passou a conhecer o gatilho do CRM em `documento`, que só recusa, e os cinco arquivos dele que escrevem na tabela. O catálogo passou de 300 ferramentas, e `traducao-modulos` chama todas no mesmo minuto: ali, e só ali, o limite por pessoa sobe.
+- **BE-E6 (entrada única, #91).** Oitava junção, sobre o `012d8f90`:
+  - **Migração:** a da E2 passou a `20261224140000_e2_arquivos.sql`.
+  - **Elo da transferência:** `conversa.escrever_no_app` segue `transferida_de`, que o banco calcula, e pela mesma regra de `seguirTransferencia`. `conversa_anterior_id` também liga conversas que não foram transferidas, e deixou de ser usado aqui.
+  - **O que a ferramenta grava:** a mensagem, e a conversa quando nasce. Status, prévia, hora, não lidas e aviso são de `chegouPeloApp`; a conta de não lidas que a E2 fazia saiu.
+  - **O item que a tela desenha (`extras.item`):** a mensagem da ferramenta passa pela mesma conferência das outras (`conferirCliente`), e quem monta o item é `itemDoCliente`, com o nome do cadastro e a hora do servidor. Da ferramenta vão só os anexos. A única linha da E2 fora disso é a nota interna que avisa da transferência.
+  - **O que mudou à mão:** `leitura.ts`, `perfil.ts`, `pacotes/dominio/src/index.ts` e `servidor/src/executor/cliente.ts`, com os dois lados mantidos. Contratos, gerados de novo.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. **E falta refazer a visibilidade na troca de dono:** `conversa.ligar_cliente`, `conversa.confirmar_documento` e `mensagem.mover` trocam o cliente por `update` direto. Se alguém da equipe já tinha mostrado o anexo ao cliente errado, ele chega ao certo já à vista, sem passar pela pasta nem pelo tipo. Só uma pessoa põe o cliente; integrante só tira. O CRM passa a usar `soltarDocumentosDaConversa` e a que põe o dono de volta. Os dois encaixes vão no PR pequeno depois do #67 e do #68. Proposta para o primeiro: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
@@ -881,7 +887,7 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 - falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
 - do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
 
-**A regra da conversa é uma só, a do CRM.** `conversa.responder` é a resposta do escritório (BE-E6); a do cliente é `conversa.escrever_no_app`. Ela não decide o status: grava a mensagem, e o executor chama `clienteEscreveuPeloApp`, de `@heild/crm`, a mesma regra do WhatsApp e do e-mail. A conversa que esperava o cliente volta a quem atende ou, sem responsável, a "nova"; a encerrada reabre; a que espera alguém do escritório continua esperando. A resposta já traz a conversa como ficou. **A conversa de WhatsApp ou de e-mail não recebe mensagem do app:** com o `conversa_id` dela, a resposta é `REGRA_DE_NEGOCIO`; se é a do pedido, abre outra, ligada ao mesmo pedido. A nova já nasce com cliente, pessoa e setor, e não passa pela triagem, que só olha conversa de canal.
+**A regra da conversa é uma só, a do CRM.** `conversa.responder` é a resposta do escritório (BE-E6); a do cliente é `conversa.escrever_no_app`. Ela não decide o status: grava a mensagem, e o executor chama `chegouPeloApp`, de `@heild/crm`, a entrada única do que chega pelo app: status, prévia, hora, não lidas e aviso a quem atende. A conversa que esperava o cliente volta a quem atende ou, sem responsável, a "nova"; a encerrada reabre; a que espera alguém do escritório continua esperando. A resposta já traz a conversa como ficou. **A conversa de WhatsApp ou de e-mail não recebe mensagem do app:** com o `conversa_id` dela, a resposta é `REGRA_DE_NEGOCIO`; se é a do pedido, abre outra, ligada ao mesmo pedido. A nova já nasce com cliente, pessoa e setor, e não passa pela triagem, que só olha conversa de canal.
 
 **O que a equipe vê quando o cliente escreve pelo app**, também numa conversa encerrada:
 
@@ -1024,11 +1030,11 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava, a devolução do que ele não recebeu e o aviso da ferramenta à equipe |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
-| `servidor/src/executor/executor.ts`, `banco-servidor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; a conversa que continua uma transferida, lida por `conversa_anterior_id`; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
+| `servidor/src/executor/executor.ts`, `banco-servidor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; a conversa que continua uma transferida, lida por `transferida_de`; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/resumo-documento.ts` (novo) | O que o cartão diz do documento |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
 | `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |
 | `servidor/src/agente.ts` | Liga `armazenamento.configurar` ao repasse de pastas do agente |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
-| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml`, `.github/actions/preparar/action.yml` (nova) | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint`, no trabalho `leitor`. A preparação (Node, dependências e, se pedido, o leitor) é uma ação só, usada por todos os trabalhos |
+| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml`, `.github/actions/preparar/action.yml` (nova) | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint`, no trabalho `leitor-imagem`. A preparação (Node, dependências e, se pedido, o leitor) é uma ação só, usada por todos os trabalhos |

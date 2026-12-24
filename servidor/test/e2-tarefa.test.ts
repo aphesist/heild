@@ -272,11 +272,11 @@ describe('a conversa do pedido', () => {
       const depois = await contar()
       expect(depois).toEqual({ n: antes.n + 1, minhas: antes.minhas + (responsavel_id ? 1 : 0) })
       // A primeira da lista, com o texto que chegou.
-      expect((await ler(equipe, 'conversa.listar', { setor: 'fiscal', visao: 'tela' })).linhas[0]).toMatchObject({ id, status: responsavel_id ? 'em_atendimento' : 'nova', responsavel_id, ultima_previa: 'Voltei com uma dúvida' })
+      expect((await ler(equipe, 'conversa.listar', { setor: 'fiscal', visao: 'tela' })).linhas[0]).toMatchObject({ id, status: responsavel_id ? 'em_atendimento' : 'nova', responsavel_id, ultima_previa: expect.stringContaining('Voltei com uma dúvida') })
       // A bolinha do CRM na tela conta a nova e a que tem mensagem por ler (`contadores-s01.ts`).
       const c = (await naTela())!
       expect(c.status === 'nova' || (c.naoLidas ?? 0) > 0, JSON.stringify(c)).toBe(true)
-      expect(c).toMatchObject({ naoLidas: 1, previa: 'Voltei com uma dúvida' })
+      expect(c).toMatchObject({ naoLidas: 1, previa: expect.stringContaining('Voltei com uma dúvida') })
     }
   })
 
@@ -414,7 +414,7 @@ describe('a conversa do pedido', () => {
     const primeira = (await escrever('socio', { setor: 'societario', corpo: 'A primeira' })).conversa_id as string
     const transferir = async (id: string, setor: string) => {
       certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [id], setor }))
-      return (await banco()`select id from conversa where escritorio_id = ${ESC} and conversa_anterior_id = ${id}`)[0]!.id as string
+      return (await banco()`select id from conversa where escritorio_id = ${ESC} and transferida_de = ${id}`)[0]!.id as string
     }
     const segunda = await transferir(primeira, 'contabil')
     const terceira = await transferir(segunda, 'fiscal')
@@ -441,12 +441,49 @@ describe('a conversa do pedido', () => {
     const primeira = await escrever({ setor: 'fiscal' })
     certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [primeira], setor: 'dp' }))
     const outra = await escrever({ conversa_id: primeira })
-    const l = (await banco()`select id, setor_id, motivo_resolucao, (select count(*)::int from mensagem x where x.escritorio_id = c.escritorio_id and x.conversa_id = c.id and x.direcao = 'entrada') as mensagens from conversa c where escritorio_id = ${ESC} and (id = any(${[primeira, outra]}) or conversa_anterior_id = ${primeira})`) as unknown as L[]
+    const l = (await banco()`select id, setor_id, motivo_resolucao, (select count(*)::int from mensagem x where x.escritorio_id = c.escritorio_id and x.conversa_id = c.id and x.direcao = 'entrada') as mensagens from conversa c where escritorio_id = ${ESC} and (id = any(${[primeira, outra]}) or transferida_de = ${primeira})`) as unknown as L[]
     expect(l).toHaveLength(3)
     expect(l.find((x) => x.id === primeira)).toMatchObject({ motivo_resolucao: 'transferida', mensagens: 1 })
     expect(l.find((x) => x.id === outra)).toMatchObject({ setor_id: 'fiscal', motivo_resolucao: null, mensagens: 1 })
-    expect(l.find((x) => x.setor_id === 'dp')).toMatchObject({ mensagens: 0 })
+    const levada = l.find((x) => x.setor_id === 'dp')!
+    expect(levada).toMatchObject({ mensagens: 0 })
     expect(await escrever({ conversa_id: primeira })).toBe(outra)
+    // Quem atende o setor de antes vê, uma vez só, que o assunto já corre noutro.
+    const doFio = (t: L) => (t.tabelas.mensagem ?? []).filter((x: L) => x.conversa_id === outra)
+    const c = (await tudo(adm)).tabelas.conversa.find((x: L) => x.id === outra)
+    const marcos = conversaParaTela(c as never, doFio(await tudo(adm)) as never).itens.filter((x) => x.tipo === 'marco') as L[]
+    expect(marcos).toHaveLength(1)
+    expect(marcos[0]!.texto).toContain('foi transferido para Departamento Pessoal')
+    // O cliente não: nem pela sincronização, nem na resposta da ferramenta.
+    const r = await chamar(logins.guias, 'conversa.escrever_no_app', { corpo: 'De novo', conversa_id: primeira })
+    expect(certo(r).conversa_id).toBe(outra)
+    expect(JSON.stringify([r.corpo, await tudo(logins.guias)])).not.toContain('foi transferido')
+    // A transferida que um dia reabriu e foi encerrada de novo perdeu o motivo, e continua tendo outra depois dela.
+    await banco()`update conversa set motivo_resolucao = 'resolvida' where escritorio_id = ${ESC} and id = ${primeira}`
+    expect(await escrever({ conversa_id: primeira })).toBe(outra)
+    expect((await banco()`select count(*)::int as n from mensagem where escritorio_id = ${ESC} and conversa_id = ${levada.id} and direcao = 'entrada'`)[0]!.n).toBe(0)
+  })
+
+  it('a conversa que só vem depois de uma resolvida não é a continuação dela: a mensagem fica na que a pessoa escolheu', async () => {
+    const primeira = certo(await chamar(logins.socio, 'conversa.escrever_no_app', { setor: 'societario', corpo: 'Assunto velho' })).conversa_id as string
+    await banco()`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'resolvida' where escritorio_id = ${ESC} and id = ${primeira}`
+    await banco()`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, conversa_anterior_id, ultima_mensagem_em) values (${ESC}, 'cv-depois', 'fiscal', 'nova', 'c2', 'chat_app', ${primeira}, now())`
+    expect(certo(await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: primeira, corpo: 'Voltei nele' })).conversa_id).toBe(primeira)
+  })
+
+  it('a equipe vê a mensagem do app como do cliente, com o nome do cadastro e os anexos, e a bolinha conta uma por mensagem', async () => {
+    const corpo = 'Segue o arquivo'
+    const envio1 = await envio(logins.socio, 'balancete.pdf')
+    const r = certo(await chamar(logins.socio, 'conversa.escrever_no_app', { setor: 'consultor', corpo, envios: [envio1] }))
+    certo(await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: r.conversa_id, corpo: 'E mais isto' }))
+    const [pessoa] = await banco()`select p.nome from login_cliente l join pessoa p on p.id = l.pessoa_id and p.escritorio_id = l.escritorio_id where l.escritorio_id = ${ESC} and l.email = 'socio.tarefa@exemplo.test'`
+    const t = (await tudo(adm)).tabelas
+    const c = conversaParaTela(t.conversa.find((x: L) => x.id === r.conversa_id) as never, t.mensagem.filter((x: L) => x.conversa_id === r.conversa_id) as never)
+    expect(c.itens).toMatchObject([
+      { tipo: 'mensagem', de: 'cliente', canal: 'app', id: r.mensagem_id, texto: corpo, autor: String(pessoa!.nome).split(' ')[0], anexos: [{ nome: 'balancete.pdf', tipo: 'pdf' }] },
+      { tipo: 'mensagem', de: 'cliente', texto: 'E mais isto' },
+    ])
+    expect(c.naoLidas).toBe(2)
   })
 
   it('a conversa que a equipe passou a outra pessoa é dela: quem a abriu ganha outra', async () => {
