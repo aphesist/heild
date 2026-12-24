@@ -709,13 +709,13 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       if (r.situacao !== 'estornado' && r.id_externo && retidoCerto.has(r.id)) {
         const cobriu = partes_.filter((x) => x.extras?.cobriu_antes).reduce((t, x) => t + centavos(x.valor), 0)
         // E nunca passa do que ainda está livre.
-        const livre = centavos(r.excedente) + partes_.filter((x) => x.situacao === 'nao_localizado').reduce((t, x) => t + centavos(x.valor), 0)
+        const livre = centavos(r.situacao === 'nao_localizado' ? r.valor : r.excedente) + partes_.filter((x) => x.situacao === 'nao_localizado').reduce((t, x) => t + centavos(x.valor), 0)
         retidoCerto.set(r.id, porMarca ? Math.min(livre, retidoCerto.get(r.id)!, Math.max(0, provedor! - cobriu - escrito.get(r.id)!)) : 0)
       }
       const la = [...(r.situacao === 'estornado' ? [] : [r]), ...partes_].reduce((t, x) => t + centavos(x.credito_retido), 0)
       if (r.situacao !== 'estornado') expect(la, `M14: o que está retido em ${r.id}`).toBe(retidoCerto.get(r.id) ?? 0)
     }
-    for (const x of await cobrancas()) if (x.situacao === 'paga') for (const m of [informada, contestada]) m.delete(x.id)
+    await quitadas()
     for (const x of await adm`select id, contestacao from cobranca where escritorio_id = ${ESC} and cliente_id = ${cliente} and situacao in ('emitida','paga_parcial')`) expect(!!x.contestacao, `M12: a contestação de ${x.id} que o cliente vê`).toBe(contestada.has(x.id))
     if (duvida && (await cobrancas()).find((x) => x.id === segunda.id)!.situacao === 'paga') duvida = false
     await nenhumPedido()
@@ -796,13 +796,22 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     origem.set(id, entrou_por)
     feito('baixa')
   }
+  /** Paga, a cobrança encerra a contestação e o que o cliente informou. */
+  const quitadas = async () => {
+    for (const x of await cobrancas()) if (x.situacao === 'paga') for (const m of [informada, contestada]) m.delete(x.id)
+  }
+  /** As baixas que já tinham sido devolvidas quando se disse que o provedor falava delas: esse dinheiro voltou, e trocar a resposta não o traz. */
+  const jaDevolvida = new Set<string>()
   const responder = async (qual?: 'mesmo' | 'outro') => {
     for (let i = 0; i < 4; i++) {
       const r = (await recebimentos()).find((x) => x.talvez_igual_a)
       if (!r || (!qual && s.chance(0.1))) return
       const resposta = qual ?? s.um(['mesmo', 'mesmo', 'outro'] as const)
       trilha.push(`  responde ${resposta}`)
+      const antes = (await recebimentos()).filter((x) => escrito.has(x.id) && !x.id_externo)
       if (!(await tentar(await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })))) return
+      const juntas = new Set((await recebimentos()).filter((x) => x.id_externo).map((x) => x.id))
+      for (const x of antes) if (juntas.has(x.id)) jaDevolvida[x.situacao === 'estornado' ? 'add' : 'delete'](x.id)
       feito(`responder ${resposta}`)
       // Às vezes a pessoa se corrige na hora.
       if (!fixo && !qual && s.chance(0.15)) await trocar()
@@ -1013,14 +1022,15 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const cobriu = cobertoPor(antes, r.id)
       presa.set(r.id, era! - cobriu)
       if (r.situacao === 'estornado') continue
-      const livre = r.excedente + antes.filter((x) => x.parte_de === r.id && x.situacao === 'nao_localizado').reduce((t, x) => t + x.valor, 0)
+      // A baixa que ainda não pagou nada está livre inteira.
+      const livre = (r.situacao === 'nao_localizado' ? r.valor : r.excedente) + antes.filter((x) => x.parte_de === r.id && x.situacao === 'nao_localizado').reduce((t, x) => t + x.valor, 0)
       retidoCerto.set(r.id, Math.min(livre, Math.max(0, era! - cobriu - escrito.get(r.id)!)))
     }
   }
   /** A baixa que a marca largou, e voltou, é a que a pessoa escreveu. Já devolvida com o valor que ficou de outra marca, a marca que cai não o muda: foi o que saiu. */
   const voltou = async (antes: ReturnType<typeof dinheiro>[], trocada = false) => {
     const ligadas = new Set((await recebimentos()).filter((r) => r.id_externo).map((r) => r.id))
-    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id) && (trocada || r.situacao !== 'estornado' || !presa.has(r.id))) for (const m of [presa, retidoCerto]) m.delete(r.id)
+    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id) && (r.situacao !== 'estornado' || !presa.has(r.id) || (trocada && !jaDevolvida.has(r.id)))) for (const m of [presa, retidoCerto]) m.delete(r.id)
   }
   /** Quem respondeu errado troca a resposta: a baixa volta a ser a que a pessoa escreveu, e o que o provedor disse volta a ser outro, ou o contrário. */
   const trocar = async () => {
@@ -1234,6 +1244,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     if (!r) break
     const pedir = (resposta: string) => f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })
     if ((await pedir('mesmo')).status !== 200) ok(await pedir('outro'))
+    await quitadas()
   }
   // Já voltou mais do que o provedor disse que entrou: a gestão foi avisada (M1), e não há o que devolver.
   const semNada = new Set<string>()
