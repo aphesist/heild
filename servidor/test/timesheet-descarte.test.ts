@@ -29,6 +29,12 @@ describe('descarte do item de confirmação', () => {
     expect(r.corpo.mensagem).toBe(mensagem)
   }
 
+  const migrar = async () => {
+    const sql = readFileSync(new URL('../../app/supabase/migrations/20261224120000_e7a_sem_registro_uma_vez.sql', import.meta.url), 'utf8')
+    await banco()`alter table item_confirmacao drop constraint e7a_sem_registro_uma_vez`
+    await banco().unsafe(sql)
+  }
+
   it('confirmado numa tela, "não era trabalho" na outra que não viu: recusa, e a hora segue contando', async () => {
     await item('ic-x1', '05:00', '05:30')
     expect((await usar('timesheet.confirmar', { item_id: 'ic-x1' })).status).toBe(200)
@@ -58,13 +64,73 @@ describe('descarte do item de confirmação', () => {
     expect((await ler('ic-x4')).situacao).toBe('descartado')
   })
 
-  it('a sessão do item já confirmada: o item não sai como "não era trabalho"', async () => {
-    await sessao('ss-x5', '07:00', '07:30')
-    await item('ic-x5', '07:00', '07:30', 'ss-x5')
-    expect((await usar('timesheet.confirmar', { sessao_id: 'ss-x5' })).status).toBe(200)
+  // Todas as sessões do intervalo, como estão: o que prova que fechar a pergunta não mexe em hora.
+  const horas = (de: string, ate: string) =>
+    banco()`select confianca, origem, inicio, fim, substituida_por is null as viva from sessao_trabalho where usuario_dono_id = 'u1' and inicio >= ${h(de)} and fim <= ${h(ate)} order by inicio, substituida_por nulls last`
+  const semPergunta = async (id: string, sessaoId: string) =>
+    expect(await ler(id)).toEqual({ situacao: 'confirmado', resultado: 'confirmado pela sessão', sessao_id: sessaoId })
+  const nova = async (antiga: string) => String((await banco()`select substituida_por from sessao_trabalho where id = ${antiga}`)[0]!.substituida_por)
+
+  it('confirmar a sessão direto fecha o item dela, com sugestão ou sem, e não muda hora nenhuma', async () => {
+    // O controle, sem item: o que a confirmação faz com as horas por si.
+    await sessao('ss-ctrl', '03:00', '03:30')
+    expect((await usar('timesheet.confirmar', { sessao_id: 'ss-ctrl' })).status).toBe(200)
+    const controle = (await horas('03:00', '03:30')).map((s) => [s.confianca, s.origem, s.viva, s.fim - s.inicio])
+
+    for (const [sid, iid, de, ate, sugestao] of [
+      ['ss-x5', 'ic-x5', '07:00', '07:30', true],
+      ['ss-x8', 'ic-x8', '03:30', '04:00', false],
+    ] as const) {
+      await sessao(sid, de, ate)
+      await item(iid, de, ate, sid)
+      if (!sugestao) await banco()`update item_confirmacao set sugestao = '{}'::jsonb where id = ${iid}`
+      expect((await usar('timesheet.confirmar', { sessao_id: sid })).status).toBe(200)
+      await semPergunta(iid, await nova(sid))
+      const depois = await horas(de, ate)
+      expect(depois.map((s) => [s.confianca, s.origem, s.viva, s.fim - s.inicio])).toEqual(controle)
+      await recusa('timesheet.descartar', { item_id: iid }, 'Este item já foi confirmado: o tempo segue contando.')
+      await recusa('timesheet.confirmar', { item_id: iid }, 'Este item já foi confirmado: o tempo segue contando.')
+      expect(await horas(de, ate)).toEqual(depois)
+    }
+  })
+
+  it('corrigir a sessão também fecha; confirmar pelo item leva junto o outro item da mesma sessão', async () => {
+    await sessao('ss-x9', '02:00', '02:30')
+    await item('ic-x9', '02:00', '02:30', 'ss-x9')
+    const corrigida = await usar('timesheet.confirmar', { sessao_id: 'ss-x9', partes: [{ inicio: h('02:00'), fim: h('02:20'), cliente_id: null, atividade_id: 'FIS-019', rotulo: 'corrigido' }] })
+    expect(corrigida.status, JSON.stringify(corrigida.corpo)).toBe(200)
+    await semPergunta('ic-x9', await nova('ss-x9'))
+
+    await sessao('ss-y1', '01:00', '01:30')
+    await item('ic-y1', '01:00', '01:30', 'ss-y1')
+    await item('ic-y2', '01:00', '01:30', 'ss-y1')
+    const r = await usar('timesheet.confirmar_lote', { item_ids: ['ic-y1', 'ic-y2'] })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.dados).toMatchObject({ confirmados: ['ic-y1'], recusados: [{ item_id: 'ic-y2', encerrado: true }] })
+    await semPergunta('ic-y2', await nova('ss-y1'))
+    expect((await ler('ic-y1')).situacao).toBe('confirmado')
+    expect(await contando('01:00', '01:30')).toBe(1)
+  })
+
+  it('outra pergunta aberta sobre a sessão não passa por "não era esta" já feito', async () => {
+    await sessao('ss-y3', '00:00', '00:30')
+    await item('ic-y3', '00:00', '00:30', 'ss-y3')
+    expect((await usar('timesheet.nao_era_esta', { sessao_id: 'ss-y3' })).status).toBe(200)
+    expect((await banco()`select tipo from item_confirmacao where sessao_ref_id = 'ss-y3' order by tipo`).map((i) => i.tipo)).toEqual(['nao_era_esta', 'portal'])
+  })
+
+  // Dado antigo: a sessão confirmada e a pergunta ainda aberta.
+  const reabrir = (id: string) => banco()`update item_confirmacao set situacao = 'pendente', resultado = null, sessao_id = null where id = ${id}`
+
+  it('pergunta que ficou aberta com a sessão já confirmada: não sai como "não era trabalho", e a migração a fecha', async () => {
+    await reabrir('ic-x5')
     await recusa('timesheet.descartar', { item_id: 'ic-x5' }, 'O tempo deste item já foi confirmado na sessão e segue contando.')
     expect((await ler('ic-x5')).situacao).toBe('pendente')
-    expect(await contando('07:00', '07:30')).toBe(1)
+    const antes = await horas('07:00', '07:30')
+    await migrar()
+    await semPergunta('ic-x5', await nova('ss-x5'))
+    expect(await horas('07:00', '07:30')).toEqual(antes)
+    await reabrir('ic-x5')
   })
 
   it('a sessão do item já descartada: o item fecha como "não era trabalho"', async () => {
@@ -96,9 +162,7 @@ describe('descarte do item de confirmação', () => {
     expect((await usar('timesheet.confirmar', { item_id: 'ic-x7' })).status).toBe(200)
     const confirmado = await ler('ic-x7')
     await banco()`update item_confirmacao set situacao = 'descartado', resultado = 'não era trabalho' where id = 'ic-x7'`
-    const sql = readFileSync(new URL('../../app/supabase/migrations/20261224120000_e7a_sem_registro_uma_vez.sql', import.meta.url), 'utf8')
-    await banco()`alter table item_confirmacao drop constraint e7a_sem_registro_uma_vez`
-    await banco().unsafe(sql)
+    await migrar()
     expect(await ler('ic-x7')).toEqual(confirmado)
     expect((await ler('ic-x2')).situacao).toBe('descartado')
     expect((await ler('ic-x6')).situacao).toBe('descartado')

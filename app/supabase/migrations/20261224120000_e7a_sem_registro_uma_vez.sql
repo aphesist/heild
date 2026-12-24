@@ -8,6 +8,14 @@ from public.sessao_trabalho s
 where i.situacao = 'descartado' and s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
   and s.confianca = 'confirmada' and s.substituida_por is distinct from 'descartada';
 
+-- A pergunta que ficou aberta com a sessão dela já confirmada não tinha como ser respondida: fecha como
+-- o app passa a fechar na hora da confirmação.
+update public.item_confirmacao i set situacao = 'confirmado', resultado = 'confirmado pela sessão', sessao_id = n.id
+from public.sessao_trabalho s
+join public.sessao_trabalho n on n.escritorio_id = s.escritorio_id and n.id = s.substituida_por and n.origem = 'confirmacao'
+where i.situacao in ('pendente','marcado') and s.escritorio_id = i.escritorio_id and s.id = i.sessao_ref_id
+  and s.cortada_por_sessao_id is null;
+
 -- Antes da restrição, as repetidas que já existam. Daqui para baixo só item aberto muda (vence, o que
 -- não muda hora de ninguém): o respondido fica como está, com a sessão que a pessoa gravou.
 

@@ -136,8 +136,11 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
       fora_da_jornada: s.fora_da_jornada,
     }))
     this.autorizar(ferramenta, s, {})
+    // A pergunta ligada a esta sessão se responde aqui: fecha junto, sem mexer em hora, para não ficar presa.
+    const presas = novas.length ? bancoAtual().ler('item_confirmacao').filter((i) => i.sessao_ref_id === s.id && (i.situacao === 'pendente' || i.situacao === 'marcado')) : []
     bancoAtual().transacao((tx) => {
       novas.forEach((n) => tx.gravar('sessao_trabalho', n))
+      presas.forEach((i) => tx.gravar('item_confirmacao', { ...i, situacao: 'confirmado', resultado: 'confirmado pela sessão', sessao_id: novas[0]!.id, atualizado_em: quando }))
       tx.gravar('sessao_trabalho', { ...s, substituida_por: novas[0]?.id ?? 'descartada', ao_vivo: false, atualizado_em: quando })
       registrarEvento(tx, ctx, { nome: `sessao_trabalho.${verbo === 'confirmou' ? 'confirmar' : 'corrigir'}`, ferramenta, resultado_ref: s.id, cliente_id: s.cliente_id ?? null, setor_id: s.setor_id, texto: `${nomeDoAtor(ctx.ator)} ${verbo} a sessão ${hm(s.inicio)}–${hm(s.fim)} · ${s.rotulo}` })
     })

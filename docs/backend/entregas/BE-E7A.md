@@ -544,7 +544,7 @@ where i.situacao = 'descartado' and s.confianca = 'confirmada' and s.substituida
 
 O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) não guarda `sessao_id`, não entra nessa conta e a migração não o muda.
 
-**Fica em aberto.** O item sem sugestão cuja sessão foi confirmada direto não se confirma nem se descarta: fica na lista até vencer. Recomendo, à parte, fechar o item na hora em que a sessão dele é confirmada.
+**Confirmar a sessão fecha a pergunta** (decisão da coordenação). Confirmar, corrigir ou ter a contestação aceita fecha, na mesma operação, os itens abertos ligados à sessão: `confirmado`, "confirmado pela sessão", com o `sessao_id` da sessão nova. Sem isso o item sem sugestão ficava sem resposta possível até vencer. Nenhuma hora muda por causa do fechamento. A migração fecha do mesmo jeito os que já estavam presos. Descartar a sessão direto não fecha o item: ele continua podendo ser descartado.
 
 ## Arquivos de fora da minha pasta (acréscimos)
 

@@ -97,6 +97,12 @@ async function prepararSessao(p: Preparo, id: string, outros: string[] = []) {
   await carregarDias(p.tx, p.bs, String(s.usuario_dono_id), [String(s.inicio), ...outros], e.fuso, [id])
 }
 
+/** Para quem confirma sessão, o que fecha junto: as perguntas abertas sobre ela, travadas depois da pessoa. */
+async function carregarPerguntas(p: Preparo, sessoes: string[]) {
+  const abertas = sessoes.length ? await p.tx`select * from item_confirmacao where sessao_ref_id in ${p.tx(sessoes)} and situacao in ('pendente','marcado') for update` : []
+  p.bs.carregarTabela('item_confirmacao', abertas as unknown as Registro[])
+}
+
 async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
   // A trava da pessoa antes das linhas, na mesma ordem da derivação.
   const donosDosItens = ids.length ? await p.tx`select distinct usuario_id from item_confirmacao where id in ${p.tx(ids)} and usuario_id is not null order by usuario_id` : []
@@ -112,6 +118,7 @@ async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
   const trocas = refs.length ? await p.tx`select substituida_por from sessao_trabalho where id in ${p.tx(refs)} and substituida_por is not null` : []
   const carregar = [...refs, ...trocas.map((t) => String(t.substituida_por))]
   for (const [u, quando] of donos) await carregarDias(p.tx, p.bs, u, [...quando, ...outros], e.fuso, carregar)
+  await carregarPerguntas(p, refs)
 }
 
 const arg = <T>(p: Preparo) => p.argumentos[0] as T
@@ -487,7 +494,10 @@ const prepararAlvo = async (p: Preparo) => {
   const a = arg<Alvo_ & { partes?: Parte[] }>(p)
   const inicios = (a.partes ?? []).flatMap((x) => [x.inicio, x.fim])
   if (a.item_id) await prepararItens(p, [a.item_id], inicios)
-  else if (a.sessao_id) await prepararSessao(p, a.sessao_id, inicios)
+  else if (a.sessao_id) {
+    await prepararSessao(p, a.sessao_id, inicios)
+    await carregarPerguntas(p, [a.sessao_id])
+  }
   preparado.set(a, await conferencia(p, a.partes ?? []))
 }
 
@@ -556,6 +566,11 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         // Um item de mês fechado não derruba os outros.
         if (x.e.fechadas.has(item.dia.slice(0, 7))) {
           recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
+          continue
+        }
+        // Outro item da mesma sessão, neste lote ou antes, já a confirmou e levou este junto.
+        if (item.resultado === 'confirmado pela sessão' && item.usuario_id === pessoaDoCtx(contextoAtual())) {
+          recusados.push({ item_id: id, motivo: 'O tempo deste item já foi resolvido na sessão: o item foi encerrado.', encerrado: true })
           continue
         }
         // Só se encerra o item cujo tempo foi decidido por inteiro (descartado, confirmado ou corrigido). A sessão
@@ -717,6 +732,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const [s] = await p.tx`select contestacao from sessao_trabalho where id = ${a.sessao_id}`
       const pedido = (s?.contestacao as { correcao_dados?: { inicio?: string } } | null)?.correcao_dados
       await prepararSessao(p, a.sessao_id, [a.ajuste?.inicio, pedido?.inicio].filter((i): i is string => !!i))
+      await carregarPerguntas(p, [a.sessao_id])
       preparado.set(a, await conferencia(p, [a.ajuste ?? {}]))
     },
     executar: (a: { sessao_id: string; aceita: boolean; motivo_recusa?: string; ajuste?: Ajuste }) => {

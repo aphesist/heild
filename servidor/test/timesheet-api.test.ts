@@ -369,7 +369,7 @@ describe('o que já foi confirmado não conta de novo', () => {
     await sessao('ss-d3', 'fiscal', h('10', '05:00'), h('10', '06:00'))
     await item('ic-d3', h('10', '05:00'), h('10', '06:00'), 'ss-d3')
     ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d3' }))
-    await recusa(rafael, 'timesheet.confirmar', { item_id: 'ic-d3' }, 'já foi resolvido')
+    await recusa(rafael, 'timesheet.confirmar', { item_id: 'ic-d3' }, 'já foi confirmado')
 
     await item('ic-d4', h('10', '07:00'), h('10', '08:00'))
     // O banco não deixa duas perguntas "sem registro" no mesmo horário: a segunda é de portal.
