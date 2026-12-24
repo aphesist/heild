@@ -337,12 +337,23 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
     bancoAtual().transacao((tx) => tx.gravar('item_confirmacao', { ...i, situacao: marcado ? 'marcado' : 'pendente', atualizado_em: agora() }))
   }
 
+  /** Só a pergunta aberta se responde; a recusa diz o que já valeu. */
+  exigirAberto(i: ItemConfirmacao) {
+    if (i.situacao === 'pendente' || i.situacao === 'marcado') return
+    const valeu: Partial<Record<ItemConfirmacao['situacao'], string>> = {
+      expirado: 'Este item venceu: passaram os 7 dias.',
+      confirmado: 'Este item já foi confirmado: o tempo segue contando.',
+      descartado: 'Este item já saiu como “não era trabalho”.',
+    }
+    throw new ErroRegra(valeu[i.situacao] ?? 'Este item não está aberto.')
+  }
+
   /** Confirma com a sugestão, com a alternativa ou com as partes corrigidas; cria as sessões confirmadas. */
   confirmar(id: Id, escolha: 'sugestao' | 'alternativa' | Parte[], op: OpcoesEscrita & { lote?: boolean } = {}): ItemConfirmacao {
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'confirmar o próprio tempo')
-    if (i.situacao !== 'pendente' && i.situacao !== 'marcado') throw new ErroRegra('Este item já foi resolvido.')
+    this.exigirAberto(i)
     const ref = i.sessao_ref_id ? bancoAtual().obter('sessao_trabalho', i.sessao_ref_id) : undefined
     const fim = i.fim ?? new Date(Date.parse(i.inicio) + (i.sugestao?.minutos ?? 15) * 60000).toISOString()
     const base = { inicio: ref?.inicio ?? i.inicio, fim: ref?.fim ?? fim, setor_id: i.setor_id ?? ref?.setor_id ?? 'gestao_atendimento', tarefa_id: i.sugestao?.tarefa_id ?? null }
@@ -401,8 +412,13 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'descartar o próprio tempo')
+    this.exigirAberto(i)
     if (i.sessao_ref_id) {
       const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
+      // O tempo que a pessoa já confirmou na própria sessão não sai por aqui. Trocado por lançamento ou
+      // recálculo, o item continua podendo ser descartado: é o que o app manda fazer.
+      const troca = ref?.substituida_por && !ref.cortada_por_sessao_id ? bancoAtual().obter('sessao_trabalho', ref.substituida_por) : undefined
+      if (troca?.origem === 'confirmacao') throw new ErroRegra('O tempo deste item já foi confirmado na sessão e segue contando.')
       if (ref && !ref.substituida_por) bancoAtual().transacao((tx) => tx.gravar('sessao_trabalho', { ...ref, substituida_por: 'descartada', atualizado_em: agora() }))
     }
     return this.atualizar(id, { situacao: 'descartado', resultado: 'não era trabalho' }, { ...op, ctx, ferramenta: 'timesheet.confirmar', texto: `${nomeDoAtor(ctx.ator)} marcou ${hm(i.inicio)} como "não era trabalho"` })

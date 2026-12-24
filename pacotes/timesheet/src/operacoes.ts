@@ -107,7 +107,10 @@ async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
   const refs = itens.map((i) => i.sessao_ref_id as string | null).filter((x): x is string => !!x)
   const donos = new Map<string, string[]>()
   for (const i of itens) if (i.usuario_id) donos.set(String(i.usuario_id), [...(donos.get(String(i.usuario_id)) ?? []), String(i.inicio)])
-  for (const [u, quando] of donos) await carregarDias(p.tx, p.bs, u, [...quando, ...outros], e.fuso, refs)
+  // Quem tomou o lugar da sessão do item diz se o tempo já foi confirmado, esteja em que dia estiver.
+  const trocas = refs.length ? await p.tx`select substituida_por from sessao_trabalho where id in ${p.tx(refs)} and substituida_por is not null` : []
+  const carregar = [...refs, ...trocas.map((t) => String(t.substituida_por))]
+  for (const [u, quando] of donos) await carregarDias(p.tx, p.bs, u, [...quando, ...outros], e.fuso, carregar)
 }
 
 const arg = <T>(p: Preparo) => p.argumentos[0] as T
@@ -230,7 +233,7 @@ function conferirEscolhas(ctx: Contexto, partes: Parte[], x: Conferencia, atual:
 function conferirItem(id: string, escolha: 'sugestao' | 'alternativa', partes: Parte[] | undefined, x: Conferencia, sobreposicao?: Escolha) {
   const item = repos.itensConfirmacao.obter(id)
   if (!item) return { partes, cruzam: [] as SessaoTrabalho[], ref: undefined }
-  if (item.usuario_id === pessoaDoCtx(contextoAtual()) && item.situacao !== 'pendente' && item.situacao !== 'marcado') throw new ErroRegra('Este item já foi resolvido.')
+  if (item.usuario_id === pessoaDoCtx(contextoAtual())) repos.itensConfirmacao.exigirAberto(item)
   const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
   if (ref?.substituida_por) throw new ErroRegra('O tempo deste item já foi resolvido na sessão (confirmada, corrigida ou descartada).')
   if (ref) {
@@ -663,6 +666,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (a.item_id) {
         const item = repos.itensConfirmacao.obter(a.item_id)
         const ref = item?.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
+        if (item && item.usuario_id === pessoaDoCtx(contextoAtual())) repos.itensConfirmacao.exigirAberto(item)
         if (ref && item?.usuario_id === pessoaDoCtx(contextoAtual())) {
           semContestacaoPendente(ref)
           semRecusa(ref)

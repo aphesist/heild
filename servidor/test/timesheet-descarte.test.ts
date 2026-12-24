@@ -1,0 +1,91 @@
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { api, banco, entrar, ferramenta } from './ajuda.ts'
+import '../src/timesheet.ts'
+
+/** Descartar ("não era trabalho") só vale para a pergunta aberta. */
+describe('descarte do item de confirmação', () => {
+  const app = api()
+  let t = ''
+  beforeAll(async () => {
+    t = await entrar(app, { escritorio_id: 'esc-andrade', usuario_id: 'u1' })
+  })
+  afterAll(() => app.close())
+
+  const h = (hora: string) => `2026-11-10T${hora}:00-03:00`
+  const sessao = (id: string, de: string, ate: string) =>
+    banco()`insert into sessao_trabalho (escritorio_id, id, ator_tipo, ator_id, usuario_dono_id, setor_id, rotulo, origem, inicio, fim, confianca, evidencias, pacote)
+      values ('esc-andrade', ${id}, 'pessoa', 'u1', 'u1', 'fiscal', 'medido', 'plataforma', ${h(de)}, ${h(ate)}, 'automatica', '[]', 'contabil')`
+  const item = (id: string, de: string, ate: string, ref: string | null = null) =>
+    banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, sugestao, situacao, sessao_ref_id, expira_em)
+      values ('esc-andrade', ${id}, 'u1', 'fiscal', '2026-11-10', ${h(de)}, ${h(ate)}, 'portal', ${id}, '—', ${banco().json({ rotulo: 'do item', atividade_id: 'FIS-019' })}, 'pendente', ${ref}, ${'2026-12-01T00:00:00Z'})`
+  const ler = async (id: string) => (await banco()`select situacao, resultado, sessao_id from item_confirmacao where id = ${id}`)[0]!
+  const contando = async (de: string, ate: string) =>
+    (await banco()`select count(*)::int n from sessao_trabalho where usuario_dono_id = 'u1' and confianca = 'confirmada' and substituida_por is null and inicio >= ${h(de)} and fim <= ${h(ate)}`)[0]!.n
+  const usar = (nome: string, corpo: Record<string, unknown>) => ferramenta(app, t, nome, corpo)
+  const recusa = async (nome: string, corpo: Record<string, unknown>, mensagem: string) => {
+    const r = await usar(nome, corpo)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(422)
+    expect(r.corpo.mensagem).toBe(mensagem)
+  }
+
+  it('confirmado numa tela, "não era trabalho" na outra que não viu: recusa, e a hora segue contando', async () => {
+    await item('ic-x1', '05:00', '05:30')
+    expect((await usar('timesheet.confirmar', { item_id: 'ic-x1' })).status).toBe(200)
+    const antes = await ler('ic-x1')
+    await recusa('timesheet.descartar', { item_id: 'ic-x1' }, 'Este item já foi confirmado: o tempo segue contando.')
+    expect(await ler('ic-x1')).toEqual(antes)
+    expect(await contando('05:00', '05:30')).toBe(1)
+  })
+
+  it('descartado e vencido são recusados dizendo o estado, ao descartar e ao confirmar', async () => {
+    await item('ic-x2', '05:30', '06:00')
+    expect((await usar('timesheet.descartar', { item_id: 'ic-x2' })).status).toBe(200)
+    await recusa('timesheet.descartar', { item_id: 'ic-x2' }, 'Este item já saiu como “não era trabalho”.')
+    await recusa('timesheet.confirmar', { item_id: 'ic-x2' }, 'Este item já saiu como “não era trabalho”.')
+
+    await item('ic-x3', '06:00', '06:30')
+    await banco()`update item_confirmacao set situacao = 'expirado' where id = 'ic-x3'`
+    await recusa('timesheet.descartar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
+    await recusa('timesheet.confirmar', { item_id: 'ic-x3' }, 'Este item venceu: passaram os 7 dias.')
+    expect((await ler('ic-x3')).situacao).toBe('expirado')
+  })
+
+  it('o marcado ainda se descarta', async () => {
+    await item('ic-x4', '06:30', '07:00')
+    expect((await usar('timesheet.marcar', { item_id: 'ic-x4', marcado: true })).status).toBe(200)
+    expect((await usar('timesheet.descartar', { item_id: 'ic-x4' })).status).toBe(200)
+    expect((await ler('ic-x4')).situacao).toBe('descartado')
+  })
+
+  it('a sessão do item já confirmada: o item não sai como "não era trabalho"', async () => {
+    await sessao('ss-x5', '07:00', '07:30')
+    await item('ic-x5', '07:00', '07:30', 'ss-x5')
+    expect((await usar('timesheet.confirmar', { sessao_id: 'ss-x5' })).status).toBe(200)
+    await recusa('timesheet.descartar', { item_id: 'ic-x5' }, 'O tempo deste item já foi confirmado na sessão e segue contando.')
+    expect((await ler('ic-x5')).situacao).toBe('pendente')
+    expect(await contando('07:00', '07:30')).toBe(1)
+  })
+
+  it('a sessão do item já descartada: o item fecha como "não era trabalho"', async () => {
+    await sessao('ss-x6', '07:30', '08:00')
+    await item('ic-x6', '07:30', '08:00', 'ss-x6')
+    expect((await usar('timesheet.descartar', { sessao_id: 'ss-x6' })).status).toBe(200)
+    expect((await usar('timesheet.descartar', { item_id: 'ic-x6' })).status).toBe(200)
+    expect((await ler('ic-x6')).situacao).toBe('descartado')
+  })
+
+  it('a migração devolve a "confirmado" o item descartado depois de confirmado, e não mexe no resto', async () => {
+    await item('ic-x7', '04:00', '04:30')
+    expect((await usar('timesheet.confirmar', { item_id: 'ic-x7' })).status).toBe(200)
+    const confirmado = await ler('ic-x7')
+    await banco()`update item_confirmacao set situacao = 'descartado', resultado = 'não era trabalho' where id = 'ic-x7'`
+    const sql = readFileSync(new URL('../../app/supabase/migrations/20261224120000_e7a_sem_registro_uma_vez.sql', import.meta.url), 'utf8')
+    await banco()`alter table item_confirmacao drop constraint e7a_sem_registro_uma_vez`
+    await banco().unsafe(sql)
+    expect(await ler('ic-x7')).toEqual(confirmado)
+    expect((await ler('ic-x2')).situacao).toBe('descartado')
+    expect((await ler('ic-x6')).situacao).toBe('descartado')
+    expect(await contando('04:00', '04:30')).toBe(1)
+  })
+})

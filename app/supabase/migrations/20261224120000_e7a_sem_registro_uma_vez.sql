@@ -1,8 +1,15 @@
 -- O mesmo intervalo não vira duas perguntas "sem registro" abertas da mesma pessoa. A derivação já
 -- desconta o que está em outro item; aqui o banco garante, seja qual for a ordem das escritas.
 
--- Antes da restrição, as repetidas que já existam. Só item aberto muda (vence, o que não muda hora de
--- ninguém): o confirmado e o descartado ficam como estão, com a sessão que a pessoa gravou.
+-- O item que ficou "não era trabalho" depois de confirmado (o descarte aceitava item já respondido):
+-- a sessão confirmada segue contando, então o item volta a dizer isso. Nenhuma hora muda.
+update public.item_confirmacao i set situacao = 'confirmado', resultado = concat_ws(' ', s.atividade_id, s.rotulo)
+from public.sessao_trabalho s
+where i.situacao = 'descartado' and s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
+  and s.confianca = 'confirmada' and s.substituida_por is distinct from 'descartada';
+
+-- Antes da restrição, as repetidas que já existam. Daqui para baixo só item aberto muda (vence, o que
+-- não muda hora de ninguém): o respondido fica como está, com a sessão que a pessoa gravou.
 
 -- 1. A pergunta aberta que outra, já respondida, cobre por inteiro.
 update public.item_confirmacao a set situacao = 'expirado'
