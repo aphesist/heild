@@ -4,7 +4,7 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { FOTO_POR_LER, fotografiaVazia } from './navegador'
-import { comecarDecisao, decisaoEmCurso, type DecisaoEmCurso } from '../continuar'
+import { comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type DuvidaDaDecisao } from '../continuar'
 import { concluirSaida, contaGuardada } from '../sessao-guardada'
 import { ErroRegra } from '../permissoes/autorizar'
 import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoParada, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
@@ -90,6 +90,8 @@ interface ItemFila {
   reler?: boolean
   /** O efeito de uma decisão de cartão, feito junto com ela na tela: a chave da decisão. Sem ela, não vai. */
   decorre?: string
+  /** A decisão de que decorre foi ao servidor e a resposta se perdeu: não vai, nem se perde, até se ler o cartão. */
+  duvida?: DuvidaDaDecisao
   /** Decisão ou correção de cartão: a sessão da tela em que foi feita. Só vai nela. */
   decidida?: string
   /** Correção de cartão: como ele estava antes. Se ela para, a tela volta a mostrar o que vale. */
@@ -328,6 +330,12 @@ interface Saida {
 /** Decidir um cartão: vai na hora ou não vai. Depois, o cartão pode ser outro. (Aprovar ou recusar o lote de pagamento decide o cartão dele.) */
 const DECIDE_CARTAO = new Set(['aprovacao.decidir', 'cartoes.decidir', 'bpo.lotes.aprovar', 'bpo.lotes.recusar'])
 const ehDecisao = ({ comando: c }: ItemFila) => (c.tipo === 'linhas' ? c.gravar.some((l) => l.tabela === 'cartao_aprovacao' && (l.linha as Registro & { decidido_em?: string | null }).decidido_em) : DECIDE_CARTAO.has(rotuloDe(c)))
+/** O cartão e o que se pediu para ele. O id sai das linhas que a escrita mexe, como o resto da fila. */
+const decisaoDe = ({ comando: c, toca }: ItemFila): DuvidaDaDecisao | null => {
+  const cartao = c.tipo === 'ferramenta' && typeof c.entrada.cartao_id === 'string' ? c.entrada.cartao_id : toca?.find((k) => k.startsWith('cartao_aprovacao '))?.slice('cartao_aprovacao '.length)
+  const pedido = c.tipo === 'ferramenta' ? c.entrada.decisao : c.tipo === 'operacao' ? (c.operacao === 'cartoes.decidir' ? c.argumentos[1] : c.operacao === 'bpo.lotes.recusar' ? 'recusado' : 'aprovado') : (c.gravar.find((l) => l.tabela === 'cartao_aprovacao')?.linha as { status?: string } | undefined)?.status
+  return cartao && typeof pedido === 'string' ? { cartao, aprovar: pedido !== 'recusado' } : null
+}
 /** A correção que uma pessoa faz no cartão antes de decidir. (O integrante que prepara o cartão de novo não corrige: refaz.) */
 const ehCorrecao = ({ comando: c, ator }: ItemFila) => ator.tipo === 'pessoa' && c.tipo === 'ferramenta' && c.ferramenta === 'cartao.atualizar' && 'argumentos' in ((c.entrada.campos ?? {}) as object)
 /** Vai na hora ou não vai. */
@@ -405,11 +413,18 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (ehDecisao(item)) {
       const efeitos = lerFila(item.escritorio).filter((x) => x.decorre === item.chave && !x.recusa)
       efeitos.forEach((x) => x.toca?.forEach((k) => desfeitas.add(k)))
-      if (efeitos.length) tirarDaFila(item.escritorio, efeitos.map((x) => x.chave))
-      // O efeito que ainda espera um serviço ou um tempo fica sabendo.
+      // A resposta se perdeu: o servidor pode ter gravado a decisão, e aí os efeitos dela têm de ir. Quem diz é o cartão.
+      const duvida = dita.talvez ? decisaoDe(item) : null
       const d = emAndamento.get(item.chave)
-      if (d) d.parou = true
-      emAndamento.delete(item.chave)
+      if (duvida) {
+        efeitos.forEach((x) => trocarNaFila({ ...x, duvida }))
+        if (d) d.duvida = duvida
+      } else {
+        if (efeitos.length) tirarDaFila(item.escritorio, efeitos.map((x) => x.chave))
+        // O efeito que ainda espera um serviço ou um tempo fica sabendo.
+        if (d) d.parou = true
+        emAndamento.delete(item.chave)
+      }
     }
     if (ehCorrecao(item)) {
       // A decisão que vinha atrás aprovava o cartão corrigido: sem a correção, seria outra.
@@ -434,6 +449,40 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }
     // A leitura que desfaz pode demorar (sem rede), e quem decidisse agora aprovaria o que a tela mostra, e não o que vale.
     if (eram.size && naTela(escritorio)) banco!.aplicarDoServidor([...eram.values()])
+  }
+  /**
+   * A decisão foi ao servidor e a resposta se perdeu. Ela não vai de novo; os efeitos esperam aqui até se ler o cartão:
+   * se ele está decidido por esta pessoa, como ela pediu, vão; senão, saem. Lança se não deu para ler (a fila tenta de novo).
+   */
+  const conferirDuvidas = async (de: number, escritorio: Id) => {
+    const emDuvida = esperamOCartao(escritorio)
+    if (!emDuvida.length) return
+    const r = await pedirComo(de, escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2', undefined, {}, prazoDeLeitura())
+    if (de !== sessao) return
+    if (r.status !== 200) throw new ErroAdaptador('api', `Não li os cartões da decisão sem resposta (${r.status}).`, SEM_RESPOSTA)
+    const tabelas = (r.json.tabelas ?? {}) as { cartao_aprovacao?: (Registro & { status?: string; decidido_por?: string | null })[]; usuario?: (Registro & { nome?: string })[] }
+    for (const chave of new Set(emDuvida.map((x) => x.decorre!))) {
+      const meus = emDuvida.filter((x) => x.decorre === chave)
+      const { duvida, ator } = meus[0]
+      const c = tabelas.cartao_aprovacao?.find((l) => l.id === duvida!.cartao)
+      const conta = contaDe(ator)
+      const eu = [conta, tabelas.usuario?.find((u) => u.id === conta)?.nome, 'nome' in ator ? ator.nome : null].filter(Boolean)
+      const valeu = !!c && eu.includes(c.decidido_por) && (c.status === 'recusado' ? !duvida!.aprovar : duvida!.aprovar && (c.status === 'aprovado' || c.status === 'editado_e_aprovado'))
+      const d = emAndamento.get(chave)
+      if (valeu) meus.forEach(({ duvida: _lida, ...x }) => trocarNaFila(x))
+      else tirarDaFila(escritorio, meus.map((x) => x.chave))
+      if (d) {
+        delete d.duvida
+        d.parou = !valeu
+        emAndamento.delete(chave)
+      }
+      // O aviso que ninguém leu ainda já pode dizer o que houve.
+      const aviso = lerFila(escritorio).find((x) => x.chave === chave && x.recusa)
+      if (!aviso || mostrando.has(chave)) continue
+      if (valeu) tirarDaFila(escritorio, [chave])
+      else guardarAviso(aviso, 'o servidor não gravou a decisão', { pessoa: decisaoParada(aviso.oque) })
+    }
+    if (naTela(escritorio)) mostrarPendentes(escritorio)
   }
   const DE_OUTRA_HORA = 'a decisão é de uma sessão que já acabou'
   /** As decisões feitas aqui que ainda não tiveram resposta. */
@@ -581,7 +630,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return trouxe
   }
   /** O que ainda falta mandar por esta aba (a recusada só espera o aviso, e a de outra conta espera por ela). */
-  const porMandar = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && podeSair(x))
+  const porMandar = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && !x.duvida && podeSair(x))
+  const esperamOCartao = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && !!x.duvida && podeSair(x))
   /** Outra conta entrou: o que a anterior deixou sai da fila desta aba, e fica guardado até ela voltar, nesta ou em outra. */
   const separarAsAlheias = (escritorio: Id) => {
     if (banco?.escritorioId !== escritorio || semArmazenamento.has(escritorio)) return
@@ -836,10 +886,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     separarAsAlheias(escritorio)
     // O que veio de outra aba aparece antes de ir, seja qual for o envio que o trouxe.
     if ((await adotar(escritorio)) && naTela(escritorio)) mostrarPendentes(escritorio)
+    await conferirDuvidas(nascer(), escritorio)
     for (;;) {
       // Olha de novo a cada uma: a conta pode ter trocado enquanto a anterior ia.
       const de = nascer()
-      const proximo = lerFila(escritorio).find((x) => !x.recusa && podeSair(x))
+      const proximo = porMandar(escritorio)[0]
       if (!proximo || (geracao.get(escritorio) ?? 0) !== minha) return
       if (naoEspera(proximo) && (proximo.decidida !== nomeDaSessao() || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
         pararDecisoes(escritorio, (x) => x.chave === proximo.chave, proximo.decidida === nomeDaSessao() ? 'sem rede' : DE_OUTRA_HORA)
@@ -1527,7 +1578,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (!escritorio) return
       await Promise.race([emSerie(() => enviarFila(escritorio)).catch(() => undefined), new Promise((r) => setTimeout(r, PRAZO_DE_ESCOAR_MS))])
     },
-    faltaEnviar: () => (banco?.escritorioId ? porMandar(banco.escritorioId).filter((x) => !x.silenciosa).length : 0) + chamadasAndando,
+    faltaEnviar: () => (banco?.escritorioId ? [...porMandar(banco.escritorioId), ...esperamOCartao(banco.escritorioId)].filter((x) => !x.silenciosa).length : 0) + chamadasAndando,
 
     simulacao: () => simulacao,
 
@@ -1561,6 +1612,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           return pedirDelta(escritorio)
         }
         if (d) item.decorre = d.chave
+        if (d?.duvida) item.duvida = d.duvida
       }
       // A sessão da tela só responde pelo que é de quem está nela. O que chega em nome de outra conta (algo que ela
       // deixou para depois) não leva este carimbo: sem ele nada sai, e a escrita espera a dona voltar.

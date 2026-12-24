@@ -730,6 +730,138 @@ describe('decisão de cartão não vai depois', () => {
     expect(escritas()).toEqual([])
   }, 15_000)
 
+  describe('o servidor gravou a decisão e a resposta se perdeu', () => {
+    const efeitos = () => pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito-')).map((p) => `${p.quem} ${/efeito-\w+/.exec(JSON.stringify(p.corpo))![0]}`)
+    /** O pedido chega ao servidor, e a rede cai na volta. `gravou`: como o cartão ficou lá. */
+    const perderAResposta = (gravou: Record<string, unknown> | null) => {
+      const original = globalThis.fetch
+      vi.stubGlobal('fetch', async (url: string, o: { body?: string }) => {
+        const r = await original(url, o as never)
+        if (!/aprovacao\.decidir/.test(url) && !(o.body ?? '').includes('cartoes.decidir')) return r
+        if (gravou) doServidor = { cartao_aprovacao: [cartao((gravou.id as string) ?? 'ct-1', gravou)] }
+        throw new TypeError('caiu na volta')
+      })
+      return () => void vi.stubGlobal('fetch', original)
+    }
+    const DELA = { status: 'aprovado', decidido_por: 'u1', decidido_em: '2026-11-01T10:00:00.000Z' }
+    const decidirComEfeito = () => {
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      repos.telas.lembrar('efeito-a', 'feito')
+    }
+    afterEach(() => void vi.stubGlobal('fetch', fetchSurdo))
+    /** A tentativa que falhou já acabou, e o que a decisão fez está à espera do cartão. */
+    const emDuvida = () => ate(() => guardado().includes('duvida'))
+
+    it.each([
+      ['o cartão está aprovado por ela: o efeito vai, uma vez, e a decisão não se repete', DELA, ['u1 efeito-a']],
+      ['corrigido e aprovado por ela: também', { ...DELA, status: 'editado_e_aprovado' }, ['u1 efeito-a']],
+      ['o cartão continua pendente: o efeito não vai', null, []],
+      ['outra pessoa decidiu antes: o efeito não vai', { ...DELA, decidido_por: 'u2' }, []],
+      ['ela mesma tinha recusado em outra aba: o efeito não vai', { ...DELA, status: 'recusado' }, []],
+    ])('%s', async (_, gravou, vao) => {
+      const voltar = perderAResposta(gravou)
+      decidirComEfeito()
+      expect(await emDuvida()).toBe(true)
+      voltar()
+      expect(await ate(() => !guardado().includes('duvida'), 9000)).toBe(true)
+      await pausa(500)
+      expect(efeitos()).toEqual(vao)
+      expect(decisoes()).toHaveLength(1)
+      expect(guardado()).not.toContain('efeito-a')
+    }, 20_000)
+
+    it('o cartão que só a tela tinha: o mesmo', async () => {
+      const voltar = perderAResposta({ id: 'k-9', ...DELA, status: 'recusado' })
+      repos.cartoes.decidir('k-9', 'recusado', { criarSeFaltar: { resumo_humano: 'Cobrar a Oficina' } })
+      repos.telas.lembrar('efeito-k', 'feito')
+      expect(await emDuvida()).toBe(true)
+      voltar()
+      expect(await ate(() => efeitos().length > 0, 9000)).toBe(true)
+      expect(efeitos()).toEqual(['u1 efeito-k'])
+      expect(decisoes()).toHaveLength(1)
+    }, 20_000)
+
+    it('ela sai na dúvida e outra entra: nada vai pela outra, e na volta o efeito vai por ela', async () => {
+      const voltar = perderAResposta(DELA)
+      decidirComEfeito()
+      expect(await emDuvida()).toBe(true)
+      passar('u2')
+      voltar()
+      await pausa(2500)
+      expect(efeitos()).toEqual([])
+      passar('u1')
+      expect(await ate(() => efeitos().length > 0, 9000)).toBe(true)
+      await pausa(300)
+      expect(efeitos()).toEqual(['u1 efeito-a'])
+      expect(decisoes()).toHaveLength(1)
+    }, 25_000)
+
+    it('a sessão acaba com a decisão no caminho: o efeito também espera o cartão', async () => {
+      segurar = (p) => (p.caminho.endsWith('aprovacao.decidir') ? { json: { resultado: 'ok', dados: {} } } : null)
+      decidirComEfeito()
+      expect(await ate(() => presos.length > 0)).toBe(true)
+      doServidor = { cartao_aprovacao: [cartao('ct-1', DELA)] }
+      passar('u2')
+      segurar = null
+      presos.splice(0).forEach((f) => f())
+      await pausa(1500)
+      expect(efeitos()).toEqual([])
+      passar('u1')
+      expect(await ate(() => efeitos().length > 0, 9000)).toBe(true)
+      expect(efeitos()).toEqual(['u1 efeito-a'])
+      expect(decisoes()).toHaveLength(1)
+    }, 25_000)
+
+    it('a aba fecha na dúvida: a próxima confere o cartão e leva o efeito', async () => {
+      const voltar = perderAResposta(DELA)
+      const nossa = Object.keys(local).find((k) => k.startsWith('heild:fila-api:'))
+      decidirComEfeito()
+      expect(await emDuvida()).toBe(true)
+      const chave = nossa ?? Object.keys(local).find((k) => k.startsWith('heild:fila-api:') && local[k].includes('duvida'))!
+      const fila = local.getItem(chave)!
+      local.removeItem(chave)
+      voltar()
+      local.setItem('heild:fila-api:esc-1:fechada', fila)
+      repos.telas.lembrar('outra', 1)
+      expect(await ate(() => efeitos().length > 0, 9000)).toBe(true)
+      await pausa(300)
+      expect(efeitos()).toEqual(['u1 efeito-a'])
+      expect(decisoes()).toHaveLength(1)
+    }, 20_000)
+
+    it.each([
+      [DELA, ['u1 efeito-tarde']],
+      [null, []],
+    ])('o efeito que só fica pronto na dúvida segue o cartão (%o)', async (gravou, vao) => {
+      const { efeitoDaDecisao } = await import('../../app/src/nucleo/continuar')
+      const voltar = perderAResposta(gravou)
+      let chegou = () => {}
+      const servico = new Promise<void>((ok) => (chegou = ok))
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      void servico.then(efeitoDaDecisao(() => repos.telas.lembrar('efeito-tarde', 'x')))
+      expect(await ate(() => guardado().includes('sua decisão'))).toBe(true)
+      chegou()
+      await pausa(100)
+      voltar()
+      expect(await ate(() => !guardado().includes('duvida'), 9000)).toBe(true)
+      await pausa(1500)
+      expect(efeitos()).toEqual(vao)
+    }, 20_000)
+  })
+
+  it('o efeito que esperava um serviço não sai pela conta de quem entrou', async () => {
+    const { efeitoDaDecisao } = await import('../../app/src/nucleo/continuar')
+    let chegou = () => {}
+    const servico = new Promise<void>((ok) => (chegou = ok))
+    repos.cartoes.decidir('ct-1', 'aprovado')
+    void servico.then(efeitoDaDecisao(() => repos.telas.lembrar('efeito-servico', 'x')))
+    expect(await ate(() => decisoes().length === 1 && !guardado().includes('aprovacao.decidir'))).toBe(true)
+    passar('u2')
+    chegou()
+    await pausa(500)
+    expect(pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito-servico'))).toEqual([])
+  })
+
   it('a que a página anterior deixou não vai com a nova', async () => {
     const outra = 'heild:fila-api:esc-1:fechada'
     local.setItem(outra, JSON.stringify([{ escritorio: ESC, chave: 'k-1', ator: { tipo: 'pessoa', usuario_id: 'u1' }, sessao: 'fechada 3', feita_em: Date.now(), oque: 'o cartão “Enviar o DAS à Padaria”', comando: { tipo: 'ferramenta', ferramenta: 'aprovacao.decidir', entrada: { cartao_id: 'ct-1', decisao: 'aprovado' }, ids: [] } }]))

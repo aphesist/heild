@@ -35,6 +35,13 @@ export function aoEncerrarContinuacoes(f: () => void): () => void {
 export interface DecisaoEmCurso {
   chave: string
   parou: boolean
+  /** Foi ao servidor e a resposta não chegou: o que ela faz espera a leitura do cartão dizer se valeu. */
+  duvida?: DuvidaDaDecisao
+}
+/** O que se pediu, para reconhecer no cartão que o servidor devolver. */
+export interface DuvidaDaDecisao {
+  cartao: string
+  aprovar: boolean
 }
 let emCurso: DecisaoEmCurso | null = null
 /** A decisão que a tela está fazendo agora: o que ela escreve neste passo é efeito dela, e só vale se ela valer. */
@@ -57,12 +64,13 @@ export function comDecisao(d: DecisaoEmCurso | null, f: () => void) {
   }
 }
 /**
- * O efeito que espera um serviço ou um tempo para acontecer, preso à decisão de agora: se ela não valeu, ele não roda.
- * Sem decisão em curso, é a própria função.
+ * O efeito que espera um serviço ou um tempo para acontecer, preso à decisão de agora: se ela não valeu, ou se a sessão
+ * de quem decidiu acabou, ele não roda. Sem decisão em curso, é a própria função.
  */
 export function efeitoDaDecisao<A extends unknown[]>(f: (...a: A) => void): (...a: A) => void {
   const d = emCurso
-  return d ? (...a) => void (d.parou || comDecisao(d, () => f(...a))) : f
+  const de = sessao
+  return d ? (...a) => void (d.parou || de !== sessao || comDecisao(d, () => f(...a))) : f
 }
 
 /** `setTimeout` da sessão. O id serve para `clearTimeout`. O que `f` escreve continua sendo da decisão que a adiou. */
