@@ -51,24 +51,30 @@ export interface A1DeTeste {
   segredos: string[]
 }
 
-/** `marcado`: diz que é de autoridade, mas sem poder assinar outros. */
-type Papel = 'cliente' | 'servidor' | 'autoridade' | 'marcado'
-export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; /** O que um banco emite para a conta. */ do_banco?: Papel; /** O A1 que não serve para se apresentar. */ como?: Papel; /** O arquivo traz, antes, outro certificado da mesma chave, com esta validade. */ junto_de?: { de: Date; ate: Date }; resumo?: 'sha1' | 'md5'; senha?: string | null; bits?: number; impostor?: boolean; iteracoes?: number }): A1DeTeste {
+/** `marcado`: diz que é de autoridade, mas sem poder assinar outros. `email`: só assina e-mail. */
+type Papel = 'cliente' | 'servidor' | 'autoridade' | 'marcado' | 'email'
+const paraTitular = (cnpj: string) => ({ id: '2.5.29.17', value: asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', cnpj)]) })
+const usosDe = (papel: Papel, do_banco: boolean) => [
+  { name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true, keyCertSign: papel === 'autoridade' },
+  { name: 'extKeyUsage', clientAuth: papel !== 'servidor' && papel !== 'email', ...(papel === 'servidor' || (do_banco && papel !== 'email') ? { serverAuth: true } : { emailProtection: true }) },
+  ...(papel === 'autoridade' || papel === 'marcado' ? [{ name: 'basicConstraints', cA: true }] : []),
+]
+export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; /** O que um banco emite para a conta. */ do_banco?: Papel; /** O A1 que não serve para se apresentar. */ como?: Papel; /** O arquivo traz, antes, outro certificado da mesma chave, com esta validade, deste papel, deste CNPJ ou assinado por si mesmo. */ junto_de?: { de?: Date; ate?: Date; como?: Papel; cnpj?: string; de_si?: boolean }; resumo?: 'sha1' | 'md5'; senha?: string | null; bits?: number; impostor?: boolean; iteracoes?: number }): A1DeTeste {
   const ac = o.do_banco ? AC_BANCO : o.impostor ? acImpostora() : AC_TESTE
   const senha = o.senha === undefined ? `senha-secreta-${Math.random().toString(36).slice(2, 10)}` : o.senha
-  const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
-  const papel = o.como ?? o.do_banco ?? 'cliente'
-  const dados = {
+  const dados = (cnpj: string, papel: Papel) => ({
     org: o.do_banco && 'CONTA DE TESTE',
-    cn: o.sem_icp || o.do_banco ? (o.nome ?? 'servidor qualquer') : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
+    cn: o.sem_icp || o.do_banco ? (o.nome ?? 'servidor qualquer') : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${cnpj}`,
     emissor: ac,
     de: o.de,
     ate: o.ate,
     bits: o.bits,
-    extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true, keyCertSign: papel === 'autoridade' }, { name: 'extKeyUsage', clientAuth: papel !== 'servidor', ...(o.do_banco || papel === 'servidor' ? { serverAuth: true } : { emailProtection: true }) }, ...(papel === 'autoridade' || papel === 'marcado' ? [{ name: 'basicConstraints', cA: true }] : []), ...(o.sem_icp || o.do_banco ? [] : [{ id: '2.5.29.17', value: san }])],
-  }
-  const t = certificado({ ...dados, resumo: o.resumo })
-  const outro = o.junto_de ? [certificado({ ...dados, ...o.junto_de, par: t.par }).cert] : []
+    extensoes: [...usosDe(papel, Boolean(o.do_banco)), ...(o.sem_icp || o.do_banco ? [] : [paraTitular(cnpj)])],
+  })
+  const papel = o.como ?? o.do_banco ?? 'cliente'
+  const t = certificado({ ...dados(o.cnpj, papel), resumo: o.resumo })
+  const j = o.junto_de
+  const outro = j ? [certificado({ ...dados(j.cnpj ?? o.cnpj, j.como ?? papel), par: t.par, de: j.de, ate: j.ate, ...(j.de_si ? { emissor: undefined } : {}) }).cert] : []
   const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [...outro, t.cert, ac.cert], senha as string, { algorithm: o.algoritmo ?? '3des', ...(o.iteracoes ? { count: o.iteracoes } : {}) })
   const pem = pki.privateKeyToPem(t.chave)
   const miolo = pem.split('\n').filter((l) => !l.startsWith('-') && l.trim().length > 20).map((l) => l.trim())

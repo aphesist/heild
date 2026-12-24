@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { mesmaRaizDeCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, PAPEL_DEPOSITO, papelDe, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
-import { cadeiaConfiavel } from './cadeia.ts'
+import { conferirCadeia } from './cadeia.ts'
 import { cartaoAutoriza } from './cartao.ts'
 import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoDoToken, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
 import { carteiraDe, emDia, exigirPessoa, NOME_DO_TIPO, publica } from './credenciais.ts'
@@ -57,6 +57,8 @@ const SEM_DESFECHO_MS = 10 * 60_000
 const CABECALHO = /^[A-Za-z0-9-]{1,60}$/
 /** O relógio de quem emitiu pode estar adiantado: até aqui, "ainda não vale" é só diferença de relógio. */
 const FOLGA_DO_RELOGIO_MS = 60 * 60_000
+/** O 403 repetido derruba o token no máximo uma vez neste intervalo, por credencial. */
+const ENTRE_QUEDAS_MS = 10 * 60_000
 /** O token fica guardado no máximo isto, diga o fornecedor o que disser. */
 const TOKEN_ATE_S = 3_600
 const CAMPO = /^[a-z][a-z0-9_]{0,39}$/
@@ -79,8 +81,8 @@ export class Cofre {
   readonly #tokens = new Map<string, { token: string; ate: number }>()
   /** O pedido de token em andamento: quem chega no meio espera por ele, em vez de pedir outro. */
   readonly #pedindo = new Map<string, Promise<string>>()
-  /** Quantas vezes seguidas o fornecedor respondeu 403 a cada credencial. */
-  readonly #negados = new Map<string, number>()
+  /** Por credencial: quantos 403 seguidos o fornecedor respondeu, e quando eles derrubaram o token pela última vez. */
+  readonly #negados = new Map<string, { seguidos: number; caiu_em: number }>()
 
   constructor(o: OpcoesCofre) {
     const erros = [...o.politicas].flatMap(([id, p]) => errosDaPolitica(id, p))
@@ -112,16 +114,11 @@ export class Cofre {
       if (carteira && cliente_id && !carteira.includes(cliente_id)) throw new ErroPermissao('credencial.vincular', 'Esse cliente não está na sua carteira.')
     }
 
-    let segredo: Segredo
-    let dados: Awaited<ReturnType<typeof abrirPfx>>['dados'] | null = null
+    let segredo: Segredo | null = null
+    const abertos = 'pfx' in d ? await abrirPfx(d.pfx, d.senha) : []
+    let dados: Awaited<ReturnType<typeof abrirPfx>>[number]['dados'] | null = null
     let doFornecedor: Awaited<ReturnType<typeof abrirCertificadoDoFornecedor>>['dados'] | null = null
-    if ('pfx' in d) {
-      const r = await abrirPfx(d.pfx, d.senha)
-      dados = r.dados
-      this.#emDia(dados)
-      if (this.#o.autoridades !== 'dispensada' && !cadeiaConfiavel(r.aberto.certificados_pem, this.#o.autoridades, this.agora())) throw new ErroCofre('CERTIFICADO_NAO_E_ICP', 'Este certificado não foi emitido por uma autoridade da ICP-Brasil. Envie o A1 que a certificadora entregou.')
-      segredo = { forma: 'certificado', ...r.aberto }
-    } else {
+    if (!('pfx' in d)) {
       for (const [k, v] of Object.entries(d.campos)) if (!CAMPO.test(k) || !v || v.length > 20_000) throw new ErroHeild('ENTRADA_INVALIDA', 'Um dos campos da credencial é inválido.', 'campos')
       const politica = this.#o.politicas.get(d.destino)
       if (!politica || !Object.values(politica.capacidades).some((c) => c.tipos.includes(d.tipo))) throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não usa esse tipo de credencial.', 'destino')
@@ -150,10 +147,10 @@ export class Cofre {
       const [e] = await tx`select razao_social as nome, cnpj as documento from escritorio where id = escritorio_atual()`
       return e as unknown as { nome: string; documento: string }
     })
-    if (dados) {
-      // CNPJ confere pela raiz (o certificado da matriz serve às filiais); CPF, inteiro.
-      const confere = mesmaRaizDeCnpj(titular.documento, dados.titular_documento) || soDocumento(titular.documento) === dados.titular_documento
-      if (!confere) throw new ErroCofre('TITULAR_NAO_CONFERE', `O certificado é de ${dados.titular_nome}, e não de ${titular.nome}.`)
+    if (!segredo) {
+      const a1 = this.#escolher(abertos, titular)
+      dados = a1.dados
+      segredo = { forma: 'certificado', ...a1.aberto }
     }
 
     // A credencial vale até a primeira data que chegar: a do certificado ou a que veio dita.
@@ -192,6 +189,29 @@ export class Cofre {
     }
   }
 
+  /** O primeiro que passa em tudo. Se nenhum passa, a recusa é a do primeiro, que é o melhor deles. */
+  #escolher(abertos: Awaited<ReturnType<typeof abrirPfx>>, titular: { nome: string; documento: string }) {
+    let recusa: unknown
+    for (const x of abertos)
+      try {
+        this.#conferirA1(x, titular)
+        return x
+      } catch (e) {
+        recusa ??= e
+      }
+    throw recusa
+  }
+
+  #conferirA1({ aberto, dados }: Awaited<ReturnType<typeof abrirPfx>>[number], titular: { nome: string; documento: string }) {
+    this.#emDia(dados)
+    const cadeia = this.#o.autoridades === 'dispensada' ? 'ok' : conferirCadeia(aberto.certificados_pem, this.#o.autoridades, this.agora())
+    if (cadeia === 'assinatura_fraca') throw new ErroCofre('PFX_INVALIDO', 'Este certificado, ou o da autoridade que o emitiu, foi assinado com um método antigo (SHA-1 ou MD5), que não prova mais quem o emitiu. Peça um A1 novo à certificadora.')
+    if (cadeia !== 'ok') throw new ErroCofre('CERTIFICADO_NAO_E_ICP', 'Este certificado não foi emitido por uma autoridade da ICP-Brasil. Envie o A1 que a certificadora entregou.')
+    // CNPJ confere pela raiz (o certificado da matriz serve às filiais); CPF, inteiro.
+    const confere = mesmaRaizDeCnpj(titular.documento, dados.titular_documento) || soDocumento(titular.documento) === dados.titular_documento
+    if (!confere) throw new ErroCofre('TITULAR_NAO_CONFERE', `O certificado é de ${dados.titular_nome}, e não de ${titular.nome}.`)
+  }
+
   #emDia({ valido_de, valido_ate: ate }: { valido_de: Date; valido_ate: Date }) {
     if (valido_de.getTime() > this.agora().getTime() + FOLGA_DO_RELOGIO_MS) throw new ErroHeild('ENTRADA_INVALIDA', `Este certificado só começa a valer em ${valido_de.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o que vale hoje.`, 'certificado')
     if (!emDia(ate, this.agora())) throw new ErroCofre('CREDENCIAL_VENCIDA', `Este certificado venceu em ${ate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o novo.`)
@@ -218,6 +238,8 @@ export class Cofre {
       const segredo = await this.#abrir(p, aut.ref)
       // Quem escreve a conexão não escolhe para onde vai a credencial: a de produção não sai para o endereço de teste.
       if (segredo.forma === 'campos' && (segredo.ambiente ?? 'producao') !== aut.ambiente) throw new NegadoNoUso('CREDENCIAL_INCOMPATIVEL', `Esta credencial é da conta de ${segredo.ambiente === 'teste' ? 'teste' : 'produção'}, e a conexão está em ${aut.ambiente === 'teste' ? 'teste' : 'produção'}.`)
+      // Ler e abrir o segredo leva tempo. Daqui ao envio só se espera pelo token, e depois dele se confere de novo.
+      await this.#aindaVale(p, aut)
       const { resultado, status } = await this.#executar(p, segredo, aut)
       await this.fechar(p, quem, aut, 'ok', null, status)
       return resultado as ResultadoUso<U>
@@ -371,22 +393,29 @@ export class Cofre {
     return { pedido: { ...base, url: url.toString(), cabecalhos, corpo }, material, segredos, esperou }
   }
 
-  /** Pedir o token leva tempo, e nesse meio alguém pode ter revogado ou trocado a credencial, ou parado a conexão: aí nada mais sai. */
+  /** Enquanto o cofre esperava, alguém pode ter revogado ou trocado a credencial, tirado o serviço do termo ou parado a conexão: aí nada mais sai. */
   async #aindaVale(p: PedidoUso, c: Autorizado) {
-    const [l] = await comEscritorio(this.#o.sql, p.escritorio_id, (tx) => tx`select k.situacao, k.versao, x.situacao as conexao from credencial k join conexao x on x.id = ${p.conexao_id} where k.id = ${p.credencial_id}`)
+    const [l] = await comEscritorio(this.#o.sql, p.escritorio_id, (tx) => tx`select k.situacao, k.versao, k.servicos_autorizados, x.situacao as conexao from credencial k join conexao x on x.id = ${p.conexao_id} where k.id = ${p.credencial_id}`)
     if (l?.situacao !== 'ativa' || l.versao !== c.versao) throw new NegadoNoUso('CREDENCIAL_REVOGADA', 'A credencial não está mais ativa.')
+    if (!(l.servicos_autorizados as string[]).includes(c.cap.servico)) throw new NegadoNoUso('SERVICO_NAO_AUTORIZADO', 'O termo desta credencial não autoriza mais este serviço.')
     if (CONEXAO_PARADA.has(l.conexao)) throw new NegadoNoUso('CREDENCIAL_INCOMPATIVEL', 'A conexão deste pedido foi parada.')
   }
 
-  /** O 401 diz que o token não vale mais: o próximo uso pede outro. O 403 pode ser só falta de permissão; dois seguidos também o derrubam. */
+  /**
+   * O 401 diz que o token não vale mais: o próximo uso pede outro. O 403 pode ser só falta de permissão: dois
+   * seguidos também o derrubam, mas não de novo antes de `ENTRE_QUEDAS_MS`, senão a permissão que falta sempre
+   * faria pedir token a cada dois usos.
+   */
   #ouvir(p: PedidoUso, status: number) {
     const dela = `${p.escritorio_id}|${p.credencial_id}`
-    const negados = status === 403 ? (this.#negados.get(dela) ?? 0) + 1 : 0
-    if (status === 401 || negados >= 2) this.#esquecer(p)
-    if (negados === 1) {
-      if (this.#negados.size > 5_000) this.#negados.clear()
-      this.#negados.set(dela, 1)
-    } else this.#negados.delete(dela)
+    if (status === 401) this.#esquecer(p)
+    const antes = this.#negados.get(dela) ?? { seguidos: 0, caiu_em: -Infinity }
+    if (status !== 403) return void (this.#negados.has(dela) && this.#negados.set(dela, { ...antes, seguidos: 0 }))
+    const agora = this.agora().getTime()
+    const cai = antes.seguidos >= 1 && agora - antes.caiu_em >= ENTRE_QUEDAS_MS
+    if (cai) this.#esquecer(p)
+    if (this.#negados.size > 5_000) this.#negados.clear()
+    this.#negados.set(dela, cai ? { seguidos: 0, caiu_em: agora } : { seguidos: antes.seguidos + 1, caiu_em: antes.caiu_em })
   }
 
   /** Os tokens guardados desta credencial, em qualquer versão, deixam de valer. */

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
-import { CHAMADORES, errosDaPolitica, type ArquivoDoFornecedor, type Autenticacao, type ErroCofre, type PedidoUso, type PoliticaConector, type TipoCredencial } from '../src/index.ts'
-import { cadeiaConfiavel } from '../src/cadeia.ts'
+import { CHAMADORES, errosDaPolitica, GuardaMemoria, type ArquivoDoFornecedor, type Autenticacao, type ErroCofre, type PedidoUso, type PoliticaConector, type TipoCredencial } from '../src/index.ts'
+import { conferirCadeia } from '../src/cadeia.ts'
 import { abrirCertificadoDoFornecedor } from '../src/pfx.ts'
 import { gerarA1, servidorHttps, type A1DeTeste, type PedidoRecebido, type RespostaSimulada } from './a1.ts'
 import { cartao, conectarTeste, doCliente, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
@@ -248,8 +248,9 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await codigo(m.usar(pix(id)))).toBe('passou')
   })
 
-  it('o 403 repetido derruba o token, e um só não', async () => {
-    const m = montar()
+  it('o 403 repetido derruba o token, um só não, e a permissão que falta sempre não faz pedir token sem parar', async () => {
+    let agora = new Date()
+    const m = montar({ agora: () => agora })
     const { id } = await guardar(m, 'banco_a', arquivo(cert))
     const tokens = () => banco.recebidos.filter((p) => p.caminho === '/oauth/token').length
     const antes = tokens()
@@ -257,9 +258,15 @@ describe('o certificado que o fornecedor emite', () => {
     expect([await pedir(null), await pedir(403), await pedir(null), await pedir(403)]).toEqual([1, 1, 1, 1])
     // Este é o segundo seguido: vai com o token de antes, e o próximo pede outro.
     expect([await pedir(403), await pedir(null), await pedir(null)]).toEqual([1, 2, 2])
+    // Dentro de dez minutos, por mais 403 que venham, com ou sem sucesso no meio, não pede de novo.
+    expect([await pedir(403), await pedir(403), await pedir(403), await pedir(null), await pedir(403), await pedir(403), await pedir(403)]).toEqual(Array(7).fill(2))
+    agora = new Date(agora.getTime() + 10 * 60_000)
+    expect([await pedir(403), await pedir(403), await pedir(403), await pedir(403)]).toEqual([2, 3, 3, 3])
+    // O 401 continua derrubando na hora.
+    expect([await pedir(401), await pedir(null)]).toEqual([3, 4])
   })
 
-  it('revogada, trocada ou com a conexão parada enquanto o token era pedido: o pedido não sai', async () => {
+  it('revogada, trocada, sem o serviço no termo ou com a conexão parada enquanto o token era pedido: o pedido não sai', async () => {
     const m = montar()
     const pedidos = () => banco.recebidos.filter((p) => p.caminho === '/cob').length
     const token = { corpo: JSON.stringify({ access_token: 'token-do-banco-abcdefgh', expires_in: 3600 }) }
@@ -277,8 +284,31 @@ describe('o certificado que o fornecedor emite', () => {
     expect(await noMeio(id, () => m.credenciais.revogar(admin, { credencial_id: id, motivo: 'saiu do escritório' }))).toEqual(['CREDENCIAL_REVOGADA', 'negado', 'CREDENCIAL_REVOGADA'])
     const outra = await guardar(m, 'banco_a', arquivo(cert))
     expect(await noMeio(outra.id, () => guardar(m, 'banco_a', arquivo(cert)))).toEqual(['CREDENCIAL_REVOGADA', 'negado', 'CREDENCIAL_REVOGADA'])
+    const semServico = await guardar(m, 'banco_a', arquivo(cert))
+    expect(await noMeio(semServico.id, () => m.credenciais.vincular(admin, { credencial_id: semServico.id, servicos_autorizados: ['captura'], termo_versao: 'v1' }))).toEqual(['SERVICO_NAO_AUTORIZADO', 'negado', 'SERVICO_NAO_AUTORIZADO'])
     const terceira = await guardar(m, 'banco_a', arquivo(cert))
     expect(await noMeio(terceira.id, () => sql`update conexao set situacao = 'pausada' where escritorio_id = ${s.esc} and id = 'cx-banco_a'`)).toEqual(['CREDENCIAL_INCOMPATIVEL', 'negado', 'CREDENCIAL_INCOMPATIVEL'])
+  })
+
+  it('revogada enquanto o cofre lia o segredo: nem o pedido nem o token saem, com ele guardado ou não', async () => {
+    let noMeio: (() => Promise<unknown>) | null = null
+    const guarda = new (class extends GuardaMemoria {
+      override async ler(ref: string) {
+        const lido = await super.ler(ref)
+        await noMeio?.()
+        return lido
+      }
+    })()
+    const m = montar({ guarda })
+    for (const guardado of [true, false]) {
+      const { id } = await guardar(m, 'banco_a', arquivo(cert))
+      if (guardado) await m.usar(pix(id))
+      const antes = banco.recebidos.length
+      noMeio = () => m.credenciais.revogar(admin, { credencial_id: id, motivo: 'saiu do escritório' })
+      expect(await codigo(m.usar(pix(id)))).toBe('CREDENCIAL_REVOGADA')
+      noMeio = null
+      expect(banco.recebidos).toHaveLength(antes)
+    }
   })
 
   it('renovado com a mesma chave: do arquivo com o velho e o novo, fica o que vale', async () => {
@@ -297,6 +327,18 @@ describe('o certificado que o fornecedor emite', () => {
     }
   })
 
+  it('de vários da mesma chave, fica o que serve para se apresentar e que o banco emitiu, e não o que dura mais', async () => {
+    const ate = new Date(Date.now() + 900 * 86_400_000)
+    for (const junto_de of [{ ate, como: 'servidor' }, { ate, como: 'marcado' }, { ate, de_si: true }] as const) {
+      const c = gerarA1({ cnpj: CNPJ, do_banco: 'cliente', senha: '', junto_de })
+      for (const x of [arquivo(c), par(c)]) {
+        const { dados } = await abrirCertificadoDoFornecedor(x)
+        expect(dados.emissor, JSON.stringify(junto_de)).toBe('AC BANCO DE TESTE')
+        expect(dados.valido_ate.getTime()).toBeLessThan(ate.getTime() - 86_400_000)
+      }
+    }
+  })
+
   it('a cadeia não sobe por assinatura SHA-1 nem MD5, também na RSA-PSS, em que o resumo vem à parte', () => {
     const pasta = mkdtempSync(path.join(tmpdir(), 'heild-cadeia-'))
     const openssl = (...a: string[]) => execFileSync('openssl', a, { cwd: pasta, stdio: 'pipe' })
@@ -309,12 +351,12 @@ describe('o certificado que o fornecedor emite', () => {
       const sobe = (doMeio: string[], doTitular: string[]) => {
         openssl('x509', '-req', '-in', 'meio.csr', '-CA', 'raiz.crt', '-CAkey', 'raiz.key', '-set_serial', '2', '-days', '20', '-extfile', 'ca', '-out', 'meio.crt', ...doMeio)
         openssl('x509', '-req', '-in', 'titular.csr', '-CA', 'meio.crt', '-CAkey', 'meio.key', '-set_serial', '3', '-days', '20', '-out', 'titular.crt', ...doTitular)
-        return cadeiaConfiavel([ler('titular.crt'), ler('meio.crt')], [ler('raiz.crt')], new Date(Date.now() + 1_000))
+        return conferirCadeia([ler('titular.crt'), ler('meio.crt')], [ler('raiz.crt')], new Date(Date.now() + 1_000))
       }
-      expect([sobe(['-sha256'], ['-sha256']), sobe(['-sha256'], ['-sha256', ...pss])]).toEqual([true, true])
-      expect([sobe(['-sha256'], ['-sha1']), sobe(['-sha256'], ['-md5']), sobe(['-sha256'], ['-sha1', ...pss])]).toEqual([false, false, false])
+      expect([sobe(['-sha256'], ['-sha256']), sobe(['-sha256'], ['-sha256', ...pss])]).toEqual(['ok', 'ok'])
+      expect([sobe(['-sha256'], ['-sha1']), sobe(['-sha256'], ['-md5']), sobe(['-sha256'], ['-sha1', ...pss])]).toEqual(Array(3).fill('assinatura_fraca'))
       // Na intermediária também.
-      expect(sobe(['-sha1'], ['-sha256'])).toBe(false)
+      expect(sobe(['-sha1'], ['-sha256'])).toBe('assinatura_fraca')
     } finally {
       rmSync(pasta, { recursive: true, force: true })
     }

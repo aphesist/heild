@@ -36,19 +36,19 @@ function fraca(c: X509Certificate): boolean {
  * Sobe a cadeia conferindo cada assinatura; as intermediárias que vieram no arquivo ajudam a subir,
  * mas só a lista encerra. Sem isto, qualquer um faz um certificado com o CNPJ de outra empresa.
  */
-export function cadeiaConfiavel(certificados_pem: string[], confiaveis_pem: string[], agora: Date): boolean {
+export function conferirCadeia(certificados_pem: string[], confiaveis_pem: string[], agora: Date): 'ok' | 'sem_autoridade' | 'assinatura_fraca' {
   const [titular, ...doArquivo] = certificados_pem.flatMap(ler)
-  if (!titular) return false
+  if (!titular) return 'sem_autoridade'
   const confiaveis = confiaveis_pem.flatMap(ler)
   const marcas = new Set(confiaveis.map((c) => c.fingerprint256))
   let atual = titular
   for (let altura = 0; altura < 6; altura++) {
-    if (assinaturaFraca(atual)) return false
+    if (assinaturaFraca(atual)) return 'assinatura_fraca'
     const pai = [...confiaveis, ...doArquivo].find((c) => c.ca && vale(c, agora) && atual.checkIssued(c) && atual.verify(c.publicKey))
-    if (!pai) return false
-    if (marcas.has(pai.fingerprint256)) return true
-    if (pai.fingerprint256 === atual.fingerprint256) return false
+    if (!pai) return 'sem_autoridade'
+    if (marcas.has(pai.fingerprint256)) return 'ok'
+    if (pai.fingerprint256 === atual.fingerprint256) return 'sem_autoridade'
     atual = pai
   }
-  return false
+  return 'sem_autoridade'
 }

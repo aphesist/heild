@@ -75,19 +75,25 @@ PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outfor
 
 1. No worker e no cofre, `HEILD_CARTAO_CHAVE_PUBLICA=nova,anterior`, e reiniciar os dois.
 2. Na API, a privada nova. O que for decidido daqui em diante leva o selo novo; o decidido antes segue valendo pela anterior.
-3. Tirar a anterior quando nada decidido antes da troca ainda puder sair. As duas consultas têm de voltar vazias, com a hora do passo 2 no lugar de `:troca` e um papel que leia todos os escritórios:
+3. Tirar a anterior quando nada assinado por ela ainda puder sair. As duas consultas têm de voltar vazias. Elas pedem um papel que leia todos os escritórios; `:troca` é a hora do passo 2, e `:troca_anterior`, a hora em que a API passou a assinar com a chave que agora sai (na primeira troca, `-infinity`):
 
 ```sql
--- Execuções com cartão decidido antes da troca: em andamento, ou paradas e ainda por retomar.
+-- Execuções com decisão assinada pela chave que sai: em andamento, ou paradas segurando um envio.
 select e.id, e.escritorio_id, e.estado from execucao e
 join cartao_aprovacao c on c.escritorio_id = e.escritorio_id and c.execucao_id = e.id
-where c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_em < :troca and e.estado not in ('concluida', 'cancelada');
--- Mensagens do CRM aprovadas por cartão e ainda na fila, também as agendadas: elas não têm execução esperando.
-select e.mensagem_id, e.escritorio_id, e.conversa_id, e.sair_em from entrega_mensagem e
+where c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_em >= :troca_anterior and c.decidido_em < :troca
+  and (e.estado not in ('concluida', 'cancelada', 'falhou', 'parcial') or e.estado in ('falhou', 'parcial') and exists (
+    select 1 from efeito_externo f where f.escritorio_id = e.escritorio_id and f.execucao_id = e.id and f.estado = 'reservado'));
+-- Mensagens do CRM aprovadas por cartão que ainda podem sair, também as agendadas e as em dúvida, que podem voltar à fila.
+select e.mensagem_id, e.escritorio_id, e.conversa_id, e.estado, e.sair_em from entrega_mensagem e
 join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em
 join cartao_aprovacao c on c.escritorio_id = e.escritorio_id and c.id = m.extras #>> '{aprovada_por,cartao_id}'
-where e.estado in ('na_fila', 'enviando') and c.decidido_em < :troca;
+where e.estado in ('na_fila', 'enviando', 'em_duvida') and c.decidido_em >= :troca_anterior and c.decidido_em < :troca;
 ```
+
+   A que aparece parada segura um envio: `execucao.retomar` a conclui, ou ela é largada com `desistir_da_parada`. Ficam de fora, porque não prendem a troca:
+   - a parada que não segura envio (recusada pelo órgão ou por falta de selo, por exemplo). Quem quiser aproveitar a decisão dela retoma antes deste passo; depois, pede de novo e aprova outro cartão;
+   - a que foi assinada por uma chave que já saiu, inclusive a vazada. Ela não pode mais sair, e por isso a consulta começa em `:troca_anterior`.
 
 **Se a ordem falhar** (a privada nova na API antes da pública nova no worker e no cofre, ou a anterior tirada cedo demais), o que for decidido ou estiver esperando nesse intervalo é recusado antes de sair, e **nada volta sozinho**, nem depois de a chave chegar: a mesma recusa é também o sinal de cartão adulterado.
 
@@ -97,10 +103,22 @@ where e.estado in ('na_fila', 'enviando') and c.decidido_em < :troca;
 
 O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou.
 
-**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um: repete a recusa com o mesmo cartão. As mesmas consultas dizem o que é:
+**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um: repete a recusa com o mesmo cartão, sem perguntar nada ao órgão. As mesmas consultas dizem o que é.
 
-- **Execução:** pedir de novo pela mesma ferramenta (na manifestação, `notas.manifestar`), com os mesmos dados. A recusa por falta de selo é definitiva e solta o envio: o pedido novo traz cartão novo, e a parada fica como está, sem ser retomada. Se ele responder `RETOMAR_ANTERIOR`, a parada já tinha tentado sair e ficou sem resposta: pedir com `desistir_da_parada: true`, que só é aceito se nada saiu. Se pode ter saído, retomar a parada pergunta à SEFAZ sem usar o cartão.
-- **Mensagem do CRM:** escrever de novo na conversa ou pedir outra ao integrante. A que está na fila é recusada quando chegar a vez dela.
+**Manifestação (tem prazo legal: começar por ela, pela data-limite mais próxima).**
+
+1. Pedir `notas.manifestar` de novo, com os mesmos dados. O que ele responde diz em que caso a nota está:
+   - **Veio cartão novo:** a anterior não segurava envio. Aprovar, e pronto.
+   - **`RETOMAR_ANTERIOR`:** a anterior ficou presa sem ter saído. Pedir com `desistir_da_parada: true` e aprovar o cartão novo.
+   - **`MANIFESTACAO_EM_DUVIDA`:** a anterior pode ter saído. Este pedido já fez a Heild perguntar à SEFAZ, sem usar o cartão: seguir no passo 2.
+2. Esperar a resposta, que aparece na nota em instantes. Se ela ficou manifestada, o envio tinha chegado: acabou.
+3. Se não ficou, conferir a nota no portal da NF-e. Se a manifestação está lá, informar o protocolo: `rotina.reprocessar` com o `id` que `conector.ver` lista em `parados` e `saiu: { protocolo }`.
+4. Se não está no portal: `rotina.reprocessar` com o mesmo `id`, `confirmo_que_nao_saiu: true` e o motivo. A SEFAZ é perguntada mais uma vez e, sem o evento lá, a dúvida acaba. Ela não aceita a mesma pergunta em seguida: a Heild espera cerca de dez minutos entre uma e outra. Se `conector.ver` mostrar uma recusa do órgão, ela vai junto em `recusa_vista`.
+5. Pedir `notas.manifestar` com `desistir_da_parada: true` e aprovar o cartão novo. A parada antiga fica cancelada.
+
+**Outra ferramenta com cartão:** pedir de novo por ela, e aprovar o cartão novo.
+
+**Mensagem do CRM:** escrever de novo na conversa ou pedir outra ao integrante. A que está na fila é recusada quando chegar a vez dela.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
@@ -110,14 +128,14 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 98 |
+| Cofre | 112 |
 | Conectores | 90 |
-| Notas | 154 |
-| API, com a ponta a ponta da E4A (13) | 597, mais 2 que só rodam na nuvem |
-| Motor (B2), com os do selo, da desistência e do órgão fora do ar | 59 |
-| Integrantes (B3), sem mudança | 79 |
+| Notas | 158 |
+| API, com a ponta a ponta da E4A (13) | 659, mais 2 que só rodam na nuvem |
+| Motor (B2), com os do selo, da desistência e do órgão fora do ar | 60 |
+| Integrantes (B3), sem mudança | 214 |
 
-As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
+As cinco primeiras passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo; Integrantes rodou uma vez, depois da junção com o #67. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
 
 A suíte da tela, depois da junção com o #83: 19 de 19 roteiros inteiros no modo `api`. O modo `local` passou inteiro (17 de 17) na junção com `d7025fc` e não foi rodado de novo: nada em `app/src` mudou aqui.
 
@@ -455,7 +473,8 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 - Trocar uma credencial com certificado por uma sem ele é aceito e avisa os Administradores na hora.
 - Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade. Um que ainda não começou a valer é recusado, com uma hora de folga para relógio adiantado.
 - São recusados o certificado marcado como de autoridade, mesmo sem poder assinar outros, e o que só serve para servidor. **A confirmar com cada banco** que o dele não vem assim. As mesmas recusas valem para o A1.
-- Se o arquivo traz mais de um certificado da mesma chave (renovado sem trocar a chave), fica o que vale hoje e, entre eles, o que dura mais. Vale também para o A1.
+- Se o arquivo traz mais de um certificado da mesma chave (renovado sem trocar a chave), fica o que serve: para se apresentar, na validade, emitido por outro e, entre esses, o que dura mais. No A1, também da ICP-Brasil e do titular certo.
+- **A fazer no primeiro A1 de verdade:** conferir que ele entra e que a cadeia sobe com a lista de autoridades de produção. Até aqui só foram usados certificados gerados nos testes, com as extensões típicas de um e-CNPJ; nenhum certificado nem cadeia real da ICP-Brasil passou pelo cofre.
 - Assinatura com MD5 ou SHA-1 é recusada no A1, no do titular e em qualquer intermediária, porque ali o cofre sobe a cadeia até a ICP-Brasil. No do banco o cofre não confere a assinatura, e por isso a aceita: quem a confere é o próprio banco.
 - Certificado da ICP-Brasil é recusado aqui: ele entra como A1, com titular e termo, e o cliente consegue revogá-lo.
 
@@ -468,7 +487,7 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 | Só sai para o banco | O endereço do pedido e o do token estão na lista de hosts do conector, e são do mesmo ambiente. Redirecionamento não é seguido, e nenhuma variável de ambiente desliga a conferência do servidor |
 | A chave de produção não vai ao endereço de teste, nem o contrário | O ambiente dito no envio é comparado com o da conexão antes de abrir a rede |
 | Cartão | Na capacidade que declara `cartao`, ele é conferido antes de abrir o segredo: sem um que valha para este cliente e estes dados, nem o token é pedido |
-| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais, nem se a revogação for desfeita. Vale uma hora no máximo, diga o banco o que disser, e cai quando o banco responde 401, ou 403 duas vezes seguidas. Se a revogação, a troca ou a pausa da conexão chega enquanto o token é pedido, o pedido não sai. Depois que ele saiu para o banco, não há como parar |
+| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais, nem se a revogação for desfeita. Vale uma hora no máximo, diga o banco o que disser, e cai quando o banco responde 401, ou 403 duas vezes seguidas (por 403, no máximo uma vez a cada dez minutos, para a permissão que falta sempre não virar pedido de token sem parar). A credencial, o serviço no termo e a conexão são conferidos de novo depois de o segredo ser aberto e depois de o token chegar: revogar, trocar, tirar o serviço ou pausar nesse meio impede o envio. Depois que ele saiu para o banco, não há como parar |
 | O certificado chega ao banco como ele o emitiu | Os bytes originais são mantidos, também com assinatura RSA-PSS ou ECDSA |
 
 **Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor; e quem tomasse a API, onde não há certificado (Asaas e boleto da Efí). Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:
