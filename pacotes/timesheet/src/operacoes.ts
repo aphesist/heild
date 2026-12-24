@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
+import { agoraDoTimesheet, comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -638,7 +638,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
           sugestao: sug?.cliente_id || sug?.atividade_id ? { cliente_id: sug.cliente_id ?? null, atividade_id: sug.atividade_id ?? null, tarefa_id: sug.tarefa_id ?? null, rotulo: atividadeTs(sug.atividade_id ?? null)?.rotulo ?? 'corrigido', minutos } : null,
           sessao_ref_id: s?.id ?? null,
           situacao: sug?.cliente_id || sug?.atividade_id ? 'marcado' : 'pendente',
-          expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+          expira_em: new Date(agoraDoTimesheet(Date.now(), x.e.fuso) + PRAZO_DO_ITEM_MS).toISOString(),
           ...(a.origem_tela ? { extras: { s04: a.origem_tela } } : {}),
         },
         { ferramenta: 'timesheet.confirmar' },
@@ -798,7 +798,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
             sugestao: { atividade_id: s.atividade_id, rotulo: s.rotulo, cliente_id: s.cliente_id, minutos, tarefa_id: s.tarefa_id },
             sessao_ref_id: s.id,
             situacao: 'pendente',
-            expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+            expira_em: new Date(agoraDoTimesheet(Date.now(), e.fuso) + PRAZO_DO_ITEM_MS).toISOString(),
           },
           { ferramenta: 'timesheet.revisar_anomalia' },
         )
@@ -1403,7 +1403,7 @@ export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: st
   await travarFechamento(tx)
   const e = await escritorioDoTimesheet(tx)
   const fechadas = e.fechadas
-  const aVencer = tx`situacao in ('pendente', 'marcado') and dia >= ${de} and dia <= ${ate} and expira_em < ${new Date(agora).toISOString()} and to_char(dia, 'YYYY-MM') <> all (${[...fechadas]})`
+  const aVencer = tx`situacao in ('pendente', 'marcado') and dia >= ${de} and dia <= ${ate} and expira_em < ${new Date(agoraDoTimesheet(agora, e.fuso)).toISOString()} and to_char(dia, 'YYYY-MM') <> all (${[...fechadas]})`
   const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
   const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
   // O escritório inteiro: os dias com evento, sinal ou execução no período.

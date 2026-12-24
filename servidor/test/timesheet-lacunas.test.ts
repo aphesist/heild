@@ -4,7 +4,7 @@ import { HOJE_TS } from '@heild/dominio'
 import { fixarHoje } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 import { sqlApi } from '../src/banco/pg.ts'
-import { passoDoTimesheet } from '../src/timesheet.ts'
+import { limpezaDoTimesheet, passoDoTimesheet } from '../src/timesheet.ts'
 import { derivar } from './timesheet-ajuda.ts'
 
 /**
@@ -74,6 +74,40 @@ describe('o relógio de "o dia já passou"', () => {
       expect(await abertos('u9', '2026-11-23')).toEqual([])
       await derivar(ESC, 'u9', '2026-11-23', '2026-11-23', Date.parse(h('2026-11-24', '00:05')))
       expect(await abertos('u9', '2026-11-23')).toMatchObject([{ tipo: 'buraco', faixa: '10:10-10:45' }])
+    } finally {
+      fixarHoje(HOJE_TS)
+    }
+  })
+})
+
+describe('o prazo dos itens segue o mesmo relógio', () => {
+  const pendentesDaSemente = async () =>
+    (await banco()`select id from item_confirmacao where escritorio_id = ${ESC} and usuario_id = 'u1' and id like 'ic-s06-%' and situacao in ('pendente','marcado') order by id`).map((i) => String(i.id))
+
+  it('na demonstração, a limpeza e o reconstruir não vencem os itens da semente (o contador do s06)', async () => {
+    const antes = await pendentesDaSemente()
+    expect(antes.length).toBeGreaterThan(0)
+    await limpezaDoTimesheet(sqlApi())
+    expect(await pendentesDaSemente()).toEqual(antes)
+    const r = await ferramenta(app, adm, 'timesheet.reconstruir', { de: '2026-11-12', ate: HOJE_TS, usuario_id: 'u1' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.dados.expirados).toBe(0)
+  })
+
+  it('o item que o servidor cria na demonstração vence sete dias depois do dia da tela', async () => {
+    const r = await ferramenta(app, bruna, 'timesheet.nao_era_esta', { inicio: h(HOJE_TS, '07:00'), fim: h(HOJE_TS, '07:30') })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [i] = await banco()`select to_char(expira_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as dia from item_confirmacao where escritorio_id = ${ESC} and usuario_id = 'u9' and tipo = 'nao_era_esta'`
+    expect(i.dia).toBe('2026-11-25')
+  })
+
+  it('fora da demonstração, o prazo vence pelo relógio', async () => {
+    fixarHoje(null)
+    try {
+      const id = await item('2026-12-04', '10:00', '10:30')
+      await banco()`update item_confirmacao set expira_em = ${new Date(AGORA - 60_000).toISOString()} where id = ${id}`
+      await limpezaDoTimesheet(sqlApi(), AGORA)
+      expect(await abertos('u9', '2026-12-04')).toEqual([])
     } finally {
       fixarHoje(HOJE_TS)
     }
@@ -152,14 +186,26 @@ describe('um intervalo, uma pergunta', () => {
     expect((await abertos('u9', dia)).map((i) => i.faixa)).toEqual(['10:10-10:45', '10:45-11:00', '14:00-14:30'])
   })
 
-  it('a migração deixa uma aberta de cada repetida já gravada: a que não veio da derivação', async () => {
+  it('a migração deixa uma aberta de cada repetida e não mexe no que já foi respondido', async () => {
     const dia = '2026-12-03'
     await banco()`alter table item_confirmacao drop constraint e7a_sem_registro_uma_vez`
     await item(dia, '10:10', '10:45', { chave: 'buraco:a' })
     const semente = await item(dia, '10:10', '10:45')
     await item(dia, '17:30', '18:00', { chave: 'buraco:b' })
     const semPista = await item(dia, '17:30', '18:00', { tipo: 'sem_pista' })
+    // Entre duas abertas, a marcada pela pessoa fica, mesmo vinda da derivação.
+    const marcada = await item(dia, '14:00', '14:30', { chave: 'buraco:c', situacao: 'marcado' })
+    await item(dia, '14:00', '14:30')
+    // A que outra já respondida cobre vence; a respondida fica como está.
+    const respondida = await item(dia, '09:00', '09:30', { situacao: 'confirmado' })
+    await item(dia, '09:00', '09:30', { chave: 'buraco:d', situacao: 'marcado' })
+    const descartada = await item(dia, '15:00', '16:00', { situacao: 'descartado' })
+    await item(dia, '15:10', '15:40')
+    // Só encosta na respondida, ou passa dela: continua perguntando.
+    const alem = await item(dia, '15:50', '16:20')
     await banco().unsafe(readFileSync(new URL('../../app/supabase/migrations/20261224120000_e7a_sem_registro_uma_vez.sql', import.meta.url), 'utf8'))
-    expect((await abertos('u9', dia)).map((i) => i.id)).toEqual([semente, semPista])
+    expect((await abertos('u9', dia)).map((i) => i.id)).toEqual([semente, marcada, alem, semPista])
+    const ficaram = await banco()`select id, situacao from item_confirmacao where id in (${respondida}, ${descartada}) order by id`
+    expect(ficaram.map((i) => i.situacao)).toEqual(['confirmado', 'descartado'])
   })
 })

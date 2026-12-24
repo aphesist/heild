@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, hojeDoTimesheet, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
+import { agoraDoTimesheet, comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, hojeDoTimesheet, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
 import { derivarTrechos, PORTAL_MINIMO_MS, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
 import { diaLocal, diasEntre, horaLocal, instante, somarDias, util } from './tempo.ts'
 
@@ -443,7 +443,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     if ((abertos.get(n.dia) ?? 0) >= e.cfg.itens_dia) continue
     const [novo] = await tx`
       insert into item_confirmacao (escritorio_id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, sugestao, situacao, expira_em, chave_derivacao)
-      values (${e.id}, ${usuarioId}, ${n.setor_id}, ${n.dia}, ${new Date(n.inicio).toISOString()}, ${fim}, ${n.tipo}, ${n.texto}, ${n.pista}, ${tx.json(n.sugestao as never)}, 'pendente', ${new Date(agora + 7 * 86_400_000).toISOString()}, ${n.chave})
+      values (${e.id}, ${usuarioId}, ${n.setor_id}, ${n.dia}, ${new Date(n.inicio).toISOString()}, ${fim}, ${n.tipo}, ${n.texto}, ${n.pista}, ${tx.json(n.sugestao as never)}, 'pendente', ${new Date(agoraDoTimesheet(agora, e.fuso) + 7 * 86_400_000).toISOString()}, ${n.chave})
       on conflict (escritorio_id, usuario_id, chave_derivacao) where chave_derivacao is not null do nothing
       returning id`
     if (!novo) continue

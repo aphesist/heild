@@ -1,16 +1,27 @@
 -- O mesmo intervalo não vira duas perguntas "sem registro" abertas da mesma pessoa. A derivação já
 -- desconta o que está em outro item; aqui o banco garante, seja qual for a ordem das escritas.
 
--- Antes da restrição: das repetidas que já existam, fica uma aberta (a que não veio da derivação;
--- entre iguais, a mais antiga) e as outras vencem. Item vencido não muda hora de ninguém.
+-- Antes da restrição, as repetidas que já existam. Só item aberto muda (vence, o que não muda hora de
+-- ninguém): o confirmado e o descartado ficam como estão, com a sessão que a pessoa gravou.
+
+-- 1. A pergunta aberta que outra, já respondida, cobre por inteiro.
+update public.item_confirmacao a set situacao = 'expirado'
+where a.tipo in ('buraco','sem_pista') and a.situacao in ('pendente','marcado') and a.fim > a.inicio and exists (
+  select 1 from public.item_confirmacao r
+  where r.escritorio_id = a.escritorio_id and r.usuario_id = a.usuario_id and r.id <> a.id
+    and r.tipo in ('buraco','sem_pista') and r.situacao in ('confirmado','descartado') and r.fim > r.inicio
+    and tstzrange(r.inicio, r.fim) @> tstzrange(a.inicio, a.fim));
+
+-- 2. Entre as abertas que se cruzam, fica uma: a que a pessoa marcou; depois, a que não veio da
+-- derivação; entre iguais, a mais antiga.
 do $$
 declare
   r record;
 begin
   for r in
-    select escritorio_id, id, usuario_id, inicio, fim, criado_em, chave_derivacao from public.item_confirmacao
+    select escritorio_id, id, usuario_id, inicio, fim, criado_em, chave_derivacao, situacao from public.item_confirmacao
     where tipo in ('buraco','sem_pista') and situacao in ('pendente','marcado') and usuario_id is not null and fim > inicio
-    order by escritorio_id, usuario_id, (chave_derivacao is not null), criado_em, id
+    order by escritorio_id, usuario_id, (situacao <> 'marcado'), (chave_derivacao is not null), criado_em, id
   loop
     update public.item_confirmacao set situacao = 'expirado'
     where escritorio_id = r.escritorio_id and id = r.id and exists (
@@ -18,7 +29,8 @@ begin
       where o.escritorio_id = r.escritorio_id and o.usuario_id = r.usuario_id and o.id <> r.id
         and o.tipo in ('buraco','sem_pista') and o.situacao in ('pendente','marcado') and o.fim > o.inicio
         and tstzrange(o.inicio, o.fim) && tstzrange(r.inicio, r.fim)
-        and (o.chave_derivacao is not null, o.criado_em, o.id) < (r.chave_derivacao is not null, r.criado_em, r.id));
+        and (o.situacao <> 'marcado', o.chave_derivacao is not null, o.criado_em, o.id)
+          < (r.situacao <> 'marcado', r.chave_derivacao is not null, r.criado_em, r.id));
   end loop;
 end $$;
 
