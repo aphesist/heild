@@ -40,7 +40,7 @@ export function lerColecao<T extends RegistroS02>(nome: string, semente: () => T
   return (r?.valor as T[] | undefined) ?? comCenarioLista(`colecao:${nome}`, daCasa(semente))
 }
 
-export function gravarColecao<T extends RegistroS02>(nome: string, itens: T[], antes?: T[]) {
+export function gravarColecao<T extends RegistroS02>(nome: string, itens: T[], antes: T[]) {
   repos.telas.lembrar(chave(nome), itens, antes)
 }
 
@@ -69,8 +69,6 @@ export function colecao<T extends RegistroS02>(nome: string, semente: () => T[])
       if (evento) registrar(evento.texto, `${nome}.atualizar`, { cliente_id: evento.cliente_id ?? antes.cliente_id ?? null, setor_id: evento.setor_id ?? null })
       return antes
     },
-    /** Volta um registro ao estado anterior (desfazer). */
-    reverter: (antes: T) => gravarColecao(nome, lerColecao(nome, semente).map((x) => (x.id === antes.id ? antes : x))),
   }
 }
 

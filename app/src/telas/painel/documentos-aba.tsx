@@ -206,8 +206,8 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
           <tbody className="divide-border/70 divide-y">
             {itens.map((d) => (
               <tr key={d.id}>
-                <td className="py-2 pr-3">
-                  <div className="flex items-center gap-2">
+                <td className="min-w-48 py-2 pr-3">
+                  <div className="flex min-w-44 items-center gap-2">
                     <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                     <div className="min-w-0">
                       <TextoLinha>{d.nome}</TextoLinha>

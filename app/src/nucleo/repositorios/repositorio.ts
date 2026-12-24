@@ -50,8 +50,15 @@ export interface OpcoesEscrita {
   ferramenta?: string
   /** Frase do evento; sem ela, sai uma padrão ("Fernanda atualizou a tarefa X"). */
   texto?: string
+  /**
+   * O que a tela mostrava nas colunas que ganham um grupo pela primeira vez (uma configuração que só
+   * existia no padrão). Com isto o "Desfazer" devolve só o campo mudado, e não o grupo inteiro.
+   */
+  padrao?: Record<string, unknown>
   /** Pula a conferência de permissão: só para semente e migração. */
   semAutorizar?: boolean
+  /** Só no `reverter`: grava dentro de uma transação já aberta (o Desfazer de várias linhas volta inteiro ou não volta). */
+  tx?: Transacao
 }
 
 export class Repositorio<K extends NomeTabela> {
@@ -101,6 +108,7 @@ export class Repositorio<K extends NomeTabela> {
       tx.gravar(this.tabela, depois)
       this.evento(tx, ctx, acaoDe(ferramenta, 'atualizar'), ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} atualizou ${this.regras.artigo} ${this.regras.rotulo(depois)}`, camposMudados(antes, patch))
     })
+    if (op.padrao) this.banco().anotarPadrao(this.tabela, id, op.padrao)
     return depois
   }
 
@@ -180,10 +188,12 @@ export class Repositorio<K extends NomeTabela> {
   /** Desfazer: volta a linha ao que era (ou a recoloca, se foi excluída). O evento registra o desfazer. */
   reverter(anterior: Tabelas[K], op: OpcoesEscrita = {}): void {
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, op)
-    this.banco().transacao((tx) => {
+    const gravar = (tx: Transacao) => {
       tx.gravar(this.tabela, { ...anterior, atualizado_em: agora() })
-      this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança em ${this.regras.artigo} ${this.regras.rotulo(anterior)}`)
-    })
+      this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança n${this.regras.artigo} ${this.regras.rotulo(anterior)}`)
+    }
+    if (op.tx) gravar(op.tx)
+    else this.banco().transacao(gravar)
   }
 
   /** Desfazer uma criação (segundos depois, pelo toast). A criação e o desfazer ficam nos eventos. */

@@ -85,7 +85,7 @@ function aprender(setor: SetorIntegrante, tipo: string, rotulo: string, decisao:
     recusados: atual.recusados + (decisao === 'recusar' ? 1 : 0),
     ultima: { decisao, quem, quando: new Date().toISOString(), nota },
   }
-  repos.telas.lembrar(CHAVE_MEMORIA, [...lista.filter((l) => l !== atual && !(l.setor === setor && l.tipo === tipo)), nova])
+  repos.telas.lembrar(CHAVE_MEMORIA, [...lista.filter((l) => l !== atual && !(l.setor === setor && l.tipo === tipo)), nova], [])
   return nova
 }
 

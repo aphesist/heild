@@ -49,6 +49,7 @@ import {
   type Licenca,
   type Processo,
   type Repetido,
+  correcoesDe,
 } from './societario/dados'
 import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
@@ -163,7 +164,7 @@ function Ficha({ t }: { t: TamanhoWidget }) {
               </span>
               <span className="text-muted-foreground block text-xs">
                 desde {ddmm(v.vigente_de)}/{v.vigente_de.slice(0, 4)} · {rotuloRegime[v.regime]} · {v.uf}
-                {v.extras?.corrigido_por ? ` · corrigido por ${String(v.extras.corrigido_por)}` : ''}
+                {correcoesDe(v).slice(-1).map((c) => ` · corrigido por ${c.por}`)}
               </span>
             </li>
           ))}
@@ -736,8 +737,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
   const revogar = async (a: AcessoApp) => {
     const ok = await confirmar({ titulo: `Revogar o acesso de ${a.pessoa}?`, descricao: 'A sessão no app cai na hora. Mensagens, documentos e registros de entrega continuam guardados.', acao: 'Revogar acesso', perigo: true })
     if (!ok) return
-    const antes = colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` })
-    loja.toastDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => antes && colApp.reverter(antes))
+    loja.fazerComDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` }))
   }
   const reenviar = (a: AcessoApp) => {
     colApp.atualizar(a.id, { convidado_em: HOJE_DEMO }, { texto: `${usuario.nome} reenviou o convite do app a ${a.pessoa}` })

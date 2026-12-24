@@ -116,23 +116,22 @@ function QuadroTarefas() {
         if (antes.status !== status) repos.tarefas.mudarStatus(id, status as StatusTarefa)
         repos.tarefas.mover(id, 'status', status as StatusTarefa, posicao)
       },
-      { sucesso: antes.status !== status ? `${antes.titulo}: ${colunas.find((c) => c.id === status)?.titulo.toLowerCase()}` : undefined, desfazer: () => repos.tarefas.reverter(antes) },
+      { sucesso: antes.status !== status ? `${antes.titulo}: ${colunas.find((c) => c.id === status)?.titulo.toLowerCase()}` : undefined, desfazer: true },
     )
   }
   const cancelar = async (t: Tarefa) => {
     const motivo = await confirmar({ titulo: `Cancelar “${t.titulo}”?`, descricao: 'A tarefa não some: fica cancelada, com o motivo, o seu nome e a data. Tarefa de obrigação só Gestor ou Administrador cancela.', acao: 'Cancelar tarefa', perigo: true, exigirMotivo: true })
-    if (typeof motivo === 'string') executar(() => repos.tarefas.cancelar(t.id, motivo), { sucesso: 'Tarefa cancelada', desfazer: () => repos.tarefas.reverter(t) })
+    if (typeof motivo === 'string') executar(() => repos.tarefas.cancelar(t.id, motivo), { sucesso: 'Tarefa cancelada', desfazer: true })
   }
   const acoes = (t: Tarefa): AcaoMenu[] => [
     { rotulo: 'Concluir', icone: <CheckCircleIcon />, onSelecionar: () => mover(t.id, 'concluida', 0), motivo: t.status === 'concluida' ? 'Já está concluída' : undefined },
     { rotulo: 'Abrir no Painel', icone: <PencilSimpleIcon />, onSelecionar: () => (window.location.hash = `#/painel/${t.setor_id === 'consultor' ? 'consultoria' : t.setor_id}?tarefa=${t.id}`) },
-    { rotulo: 'Arquivar', icone: <ArchiveIcon />, separar: true, onSelecionar: () => executar(() => repos.tarefas.arquivar(t.id), { sucesso: 'Tarefa arquivada', desfazer: () => repos.tarefas.desarquivar(t.id) }), motivo: repos.tarefas.pode('arquivar', t) ? undefined : 'Só quem gere o setor' },
+    { rotulo: 'Arquivar', icone: <ArchiveIcon />, separar: true, onSelecionar: () => executar(() => repos.tarefas.arquivar(t.id), { sucesso: 'Tarefa arquivada', desfazer: true }), motivo: repos.tarefas.pode('arquivar', t) ? undefined : 'Só quem gere o setor' },
     { rotulo: 'Cancelar com motivo', icone: <ProhibitIcon />, perigo: true, onSelecionar: () => void cancelar(t), motivo: repos.tarefas.pode('atualizar', t) ? undefined : 'Sua conta não tem esse setor' },
     { rotulo: 'Excluir', icone: <TrashIcon />, perigo: true, onSelecionar: () => executar(() => repos.tarefas.excluir(t.id)), motivo: 'Tarefa não se apaga (Fundações 4.8): cancele com motivo' },
   ]
   const lote = (status: StatusTarefa) => (ids: string[]) => {
-    const antes = ids.map((id) => repos.tarefas.obter(id)!)
-    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${plural(ids.length, 'tarefa atualizada', 'tarefas atualizadas')}`, desfazer: () => antes.forEach((a) => repos.tarefas.reverter(a)) })
+    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${plural(ids.length, 'tarefa atualizada', 'tarefas atualizadas')}`, desfazer: true })
     selecao.limpar()
   }
   return (
@@ -323,7 +322,7 @@ function Obrigacoes() {
                   className="rounded-full"
                   onClick={async () => {
                     const motivo = await confirmar({ titulo: `Cancelar a obrigação ${o.nome}?`, descricao: 'As tarefas futuras deixam de nascer. O passado fica. O motivo vai para o evento.', acao: 'Cancelar obrigação', perigo: true, exigirMotivo: true })
-                    if (typeof motivo === 'string') executar(() => repos.obrigacoes.cancelar(o.id, motivo), { sucesso: 'Obrigação cancelada', desfazer: () => repos.obrigacoes.reverter(o) })
+                    if (typeof motivo === 'string') executar(() => repos.obrigacoes.cancelar(o.id, motivo), { sucesso: 'Obrigação cancelada', desfazer: true })
                   }}
                 >
                   <XCircleIcon /> Cancelar
@@ -372,7 +371,7 @@ function Convites() {
                   aria-label={`Excluir convite de ${c.destino}`}
                   onClick={async () => {
                     if (!(await confirmar({ titulo: `Excluir o convite de ${c.destino}?`, descricao: 'O link do convite deixa de funcionar.', acao: 'Excluir convite', perigo: true }))) return
-                    executar(() => repos.convites.excluir(c.id), { sucesso: 'Convite excluído', desfazer: (antes) => repos.convites.reverter(antes) })
+                    executar(() => repos.convites.excluir(c.id), { sucesso: 'Convite excluído', desfazer: true })
                   }}
                 >
                   <TrashIcon />

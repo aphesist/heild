@@ -15,7 +15,7 @@ import { ErroServico, servicos } from '@/servicos'
 import { FluxoMensal } from '@/telas/financeiro/pecas'
 import { agoraBpo, aprovadoresPara, contaAberta, dataHora, diasAte, quando, useEmpresaBpo } from '@/telas/bpo/dados'
 import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /*
  * S08 · Contrato C10: as telas do BPO no app do cliente (S08-T10). Continua
@@ -236,7 +236,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
       {aberto && e && <EscalonamentoApp l={l} e={e} />}
       <p className="text-muted-foreground text-xs">
         Preparado por {l.preparado_por} · conferido por {l.conferido_por}
-        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} aprovam`}
+        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} ${concorda(podem.length, 'aprova', 'aprovam')}`}
       </p>
 
       {aberto && !jaAprovei && posso && !recusando && !zap && (

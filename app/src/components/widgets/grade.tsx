@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useLoja } from '@/ambiente/loja'
 import { usePreferencia } from '@/hooks/usePreferencia'
 import { semRecuo } from '@/lib/esmaecer-rolagem'
+import { igual, semAMudanca } from '@/nucleo/banco/diario'
 import { cn } from '@/lib/utils'
 import { arranjar, dimensoes, MODULO_PX, modulosPorCelula, tamanhoValido, vao, VAO_PX, type DefWidget, type ItemGrade, type Posicao, type TamanhoWidget } from './tipos'
 import { Widget } from './widget'
@@ -44,8 +45,8 @@ function useColunas() {
   return { ref, ...medida }
 }
 
-/** Uma linha de lista (título e detalhe) e o "Ver tudo" do rodapé, em rem: acompanham a densidade. */
-const LINHA_REM = 2.5
+/** Uma linha de lista (título e detalhe) com o começo da seguinte e o "Ver tudo" do rodapé, em rem: acompanham a densidade. */
+const LINHA_REM = 4
 const RODAPE_REM = 2
 
 /**
@@ -204,11 +205,16 @@ interface Props {
 export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Props) {
   const [salvo, setSalvo] = usePreferencia<ItemGrade[] | null>(`ui-lab:widgets:${chave}`, null)
   // Descarta o que saiu do catálogo e corrige tamanhos que o widget não aceita.
-  const itens = (salvo ?? padrao).flatMap((i) => {
-    const def = catalogo.find((d) => d.id === i.id)
-    return def ? [{ ...i, tamanho: tamanhoValido(def, i.tamanho) }] : []
-  })
+  const limpos = (xs: ItemGrade[]) =>
+    xs.flatMap((i) => {
+      const def = catalogo.find((d) => d.id === i.id)
+      return def ? [{ ...i, tamanho: tamanhoValido(def, i.tamanho) }] : []
+    })
+  const itens = limpos(salvo ?? padrao)
   const setItens = (f: (xs: ItemGrade[]) => ItemGrade[]) => setSalvo(f(itens))
+  // Desfaz só o que aquela mudança levou: o que se arrumou depois continua.
+  const voltar = (anterior: ItemGrade[] | null, depois: ItemGrade[] | null) =>
+    setSalvo((atual) => (igual(atual, depois) ? anterior : (semAMudanca(limpos(anterior ?? padrao), limpos(depois ?? padrao), limpos(atual ?? padrao)) as ItemGrade[])))
   const itensRef = useRef(itens)
   itensRef.current = itens
   const loja = useLoja()
@@ -300,8 +306,9 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
     setAtivo(null)
     const a = antes.current
     antes.current = null
-    if (!a || a.ordem === ordemDe(itensRef.current)) return
-    loja.toastDesfazer(`${tituloDe(e.active.id)} mudou de lugar.`, () => setSalvo(a.salvo))
+    const depois = itensRef.current
+    if (!a || a.ordem === ordemDe(depois)) return
+    loja.toastDesfazer(`${tituloDe(e.active.id)} mudou de lugar.`, () => voltar(a.salvo, depois))
   }
 
   // Esc no meio do arrasto: volta ao lugar de antes, sem aviso.
@@ -315,8 +322,9 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   // Toda mudança que não é arrasto passa por aqui: grava e oferece desfazer.
   const mudarCom = (f: (xs: ItemGrade[]) => ItemGrade[], aviso: string) => {
     const anterior = salvo
-    setItens(f)
-    loja.toastDesfazer(aviso, () => setSalvo(anterior))
+    const depois = f(itens)
+    setSalvo(depois)
+    loja.toastDesfazer(aviso, () => voltar(anterior, depois))
   }
   const moverUm = (id: string, passo: 1 | -1) => {
     const de = itens.findIndex((x) => x.id === id)
@@ -334,8 +342,9 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   const mudarTamanho = (item: ItemGrade, t: TamanhoWidget, avisar: boolean) => {
     if (t === item.tamanho) return
     const anterior = salvo
-    setItens((xs) => xs.map((x) => (x.id === item.id ? { ...x, tamanho: t } : x)))
-    if (avisar) loja.toastDesfazer(`${tituloDe(item.id)}: ${dimensoes[t].rotulo.toLowerCase()}.`, () => setSalvo(anterior))
+    const depois = itens.map((x) => (x.id === item.id ? { ...x, tamanho: t } : x))
+    setSalvo(depois)
+    if (avisar) loja.toastDesfazer(`${tituloDe(item.id)}: ${dimensoes[t].rotulo.toLowerCase()}.`, () => voltar(anterior, depois))
   }
 
   const anuncios: Announcements = {
@@ -352,7 +361,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
         <div className="min-w-0 grow basis-40">{titulo}</div>
         {editando ? (
           <>
-            <Button size="sm" variant="ghost" className="rounded-full" disabled={!salvo} onClick={() => { const anterior = salvo; setSalvo(null); loja.toastDesfazer('Arranjo padrão de volta.', () => setSalvo(anterior)) }}>
+            <Button size="sm" variant="ghost" className="rounded-full" disabled={!salvo} onClick={() => { const anterior = salvo; setSalvo(null); loja.toastDesfazer('Arranjo padrão de volta.', () => voltar(anterior, null)) }}>
               <ArrowCounterClockwiseIcon /> Restaurar padrão
             </Button>
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaleria(true)} disabled={!ocultos.length}>

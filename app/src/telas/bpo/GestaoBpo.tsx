@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoVolume } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
+import { agora, anotando, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
 import { Falta, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, pct, plural, MostrarMais } from './comum'
@@ -603,17 +603,18 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
     const ok = await confirmar({ titulo: `Lançar ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
     if (ok !== true || !e.volume) return
     const antes = e.volume
+    let voltarVolume = () => {}
     const r = executar(
       () => {
         const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
-        repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` })
+        voltarVolume = anotando(() => repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` }), 'o volume faturado').desfazer
         return av
       },
       {
         sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) vão na próxima fatura única`,
         desfazer: (av) => {
+          voltarVolume()
           repos.servicosAvulsos.atualizar(av.id, { situacao: 'cancelado', motivo: 'desfeito no BPO › Volume' })
-          repos.bpo.volumes.reverter(antes)
         },
       },
     )
@@ -642,7 +643,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
         <>
           <Caixa>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0).toLocaleString('pt-BR')} rotulo="lançamentos" detalhe={`${lista.reduce((s, e) => s + glosaDe(e.volume), 0)} glosados`} />
+              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0).toLocaleString('pt-BR')} rotulo="lançamentos" detalhe={plural(lista.reduce((s, e) => s + glosaDe(e.volume), 0), 'glosado', 'glosados')} />
               <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo="pagamentos preparados" />
               <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0))} rotulo="honorário BPO no mês" />
               <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo="acima da faixa" detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
@@ -891,7 +892,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
   const aplicar = () => {
     executar(() => {
       for (const i of propItens) repos.bpo.fila.reatribuir(i.id, i.para)
-      return repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)
+      return repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null, null)
     }, { sucesso: `${plural(propItens.length, 'item reatribuído', 'itens reatribuídos')} conforme a sugestão` })
   }
 
@@ -1004,7 +1005,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                           <CheckIcon /> Aplicar a sugestão
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)}>
+                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null, null)}>
                         Descartar
                       </Button>
                     </div>

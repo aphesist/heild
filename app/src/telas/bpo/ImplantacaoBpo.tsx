@@ -16,7 +16,7 @@ import { brl, SeloErp } from './comum'
 import { agoraBpo, dataCurta, dataHora, hojeBpo, type EmpresaVista } from './dados'
 import { nomeIntegranteS08a, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, prova, type ConviteApp } from './perfil-s08a'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 /** Passos da implantação da empresa no BPO (10, 3.3), na ordem do plano. */
 export const passosImplantacao: { id: string; rotulo: string; detalhe: string; quem: string }[] = [
@@ -294,7 +294,7 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
                 variant="outline"
                 className="rounded-full"
                 onClick={() => {
-                  gravarS08a(perfil.id, (s) => ({ ...s, convites: (s.convites ?? []).map((c) => (c.situacao === 'enviado' ? { ...c, situacao: 'aceito' as const, aceito_em: agoraBpo() } : c)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${enviados.map((c) => c.nome).join(' e ')} entraram no app de ${nome}` })
+                  gravarS08a(perfil.id, (s) => ({ ...s, convites: (s.convites ?? []).map((c) => (c.situacao === 'enviado' ? { ...c, situacao: 'aceito' as const, aceito_em: agoraBpo() } : c)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${enviados.map((c) => c.nome).join(' e ')} ${concorda(enviados.length, 'entrou', 'entraram')} no app de ${nome}` })
                   onConcluir(`${enviados.length} pessoa${enviados.length > 1 ? 's' : ''} no app`)
                 }}
               >

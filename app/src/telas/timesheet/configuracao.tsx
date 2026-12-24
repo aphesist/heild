@@ -351,7 +351,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
     const novo = { ...configTimesheet(e), ...patch }
     if (novo.jornada_inicio >= novo.jornada_fim) throw new Error('A jornada termina antes de começar.')
     if (novo.intervalo_inicio >= novo.intervalo_fim) throw new Error('O intervalo termina antes de começar.')
-    return repos.escritorios.atualizar(e.id, { ...(inatividade !== undefined && { inatividade_min: inatividade }), configuracao: { ...e.configuracao, timesheet: novo } }, { ferramenta: 'escritorio.configurar', texto: `Configurações do Timesheet: ${oQue}` })
+    return repos.escritorios.atualizar(e.id, { ...(inatividade !== undefined && { inatividade_min: inatividade }), configuracao: { ...e.configuracao, timesheet: novo } }, { ferramenta: 'escritorio.configurar', texto: `Configurações do Timesheet: ${oQue}`, padrao: { configuracao: { ...e.configuracao, timesheet: configTimesheet(e) } } })
   }
   const ligar = (chave: 'extensao' | 'artefatos' | 'benchmark', nome: string) => (v: boolean) =>
     executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: true })

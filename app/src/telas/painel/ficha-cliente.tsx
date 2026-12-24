@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { empresasBpo } from '@/dados/bpo'
 import * as exemplo from '@/dados/exemplo'
 import { contratos, faturas, totalContrato } from '@/dados/financeiro'
-import { diffFicha, emailValido, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
+import { diffFicha, emailValido, entregaDe, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
 import { catalogoServicos, rotuloEstadoServico, type EstadoServico } from '@/dados/servicos-extras'
 import { useTabela } from '@/nucleo/react'
 import { novoId, registrar } from '@/nucleo/repositorios'
@@ -63,7 +63,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   const base: FichaCliente = comIdDeContato(loja.fichaDe(clienteId) ?? { id: clienteId, contatos: [], responsaveis: {}, conversas: {} })
   const { contatos, responsaveis: resp } = base
   const servicos = base.servicos ?? {}
-  const entrega: PreferenciaEntrega = base.entrega ?? { modo: 'digital' }
+  const entrega = entregaDe(base)
   const [aba, setAba] = useState<Aba>('contatos')
   const [incluindo, setIncluindo] = useState(false)
   // O Desfazer chega depois de outras mudanças: parte sempre da ficha de agora, não da que estava na tela.
@@ -106,8 +106,9 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   }
   const gravarEntrega = (p: Partial<PreferenciaEntrega>) =>
     gravar((x) => {
-      const e = { ...(x.entrega ?? { modo: 'digital' as const }), ...p }
-      return { ...x, entrega: e.modo === 'digital' && !e.observacao ? undefined : e }
+      // Guarda só o que foi escolhido; a leitura completa com o digital (`entregaDe`).
+      const e = { ...x.entrega, ...p } as PreferenciaEntrega
+      return { ...x, entrega: entregaDe({ entrega: e }).modo === 'digital' && !e.observacao ? undefined : e }
     })
 
   const abas: { id: Aba; rotulo: string }[] = [

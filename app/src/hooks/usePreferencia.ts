@@ -1,4 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/** Quem está na tela lendo cada chave: mudou por fora (um "Desfazer" depois de sair e voltar), todos ficam sabendo. */
+const leitores = new Map<string, Set<(v: unknown) => void>>()
 
 /**
  * Preferência do usuário guardada no navegador (ex.: barra lateral aberta).
@@ -14,17 +17,35 @@ export function usePreferencia<T>(chave: string, padrao: T) {
       return padrao
     }
   })
+  const atual = useRef(valor)
+  useEffect(() => {
+    const ouvir = (v: unknown) => {
+      atual.current = v as T
+      setValor(v as T)
+    }
+    const todos = leitores.get(chave) ?? new Set()
+    leitores.set(chave, todos.add(ouvir))
+    return () => void todos.delete(ouvir)
+  }, [chave])
   const definir = useCallback(
     (novo: T | ((v: T) => T)) => {
-      setValor((atual) => {
-        const proximo = typeof novo === 'function' ? (novo as (v: T) => T)(atual) : novo
+      const ultimo = () => {
         try {
-          window.localStorage.setItem(chave, JSON.stringify(proximo))
+          const bruto = window.localStorage.getItem(chave)
+          return bruto == null ? atual.current : (JSON.parse(bruto) as T)
         } catch {
-          /* sem armazenamento: só não lembra */
+          return atual.current
         }
-        return proximo
-      })
+      }
+      const proximo = typeof novo === 'function' ? (novo as (v: T) => T)(ultimo()) : novo
+      atual.current = proximo
+      try {
+        window.localStorage.setItem(chave, JSON.stringify(proximo))
+      } catch {
+        /* sem armazenamento: só não lembra */
+      }
+      setValor(proximo)
+      for (const ouvir of leitores.get(chave) ?? []) ouvir(proximo)
     },
     [chave],
   )

@@ -82,7 +82,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
         etapas: ['Lendo a lista de pastas e arquivos', 'Casando pastas com clientes pelo CNPJ e pelo nome', 'Reconhecendo departamentos e órgãos', 'Comparando os padrões de nome', 'Montando os achados para você decidir'],
         seg: 1.1,
         fim: {
-          texto: `Raio-X pronto: ${plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; ${resumo.casaram} ${concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} parecem ex-clientes; Fiscal em ${plural(resumo.padroesFiscal, 'padrão', 'padrões')}; ${plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão. Nada muda sem o seu sim.`,
+          texto: `Raio-X pronto: ${plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; ${resumo.casaram} ${concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} ${concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em ${plural(resumo.padroesFiscal, 'padrão', 'padrões')}; ${plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão. Nada muda sem o seu sim.`,
           cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar as ${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
           aviso: `Raio-X de ${nomeOrigem} pronto para decidir`,
         },
@@ -162,7 +162,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 Resumo
               </TituloBloco>
               <p className="text-sm">
-                {plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; {resumo.casaram} {concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; {resumo.semCliente} sem cliente; {resumo.exClientes} parecem ex-clientes; Fiscal em {plural(resumo.padroesFiscal, 'padrão', 'padrões')}; {plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão.
+                {plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; {resumo.casaram} {concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; {resumo.semCliente} sem cliente; {resumo.exClientes} {concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em {plural(resumo.padroesFiscal, 'padrão', 'padrões')}; {plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão.
               </p>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Numero valor={resumo.casaram} rotulo="casaram com clientes" />

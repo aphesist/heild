@@ -1,5 +1,5 @@
 // S06 · Timesheet: regras das sessões de trabalho e da confirmação assistida (05; Fundações 5.4).
-import { diaDe, duracaoMin, hm, minHora } from '@/dados/timesheet-tempo'
+import { diaDe, duracaoMin, ehInterna, hm, minHora } from '@/dados/timesheet-tempo'
 import { banco } from '../banco'
 import type { ConfiancaSessao, ContestacaoSessao, Escritorio, Id, ItemConfirmacao, SessaoTrabalho } from '../modelo/entidades'
 import { ErroRegra } from '../permissoes/autorizar'
@@ -235,7 +235,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
       pacote: d.pacote ?? (/^(FIN|BPO)-/.test(d.atividade_id ?? '') ? 'bpo' : 'contabil'),
       fora_da_jornada: op.cfg && !op.cronometro ? foraDaJornada(d.inicio, d.fim, op.cfg) : false,
       descricao: d.descricao?.trim() || null,
-      faturavel: d.faturavel && !!d.cliente_id, // Interno nunca é faturável.
+      faturavel: d.faturavel && !!d.cliente_id && !ehInterna(d.atividade_id), // Interno nunca é faturável.
       lancamento_de: d.lancamento_de ?? null,
       versoes: [],
       ao_vivo: op.cronometro ? true : undefined,
@@ -262,8 +262,8 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
     if (Date.parse(fim) <= Date.parse(inicio)) throw new ErroRegra('O fim precisa ser depois do início.')
     const antes = { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, inicio: s.inicio, fim: s.fim, descricao: s.descricao, faturavel: s.faturavel }
     const versoes = [...(s.versoes ?? []), { em: agora(), por: idDoAtor(ctx.ator) ?? '', por_nome: nomeDoAtor(ctx.ator), antes }]
-    // Interno nunca é faturável, venha de que tela vier.
-    if (!(patch.cliente_id !== undefined ? patch.cliente_id : s.cliente_id)) patch = { ...patch, faturavel: false }
+    // Interno (sem cliente ou com atividade interna) nunca é faturável, venha de que tela vier.
+    if (!(patch.cliente_id !== undefined ? patch.cliente_id : s.cliente_id) || ehInterna(patch.atividade_id !== undefined ? patch.atividade_id : s.atividade_id)) patch = { ...patch, faturavel: false }
     return this.atualizar(id, { ...patch, versoes }, { ...op, ctx, ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} editou o lançamento ${hm(s.inicio)}–${hm(s.fim)} · ${s.rotulo} (versão ${versoes.length + 1})` })
   }
 

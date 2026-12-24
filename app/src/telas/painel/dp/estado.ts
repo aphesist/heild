@@ -123,7 +123,7 @@ function inicial(clienteId: string): EstadoDP {
 export const lerDP = (clienteId: string): EstadoDP => ({ ...comCenarioPor(`dp:inicial:${clienteId}`, () => inicial(clienteId)), ...((repos.telas.obter(chave(clienteId))?.valor as Partial<EstadoDP>) ?? {}) })
 export const gravarDP = (clienteId: string, f: (e: EstadoDP) => Partial<EstadoDP>) => {
   const atual = lerDP(clienteId)
-  repos.telas.lembrar(chave(clienteId), { ...atual, ...f(atual) })
+  repos.telas.lembrar(chave(clienteId), { ...atual, ...f(atual) }, atual)
 }
 export function useDP(clienteId: string) {
   const t = useTabela('registro_tela')

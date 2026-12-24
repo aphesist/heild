@@ -97,7 +97,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
     const p = banco.obter('bpo_perfil', e.perfil.id) ?? e.perfil
     const { meta, ...regras } = patch
     const atuais = { ...slaPadrao, ...((p.extras?.s08c_sla ?? {}) as Partial<RegrasSla>) }
-    return repos.bpo.perfis.atualizar(p.id, { sla: { ...p.sla, meta: meta ?? p.sla.meta }, extras: { ...p.extras, s08c_sla: { ...atuais, ...regras } } }, { texto: `Atualizou o SLA de ${e.nome}: ${resumo}` })
+    return repos.bpo.perfis.atualizar(p.id, { sla: { ...p.sla, meta: meta ?? p.sla.meta }, extras: { ...p.extras, s08c_sla: { ...atuais, ...regras } } }, { padrao: { extras: { ...p.extras, s08c_sla: atuais } }, texto: `Atualizou o SLA de ${e.nome}: ${resumo}` })
   }
 
   const proporModo = async (m: BpoPerfil['modo_pagamento'], teto?: number) => {

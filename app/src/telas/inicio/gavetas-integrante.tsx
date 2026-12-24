@@ -189,19 +189,18 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
   const t = useAparencia()(integrante)
   const lista = [...(ferramentasPorSetor[integrante.setor] ?? []), ...padraoGeral]
   const doDono = (f: FerramentaIntegrante) => (!f.setor || permissoes.setores.includes(f.setor)) && (!f.gestao || permissoes.gere.includes(integrante.setor))
-  const [salvo, setSalvo] = usePersistente<ConfigIntegrante | null>(`s01:config-integrante:${usuario.id}:${integrante.id}`, null)
-  const inicial: ConfigIntegrante = salvo ?? {
+  // O padrão entra como valor inicial: a primeira mudança já nasce completa, e desfazer uma não leva a outra.
+  const [c, setSalvo] = usePersistente<ConfigIntegrante>(`s01:config-integrante:${usuario.id}:${integrante.id}`, () => ({
     instrucoes: integrante.tipo === 'criado_pelo_usuario' ? integrante.funcao : '',
     setores: integrante.setor === 'geral' ? [] : [integrante.setor],
     clientes: 'todos',
     niveis: Object.fromEntries(lista.map((f) => [f.nome, f.irreversivel ? 'aprovacao' : f.nome.endsWith('.ler') || f.nome.endsWith('.listar') || f.nome.endsWith('consultar') ? 'ler' : 'executar'])),
     canal: 'chat',
     limiteDia: 100,
-  }
-  const c = inicial
+  }))
   /** Cada mudança vale na hora e fica registrada; o Desfazer parte do que está guardado, não do que estava na tela. */
   const mudar = (oQue: string, patch: Partial<ConfigIntegrante> | ((x: ConfigIntegrante) => Partial<ConfigIntegrante>)) => {
-    setSalvo((x) => ({ ...(x ?? inicial), ...(typeof patch === 'function' ? patch(x ?? inicial) : patch) }))
+    setSalvo((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }))
     loja.registrar(usuario.nome, `integrante.configurar: ${t.nome} (${oQue})`)
   }
   const setoresDono = permissoes.setores.filter((s) => s !== 'geral')

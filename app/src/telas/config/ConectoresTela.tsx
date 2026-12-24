@@ -50,6 +50,7 @@ import { servicos, ErroServico, type ResultadoTeste } from '@/servicos'
 import { plural } from '../financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha, reais, SeloEstado, tempoRelativo, useCarregandoInicial } from './comum-s09'
+import { concorda } from '@/lib/plural'
 
 type Secao = 'conexoes' | 'cofre' | 'rotinas' | 'custo' | 'cobertura' | 'auditoria'
 const secoes: { id: Secao; rotulo: string }[] = [
@@ -423,7 +424,7 @@ function Cofre() {
     const afetados = catalogoConectores.filter((x) => c.servicos.includes(x.id))
     const motivo = await confirmar({
       titulo: `Revogar ${c.titular}?`,
-      descricao: `Não tem volta: os conectores ${afetados.map((a) => a.nome).join(', ')} param para ${c.cliente_id ? 'este cliente' : 'todos os clientes que dependem dela'} e o setor é avisado.`,
+      descricao: `Não tem volta: ${concorda(afetados.length, 'o conector', 'os conectores')} ${afetados.map((a) => a.nome).join(', ')} ${concorda(afetados.length, 'para', 'param')} de funcionar para ${c.cliente_id ? 'este cliente' : 'todos os clientes que dependem dela'} e o setor é avisado.`,
       acao: 'Revogar',
       perigo: true,
       exigirMotivo: true,

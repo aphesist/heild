@@ -93,7 +93,7 @@ export function useEfeitosOperacaoBpo() {
       }
       delete resto[id]
     }
-    repos.telas.lembrar(CHAVE, resto)
+    repos.telas.lembrar(CHAVE, resto, {})
   }, [loja.estado.trabalhos, tTela]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -111,7 +111,7 @@ export function usePedirOperacao() {
   const loja = useLoja()
   return (p: { integrante: IntegranteOperacao; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoOperacao }) => {
     const id = `s08b-${p.efeito.tipo}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
-    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
+    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } }, {})
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.4, fim: p.fim })
     loja.toast(`${nomeIntegrante[p.integrante].replace(' (integrante)', '')} começou: ${p.titulo}`, { modulo: 'inicio', aba: 'time', integrante: p.integrante }, 'Acompanhar', { tipo: 'integrante', setor: setorDe[p.integrante], estado: 'trabalhando' })
   }

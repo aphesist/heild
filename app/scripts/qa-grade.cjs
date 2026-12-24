@@ -81,6 +81,23 @@ async function computador(b) {
   await espera(p)
   ok(movido !== antes && (await ids(p)) === antes, 'teclado: setas movem e Esc devolve')
 
+  // Duas mudanças seguidas e desfazer a primeira: a segunda fica
+  const menu = async (id, acao) => {
+    await item(p, id).hover()
+    await item(p, id).getByRole('button', { name: /^Opções de/ }).click()
+    await p.getByRole('menuitem', { name: acao }).click()
+    await espera(p)
+  }
+  await menu(a, 'Mover para depois')
+  const doPrimeiro = await p.getByRole('button', { name: 'Desfazer' }).last().elementHandle()
+  const ultimo = antes.split('|').at(-1)
+  await menu(ultimo, 'Esconder')
+  await doPrimeiro.dispatchEvent('click')
+  await espera(p)
+  ok((await ids(p)) === antes.split('|').slice(0, -1).join('|'), 'mover um, esconder outro e desfazer o mover: a ordem volta e o escondido segue escondido')
+  await desfazer(p)
+  ok((await ids(p)) === antes, 'e o esconder também se desfaz')
+
   // Alça do canto: setas e desfazer
   const t = await doisTamanhos(p)
   const canto = item(p, t).getByRole('slider', { name: /^Mudar o tamanho/ })

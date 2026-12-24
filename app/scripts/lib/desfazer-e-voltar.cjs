@@ -2,7 +2,9 @@
 //   1. editar grava (o banco muda);
 //   2. "Desfazer" devolve as linhas idênticas às de antes, o registro inteiro, e o
 //      texto na tela; nunca refaz a edição ao contrário;
-//   3. editar, sair da tela, recarregar e voltar: o valor novo está lá.
+//   3. duas edições seguidas e desfazer a primeira: só ela volta, a segunda fica;
+//   4. editar, sair da tela e então desfazer: volta do mesmo jeito;
+//   5. editar, sair da tela, recarregar e voltar: o valor novo está lá.
 // E o roteiro passa por todo `<ValorEditavel` do código (lib/editaveis.cjs): lugar
 // novo que ele não alcança é falha. O histórico (evento) só cresce e o carimbo
 // `atualizado_em` e a hora de leitura da conversa são do relógio: ficam fora da comparação.
@@ -33,6 +35,104 @@ function onde(a, b) {
   let i = 0
   while (a[i] === b[i]) i++
   return `…${a.slice(Math.max(0, i - 40), i + 50)}… virou …${b.slice(Math.max(0, i - 40), i + 50)}…`
+}
+
+/** O mesmo banco sem a hora em que a prova rodou: duas rodadas da mesma edição têm carimbos diferentes. */
+const comecou = Date.now()
+const semHora = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z)"/g, (t, d) => (Date.parse(d) >= comecou ? '"agora"' : t))]))
+
+/** Guarda e repõe o que o navegador tem: cada caso parte do mesmo ponto. */
+const guardar = (p) => p.evaluate(() => JSON.stringify({ ...localStorage }))
+async function repor(p, base, foto) {
+  // Fora do app, para nenhuma escrita pendente da tela que sai cair por cima.
+  await p.goto(base + 'favicon.svg')
+  await p.evaluate((f) => {
+    localStorage.clear()
+    for (const [k, v] of Object.entries(JSON.parse(f))) localStorage.setItem(k, v)
+  }, foto)
+}
+
+/** Tira os avisos da tela, para o "Desfazer" seguinte ser o da edição seguinte. */
+const limparAvisos = async (p) => {
+  for (let i = 0; i < 8; i++) {
+    const x = p.locator('button[aria-label="Fechar notificação"]').first()
+    if (!(await x.count())) break
+    await x.dispatchEvent('click')
+    await espera(p, 120)
+  }
+  await espera(p, 250)
+}
+/** O "Desfazer" do aviso que acabou de aparecer (a tela foi limpa antes): com outra edição depois, continua sendo o dele. */
+const avisoNovo = async (p) => {
+  const b = p.getByRole('button', { name: 'Desfazer', exact: true })
+  if ((await b.count()) !== 1) throw new Error(`devia haver um aviso com "Desfazer", há ${await b.count()}`)
+  return b.elementHandle()
+}
+
+const mesmo = (x, y) => JSON.stringify(x) === JSON.stringify(y)
+/** Objeto, ou lista cujos itens têm id (vira um objeto por id): dá para olhar por dentro. */
+const partes = (v) => (Array.isArray(v) ? (v.length && v.every((x) => typeof x?.id === 'string') ? Object.fromEntries(v.map((x) => [x.id, x])) : null) : v && typeof v === 'object' ? v : null)
+/** Listas do mesmo tamanho (os horários por setor): item a item, pela posição. */
+const mesmaLista = (...xs) => xs.every((x) => Array.isArray(x) && x.length === xs[0].length)
+const chaves = (...xs) => [...new Set(xs.flatMap((x) => Object.keys(x ?? {})))]
+
+/** Caminho do dado em que a primeira e a segunda mudança mexeram, se for o mesmo. */
+function mesmoPonto(inicio, comA, comAB) {
+  const pontos = (x, y, em = '') => {
+    if (mesmo(x, y)) return []
+    const [p, q] = mesmaLista(x, y) ? [x, y] : [partes(x), partes(y)]
+    if (!p && q && (x ?? null) === null) return Object.keys(q).flatMap((k) => pontos(undefined, q[k], `${em}.${k}`))
+    return p && q ? chaves(p, q).flatMap((k) => pontos(p[k], q[k], `${em}.${k}`)) : [em]
+  }
+  const ler = (t) => (t ? JSON.parse(t) : {})
+  for (const k of diferenca(inicio, comA)) {
+    const [a, b] = [pontos(ler(inicio[k]), ler(comA[k])), pontos(ler(comA[k]), ler(comAB[k]))]
+    const igual = a.find((x) => b.some((y) => x === y || x.startsWith(`${y}.`) || y.startsWith(`${x}.`)))
+    if (igual) return `${k}${igual}`
+  }
+}
+
+/** O padrão que a tela mostrava, nos grupos que a primeira edição não gravou. */
+function completar(x, padrao) {
+  if (x === undefined) return padrao
+  const ehObjeto = (v) => v && typeof v === 'object' && !Array.isArray(v)
+  return ehObjeto(x) && ehObjeto(padrao) ? Object.fromEntries(chaves(x, padrao).sort().map((k) => [k, completar(x[k], padrao[k])])) : x
+}
+
+/** A diferença é só um grupo que não existia e ficou com o padrão, ou o contador de versão. */
+function soNasceu(antes, agora) {
+  if (mesmo(antes, agora)) return true
+  if ((antes ?? null) === null) return true
+  const [p, q] = [partes(antes), partes(agora)]
+  return !!p && !!q && chaves(p, q).every((k) => (k === 'versao' ? agora[k] >= antes[k] : soNasceu(p[k], q[k])))
+}
+
+/**
+ * Desfeita só a primeira de duas edições, ponto a ponto: o que só ela mudou volta
+ * ao começo; o que só a segunda mudou fica como está. Devolve o primeiro ponto errado.
+ */
+function pontoErrado(inicio, comA, comAB, fim, em = '') {
+  if (mesmo(comA, comAB)) return mesmo(fim, inicio) ? null : `${em} devia voltar a ${JSON.stringify(inicio)?.slice(0, 60)} e está ${JSON.stringify(fim)?.slice(0, 60)}`
+  if (mesmo(inicio, comA)) return mesmo(fim, comAB) ? null : `${em} devia ficar ${JSON.stringify(comAB)?.slice(0, 60)} e está ${JSON.stringify(fim)?.slice(0, 60)}`
+  const [i, a, ab, f] = mesmaLista(inicio, comA, comAB, fim) ? [inicio, comA, comAB, fim] : [inicio, comA, comAB, fim].map(partes)
+  if (a && ab && f && (i || (inicio ?? null) === null || mesmo(inicio, []))) {
+    for (const k of chaves(i, a, ab, f)) {
+      // Carimbo e contador de versão não são conteúdo: fica o mais novo.
+      if (k === 'atualizado_em' || (k === 'versao' && f[k] === ab[k])) continue
+      const erro = pontoErrado(i?.[k], a[k], ab[k], f[k], `${em}.${k}`)
+      if (erro) return erro
+    }
+    return null
+  }
+  // Lista sem id (o histórico de versões): sai o que a primeira pôs, fica o que a segunda pôs.
+  if ([comA, comAB, fim].every(Array.isArray)) {
+    const tem = (xs, x) => (xs ?? []).some((y) => mesmo(x, y))
+    const deA = comA.filter((x) => !tem(inicio, x))
+    const deB = comAB.filter((x) => !tem(comA, x))
+    if (fim.some((x) => tem(deA, x))) return `${em} guarda o que a primeira edição pôs`
+    return deB.every((x) => tem(fim, x)) ? null : `${em} perdeu o que a segunda edição pôs`
+  }
+  return `${em}: as duas edições mexeram aqui e o desfazer não recusou`
 }
 
 /** Os valores à vista: com uma gaveta aberta, só os dela (os de trás não recebem clique). */
@@ -145,16 +245,20 @@ async function escolherOutro(p, tipo, preferido) {
   return true
 }
 
-/** Abre o lugar, escolhe outro valor e confirma o que a tela perguntar. */
-async function mudar(p, indice, preferido) {
+/**
+ * Abre o lugar, escolhe outro valor e confirma o que a tela perguntar. `pergunta`
+ * é o que este campo tem de perguntar com este valor (o prazo depois do legal):
+ * sem o diálogo, falha.
+ */
+async function mudar(p, indice, preferido, pergunta) {
   await editaveis(p)
   const g = (await p.evaluateHandle((i) => window.__editaveis()[i], indice)).asElement()
   if (!g) throw new Error('o valor saiu da tela')
   const tipo = await g.getAttribute('data-valor-editavel')
   await g.scrollIntoViewIfNeeded()
-  await g.click()
+  // O aviso flutua 8 s por cima do canto da página: a pessoa espera ou fecha; a prova clica direto. Coberto por outra coisa, falha.
+  await g.click({ timeout: 3000 }).catch((e) => (/aria-label="Notificações"/.test(e.message) ? g.dispatchEvent('click') : Promise.reject(e)))
   await espera(p, 350)
-  const dialogos = await p.locator('[role=dialog][data-state=open], [role=alertdialog]').count()
   if (!(await escolherOutro(p, tipo, preferido))) {
     await p.keyboard.press('Escape')
     return false
@@ -162,7 +266,9 @@ async function mudar(p, indice, preferido) {
   await espera(p, 350)
   // Confirmação (prazo legal, teto, papel): o diálogo a mais, com "Voltar" ao lado; o botão que confirma é o último.
   const confirma = p.locator('[role=dialog][data-state=open]').filter({ has: p.locator('[data-slot=dialog-footer]') }).last()
-  if (dialogos >= 0 && (await confirma.count()) && (await confirma.locator('[data-slot=dialog-footer] button').count()) === 2) {
+  const perguntou = (await confirma.count()) && (await confirma.locator('[data-slot=dialog-footer] button').count()) === 2
+  if (pergunta && !(perguntou && pergunta.test(norm(await confirma.innerText())))) throw new Error(`devia perguntar (${pergunta.source}) antes de gravar`)
+  if (perguntou) {
     const motivo = confirma.locator('textarea')
     if (await motivo.count()) await motivo.fill('Motivo do QA')
     await confirma.locator('[data-slot=dialog-footer] button').last().click()
@@ -172,10 +278,45 @@ async function mudar(p, indice, preferido) {
   return true
 }
 
-async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000, filtro, registrar, paralelo = 4 }) {
+/**
+ * O contato é achado pelo id, não pela posição: muda o segundo, tira o primeiro (a
+ * lista anda) e desfaz a mudança. O nome volta em quem mudou, e o outro segue fora.
+ */
+async function contatoTirado({ navegador, base, registrar }) {
+  const ctx = await navegador.newContext({ viewport: { width: 1440, height: 1000 } })
+  await ctx.addInitScript(() => sessionStorage.setItem('heild:sem-rotinas', '1'))
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(12000)
+  const nome = 'ficha do cliente | mudar um contato, tirar outro e desfazer a mudança'
+  try {
+    await entrar(p, base)
+    await p.goto(base + '#/painel/societario?cliente=todos&ficha=c1')
+    await espera(p, 1500)
+    const nomes = () => p.locator('[role=group][aria-label^="Contato "]').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label').slice(8)))
+    const antes = await nomes()
+    if (antes.length < 2) throw new Error(`a ficha precisa de dois contatos, tem ${antes.length}`)
+    const segundo = (await editaveis(p)).findIndex((x) => x === `Nome do contato: ${antes[1]}, alterar` || x.startsWith(`Nome do contato: ${antes[1]}`))
+    await mudar(p, segundo, 'Contato do QA')
+    const aviso = await avisoNovo(p)
+    await p.getByRole('group', { name: `Contato ${antes[0]}` }).getByRole('button', { name: 'Tirar contato' }).click()
+    await espera(p, 500)
+    const meio = await nomes()
+    if (meio.includes(antes[0]) || meio[0] !== 'Contato do QA') throw new Error(`tirar o primeiro deixou ${meio.join(', ')}`)
+    await aviso.dispatchEvent('click')
+    await espera(p, 500)
+    const fim = await nomes()
+    registrar(nome, fim.join('|') === antes.slice(1).join('|') ? null : `ficou ${fim.join(', ') || 'sem contato'}; devia ficar ${antes.slice(1).join(', ')}`)
+  } catch (e) {
+    registrar(nome, norm(e.message.split('\n')[0]).slice(0, 200))
+  }
+  await ctx.close()
+}
+
+async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000, filtro, registrar, paralelo = Number(process.env.QA_NAVEGADORES) || 4 }) {
   const todos = lugares()
   const casa = todos.map((l) => ({ ...l, chave: `${l.arquivo}:${l.rotulo}`, com: new RegExp(l.regra.source.slice(0, -1) + ': ', 's') }))
   const vistos = new Set()
+  const conta = { duas: 0, sair: 0 }
   const passos = roteiro.filter((r) => !filtro || filtro.test(`${r.rota} ${(r.abrir ?? []).join(' ')}`))
   const fila = [...passos]
   const umaTela = async (p, r, estado) => {
@@ -209,17 +350,19 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
       if (r.todos || !ja.has(chave)) amostra.push({ i, rotulo })
       ja.add(chave)
     }
+    if (r.so) amostra.splice(0, amostra.length, ...amostra.filter((a) => r.so.includes(a.rotulo.split(': ')[0])))
     if (!amostra.length) return registrar(nome, 'o roteiro abriu a tela e não achou nada para editar')
-    const daTela = (campo) => soDaTela[campo]?.some((a) => (r.de ?? '').includes(a) || a.includes(r.de ?? '-'))
+    const daTela = (campo) => soDaTela[campo]?.some((a) => (r.de ? r.de.includes(a) || a.includes(r.de) : casa.some((l) => l.arquivo.includes(a) && l.com.test(`${campo}: `))))
     const mudaram = []
     for (const { i, rotulo } of amostra) {
       const campo = rotulo.split(': ')[0]
       const caso = `${nome} | ${campo}`
       const preferido = r.valores?.[campo]
+      const pergunta = r.pergunta?.[campo]
       try {
         const antes = await lerBanco(p)
         const telaAntes = await editaveis(p)
-        if (!(await mudar(p, i, preferido))) {
+        if (!(await mudar(p, i, preferido, pergunta))) {
           registrar(caso, null, 'só tem uma opção')
           continue
         }
@@ -239,7 +382,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
         if (!(await botao.count())) {
           const motivo = Object.entries(semDesfazer).find(([k]) => campo.startsWith(k))?.[1]
           registrar(caso, motivo ? null : 'gravou e não ofereceu Desfazer', motivo)
-          mudaram.push({ i, campo, preferido, ja: true })
+          mudaram.push({ i, campo, rotulo, preferido, pergunta, ja: true })
           continue
         }
         await botao.dispatchEvent('click')
@@ -251,7 +394,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
         else if (telaVoltou.join('|') !== telaAntes.join('|')) registrar(caso, `o banco voltou e a tela não: ${telaVoltou.find((x, k) => x !== telaAntes[k]) ?? 'um valor sumiu'}`)
         else {
           registrar(caso, null)
-          mudaram.push({ i, campo, preferido })
+          mudaram.push({ i, campo, rotulo, preferido, pergunta })
         }
       } catch (e) {
         await p.keyboard.press('Escape').catch(() => {})
@@ -259,20 +402,122 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
         await abrir().catch(() => {})
       }
     }
+    // Edita A, edita B, desfaz A pelo aviso dele: A volta, B fica. E, à parte, sai da tela antes de desfazer.
+    const podem = mudaram.filter((m) => !m.ja)
+    await espera(p, 400)
+    const foto = await guardar(p)
+    for (const [k, a] of podem.entries()) {
+      const b = podem.length > 1 ? podem[(k + 1) % podem.length] : null
+      const caso = `${nome} | ${a.campo}`
+      if (b) {
+        const nomeDuas = `${caso} e depois ${b.campo}, desfazer o primeiro`
+        try {
+          await repor(p, base, foto)
+          await abrir()
+          const inicio = await lerBanco(p)
+          const telaInicio = (await editaveis(p)).join('|')
+          // Só B, para saber como B fica sozinho; depois tudo de volta e o par.
+          if (!(await mudar(p, b.i, b.preferido, b.pergunta))) continue
+          await (await avisoNovo(p)).dispatchEvent('click')
+          await espera(p, 450)
+          await limparAvisos(p)
+          const resto = diferenca(inicio, await lerBanco(p))
+          if (resto.length) throw new Error(`desfazer a segunda sozinha não voltou ao ponto de partida: ${resto.join(', ')}`)
+          const antesTela = (await editaveis(p)).length
+          if (!(await mudar(p, a.i, a.preferido, a.pergunta))) continue
+          // A primeira mudança pode levar a segunda junto (trocar o cliente tira a tarefa): aí o par não é independente.
+          const mudouA = await lerBanco(p)
+          const aviso = await avisoNovo(p)
+          const lugar = (await editaveis(p)).findIndex((x) => x === b.rotulo)
+          if (lugar < 0 || (await editaveis(p)).length !== antesTela) {
+            registrar(nomeDuas, null, 'a primeira mudança tira a segunda da tela')
+            continue
+          }
+          if (!(await mudar(p, lugar, b.preferido, b.pergunta))) continue
+          const comOsDois = await lerBanco(p)
+          if (!diferenca(mudouA, comOsDois).length) throw new Error('a segunda edição não gravou')
+          await aviso.dispatchEvent('click')
+          await espera(p, 450)
+          const fim = await lerBanco(p)
+          const recusou = await p.getByText(/Isto mudou de novo depois/).count()
+          conta.duas++
+          if (recusou) {
+            // Recusar só vale quando as duas mexem no mesmo dado; e aí nada pode ter mudado.
+            const comum = mesmoPonto(inicio, mudouA, comOsDois)
+            registrar(nomeDuas, diferenca(comOsDois, fim).length ? 'recusou e mesmo assim gravou' : comum ? null : 'recusou desfazer, e as duas mudanças são de dados diferentes', comum ? `mesmo dado: ${comum}` : undefined)
+          } else {
+            // E a segunda também volta: no fim, tudo como no começo.
+            await (await avisoNovo(p)).dispatchEvent('click')
+            await espera(p, 450)
+            const voltou = await lerBanco(p)
+            // Um estado de tela que ainda não existia fica gravado com o valor inicial: vale se a tela mostra o mesmo de antes.
+            const mesmaTela = (await editaveis(p)).join('|') === telaInicio
+            const criado = (x) => !inicio[x] && /^registro_tela:/.test(x)
+            const linha = (banco, x) => (banco[x] ? JSON.parse(banco[x]) : undefined)
+            // O ponto de partida: o do banco, ou o padrão que a tela mostrava, quando o grupo nasceu com a edição.
+            const nasceu = (x) => mesmaTela && (criado(x) || (!!inicio[x] && soNasceu(linha(inicio, x), linha(voltou, x))))
+            const tudo = diferenca(inicio, voltou).filter((x) => !nasceu(x))
+            const errados = [...new Set([...diferenca(inicio, comOsDois), ...diferenca(inicio, fim)])]
+              .map((x) => {
+                const [i, a, ab, f] = [nasceu(x) ? voltou : inicio, mudouA, comOsDois, fim].map((b) => linha(b, x))
+                const e = pontoErrado(i, nasceu(x) ? completar(a, i) : a, ab, f)
+                return e && `${x}${e}`
+              })
+              .filter(Boolean)
+            registrar(nomeDuas, errados.length ? errados[0] : tudo.length ? `desfeitas as duas, ${tudo.join(', ')} não voltou` : null)
+          }
+        } catch (e) {
+          await p.keyboard.press('Escape').catch(() => {})
+          registrar(nomeDuas, norm(e.message.split('\n')[0]).slice(0, 200))
+        }
+      }
+      if (k > 2) continue
+      const nomeSair = `${caso}, sair e desfazer`
+      try {
+        await repor(p, base, foto)
+        await abrir()
+        const inicio = await lerBanco(p)
+        if (!(await mudar(p, a.i, a.preferido, a.pergunta))) continue
+        if (!diferenca(inicio, await lerBanco(p)).length) throw new Error('a edição não gravou')
+        await avisoNovo(p)
+        await p.goto(base + (r.app ? '#/app/mais' : '#/inicio/time'))
+        await espera(p, 500)
+        await (await avisoNovo(p)).dispatchEvent('click')
+        await espera(p, 450)
+        const sobrou = diferenca(inicio, await lerBanco(p))
+        conta.sair++
+        registrar(nomeSair, sobrou.length ? `${sobrou.join(', ')} não voltou igual: ${onde(inicio[sobrou[0]], (await lerBanco(p))[sobrou[0]])}` : null)
+      } catch (e) {
+        await p.keyboard.press('Escape').catch(() => {})
+        registrar(nomeSair, norm(e.message.split('\n')[0]).slice(0, 200))
+      }
+    }
+    if (podem.length) {
+      await repor(p, base, foto)
+      await abrir()
+    }
+
     // De novo, agora para ficar: sai, recarrega, volta, e a tela mostra o mesmo.
     const ficou = []
     for (const m of mudaram) {
       try {
-        const antes = await editaveis(p)
-        if (!m.ja) await mudar(p, m.i, m.preferido)
-        const depois = await editaveis(p)
-        // Outra edição pode ter mudado de lugar ou tirado este da tela: confere só o que ficou à vista.
-        if (depois.length === antes.length) ficou.push(m.campo)
-      } catch {
+        const antes = await lerBanco(p)
+        // Outra edição pode ter mudado este de lugar, ou tirado da tela.
+        const lugar = (await editaveis(p)).findIndex((x) => x === m.rotulo)
+        if (lugar < 0) {
+          if (!mudaram.length || mudaram[0] === m) throw new Error('o valor saiu da tela antes de ser editado')
+          registrar(`${nome} | ${m.campo}, para ficar`, null, 'outra edição desta tela o tirou de lugar')
+          continue
+        }
+        if (!(await mudar(p, lugar, m.preferido, m.pergunta))) continue
+        if (!diferenca(antes, await lerBanco(p)).length) throw new Error('editou de novo e não gravou nada')
+        ficou.push(m.campo)
+      } catch (e) {
         await p.keyboard.press('Escape').catch(() => {})
+        registrar(`${nome} | ${m.campo}, para ficar`, norm(e.message.split('\n')[0]).slice(0, 200))
       }
     }
-    if (!ficou.length) return
+    if (!ficou.length) return registrar(`${nome} | sair e voltar`, mudaram.length ? 'nenhuma edição ficou para conferir ao voltar' : null)
     const esperado = (await editaveis(p)).filter((x) => !daTela(x.split(': ')[0]))
     const banco = await lerBanco(p)
     await espera(p, 300)
@@ -285,8 +530,9 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
       const [a, b] = [[...esperado].sort(), [...voltou].sort()]
       const perdido = a.find((x, k) => x !== b[k])
       const depois = await lerBanco(p)
-      const linhas = diferenca(banco, depois).filter((k) => /^registro_tela:/.test(k) === false)
-      registrar(`${nome} | sair e voltar`, perdido || a.length !== b.length ? `sumiu "${perdido ?? 'um valor'}"; no lugar, "${b.find((x, k) => x !== a[k]) ?? 'nada'}"` : null, linhas.length ? `mudou ao voltar: ${linhas.slice(0, 3).join(', ')}: ${onde(banco[linhas[0]], depois[linhas[0]])}` : undefined)
+      const [antesDeSair, aoVoltar] = [semHora(banco), semHora(depois)]
+      const linhas = diferenca(antesDeSair, aoVoltar)
+      registrar(`${nome} | sair e voltar`, perdido || a.length !== b.length ? `sumiu "${perdido ?? 'um valor'}"; no lugar, "${b.find((x, k) => x !== a[k]) ?? 'nada'}"` : linhas.length ? `o banco mudou só de sair e voltar: ${linhas.slice(0, 3).join(', ')}: ${onde(antesDeSair[linhas[0]], aoVoltar[linhas[0]])}` : null)
     } catch (e) {
       registrar(`${nome} | sair e voltar`, norm(e.message.split('\n')[0]).slice(0, 200))
     }
@@ -299,6 +545,11 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
         const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, ...(largura < 1024 ? { hasTouch: true, isMobile: true } : {}) })
         // Sem o trabalho de fundo do time, que grava ao mesmo tempo e se confundiria com a edição.
         await ctx.addInitScript(() => sessionStorage.setItem('heild:sem-rotinas', '1'))
+        // O aviso dura 8 s; com a máquina cheia, a segunda edição chega depois dele. Aqui dura um minuto.
+        await ctx.addInitScript(() => {
+          const st = window.setTimeout
+          window.setTimeout = (f, ms, ...a) => st(f, ms === 8000 ? 60000 : ms, ...a)
+        })
         const p = await ctx.newPage()
         p.setDefaultTimeout(12000)
         const erros = []
@@ -314,6 +565,8 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
       }
     }),
   )
+  if (!filtro || filtro.test('contato')) await contatoTirado({ navegador, base, registrar })
+  console.log(`Duas edições seguidas: ${conta.duas} pares. Sair e desfazer: ${conta.sair}.`)
   if (!filtro)
     for (const l of casa) {
       if (l.solto || vistos.has(l.chave)) continue

@@ -262,7 +262,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           </span>
           {gargalos.map((t) => (
             <span key={t.id}>
-              {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0)} cobranças
+              {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {plural(estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0), 'cobrança', 'cobranças')}
             </span>
           ))}
         </div>

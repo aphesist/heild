@@ -16,6 +16,8 @@ export interface Mudanca {
   ferramenta?: string
   /** Estado de tela gravado pela primeira vez: o valor que a tela mostrava antes. */
   inicial?: unknown
+  /** Grupos que a linha ainda não tinha e a tela mostrava com o padrão (ver `OpcoesEscrita.padrao`). */
+  padrao?: Record<string, unknown>
 }
 
 export class Diario {
@@ -38,6 +40,11 @@ export class Diario {
     if (m && !m.antes) m.inicial = inicial
   }
 
+  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>) {
+    const m = this.porLinha.get(`${tabela}:${id}`)
+    if (m?.antes) m.padrao = { ...padrao, ...m.padrao }
+  }
+
   juntar(outro: Diario) {
     for (const m of outro.porLinha.values()) {
       const chave = `${m.tabela}:${m.id}`
@@ -52,7 +59,7 @@ export class Diario {
   }
 }
 
-const igual = (a: unknown, b: unknown): boolean => {
+export const igual = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return (a ?? null) === (b ?? null)
   if (Array.isArray(a) !== Array.isArray(b)) return false
@@ -71,18 +78,33 @@ const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const comId = (xs: unknown[]) => xs.every((x) => objeto(x) && typeof x.id === 'string')
 
 /**
+ * Sacolas de campos independentes, que podem nascer com a primeira edição: sobrar
+ * um campo é seguro. Um grupo que a tela lê inteiro não entra aqui: quem grava diz
+ * o que ela mostrava antes (`padrao`, em `atualizar`), ou o desfazer recusa.
+ */
+const SACOLAS = new Set(['extras', 'configuracao', 'entrega'])
+
+/**
  * Tira de `atual` só o que levou de `antes` a `depois`. Se nada mudou no meio, o
  * resultado é o próprio `antes`; o que outra edição mudou depois continua. Quando as
  * duas mexeram no mesmo ponto, recusa: desfazer não apaga a mudança mais nova.
  */
-export function semAMudanca(antes: unknown, depois: unknown, atual: unknown): unknown {
+export function semAMudanca(antes: unknown, depois: unknown, atual: unknown, grupo = ''): unknown {
   if (igual(atual, depois)) return antes
   if (igual(antes, depois)) return atual
+  // A sacola nasceu com a ação: olha por dentro, e some se nada sobrar.
+  if ((antes ?? null) === null && objeto(depois) && objeto(atual) && SACOLAS.has(grupo)) {
+    const r = semAMudanca({}, depois, atual, grupo) as Record<string, unknown>
+    return Object.keys(r).length ? r : antes
+  }
   if (objeto(antes) && objeto(depois) && objeto(atual)) {
     const r: Record<string, unknown> = { ...atual }
     for (const k of new Set([...Object.keys(antes), ...Object.keys(depois)])) {
-      if (igual(antes[k], depois[k])) continue
-      const v = semAMudanca(antes[k], depois[k], atual[k])
+      // O carimbo de quando mudou não é conteúdo: fica o mais novo.
+      if (k === 'atualizado_em' || (igual(antes[k], depois[k]) && k in antes === k in depois)) continue
+      // Contador de versão que as duas ações subiram: também não é conteúdo, e versão não volta.
+      if (k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])) continue
+      const v = semAMudanca(antes[k], depois[k], atual[k], k)
       if (v === undefined && !(k in antes)) delete r[k]
       else r[k] = v
     }
@@ -90,6 +112,32 @@ export function semAMudanca(antes: unknown, depois: unknown, atual: unknown): un
   }
   if (Array.isArray(antes) && Array.isArray(depois) && Array.isArray(atual)) return listaSemAMudanca(antes, depois, atual)
   throw new MudouDepois()
+}
+
+/** A ação que só trocou a ordem: os itens dela voltam à ordem de antes, nos lugares que ocupam hoje. */
+function ordemDeAntes(antes: unknown[], depois: unknown[], r: unknown[]): unknown[] {
+  const id = (x: unknown) => (x as { id: string }).id
+  const nosTres = new Set(antes.map(id).filter((i) => depois.some((x) => id(x) === i) && r.some((x) => id(x) === i)))
+  const ordem = (xs: unknown[]) => xs.map(id).filter((i) => nosTres.has(i))
+  const [a, d, t] = [ordem(antes), ordem(depois), ordem(r)]
+  if (igual(a, d) || igual(a, t)) return r
+  if (!igual(d, t)) throw new MudouDepois()
+  let i = 0
+  return r.map((x) => {
+    if (!nosTres.has(id(x))) return x
+    const daVez = a[i++]
+    return r.find((y) => id(y) === daVez)
+  })
+}
+
+/** Onde o item `i` de `antes` volta em `r`: logo depois do vizinho que vinha antes dele e ainda está lá. */
+function lugarDeAntes(antes: unknown[], i: number, r: unknown[]): number {
+  const id = (x: unknown) => (x as { id: string }).id
+  for (let k = i - 1; k >= 0; k--) {
+    const j = r.findIndex((y) => id(y) === id(antes[k]))
+    if (j >= 0) return j + 1
+  }
+  return 0
 }
 
 function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[]): unknown[] {
@@ -105,10 +153,10 @@ function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[])
     antes.forEach((x, i) => {
       const id = (x as { id: string }).id
       if (t.has(id)) return
-      if (!d.has(id)) r.splice(i, 0, x)
+      if (!d.has(id)) r.splice(lugarDeAntes(antes, i, r), 0, x)
       else if (!igual(x, d.get(id))) throw new MudouDepois()
     })
-    return r
+    return ordemDeAntes(antes, depois, r)
   }
   const r = [...atual]
   if (antes.length === depois.length) {

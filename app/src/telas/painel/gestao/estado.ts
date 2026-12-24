@@ -69,7 +69,10 @@ function inicial(): EstadoGestao {
 
 // O estado inicial passa pelo cenário do UI Lab (fora do Lab, é o próprio).
 export const lerGestao = (): EstadoGestao => ({ ...comCenarioPor('gestao:inicial', inicial), ...((repos.telas.obter(CHAVE)?.valor as Partial<EstadoGestao>) ?? {}) })
-export const gravarGestao = (f: (e: EstadoGestao) => Partial<EstadoGestao>) => repos.telas.lembrar(CHAVE, { ...lerGestao(), ...f(lerGestao()) })
+export const gravarGestao = (f: (e: EstadoGestao) => Partial<EstadoGestao>) => {
+  const atual = lerGestao()
+  repos.telas.lembrar(CHAVE, { ...atual, ...f(atual) }, atual)
+}
 export function useGestao() {
   const t = useTabela('registro_tela')
   return useMemo(() => lerGestao(), [t])

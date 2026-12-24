@@ -18,6 +18,7 @@ import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
 import { quebravel } from './quebravel'
+import { igual } from '@/nucleo/banco/diario'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -125,14 +126,11 @@ export function TemaTela() {
   const { tema } = useTema()
   // O rascunho fica guardado até publicar ou descartar, um por tema: sair da tela ou trocar de tema não perde o que se mudou.
   const [publicado, setPublicado] = usePersistente<Tema | null>(`cfg.tema.publicado.${tema.id}`, null)
-  const [rascunho, setRascunho] = usePersistente<Tema | null>(`cfg.tema.rascunho.${tema.id}`, null)
   const base = publicado ?? tema
+  // Parte do tema publicado: assim o "Desfazer" de um campo tira só ele, mesmo com outro mudado depois.
+  const [rascunho, setRascunho] = usePersistente<Tema | null>(`cfg.tema.rascunho.${tema.id}`, base)
   const r = rascunho ?? base
-  const setR = (novo: Tema | ((x: Tema) => Tema)) =>
-    setRascunho((x) => {
-      const n = typeof novo === 'function' ? novo(x ?? base) : novo
-      return JSON.stringify(n) === JSON.stringify(base) ? null : n
-    })
+  const setR = (novo: Tema | ((x: Tema) => Tema)) => setRascunho((x) => (typeof novo === 'function' ? novo(x ?? base) : novo))
   const loja = useLoja()
   const [modo, setModo] = useState<ModoCor>('claro')
   const [versoes, setVersoes] = usePersistente('cfg.tema.versoes', versoesIniciais)
@@ -148,7 +146,7 @@ export function TemaTela() {
     email: 'atendimento@contabilandrade.com.br',
     ok: true,
   })
-  const alterado = !!rascunho
+  const alterado = !igual(r, base)
   const marca = useMarcaBranca()
   const t = tokensDoModo(r, modo)
 
@@ -180,7 +178,7 @@ export function TemaTela() {
           acao={
             <span className="flex flex-wrap items-center gap-2">
               {alterado && (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('Rascunho do tema descartado.', () => setRascunho(null))}>
+                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('Rascunho do tema descartado.', () => setRascunho(base))}>
                   Descartar
                 </Button>
               )}
@@ -452,7 +450,7 @@ export function TemaTela() {
               ...xs,
             ])
             setPublicado(r)
-            setRascunho(null)
+            setRascunho(r)
             setModal(null)
           }}
         />

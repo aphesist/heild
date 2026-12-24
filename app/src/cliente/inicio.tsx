@@ -1,7 +1,7 @@
 import { AndroidLogoIcon, AppleLogoIcon, BellRingingIcon, ChatCircleDotsIcon, CheckCircleIcon, DeviceMobileIcon, DownloadSimpleIcon, FileTextIcon, ListChecksIcon, MegaphoneIcon, PaperclipIcon, PenNibIcon, ReceiptIcon, SealCheckIcon, ShareIcon, ShieldCheckIcon, SparkleIcon, WalletIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
-import { SeloDemonstracao } from '@/components/kit'
+import { SeloDemonstracao, TetoDeFilhos } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { fiscalDe } from '@/dados/painel'
 import { societarioDe } from '@/dados/painel-abas'
@@ -19,6 +19,7 @@ import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
+import { concorda } from '@/lib/plural'
 
 /**
  * S10-T02 · Início (06, 3.2). Blocos vazios somem; sem nada, "tudo em dia"
@@ -281,15 +282,17 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
 
       {avisosEscritorio.length > 0 && (
         <Bloco titulo="Avisos do escritório">
-          {avisosEscritorio.slice(0, 3).map((c) => (
-            <div key={c.id} className="flex gap-2 text-sm">
-              <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <span>
-                <span className="block font-medium">{c.titulo}</span>
-                <span className="text-muted-foreground block text-xs">{c.texto}</span>
-              </span>
-            </div>
-          ))}
+          <TetoDeFilhos teto={3} vazio={null} titulo="Avisos do escritório" classeLista="flex flex-col gap-2">
+            {avisosEscritorio.map((c) => (
+              <div key={c.id} className="flex gap-2 text-sm">
+                <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                <span>
+                  <span className="block font-medium">{c.titulo}</span>
+                  <span className="text-muted-foreground block text-xs">{c.texto}</span>
+                </span>
+              </div>
+            ))}
+          </TetoDeFilhos>
         </Bloco>
       )}
 
@@ -297,7 +300,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         <div className="flex flex-wrap gap-2">
           {pedidos.length > 0 && (
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => ctx.ir('pedidos')}>
-              <ListChecksIcon /> Pedidos em andamento ({pedidos.length}){aguardandoVoce.length > 0 && ` · ${aguardandoVoce.length} esperam você`}
+              <ListChecksIcon /> Pedidos em andamento ({pedidos.length}){aguardandoVoce.length > 0 && ` · ${aguardandoVoce.length} ${concorda(aguardandoVoce.length, 'espera', 'esperam')} você`}
             </Button>
           )}
           {respostaNova && (

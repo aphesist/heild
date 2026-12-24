@@ -10,13 +10,13 @@ import { textoDoValor, ValorEditavel } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import type { Cliente, EstadoCiclo, Regime, VersaoPerfil } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { registrar, repos } from '@/nucleo/repositorios'
+import { novoId, registrar, repos } from '@/nucleo/repositorios'
 import { servicos, type DadosCnpj } from '@/servicos'
 import { mesmoCnpj } from '@/nucleo/cnpj'
 import { cnpjValido, formatarCnpj } from '@/servicos/cadastros'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../ajustes'
 import { rotuloEstado } from '../anatomia'
-import { checklistPadrao, colAcessos, colCredenciais, colProcessos, type Credencial, type Processo } from './dados'
+import { checklistPadrao, colAcessos, colCredenciais, colProcessos, correcoesDe, type Credencial, type Processo } from './dados'
 import { plural } from '@/lib/plural'
 
 /* ---------- Rótulos ---------- */
@@ -225,7 +225,7 @@ registrarExecutor('cliente.versionar_perfil', (acao, { loja, quem }) => {
     futuras.forEach((t) => repos.tarefas.atualizar(t.id, { extras: { ...t.extras, regerada: true } }, { ferramenta: 'cliente.versionar_perfil', texto: `Regerada por mudança de perfil: ${t.titulo}` }))
     if (acao.divergenciaId) {
       const lista = (banco.ler('registro_tela').find((r) => r.id === 's02:divergencias-resolvidas')?.valor as string[] | undefined) ?? []
-      repos.telas.lembrar('s02:divergencias-resolvidas', [...lista, String(acao.divergenciaId)])
+      repos.telas.lembrar('s02:divergencias-resolvidas', [...lista, String(acao.divergenciaId)], [])
     }
     loja.toast(`Perfil versionado a partir de ${ddmm(vigencia)}. ${futuras.length ? `${plural(futuras.length, 'obrigação futura regerada', 'obrigações futuras regeradas')}.` : 'Calendário conferido: nada a regerar.'}`, { modulo: 'painel', aba: 'obrigacoes', cliente: clienteId }, 'Ver obrigações')
   } catch (e) {
@@ -243,7 +243,7 @@ export function GavetaCorrigir({ cliente, onFechar }: { cliente: Cliente; onFech
   const vigente = versoes.filter((v) => v.cliente_id === cliente.id && !v.vigente_ate).at(-1)
   const marcar = (patch: Partial<VersaoPerfil>) => {
     const v = vigente && repos.versoesPerfil.obter(vigente.id)
-    if (v) repos.versoesPerfil.atualizar(v.id, { ...patch, extras: { ...v.extras, corrigido_por: usuario.nome, corrigido_em: new Date().toLocaleDateString('pt-BR') } }, { ferramenta: 'cliente.corrigir_perfil', texto: 'Correção na versão atual, sem criar outra' })
+    if (v) repos.versoesPerfil.atualizar(v.id, { ...patch, extras: { ...v.extras, correcoes: [...correcoesDe(v), { id: novoId('cor'), por: usuario.nome, em: new Date().toLocaleDateString('pt-BR') }] } }, { ferramenta: 'cliente.corrigir_perfil', padrao: { extras: { ...v.extras, correcoes: correcoesDe(v) } }, texto: 'Correção na versão atual, sem criar outra' })
   }
   const corrigir = (patch: Partial<Cliente>) => {
     repos.clientes.atualizar(cliente.id, patch, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a digitação do cadastro de ${atual.nome}` })
@@ -593,7 +593,7 @@ export function useGatilhoCertificados(clienteId?: string) {
     const ja = (tela.find((r) => r.id === 's02:gatilho-certificado')?.valor as string[] | undefined) ?? []
     const novos = lista.filter((c) => !ja.includes(c.id) && c.cliente_id !== 'c1')
     if (!novos.length) return
-    repos.telas.lembrar('s02:gatilho-certificado', [...ja, ...novos.map((c) => c.id)])
+    repos.telas.lembrar('s02:gatilho-certificado', [...ja, ...novos.map((c) => c.id)], [])
     for (const c of novos) {
       const nome = banco.ler('cliente').find((x) => x.id === c.cliente_id)?.nome ?? ''
       trabalhar({

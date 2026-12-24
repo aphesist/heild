@@ -3,7 +3,8 @@
 // botões de `abrir`, pelo nome (com `?` no fim, só se estiver lá). `de` limita a procura do lugar no código quando
 // o rótulo se repete ("Cliente", "Nome"); `preparar` cria o que a tela precisa;
 // `todos` edita todos os valores à vista, e não um de cada lugar; `valores`
-// escolhe o texto digitado num campo.
+// escolhe o texto digitado num campo; `pergunta` diz o que o campo tem de
+// perguntar antes de gravar aquele valor (falha se não perguntar).
 const passo = (rota, abrir = [], mais = {}) => ({ rota, abrir, ...mais })
 
 /** Cria um lançamento manual das 09:00 às 10:00 e abre a ficha dele. */
@@ -59,6 +60,8 @@ const clicar = async (p, papel, nome) => {
 const roteiro = [
   // Tarefas: com responsável, sem responsável e com quem não está entre as opções.
   ...['t1', 't3', 't8', 't16'].map((t) => passo(`#/painel/fiscal?cliente=todos&tarefa=${t}`, [], { de: 'tarefas/FichaTarefa' })),
+  // Prazo interno depois do legal: a ficha pergunta antes de gravar.
+  passo('#/painel/fiscal?cliente=todos&tarefa=t1', [], { de: 'tarefas/FichaTarefa', so: ['Prazo interno'], valores: { 'Prazo interno': '2027-03-31' }, pergunta: { 'Prazo interno': /legal/i } }),
   lancamento({ Início: '21:00' }),
   lancamento({ Início: '19:15' }),
   // Início
@@ -158,6 +161,8 @@ const roteiro = [
     },
   }),
   passo('#/config/tema', [], { de: 'config/' }),
+  // Duas cores seguidas: as duas mexem no mesmo rascunho.
+  passo('#/config/tema', [], { de: 'config/', todos: true, so: ['Cor Primária', 'Cor Texto', 'Cor Fundo'] }),
   passo('#/config/integrantes', [], { de: 'config/' }),
   passo('#/config/assinatura', [], { de: 'config/' }),
   passo('#/config/conectores', ['Custo e teto'], { de: 'config/' }),

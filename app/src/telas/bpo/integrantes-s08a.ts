@@ -77,7 +77,7 @@ function aplicar(integrante: IntegranteS08a, ef: EfeitoS08a) {
     }
     if (ef.tipo === 'preparar_convite') {
       gravarS08a(ef.perfilId, (x) => ({ ...x, convites: ef.convites.map((c) => ({ ...c, situacao: 'preparado' as const })), cartao_convite: ef.cartaoId }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} preparou o convite do app para ${ef.convites.map((c) => c.nome).join(' e ')} (pede aprovação antes de sair)` })
-      repos.telas.lembrar(CHAVE_CARTOES, { ...cartoes(), [ef.cartaoId]: { tipo: 'convite', perfilId: ef.perfilId, clienteId: ef.clienteId } })
+      repos.telas.lembrar(CHAVE_CARTOES, { ...cartoes(), [ef.cartaoId]: { tipo: 'convite', perfilId: ef.perfilId, clienteId: ef.clienteId } }, {})
     }
     if (ef.tipo === 'sincronizar_carteira') {
       for (const id of ef.clienteIds) {
@@ -107,7 +107,7 @@ export function useEfeitosS08a() {
       }
       delete resto[id]
     }
-    repos.telas.lembrar(CHAVE, resto)
+    repos.telas.lembrar(CHAVE, resto, {})
   }, [loja.estado.trabalhos, tTela])
 }
 
@@ -124,7 +124,7 @@ export function usePedirS08a() {
   const loja = useLoja()
   return (p: { integrante: IntegranteS08a; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito?: EfeitoS08a; id?: string }) => {
     const id = p.id ?? `s08a-${p.efeito?.tipo ?? 'explicar'}-${Date.now().toString(36)}`
-    if (p.efeito) repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
+    if (p.efeito) repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } }, {})
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.4, fim: p.fim })
     loja.toast(`${nomeIntegranteS08a[p.integrante]} começou: ${p.titulo}`, { modulo: 'inicio', aba: 'time', integrante: p.integrante }, 'Acompanhar', { tipo: 'integrante', setor: setorDe[p.integrante], estado: 'trabalhando' })
     return id

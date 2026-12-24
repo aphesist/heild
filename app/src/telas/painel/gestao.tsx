@@ -171,7 +171,7 @@ function EditarVinculos({ u, contas, onFechar }: { u: UsuarioCfg; contas: Usuari
           onClick={() => {
             const novo: UsuarioCfg = { ...u, vinculos, excecoes: excecao ? [...u.excecoes, { id: `x${Date.now()}`, tela: excecao, efeito, nivel: efeito === 'liberar' ? 'ler' : undefined, motivo }] : u.excecoes }
             if (executar(() => salvarContas(contas.map((c) => (c.id === u.id ? novo : c))), { sucesso: `Vínculos de ${u.nome} salvos: ${motivo}` }) !== undefined) {
-              repos.telas.lembrar('s04:gestao:ultimo-motivo', motivo)
+              repos.telas.lembrar('s04:gestao:ultimo-motivo', motivo, null)
               onFechar()
             }
           }}

@@ -195,7 +195,7 @@ export const acoesTarefa = {
   naoEraEsta(id: Id, correta: { tarefaId?: Id; clienteNome?: string }) {
     const t = exigir(id)
     const lista = (repos.telas.obter('s04:timesheet:nao-era-esta')?.valor as unknown[]) ?? []
-    repos.telas.lembrar('s04:timesheet:nao-era-esta', [...lista, { de: t.id, para: correta, quando: new Date().toISOString(), por: quem() }])
+    repos.telas.lembrar('s04:timesheet:nao-era-esta', [...lista, { de: t.id, para: correta, quando: new Date().toISOString(), por: quem() }], [])
     return repos.tarefas.atualizar(id, { extras: extras(t, { aberta_por: null }) }, { ferramenta: 'tarefa.atualizar', texto: `${quem()} corrigiu a sessão: não era ${rot(t)}${correta.clienteNome ? ` (era ${correta.clienteNome})` : ''}; vai para confirmação no Timesheet` })
   },
   marcarItem(id: Id, indice: number, feito: boolean) {

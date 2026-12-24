@@ -42,6 +42,8 @@ export const minHora = (h: string) => {
   const [a, b] = h.split(':').map(Number)
   return a * 60 + (b || 0)
 }
+/** Atividade interna (INT-…): nunca é faturável, com ou sem cliente. */
+export const ehInterna = (id?: string | null) => !!id && id.startsWith('INT-')
 export const duracaoMin = (s: { inicio: string; fim?: string | null }) => (s.fim ? Math.max(0, Math.round((Date.parse(s.fim) - Date.parse(s.inicio)) / 60000)) : 0)
 export const somaMin = (xs: { inicio: string; fim?: string | null }[]) => xs.reduce((t, x) => t + duracaoMin(x), 0)
 

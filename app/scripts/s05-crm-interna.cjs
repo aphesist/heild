@@ -87,6 +87,44 @@ const { esperasDe } = require('./lib/esperas.cjs')
   await p.keyboard.press('Escape')
   await shot('03-gaveta-conversa')
 
+  // 2b. No modo compacto (gaveta e janela flutuante) o fio e os detalhes cobrem a conversa: ao fechar, ela volta
+  // aonde estava (no fim, ou no ponto que a pessoa relia).
+  await p.setViewportSize({ width: 1440, height: 520 })
+  const compacta = p.getByRole('list', { name: 'Mensagens' }).last()
+  const onde = () => compacta.evaluate((e) => ({ topo: Math.round(e.scrollTop), falta: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }))
+  const abreEFecha = {
+    'o fio': async () => {
+      const m = compacta.locator('li').last()
+      await m.hover()
+      await m.getByRole('button', { name: 'Responder em fio' }).click()
+      await espera(400)
+      await p.getByRole('button', { name: 'Fechar o fio' }).last().click()
+    },
+    'os detalhes': async () => {
+      await p.getByRole('button', { name: 'Detalhes da conversa' }).last().click()
+      await espera(400)
+      await p.getByRole('button', { name: /^Fechar( os)? detalhes/ }).last().click()
+    },
+  }
+  for (const modo of ['gaveta', 'janela flutuante']) {
+    if (modo === 'janela flutuante') await p.getByRole('button', { name: 'Abrir em janela flutuante' }).click()
+    await espera(700)
+    for (const [oQue, fazer] of Object.entries(abreEFecha)) {
+      await compacta.evaluate((e) => e.scrollTo({ top: e.scrollHeight }))
+      await espera(200)
+      await fazer()
+      await espera(500)
+      const fim = await onde()
+      ok(fim.topo > 0 && fim.falta <= 2, `${modo}: fechar ${oQue} volta ao fim da conversa (${JSON.stringify(fim)})`)
+    }
+    await compacta.evaluate((e) => e.scrollTo({ top: 40 }))
+    await espera(200)
+    await abreEFecha['os detalhes']()
+    await espera(500)
+    ok(Math.abs((await onde()).topo - 40) <= 2, `${modo}: quem relia volta ao ponto em que estava (${JSON.stringify(await onde())})`)
+  }
+  await p.setViewportSize({ width: 1440, height: 900 })
+
   // 3. Tela cheia com rota própria
   await p.getByLabel('Abrir em tela cheia').first().click()
   await espera(700)

@@ -229,7 +229,7 @@ export function Privacidade() {
         <CampoEscolha
           valor={String(cfg.retencaoMeses)}
           onMudar={(v) => admin && setCfg({ ...cfg, retencaoMeses: Number(v) })}
-          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: `${m} meses` }))}
+          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: plural(m, 'mês', 'meses') }))}
         />
       </label>
       <p className="text-muted-foreground text-xs">Exportação geral das conversas: só o Administrador, com registro (04, 10.3). Exportar uma conversa: Gestor, pelo menu da conversa.</p>

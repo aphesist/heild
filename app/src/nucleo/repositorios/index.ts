@@ -129,11 +129,14 @@ export class RepositorioNotificacoes extends Repositorio<'notificacao'> {
 /* ---------- Estado de tela: chave e valor, sem evento ---------- */
 
 export class RepositorioTela extends Repositorio<'registro_tela'> {
-  /** `inicial`: o que a tela mostrava antes da primeira gravação (o "Desfazer" volta a ele). */
-  lembrar(chave: string, valor: unknown, inicial?: unknown) {
+  /**
+   * `inicial`: o que a tela mostrava antes da primeira gravação (o "Desfazer" volta a ele).
+   * Obrigatório: sem ele, desfazer a primeira mudança levaria junto o que veio depois.
+   */
+  lembrar(chave: string, valor: unknown, inicial: unknown) {
     const atual = this.obter(chave)
     banco.transacao((tx) => tx.gravar('registro_tela', { ...(atual ?? { id: chave, escritorio_id: banco.escritorioId ?? '', criado_em: agora() }), valor, atualizado_em: agora() }))
-    if (inicial !== undefined) banco.anotarInicial(chave, inicial)
+    banco.anotarInicial(chave, inicial)
   }
   esquecer(chave: string) {
     if (this.obter(chave)) banco.transacao((tx) => tx.remover('registro_tela', chave))

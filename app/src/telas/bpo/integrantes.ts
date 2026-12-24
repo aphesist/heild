@@ -95,7 +95,7 @@ export function useEfeitosBpo() {
       }
       delete resto[id]
     }
-    repos.telas.lembrar(CHAVE, resto)
+    repos.telas.lembrar(CHAVE, resto, {})
   }, [loja.estado.trabalhos, tTela])
 }
 
@@ -104,7 +104,7 @@ export function usePedirBpo() {
   const loja = useLoja()
   return (p: { integrante: IntegranteBpo; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoBpo }) => {
     const id = `s08-${p.efeito.tipo}-${Date.now().toString(36)}`
-    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
+    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } }, {})
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.6, fim: p.fim })
     loja.toast(`${nomeDe[p.integrante].replace(' (integrante)', '')} começou: ${p.titulo}`, { modulo: 'inicio', aba: 'time', integrante: p.integrante }, 'Acompanhar', { tipo: 'integrante', setor: setorDe[p.integrante], estado: 'trabalhando' })
   }

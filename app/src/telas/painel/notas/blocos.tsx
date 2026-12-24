@@ -131,10 +131,10 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
       editor: (
         <>
           <span className="inline-flex max-w-full min-w-0 items-baseline gap-1">
-            IE <ValorEditavel rotulo="Inscrição estadual" valor={p.ies} config={{ tipo: 'texto', validar: exigir('Informe a inscrição estadual (ou "isenta").') }} onMudar={(v: string) => gravar('a inscrição estadual', { ies: v.trim() })} />
+            <span className="shrink-0">IE</span> <ValorEditavel rotulo="Inscrição estadual" valor={p.ies} config={{ tipo: 'texto', validar: exigir('Informe a inscrição estadual (ou "isenta").') }} onMudar={(v: string) => gravar('a inscrição estadual', { ies: v.trim() })} />
           </span>
           <span className="inline-flex max-w-full min-w-0 items-baseline gap-1">
-            IM <ValorEditavel rotulo="Inscrição municipal" valor={p.ims} config={{ tipo: 'texto' }} onMudar={(v: string) => gravar('a inscrição municipal', { ims: v.trim() })} />
+            <span className="shrink-0">IM</span> <ValorEditavel rotulo="Inscrição municipal" valor={p.ims} config={{ tipo: 'texto' }} onMudar={(v: string) => gravar('a inscrição municipal', { ims: v.trim() })} />
           </span>
         </>
       ),

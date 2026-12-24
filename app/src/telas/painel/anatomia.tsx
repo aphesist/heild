@@ -16,6 +16,7 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
 import { agoraDemo, diaDe, HOJE_TS } from '@/dados/timesheet-tempo'
 import { useRegistro, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
+import { correcoesDe } from './societario/dados'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -102,9 +103,7 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
         className="h-6 rounded-full px-2 text-xs"
         onClick={() => {
           try {
-            const antes = repos.tarefas.obter(t.id)!
-            repos.tarefas.mudarStatus(t.id, 'concluida')
-            loja.toastDesfazer(`${t.atividade_id} concluída.`, () => repos.tarefas.reverter(antes))
+            loja.fazerComDesfazer(`${t.atividade_id} concluída.`, () => repos.tarefas.mudarStatus(t.id, 'concluida'))
           } catch (e) {
             loja.toastErro(e instanceof Error ? e.message : String(e))
           }
@@ -158,7 +157,7 @@ export function HistoricoPerfil({ clienteId, titulo, onFechar }: { clienteId?: s
               v{lista.length - i} · {v.vigente_ate ? `de ${ddmm(v.vigente_de)}/${v.vigente_de.slice(0, 4)} a ${ddmm(v.vigente_ate)}/${v.vigente_ate.slice(0, 4)}` : `desde ${ddmm(v.vigente_de)}/${v.vigente_de.slice(0, 4)} · vigente`} · fonte {v.fonte.replace('_', ' ')}
             </span>
             {v.motivo_versao}
-            {v.extras?.corrigido_por ? <span className="text-muted-foreground block text-xs">corrigido por {String(v.extras.corrigido_por)} em {String(v.extras.corrigido_em)}</span> : null}
+            {correcoesDe(v).slice(-1).map((c) => <span key={c.id} className="text-muted-foreground block text-xs">corrigido por {c.por} em {c.em}</span>)}
           </li>
         ))}
       </ol>

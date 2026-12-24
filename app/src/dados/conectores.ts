@@ -293,7 +293,7 @@ export function useConectores(): SaudeConector[] {
 /** Muda a situação de um conector (tela de Conectores, painel Demonstração, rotinas simuladas). */
 export function definirEstadoConector(id: IdConector, patch: Partial<SituacaoConector>) {
   const atual = gravado()
-  repos.telas.lembrar(CHAVE_ESTADO, { ...atual, [id]: { ...atual[id], ...patch } })
+  repos.telas.lembrar(CHAVE_ESTADO, { ...atual, [id]: { ...atual[id], ...patch } }, atual)
 }
 
 /** Volta todos os conectores ao padrão do escritório de exemplo. */

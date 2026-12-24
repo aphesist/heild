@@ -215,7 +215,7 @@ export function ResultadoTela() {
         direita={
           <>
             <Caixa>
-              <Pergunta descricao={`Gastos do mês ÷ ${plural(custoHora.horasProdutivas, 'hora', 'horas')} produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
+              <Pergunta descricao={`Gastos do mês ÷ ${plural(custoHora.horasProdutivas, 'hora produtiva', 'horas produtivas')}; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
               <ul className="flex flex-col gap-1 text-sm">
                 {custoHora.gastos.map((g) => (
                   <li key={g.nome} className="flex justify-between gap-3">

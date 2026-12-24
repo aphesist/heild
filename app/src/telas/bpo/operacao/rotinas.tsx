@@ -1,7 +1,7 @@
 import { ArrowRightIcon, CaretDownIcon, GearSixIcon, ListChecksIcon, TrashIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, TetoDeFilhos, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -10,10 +10,9 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segment
 import { Tooltip } from '@/components/ui/tooltip'
 import { agenda, diasSemana } from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
-import { banco } from '@/nucleo/banco'
 import type { BpoRotina } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { agora, repos } from '@/nucleo/repositorios'
+import { repos } from '@/nucleo/repositorios'
 import { baixaDe, fechamentoOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { useTema } from '@/theme/ThemeProvider'
 import { SeloTitular } from '../../financeiro/pecas'
@@ -145,6 +144,9 @@ function ItemRotina({ e, r, onIr }: { e: EmpresaVista; r: BpoRotina; onIr?: () =
 
 function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: Secao) => void; onEscolher: (id: string | null, aba?: string) => void }) {
   const ativas = e.rotinas.filter((r) => r.ativa)
+  // As feitas quando a tela abriu: a que se marca agora fica no lugar até sair daqui, não foge para trás do "Ver todos".
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const jaFeitas = useMemo(() => new Set(ativas.filter((r) => r.feita_em).map((r) => r.id)), [e.clienteId])
   const irPara = (r: BpoRotina) => {
     const s = secaoDaRotina(r.codigo)
     if (r.codigo === 'FIN-201') return () => onEscolher(e.clienteId, 'aprovacoes')
@@ -162,7 +164,7 @@ function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: S
             {cadencias.map((c) => {
               const daCadencia = ativas.filter((r) => r.cadencia === c)
               // Passou do teto, a pendente vem antes: o "Ver todos" nunca esconde o que falta fazer.
-              const rs = daCadencia.length > 12 ? [...daCadencia.filter((r) => !r.feita_em), ...daCadencia.filter((r) => r.feita_em)] : daCadencia
+              const rs = daCadencia.length > 12 ? [...daCadencia.filter((r) => !jaFeitas.has(r.id)), ...daCadencia.filter((r) => jaFeitas.has(r.id))] : daCadencia
               return (
                 // Cada cadência é uma pilha com a altura das suas rotinas (como a DuasPilhas): o fim da mais curta é o desenho.
                 <div key={c} data-pilha className="flex min-w-0 flex-col gap-1">
@@ -372,7 +374,6 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
 function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const loja = useLoja()
   const podeConfigurar = usePode('rotina.configurar', { cliente_id: e.clienteId })
   const [nova, setNova] = useState({ nome: '', cadencia: 'diária' as BpoRotina['cadencia'], quando: 'hoje', codigo: 'FIN-201' })
   const [tentou, setTentou] = useState(false)
@@ -421,8 +422,7 @@ function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => v
               onClick={async () => {
                 const ok = await confirmar({ titulo: `Excluir “${r.nome}”?`, descricao: 'Some do checklist desta empresa. As marcas já feitas ficam nos eventos.', acao: 'Excluir', perigo: true })
                 if (ok !== true) return
-                const antes = executar(() => repos.bpo.rotinas.excluir(r.id))
-                if (antes) loja.toastDesfazer('Rotina excluída', () => banco.transacao((tx) => tx.gravar('bpo_rotina', { ...antes, atualizado_em: agora() })))
+                executar(() => repos.bpo.rotinas.excluir(r.id), { sucesso: 'Rotina excluída', desfazer: true })
               }}
             >
               <TrashIcon />

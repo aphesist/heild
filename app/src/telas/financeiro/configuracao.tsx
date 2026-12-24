@@ -617,8 +617,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
                 aria-label={`Excluir ${t.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Excluir ${t.nome} da tabela?`, descricao: 'Os avulsos já propostos não mudam.', acao: 'Excluir', perigo: true }))) return
-                  const antes = executar(() => repos.tabelaAvulsos.excluir(t.id))
-                  if (antes) executar(() => undefined, { sucesso: 'Preço excluído.', desfazer: () => repos.tabelaAvulsos.reverter(antes) })
+                  executar(() => repos.tabelaAvulsos.excluir(t.id), { sucesso: 'Preço excluído.', desfazer: true })
                 }}
               >
                 <TrashIcon />

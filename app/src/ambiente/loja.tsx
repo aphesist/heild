@@ -446,15 +446,15 @@ function aplicar(a: Acao): void {
       const resto = { ...valorTela<Record<string, PropostaAlcada>>(CHAVES_BPO.alcadaProposta, {}) }
       if (a.proposta) resto[a.clienteId] = a.proposta
       else delete resto[a.clienteId]
-      return repos.telas.lembrar(CHAVES_BPO.alcadaProposta, resto)
+      return repos.telas.lembrar(CHAVES_BPO.alcadaProposta, resto, {})
     }
     case 'alcadaAceita':
-      return repos.telas.lembrar(CHAVES_BPO.alcadas, { ...valorTela(CHAVES_BPO.alcadas, {}), [a.clienteId]: a.alcadas })
+      return repos.telas.lembrar(CHAVES_BPO.alcadas, { ...valorTela(CHAVES_BPO.alcadas, {}), [a.clienteId]: a.alcadas }, {})
     case 'bpoLote':
-      return repos.telas.lembrar(CHAVES_BPO.lotes, { ...valorTela(CHAVES_BPO.lotes, {}), [a.id]: a.decisao })
+      return repos.telas.lembrar(CHAVES_BPO.lotes, { ...valorTela(CHAVES_BPO.lotes, {}), [a.id]: a.decisao }, {})
     case 'bpoConta': {
       const contas = valorTela<Record<string, Partial<ContaBpo>>>(CHAVES_BPO.contas, {})
-      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } })
+      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } }, {})
     }
   }
 }
@@ -1057,9 +1057,11 @@ export function LojaOpcional({ children }: { children: ReactNode }) {
 export function usePersistente<T>(chave: string, inicial: T | (() => T)): [T, (v: T | ((x: T) => T)) => void] {
   const l = useContext(Ctx)
   const [local, setLocal] = useState(inicial)
-  const base = useRef<T | null>(null)
-  if (base.current === null) base.current = comCenarioTela(banco.escritorioId, chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial)
+  // O valor inicial é da chave: trocou a chave (outro tema, outro cliente), o inicial é outro.
+  const base = useRef<{ chave: string; valor: T } | null>(null)
+  if (base.current?.chave !== chave) base.current = { chave, valor: comCenarioTela(banco.escritorioId, chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial) }
+  const doComeco = base.current.valor
   if (!l) return [local, setLocal]
-  const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : base.current) as T
-  return [valor, (v) => l.lembrar(chave, base.current, v)]
+  const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : doComeco) as T
+  return [valor, (v) => l.lembrar(chave, doComeco, v)]
 }

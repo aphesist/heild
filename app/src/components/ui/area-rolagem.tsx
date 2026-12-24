@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps, type ElementType, type Ref } from 'react'
+import { useCallback, useEffect, useRef, type ComponentProps, type ElementType, type Ref } from 'react'
 import { medirAreaRolagem, recuarCorte } from '@/lib/esmaecer-rolagem'
 import { cn } from '@/lib/utils'
 
@@ -51,10 +51,11 @@ export function AreaRolagem<T extends ElementType = 'div'>({ eixo = 'y', as, cla
     medir()
     return () => ro.disconnect()
   })
-  const juntarRef = (no: HTMLElement | null) => {
+  // Estável: quem reage ao elemento (a conversa que abre no fim) só é chamado quando ele troca de verdade.
+  const juntarRef = useCallback((no: HTMLElement | null) => {
     interno.current = no
     if (typeof ref === 'function') ref(no)
     else if (ref) (ref as { current: HTMLElement | null }).current = no
-  }
+  }, [ref])
   return <Comp ref={juntarRef} data-area-rolagem={eixo} {...(eixo !== 'y' ? { 'data-rolagem-horizontal': '' } : {})} className={cn(classesDoEixo[eixo], className)} {...props} />
 }

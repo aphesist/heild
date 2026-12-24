@@ -220,9 +220,10 @@ function useAcoesOcorrencia() {
   const dispensar = (i: ItemObrigacao) => {
     const antes = repos.tarefas.obter(i.id)!
     try {
-      repos.tarefas.atualizar(i.id, { extras: { ...antes.extras, dispensada: true, dispensada_motivo: 'sem imposto a recolher no mês (D-23)' } }, { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} encerrou ${i.nome} ${i.competencia} sem imposto no mês (sem arquivo não é falta, D-23)` })
-      repos.tarefas.mudarStatus(i.id, 'concluida', { ferramenta: 'obrigacao.marcar_eventual' })
-      loja.toastDesfazer(`${i.nome}: encerrada sem imposto, sem acusar falta.`, () => repos.tarefas.reverter(antes))
+      loja.fazerComDesfazer(`${i.nome}: encerrada sem imposto, sem acusar falta.`, () => {
+        repos.tarefas.atualizar(i.id, { extras: { ...antes.extras, dispensada: true, dispensada_motivo: 'sem imposto a recolher no mês (D-23)' } }, { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} encerrou ${i.nome} ${i.competencia} sem imposto no mês (sem arquivo não é falta, D-23)` })
+        repos.tarefas.mudarStatus(i.id, 'concluida', { ferramenta: 'obrigacao.marcar_eventual' })
+      })
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : String(e))
     }
@@ -270,8 +271,9 @@ function GavetaReprogramar({ item, onFechar }: { item: ItemObrigacao; onFechar: 
           if (!ok) throw new Error('Reprogramação cancelada: o prazo continua o mesmo.')
         }
         const antes = repos.tarefas.obter(item.id)!
-        repos.tarefas.atualizar(item.id, { prazo_interno: v.data, extras: { ...antes.extras, reprogramada: { de: antes.prazo_interno, motivo: v.motivo, por: usuario.nome } } }, { ferramenta: 'obrigacao.reprogramar_interno', texto: `${usuario.nome} reprogramou o prazo interno de ${item.nome} ${item.competencia} (${item.cliente}) de ${ddmm(antes.prazo_interno)} para ${ddmm(v.data)}: ${v.motivo}` })
-        loja.toastDesfazer(`Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () => repos.tarefas.reverter(antes))
+        loja.fazerComDesfazer(`Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () =>
+          repos.tarefas.atualizar(item.id, { prazo_interno: v.data, extras: { ...antes.extras, reprogramada: { de: antes.prazo_interno, motivo: v.motivo, por: usuario.nome } } }, { ferramenta: 'obrigacao.reprogramar_interno', texto: `${usuario.nome} reprogramou o prazo interno de ${item.nome} ${item.competencia} (${item.cliente}) de ${ddmm(antes.prazo_interno)} para ${ddmm(v.data)}: ${v.motivo}` })
+        )
       }}
     >
       <Campo rotulo="Novo prazo interno" erro={f.erro('data')}>
@@ -301,10 +303,11 @@ function GavetaRecibo({ item, onFechar }: { item: ItemObrigacao; onFechar: () =>
       onSalvar={(v) => {
         const hash = hashCurto(`${item.id}${v.numero}`)
         const antes = repos.tarefas.obter(item.id)!
-        repos.tarefas.atualizar(item.id, { extras: { ...antes.extras, recibo: hash, recibo_numero: v.numero, recibo_arquivo: v.arquivo, risco: undefined } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `${usuario.nome} anexou o recibo ${v.numero} de ${item.nome} ${item.competencia} (${item.cliente}) · hash ${hash}` })
-        if (antes.status !== 'concluida') repos.tarefas.mudarStatus(item.id, 'concluida', { ferramenta: 'obrigacao.anexar_recibo' })
-        loja.adicionarDocumento({ nome: v.arquivo, clienteId: item.clienteId, pasta: [rotuloSetorCurto[item.setor] ?? 'Fiscal', item.competencia.slice(3), 'Recibos'], tipo: 'recibo', origem: 'upload_equipe', conector: 'a1', tamanho: '84 KB', quando: 'agora', por: usuario.nome, competencia: item.competencia })
-        loja.toastDesfazer(`${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => repos.tarefas.reverter(antes))
+        loja.fazerComDesfazer(`${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => {
+          repos.tarefas.atualizar(item.id, { extras: { ...antes.extras, recibo: hash, recibo_numero: v.numero, recibo_arquivo: v.arquivo, risco: undefined } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `${usuario.nome} anexou o recibo ${v.numero} de ${item.nome} ${item.competencia} (${item.cliente}) · hash ${hash}` })
+          if (antes.status !== 'concluida') repos.tarefas.mudarStatus(item.id, 'concluida', { ferramenta: 'obrigacao.anexar_recibo' })
+          loja.adicionarDocumento({ nome: v.arquivo, clienteId: item.clienteId, pasta: [rotuloSetorCurto[item.setor] ?? 'Fiscal', item.competencia.slice(3), 'Recibos'], tipo: 'recibo', origem: 'upload_equipe', conector: 'a1', tamanho: '84 KB', quando: 'agora', por: usuario.nome, competencia: item.competencia })
+        })
       }}
     >
       <Campo rotulo="Arquivo" erro={f.erro('arquivo')} ajuda="Na demonstração, o arquivo é simulado: nada sai do navegador.">

@@ -175,6 +175,11 @@ export class Banco {
     this.diario?.anotarInicial('registro_tela', chave, inicial)
   }
 
+  /** Linha que ainda não tinha o grupo gravado agora: o diário fica sabendo o padrão que a tela mostrava. */
+  anotarPadrao(tabela: NomeTabela, id: Id, padrao: Record<string, unknown>) {
+    this.diario?.anotarPadrao(tabela, id, padrao)
+  }
+
   /** Cópia do escritório inteiro (exportar, depurar). */
   exportar(): Fotografia {
     return structuredClone(this.foto)
