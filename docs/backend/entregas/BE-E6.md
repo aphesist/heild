@@ -770,9 +770,14 @@ O trabalho `crm` caiu uma vez, em "cada campo do pedido ao provedor tem origem d
 **Em produção:**
 - Não há janela entre a decisão e o selo: a mensagem, a decisão e o selo são gravados na mesma transação. Com três workers girando sem parar, 2.400 mensagens aprovadas ou corrigidas saíram, todas.
 - A mensagem pulada numa volta sai na seguinte, meio segundo depois.
-- A recusa por selo não morre calada: a mensagem fica como "não saiu", e quem aprovou recebe "Mensagem não entregue", com o motivo. Ela não tenta de novo, porque nenhuma causa é de ordem. A exceção é operacional: trocar a chave privada da API antes de pôr a pública nova no worker recusa o que for aprovado nesse intervalo. A ordem certa da troca está em `BE-E4A.md`.
+- A recusa por selo não morre calada: a mensagem fica como "não saiu", e quem aprovou recebe "Mensagem não entregue", com o motivo. Ela não tenta de novo, porque nenhuma causa é de ordem. A exceção é operacional: trocar a chave privada da API antes de pôr a pública nova no worker recusa o que for aprovado nesse intervalo.
 
-**O que mudou:** o registro da recusa diz o motivo (`sem_cartao`, `cartao_<situação>`, `outra_pessoa`, `sem_selo`, `assinatura_nao_confere`, `worker_sem_chave`). No ambiente de teste, com a saída parada, o worker não toca na fila, e cada arquivo leva embora a dele.
+**Troca da chave do selo.** A ordem está em `BE-E4A.md`: a pública nova no worker e no cofre primeiro, a privada nova na API depois. O que for recusado por ter saído dessa ordem, ou por tirar a pública anterior cedo demais:
+- **não volta sozinho**, mesmo depois de o worker conhecer a chave. A mensagem fica em `falhou`, e hoje ninguém a reenvia por um botão: a pessoa escreve de novo na conversa, ou o integrante pede outro cartão;
+- para achar o que ficou no intervalo, o registro traz `CARTAO_SEM_SELO` com `motivo: assinatura_nao_confere`, a mensagem e o cartão. Tirar a anterior cedo demais dá o mesmo motivo;
+- **fica para o PR da prova de origem, com a BE-E4A** (proposta): oferecer o reenvio a quem aprovou, sem novo cartão, só se o selo daquela decisão passar a conferir e todas as outras conferências da saída valerem de novo. Não é tentar sozinho: a mesma recusa também é o sinal de cartão adulterado, e o que saísse horas depois poderia já não fazer sentido.
+
+**O que mudou:** o registro da recusa diz o motivo (`sem_cartao`, `cartao_<situação>`, `outra_pessoa`, `sem_selo`, `assinatura_nao_confere`, `worker_sem_chave`). No ambiente de teste, com a saída parada, o worker não toca na fila, e cada arquivo leva embora a dele. A suíte confere, no fim, que a fila ficou vazia, e falha se sobrou alguma.
 
 ### Testes deste PR
 
