@@ -290,22 +290,23 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 79 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 280 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 916 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
-| `npm run test:b2` | 59 passam, 3 rodadas seguidas |
-| `npm run test:b3` | 79 passam, 3 rodadas seguidas |
-| `npm run test:e4a`: cofre, conectores e notas | 98, 90 e 154 passam, 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 80 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 323 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 997 passam e 2 pulados (contas na nuvem, já eram). Nas 3 rodadas da bateria caía 1, um teste novo que faturava o mês de outro; corrigido o mês, o arquivo do Financeiro passou 3 vezes e a suíte inteira, 1 |
+| `npm run test:b2` | 60 passam, 3 rodadas seguidas |
+| `npm run test:b3` | 214 passam, 3 rodadas seguidas |
+| `npm run test:e4a`: cofre, conectores e notas | 105, 90 e 155 passam, 3 rodadas seguidas |
+| CRM | 529 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
-| Tela, modo `local` | 17 de 17 roteiros, 816 checagens |
-| Tela, modo `api` | 22 de 22 roteiros, 1.146 checagens |
-| Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | A lista de sementes está na seção 21 |
+| Tela, modo `local` | 17 de 17 roteiros, 817 checagens, uma rodada |
+| Tela, modo `api` | 21 de 22 roteiros, uma rodada: 1.164 checagens passam e 1 cai, no `identidade-da-sessao` (intermitente, corrigido pela BE-SYNC fora daqui) |
+| Agente no servidor e fontes abertas | 23 (1 pulado) e 80 passam, 3 rodadas seguidas |
+| Teste por modelo, fora do CI | 42 sementes com 200 roteiros cada, antes das duas últimas junções com o `backend`; depois delas, no código final, 10 sementes com 200 roteiros: 61005, 71003, 41002, 90001, 95001 e 97001 a 97005, estas nunca usadas antes. Todas passam |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas foram refeitas com o `backend` 29cab568 (#88) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas são sobre o `backend` 544bb209 (#92 e #94) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4) e o mTLS na borda.
 
