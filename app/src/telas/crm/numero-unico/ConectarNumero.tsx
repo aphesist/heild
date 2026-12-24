@@ -264,7 +264,7 @@ export function GavetaAceite({ numero, onFechar }: { numero: CanalNumero; onFech
           <SheetTitle>Aceite do risco · {numero.numero}</SheetTitle>
           <SheetDescription>O texto como foi aceito. O registro não muda nem se apaga.</SheetDescription>
         </SheetHeader>
-        <AreaRolagem className="flex-1 px-4 pb-6">
+        <AreaRolagem className="flex-1 px-4 pe-aviso [--pe:1.5rem]">
           <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Quem aceitou</dt>
             <dd>{a.por}</dd>

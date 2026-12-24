@@ -161,7 +161,7 @@ export function ListaVirtual<T>({ itens, render, chave, classeLista, acima = 150
   const ini = virtual ? janela.ini : 0
   const fim = virtual ? janela.fim : itens.length
   return (
-    <AreaRolagem ref={area} className="flex-1 p-4">
+    <AreaRolagem ref={area} className="flex-1 p-4 pe-aviso">
       {virtual && <div aria-hidden style={{ height: (ini / janela.colunas) * janela.altura }} />}
       <ul ref={lista} className={classeLista} aria-rowcount={itens.length}>
         {itens.slice(ini, fim).map((it, k) =>

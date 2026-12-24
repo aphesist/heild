@@ -22,15 +22,15 @@ export interface Mudanca {
   cliente_id?: Id | null
 }
 
-const vazio = (v: unknown) => (v ?? null) === null
+export const vazio = (v: unknown) => (v ?? null) === null
 const RETOQUES = Symbol.for('heild:retoques')
 /**
  * Mapa vazio de retoques por cima de um padrão (`guias`, por id: o que a pessoa mudou em cada guia). Usado no
- * valor inicial de um estado de tela, diz que a entrada nova parte de `{}`: cada campo dela é uma mudança à parte,
- * e desfazer um não esbarra no outro.
+ * valor inicial de um estado de tela, diz que a entrada nova parte de `{}`, em qualquer profundidade: cada campo dela
+ * é uma mudança à parte, e desfazer um não esbarra no outro.
  */
 export const retoques = <T>(): Record<string, T> => Object.defineProperty({}, RETOQUES, { value: true })
-const ehRetoques = (v: unknown) => objeto(v) && RETOQUES in v
+export const ehRetoques = (v: unknown) => objeto(v) && RETOQUES in v
 const comMarca = <T extends object>(novo: T, ...de: unknown[]): T => (de.some(ehRetoques) ? Object.defineProperty(novo, RETOQUES, { value: true }) : novo)
 
 /** Do que a tela mostrava, só o que ainda não estava gravado, em qualquer profundidade. */
@@ -111,10 +111,36 @@ export const igual = (a: unknown, b: unknown): boolean => {
   return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => igual(x[k], y[k]))
 }
 
+/** Já iguais no conteúdo: têm também as mesmas chaves, em qualquer nível? Chave ausente e chave vazia são estados diferentes. */
+function mesmasChaves(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) return a.every((x, i) => mesmasChaves(x, b[i]))
+  if (!objeto(a) || !objeto(b)) return a === b || !(vazio(a) && vazio(b))
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => mesmasChaves(a[k], b[k]))
+}
+
+/** A ação que não mudou conteúdo, só pôs ou tirou uma chave vazia: a chave volta a estar como era. */
+function devolverChaves(antes: unknown, depois: unknown, atual: unknown): unknown {
+  if (!objeto(antes) || !objeto(depois) || !objeto(atual) || mesmasChaves(antes, depois)) return atual
+  const r: Record<string, unknown> = { ...atual }
+  for (const k of new Set([...Object.keys(antes), ...Object.keys(depois)])) {
+    if (objeto(depois[k])) r[k] = devolverChaves(antes[k], depois[k], r[k])
+    else if (vazio(depois[k]) && vazio(r[k])) {
+      if (k in antes) r[k] = antes[k]
+      else delete r[k]
+    }
+  }
+  return r
+}
+
 export class MudouDepois extends Error {
   /** `saiu`: o que a ação mexeu foi excluído depois, e não há mais campo para acertar. */
-  constructor(saiu = false) {
-    super(saiu ? 'Isto foi excluído depois. Não há mais o que desfazer aqui.' : 'Isto mudou de novo depois. Para não perder a mudança mais nova, acerte pelo próprio campo.')
+  readonly saiu: boolean
+  /** As partes que mudaram, quando dá para dizer quais. */
+  readonly partes: Ficou[]
+  constructor(saiu = false, partes: Ficou[] = []) {
+    super(saiu ? 'Isto foi excluído depois, então nada voltou.' : 'Isto mudou de novo depois, então nada voltou. Acerte pelo próprio campo.')
+    this.saiu = saiu
+    this.partes = partes
   }
 }
 
@@ -123,49 +149,116 @@ const NAO_E_CONTEUDO = new Set(['atualizado_em', 'lida_por', 'lidoPor'])
 const conteudo = (v: unknown) => (objeto(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !NAO_E_CONTEUDO.has(k))) : v)
 export const mesmoConteudo = (a: unknown, b: unknown) => igual(conteudo(a), conteudo(b))
 
-const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const comId = (xs: unknown[]) => xs.every((x) => objeto(x) && typeof x.id === 'string')
+export const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const comId = (xs: unknown[]) => xs.every((x) => objeto(x) && typeof x.id === 'string')
 
 /**
  * Sacolas de campos independentes, que podem nascer com a primeira edição: sobrar
  * um campo é seguro. Um grupo que a tela lê inteiro não entra aqui: quem grava diz
  * o que ela mostrava antes (`padrao`, em `atualizar`), ou o desfazer recusa.
  */
-const SACOLAS = new Set(['extras', 'configuracao', 'entrega', 's09', 'papeis'])
+export const SACOLAS = new Set(['extras', 'configuracao', 'entrega', 's09', 'papeis'])
+
+/** O que ficou como está, porque mudou (ou saiu) depois da ação. */
+export interface Ficou {
+  /** A chave da entrada no mapa, ou o id do item na lista. */
+  chave: string
+  item: unknown
+  saiu: boolean
+}
+export interface Volta {
+  valor: unknown
+  /** Quantas coisas voltaram ao que eram. */
+  voltou: number
+  ficaram: Ficou[]
+}
+interface ComoVoltar {
+  /** A ação é uma coisa só: ou volta inteira, ou não volta. */
+  inteiro?: boolean
+  /** Onde um mapa tem entradas independentes (o estado de tela); numa linha de tabela, a linha é uma coisa só. */
+  mapas?: boolean
+}
 
 /**
- * Tira de `atual` só o que levou de `antes` a `depois`. Se nada mudou no meio, o
- * resultado é o próprio `antes`; o que outra edição mudou depois continua. Quando as
- * duas mexeram no mesmo ponto, recusa: desfazer não apaga a mudança mais nova.
+ * A ação passou uma escolha de um lugar para o outro (o contato principal: um deixa de ser, outro passa a ser).
+ * Devolver só um lado deixaria dois escolhidos, ou nenhum.
  */
-export function semAMudanca(antes: unknown, depois: unknown, atual: unknown, grupo = ''): unknown {
-  if (igual(atual, depois)) return antes
-  if (igual(antes, depois)) return atual
+export function escolhaUnica(pares: [unknown, unknown][]): boolean {
+  const [ligou, desligou] = [new Set<string>(), new Set<string>()]
+  for (const [a, d] of pares)
+    if (objeto(a) && objeto(d)) for (const k of Object.keys({ ...a, ...d })) if (!!a[k] !== !!d[k] && [a[k], d[k]].every((v) => vazio(v) || typeof v === 'boolean')) (d[k] ? ligou : desligou).add(k)
+  return [...ligou].some((k) => desligou.has(k))
+}
+
+const parada = (atual: unknown): Volta => ({ valor: atual, voltou: 0, ficaram: [] })
+/** Junta as partes: se nada voltou e algo ficou, a recusa sobe para quem contém. */
+function fechar(v: Volta): Volta {
+  if (!v.voltou && v.ficaram.length) throw new MudouDepois(v.ficaram.every((x) => x.saiu), v.ficaram)
+  return v
+}
+
+/**
+ * Devolve o que a ação levou de `antes` a `depois`, em cima do que está valendo (`atual`):
+ *   - o que ainda está como a ação deixou volta;
+ *   - o que já voltou sozinho ao valor de antes não é conflito;
+ *   - o que mudou depois para outra coisa fica como está, e sai em `ficaram`;
+ *   - se nada pode voltar, lança `MudouDepois`.
+ * Item de lista com id e entrada de mapa são independentes; os campos de um mesmo item, não: ou voltam juntos, ou
+ * o item inteiro fica (o início do lançamento não volta sem o fim).
+ */
+export function voltarParte(antes: unknown, depois: unknown, atual: unknown, como: ComoVoltar = {}, grupo = ''): Volta {
+  if (igual(antes, depois)) return parada(devolverChaves(antes, depois, atual))
+  // Iguais no conteúdo, mas com uma chave vazia a mais ou a menos: olha por dentro, para não trazê-la de volta.
+  const porDentro = (objeto(antes) && objeto(depois) && objeto(atual)) || (Array.isArray(antes) && Array.isArray(depois) && Array.isArray(atual) && comId([...antes, ...depois, ...atual]))
+  if (igual(atual, depois) && !(porDentro && !mesmasChaves(atual, depois))) return { valor: antes, voltou: 1, ficaram: [] }
+  if (igual(atual, antes)) {
+    if (como.inteiro) throw new MudouDepois()
+    return parada(atual)
+  }
   // A sacola nasceu com a ação: olha por dentro, e some se nada sobrar.
-  if ((antes ?? null) === null && objeto(depois) && objeto(atual) && SACOLAS.has(grupo)) {
-    const r = semAMudanca({}, depois, atual, grupo) as Record<string, unknown>
-    return Object.keys(r).length ? r : antes
+  if (vazio(antes) && objeto(depois) && objeto(atual) && SACOLAS.has(grupo)) {
+    const r = voltarParte({}, depois, atual, como, grupo)
+    return Object.keys(r.valor as object).length ? r : { ...r, valor: antes }
   }
   if (objeto(antes) && objeto(depois) && objeto(atual)) {
+    const mudou = [...new Set([...Object.keys(antes), ...Object.keys(depois)])].filter((k) => k !== 'atualizado_em' && !(k in antes === k in depois && igual(antes[k], depois[k]) && mesmasChaves(antes[k], depois[k])))
+    // Contador de versão que as duas ações subiram: também não é conteúdo, e versão não volta.
+    const chaves = mudou.filter((k) => !(k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])))
+    const partes = chaves.filter((k) => !NAO_E_CONTEUDO.has(k) && !igual(antes[k], depois[k]))
+    const mapa = como.mapas && !como.inteiro && partes.every((k) => [antes[k], depois[k], atual[k]].every((v) => vazio(v) || objeto(v))) && !escolhaUnica(partes.map((k) => [antes[k], depois[k]]))
     const r: Record<string, unknown> = { ...atual }
-    for (const k of new Set([...Object.keys(antes), ...Object.keys(depois)])) {
-      if (k === 'atualizado_em' || (igual(antes[k], depois[k]) && k in antes === k in depois)) continue
-      // Contador de versão que as duas ações subiram: também não é conteúdo, e versão não volta.
-      if (k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])) continue
-      let v: unknown
-      try {
-        v = semAMudanca(antes[k], depois[k], atual[k], k)
-      } catch (e) {
-        // A marca de leitura volta quando dá; quando não dá, não é motivo para recusar.
-        if (!NAO_E_CONTEUDO.has(k)) throw e
-        v = atual[k]
+    const total: Volta = { valor: r, voltou: 0, ficaram: [] }
+    for (const k of chaves) {
+      // A ação só pôs a chave vazia (ou a tirou vazia): volta sem contar.
+      if (igual(antes[k], depois[k])) {
+        Object.assign(r, devolverChaves({ [k]: antes[k] }, { [k]: depois[k] }, { [k]: r[k] }))
+        if (!(k in antes) && vazio(r[k])) delete r[k]
+        continue
       }
-      if (v === undefined && !(k in antes)) delete r[k]
-      else r[k] = v
+      let v: Volta
+      try {
+        v = voltarParte(antes[k], depois[k], atual[k], como, k)
+      } catch (e) {
+        if (!(e instanceof MudouDepois)) throw e
+        // A marca de leitura volta quando dá; quando não dá, não é motivo para recusar.
+        if (NAO_E_CONTEUDO.has(k)) continue
+        // Um campo só: a recusa é da coisa inteira. Entradas de um mapa: esta fica, as outras voltam.
+        if (!mapa || partes.length === 1) throw e
+        total.ficaram.push({ chave: k, item: atual[k] ?? antes[k], saiu: vazio(atual[k]) })
+        continue
+      }
+      // Dentro de uma coisa só, parte que fica segura o resto.
+      if (v.ficaram.length && !mapa && partes.length > 1) throw new MudouDepois()
+      if (v.valor === undefined && !(k in antes)) delete r[k]
+      else r[k] = v.valor
+      total.voltou += v.voltou
+      total.ficaram.push(...v.ficaram)
     }
-    return r
+    // Os campos de uma coisa só contam como uma.
+    if (!mapa && total.voltou > 1 && partes.length > 1) total.voltou = 1
+    return fechar(total)
   }
-  if (Array.isArray(antes) && Array.isArray(depois) && Array.isArray(atual)) return listaSemAMudanca(antes, depois, atual)
+  if (Array.isArray(antes) && Array.isArray(depois) && Array.isArray(atual)) return voltarLista(antes, depois, atual, como)
   throw new MudouDepois()
 }
 
@@ -185,6 +278,10 @@ function ordemDeAntes(antes: unknown[], depois: unknown[], r: unknown[]): unknow
   })
 }
 
+/** O que a tela mostrava dentro de um grupo; num mapa de retoques, o grupo que ainda não existe parte de `{}`. */
+export const mostravaEm = (mostrava: unknown, chave: string, depois: unknown): unknown =>
+  objeto(mostrava) ? (mostrava[chave] ?? (ehRetoques(mostrava) && objeto(depois) ? retoques() : undefined)) : undefined
+
 /**
  * O que nasceu aos pedaços: a entrada de um mapa (um fluxo por número), o grupo que estava nulo (o rascunho) ou o
  * grupo de configurações que a linha ainda não tinha (o silêncio dos avisos). A comparação
@@ -195,7 +292,7 @@ export function comOQueMostrava(antes: unknown, depois: unknown, inicial: unknow
   if (!objeto(antes) || !objeto(depois) || !objeto(inicial)) return antes
   const r = { ...antes }
   for (const k of Object.keys(depois)) {
-    const v = comOQueMostrava(antes[k], depois[k], inicial[k] ?? (ehRetoques(inicial) ? {} : undefined))
+    const v = comOQueMostrava(antes[k], depois[k], mostravaEm(inicial, k, depois[k]))
     if (v !== antes[k]) r[k] = v
   }
   return r
@@ -203,7 +300,7 @@ export function comOQueMostrava(antes: unknown, depois: unknown, inicial: unknow
 
 /** O que voltou a ser o que a tela mostrava deixa de estar gravado, como era antes. */
 export function semOQueMostrava(volta: unknown, antes: unknown, base: unknown): unknown {
-  if (vazio(antes)) return igual(volta, base) ? antes : volta
+  if (vazio(antes)) return !vazio(base) && igual(volta, base) ? antes : volta
   if (!objeto(volta) || !objeto(antes) || !objeto(base)) return volta
   return Object.fromEntries(
     Object.entries(volta)
@@ -222,27 +319,62 @@ function lugarDeAntes(antes: unknown[], i: number, r: unknown[]): number {
   return 0
 }
 
-function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[]): unknown[] {
+function voltarLista(antes: unknown[], depois: unknown[], atual: unknown[], como: ComoVoltar): Volta {
   if (comId([...antes, ...depois, ...atual])) {
-    const de = (xs: unknown[]) => new Map(xs.map((x) => [(x as { id: string }).id, x]))
+    const idDe = (x: unknown) => (x as { id: string }).id
+    const de = (xs: unknown[]) => new Map(xs.map((x) => [idDe(x), x]))
     const [a, d, t] = [de(antes), de(depois), de(atual)]
+    const inteiro = como.inteiro || escolhaUnica(antes.flatMap((x) => (d.has(idDe(x)) ? [[x, d.get(idDe(x))] as [unknown, unknown]] : [])))
+    const total: Volta = { valor: [], voltou: 0, ficaram: [] }
+    const fica = (x: unknown, saiu = false) => {
+      if (inteiro) throw new MudouDepois(saiu)
+      total.ficaram.push({ chave: idDe(x), item: x, saiu })
+    }
     const r = atual.flatMap((x) => {
-      const id = (x as { id: string }).id
+      const id = idDe(x)
+      if (!d.has(id)) {
+        // A ação tirou e outra pôs de novo: vale a de agora.
+        if (a.has(id) && !mesmoConteudo(x, a.get(id))) fica(x)
+        return [x]
+      }
       // Item que a ação criou: sai, a não ser que alguém já tenha mexido nele.
-      if (!a.has(id) && d.has(id)) {
-        if (!mesmoConteudo(x, d.get(id))) throw new MudouDepois()
+      if (!a.has(id)) {
+        if (!mesmoConteudo(x, d.get(id))) {
+          fica(x)
+          return [x]
+        }
+        total.voltou++
         return []
       }
-      return a.has(id) && d.has(id) ? [semAMudanca(a.get(id), d.get(id), x)] : [x]
+      try {
+        const v = voltarParte(a.get(id), d.get(id), x, { inteiro })
+        total.voltou += Math.min(v.voltou, 1)
+        total.ficaram.push(...v.ficaram)
+        return [v.valor]
+      } catch (e) {
+        if (!(e instanceof MudouDepois)) throw e
+        fica(x, e.saiu)
+        return [x]
+      }
     })
     // Quem a ação tirou volta ao lugar; quem mudou e saiu depois não tem mais onde desfazer.
     antes.forEach((x, i) => {
-      const id = (x as { id: string }).id
+      const id = idDe(x)
       if (t.has(id)) return
-      if (!d.has(id)) r.splice(lugarDeAntes(antes, i, r), 0, x)
-      else if (!igual(x, d.get(id))) throw new MudouDepois(true)
+      if (!d.has(id)) {
+        r.splice(lugarDeAntes(antes, i, r), 0, x)
+        total.voltou++
+      } else if (!igual(x, d.get(id))) fica(x, true)
     })
-    return ordemDeAntes(antes, depois, r)
+    try {
+      total.valor = ordemDeAntes(antes, depois, r)
+    } catch (e) {
+      // A ordem mudou de novo: se era só ela, recusa; senão, o resto volta e a ordem de agora fica.
+      if (!total.voltou || inteiro) throw e
+      total.valor = r
+    }
+    if (total.valor !== r && !total.voltou) total.voltou = 1
+    return fechar(total)
   }
   const r = [...atual]
   if (antes.length === depois.length) {
@@ -251,10 +383,12 @@ function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[])
       // O item pode ter mudado de posição: acha pelo que a ação deixou nele.
       const j = igual(r[i], depois[i]) ? i : r.findIndex((y) => igual(y, depois[i]))
       if (j >= 0) r[j] = x
-      else if (atual.length === depois.length) r[i] = semAMudanca(x, depois[i], r[i])
-      else throw new MudouDepois()
+      else if (atual.length === depois.length) {
+        const v = voltarParte(x, depois[i], r[i], { inteiro: true })
+        r[i] = v.valor
+      } else throw new MudouDepois()
     })
-    return r
+    return { valor: r, voltou: 1, ficaram: [] }
   }
   for (const x of depois.filter((x) => !antes.some((y) => igual(x, y)))) {
     const j = r.findIndex((y) => igual(x, y))
@@ -264,5 +398,8 @@ function listaSemAMudanca(antes: unknown[], depois: unknown[], atual: unknown[])
   antes.forEach((x, i) => {
     if (!depois.some((y) => igual(x, y)) && !r.some((y) => igual(x, y))) r.splice(i, 0, x)
   })
-  return r
+  return { valor: r, voltou: 1, ficaram: [] }
 }
+
+/** Só o valor, para quem não precisa do que ficou. */
+export const semAMudanca = (antes: unknown, depois: unknown, atual: unknown) => voltarParte(antes, depois, atual).valor

@@ -13,7 +13,7 @@ import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, plural } from '@/lib/plural'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -286,7 +286,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           </Button>
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
-          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${concorda(c.falhas ?? 0, 'ao', 'aos')} ${plural(c.falhas ?? 0, 'contato', 'contatos')} em que o WhatsApp falhou.`}>
+          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${comArtigo(c.falhas ?? 0, ['ao', 'aos'], ['contato', 'contatos'])} em que o WhatsApp falhou.`}>
             {c.falhas === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${c.falhas}`}
           </BotaoFeito>
         )}

@@ -17,9 +17,11 @@ import { contratos, faturas, totalContrato } from '@/dados/financeiro'
 import { diffFicha, emailValido, entregaDe, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
 import { catalogoServicos, rotuloEstadoServico, type EstadoServico } from '@/dados/servicos-extras'
 import { useTabela } from '@/nucleo/react'
-import { novoId, registrar } from '@/nucleo/repositorios'
+import { novoId, registrar, type PontoDesfazer } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { Contagem } from '@/components/compostos/blocos'
+import { type Par } from '@/lib/plural'
 
 /**
  * S02-T05 · Ficha do cliente (01, ad. 22; 04, 5.4; REVISAO, 4): o lugar de
@@ -98,7 +100,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
     registrar(`${usuario.nome} atualizou a ficha de ${nome}: ${mudancas.join('; ')}`, 'ficha.atualizar', { cliente_id: clienteId })
   }
   /** O mesmo, para o que não é um valor sublinhado (interruptor, tirar contato): o aviso traz o "Desfazer". */
-  const gravarComAviso = (aviso: string, f: (x: FichaCliente) => FichaCliente) => loja.fazerComDesfazer(aviso, () => gravar(f))
+  const gravarComAviso = (ponto: PontoDesfazer, aviso: string, f: (x: FichaCliente) => FichaCliente) => loja.fazerComDesfazer(ponto, aviso, () => gravar(f))
   const comContatos = (f: (xs: ContatoCliente[]) => ContatoCliente[]) => (x: FichaCliente): FichaCliente => ({ ...x, contatos: f(x.contatos) })
   const muda = (id: string, p: Partial<ContatoCliente>) => comContatos((xs) => xs.map((c) => (c.id === id ? { ...c, ...p } : c)))
   const exigirCanal = (c: ContatoCliente) => {
@@ -134,7 +136,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           <SheetTitle>{`Ficha · ${nome}`}</SheetTitle>
           <SheetDescription>{`${entidade?.codigo ?? tela?.codigo ?? ''} · ${regime} · ${entidade?.documento ?? tela?.documento ?? ''}. Clique num valor sublinhado para mudar; grava na hora.`}</SheetDescription>
         </SheetHeader>
-        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-5 p-4 pb-10">
+        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-5 p-4 pe-aviso [--pe:2.5rem]">
       <div ref={topo} role="tablist" aria-label="Partes da ficha" className="bg-sunken inset-shadow-trilho flex scroll-mt-4 flex-wrap gap-0.5 rounded-lg p-[3px]">
         {abas.map((a) => (
           <button
@@ -180,7 +182,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     variant="ghost"
                     className="ml-auto h-7 rounded-full px-2 text-xs"
                     onClick={() => {
-                      gravarComAviso(`${c.nome} é o contato principal`, comContatos((xs) => xs.map((x) => ({ ...x, principal: x.id === c.id }))))
+                      gravarComAviso('ficha/contato/principal', `${c.nome} é o contato principal`, comContatos((xs) => xs.map((x) => ({ ...x, principal: x.id === c.id }))))
                     }}
                   >
                     Tornar principal
@@ -227,7 +229,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     desabilitado={!editaFicha}
                     onMudar={(v) => {
                       if (!v && !c.whatsapp && !c.email) return loja.toast('Sem WhatsApp nem e-mail, o app é o único jeito de falar com ele. Inclua um antes de tirar o app.')
-                      gravarComAviso(`${c.nome}: ${v ? 'usa' : 'não usa mais'} o app`, muda(c.id!, { app: v }))
+                      gravarComAviso('ficha/contato/app', `${c.nome}: ${v ? 'usa' : 'não usa mais'} o app`, muda(c.id!, { app: v }))
                     }}
                     rotulo="Usa o app do cliente"
                     detalhe={c.app ? 'Entra com o papel de cada serviço abaixo.' : 'Recebe pelo WhatsApp ou e-mail.'}
@@ -252,7 +254,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                   size="sm"
                   variant="ghost"
                   className="text-destructive-text w-fit self-end rounded-full"
-                  onClick={() => gravarComAviso(`${c.nome} saiu dos contatos`, comContatos((xs) => xs.filter((x) => x.id !== c.id)))}
+                  onClick={() => gravarComAviso('ficha/contato/tirar', `${c.nome} saiu dos contatos`, comContatos((xs) => xs.filter((x) => x.id !== c.id)))}
                 >
                   Tirar contato
                 </Button>
@@ -265,7 +267,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                 nomes={contatos.map((c) => c.nome)}
                 onCancelar={() => setIncluindo(false)}
                 onIncluir={(c) => {
-                  gravarComAviso(`${c.nome} entrou nos contatos`, comContatos((xs) => [...xs, { ...c, id: novoId('ct') }]))
+                  gravarComAviso('ficha/contato/incluir', `${c.nome} entrou nos contatos`, comContatos((xs) => [...xs, { ...c, id: novoId('ct') }]))
                   setIncluindo(false)
                 }}
               />
@@ -369,7 +371,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     ligado={!!entrega.protocolo}
                     desabilitado={!editaFicha}
                     onMudar={(protocolo) => {
-                      loja.fazerComDesfazer(protocolo ? 'Entrega com protocolo de devolução' : 'Entrega sem protocolo de devolução', () => gravarEntrega({ protocolo }))
+                      loja.fazerComDesfazer('ficha/entrega/protocolo', protocolo ? 'Entrega com protocolo de devolução' : 'Entrega sem protocolo de devolução', () => gravarEntrega({ protocolo }))
                     }}
                     rotulo="Protocolo de devolução"
                     detalhe="O cliente assina o recebimento; o protocolo volta e entra em Arquivos com origem “malote”."
@@ -572,15 +574,16 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
   return (
     <section className="flex flex-col gap-4" aria-label="Resumo da relação">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          { r: 'conversas abertas', v: conversas.filter((c) => c.status !== 'resolvida').length },
-          { r: 'tarefas abertas', v: tarefas.length },
-          { r: 'faturas em aberto', v: emAberto.length, alerta: emAberto.some((f) => f.situacao === 'vencida') },
-          { r: 'pacotes', v: pacotes.length },
-        ].map((x) => (
-          <div key={x.r} className="bg-sunken flex flex-col rounded-md px-3 py-2">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', x.alerta && 'text-destructive-text')}>{x.v}</span>
-            <span className="text-muted-foreground text-xs">{x.r}</span>
+        {(
+          [
+            { r: ['conversa aberta', 'conversas abertas'], v: conversas.filter((c) => c.status !== 'resolvida').length },
+            { r: ['tarefa aberta', 'tarefas abertas'], v: tarefas.length },
+            { r: ['fatura em aberto', 'faturas em aberto'], v: emAberto.length, alerta: emAberto.some((f) => f.situacao === 'vencida') },
+            { r: ['pacote', 'pacotes'], v: pacotes.length },
+          ] as { r: Par; v: number; alerta?: boolean }[]
+        ).map((x) => (
+          <div key={x.r[1]} className="bg-sunken rounded-md px-3 py-2">
+            <Contagem valor={x.v} legenda={x.r} className={x.alerta ? 'text-destructive-text' : undefined} />
           </div>
         ))}
       </div>

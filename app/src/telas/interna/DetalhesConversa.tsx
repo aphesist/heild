@@ -50,7 +50,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
           <XIcon />
         </Button>
       </div>
-      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 text-sm">
+      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 pe-aviso text-sm">
         <section className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{rotuloTipo[conversa.tipo]}</span>
           {conversa.tipo === 'grupo' && participo ? (

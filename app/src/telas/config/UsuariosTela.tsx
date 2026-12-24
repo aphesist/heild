@@ -103,7 +103,7 @@ export function UsuariosTela() {
   const cancelarPorCodigo = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Cancelar a conta de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta fica desativada.', acao: 'Cancelar conta', perigo: true }))) return
     try {
-      loja.fazerComDesfazer(`Conta de ${u.email} cancelada.`, () => cancelarContaPendente(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'desativado') })
+      loja.fazerComDesfazer('equipe/conta/cancelar', `Conta de ${u.email} cancelada.`, () => cancelarContaPendente(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'desativado') })
       setFicha(null)
     } catch (e) {
       avisar(e)
@@ -113,7 +113,7 @@ export function UsuariosTela() {
   const revogar = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Revogar o código de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta continua aguardando o primeiro acesso, até você gerar outro.', acao: 'Revogar código', perigo: true }))) return
     try {
-      loja.fazerComDesfazer(`Código de ${u.email} revogado.`, () => revogarCodigoAcesso(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'convidado') })
+      loja.fazerComDesfazer('equipe/codigo/revogar', `Código de ${u.email} revogado.`, () => revogarCodigoAcesso(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'convidado') })
     } catch (e) {
       avisar(e)
     }
@@ -137,7 +137,7 @@ export function UsuariosTela() {
   const cancelarConvite = async (c: Convite) => {
     if (!(await confirmar({ titulo: `Cancelar o convite de ${c.destino}?`, descricao: 'O link deixa de funcionar na hora. A conta convidada fica desativada.', acao: 'Cancelar convite', perigo: true }))) return
     try {
-      loja.fazerComDesfazer(`Convite de ${c.destino} cancelado.`, () => {
+      loja.fazerComDesfazer('equipe/convite/cancelar', `Convite de ${c.destino} cancelado.`, () => {
         repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
         const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
         if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })

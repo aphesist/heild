@@ -1,6 +1,6 @@
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { anotando, devolverTodas, registrar, type Devolver } from '@/nucleo/repositorios'
+import { anotando, devolverTodas, registrar, type Devolver, type PontoDesfazer } from '@/nucleo/repositorios'
 import { useEnvio } from './envio'
 import { CHAVE_PERGUNTAS, comAprovacaoValida, exemplosDePerguntas, pedeDadoDoCliente, perguntasIniciais, textoAprovado, type PerguntaFrequente } from './perguntas'
 import { agoraCrm } from './relogio'
@@ -25,12 +25,12 @@ export function usePerguntas() {
   const loja = useLoja()
   const { usuario } = useSessao()
 
-  const gravar = (fazer: (xs: Base) => Base, avisar: (limite: number) => string, evento: string, ferramenta = 'base_perguntas.salvar') => {
+  const gravar = (ponto: PontoDesfazer, fazer: (xs: Base) => Base, avisar: (limite: number) => string, evento: string, ferramenta = 'base_perguntas.salvar') => {
     // Sem nenhuma aprovada não há o que mandar sozinho: o automático volta ao cartão.
     const volta = envio.resposta_factual === 'automatico' && !fazer(gravadas).map(comAprovacaoValida).some((p) => p.aprovada)
     // O aviso tem duas linhas: quando também diz que voltou ao cartão, sobra menos para a pergunta.
     const aviso = avisar(volta ? 14 : 40)
-    loja.fazerComDesfazer(volta ? `${aviso}${/[?.…!]$/.test(aviso) ? '' : '.'} O envio voltou ao cartão.` : aviso, () => {
+    loja.fazerComDesfazer(ponto, volta ? `${aviso}${/[?.…!]$/.test(aviso) ? '' : '.'} O envio voltou ao cartão.` : aviso, () => {
       setPerguntas(fazer)
       if (volta) setEnvio((x) => ({ ...x, resposta_factual: 'cartao' }))
       registrar(`${usuario.nome} ${evento}`, ferramenta, { setor_id: 'gestao_atendimento' })
@@ -44,10 +44,10 @@ export function usePerguntas() {
     aprovadas: perguntas.filter((p) => p.aprovada),
     criar: (pergunta: string, resposta: string) => {
       const nova = { id: `pf${Date.now().toString(36)}`, pergunta: pergunta.trim(), resposta: resposta.trim() }
-      gravar((xs) => [...xs, nova], (n) => `Em rascunho: ${curta(nova.pergunta, n)}`, `escreveu a pergunta frequente “${nova.pergunta}”`)
+      gravar('crm/pergunta/criar', (xs) => [...xs, nova], (n) => `Em rascunho: ${curta(nova.pergunta, n)}`, `escreveu a pergunta frequente “${nova.pergunta}”`)
     },
     comecarPelosExemplos: () => {
-      gravar((xs) => [...xs, ...exemplosDePerguntas], () => 'Três exemplos em rascunho: revise e aprove.', 'começou a base de perguntas pelos exemplos')
+      gravar('crm/pergunta/exemplos', (xs) => [...xs, ...exemplosDePerguntas], () => 'Três exemplos em rascunho: revise e aprove.', 'começou a base de perguntas pelos exemplos')
     },
     /** Texto novo é outro texto: volta a rascunho até alguém aprovar. */
     mudar: (id: string, m: Partial<Pick<PerguntaFrequente, 'pergunta' | 'resposta'>>) => {
@@ -56,11 +56,11 @@ export function usePerguntas() {
       // A aprovação fica com o texto dela: quem volta ao texto aprovado (ou desfaz) não precisa aprovar de novo.
       const nova = { ...p, ...m, ...(p.aprovada ? { aprovada: { ...p.aprovada, texto: p.aprovada.texto ?? textoAprovado(p) } } : {}) }
       const era = comAprovacaoValida(p).aprovada
-      gravar(trocar(nova), (n) => `${comAprovacaoValida(nova).aprovada ? 'De volta ao texto aprovado' : era ? 'Voltou a rascunho' : 'Rascunho atualizado'}: ${curta(m.pergunta ?? p.pergunta, n)}`, `mudou a pergunta frequente “${p.pergunta}”`)
+      gravar('crm/pergunta/mudar', trocar(nova), (n) => `${comAprovacaoValida(nova).aprovada ? 'De volta ao texto aprovado' : era ? 'Voltou a rascunho' : 'Rascunho atualizado'}: ${curta(m.pergunta ?? p.pergunta, n)}`, `mudou a pergunta frequente “${p.pergunta}”`)
     },
     aprovar: (id: string) => {
       const p = achar(id)
-      if (p && !pedeDadoDoCliente(p.pergunta)) gravar(trocar({ ...p, aprovada: { por: usuario.nome, em: agoraCrm(), texto: textoAprovado(p) } }), (n) => `Aprovada: ${curta(p.pergunta, n)}`, `aprovou a pergunta frequente “${p.pergunta}”`, 'base_perguntas.aprovar')
+      if (p && !pedeDadoDoCliente(p.pergunta)) gravar('crm/pergunta/aprovar', trocar({ ...p, aprovada: { por: usuario.nome, em: agoraCrm(), texto: textoAprovado(p) } }), (n) => `Aprovada: ${curta(p.pergunta, n)}`, `aprovou a pergunta frequente “${p.pergunta}”`, 'base_perguntas.aprovar')
     },
     /** Retiradas seguidas trocam o aviso em vez de empilhar: um só, que diz o que saiu e desfaz tudo. */
     tirar: (id: string) => {
@@ -74,17 +74,15 @@ export function usePerguntas() {
       const cartao = volta ? ' O envio voltou ao cartão.' : ''
       const texto = quantas > 1 ? `${quantas} perguntas tiradas da base.${cartao}` : `Tirada da base: ${curta(p.pergunta, volta ? 17 : 40)}${cartao}`
 
-      const { desfazer } = anotando(() => {
+      const { desfazer } = anotando('crm/pergunta/tirar', `a pergunta frequente “${p.pergunta}” saiu da base`, () => {
         setPerguntas((xs) => xs.filter((x) => x.id !== id))
         if (caiu) setEnvio((x) => ({ ...x, resposta_factual: 'cartao' }))
         registrar(`${usuario.nome} tirou da base a pergunta frequente “${p.pergunta}”`, 'base_perguntas.tirar', { setor_id: 'gestao_atendimento' })
-      }, `a pergunta frequente “${p.pergunta}” saiu da base`)
+      })
       const saidas = [...(antes?.saidas ?? []), desfazer]
       if (anterior) loja.fecharToast(anterior.id)
       retirada = { texto, saidas, volta }
-      loja.toastDesfazer(texto, devolverTodas(saidas, () => {
-        retirada = null
-      }))
+      loja.toastDesfazer(texto, devolverTodas(saidas))
     },
   }
 }

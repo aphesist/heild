@@ -36,6 +36,7 @@ import { ListaRolavel } from '@/telas/financeiro/comum'
 import { Linha, Tabela } from '@/telas/painel/Tabela'
 import { colunasTarefas, LinhaTarefa } from '@/telas/tarefas/ListaTarefas'
 import { cn } from '@/lib/utils'
+import { repos } from '@/nucleo/repositorios'
 import { FichaWidget, FichaWidgetsDaAba } from './widgets'
 import { quantos, textoDe, valorDe, type EstadoLab, type ParamsLab, type TamanhoLab } from './parametros'
 
@@ -479,7 +480,7 @@ function FichaToasts({ p }: { p: ParamsLab }) {
   const n = quantos(p.itens, 5)
   useEffect(() => {
     for (let i = 0; i < n; i++) {
-      if (p.estado === 'selecionado') loja.fazerComDesfazer(textoDe(p.texto, i), () => {})
+      if (p.estado === 'selecionado') loja.fazerComDesfazer('lab/aviso', textoDe(p.texto, i), () => repos.telas.lembrar(`lab:aviso:${i}`, Date.now(), 0))
       else loja.toast(textoDe(p.texto, i))
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps

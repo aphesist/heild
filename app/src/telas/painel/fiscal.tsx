@@ -41,7 +41,8 @@ import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { concorda, plural } from '@/lib/plural'
+import { plural, type Par } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
 
 /**
  * Fiscal (03, 6.4; mapa S03-T01): cada obrigação do mês conferida, transmitida
@@ -49,6 +50,8 @@ import { concorda, plural } from '@/lib/plural'
  * pagamento confirmado. Os blocos mudam com o regime (Simples, MEI,
  * Presumido/Real, pessoa física) e os números são do cliente selecionado.
  */
+const LEGENDA_GUIAS = { enviadas: ['enviada', 'enviadas'], lidas: ['lida', 'lidas'], pagas: ['paga', 'pagas'], vencidas: ['vencida', 'vencidas'] } satisfies Record<string, Par>
+
 export function widgetsFiscal(ctx: CtxAba): WidgetsAba {
   const { cliente } = ctx
   if (!cliente)
@@ -211,8 +214,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', novas.length && 'text-warning-text')}>{novas.length}</span>
-        <span className="text-muted-foreground text-xs">{novas.length === 1 ? 'mensagem não aberta' : 'mensagens não abertas'}</span>
+        <Contagem valor={novas.length} legenda={['mensagem não aberta', 'mensagens não abertas']} className={cn('text-4xl', novas.length && 'text-warning-text')} />
       </div>
     )
   return (
@@ -573,7 +575,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           </BotaoNivel>
         )}
         {estado.conferido && (
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => (atualizar((x) => ({ ...x, conferido: undefined })), loja.registrar(usuario.nome, `Desfez a conferência fiscal · ${cliente.nome}`))}>
+          <Button data-desfazer="botao/fiscal/conferencia" size="sm" variant="ghost" className="text-muted-foreground" onClick={() => (atualizar((x) => ({ ...x, conferido: undefined })), loja.registrar(usuario.nome, `Desfez a conferência fiscal · ${cliente.nome}`))}>
             Desfazer
           </Button>
         )}
@@ -641,7 +643,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       .finally(() => setRecalc(null))
   }
   const marcarPaga = (g: GuiaS03) => {
-    loja.fazerComDesfazer(`${g.tributo} marcada como paga.`, () => {
+    loja.fazerComDesfazer('fiscal/guia/paga', `${g.tributo} marcada como paga.`, () => {
       atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: true, lida: true } } }))
       loja.registrar(usuario.nome, `Marcou como paga: ${g.tributo} ${g.competencia} · ${cliente.nome} (pagamento conferido no extrato)`)
     })
@@ -649,17 +651,10 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
   if (tamanho === 'M')
     return (
       <div className="grid h-full grid-cols-4 items-end gap-2">
-        {[
-          { r: 'enviadas', v: comImposto.filter((x) => x.enviada).length },
-          { r: 'lidas', v: comImposto.filter((x) => x.lida).length },
-          { r: 'pagas', v: comImposto.filter((x) => x.paga).length },
-          { r: 'vencidas', v: comImposto.filter((x) => !x.paga && diasAte(x.vencimento) < 0).length },
-        ].map((x) => (
-          <div key={x.r} className="flex flex-col">
-            <span className="font-heading text-2xl font-light tabular-nums">{x.v}</span>
-            <span className="text-muted-foreground text-xs">{x.r}</span>
-          </div>
-        ))}
+        <Contagem valor={comImposto.filter((x) => x.enviada).length} legenda={LEGENDA_GUIAS.enviadas} />
+        <Contagem valor={comImposto.filter((x) => x.lida).length} legenda={LEGENDA_GUIAS.lidas} />
+        <Contagem valor={comImposto.filter((x) => x.paga).length} legenda={LEGENDA_GUIAS.pagas} />
+        <Contagem valor={comImposto.filter((x) => !x.paga && diasAte(x.vencimento) < 0).length} legenda={LEGENDA_GUIAS.vencidas} />
       </div>
     )
   const pendEnvio = estado.pendentes['enviar-guias']
@@ -739,8 +734,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     const atrasadas = f.parcelamentos.reduce((t, x) => t + x.atrasadas, 0)
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', atrasadas && 'text-warning-text')}>{atrasadas}</span>
-        <span className="text-muted-foreground text-xs">{atrasadas === 1 ? 'parcela atrasada' : 'parcelas atrasadas'}</span>
+        <Contagem valor={atrasadas} legenda={['parcela atrasada', 'parcelas atrasadas']} className={cn('text-4xl', atrasadas && 'text-warning-text')} />
       </div>
     )
   }
@@ -1193,15 +1187,12 @@ function GuiasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
     const gs = fiscalS03(perfilS03(c)).guias.filter((g) => g.valor > 0).map((g) => guiaAtual(g, e))
     return { c, enviadas: gs.filter((g) => g.enviada).length, lidas: gs.filter((g) => g.lida).length, pagas: gs.filter((g) => g.paga).length, vencidas: gs.filter((g) => !g.paga && diasAte(g.vencimento) < 0).length }
   })
-  const t = (k: 'enviadas' | 'lidas' | 'pagas' | 'vencidas') => linhas.reduce((s, l) => s + l[k], 0)
+  const t = (k: keyof typeof LEGENDA_GUIAS) => linhas.reduce((s, l) => s + l[k], 0)
   if (tamanho !== 'XL')
     return (
       <div className={cn('grid h-full grid-cols-4 gap-2', tamanho === 'M' ? 'items-end' : 'content-start')}>
         {(['enviadas', 'lidas', 'pagas', 'vencidas'] as const).map((k) => (
-          <div key={k} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', k === 'vencidas' && t(k) > 0 && 'text-destructive-text')}>{t(k)}</span>
-            <span className="text-muted-foreground text-xs">{k}</span>
-          </div>
+          <Contagem key={k} valor={t(k)} legenda={LEGENDA_GUIAS[k]} className={k === 'vencidas' && t(k) > 0 ? 'text-destructive-text' : undefined} />
         ))}
         {tamanho === 'G' && (
           <ul className="col-span-4 mt-2 flex flex-col gap-1 text-xs">
@@ -1239,8 +1230,7 @@ function CaixasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning-text')}>{itens.length}</span>
-        <span className="text-muted-foreground text-xs">{concorda(itens.length, 'não aberta', 'não abertas')} na carteira</span>
+        <Contagem valor={itens.length} legenda={['não aberta na carteira', 'não abertas na carteira']} className={cn('text-4xl', itens.length && 'text-warning-text')} />
       </div>
     )
   if (!itens.length) return <Vazio>Nenhuma mensagem pendente na carteira.</Vazio>

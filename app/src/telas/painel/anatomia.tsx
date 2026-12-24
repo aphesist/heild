@@ -18,6 +18,7 @@ import { useRegistro, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { correcoesDe } from './societario/dados'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { type Legenda, semPlural } from '@/lib/plural'
 
 /**
  * Peças da anatomia comum das abas do Painel (03, 5; S02-T01) que leem o banco:
@@ -39,6 +40,8 @@ export const rotuloEstado: Record<EstadoCiclo, string> = {
   arquivado: 'arquivado',
   eliminado: 'eliminado',
 }
+/** O estado como legenda de uma contagem de clientes: "2 ativos", "3 em implantação". */
+export const legendaEstado = (e: EstadoCiclo): Legenda => (rotuloEstado[e].startsWith('em ') ? semPlural(rotuloEstado[e]) : [rotuloEstado[e], `${rotuloEstado[e]}s`])
 
 /** Estados que deixam a aba só leitura (03, 8.1). */
 export const soLeitura = (e?: EstadoCiclo) => !!e && ['inativo', 'encerrado', 'arquivado', 'eliminado'].includes(e)
@@ -103,7 +106,7 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
         className="h-6 rounded-full px-2 text-xs"
         onClick={() => {
           try {
-            loja.fazerComDesfazer(`${t.atividade_id} concluída.`, () => repos.tarefas.mudarStatus(t.id, 'concluida'))
+            loja.fazerComDesfazer('tarefa/concluir', `${t.atividade_id} concluída.`, () => repos.tarefas.mudarStatus(t.id, 'concluida'))
           } catch (e) {
             loja.toastErro(e instanceof Error ? e.message : String(e))
           }

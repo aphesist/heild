@@ -13,6 +13,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { useAparencia } from '@/hooks/useAparencia'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
@@ -138,9 +139,9 @@ export function Falta({ itens }: { itens: (string | false | null | undefined)[] 
 }
 
 /** O número grande do topo. Valor na casa dos milhões ou bilhões diminui o corpo em vez de quebrar no meio. */
-export function Numero({ valor, ...resto }: ComponentProps<typeof NumeroBase>) {
-  const n = typeof valor === 'string' ? valor.length : 0
-  return <NumeroBase valor={n > 12 ? <span className={cn('whitespace-nowrap', n > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{valor}</span> : valor} {...resto} />
+export function Numero(p: ComponentProps<typeof NumeroBase>) {
+  if (typeof p.valor !== 'string' || typeof p.rotulo !== 'string' || p.valor.length <= 12) return <NumeroBase {...p} />
+  return <NumeroBase valor={<span className={cn('whitespace-nowrap', p.valor.length > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{p.valor}</span>} rotulo={p.rotulo} detalhe={p.detalhe} />
 }
 
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */
@@ -187,7 +188,7 @@ export function CabecalhoFin({ titulo, sub, status, children, exportar = 'contra
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={fin.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{status ?? fin.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{semQuebrarCodigo(status ?? fin.resumo)}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: fin.id })}>

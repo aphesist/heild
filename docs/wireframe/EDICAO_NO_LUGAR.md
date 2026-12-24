@@ -21,8 +21,9 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 "Desfazer" põe de volta **o registro inteiro** como estava. Antes, chamava o mesmo `onMudar` com o valor antigo, e a regra da ação rodava de novo: mudar o início do lançamento empurrava o fim, e desfazer gravava um horário que nunca existiu; responsável fora das opções não voltava.
 
-- `anotando(fazer, oQue)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve a função que as repõe. Se outra pessoa mudou outro campo no meio, a mudança dela fica; se mudou o mesmo campo, ou se a linha saiu, o Desfazer avisa e não grava nada. Várias linhas voltam numa transação só.
-- O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('Prazo mudado', () => …)` ou `useAcao({ sucesso, desfazer: true })`. **Não escreva a edição inversa à mão.**
+- `anotando(ponto, oQue, fazer)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve o que as repõe. **A regra é uma só:** volta tudo o que ainda está como a ação deixou; o que mudou depois para outra coisa fica como está, e o aviso diz o quê; se nada pode voltar, ele diz que nada voltou. Várias linhas voltam numa transação só. A regra inteira está no [DECISOES](DECISOES.md), "A regra única do Desfazer".
+- O aviso só aceita o `desfazer` que sai daqui. Uma função escrita à mão não compila e, forçada com `as any`, não executa.
+- O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('tarefa/prazo', 'Prazo mudado', () => …)` ou `executar(ação, { sucesso, desfazer: 'tarefa/prazo' })`. **Não escreva a edição inversa à mão.**
 - **Diga o que a tela mostrava antes da primeira gravação.** Estado de tela: `repos.tela.lembrar(chave, valor, inicial)`, com `inicial` obrigatório. Grupo de configuração que ainda só existe no padrão: `atualizar(id, patch, { padrao: { configuracao: … } })`. Sem isso, a primeira gravação leva o grupo inteiro, e desfazer um campo levaria os outros.
 - **Nada de cópia de antes** (`.reverter(antes)`, `() => setX(antes)`): regravar a cópia apaga o que mudou no meio. A `regra-desfazer.cjs` barra no build.
 - `antesDeMudar` no `ValorEditavel`: pergunta antes de gravar (prazo legal, teto). Recusou, o valor volta e nada foi gravado. `useConfirmarPrazo()` (`compostos/prazo-legal.tsx`) é a mesma confirmação no calendário e na ficha da tarefa.
@@ -97,7 +98,7 @@ A segunda parte do `qa-edicao.cjs` (`--so=telas`; `scripts/lib/desfazer-e-voltar
 
 1. editar grava;
 2. "Desfazer" devolve as linhas **idênticas** às de antes, o registro inteiro, e o texto da tela;
-3. editar dois campos seguidos e desfazer o primeiro: ele volta, o segundo fica; desfazer o segundo devolve o começo. Recusar só vale quando os dois mexeram no mesmo dado;
+3. editar dois campos seguidos e desfazer nas duas ordens: a primeira e depois a segunda, a segunda e depois a primeira. Desfeita uma, o banco é o de quem só fez a outra; desfeitas as duas, é **o de antes, inteiro**, sem chave sobrando. Recusar só vale quando as duas mexeram no mesmo dado;
 4. editar, sair da tela e então desfazer: volta do mesmo jeito;
 5. editar, sair, recarregar e voltar: o valor novo está lá, e o banco não mudou só por passar.
 
@@ -107,10 +108,10 @@ O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se 
 
 ### Todo "Desfazer" tem prova
 
-`node scripts/qa-desfazer.cjs` leva a cada ponto que oferece "Desfazer" e confere o par: faz A, muda B na mesma linha, desfaz A, B fica. Ao criar um ponto novo:
+`node scripts/qa-desfazer.cjs` leva a cada ponto que oferece "Desfazer", os valores editáveis inclusive, e confere os pares: faz A, muda B na mesma linha, desfaz A (B fica) e depois B; e na ordem contrária. No fim, a linha inteira tem de ser a de antes. O B é um campo de verdade da linha em pelo menos um ponto por tela; ação que não grava nada falha. Ao criar um ponto novo:
 
-1. use `loja.fazerComDesfazer(texto, () => ação)` ou `executar(ação, { sucesso, desfazer: true })`; a volta nunca se escreve à mão;
-2. diga em `scripts/lib/pontos-desfazer.cjs` qual roteiro chega a ele (ou acrescente um fluxo no `qa-desfazer.cjs`): sem isso o build falha;
+1. dê a ele um **id próprio** (`tarefa/prazo`) em `scripts/lib/pontos-desfazer.cjs`, com o roteiro que o prova, e rode `node scripts/regra-desfazer.cjs --gerar`. O tipo `PontoDesfazer` sai dali: id que não existe não compila, id repetido em dois lugares ou sem roteiro para o build;
+2. use `loja.fazerComDesfazer(id, texto, () => ação)` ou `executar(ação, { sucesso, desfazer: id })`; a volta nunca se escreve à mão;
 3. se a ação grava uma entrada que ainda não existia, diga do que ela parte: o valor inicial no `lembrar`, `padrao` no `atualizar`, ou `retoques()` quando o mapa guarda só o que mudou por cima de um padrão. Sem isso a prova falha com "nasceu com a ação".
 
 Para conferir um roteiro qualquer com a mesma vigia: `QA_DESFAZER=/tmp/provas.jsonl node --require ./scripts/lib/vigia-desfazer.cjs scripts/<roteiro>.cjs`.

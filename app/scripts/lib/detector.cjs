@@ -11,7 +11,8 @@
 //   fora-do-card           texto, botão ou selo que passa da borda do card
 //   dado-some              data ou valor que a linha tem e o CSS esconde nesta largura, sem repetir em outro lugar
 //   lista-sem-teto         mais de 60 linhas de uma vez esticando a página, ou mais de 12 num card do app do cliente, sem "Ver todos (N)" nem rolagem própria
-//   plural                 "(s)" em texto visível, ou "1" seguido de palavra no plural ("1 dias")
+//   plural                 "(s)" em texto visível; "1" com plural ("1 dias", "São 1"), número de 2 em diante ou 0 com singular
+//                          ("2 rejeitado"), artigo com "1" ("o 1 cartão"); lê também o número e a legenda em elementos vizinhos
 //   botao-editar           botão "Editar" numa tela: o valor se edita no lugar, a ficha se "abre"
 //   corte-livre            `data-corte-livre` fora de prévia de mensagem (só `data-corte-livre="mensagem"` vale)
 //   texto-espremido        numa linha flex, o texto vira coluna estreita enquanto os vizinhos ficam inteiros
@@ -177,6 +178,9 @@ function detectar(opcoes) {
     if (topos.size >= 3 && largura < em * 7 && (el.textContent || '').trim().split(/\s+/).length >= 3) add('texto-espremido', `${topos.size} linhas em ${Math.round(largura)}px: ${desc(el)}`, el)
   }
 
+  // As siglas com hífen (src/lib/siglas.json) são uma palavra só: "NF-" e "e" em duas linhas é defeito.
+  const siglas = (opcoes && opcoes.siglas) || []
+  const INTEIRAS = new RegExp(`${siglas.length ? `(?<![\\p{L}\\d-])(?:${siglas.join('|')})s?(?![\\p{L}\\d])|` : ''}\\p{Lu}{2,4}-\\d{2,4}(?!\\d)|\\d[\\d.,]*\\d|\\p{L}{2,}`, 'gu')
   // Partido no meio: um número ("119980" e "0 min"), uma palavra ("co", "ncl", "uir") ou um código ("FIS-" e "019") cai em duas linhas.
   for (const el of comTexto) {
     if (!visivel(el)) continue
@@ -190,8 +194,12 @@ function detectar(opcoes) {
       }
       if (linhasDe(0, n.length) < 2) continue
       // Sequência sem espaço muito comprida (chave de nota, linha digitável, endereço) quebra de propósito.
-      const compridas = [...n.textContent.matchAll(/\S{25,}/g)].map((m) => [m.index, m.index + m[0].length])
-      for (const m of n.textContent.matchAll(/\p{Lu}{2,4}-\d{2,4}(?!\d)|\d[\d.,]*\d|\p{L}{2,}/gu)) {
+      // Conta no texto do elemento inteiro: o valor e a sigla que não quebram ficam num nó à parte e a dividem.
+      r.setStart(el, 0)
+      r.setEnd(n, 0)
+      const antes = r.toString().length
+      const compridas = [...el.textContent.matchAll(/\S{25,}/g)].map((m) => [m.index - antes, m.index + m[0].length - antes])
+      for (const m of n.textContent.matchAll(INTEIRAS)) {
         if (m[0].length > 18 || compridas.some(([de, ate]) => m.index >= de && m.index < ate)) continue
         const linhas = linhasDe(m.index, m.index + m[0].length)
         // Valor no meio de uma frase e mais largo que a coluna inteira: não há linha em que caiba.
@@ -690,14 +698,49 @@ function detectar(opcoes) {
 
   // Contagem que não concorda: "3 conta(s)", "1 dias". Lê o texto como a pessoa lê (o React parte "1 dias" em dois nós).
   const PARENTESES = /\p{L}{3,}\((?:s|es|ões|ns|is)\)/u
-  const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais)(?!\p{L}))\p{Ll}{2,}s(?!\p{L})/u
+  const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais|status|bônus|ônus|país|campus|corpus|viés|revés|ás|jus|invés)(?!\p{L}))\p{Ll}{2,}s(?!\p{L})/u
   // O verbo também concorda: "1 esperam você". Nome no singular que termina igual (item, mensagem) fica de fora.
   const UM_VERBO = /(?<![\d.,:/\-+−]|\d )1 (?!(?:item|nuvem|ordem|homem|jovem|em|sem|bem|quem|também|além|ontem|\p{Ll}*gem)(?!\p{L}))(?:\p{Ll}{2,}(?:am|em|êm)|são|vão|estão)(?!\p{L})/u
+  // A sigla no plural conta ("1 XMLs"); "1 de 5 pastas casaram": quem casou foi uma.
+  const UM_SIGLA = /(?<![\d.,:/\-+−]|\d )1 \p{Lu}{2,}s(?!\p{L})/u
+  const UM_DE = /(?<![\d.,:/\-+−]|\d )1 (?:de|dos|das) (?:\d+ )?\p{Ll}+s (?:\p{Ll}{2,}(?<!qu)(?:am|em)|são|vão|estão)(?!\p{L})/u
+  // "Ver 1 já tratado (lançados, anexados)": o que está entre parênteses fala do mesmo item.
+  const UM_LISTA = /(?<![\d.,:/\-+−]|\d )1 [^()\d]{2,40} \((?:\p{Ll}+(?:ad|id)[oa]s(?:, | e | ou )?)+\)/u
+  // "o 1 cartão", "ao 1 atrasado": com um só, fica o artigo e sai o número. "a 1 dia do prazo" é distância.
+  const ARTIGO_UM = /(?:^|[\s(“])(?:[Oo]|[Aa]o|à|[Dd][oa]|[Nn][oa]|[Pp]el[oa]|[Ee]st[ea]|[Ee]ss[ea]|seu|sua) 1 (?!(?:de|a|ao|e|ou|h|min|dia|hora|minuto|segundo|semana|mês|ano|clique|toque|passo|real|para)(?!\p{L}))\p{L}{2,}/u
+  // "Aprovar a 1 decisão" é artigo; "enviado a 1 pessoa", "cartas a 1 cliente" é preposição: só depois do começo da frase ou de um infinitivo.
+  const ARTIGO_A = /(?:^|[.;:·—“(] ?|\p{L}[aei]r |lote )[Aa] 1 (?!(?:dia|hora|semana)(?!\p{L}))\p{L}*(?:[^d]a|ão|ade|agem|ada)(?!\p{L})/u
+  // "2 rejeitado", "0 decisão": o singular conhecido é o que o próprio código passa a `plural` e `concorda`. Só no
+  // começo de um pedaço: "Lote 4 enviado" e "competência 11 fechada" são nome, não contagem.
+  const singulares = (opcoes && opcoes.singulares) || []
+  const VARIOS = singulares.length ? new RegExp(`(?:^|[·,;:—] |[(·—]| e )(?:0|[2-9]|[1-9]\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+) (?:${singulares.join('|')})(?![\\p{L}-])`, 'u') : null
+  const naoConcorda = (t) => {
+    const m = t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE) || t.match(UM_SIGLA) || t.match(UM_DE) || t.match(UM_LISTA) || t.match(ARTIGO_UM) || t.match(ARTIGO_A) || (VARIOS && t.match(VARIOS))
+    return m ? m[0].trim() : null
+  }
   for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em')) {
     if (el.closest('[contenteditable], [data-previa-mensagem], [data-corte-livre="mensagem"]') || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
     const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-    const m = t.length < 400 && (t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE))
-    if (m && (visivel(el) || el.tagName === 'OPTION')) add('plural', `"${m[0]}" em "${t.slice(0, 80)}"`, el)
+    const m = t.length < 400 && naoConcorda(t)
+    if (m && (visivel(el) || el.tagName === 'OPTION')) add('plural', `"${m}" em "${t.slice(0, 80)}"`, el)
+  }
+  // O número e a legenda em elementos vizinhos ("1" grande e "divergências" embaixo): lê os dois juntos. A legenda
+  // começa em minúscula; com maiúscula é título ao lado de um passo ou de uma posição ("1 Dados da empresa").
+  for (const el of document.querySelectorAll('span, strong, b, em, p, div, dd')) {
+    const n = (el.textContent ?? '').trim()
+    if (n.length > 7 || !/^\d{1,3}(?:\.\d{3})*$/.test(n) || el.closest('td, th, svg, option, [role=grid], [role=gridcell], [role=radiogroup], time') || !visivel(el)) continue
+    let no = el
+    // Sobe enquanto ele é o único texto de quem o contém.
+    while (no.parentElement && no.parentElement !== document.body && (no.parentElement.textContent ?? '').trim() === n) no = no.parentElement
+    if (no !== el && el.children.length) continue
+    let v = no.nextSibling
+    while (v && (v.nodeType === 8 || !(v.textContent ?? '').trim() || (v.nodeType === 1 && (v.matches('svg, .sr-only') || cs(v).display === 'none')))) v = v.nextSibling
+    // Botão ao lado do número é outra coisa, não a legenda dele.
+    if (!v || (v.nodeType === 1 && v.matches('button, a, [role=button]'))) continue
+    const legenda = (v.nodeType === 1 ? v.innerText ?? '' : v.textContent).trim().split('\n')[0].replace(/\s+/g, ' ').slice(0, 90)
+    if (!/^\p{Ll}/u.test(legenda) && !/^\p{Lu}{2,}s(?!\p{L})/u.test(legenda)) continue
+    const m = naoConcorda(`${n} ${legenda}`)
+    if (m) add('plural', `"${m}" (número e legenda) em "${n} ${legenda.slice(0, 70)}"`, no)
   }
 
   // Botão "Editar" numa tela: valor se edita no lugar; o que abre a ficha diz "Abrir ficha".

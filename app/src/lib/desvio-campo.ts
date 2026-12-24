@@ -70,19 +70,25 @@ export function refEspacoChat(el: HTMLElement | null) {
 }
 
 /**
- * `--altura-avisos`: quanto a pilha de avisos em repouso ocupa no canto. A página (classe `pe-pagina`, no
- * index.css) soma essa altura à folga de baixo, e o que está no fim dela sempre rola para fora dos avisos.
+ * `--altura-avisos`: quanto a pilha de avisos em repouso ocupa no canto. A página e o corpo das gavetas
+ * (`pe-pagina` e `pe-aviso`, no index.css) somam essa altura à folga de baixo, e o que está no fim sempre rola para fora dos avisos.
  */
 export function refAlturaAvisos(el: HTMLElement | null) {
   if (!el || typeof ResizeObserver === 'undefined') return
   // Aberta com o mouse em cima, a pilha cresce por um instante: a página não acompanha.
-  const medir = () => el.dataset.pilhaAvisos === 'repouso' && definir('--altura-avisos', el.offsetHeight)
+  const guardar = (altura: number) => {
+    definir('--altura-avisos', altura)
+    // `--ha-aviso` (1 ou nada) liga, na conta do pé, o que o aviso salta: sem aviso, a página não ganha folga por isso.
+    if (altura > 0) document.documentElement.style.setProperty('--ha-aviso', '1')
+    else document.documentElement.style.removeProperty('--ha-aviso')
+  }
+  const medir = () => el.dataset.pilhaAvisos === 'repouso' && guardar(el.offsetHeight)
   medir()
   const ro = new ResizeObserver(medir)
   ro.observe(el)
   return () => {
     ro.disconnect()
-    definir('--altura-avisos', 0)
+    guardar(0)
   }
 }
 
@@ -104,4 +110,21 @@ export function useDesvioCampo<T extends HTMLElement = HTMLDivElement>() {
       aplicar()
     }
   }, [])
+}
+
+/**
+ * O aviso do app do cliente mora dentro da moldura do celular, e não na pilha do canto: diz a altura dele (mais os
+ * 12px até o menu e 8px de respiro) só para a área que o contém. O corpo da tela, ao lado, usa a mesma `pe-aviso`.
+ */
+export function alturaDoAviso(el: HTMLElement | null) {
+  const caixa = el?.parentElement
+  if (!el || !caixa || typeof ResizeObserver === 'undefined') return
+  const medir = () => caixa.style.setProperty('--altura-avisos', `${el.offsetHeight + 20}px`)
+  medir()
+  const ro = new ResizeObserver(medir)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    caixa.style.removeProperty('--altura-avisos')
+  }
 }

@@ -23,7 +23,7 @@ export function GavetaAjustes({ titulo, descricao, onFechar, largura = 'md', chi
           <SheetTitle>{titulo}</SheetTitle>
           {descricao && <SheetDescription>{descricao}</SheetDescription>}
         </SheetHeader>
-        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-6 p-4 pb-10">{children}</AreaRolagem>
+        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-6 p-4 pe-aviso [--pe:2.5rem]">{children}</AreaRolagem>
       </SheetContent>
     </Sheet>
   )

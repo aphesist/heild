@@ -262,8 +262,15 @@ async function comportamento(p, largura, registrar) {
     if (process.argv.includes('--notas')) for (const n of notas) console.log(`  nota: ${n}`)
   }
   await navegador.close()
-  const resumo = { geradoEm: new Date().toISOString(), casos, falhas: falhas.length, lista: falhas }
-  fs.writeFileSync(path.join(saida, 'resumo.json'), JSON.stringify(resumo, null, 2))
+  // O resumo só existe se a rodada chegou ao fim, e o `resumo.json` só se ela foi inteira: rodada cortada ou parcial não
+  // vira número em documento. Ele diz em que commit foi medido.
+  const git = (...a) => require('child_process').execFileSync('git', a, { cwd: __dirname, encoding: 'utf8' }).trim()
+  const inteira = !process.argv.some((a) => /^--(?:so|filtro|larguras)=/.test(a))
+  const resumo = { geradoEm: new Date().toISOString(), hash: git('rev-parse', 'HEAD'), inteira, casos, falhas: falhas.length, lista: falhas }
+  if (inteira || process.argv.some((a) => a.startsWith('--saida='))) {
+    fs.mkdirSync(saida, { recursive: true })
+    fs.writeFileSync(path.join(saida, inteira ? 'resumo.json' : 'resumo-parcial.json'), JSON.stringify(resumo, null, 2))
+  }
   console.log(`${casos} casos, ${falhas.length} com falha`)
   process.exit(falhas.length ? 1 : 0)
 })()

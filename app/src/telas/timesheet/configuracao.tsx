@@ -11,7 +11,7 @@ import { catalogoTs, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, HOJE_TS, hm, rotuloCompetencia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import type { ConectorCore, VinculoExtensao } from '@/nucleo/modelo/entidades'
 import { todosSetores } from '@/nucleo/permissoes/setores'
-import { configTimesheet, repos, type ConfigTimesheet } from '@/nucleo/repositorios'
+import { configTimesheet, repos, type ConfigTimesheet, type PontoDesfazer } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
@@ -353,8 +353,8 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
     if (novo.intervalo_inicio >= novo.intervalo_fim) throw new Error('O intervalo termina antes de começar.')
     return repos.escritorios.atualizar(e.id, { ...(inatividade !== undefined && { inatividade_min: inatividade }), configuracao: { ...e.configuracao, timesheet: novo } }, { ferramenta: 'escritorio.configurar', texto: `Configurações do Timesheet: ${oQue}`, padrao: { configuracao: { ...e.configuracao, timesheet: configTimesheet(e) } } })
   }
-  const ligar = (chave: 'extensao' | 'artefatos' | 'benchmark', nome: string) => (v: boolean) =>
-    executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: true })
+  const ligar = (ponto: PontoDesfazer, chave: 'extensao' | 'artefatos' | 'benchmark', nome: string) => (v: boolean) =>
+    executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: ponto })
   const hora = (rotulo: string, chave: 'fechamento' | 'jornada_inicio' | 'jornada_fim' | 'intervalo_inicio' | 'intervalo_fim') => (
     <ValorEditavel rotulo={rotulo} valor={c[chave]} config={{ tipo: 'hora' }} onMudar={(v) => gravar(`${rotulo.toLowerCase()} às ${v}`, { [chave]: v })} className="tabular-nums" />
   )
@@ -397,9 +397,9 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
       </GrupoAjustes>
       <section className="flex flex-col gap-4">
         <h3 className="text-sm font-medium">De onde vem o tempo</h3>
-        <Interruptor ligado={c.extensao} onMudar={ligar('extensao', 'Extensão de navegador')} rotulo="Extensão de navegador" detalhe="Cada pessoa vincula e dá ciência; sem ciência, fica inerte." />
-        <Interruptor ligado={c.artefatos} onMudar={ligar('artefatos', 'Inferência por arquivos e guias')} rotulo="Inferir por arquivos e guias (artefatos)" detalhe="Arquivo na pasta do cliente vira sessão estimada com a duração padrão." />
-        <Interruptor ligado={c.benchmark} onMudar={ligar('benchmark', 'Contribuição com o benchmark')} rotulo="Contribuir com o benchmark anonimizado" detalhe="Medianas por atividade, sem nomes nem clientes, para calibrar o catálogo." />
+        <Interruptor ligado={c.extensao} onMudar={ligar('timesheet/extensao', 'extensao', 'Extensão de navegador')} rotulo="Extensão de navegador" detalhe="Cada pessoa vincula e dá ciência; sem ciência, fica inerte." />
+        <Interruptor ligado={c.artefatos} onMudar={ligar('timesheet/artefatos', 'artefatos', 'Inferência por arquivos e guias')} rotulo="Inferir por arquivos e guias (artefatos)" detalhe="Arquivo na pasta do cliente vira sessão estimada com a duração padrão." />
+        <Interruptor ligado={c.benchmark} onMudar={ligar('timesheet/benchmark', 'benchmark', 'Contribuição com o benchmark')} rotulo="Contribuir com o benchmark anonimizado" detalhe="Medianas por atividade, sem nomes nem clientes, para calibrar o catálogo." />
       </section>
       <TemposPadraoEditor lista={c.tempos_padrao} onMudar={(oQue, muda) => gravar(oQue, { tempos_padrao: muda(configTimesheet(repos.escritorios.obter(ts.escritorio!.id)!).tempos_padrao) })} />
     </GavetaAjustes>
@@ -413,7 +413,7 @@ function TemposPadraoEditor({ lista, onMudar }: { lista: Tempos; onMudar: (oQue:
   const executar = useAcao()
   const muda = (t: Tempos[number], patch: Partial<Tempos[number]>, oQue: string) => onMudar(oQue, (l) => l.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))
   const tirar = (t: Tempos[number]) =>
-    executar(() => onMudar(`tempo padrão “${t.nome}” tirado`, (l) => l.filter((x) => x.id !== t.id)), { sucesso: `${t.nome} saiu dos tempos padrão`, desfazer: true })
+    executar(() => onMudar(`tempo padrão “${t.nome}” tirado`, (l) => l.filter((x) => x.id !== t.id)), { sucesso: `${t.nome} saiu dos tempos padrão`, desfazer: 'timesheet/tempo-padrao/tirar' })
   return (
     <GrupoAjustes titulo="Tempo padrão do que é feito por fora" detalhe="Ao lançar tempo à mão, escolher um destes preenche a duração; a pessoa pode alterar. A captura automática continua sendo o principal." data-testid="ts-tempos-padrao">
       {lista.map((t, i) => (

@@ -597,9 +597,9 @@ export function PropostaAlcadaApp({ ctx }: { ctx: Ctx }) {
         {modo && <li>Modo de pagamento: {modo === 'M2' ? `pagamento agendado por API depois da sua aprovação (até ${brl(Number(p.extras?.teto_m2 ?? 0))})` : 'você libera no seu banco depois de aprovar'}</li>}
         {Object.entries(p.pessoas)
           .filter(([, v]) => v > 0)
-          .map(([n, v]) => (
-            <li key={n} className="text-muted-foreground text-xs">
-              {n} aprova até {brl(v)}
+          .map(([pessoa, v]) => (
+            <li key={pessoa} className="text-muted-foreground text-xs">
+              {pessoa} aprova até {brl(v)}
             </li>
           ))}
       </ul>

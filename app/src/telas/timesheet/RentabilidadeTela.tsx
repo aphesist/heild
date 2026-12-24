@@ -94,7 +94,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Numero valor={brl(honorarios)} rotulo="honorários da carteira" />
                 <Numero valor={brl(custoTotal)} rotulo="custo medido" />
                 <Numero valor={honorarios ? pctTxt(((honorarios - custoTotal) / honorarios) * 100) : '—'} rotulo="margem" />
-                <Numero valor={deficit.length} rotulo={deficit.length === 1 ? 'cliente deficitário' : 'clientes deficitários'} detalhe="margem negativa em 2 dos últimos 3 meses" />
+                <Numero valor={deficit.length} rotulo={['cliente deficitário', 'clientes deficitários']} detalhe="margem negativa em 2 dos últimos 3 meses" />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Interruptor ligado={soMedidas} onMudar={setSoMedidas} rotulo="Só horas medidas e confirmadas" detalhe="Tira as estimadas. A diferença mostra o quanto a captura ainda falha." />

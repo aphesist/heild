@@ -1,9 +1,9 @@
-import { concorda } from '@/lib/plural'
+import { concorda, semPlural } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { BarraUso } from '@/components/compostos/blocos'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -277,9 +277,9 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Numero valor={`${Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length)}%`} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
-          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo="desvios no mês" detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
-          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo="relatórios de outubro enviados" detalhe={`de ${lista.length} · até o dia 5`} />
-          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo="fechamentos entregues" detalhe="Contábil ou contador da empresa" />
+          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo={['desvio no mês', 'desvios no mês']} detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
+          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo={['relatório de outubro enviado', 'relatórios de outubro enviados']} detalhe={`de ${lista.length} · até o dia 5`} />
+          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo={['fechamento entregue', 'fechamentos entregues']} detalhe="Contábil ou contador da empresa" />
         </div>
       </Caixa>
       {empresa ? (
@@ -612,7 +612,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
       },
       {
         sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) ${concorda(n, 'vai', 'vão')} na próxima fatura única`,
-        desfazer: true,
+        desfazer: 'bpo/excedente/faturar',
       },
     )
     if (r) eventoBpo(banco, `Excedente de ${e.nome} visível em Financeiro › Contratos › Avulsos`, e.clienteId)
@@ -640,10 +640,10 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
         <>
           <Caixa>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0).toLocaleString('pt-BR')} rotulo="lançamentos" detalhe={plural(lista.reduce((s, e) => s + glosaDe(e.volume), 0), 'glosado', 'glosados')} />
-              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo="pagamentos preparados" />
+              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0)} rotulo={['lançamento', 'lançamentos']} detalhe={plural(lista.reduce((s, e) => s + glosaDe(e.volume), 0), 'glosado', 'glosados')} />
+              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo={['pagamento preparado', 'pagamentos preparados']} />
               <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0))} rotulo="honorário BPO no mês" />
-              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo="acima da faixa" detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
+              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo={semPlural('acima da faixa')} detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
             </div>
           </Caixa>
           <Caixa className="gap-0 p-0 sm:p-0">

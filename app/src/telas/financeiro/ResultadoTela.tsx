@@ -94,7 +94,7 @@ export function ResultadoTela() {
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Numero valor={brl(semContratos ? 0 : indicadores.mrr)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
-          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo="clientes" detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
+          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo={['cliente', 'clientes']} detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
           <Numero valor={semContratos ? '—' : brl(indicadores.ticket)} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
           <Numero valor={tot.receita ? `${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%` : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />

@@ -1,6 +1,7 @@
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
@@ -60,7 +61,7 @@ export function GavetaFormulario({
             if (!acaoDesabilitada) onAcao()
           }}
         >
-          <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
+          <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
           {/* O rodapé empurra os avisos e o botão Chat para cima (--desvio-campo): nada cobre a ação principal. */}
           <footer ref={refRodape} className="flex items-center gap-2 border-t p-3">
             {secundaria}
@@ -83,10 +84,10 @@ export function Campo({ rotulo, ajuda, erro, children, className }: { rotulo: st
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
       <label htmlFor={id} className="text-sm font-medium">
-        {rotulo}
+        {semQuebrarCodigo(rotulo)}
       </label>
       {children(id)}
-      {erro ? <p className="text-destructive-text text-xs">{erro}</p> : ajuda ? <p className="text-muted-foreground text-xs">{ajuda}</p> : null}
+      {erro ? <p className="text-destructive-text text-xs">{semQuebrarCodigo(erro)}</p> : ajuda ? <p className="text-muted-foreground text-xs">{semQuebrarCodigo(ajuda)}</p> : null}
     </div>
   )
 }
@@ -208,7 +209,7 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
   return (
     <label className={cn('flex cursor-pointer items-start gap-3', desabilitado && 'cursor-not-allowed opacity-60')}>
       <span className={cn('min-w-0 flex-1', ocultarRotulo && 'sr-only')}>
-        <span className="block text-sm">{rotulo}</span>
+        <span className="block text-sm">{semQuebrarCodigo(rotulo)}</span>
         {detalhe && <span className="text-muted-foreground block text-xs">{detalhe}</span>}
       </span>
       <button

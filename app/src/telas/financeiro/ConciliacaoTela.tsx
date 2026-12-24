@@ -118,10 +118,10 @@ export function ConciliacaoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={fin.lancamentos.length} rotulo="lançamentos de 01/11 a hoje" />
-          <Numero valor={conciliados.length} rotulo="conciliados" detalhe={`${porRegra} por regra aprovada`} />
-          <Numero valor={sugeridos.length} rotulo="sugestões para confirmar" detalhe={`${plural(seguras.length, 'segura', 'seguras')} (regra aprovada)`} />
-          <Numero valor={divergencias.length} rotulo="divergências" />
+          <Numero valor={fin.lancamentos.length} rotulo={['lançamento de 01/11 a hoje', 'lançamentos de 01/11 a hoje']} />
+          <Numero valor={conciliados.length} rotulo={['conciliado', 'conciliados']} detalhe={`${porRegra} por regra aprovada`} />
+          <Numero valor={sugeridos.length} rotulo={['sugestão para confirmar', 'sugestões para confirmar']} detalhe={`${plural(seguras.length, 'segura', 'seguras')} (regra aprovada)`} />
+          <Numero valor={divergencias.length} rotulo={['divergência', 'divergências']} />
           <Numero valor={brl(fin.contasBancarias.filter((c) => c.saldo > 0).reduce((s, c) => s + c.saldo, 0))} rotulo="saldo no banco = no sistema" />
         </div>
       </Caixa>

@@ -339,7 +339,7 @@ function Produtividade({ t }: { t: TamanhoWidget }) {
     return { s, abertas: d.filter((x) => !['concluida', 'cancelada'].includes(x.status)).length, feitas: d.filter((x) => x.status === 'concluida').length, atrasadas: d.filter(atrasadaE).length, reabertas: d.filter((x) => x.extras?.correcao_de).length, revisao: d.filter((x) => x.status === 'em_revisao').length }
   })
   const semResposta = loja.conversas.filter((c) => c.status === 'nova' || (c.prazoMin !== null && c.prazoMin < 0)).length
-  if (t === 'P') return <Numero valor={linhas.reduce((s, x) => s + x.atrasadas, 0)} legenda="tarefas atrasadas" alerta />
+  if (t === 'P') return <Numero valor={linhas.reduce((s, x) => s + x.atrasadas, 0)} legenda={['tarefa atrasada', 'tarefas atrasadas']} alerta />
   const max = Math.max(1, ...linhas.map((x) => x.feitas + x.abertas))
   return (
     <div className="flex flex-col gap-2">

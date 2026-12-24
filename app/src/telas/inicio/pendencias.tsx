@@ -49,7 +49,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
     return <EstadoVazio compacto icone={TrayIcon} titulo="Nenhum cliente deve documento" descricao={clienteNome ? `${clienteNome} está em dia com o que pedimos.` : 'Quando uma tarefa esperar o cliente, ela aparece aqui.'} className={className} />
 
   const receber = (t: Tarefa) => {
-    loja.fazerComDesfazer(`${t.titulo}: recebido. A tarefa voltou a andar.`, () => {
+    loja.fazerComDesfazer('inicio/pendencia/receber', `${t.titulo}: recebido. A tarefa voltou a andar.`, () => {
       loja.atualizarTarefa(t.id, { status: 'em_andamento' })
       loja.registrar(usuario.nome, `Marcou como recebido: ${t.titulo} (${t.cliente})`)
     })

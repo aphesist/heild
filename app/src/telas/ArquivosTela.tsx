@@ -314,7 +314,7 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
               icone: visivel ? <EyeSlashIcon /> : <EyeIcon />,
               motivo: leitura ? 'Somente leitura' : !podeForcar ? 'Só Gestor ou Administrador força' : undefined,
               onSelecionar: () => {
-                loja.fazerComDesfazer(`${d.nome}: ${!visivel ? 'visível' : 'oculto'} no app do cliente.`, () => {
+                loja.fazerComDesfazer('arquivos/no-app', `${d.nome}: ${!visivel ? 'visível' : 'oculto'} no app do cliente.`, () => {
                   loja.ajustarDocumento(d.id, { forcarVisivel: !visivel, s09: { ...d.s09, forcadoPor: `${usuario.nome} em ${new Date().toLocaleDateString('pt-BR')}` } })
                   loja.registrar(usuario.nome, `${!visivel ? 'Mostrou ao cliente' : 'Ocultou do cliente'}: ${d.nome}`)
                 })

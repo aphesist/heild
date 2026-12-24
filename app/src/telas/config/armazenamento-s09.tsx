@@ -10,7 +10,7 @@ import { CHAVE_RAIOX, estadoRaioXInicial, resumoDoEscritorio, type EstadoRaioX }
 import { registrar } from '@/nucleo/repositorios'
 import { banco } from '@/nucleo/banco'
 import { ID_HORIZONTE } from '@/nucleo/semente'
-import { plural } from '@/telas/financeiro/comum'
+import { concorda, plural } from '@/lib/plural'
 import { SeloEstado } from './comum-s09'
 import { useTelasCheias } from './telas-cheias'
 
@@ -57,7 +57,7 @@ export function BlocoRaioX() {
           </SeloEstado>
           {rx.rodado_em ? (
             <span className="min-w-0 text-pretty">
-              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta casou', 'pastas casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${plural(Object.keys(rx.decisoes).length, 'decisão tomada', 'decisões tomadas')}, falta aplicar`}.
+              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta', 'pastas')} {concorda(r.casaram, 'casou', 'casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${plural(Object.keys(rx.decisoes).length, 'decisão tomada', 'decisões tomadas')}, falta aplicar`}.
             </span>
           ) : (
             <span className="text-muted-foreground">Ainda não rodou.</span>
@@ -85,7 +85,7 @@ export function BlocoManutencao() {
   const [itens, setItens] = usePersistente<ItemManutencao[]>('s09:arm:manutencao', manutencaoDoEscritorio)
   const abertos = itens.filter((i) => !i.resolvido)
   const resolver = (i: ItemManutencao, como: string) => {
-    loja.fazerComDesfazer(`${i.pasta}: ${como}.`, () => {
+    loja.fazerComDesfazer('armazenamento/manutencao', `${i.pasta}: ${como}.`, () => {
       setItens((xs) => xs.map((x) => (x.id === i.id ? { ...x, resolvido: como } : x)))
       registrar(`${usuario.nome} resolveu manutenção de pasta (${rotuloTipo[i.tipo]}): ${i.pasta} → ${como}`, 'armazenamento.manutencao')
     })

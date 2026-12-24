@@ -300,7 +300,7 @@ export function useEfeitosS03() {
           .then((r) => {
             contabil((x) => ({ ...x, etapa: 'core', core: { lote: r.dados.lote, aceitos: r.dados.aceitos, rejeitados: r.dados.rejeitados.length, quando: hojeCurto() }, reaberta: undefined }))
             loja.registrar(quem, `Aprovou${sufixo} o lote ${r.dados.lote} ao core · ${p.cliente}: ${plural(r.dados.aceitos, 'aceito', 'aceitos')}, ${plural(r.dados.rejeitados.length, 'rejeitado', 'rejeitados')} (CTB-047, demonstração)`)
-            loja.toast(`Lote ${r.dados.lote} no core: ${plural(r.dados.aceitos, 'aceito', 'aceitos')}${r.dados.rejeitados.length ? `, ${r.dados.rejeitados.length} rejeitado (${r.dados.rejeitados[0].motivo})` : ''}.`)
+            loja.toast(`Lote ${r.dados.lote} no core: ${plural(r.dados.aceitos, 'aceito', 'aceitos')}${r.dados.rejeitados.length ? `, ${plural(r.dados.rejeitados.length, 'rejeitado', 'rejeitados')} (${r.dados.rejeitados[0].motivo})` : ''}.`)
           })
           .catch((e: Error) => loja.toastErro(`O core não recebeu o lote: ${e.message}`))
         return true

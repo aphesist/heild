@@ -1,6 +1,7 @@
 import { Dialog as SheetPrimitive } from 'radix-ui'
 import { XIcon } from '@phosphor-icons/react'
 import type { ComponentProps } from 'react'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from './area-rolagem'
 
@@ -41,17 +42,17 @@ export function SheetContent({
 
 /** Corpo da gaveta: rola entre o cabeçalho e o rodapé, com o esmaecido. */
 export function SheetCorpo({ className, ...props }: ComponentProps<'div'>) {
-  return <AreaRolagem className={cn('flex flex-1 flex-col gap-5 p-4', className)} {...props} />
+  return <AreaRolagem className={cn('pe-aviso flex flex-1 flex-col gap-5 p-4', className)} {...props} />
 }
 
 export function SheetHeader({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('flex flex-col gap-1 border-b p-4 pr-10', className)} {...props} />
 }
 
-export function SheetTitle({ className, ...props }: ComponentProps<typeof SheetPrimitive.Title>) {
-  return <SheetPrimitive.Title className={cn('font-semibold', className)} {...props} />
+export function SheetTitle({ className, children, ...props }: ComponentProps<typeof SheetPrimitive.Title>) {
+  return <SheetPrimitive.Title className={cn('font-semibold', className)} {...props}>{semQuebrarCodigo(children)}</SheetPrimitive.Title>
 }
 
-export function SheetDescription({ className, ...props }: ComponentProps<typeof SheetPrimitive.Description>) {
-  return <SheetPrimitive.Description className={cn('text-muted-foreground text-sm', className)} {...props} />
+export function SheetDescription({ className, children, ...props }: ComponentProps<typeof SheetPrimitive.Description>) {
+  return <SheetPrimitive.Description className={cn('text-muted-foreground text-sm', className)} {...props}>{semQuebrarCodigo(children)}</SheetPrimitive.Description>
 }

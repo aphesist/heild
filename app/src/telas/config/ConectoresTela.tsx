@@ -18,7 +18,7 @@ import {
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -97,9 +97,9 @@ export function ConectoresTela() {
           <>
             <Caixa className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Numero valor={`${ativos}/${conectores.filter((c) => c.estado !== 'desconectado').length}`} rotulo="conexões funcionando" />
-              <Numero valor={precisam} rotulo="precisam de alguém" detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
+              <Numero valor={precisam} rotulo={['precisa de alguém', 'precisam de alguém']} detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
               <Numero valor={reais(total)} rotulo="custo do mês" detalhe={`teto ${reais(teto)}`} />
-              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
+              <Numero valor={paradas} rotulo={['rotina com problema', 'rotinas com problema']} detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
             </Caixa>
             <nav aria-label="Seções" className="flex flex-wrap gap-1.5">
               {secoes.map((s) => (
@@ -156,7 +156,7 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
   const desconectar = async (c: SaudeConector) => {
     const ok = await confirmar({ titulo: `Desconectar ${c.nome}?`, descricao: 'As rotinas que usam este conector param e o setor é avisado. A credencial continua no cofre até ser revogada.', acao: 'Desconectar', perigo: true })
     if (!ok) return
-    loja.fazerComDesfazer(`${c.nome} desconectado.`, () => {
+    loja.fazerComDesfazer('conectores/desconectar', `${c.nome} desconectado.`, () => {
       definirEstadoConector(c.id, { estado: 'desconectado', fila: 0 })
       registrar(`${usuario.nome} desconectou ${c.nome}`, 'conector.configurar')
     })
@@ -739,12 +739,12 @@ function Custo() {
       if (!segue) return setRecusas((n) => n + 1)
     }
     const aviso = atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`
-    loja.fazerComDesfazer(aviso, () => {
+    loja.fazerComDesfazer(atingido ? 'conectores/teto/atingido' : 'conectores/teto', aviso, () => {
       setTeto(novo)
       for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
       if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
       registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
-    })
+    }, { nomear: (id) => mudam.find((c) => c.id === id)?.nome })
   }
 
   return (

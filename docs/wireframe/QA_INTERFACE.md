@@ -283,6 +283,8 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 **Depois da segunda leitura** (código `e071ea37`): as mesmas 100 rotas, larguras e variantes com o detector mais rígido, 3.385 casos, 0 achados; Lab, 4.184 casos, 0; `qa-edicao.cjs`, já com edições seguidas e desfazer fora da tela, 1.049 casos, 0.
 
+**Na releitura do `0dcd8137`** nasceram três regras: a contagem concorda com a legenda também quando as duas estão em elementos vizinhos (o "1" grande em cima de "divergências"); sigla com hífen não quebra; o aviso com "Desfazer" não cobre o fim da página nem da gaveta. As medições no código final, com o commit de cada uma, estão em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), "Contagem".
+
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
 - O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.

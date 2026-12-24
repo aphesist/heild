@@ -107,7 +107,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
           <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
           <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
           <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
-          <Numero valor={`${pixAuto}`} rotulo={pixAuto === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
+          <Numero valor={pixAuto} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
         </div>
       </Caixa>
 
@@ -820,7 +820,7 @@ function Provedor({ fin }: { fin: Fin }) {
         <Numero valor={p.pix} rotulo="por Pix" />
         <Numero valor={p.pix_automatico} rotulo="por Pix Automático" />
         <Numero valor={p.credito} rotulo="crédito na conta" />
-        <Numero valor={p.autorizacoes_pix} rotulo={p.autorizacoes_pix === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
+        <Numero valor={p.autorizacoes_pix} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
       </div>
       {pode && semPixAuto.length > 0 && (
         <span className="flex flex-wrap items-center gap-2">

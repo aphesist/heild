@@ -215,6 +215,24 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 
 **O que apareceu no caminho:** a ficha do cliente partia o valor no meio da palavra ("disponív/el") em App e serviços, no computador. A régua não via porque só abria a primeira aba da ficha: agora abre as seis, e também as 12 seções de CRM › Números. A tela "Minha fila" do Início, que nenhuma rota abria, saiu do código, e `desfazerCriacao`, que apagava sem conferir, saiu do núcleo.
 
+### 10. Releitura do `0dcd8137`
+
+| # | Ponto | Como ficou | O que pega a classe |
+| --- | --- | --- | --- |
+| 1 | "1 divergências", "1 recibos guardados", "2 rejeitado", "o 1 cartão" | a peça que mostra número com legenda (`Numero`, `Contagem`) não aceita mais legenda fixa: o tipo pede o par ou `semPlural(…)`; com um só, `comArtigo` tira o número ("Aprovar o cartão do Fiscal?") | o tipo, a `regra-plural.cjs` e o detector, que lê o número e a legenda em elementos vizinhos |
+| 2 | Fluxo do chatbot guardava um rascunho igual ao publicado | o que nasceu com uma edição some quando o conteúdo volta ao original, em qualquer ordem de desfazer, também para mapas e marcas de "alterado" | a vigia e o `qa-edicao.cjs` comparam o estado inteiro, com a chave ausente, nas duas ordens |
+| 3 | O resumo do `qa-edicao` veio de uma rodada cortada | o script só grava `resumo.json` se a rodada chegou ao fim e foi inteira, e escreve nele o commit medido | o próprio script; rodada parcial vai para outro arquivo, fora desta pasta |
+| 4 | Cada desfazer decidia do seu jeito | uma regra só, no [DECISOES](../DECISOES.md); `devolverTodas` virou uma transação | `nucleo-desfazer.cjs` |
+| 5 | Ponto novo podia se esconder atrás de um igual | cada ponto tem id próprio, exigido pelo tipo gerado do inventário (81 pontos); ação que não grava falha; o "B" é um campo de verdade em cada tela | `regra-desfazer.cjs` e `qa-desfazer.cjs` |
+| 6 | Sete jeitos de passar uma cópia de antes | o aviso só aceita o objeto que o núcleo fabrica: função à mão não compila e, forçada, não executa | o tipo e a `regra-desfazer.cjs` |
+| 7 | O aviso cobria o fim do app do cliente, do portal e das gavetas | `pe-pagina` e `pe-aviso` somam a altura do aviso e o que ele salta (Chat, janela flutuante, menu) | `kit-comum.cjs`, prova 11 |
+| 8 | `retoques()` só valia no primeiro nível; `pisca` só via doze quadros | vale em profundidade; um segundo inteiro num caso por widget e largura | `nucleo-desfazer.cjs` e a frente de widgets |
+| 9 | "NF-e" e "PGDAS-D" quebravam no hífen | lista fechada em `src/lib/siglas.json`; título, rótulo, selo, célula, descrição e campo do kit não quebram a sigla. Só na exibição: dado, busca e cópia ficam com o hífen comum | detector: palavra da lista partida em duas linhas |
+
+**A prova do detector.** Rodado no build do `0dcd8137` (117 rotas, 1080, demo e 0, 1 e 2 itens), ele acusa 107 vezes, em 35 frases: "1 divergências", "1 recibos guardados", "1 lotes com o cliente", "1 sugestões para confirmar", "2 trava", "PGDAS-D" partido. Cinco dessas frases ("1,4 dia" e parecidas) eram engano do detector, já corrigido. Na frente de widgets apareceu mais um ("1 aceitos"). O que nenhuma rota mostra ("2 rejeitado", "o 1 cartão") está em `prova-plural.cjs` ou é recusado pela regra do build.
+
+**O que a prova mais rígida achou, além do pedido:** contagens fora da lista ("1 vencidas" e "1 pagas" no Fiscal, "2 ativo" na carteira, "1 atrasadas" em Obrigações, "1 vencem hoje" na fila do BPO); chaves vazias que sobravam nos conectores e nas configurações do escritório e do BPO ao desfazer; a lista "Provedor e saúde" do CRM sem teto com 200 itens; "1 aceitos" no eSocial e mais oito números grandes desenhados à mão no Painel, que agora saem de `Contagem` (a regra do build recusa o desenho solto); o número de empregados partido em duas linhas ao lado de um nome comprido; os prazos do SLA que ficavam gravados ao desfazer a mudança na ficha do BPO.
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -328,6 +346,9 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,equipe,index,regras-conta,repositorio,s08b-operacao}.ts` | desfazer em profundidade, `retoques()`, fim dos desfazeres próprios e de `desfazerCriacao` (seção 9) |
 | `cliente/{estado,motor}.ts`, `telas/painel/s03/estado.ts`, `dados/conectores.ts`, `ambiente/loja.tsx` | `retoques()` nos mapas que nascem na primeira edição (seção 9) |
 | `index.css` (`pe-pagina`), `ambiente/interface.tsx`, `lib/desvio-campo.ts` e o rodapé de 22 telas | o aviso não cobre o fim da página (seção 9) |
+| `lib/{siglas.json,siglas.tsx,preferencias.ts}`, `nucleo/repositorios/pontos-desfazer.gerado.ts`, `scripts/lib/singulares.cjs`, `scripts/prova-plural.cjs` (novos) | siglas, ids dos pontos e concordância (seção 10) |
+| `components/ui/{card,dialog,formulario,sheet}.tsx`, `components/kit/{estados,pecas,lista-com-teto}.tsx`, `components/widgets/{grade,widget}.tsx`, `components/compostos/{blocos,painel-aba,texto-linha}.tsx` | sigla inteira, `Contagem` e o pé das gavetas (seção 10) |
+| `telas/{bpo,financeiro,crm,config,raio-x,implantacao,arquivos}`, `cliente/{ClienteApp,MolduraCliente,bpo}.tsx`, `ambiente/{aprovacoes,conta,efeitos-s09,interface,loja}` | frase com número, id do ponto e pé do aviso; nada na estrutura dos cartões (seção 10) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"); nenhuma verificação saiu |
 

@@ -21,7 +21,8 @@ import { contatoDocs, nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
+import { plural, semPlural } from '@/lib/plural'
 
 const botaoAcao = 'h-6 rounded-full px-2 text-xs'
 const fmt = (n: number) => n.toLocaleString('pt-BR')
@@ -47,7 +48,7 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
       )}
       {t === 'M' ? (
         <div className="min-h-fit flex-1">
-          <Numero valor={fmt(totalXmls(e))} legenda={`XMLs capturados em ${e.competencia}`} />
+          <Numero valor={totalXmls(e)} legenda={[`XML capturado em ${e.competencia}`, `XMLs capturados em ${e.competencia}`]} />
         </div>
       ) : (
         <div className={cn('grid gap-2', t === 'L' ? 'grid-cols-1 sm:grid-cols-3' : e.fluxos.length > 2 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')}>
@@ -320,18 +321,12 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
     }))
   }
   if (!e.resumos.length) return <VazioWidget>Nenhum resumo a manifestar.</VazioWidget>
-  if (t === 'P') return <Numero valor={semConclusao.length} legenda="sem conclusão" alerta={semConclusao.length > 0} />
+  if (t === 'P') return <Numero valor={semConclusao.length} legenda={semPlural('sem conclusão')} alerta={semConclusao.length > 0} />
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="grid grid-cols-2 gap-2">
-        <div className="flex flex-col">
-          <span className="font-heading text-2xl font-light tabular-nums">{semCiencia.length}</span>
-          <span className="text-muted-foreground text-xs">resumos sem ciência</span>
-        </div>
-        <div className="flex flex-col">
-          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao.length && 'text-warning-text')}>{semConclusao.length}</span>
-          <span className="text-muted-foreground text-xs">sem conclusão · {e.prazo_manifestacao}</span>
-        </div>
+        <Contagem valor={semCiencia.length} legenda={['resumo sem ciência', 'resumos sem ciência']} />
+        <Contagem valor={semConclusao.length} legenda={semPlural(`sem conclusão · ${e.prazo_manifestacao}`)} className={semConclusao.length ? 'text-warning-text' : undefined} />
       </div>
       {t === 'G' && (
         <AreaRolagem as="ul" className="divide-border/70 flex flex-col divide-y">
@@ -436,7 +431,7 @@ function ConferenciaTributaria({ clienteId, t }: { clienteId: string; t: Tamanho
   const pode = usePodeNotas(clienteId)
   const [aberta, setAberta] = useState<string | null>(null)
   const abertas = e.tributaria.filter((x) => x.situacao === 'aberta')
-  if (t === 'P') return <Numero valor={abertas.length} legenda="divergências" alerta={abertas.length > 0} />
+  if (t === 'P') return <Numero valor={abertas.length} legenda={['divergência', 'divergências']} alerta={abertas.length > 0} />
   if (!e.tributaria.length) return <VazioWidget>Nenhuma divergência tributária nas notas.</VazioWidget>
   const item = e.tributaria.find((x) => x.id === aberta)
   return (
@@ -530,7 +525,7 @@ function EventosPosteriores({ clienteId, t }: { clienteId: string; t: TamanhoWid
   }
   const acao = (tipo: string) => (tipo === 'cancelada_apos_importacao' ? 'Ajustar · com aprovação' : tipo === 'cte_contestar' ? 'Contestar · com aprovação' : tipo === 'mdfe_aberto' ? 'Cobrar encerramento' : 'Ciente')
   if (!e.eventos.length) return <VazioWidget>Nenhum evento depois da importação; fornecedores regulares (conferido hoje às 03:20).</VazioWidget>
-  if (t === 'P') return <Numero valor={e.eventos.filter((x) => x.situacao === 'aberto').length} legenda="eventos a tratar" alerta />
+  if (t === 'P') return <Numero valor={e.eventos.filter((x) => x.situacao === 'aberto').length} legenda={['evento a tratar', 'eventos a tratar']} alerta />
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {e.eventos.map((ev) => (
@@ -1061,14 +1056,8 @@ function ManifestacaoCarteira() {
   return (
     <div className="flex h-full flex-col justify-end gap-1">
       <div className="grid grid-cols-2 gap-2">
-        <div className="flex flex-col">
-          <span className="font-heading text-2xl font-light tabular-nums">{semCiencia}</span>
-          <span className="text-muted-foreground text-xs">resumos sem ciência</span>
-        </div>
-        <div className="flex flex-col">
-          <span className={cn('font-heading text-2xl font-light tabular-nums', semConclusao && 'text-warning-text')}>{semConclusao}</span>
-          <span className="text-muted-foreground text-xs">sem conclusão na carteira</span>
-        </div>
+        <Contagem valor={semCiencia} legenda={['resumo sem ciência', 'resumos sem ciência']} />
+        <Contagem valor={semConclusao} legenda={semPlural('sem conclusão na carteira')} className={semConclusao ? 'text-warning-text' : undefined} />
       </div>
       <p className="text-muted-foreground text-xs">A ciência o integrante dá sozinho na rotina; a conclusão é por cliente.</p>
     </div>

@@ -85,7 +85,7 @@ export function MinhaConta({ onFechar, onAlternarModo }: { onFechar: () => void;
 
   const alternarCanal = (c: Categoria, canal: Canal) => setP({ ...p, canais: { ...p.canais, [c]: p.canais[c].includes(canal) ? p.canais[c].filter((x) => x !== canal) : [...p.canais[c], canal] } })
   const encerrar = (ids: string[]) => {
-    loja.fazerComDesfazer(ids.length === 1 ? 'Sessão encerrada: aquele aparelho volta para a tela de entrada.' : 'Outras sessões encerradas.', () => setSessoes((xs) => xs.filter((s) => !ids.includes(s.id))))
+    loja.fazerComDesfazer(ids.length === 1 ? 'conta/sessao/encerrar' : 'conta/sessoes/encerrar-outras', ids.length === 1 ? 'Sessão encerrada: aquele aparelho volta para a tela de entrada.' : 'Outras sessões encerradas.', () => setSessoes((xs) => xs.filter((s) => !ids.includes(s.id))))
     loja.registrar(usuario.nome, `Encerrou ${ids.length === 1 ? 'a sessão' : `${ids.length} sessões`} (${sessoes.filter((s) => ids.includes(s.id)).map((s) => s.nome).join(', ')})`)
   }
 

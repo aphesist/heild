@@ -19,7 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, plural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -232,9 +232,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                 onClick={() =>
                   pedir({
                     integrante: 'i-bpo-receber',
-                    titulo: `Lembrete ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'atrasado', 'atrasados')} de ${e.nome}`,
+                    titulo: `Lembrete ${comArtigo(atrasadas.length, ['ao', 'aos'], ['atrasado', 'atrasados'])} de ${e.nome}`,
                     cliente: e.nome,
-                    inicio: `Vou preparar um lembrete amigável ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
+                    inicio: `Vou preparar um lembrete amigável ${comArtigo(atrasadas.length, ['ao', 'aos'], ['cliente', 'clientes'])} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
                     etapas: ['Lendo os vencidos no ERP', 'Escrevendo o lembrete no tom da empresa', 'Passando ao Atendimento'],
                     fim: { texto: `Lembretes prontos e enviados pelo Atendimento (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
                     efeito: { tipo: 'cobrar', clienteId: e.clienteId },
@@ -250,8 +250,8 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
         Contas a receber e cobrança
       </TituloBloco>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0))} rotulo="a receber" detalhe={`${abertas.length} título${abertas.length === 1 ? '' : 's'}`} />
-        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0))} rotulo="em atraso" detalhe={`${atrasadas.length} título${atrasadas.length === 1 ? '' : 's'}`} />
+        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0))} rotulo="a receber" detalhe={plural(abertas.length, 'título', 'títulos')} />
+        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0))} rotulo="em atraso" detalhe={plural(atrasadas.length, 'título', 'títulos')} />
         <Numero valor={brl(recebidas.reduce((s, c) => s + c.valor, 0))} rotulo="recebido no mês" detalhe="baixa no extrato" />
       </div>
       {lista.length === 0 ? (
@@ -428,7 +428,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                       <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
                       {b !== 'manual_feita' && (
                         <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
-                          <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
+                          <Button size="icon-sm" variant="ghost" className="rounded-full" data-desfazer="botao/bpo/conciliacao" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
                             <ArrowCounterClockwiseIcon />
                           </Button>
                         </SePode>

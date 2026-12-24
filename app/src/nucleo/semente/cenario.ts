@@ -223,7 +223,7 @@ function novaData(s: string, c: Cenario, i: number): string {
 function novoTexto(s: string, c: Cenario, i: number): string {
   if (c.texto === 'longo') return s + TEXTO_LONGO
   if (c.texto === 'sem-espaco') return s.replace(/\s+/g, '') + SEM_ESPACO
-  if (c.texto === 'curto') return s.split(/\s+/).slice(0, 2).join(' ') || s
+  if (c.texto === 'curto') return s.split(/\s+/).slice(0, 2).join(' ').replace(/[\s·,;:–-]+$/, '') || s
   void i
   return s
 }

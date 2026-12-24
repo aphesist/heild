@@ -43,7 +43,8 @@ import { SeloStatusObrigacao } from './obrigacoes-setor'
 import { FeitoPor } from './anatomia'
 import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural } from '@/lib/plural'
+import { plural, semPlural } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
 
 /**
  * Obrigações e Prazos (03, 6.2 e ad. "Obrigações dinâmica por setor", 14/11):
@@ -220,7 +221,7 @@ function useAcoesOcorrencia() {
   const dispensar = (i: ItemObrigacao) => {
     const antes = repos.tarefas.obter(i.id)!
     try {
-      loja.fazerComDesfazer(`${i.nome}: encerrada sem imposto, sem acusar falta.`, () => {
+      loja.fazerComDesfazer('obrigacao/sem-imposto', `${i.nome}: encerrada sem imposto, sem acusar falta.`, () => {
         repos.tarefas.atualizar(i.id, { extras: { ...antes.extras, dispensada: true, dispensada_motivo: 'sem imposto a recolher no mês (D-23)' } }, { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} encerrou ${i.nome} ${i.competencia} sem imposto no mês (sem arquivo não é falta, D-23)` })
         repos.tarefas.mudarStatus(i.id, 'concluida', { ferramenta: 'obrigacao.marcar_eventual' })
       })
@@ -271,7 +272,7 @@ function GavetaReprogramar({ item, onFechar }: { item: ItemObrigacao; onFechar: 
           if (!ok) throw new Error('Reprogramação cancelada: o prazo continua o mesmo.')
         }
         const antes = repos.tarefas.obter(item.id)!
-        loja.fazerComDesfazer(`Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () =>
+        loja.fazerComDesfazer('obrigacao/reprogramar', `Prazo interno de ${item.nome} agora em ${ddmm(v.data)}.`, () =>
           repos.tarefas.atualizar(item.id, { prazo_interno: v.data, extras: { ...antes.extras, reprogramada: { de: antes.prazo_interno, motivo: v.motivo, por: usuario.nome } } }, { ferramenta: 'obrigacao.reprogramar_interno', texto: `${usuario.nome} reprogramou o prazo interno de ${item.nome} ${item.competencia} (${item.cliente}) de ${ddmm(antes.prazo_interno)} para ${ddmm(v.data)}: ${v.motivo}` })
         )
       }}
@@ -303,7 +304,7 @@ function GavetaRecibo({ item, onFechar }: { item: ItemObrigacao; onFechar: () =>
       onSalvar={(v) => {
         const hash = hashCurto(`${item.id}${v.numero}`)
         const antes = repos.tarefas.obter(item.id)!
-        loja.fazerComDesfazer(`${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => {
+        loja.fazerComDesfazer('obrigacao/recibo', `${item.nome}: entregue, recibo guardado (hash ${hash}).`, () => {
           repos.tarefas.atualizar(item.id, { extras: { ...antes.extras, recibo: hash, recibo_numero: v.numero, recibo_arquivo: v.arquivo, risco: undefined } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `${usuario.nome} anexou o recibo ${v.numero} de ${item.nome} ${item.competencia} (${item.cliente}) · hash ${hash}` })
           if (antes.status !== 'concluida') repos.tarefas.mudarStatus(item.id, 'concluida', { ferramenta: 'obrigacao.anexar_recibo' })
           loja.adicionarDocumento({ nome: v.arquivo, clienteId: item.clienteId, pasta: [rotuloSetorCurto[item.setor] ?? 'Fiscal', item.competencia.slice(3), 'Recibos'], tipo: 'recibo', origem: 'upload_equipe', conector: 'a1', tamanho: '84 KB', quando: 'agora', por: usuario.nome, competencia: item.competencia })
@@ -438,14 +439,13 @@ function Faixas({ clienteId, tamanho }: { clienteId?: string; tamanho: TamanhoWi
       <div className="flex gap-2">
         {(
           [
-            ['vencido', 'vencidas', 'text-destructive-text'],
-            ['7', 'em 7 dias', 'text-warning-text'],
-            ['30', 'em 30 dias', ''],
+            ['vencido', ['vencida', 'vencidas'], 'text-destructive-text'],
+            ['7', semPlural('em 7 dias'), 'text-warning-text'],
+            ['30', semPlural('em 30 dias'), ''],
           ] as const
         ).map(([f, rotulo, cor]) => (
           <button key={f} type="button" aria-pressed={faixa === f} onClick={() => setFaixa(faixa === f ? null : f)} className={cn('flex min-w-20 cursor-pointer flex-col rounded-md px-3 py-1.5 text-left transition-colors', faixa === f ? 'bg-raised shadow-cartao' : 'bg-sunken hover:bg-raised')}>
-            <span className={cn('font-heading text-2xl font-light tabular-nums', cor)}>{conta(f)}</span>
-            <span className="text-muted-foreground text-xs">{rotulo}</span>
+            <Contagem valor={conta(f)} legenda={rotulo} className={cor} />
           </button>
         ))}
       </div>
@@ -614,20 +614,13 @@ function Riscos({ tamanho }: { tamanho: TamanhoWidget }) {
   const atrasadas = itens.filter((i) => i.status === 'atrasada')
   const emRisco = itens.filter((i) => i.status === 'em risco').length
   const total = itens.filter((i) => i.status === 'atrasada' || i.status === 'em risco').reduce((s, i) => s + (i.multa ?? 200), 0)
-  if (tamanho === 'P') return <Numero valor={atrasadas.length + emRisco} legenda="atrasadas ou em risco" alerta />
+  if (tamanho === 'P') return <Numero valor={atrasadas.length + emRisco} legenda={['atrasada ou em risco', 'atrasadas ou em risco']} alerta />
   return (
     <div className="flex h-full flex-col justify-end gap-2">
       <div className="grid grid-cols-3 gap-2">
-        {[
-          { r: 'vence hoje', v: hoje },
-          { r: 'atrasadas', v: atrasadas.length, erro: true },
-          { r: 'em risco', v: emRisco, alerta: true },
-        ].map((x) => (
-          <div key={x.r} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', x.erro && x.v > 0 && 'text-destructive-text', x.alerta && x.v > 0 && 'text-warning-text')}>{x.v}</span>
-            <span className="text-muted-foreground text-xs">{x.r}</span>
-          </div>
-        ))}
+        <Contagem valor={hoje} legenda={['vence hoje', 'vencem hoje']} />
+        <Contagem valor={atrasadas.length} legenda={['atrasada', 'atrasadas']} className={atrasadas.length > 0 ? 'text-destructive-text' : undefined} />
+        <Contagem valor={emRisco} legenda={semPlural('em risco')} className={emRisco > 0 ? 'text-warning-text' : undefined} />
       </div>
       {tamanho === 'G' && (
         <>
@@ -734,12 +727,10 @@ function Comprovacao({ tamanho }: { tamanho: TamanhoWidget }) {
           if (t) repos.tarefas.atualizar(o.id, { extras: { ...t.extras, recibo: hashCurto(o.id + 'cap') } }, { ferramenta: 'obrigacao.anexar_recibo', texto: `Fiscal anexou o recibo capturado de ${o.nome} ${o.competencia}` })
         }),
     })
-  if (tamanho === 'P') return <Numero valor={sem.length} legenda="entregues sem recibo" alerta={sem.length > 0} />
+  if (tamanho === 'P') return <Numero valor={sem.length} legenda={['entregue sem recibo', 'entregues sem recibo']} alerta={sem.length > 0} />
   return (
     <div className="flex h-full flex-col justify-end gap-2">
-      <span className="text-sm">
-        <strong className="font-heading text-2xl font-light tabular-nums">{com.length}</strong> <span className="text-muted-foreground">recibos guardados · {sem.length} sem recibo</span>
-      </span>
+      <Contagem valor={com.length} legenda={[`recibo guardado · ${sem.length} sem recibo`, `recibos guardados · ${sem.length} sem recibo`]} />
       {tamanho === 'G' && (
         <ul className="flex flex-col gap-1 text-sm">
           {com.slice(0, 5).map((o) => (
@@ -902,7 +893,7 @@ function Eventuais({ tamanho }: { tamanho: TamanhoWidget }) {
     const r = regras.find((x) => x.id === 'ob-ibge')
     if (!r) return
     const legal = new Date(Date.parse(`${HOJE_DEMO}T12:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10)
-    loja.fazerComDesfazer('Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.criar(
+    loja.fazerComDesfazer('obrigacao/ibge', 'Pesquisa do IBGE criada, com prazo em 30 dias e checklist.', () => repos.tarefas.criar(
       { cliente_id: clienteId, setor_id: r.gera_tarefa_para_setor, atividade_id: r.atividade_id, titulo: `${r.nome} 2026`, competencia: '2026', origem: 'obrigacao', origem_ref: r.id, quem_conclui: 'pessoa', status: 'a_fazer', status_desde: new Date().toISOString(), prazo_legal: legal, prazo_interno: legal, prioridade: 'normal', checklist: [{ item: 'Receber a carta do IBGE', feito: true }, { item: 'Separar receita e pessoal ocupado do ano', feito: false }, { item: 'Responder no portal do IBGE', feito: false }], risco: false, extras: { obrigacao_nome: r.nome, eventual: true, chamada: true } },
       { ferramenta: 'obrigacao.marcar_eventual', texto: `${usuario.nome} registrou que ${clientes.find((c) => c.id === clienteId)?.nome} foi chamada pelo IBGE (C2-15)` },
     ))

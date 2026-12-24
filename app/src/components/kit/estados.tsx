@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, CircleNotchIcon, WarningCircleIcon, type Icon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 
 /**
@@ -17,8 +18,8 @@ export function EstadoVazio({ icone: Icone, titulo, descricao, acao, className, 
           <Icone className="size-5" aria-hidden />
         </span>
       )}
-      <p className="text-sm font-medium text-balance">{titulo}</p>
-      {descricao && <p className="text-muted-foreground max-w-sm text-sm text-pretty">{descricao}</p>}
+      <p className="text-sm font-medium text-balance">{semQuebrarCodigo(titulo)}</p>
+      {descricao && <p className="text-muted-foreground max-w-sm text-sm text-pretty">{semQuebrarCodigo(descricao)}</p>}
       {acao && <div className="mt-2">{acao}</div>}
     </div>
   )
@@ -46,8 +47,8 @@ export function EstadoErro({ titulo = 'Não deu certo', descricao, onTentar, cla
       <span className="bg-destructive/15 text-destructive flex size-11 items-center justify-center rounded-full">
         <WarningCircleIcon className="size-5" aria-hidden />
       </span>
-      <p className="text-sm font-medium text-balance">{titulo}</p>
-      {descricao && <p className="text-muted-foreground max-w-sm text-sm text-pretty">{descricao}</p>}
+      <p className="text-sm font-medium text-balance">{semQuebrarCodigo(titulo)}</p>
+      {descricao && <p className="text-muted-foreground max-w-sm text-sm text-pretty">{semQuebrarCodigo(descricao)}</p>}
       {onTentar && (
         <Button variant="outline" size="sm" className="mt-2 rounded-full" onClick={onTentar}>
           <ArrowClockwiseIcon /> Tentar de novo

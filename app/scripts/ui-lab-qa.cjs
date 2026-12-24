@@ -19,6 +19,7 @@
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
 //     --larguras=390,1440        (padrão: 390,768,1024,1080,1440,1920)
 //     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
+//     --itens=i0,i1,i2           (widgets; padrão: 0, 1, 2, 3, 15, 50 e 200 itens)
 //     --variantes=cen:i50,cen:i15.tl.ve:escuro   telas reais com um cenário de dados (semente/cenario.ts): abre o
 //                                escritório `esc-cenario:<nome>` só em memória, com a moldura e as rotas de verdade
 //     --doc                      reescreve a contagem em docs/wireframe/UI_LAB_QA.md
@@ -34,6 +35,8 @@ const { chromium } = require('playwright')
 const fs = require('fs')
 const path = require('path')
 const { detectar, regras } = require('./lib/detector.cjs')
+const SINGULARES = require('./lib/singulares.cjs').singulares()
+const siglas = require('../src/lib/siglas.json')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
 const { rotas, rotasApp, rotasContratantes, rotasDetalhe } = require('./lib/rotas-qa.cjs')
 
@@ -204,11 +207,12 @@ async function novoContexto(navegador, largura, extra = {}) {
 }
 
 /**
- * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros, as peças que cada elemento
+ * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros (um segundo inteiro, sessenta, em um
+ * caso de cada widget e largura, para a alternância lenta), as peças que cada elemento
  * pôs E tirou: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver tudo" que entra, encolhe o corpo,
  * faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa.
  */
-async function pisca() {
+async function pisca(quadros) {
   const contas = new Map()
   const mo = new MutationObserver((l) => {
     for (const { target, addedNodes, removedNodes } of l) {
@@ -225,7 +229,7 @@ async function pisca() {
   // rodapé, do card, e a letra do número que encolhe. Guarda o tamanho de cada uma a cada quadro.
   const medidos = [...document.querySelectorAll('[data-area-rolagem], article, [data-conta-lista], [style*="font-size"], [style*="height"]')].slice(0, 1500)
   const tamanhos = medidos.map(() => [])
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < quadros; i++) {
     await new Promise((r) => requestAnimationFrame(() => r()))
     medidos.forEach((el, k) => tamanhos[k].push(`${el.offsetWidth}x${el.offsetHeight}`))
   }
@@ -238,7 +242,7 @@ async function pisca() {
   const tremendo = medidos.filter((_, k) => vaiEVolta(tamanhos[k]))
   const medidas = tremendo.filter((el) => !tremendo.some((o) => o !== el && el.contains(o))).map((el) => ({ regra: 'pisca', detalhe: `${nome(el)} muda de tamanho sem parar (${[...new Set(tamanhos[medidos.indexOf(el)])].join(' e ')} em 12 quadros)`, caixa: caixaDe(el) }))
   return medidas.concat([...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
-    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em 12 quadros)`, caixa: caixaDe(alvo) }
+    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em ${quadros} quadros)`, caixa: caixaDe(alvo) }
   }))
 }
 
@@ -246,9 +250,10 @@ async function pisca() {
  * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
  * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
  */
-async function medirParado(p, opcoes) {
+async function medirParado(p, extras) {
+  const opcoes = { ...extras, singulares: SINGULARES, siglas }
   const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
-  const piscando = await p.evaluate(pisca)
+  const piscando = await p.evaluate(pisca, extras.quadros ?? 12)
   let achados = await p.evaluate(detectar, opcoes)
   for (let i = 0; i < 2 && achados.some(avisos); i++) {
     await espera(p, 300)
@@ -315,6 +320,12 @@ async function frenteLab(navegador) {
     fatores.push({ nome: 'largura', valores: larguras.map(String) })
     for (const c of porPares(fatores, f.id.length * 31 + 7)) porLargura[c.largura].push({ ficha: f.id, ...c })
   }
+  // Um segundo inteiro de observação em um caso por widget e largura: o de 15 itens, onde "Ver tudo" e o recuo da lista brigam.
+  for (const l of Object.values(porLargura))
+    for (const chave of new Set(l.map((c) => c.w.chave))) {
+      const dele = l.filter((c) => c.w.chave === chave)
+      ;(dele.find((c) => c.itens === 'i15' && c.estado === 'padrao') ?? dele[0]).umSegundo = true
+    }
   const total = Object.values(porLargura).reduce((s, l) => s + l.length, 0)
   console.log(`Lab: ${fichas.length} fichas, ${total} casos (por pares) em ${larguras.length} larguras`)
   let feitos = 0
@@ -511,7 +522,7 @@ async function frenteWidgets(navegador) {
   const porLargura = Object.fromEntries(larguras.map((l) => [l, []]))
   for (const w of widgets) {
     const base = []
-    for (const itens of ['i0', 'i1', 'i3', 'i15', 'i50', 'i200']) for (const tamanho of w.tamanhos) for (const largura of principais) base.push({ itens, tamanho, largura: String(largura) })
+    for (const itens of opcao('itens', 'i0,i1,i2,i3,i15,i50,i200').split(',')) for (const tamanho of w.tamanhos) for (const largura of principais) base.push({ itens, tamanho, largura: String(largura) })
     const livres = [
       { nome: 'texto', valores: ['', 'tc', 'tl', 'ts'] },
       { nome: 'valores', valores: ['', 've'] },
@@ -522,7 +533,7 @@ async function frenteWidgets(navegador) {
       { nome: 'densidade', valores: ['padrao', 'grande'] },
     ]
     // Volume (50 e 200) mede quantidade: texto, valores, datas e opcionais ficam no padrão (as variações de
-    // conteúdo já passam por 0, 1, 3 e 15). Assim cada largura monta um banco de cenário por volume, não um por caso.
+    // conteúdo já passam por 0, 1, 2, 3 e 15). Assim cada largura monta um banco de cenário por volume, não um por caso.
     const casos = cobrirComBase(base, livres, w.chave.length * 13 + 5).map((c) => (c.itens === 'i50' || c.itens === 'i200' ? { ...c, texto: '', valores: '', datas: '', opcionais: '' } : c))
     // As larguras de fora do produto (768, 1920) entram por pares com estado, tamanho e itens.
     for (const l of extras) for (const c of porPares([{ nome: 'itens', valores: ['i0', 'i15', 'i200'] }, { nome: 'tamanho', valores: w.tamanhos }, { nome: 'estado', valores: ['padrao', 'carregando', 'erro', 'sem-permissao'] }, { nome: 'tema', valores: ['fabrica:claro', 'fabrica:escuro', 'condesp:claro', 'requinte:escuro'] }], l + w.id.length)) casos.push({ ...c, texto: '', valores: '', datas: '', opcionais: '', densidade: 'padrao', largura: String(l) })
@@ -531,6 +542,12 @@ async function frenteWidgets(navegador) {
   // Ordena por cenário: o banco em memória do Lab guarda os últimos escritórios de cenário, e casos vizinhos o reaproveitam.
   const nomeDoCenario = (c) => [c.itens, c.texto, c.valores, c.datas, c.opcionais].filter(Boolean).join('.')
   for (const l of Object.keys(porLargura)) porLargura[l].sort((a, b) => nomeDoCenario(a).localeCompare(nomeDoCenario(b)) || a.w.chave.localeCompare(b.w.chave))
+  // Um segundo inteiro de observação em um caso por widget e largura: o de 15 itens, onde "Ver tudo" e o recuo da lista brigam.
+  for (const l of Object.values(porLargura))
+    for (const chave of new Set(l.map((c) => c.w.chave))) {
+      const dele = l.filter((c) => c.w.chave === chave)
+      ;(dele.find((c) => c.itens === 'i15' && c.estado === 'padrao') ?? dele[0]).umSegundo = true
+    }
   const total = Object.values(porLargura).reduce((s, l) => s + l.length, 0)
   // Retomada: cada caso feito vai para widgets.jsonl; uma nova rodada na mesma pasta pula os já feitos.
   const diario = path.join(pasta, 'widgets.jsonl')
@@ -562,7 +579,7 @@ async function frenteWidgets(navegador) {
     let achados
     try {
       await assentar(p)
-          achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
+      achados = await medirParado(p, { toque: !!todasLarguras[largura].toque, quadros: c.umSegundo ? 60 : 12 })
     } catch (e) {
       if (caiu(e)) throw e
       achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]

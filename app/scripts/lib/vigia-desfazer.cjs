@@ -3,8 +3,11 @@
 //   1. muda OUTRA coisa em cada linha que a ação mexeu (em cada nível: a linha, o grupo
 //      dentro dela, o item da lista, a entrada do mapa), desfaz e confere: a ação voltou
 //      inteira e a outra coisa ficou;
-//   2. mexe no que a ação criou e confere que o desfazer recusa, sem mudar nada;
-//   3. repõe o banco, e o roteiro segue sem saber.
+//      na mesma linha entra também um campo de verdade, que a ação não tocou;
+//   2. desfaz as duas, nas duas ordens, e a linha inteira tem de ser a de antes, sem chave sobrando;
+//   3. mexe no que a ação criou e confere que o desfazer o deixa lá e avisa;
+//   4. repõe o banco, e o roteiro segue sem saber.
+// Ação que oferece "Desfazer" e não gravou nada é falha.
 // Escreve uma linha por ação em $QA_DESFAZER (jsonl). Ver scripts/qa-desfazer.cjs.
 const fs = require('fs')
 const path = require('path')
@@ -47,42 +50,147 @@ const naPagina = () => {
     }
     return { ...Object.fromEntries(Object.entries(depois).map(([k, v]) => [k, marcar(base[k], v, `${caminho}.${k}`, nasceram, mostrada(inicial, k))])), [MARCA]: 1 }
   }
-  const marcas = (v) => (Array.isArray(v) ? v.reduce((s, x) => s + marcas(x), 0) : objeto(v) ? (v[MARCA] ? 1 : 0) + Object.values(v).reduce((s, x) => s + marcas(x), 0) : 0)
+  const contar = (v, f) => (Array.isArray(v) ? v.reduce((s, x) => s + contar(x, f), 0) : (f(v) ? 1 : 0) + (objeto(v) ? Object.values(v).reduce((s, x) => s + contar(x, f), 0) : 0))
+  const marcas = (v) => contar(v, (x) => objeto(x) && x[MARCA])
 
-  window.__provaDesfazer = ({ mudancas, oQue, banco, desfazer }) => {
-    const r = { oQue, rota: location.hash, linhas: mudancas.map((m) => `${m.tabela}:${m.id}`), falhas: [], nasceram: [] }
+  /**
+   * Muda um campo de verdade, que a ação não tocou, na mesma linha (ou no mesmo item): o texto ganha um sufixo, o
+   * número soma um, o sim vira não. Fora ids, datas, controle e o que diz de quem é a linha. Devolve onde mexeu, ou
+   * nada se não houver um.
+   */
+  const NAO_MUDA = /(?:^|_)(?:id|ids|em|por|tipo|tabela|status|situacao|papel|modo|chave|codigo|hash|versao)$|^__/
+  const muda = {
+    string: (v) => v && !/^\d{4}-\d{2}/.test(v) && `${v} (outra pessoa)`,
+    number: (v) => v + 1,
+    boolean: (v) => !v,
+  }
+  function mudarCampoReal(antes, linha, caminho = []) {
+    if (!objeto(antes) || !objeto(linha)) return null
+    for (const tipo of ['string', 'number', 'boolean']) {
+      const k = Object.keys(linha).find((k) => !NAO_MUDA.test(k) && typeof linha[k] === tipo && antes[k] === linha[k] && (tipo !== 'string' || muda.string(linha[k])))
+      if (!k) continue
+      const r = { caminho: [...caminho, k], de: linha[k], para: muda[tipo](linha[k]) }
+      linha[k] = r.para
+      return r
+    }
+    for (const [k, v] of Object.entries(linha)) {
+      const era = antes[k]
+      const dentro = Array.isArray(v) ? v.map((x) => [objeto(x) && x.id && Array.isArray(era) ? era.find((y) => y?.id === x.id) : undefined, x, [k, { id: x?.id }]]) : [[era, v, [k]]]
+      // Primeiro o item que a ação mudou: é nele que a outra mudança pode se perder.
+      for (const [a, x, onde] of dentro.sort((m, n) => Number(mesmo(m[0], semMarca(m[1]))) - Number(mesmo(n[0], semMarca(n[1]))))) {
+        const r = mudarCampoReal(a, x, [...caminho, ...onde])
+        if (r) return r
+      }
+    }
+    return null
+  }
+  const passo = (v, c) => (typeof c === 'object' ? (Array.isArray(v) ? v.find((x) => x?.id === c.id) : undefined) : v?.[c])
+  const valorEm = (linha, caminho) => caminho.reduce(passo, linha)
+  /** A linha com o campo de verdade de volta ao que era, para comparar o resto. */
+  const semReal = (linha, real) => {
+    if (!real || !linha) return linha
+    const copia = structuredClone(linha)
+    const dono = valorEm(copia, real.caminho.slice(0, -1))
+    if (dono) dono[real.caminho.at(-1)] = real.de
+    return copia
+  }
+  const nomeDoCaminho = (c) => c.map((x) => (typeof x === 'object' ? '[]' : x)).join('.')
+
+  /** A linha inteira, para comparar com a de antes: chave ausente é diferente de chave vazia. */
+  const inteira = (l) => JSON.stringify(l, (k, v) => (k === 'atualizado_em' || k === 'versao' ? undefined : objeto(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)) ?? 'nada'
+
+  /** A primeira diferença exata: chave ausente e chave vazia são coisas diferentes. */
+  function exato(a, b, c = '') {
+    if (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) return `${c}: eram ${a.length} itens, ficaram ${b.length}`
+    if (typeof a === 'object' && typeof b === 'object' && a && b) {
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (k !== 'atualizado_em' && JSON.stringify(a[k]) !== JSON.stringify(b[k])) {
+        const d = exato(a[k], b[k], `${c}.${k}`)
+        if (d) return d
+      }
+      return ''
+    }
+    return `${c}: era ${JSON.stringify(a)}, ficou ${JSON.stringify(b)?.slice(0, 120)}`
+  }
+  window.__provaDesfazer = (p) => {
+    const { ponto, oQue, preferencia } = p
+    const r = { ponto, oQue, rota: location.hash, linhas: [], falhas: [], nasceram: [], reais: [] }
+    try {
+      if (preferencia) provarPreferencia(p, r)
+      else provarLinhas(p, r)
+    } catch (e) {
+      r.falhas.push(`a prova quebrou: ${e.stack}`)
+    }
+    window.__registrarProva?.(JSON.stringify(r))
+  }
+
+  /** O arranjo dos widgets: outro widget muda de tamanho no meio, e fica. */
+  function provarPreferencia({ preferencia: { chave, antes, depois, ler, gravar }, desfazer }, r) {
+    r.linhas.push(`preferencia:${chave}`)
+    const foto = ler()
+    const outro = depois.find((x) => antes.some((y) => y.id === x.id && JSON.stringify(y) === JSON.stringify(x)))
+    if (JSON.stringify(antes) === JSON.stringify(depois)) r.falhas.push('a ação ofereceu "Desfazer" e não mudou nada')
+    try {
+      if (outro) gravar(depois.map((x) => (x.id === outro.id ? { ...x, [MARCA]: 1 } : x)))
+      const dito = desfazer()
+      const ficou = ler() ?? antes
+      if (dito) r.falhas.push(`outra coisa mudou e uma parte não voltou: ${dito}`)
+      if (outro && !ficou.find((x) => x.id === outro.id)?.[MARCA]) r.falhas.push('o desfazer apagou a outra mudança')
+      if (JSON.stringify(ficou.map(({ [MARCA]: _, ...x }) => x)) !== JSON.stringify(antes)) r.falhas.push('o arranjo não voltou ao que era')
+    } catch (e) {
+      r.falhas.push(`outra coisa mudou e o desfazer recusou: ${e.message}`)
+    } finally {
+      gravar(foto)
+    }
+  }
+
+  function provarLinhas({ mudancas, banco, desfazer, anotarOutra, repor: valeDeNovo }, r) {
+    r.linhas = mudancas.map((m) => `${m.tabela}:${m.id}`)
+    if (!mudancas.length) return void r.falhas.push('a ação ofereceu "Desfazer" e não gravou nada')
     const eventos = banco.ler('evento').length
     const foto = mudancas.map((m) => [m, banco.obter(m.tabela, m.id)])
-    const repor = () =>
+    const repor = () => {
+      // A ação segue valendo depois da prova.
+      valeDeNovo()
       banco.transacao((tx) => {
         for (const [m, linha] of foto) if (linha) tx.gravar(m.tabela, linha)
         else if (tx.obter(m.tabela, m.id)) tx.remover(m.tabela, m.id)
         for (const e of tx.ler('evento').slice(eventos)) tx.remover('evento', e.id)
       })
-    const tentar = () => {
+    }
+    /** O que o desfazer disse: `null`, voltou tudo. */
+    const tentar = (f) => {
       try {
-        desfazer()
-        return null
+        const dito = f()
+        return dito && `uma parte não voltou: ${dito}`
       } catch (e) {
-        return e.message
+        return `recusou: ${e.message}`
       }
     }
-    try {
-      // 1. Outra coisa mudou em cada linha que já existia.
-      const postas = new Map()
+    const deTela = (m) => m.tabela === 'registro_tela'
+    /** A outra mudança: a marca em cada nível e, com `real`, um campo de verdade da mesma linha. */
+    let mexidas = 0
+    const outraMudanca = (real, postas) => () =>
       banco.transacao((tx) => {
         for (const m of mudancas) {
           if (!m.depois || (!m.antes && m.inicial === undefined)) continue
           const nasceram = []
-          const deTela = m.tabela === 'registro_tela'
-          const linha = m.antes ? marcar(m.antes, m.depois, '', nasceram, deTela ? { valor: m.inicial } : m.padrao) : { ...m.depois, valor: marcar(m.inicial, m.depois.valor, '.valor', nasceram, m.inicial) }
+          // Do estado de tela, a mudança é no valor: a linha é só a caixa onde ele mora.
+          const linha = structuredClone(deTela(m) ? { ...m.depois, valor: marcar(m.antes ? m.antes.valor : m.inicial, m.depois.valor, '.valor', nasceram, m.inicial) } : marcar(m.antes, m.depois, '', nasceram, m.padrao))
           r.nasceram.push(...nasceram.map((c) => `${m.tabela}:${m.id}${c}`))
-          postas.set(m, marcas(linha))
+          const campo = real ? mudarCampoReal(deTela(m) ? { valor: m.antes?.valor ?? m.inicial } : m.antes, linha) : null
+          if (campo) r.reais.push(`${m.tabela}.${nomeDoCaminho(campo.caminho)}`)
+          postas?.set(m, { marcas: marcas(linha), campo })
+          if (!marcas(linha) && !campo) continue
+          mexidas++
           tx.gravar(m.tabela, linha)
         }
       })
-      const recusa = tentar()
-      if (recusa) r.falhas.push(`outra coisa mudou na mesma linha e o desfazer recusou: ${recusa}`)
+    try {
+      // 1. Outra coisa mudou em cada linha que já existia: a ação volta inteira, e a outra coisa fica.
+      const postas = new Map()
+      outraMudanca(true, postas)()
+      const recusa = tentar(desfazer)
+      if (recusa) r.falhas.push(`outra coisa mudou na mesma linha e o desfazer ${recusa}`)
       else
         for (const m of mudancas) {
           const agora = banco.obter(m.tabela, m.id)
@@ -91,28 +199,46 @@ const naPagina = () => {
             if (agora) r.falhas.push(`${nome}: a ação criou a linha e ela ficou`)
             continue
           }
-          const [era, ficou] = m.antes ? [semMarca(m.antes), semMarca(agora)] : [semMarca(m.inicial), semMarca(agora ? agora.valor : m.inicial)]
-          if (!mesmo(era, ficou, m.antes ? (m.tabela === 'registro_tela' ? { valor: m.inicial } : m.padrao) : m.inicial)) r.falhas.push(`${nome}: não voltou ao que era${onde(era, ficou)}`)
+          const p = postas.get(m)
+          const limpa = semReal(agora, p?.campo)
+          const [era, ficou] = m.antes ? [semMarca(m.antes), semMarca(limpa)] : [semMarca(m.inicial), semMarca(limpa ? limpa.valor : m.inicial)]
+          if (!mesmo(era, ficou, m.antes ? (deTela(m) ? { valor: m.inicial } : m.padrao) : m.inicial)) r.falhas.push(`${nome}: não voltou ao que era${onde(era, ficou)}`)
           // O item que a ação tirou volta sem a marca; o resto tem de continuar marcado.
-          if (postas.get(m) && marcas(agora) < postas.get(m)) r.falhas.push(`${nome}: o desfazer apagou a outra mudança (${marcas(agora)} de ${postas.get(m)} marcas)`)
+          if (p?.marcas && marcas(agora) < p.marcas) r.falhas.push(`${nome}: o desfazer apagou a outra mudança (${marcas(agora)} de ${p.marcas} marcas)`)
+          if (p?.campo && valorEm(agora, p.campo.caminho) !== p.campo.para) r.falhas.push(`${nome}: o desfazer apagou a mudança feita num campo de verdade (${nomeDoCaminho(p.campo.caminho)})`)
         }
       repor()
 
-      // 2. O que a ação criou e alguém mexeu depois não sai.
+      // 2. As duas voltam, em qualquer ordem: a linha inteira é a de antes, sem nada sobrando (rascunho, marca, chave vazia).
+      if (mexidas) for (const [ordem, primeiro] of [['a ação e depois a outra', 0], ['a outra e depois a ação', 1]]) {
+        const outra = anotarOutra(outraMudanca(false))
+        const duas = primeiro ? [outra, desfazer] : [desfazer, outra]
+        const recusas = duas.map(tentar).filter(Boolean)
+        if (recusas.length) r.falhas.push(`desfazer ${ordem}: ${recusas[0]}`)
+        else
+          for (const m of mudancas) {
+            const [era, ficou] = [inteira(m.antes), inteira(banco.obter(m.tabela, m.id))]
+            if (era !== ficou) r.falhas.push(`desfazer ${ordem}: sobrou algo em ${m.tabela}:${m.id}${era !== 'nada' && ficou !== 'nada' ? exato(JSON.parse(era), JSON.parse(ficou)) : `: era ${era.slice(0, 80)}, ficou ${m.inicial === undefined ? ficou.slice(0, 160) : exato(m.inicial, banco.obter(m.tabela, m.id)?.valor)}`}`)
+          }
+        repor()
+      }
+
+      // 3. O que a ação criou e alguém mexeu depois não sai.
       const criadas = mudancas.filter((m) => m.depois && !m.antes && m.inicial === undefined && m.tabela !== 'notificacao')
       if (criadas.length) {
         banco.transacao((tx) => tx.gravar(criadas[0].tabela, { ...criadas[0].depois, [MARCA]: 1 }))
-        if (!tentar()) r.falhas.push(`${criadas[0].tabela}:${criadas[0].id}: criada pela ação, mexida depois, e o desfazer levou embora`)
+        const dito = tentar(desfazer)
+        if (!banco.obter(criadas[0].tabela, criadas[0].id)) r.falhas.push(`${criadas[0].tabela}:${criadas[0].id}: criada pela ação, mexida depois, e o desfazer levou embora`)
+        if (!dito) r.falhas.push(`${criadas[0].tabela}:${criadas[0].id}: ficou, e o desfazer não avisou`)
         repor()
       }
       // O grupo que nasceu com a ação e recusa se alguém mexer nele: certo só para o que é uma coisa só.
-      for (const c of new Set(r.nasceram)) if (!UMA_COISA_SO.test(c)) r.falhas.push(`${c}: nasceu com a ação e quem grava não disse o que a tela mostrava ali (\`padrao\` ou \`inicial\`): uma mudança depois faria o desfazer recusar`)
-    } catch (e) {
-      r.falhas.push(`a prova quebrou: ${e.stack}`)
+      r.nasceram = [...new Set(r.nasceram)]
+      r.reais = [...new Set(r.reais)]
+      for (const c of r.nasceram) if (!UMA_COISA_SO.test(c)) r.falhas.push(`${c}: nasceu com a ação e quem grava não disse o que a tela mostrava ali (\`padrao\` ou \`inicial\`): uma mudança depois faria o desfazer recusar`)
     } finally {
       repor()
     }
-    window.__registrarProva?.(JSON.stringify(r))
   }
 }
 

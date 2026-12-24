@@ -26,7 +26,7 @@ import { useMeusIntegrantes } from './contadores-s01'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, concorda, plural } from '@/lib/plural'
 
 /*
  * Central de aprovações (fase 6; decisão em docs/wireframe/DECISOES.md, UI Lab
@@ -172,7 +172,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar ${concorda(lista.length, 'o', 'os')} ${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar ${comArtigo(lista.length, ['o', 'os'], ['cartão', 'cartões'])} do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
     if (!ok) return
     lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
     setUltima(`${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]} ${concorda(lista.length, 'aprovado', 'aprovados')}.`)
@@ -214,7 +214,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
           {ultima}
         </p>
       </div>
-      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">
+      <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">
         {itens.length === 0 ? (
           <EstadoVazio icone={ShieldCheckIcon} titulo="Nada esperando você" descricao="Quando um integrante preparar algo que precisa da sua aprovação, aparece aqui, de qualquer tela." />
         ) : grupos.length === 0 ? (

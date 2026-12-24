@@ -221,7 +221,7 @@ function Simulacoes() {
           </button>
         </>
       )}
-      <button
+      <button data-desfazer="botao/cliente/saida"
         type="button"
         aria-pressed={!!saida}
         className="hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm"

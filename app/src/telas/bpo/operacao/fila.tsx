@@ -22,6 +22,7 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { legendaDe, type Par, semPlural } from '@/lib/plural'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -74,10 +75,10 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
   const resolvidosHoje = useMemo(() => tFila.filter((f) => f.cliente_id && ids.has(f.cliente_id) && f.situacao === 'resolvido' && f.atualizado_em.slice(0, 10) >= hojeBpo.slice(0, 8) + '01').sort((a, b) => b.atualizado_em.localeCompare(a.atualizado_em)), [tFila, lista]) // eslint-disable-line react-hooks/exhaustive-deps
   const conta = (p: (x: Linha) => boolean) => base.filter(p).length
   const resumo = [
-    { id: 'estourado' as const, n: conta(({ f }) => f.bola === 'bpo' && !f.faltando.length && diasAte(f.prazo) < 0), rotulo: 'SLA estourado', tom: 'erro' as const },
-    { id: 'hoje' as const, n: conta(({ f }) => diasAte(f.prazo) === 0), rotulo: 'vencem hoje', tom: 'destaque' as const },
-    { id: 'incompleto' as const, n: conta(({ f }) => f.faltando.length > 0), rotulo: 'sem completude', tom: 'outline' as const },
-    { id: 'parada' as const, n: conta(({ f }) => !!bolaParada(f, eventos)), rotulo: 'bola parada', tom: 'outline' as const },
+    { id: 'estourado' as const, n: conta(({ f }) => f.bola === 'bpo' && !f.faltando.length && diasAte(f.prazo) < 0), rotulo: ['SLA estourado', 'SLAs estourados'] as Par, tom: 'erro' as const },
+    { id: 'hoje' as const, n: conta(({ f }) => diasAte(f.prazo) === 0), rotulo: ['vence hoje', 'vencem hoje'] as Par, tom: 'destaque' as const },
+    { id: 'incompleto' as const, n: conta(({ f }) => f.faltando.length > 0), rotulo: semPlural('sem completude'), tom: 'outline' as const },
+    { id: 'parada' as const, n: conta(({ f }) => !!bolaParada(f, eventos)), rotulo: ['bola parada', 'bolas paradas'] as Par, tom: 'outline' as const },
   ]
   const comCliente = base.filter(({ f }) => f.bola !== 'bpo')
   const esperaMedia = comCliente.length ? comCliente.reduce((s, { f }) => s + horasDesde(bolaDesde(f, eventos)), 0) / comCliente.length : 0
@@ -111,7 +112,7 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
             <Badge variant={r.n ? r.tom : 'outline'} className="tabular-nums">
               {r.n}
             </Badge>
-            {r.rotulo}
+            {legendaDe(r.n, r.rotulo)}
           </button>
         ))}
         <span className="text-muted-foreground ml-auto text-xs">
@@ -478,7 +479,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
       <SheetContent className="gap-0 sm:max-w-xl">
-        <AreaRolagem className="flex flex-1 flex-col">
+        <AreaRolagem className="pe-aviso flex flex-1 flex-col [--pe:0px]">
         <SheetHeader className="px-5 pt-5">
           <SheetTitle className="pr-8 text-xl font-light">{f.texto}</SheetTitle>
           <SheetDescription>

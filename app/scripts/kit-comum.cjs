@@ -1,7 +1,7 @@
 // Prova das peças que todas as telas usam: gaveta × endereço, pilha de camadas, aba ativa à vista, contador e pilha de avisos.
 //   URL_APP=http://localhost:6300/ node scripts/kit-comum.cjs
 const { chromium } = require('playwright')
-const { entrar, espera } = require('./lib/entrar.cjs')
+const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
 const base = process.env.URL_APP || 'http://localhost:6300/'
 let falhas = 0
 const ok = (certo, texto) => {
@@ -269,6 +269,102 @@ const ok = (certo, texto) => {
       await espera(c, 500)
       await conferir('janela minimizada')
     }
+    await c.close()
+  }
+
+  // 11. Com aviso no canto, o fim de tudo que rola passa para cima dele: página, janela flutuante, gavetas, portal e app.
+  for (const [w, h] of [[390, 844], [1080, 760], [1440, 900]]) {
+    const c = await nova(w, h)
+    const aoFim = (onde, avisoEm = '[data-pilha-avisos] [data-aviso=inteiro]') =>
+      c.evaluate(async ([onde, avisoEm]) => {
+        const area = [...document.querySelectorAll('.pe-pagina, .pe-aviso')].filter((e) => e.getClientRects().length && (onde === 'main' ? !e.closest('[role=dialog]') : e.closest('[role=dialog]'))).at(-1)
+        if (!area) return 'não achei a área que rola'
+        area.scrollTop = area.scrollHeight
+        await new Promise((r) => setTimeout(r, 300))
+        area.scrollTop = area.scrollHeight
+        await new Promise((r) => setTimeout(r, 100))
+        const aviso = [...document.querySelectorAll(avisoEm)].at(-1)?.getBoundingClientRect()
+        if (!aviso) return 'sem aviso na tela'
+        const caixa = area.getBoundingClientRect()
+        // O que aparece de cada elemento: o widget que rola por dentro esconde as linhas de baixo dele.
+        const aVista = (e) => {
+          let { top, bottom, left, right } = e.getBoundingClientRect()
+          for (let x = e.parentElement; x && x !== area; x = x.parentElement) {
+            if (getComputedStyle(x).overflowY === 'visible') continue
+            const b = x.getBoundingClientRect()
+            ;[top, bottom, left, right] = [Math.max(top, b.top), Math.min(bottom, b.bottom), Math.max(left, b.left), Math.min(right, b.right)]
+          }
+          return { top, bottom, left, right, width: right - left, height: bottom - top }
+        }
+        const fim = [...area.querySelectorAll('*')].filter((e) => !e.closest('.sr-only') && (e.matches('button, a, input, textarea, svg') || [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))).map((e) => [e, aVista(e)]).filter(([, r]) => r.width > 0 && r.height > 0 && r.top >= caixa.top && r.top < caixa.bottom)
+        const coberto = fim.find(([, r]) => r.left < aviso.right && r.right > aviso.left && r.top < aviso.bottom - 0.5 && r.bottom > aviso.top + 0.5)
+        return coberto ? `cobre "${(coberto[0].innerText || coberto[0].getAttribute('aria-label') || coberto[0].tagName).trim().slice(0, 40)}"` : fim.length ? '' : 'área vazia'
+      }, [onde, avisoEm])
+    const avisar = async () => {
+      await c.getByRole('button', { name: /^Notificações/ }).first().click()
+      await c.getByRole('button', { name: /^Descartar/ }).first().click()
+      await c.keyboard.press('Escape')
+      await espera(c, 300)
+    }
+    const conferir = async (nome, onde, avisoEm) => {
+      const r = await aoFim(onde, avisoEm)
+      ok(!r, `fim com aviso em ${w}px, ${nome}: ${r || 'tudo acima do aviso'}`)
+    }
+    const ir = async (hash) => {
+      await c.evaluate((x) => (window.location.hash = x), hash)
+      await espera(c, 1000)
+    }
+    await ir('#/inicio/visao')
+    await avisar()
+    await conferir('a página', 'main')
+    await ir('#/painel/societario?cliente=todos')
+    await avisar()
+    await ir('#/painel/societario?cliente=todos&ficha=c2')
+    await conferir('a ficha do cliente', 'gaveta')
+    await ir('#/painel/fiscal?cliente=todos')
+    await avisar()
+    await ir('#/painel/fiscal?cliente=todos&tarefa=t1')
+    await conferir('a ficha da tarefa', 'gaveta')
+    await ir('#/inicio/visao')
+    await avisar()
+    await c.getByRole('button', { name: /^Aprovações \(/ }).first().click()
+    await espera(c, 600)
+    await conferir('as aprovações', 'gaveta')
+    await c.keyboard.press('Escape')
+    await espera(c, 400)
+    if (w >= 768) {
+      await c.evaluate(() => window.dispatchEvent(new CustomEvent('heild:abrir-chat', { detail: { aba: 'equipe' } })))
+      await espera(c, 500)
+      const entendi = c.getByRole('button', { name: 'Entendi' })
+      if (await entendi.count()) await entendi.click()
+      await c.getByRole('dialog').getByText('Fechamento de novembro').first().click()
+      await espera(c, 500)
+      await c.getByRole('button', { name: /janela flutuante/i }).first().click()
+      await espera(c, 500)
+      await avisar()
+      await conferir('a página com a janela flutuante', 'main')
+    }
+    await c.close()
+  }
+  for (const [w, h] of [[390, 844], [1440, 900]]) {
+    const c = await nova(w, h)
+    await entrarApp(c, base)
+    await c.goto(base + '#/app/servico/agenda_tributaria')
+    await espera(c, 900)
+    const botao = c.getByRole('button', { name: /calendário/i }).first()
+    await botao.scrollIntoViewIfNeeded()
+    await botao.click()
+    await espera(c, 300)
+    const r = await c.evaluate(async () => {
+      const area = [...document.querySelectorAll('.pe-aviso')].at(-1)
+      area.scrollTop = area.scrollHeight
+      await new Promise((f) => setTimeout(f, 200))
+      const aviso = area.parentElement.querySelector(':scope > [role=status]')?.getBoundingClientRect()
+      if (!aviso) return 'sem aviso na tela'
+      const fim = Math.max(...[...area.querySelectorAll('*')].map((e) => e.getBoundingClientRect().bottom))
+      return fim <= aviso.top + 0.5 ? '' : `o conteúdo termina ${Math.round(fim - aviso.top)}px abaixo do topo do aviso`
+    })
+    ok(!r, `fim com aviso em ${w}px, o app do cliente: ${r || 'tudo acima do aviso'}`)
     await c.close()
   }
 

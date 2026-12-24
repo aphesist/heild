@@ -203,7 +203,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
           {etapa.rotulo} · {l.origem} · desde {l.desde.replace('há ', 'há ')}
         </SheetDescription>
       </SheetHeader>
-      <AreaRolagem className="flex flex-col gap-4 p-4 text-sm">
+      <AreaRolagem className="flex flex-col gap-4 p-4 pe-aviso text-sm">
         <ol className="flex gap-1" aria-label="Etapas">
           {etapasLead
             .filter((e) => e.id !== 'perdido')

@@ -38,7 +38,7 @@ import {
   type Consulta,
 } from '@/nucleo/mapeadores'
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
-import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer } from '@/nucleo/repositorios'
+import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer, type PontoDesfazer } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
 /**
@@ -473,7 +473,7 @@ interface Loja {
   /** Toast com o botão Desfazer (o kit usa depois de editar, mover ou excluir). */
   toastDesfazer: (texto: string, desfazer: Devolver) => void
   /** Faz e avisa com "Desfazer", que devolve as linhas inteiras de antes (tudo o que `fazer` gravou). */
-  fazerComDesfazer: <R>(texto: string, fazer: () => R, opcoes?: OpcoesDesfazer) => R
+  fazerComDesfazer: <R>(ponto: PontoDesfazer, texto: string, fazer: () => R, opcoes?: OpcoesDesfazer) => R
   /** Toast de erro (permissão negada, regra de negócio). */
   toastErro: (texto: string) => void
   fecharToast: (id: string) => void
@@ -836,7 +836,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
           rotulo: 'Desfazer',
           executar: () => {
             try {
-              desfazer()
+              // Alguma parte mudou depois e ficou: a pessoa fica sabendo qual.
+              const ficou = desfazer.agora()
+              if (ficou) toast(ficou)
             } catch (e) {
               toast(e instanceof Error ? e.message : String(e), undefined, undefined, undefined, { erro: true })
             }
@@ -852,8 +854,8 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       conversasTime,
       toast,
       toastDesfazer,
-      fazerComDesfazer: (texto, fazer, opcoes) => {
-        const { resultado, desfazer } = anotando(fazer, texto.replace(/[.…]$/, ''), opcoes)
+      fazerComDesfazer: (ponto, texto, fazer, opcoes) => {
+        const { resultado, desfazer } = anotando(ponto, texto.replace(/[.…]$/, ''), fazer, opcoes)
         toastDesfazer(texto, desfazer)
         return resultado
       },
@@ -943,7 +945,7 @@ export function useLoja(): Loja {
     conversasTime: exemplo.conversasPorIntegrante,
     toast: nada,
     toastDesfazer: nada,
-    fazerComDesfazer: (_texto, fazer) => fazer(),
+    fazerComDesfazer: (_ponto, _texto, fazer) => fazer(),
     toastErro: nada,
     fecharToast: nada,
     avisar: nada,

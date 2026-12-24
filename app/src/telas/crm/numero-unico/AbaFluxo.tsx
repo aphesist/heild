@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { feriados as feriadosIniciais, horarios as horariosIniciais, rotuloSetor } from '@/dados/crm'
+import { igual } from '@/nucleo/banco/diario'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { triagemEfetiva, useNumeros } from './canais'
 import { ConstrutorFluxo, ProblemasDoFluxo } from './ConstrutorFluxo'
@@ -54,7 +55,10 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
   const guardar = (novo: FluxoGuardado | ((x: FluxoGuardado) => FluxoGuardado)) => {
     const todos = lerFluxos()
     const era = todos[numero.id] ?? fluxoGuardadoInicial
-    repos.telas.lembrar(CHAVE_FLUXOS, { ...todos, [numero.id]: typeof novo === 'function' ? novo(era) : novo }, { [numero.id]: { ...era, rascunho: emEdicao(era) } })
+    const fica = typeof novo === 'function' ? novo(era) : novo
+    // Rascunho igual ao que está no ar não é rascunho: quem volta o texto à mão também sai dele.
+    const rascunho = fica.rascunho && !igual(fica.rascunho, publicada(fica)?.fluxo) ? fica.rascunho : null
+    repos.telas.lembrar(CHAVE_FLUXOS, { ...todos, [numero.id]: { ...fica, rascunho } }, { [numero.id]: { ...era, rascunho: emEdicao(era) } })
   }
   const mudar = (fluxo: FluxoAtendimento) => guardar((x) => ({ ...x, rascunho: fluxo }))
   const publicar = () => {
@@ -107,7 +111,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
               variant="ghost"
               className="rounded-full"
               onClick={() => {
-                loja.fazerComDesfazer('Rascunho descartado.', () => guardar({ ...g, rascunho: null }))
+                loja.fazerComDesfazer('crm/fluxo/descartar', 'Rascunho descartado.', () => guardar({ ...g, rascunho: null }))
               }}
             >
               <ArrowCounterClockwiseIcon /> Descartar

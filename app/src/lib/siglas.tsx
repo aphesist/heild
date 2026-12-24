@@ -1,0 +1,28 @@
+import { Children, type ReactNode } from 'react'
+import siglas from '@/lib/siglas.json'
+
+/**
+ * Código de atividade ("FIS-019") e sigla com hífen ("NF-e", "e-CAC": a lista fechada é `siglas.json`, a mesma da
+ * régua) não quebram no hífen, e "R$" não se separa do valor. Só na exibição: o texto continua com o hífen comum, no
+ * dado, na busca e na cópia. Título, rótulo, selo, célula e descrição do kit já passam por aqui.
+ */
+const CODIGO = new RegExp(`(\\p{Lu}{2,4}-\\d{2,4}(?!\\d)|R\\$\\s?[\\d.,]*\\d|(?<![\\p{L}\\d-])(?:${siglas.join('|')})s?(?![\\p{L}\\d]))`, 'u')
+export const temCodigo = (texto: string) => CODIGO.test(texto)
+
+const partir = (texto: string): ReactNode =>
+  !temCodigo(texto) ? texto : texto.split(CODIGO).map((p, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {p}
+      </span>
+    ) : (
+      p
+    ),
+  )
+
+/** Aceita o texto ou os filhos de um elemento: só os pedaços de texto mudam, e só quando há o que segurar. */
+export function semQuebrarCodigo(no: ReactNode): ReactNode {
+  if (typeof no === 'string') return partir(no)
+  if (!Array.isArray(no) || !no.some((f) => typeof f === 'string' && temCodigo(f))) return no
+  return Children.map(no, (f) => (typeof f === 'string' ? partir(f) : f))
+}

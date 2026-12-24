@@ -1,88 +1,65 @@
-// Todo ponto do código que oferece "Desfazer", tirado da árvore do código (o leitor do Vite):
-//   loja.fazerComDesfazer(texto, …)      executar(…, { sucesso, desfazer: true })
-//   loja.toastDesfazer(texto, …)         anotando(…, oQue)
-// Fora as portas (loja, useAcao, ValorEditavel), que só repassam: o ValorEditavel tem
-// o seu próprio inventário (lib/editaveis.cjs). A chave é o arquivo e o texto do
-// aviso, com "…" no lugar do que varia; é ela que lib/pontos-desfazer.cjs cobre.
+// Todo lugar do código que oferece "Desfazer", tirado da árvore do código (o leitor do Vite), pelo nome dele
+// (lib/pontos-desfazer.cjs). O nome aparece escrito onde a ação nasce: em `fazerComDesfazer`, `anotando`,
+// `devolverPreferencia`, `desfazer: '…'`, num ajudante da tela que o repassa, ou em `data-desfazer` num botão.
 const fs = require('fs')
 const path = require('path')
 const { parseSync } = require('vite')
 
 const raiz = path.join(__dirname, '..', '..', 'src')
-const portas = new Set(['ambiente/loja.tsx', 'components/kit/permissao.tsx', 'components/kit/valor-editavel/valor-editavel.tsx'])
+const GERADO = 'nucleo/repositorios/pontos-desfazer.gerado.ts'
+// O aviso com o botão "Desfazer" mora na loja: é o botão de todos os pontos, não um próprio.
+const DO_AVISO = new Set(['ambiente/loja.tsx'])
 
-/** Todo nó da árvore, com quem veio antes. */
-function andar(no, f) {
+/** Todo nó da árvore; `f` recebe o nó e os que o contêm, do mais perto ao mais longe. */
+function andar(no, f, acima = []) {
   if (!no || typeof no !== 'object') return
-  if (Array.isArray(no)) return no.forEach((x) => andar(x, f))
-  if (typeof no.type === 'string') f(no)
-  for (const k in no) if (k !== 'parent' && no[k] && typeof no[k] === 'object') andar(no[k], f)
+  if (Array.isArray(no)) return no.forEach((x) => andar(x, f, acima))
+  const ehNo = typeof no.type === 'string'
+  if (ehNo) f(no, acima)
+  const dentro = ehNo ? [no, ...acima] : acima
+  for (const k in no) if (k !== 'parent' && no[k] && typeof no[k] === 'object') andar(no[k], f, dentro)
 }
 
-/** Os textos que a expressão pode dar, com "…" no que varia. */
-function modelos(e, programa) {
-  if (e?.type === 'Literal' && typeof e.value === 'string') return [e.value]
-  if (e?.type === 'ParenthesizedExpression') return modelos(e.expression, programa)
-  if (e?.type === 'ConditionalExpression') return [...modelos(e.consequent, programa), ...modelos(e.alternate, programa)]
-  if (e?.type === 'TemplateLiteral') return [e.quasis.map((q) => q.value.cooked).join('…')]
-  if (e?.type === 'Identifier') {
-    let achado
-    andar(programa, (n) => {
-      if (n.type === 'VariableDeclarator' && n.id.name === e.name && n.init && n.start < e.start) achado = n.init
-    })
-    if (achado && achado.type !== 'Identifier') return modelos(achado, programa)
-  }
-  return ['…']
-}
-
-function pontos() {
-  const lista = []
+/** Cada arquivo de src/ com a árvore dele. */
+function* arquivos(filtro = () => true) {
   for (const nome of fs.readdirSync(raiz, { recursive: true }).sort()) {
-    const rel = nome.split(path.sep).join('/')
-    if (!/\.tsx?$/.test(rel) || /\.stories\.tsx$/.test(rel) || /^(?:nucleo|lab)\//.test(rel) || portas.has(rel)) continue
+    const arquivo = nome.split(path.sep).join('/')
+    if (!/\.tsx?$/.test(arquivo) || /\.stories\.tsx$/.test(arquivo) || arquivo === GERADO) continue
     const fonte = fs.readFileSync(path.join(raiz, nome), 'utf8')
-    if (!/[dD]esfazer|anotando/.test(fonte)) continue
-    const { program } = parseSync(rel, fonte)
-    const trecho = (n) => (n ? fonte.slice(n.start, n.end) : '')
-    const achou = (no, expr) => {
-      const linha = fonte.slice(0, no.start).split('\n').length
-      for (const m of new Set(modelos(expr, program))) lista.push({ arquivo: rel, linha, texto: m, chave: `${rel} › ${m}` })
-    }
-    andar(program, (no) => {
-      if (no.type !== 'CallExpression') return
-      const metodo = no.callee.property?.name ?? no.callee.name ?? ''
-      if (metodo === 'fazerComDesfazer') achou(no, no.arguments[0])
-      else if (metodo === 'anotando') achou(no, no.arguments[1])
-      // Com `anotando` no mesmo ponto, é ele que conta; sem ele, o valor de um gesto (a grade de widgets).
-      else if (metodo === 'toastDesfazer' && !/\bdesfazer\b|\bsaidas\b/.test(trecho(no.arguments[1]))) achou(no, no.arguments[0])
-      for (const a of no.arguments) {
-        if (a.type !== 'ObjectExpression') continue
-        const de = (n) => a.properties.find((p) => p.key?.name === n)?.value
-        if (de('desfazer')?.value === true) achou(no, de('sucesso'))
-      }
-    })
+    if (filtro(fonte, arquivo)) yield { arquivo, fonte, arvore: parseSync(arquivo, fonte).program, linha: (n) => fonte.slice(0, n.start).split('\n').length }
   }
-  return lista
 }
 
-/** Os botões "Desfazer" que não são o do aviso: desfazem uma decisão da tela, com regra própria. */
+/** Onde cada nome aparece escrito: { nome: [{ arquivo, linha }] }. */
+function usos(nomes) {
+  const de = Object.fromEntries(nomes.map((n) => [n, []]))
+  for (const { arquivo, arvore, linha } of arquivos((f) => nomes.some((n) => f.includes(n))))
+    andar(arvore, (n) => {
+      if (n.type === 'Literal' && Object.hasOwn(de, n.value)) de[n.value].push({ arquivo, linha: linha(n) })
+    })
+  return de
+}
+
+/** Os botões "Desfazer" que não são o do aviso, com o `data-desfazer` do elemento (ou nada). */
 function botoes() {
   const lista = []
-  for (const nome of fs.readdirSync(raiz, { recursive: true }).sort()) {
-    const rel = nome.split(path.sep).join('/')
-    if (!/\.tsx$/.test(rel) || /\.stories\.tsx$/.test(rel) || /^lab\//.test(rel) || portas.has(rel)) continue
-    const fonte = fs.readFileSync(path.join(raiz, nome), 'utf8')
-    if (!/Desfazer/.test(fonte)) continue
-    andar(parseSync(rel, fonte).program, (no) => {
-      const texto = no.type === 'JSXText' ? no.value : no.type === 'JSXAttribute' && /^(?:aria-label|title)$/.test(no.name.name) ? fonte.slice(no.value?.start, no.value?.end) : no.type === 'Literal' && typeof no.value === 'string' ? no.value : ''
-      if (/^[\s{"'`]*Desfazer\b/.test(texto)) lista.push({ arquivo: rel, linha: fonte.slice(0, no.start).split('\n').length + (texto.match(/^\s*\n/) ? 1 : 0) })
+  for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => /\.tsx$/.test(a) && !DO_AVISO.has(a) && f.includes('Desfazer')))
+    andar(arvore, (no, acima) => {
+      const texto =
+        no.type === 'JSXText' ? no.value
+        : no.type === 'JSXAttribute' && /^(?:aria-label|title)$/.test(no.name.name) ? fonte.slice(no.value?.start, no.value?.end)
+        : no.type === 'Literal' && typeof no.value === 'string' && !acima.some((x) => x.type === 'JSXAttribute') ? no.value
+        : ''
+      if (!/^[\s{"'`]*Desfazer\b/.test(texto)) return
+      const abertura = acima.map((x) => (x.type === 'JSXOpeningElement' ? x : x.type === 'JSXElement' ? x.openingElement : null)).filter(Boolean)
+      const nome = abertura.flatMap((x) => x.attributes).find((a) => a.name?.name === 'data-desfazer')?.value?.value
+      lista.push({ arquivo, linha: linha(no) + (texto.match(/^\s*\n/) ? 1 : 0), nome })
     })
-  }
   return lista
 }
 
-/** O texto que apareceu na tela é deste ponto? O aviso perde o ponto final no registro. */
-const regexDe = (texto) => new RegExp(`^${texto.replace(/[.…]$/, (f) => (f === '…' ? '…' : '')).split('…').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]*')}$`)
-
-module.exports = { andar, pontos, botoes, regexDe }
-if (require.main === module) for (const p of pontos()) console.log(`${p.chave}   (${p.linha})`)
+module.exports = { andar, arquivos, usos, botoes, GERADO, raiz }
+if (require.main === module) {
+  const de = usos(Object.keys(require('./pontos-desfazer.cjs')))
+  for (const n in de) console.log(`${n.padEnd(36)} ${de[n].map((u) => `${u.arquivo}:${u.linha}`).join(', ') || 'sem uso'}`)
+}

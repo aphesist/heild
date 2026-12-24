@@ -194,7 +194,7 @@ function MenuInferior({ maisAberto, onMais, onFecharMais }: { maisAberto: boolea
             <SheetTitle>{gaveta === 'tarefas' ? 'Tarefas' : 'Pendências'}</SheetTitle>
             <SheetDescription>{gaveta === 'tarefas' ? 'As tarefas dos seus setores: decidir num toque; editar, na ficha da tarefa.' : 'O que os clientes devem. Cobrar vai pela conversa do setor, com o seu nome.'}</SheetDescription>
           </SheetHeader>
-          <AreaRolagem className="flex-1 p-4">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</AreaRolagem>
+          <AreaRolagem className="flex-1 p-4 pe-aviso">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</AreaRolagem>
         </SheetContent>
       </Sheet>
     </>

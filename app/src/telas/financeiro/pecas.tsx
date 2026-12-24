@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { CampoEscolha, Segmentado } from '@/components/ui/formulario'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { ContaPagar, Titular } from '@/dados/financeiro'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { brl, ListaRolavel } from './comum'
 
@@ -213,7 +214,7 @@ export function FilaContasPagar({
                 <span className="min-w-0 flex-1 basis-56">
                   <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
                   <TextoLinha className="text-muted-foreground text-xs">
-                    {c.categoria} · vence {c.vencimento} · via {c.origem}
+                    {c.categoria} · vence {c.vencimento} · via {semQuebrarCodigo(c.origem)}
                     {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
                   </TextoLinha>
                   {c.alerta && (

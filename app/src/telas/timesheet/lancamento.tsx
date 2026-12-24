@@ -231,7 +231,7 @@ export function FichaLancamento({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
             {rotuloDia(dia)}, {fmtH(duracaoMin(s))}. Clique num valor para mudar; a versão anterior fica guardada.
           </SheetDescription>
         </SheetHeader>
-        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-6">
+        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-4 px-4 pe-aviso [--pe:1.5rem]">
           <dl className="divide-border/70 divide-y">
             {campo(
               'Cliente',
@@ -280,7 +280,7 @@ export function FichaLancamento({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
             )}
             {campo('Descrição', <ValorEditavel rotulo="Descrição" valor={s.descricao ?? ''} vazio="escrever" config={{ tipo: 'texto', multilinha: true }} onMudar={(v: string) => gravar({ descricao: v })} />)}
           </dl>
-          <Faturavel ligado={!!s.faturavel} interno={!s.cliente_id || ehInterna(s.atividade_id ?? '')} onMudar={(v) => executar(() => gravar({ faturavel: v }), { sucesso: v ? 'Faturável' : 'Não faturável', desfazer: true })} />
+          <Faturavel ligado={!!s.faturavel} interno={!s.cliente_id || ehInterna(s.atividade_id ?? '')} onMudar={(v) => executar(() => gravar({ faturavel: v }), { sucesso: v ? 'Faturável' : 'Não faturável', desfazer: 'timesheet/faturavel' })} />
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
               Duplicar para <ValorEditavel rotulo="Duplicar para o dia" valor={duplicarPara} config={{ tipo: 'data' }} desfazer={false} onMudar={(v: string) => setDuplicarPara(v)} />

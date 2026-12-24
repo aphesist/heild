@@ -157,11 +157,22 @@
   width: 100%;
   max-width: var(--largura-pagina);
 }
-/* O pé de toda página que rola: a folga do botão Chat e, quando há aviso no canto, a altura dele (lib/desvio-campo.ts). O último botão da página sempre rola para fora do aviso. */
+/*
+ * O pé de tudo que rola até o canto dos avisos (lib/desvio-campo.ts): enquanto há aviso, o fim do conteúdo sempre rola
+ * para cima dele. A conta é a do lugar do aviso (`Toasts`): a altura da pilha, mais o que ele salta (o botão Chat ou a
+ * janela flutuante; no celular, o menu inferior). `pe-pagina` é a página, com a folga do botão Chat; `pe-aviso` é o
+ * corpo de uma gaveta, com a folga dele em `--pe` (1rem).
+ */
 @utility pe-pagina {
   padding-bottom: max(2.5rem, calc(var(--altura-avisos, 0px) + 1.5rem));
   @media (min-width: 768px) {
-    padding-bottom: max(6rem, calc(var(--altura-avisos, 0px) + var(--espaco-chat, 0px) + 1.5rem));
+    padding-bottom: max(6rem, calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * max(var(--espaco-chat, 0px), var(--desvio-janela, 0px)) + 1.5rem));
+  }
+}
+@utility pe-aviso {
+  padding-bottom: max(var(--pe, 1rem), calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * 5.5rem));
+  @media (min-width: 768px) {
+    padding-bottom: max(var(--pe, 1rem), calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * (max(var(--espaco-chat, 0px), var(--desvio-janela, 0px)) + 1.5rem)));
   }
 }
 @media (max-height: 760px) {

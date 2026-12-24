@@ -4,8 +4,9 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { NumeroInteiro } from '@/components/compostos/blocos'
-import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { Contagem, NumeroInteiro } from '@/components/compostos/blocos'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { AvisoIntegrante } from '@/components/compostos/aviso-integrante'
 import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
 import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/components/compostos/calendario'
@@ -26,7 +27,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, plural, semPlural } from '@/lib/plural'
 
 const ordemPrazo = (p?: string) => {
   const m = p?.match(/^(\d{2})\/(\d{2})/)
@@ -149,7 +150,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   // O Calendario (S04, C5) confere quem pode mover e pede confirmação ao passar do prazo legal; aqui só grava.
   const reprogramar = (t: Tarefa, novo: string) => {
     const antes = t.prazo
-    loja.fazerComDesfazer(`${t.codigo}: prazo interno agora ${novo}.`, () => {
+    loja.fazerComDesfazer('inicio/calendario/reprogramar', `${t.codigo}: prazo interno agora ${novo}.`, () => {
       loja.atualizarTarefa(t.id, { prazo: novo })
       loja.registrar(usuario.nome, `tarefa.reprogramar: ${t.codigo} · ${t.cliente} de ${antes} para ${novo} (prazo interno)`)
     })
@@ -192,7 +193,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const ind = (id: string, titulo: string, icone: Icon, valor: string, detalhe: string | undefined, tom: 'atencao' | 'bom' | undefined, onAbrir?: () => void): DefWidget => ({ id, titulo, descricao: `Indicador: ${titulo.toLowerCase()}`, icone, tamanhos: ['P', 'M'], conteudo: () => <Numero valor={valor} detalhe={detalhe} tom={tom} onAbrir={onAbrir} /> })
 
   const catalogo: DefWidget[] = [
-    ind('ind-atrasadas', 'Atrasadas', WarningIcon, String(atrasadas.length), quebra(atrasadas) ?? (atrasadas[0] ? `${atrasadas[0].codigo} e mais ${Math.max(0, atrasadas.length - 1)}` : 'nada atrasado'), atrasadas.length ? 'atencao' : 'bom', () => irObrigacoes()),
+    ind('ind-atrasadas', 'Atrasadas', WarningIcon, String(atrasadas.length), quebra(atrasadas) ?? (atrasadas[0] ? `${atrasadas[0].codigo}${atrasadas.length > 1 ? ` e mais ${atrasadas.length - 1}` : ''}` : 'nada atrasado'), atrasadas.length ? 'atencao' : 'bom', () => irObrigacoes()),
     ind('ind-hoje', 'Vencem hoje', CalendarBlankIcon, String(hoje.length), hoje.map((t) => t.codigo).join(', ') || 'nada vence hoje', undefined, () => irObrigacoes()),
     ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
     ind('ind-conversas', 'Conversas sem resposta', PaperPlaneTiltIcon, String(semResposta.length), semResposta[0] ? `a mais antiga: ${semResposta[0].pessoa.nome}` : 'tudo respondido', semResposta.length ? 'atencao' : 'bom', () => nav.irPara({ modulo: 'crm', aba: 'conversas' })),
@@ -276,7 +277,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             variant="link"
             className="text-muted-foreground h-auto px-0"
             onClick={async () => {
-              if (!(await confirmar({ titulo: `Aprovar ${concorda(pendentesDecisao.length, 'a', 'as')} ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
+              if (!(await confirmar({ titulo: `Aprovar ${comArtigo(pendentesDecisao.length, ['a', 'as'], ['decisão', 'decisões'])}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
               pendentesDecisao.forEach((a) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, 'aprovar'))
             }}
           >
@@ -347,14 +348,13 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
           <div className="grid grid-cols-3 gap-2 text-center">
             {(
               [
-                ['Vencido', vencido.length, 'text-destructive-text'],
-                ['7 dias', sete.length, 'text-warning-text'],
-                ['30 dias', trinta.length, 'text-foreground'],
+                [['Vencido', 'Vencidos'], vencido.length, 'text-destructive-text'],
+                [semPlural('7 dias'), sete.length, 'text-warning-text'],
+                [semPlural('30 dias'), trinta.length, 'text-foreground'],
               ] as const
             ).map(([r, n, c]) => (
-              <button key={r} type="button" onClick={() => irObrigacoes()} className="bg-raised hover:bg-sunken cursor-pointer rounded-md px-2 py-1.5">
-                <span className={cn('font-heading block text-2xl font-light tabular-nums', c)}>{n}</span>
-                <span className="text-muted-foreground block text-xs">{r}</span>
+              <button key={c} type="button" onClick={() => irObrigacoes()} className="bg-raised hover:bg-sunken cursor-pointer rounded-md px-2 py-1.5">
+                <Contagem valor={n} legenda={r} className={c} />
               </button>
             ))}
           </div>

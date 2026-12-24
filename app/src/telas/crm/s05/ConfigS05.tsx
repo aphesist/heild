@@ -2,7 +2,7 @@ import { ArrowsClockwiseIcon, CheckCircleIcon, EnvelopeSimpleIcon, LockSimpleIco
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { SeloDemonstracao, useConfirmar } from '@/components/kit'
+import { ListaComTeto, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -197,7 +197,7 @@ export function Bloqueados() {
                 className="rounded-full"
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Desbloquear ${b.numero}?`, descricao: 'A próxima mensagem desse número volta a abrir conversa.', acao: 'Desbloquear' }))) return
-                  loja.fazerComDesfazer(`${b.numero} desbloqueado`, () => setLista((xs) => xs.filter((x) => x.numero !== b.numero)))
+                  loja.fazerComDesfazer('crm/desbloquear', `${b.numero} desbloqueado`, () => setLista((xs) => xs.filter((x) => x.numero !== b.numero)))
                 }}
               >
                 Desbloquear
@@ -275,11 +275,16 @@ export function Provedores() {
         }
       />
       {!admin && <SoAdministrador />}
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {numeros.map((n) => {
+      <ListaComTeto
+        titulo="Provedor e saúde"
+        teto={12}
+        itens={numeros}
+        chave={(n) => n.id}
+        vazio={<p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
+        render={(n) => {
           const p = provedorDe(n)
           return (
-            <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
               <span className="w-40 min-w-0 font-medium break-words">{nomeDe(n)}</span>
               <span className="tabular-nums">{n.numero}</span>
               <Badge variant="outline">{rotuloProvedor[p]}</Badge>
@@ -301,11 +306,10 @@ export function Provedores() {
                   Migrar para a Cloud API
                 </Button>
               )}
-            </li>
+            </div>
           )
-        })}
-      </ul>
-      {!numeros.length && <p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
+        }}
+      />
       <SeloDemonstracao fonte="WhatsApp Cloud API (Meta)" />
     </div>
   )

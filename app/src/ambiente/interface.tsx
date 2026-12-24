@@ -275,7 +275,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
     if (n.acao) nav.irPara(n.acao as unknown as Destino)
   }
   const descartar = (ids: string[]) => {
-    loja.fazerComDesfazer(ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => {
+    loja.fazerComDesfazer(ids.length === 1 ? 'avisos/descartar' : 'avisos/descartar-grupo', ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => {
       ids.forEach((id) => repos.notificacoes.ler(id, usuario.id))
       setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
     })

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
 import { plural } from '@/telas/financeiro/comum'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
 
@@ -66,7 +67,7 @@ export function Complementos() {
                 <span className="block">
                   {nome} <span className="text-muted-foreground text-xs">· {precoComplemento[k]}</span>
                 </span>
-                <span className="text-muted-foreground block text-xs">{descricao}</span>
+                <span className="text-muted-foreground block text-xs">{semQuebrarCodigo(descricao)}</span>
               </span>
               {c[k] ? <Badge variant="sucesso">contratado</Badge> : <Badge variant="outline">não contratado</Badge>}
               <Button size="sm" variant={c[k] ? 'ghost' : 'outline'} className="rounded-full" onClick={() => void alternar(k)}>

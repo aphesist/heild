@@ -37,6 +37,7 @@ import { faturas } from '@/dados/financeiro'
 import { nomeDoSetor } from '@/dados/simulacao'
 import { rotuloConfianca, sessoesDia } from '@/dados/timesheet'
 import { useAparencia } from '@/hooks/useAparencia'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
@@ -354,7 +355,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         )}
         {a && (
           <p className="text-muted-foreground text-xs">
-            {a.id}: {a.nome} · o integrante {rotuloAutonomia[a.autonomia]} · fase {a.fase}
+            {a.id}: {semQuebrarCodigo(a.nome)} · o integrante {rotuloAutonomia[a.autonomia]} · fase {a.fase}
           </p>
         )}
         {pai && (

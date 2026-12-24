@@ -178,7 +178,7 @@ export function TemaTela() {
           acao={
             <span className="flex flex-wrap items-center gap-2">
               {alterado && (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('Rascunho do tema descartado.', () => setRascunho(base))}>
+                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('tema/rascunho/descartar', 'Rascunho do tema descartado.', () => setRascunho(base))}>
                   Descartar
                 </Button>
               )}

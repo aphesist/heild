@@ -53,7 +53,7 @@ interface Props {
 export function ModuloTela({ titulo, aba, cliente, tarefas, chat, children }: Props) {
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <AreaRolagem className="flex-1 px-4 py-4 sm:px-5">
+      <AreaRolagem className="pe-pagina flex-1 px-4 pt-4 sm:px-5">
         <div className="pagina flex flex-col gap-6">
           <header>
             <h1 className="text-3xl font-light tracking-tight">{aba ?? titulo}</h1>

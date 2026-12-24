@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { ContaPagarFin } from '@/nucleo/modelo/financeiro'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -150,7 +151,7 @@ export function ContasPagarTela() {
                         <span className="min-w-0 flex-1 basis-56">
                           <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {rotuloOrigem[c.origem]}
+                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {semQuebrarCodigo(rotuloOrigem[c.origem])}
                             {c.aprovador_nome && ` · aprovada por ${c.aprovador_nome}`}
                           </span>
                           {c.alerta && (

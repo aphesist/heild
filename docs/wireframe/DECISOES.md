@@ -1900,4 +1900,15 @@ Formato de cada registro:
 - **Telas e ações:** toda ação com "Desfazer" que publica ou descarta aviso.
 - **Impacto no plano:** o servidor deve comparar do mesmo jeito.
 - **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`.
-- **Situação:** proposta.
+- **Situação:** de acordo com a coordenação (24/12).
+
+#### 2026-12-24 · WF-QA-A · A regra única do "Desfazer"
+
+- **Decisão:** o Desfazer devolve tudo o que ainda está como a ação deixou. O que voltou sozinho ao valor de antes não é conflito. O que mudou depois para outra coisa fica como está, e o aviso diz o quê ("8 voltaram; Portal da NF-e mudou depois e ficou como está"). Se nada pode voltar, diz que nada voltou. Tudo numa transação só.
+- **O que é uma coisa:** a linha, o item com id de uma lista ou a entrada de um mapa. Dentro de uma coisa é tudo ou nada; entre coisas, volta o que pode. Escolha única (um entre vários) volta inteira ou não volta.
+- **O que nasceu com a edição** (o rascunho, a marca de "alterado") some quando o conteúdo volta ao original, em qualquer ordem de desfazer.
+- **Por quê:** a mesma situação recusava num lugar, devolvia a metade em outro, e o desfazer de várias ações juntas podia parar no meio.
+- **Telas e ações:** todo aviso com "Desfazer", todo valor editável e a arrumação dos widgets.
+- **Impacto no plano:** o servidor deve seguir a mesma regra. Substitui a parte "se foi no mesmo ponto, o Desfazer recusa" da decisão de 23/12.
+- **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`, `hooks/usePreferencia.ts`, `components/widgets/grade.tsx`.
+- **Situação:** pedido da coordenação.

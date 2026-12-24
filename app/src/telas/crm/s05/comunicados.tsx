@@ -312,7 +312,7 @@ export function ReguasPorCliente({ reguas }: { reguas: Regua[] }) {
               aria-label={`Tirar o combinado de ${x.cliente}`}
               onClick={async () => {
                 if (!(await confirmar({ titulo: 'Tirar este combinado?', descricao: `${x.cliente} volta a seguir a régua do escritório.`, acao: 'Tirar', perigo: true }))) return
-                loja.fazerComDesfazer('Combinado tirado', () => setLista((l) => l.filter((y) => y.id !== x.id)))
+                loja.fazerComDesfazer('crm/combinado/tirar', 'Combinado tirado', () => setLista((l) => l.filter((y) => y.id !== x.id)))
               }}
             >
               <TrashIcon />

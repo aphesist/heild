@@ -54,6 +54,28 @@ async function computador(b) {
   await desfazer(p)
   ok((await ids(p)) === antes, 'desfazer: o escondido volta ao lugar')
 
+  // Galeria: o escondido entra de novo no fim da grade
+  await item(p, a).hover()
+  await item(p, a).getByRole('button', { name: /^Opções de/ }).click()
+  await p.getByRole('menuitem', { name: 'Esconder' }).click()
+  await espera(p)
+  const semEle = await ids(p)
+  await p.locator('button[title^="Mover pelo teclado"]').first().click()
+  await espera(p)
+  await p.getByRole('button', { name: 'Adicionar widget' }).first().click()
+  await espera(p)
+  await p.locator('[role=dialog]').last().locator('li').first().getByRole('button').first().click()
+  await espera(p)
+  if (await p.getByRole('dialog').count()) await p.keyboard.press('Escape')
+  await espera(p)
+  ok((await ids(p)).split('|').length === semEle.split('|').length + 1, 'galeria: o widget escolhido entra na grade')
+  await desfazer(p)
+  ok((await ids(p)) === semEle, 'desfazer: o widget da galeria sai')
+  await p.getByRole('button', { name: 'Restaurar padrão' }).click()
+  await espera(p)
+  await p.getByRole('button', { name: /^(?:Concluir|Pronto)/ }).first().click()
+  await espera(p)
+
   // Alça de mover com o mouse
   const [, c] = antes.split('|')
   await item(p, a).hover()

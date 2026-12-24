@@ -478,7 +478,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         aria-label={`Cancelar a ausência de ${ts.nomeUsuario(a.usuario_id)}`}
                         onClick={async () => {
                           const r = await confirmar({ titulo: 'Cancelar a ausência?', descricao: 'Ela sai da capacidade e fica no histórico como cancelada.', acao: 'Cancelar ausência', perigo: true })
-                          if (r) executar(() => repos.ausencias.arquivar(a.id, { motivo: 'cancelada' }), { sucesso: 'Ausência cancelada', desfazer: true })
+                          if (r) executar(() => repos.ausencias.arquivar(a.id, { motivo: 'cancelada' }), { sucesso: 'Ausência cancelada', desfazer: 'timesheet/ausencia/cancelar' })
                         }}
                       >
                         <XIcon />

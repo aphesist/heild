@@ -123,7 +123,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
   const forcar = (d: Linha) => {
     if (!d.doc) return
     const { doc } = d
-    loja.fazerComDesfazer(`${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => {
+    loja.fazerComDesfazer('painel/documento/no-app', `${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => {
       loja.ajustarDocumento(doc.id, { forcarVisivel: !d.visivelNoApp, dados: { ...doc.dados, forcado_por: usuario.nome } })
       loja.registrar(usuario.nome, `Forçou ${d.nome} como ${d.visivelNoApp ? 'oculto' : 'visível'} no app (${ctx.cliente})`)
     })

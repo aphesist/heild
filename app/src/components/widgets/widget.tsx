@@ -4,6 +4,7 @@ import { temDado } from '@/components/compostos/texto-linha'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetCorpo, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { semRecuo } from '@/lib/esmaecer-rolagem'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { dimensoes, type DefWidget, type TamanhoWidget } from './tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -150,7 +151,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
             {Icone && <Icone className="text-muted-foreground size-[18px] shrink-0" aria-hidden />}
             {/* No P (um número), o título pode ir a duas linhas: é ele que dá sentido ao número. */}
             <h3 className={cn('text-sm font-medium', usado === 'P' ? 'min-w-0 [flex:1_1_min-content]' : 'min-w-0', temDado(def.titulo) ? 'text-pretty' : usado === 'P' ? 'line-clamp-2 break-words' : 'truncate')} title={def.atividades ? `${def.titulo} · ${def.atividades}` : def.titulo}>
-              {def.titulo}
+              {semQuebrarCodigo(def.titulo)}
             </h3>
             {def.atividades && usado !== 'P' && !editando && (
               <code className="text-muted-foreground -ml-2 hidden w-0 min-w-0 grow truncate indent-2 font-mono text-xs opacity-0 transition-opacity duration-200 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 sm:inline">

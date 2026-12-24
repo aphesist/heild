@@ -218,7 +218,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
       <SheetContent className="gap-0 sm:max-w-2xl">
-        <AreaRolagem className="flex flex-1 flex-col">
+        <AreaRolagem className="pe-aviso flex flex-1 flex-col [--pe:0px]">
         <SheetHeader data-cabecalho-fixo className="bg-background/95 sticky top-0 z-10 gap-2 px-5 pt-5 pb-3 backdrop-blur">
           <SheetTitle className="pr-8 text-xl font-light">{nome}</SheetTitle>
           <SheetDescription>

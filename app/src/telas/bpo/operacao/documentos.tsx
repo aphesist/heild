@@ -12,6 +12,7 @@ import { brl, Caixa, TituloBloco, ListaRolavel } from '../comum'
 import { dataCurta, dataHora, type EmpresaVista } from '../dados'
 import { docAberto, rotuloCanal, useDocumentosBpo } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { plural } from '@/lib/plural'
 
 /**
  * S08b · Captura de documentos (10, 3.5): o que chega pelo WhatsApp, e-mail,
@@ -95,7 +96,7 @@ export function CaixaDocumentos({ empresas, mostrarEmpresa, onEscolher }: { empr
       )}
       {tratados.length > 0 && (
         <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setVerTratados((v) => !v)}>
-          <CaretDownIcon className={cn('transition-transform', verTratados && 'rotate-180')} /> {verTratados ? 'Esconder' : 'Ver'} {tratados.length} já tratado{tratados.length > 1 ? 's' : ''} (lançados, anexados, descartados)
+          <CaretDownIcon className={cn('transition-transform', verTratados && 'rotate-180')} /> {verTratados ? 'Esconder' : 'Ver'} {plural(tratados.length, 'já tratado (lançado, anexado ou descartado)', 'já tratados (lançados, anexados ou descartados)')}
         </button>
       )}
       {docRevisar && empresaDe(docRevisar) && <GavetaRevisarDocumento d={docRevisar} e={empresaDe(docRevisar)!} onFechar={() => setRevisar(null)} />}

@@ -43,9 +43,11 @@ import { Linha, Tabela } from './Tabela'
 import { widgetCicloDeVida } from './trilha/faixa'
 import { EscolhaCurta } from './ajustes'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { Contagem as NumeroContado } from '@/components/compostos/blocos'
 import { plural } from '@/lib/plural'
+import { semQuebrarCodigo } from '@/lib/siglas'
 
-const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+const contar = plural
 
 /**
  * Trabalhista e DP (S04-T01; 03, 6.5): ciclo do empregado, eSocial e FGTS
@@ -159,10 +161,7 @@ function quadro(id: string): DefWidget {
       const d = dpDe(id).quadro
       return (
         <div className="flex h-full flex-col justify-end gap-2">
-          <div className="flex items-baseline gap-2">
-            <span className="font-heading text-4xl font-light tabular-nums">{d.ativos}</span>
-            <span className="text-muted-foreground text-sm">ativos</span>
-          </div>
+          <NumeroContado valor={d.ativos} legenda={['ativo', 'ativos']} className="text-4xl" />
           {t !== 'P' && (
             <div className="flex flex-wrap gap-1.5">
               <Selo feito={d.cotaPcd.tem >= d.cotaPcd.exigida}>cota PCD {d.cotaPcd.tem >= d.cotaPcd.exigida ? 'ok' : `${d.cotaPcd.tem} de ${d.cotaPcd.exigida}`}</Selo>
@@ -176,12 +175,12 @@ function quadro(id: string): DefWidget {
               <ul className="flex flex-col gap-1 text-sm">
                 {d.estabelecimentos.map((e) => (
                   <li key={e.nome} className="flex justify-between gap-2">
-                    <span>{e.nome}</span>
-                    <span className="tabular-nums">{e.ativos}</span>
+                    <span className="min-w-0">{e.nome}</span>
+                    <span className="shrink-0 tabular-nums">{e.ativos}</span>
                   </li>
                 ))}
               </ul>
-              <p className="text-muted-foreground text-xs">Ponto: {d.ponto} · pasta por empregado em Arquivos (DP-060)</p>
+              <p className="text-muted-foreground text-xs">Ponto: {semQuebrarCodigo(d.ponto)} · pasta por empregado em Arquivos (DP-060)</p>
             </>
           )}
         </div>
@@ -349,7 +348,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
     return (
       <div className="flex h-full flex-col justify-end gap-1">
         <span className="text-sm">
-          <strong className="font-heading text-3xl font-light tabular-nums">{e.variaveis.filter((v) => v.recebido).length}</strong>
+          <strong className="font-heading text-3xl font-light tabular-nums">{e.variaveis.filter((v) => v.recebido).length}</strong>{/* plural: "2 de 7 variáveis": quem concorda é o total */}
           <span className="text-muted-foreground"> de {plural(e.variaveis.length, 'variável', 'variáveis')}</span>
         </span>
         <TextoLinha className="text-muted-foreground text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</TextoLinha>
@@ -416,10 +415,7 @@ function Esocial({ id, t }: { id: string; t: TamanhoWidget }) {
     return (
       <div className="grid h-full grid-cols-3 items-end gap-2">
         {(['aceito', 'rejeitado', 'pendente'] as const).map((s) => (
-          <div key={s} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', s === 'rejeitado' && 'text-destructive-text')}>{e.esocial.filter((x) => x.situacao === s).length}</span>
-            <span className="text-muted-foreground text-xs">{s === 'aceito' ? 'aceitos' : s === 'rejeitado' ? 'rejeitados' : 'pendentes'}</span>
-          </div>
+          <NumeroContado key={s} valor={e.esocial.filter((x) => x.situacao === s).length} legenda={[s, `${s}s`]} className={s === 'rejeitado' ? 'text-destructive-text' : undefined} />
         ))}
       </div>
     )
@@ -1029,7 +1025,7 @@ function Carteira() {
               </Selo>
             </td>
             <td className="py-2 pr-2 text-xs">{e.importada ? 'importada' : e.previa}</td>
-            <td className="py-2 pr-2 text-xs">{e.esocial.filter((x) => x.situacao === 'rejeitado').length ? `${e.esocial.filter((x) => x.situacao === 'rejeitado').length} rejeitado` : 'ok'}</td>
+            <td className="py-2 pr-2 text-xs">{e.esocial.filter((x) => x.situacao === 'rejeitado').length ? `${plural(e.esocial.filter((x) => x.situacao === 'rejeitado').length, 'rejeitado', 'rejeitados')}` : 'ok'}</td>
             <td className="py-2 text-xs">{e.pacote === 'enviado' ? 'enviadas' : `${e.guias.length} a enviar`}</td>
           </tr>
         ))}

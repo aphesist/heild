@@ -564,7 +564,7 @@ export async function usarCodigoRecuperacao(usuarioId: Id, codigo: string): Prom
     if (esperaDaSegundaEtapa(u) || !v?.codigos.includes(hash)) return
     ok = true
     gravarConta(tx, u, {}, { verificacao: { ...v, codigos: v.codigos.filter((c) => c !== hash) } })
-    evento(tx, contextoSistema, 'conta.segundo_fator.usar_codigo', u.id, `${u.nome} entrou com um código de recuperação (sobra para usar: ${v.codigos.length - 1})`)
+    evento(tx, contextoSistema, 'conta.segundo_fator.usar_codigo', u.id, `${u.nome} entrou com um código de recuperação (códigos restantes: ${v.codigos.length - 1})`)
   })
   return ok
 }

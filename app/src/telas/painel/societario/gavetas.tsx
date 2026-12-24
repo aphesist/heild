@@ -353,7 +353,7 @@ export function GavetaRegistrarA3({ cliente, onFechar }: { cliente: Cliente; onF
       acao="Registrar"
       acaoDesabilitada={!ok || !titular.trim()}
       onAcao={() => {
-        loja.fazerComDesfazer(`${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` }))
+        loja.fazerComDesfazer('societario/credencial/criar', `${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` }))
         onFechar()
       }}
     >

@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo, TextoLinha, temDado } from '@/components/compostos/texto-linha'
+import { TextoLinha, temDado } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
 import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
@@ -351,7 +352,7 @@ export function PorResponsavel({ tarefas, setor, gere }: { tarefas: TarefaE[]; s
             if (!t || coluna === 'sem') return
             const [tipo, ref] = coluna.split(':')
             const r = tipo === 'integrante' ? { tipo: 'integrante' as const, id: `i-${ref}`, nome: aparencia({ setor: ref as SetorIntegrante }).nome, setor: ref as SetorIntegrante } : { tipo: 'pessoa' as const, id: ref, nome: repos.usuarios.obter(ref)?.nome ?? ref }
-            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: true })
+            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: 'tarefa/reatribuir' })
             void loja
           }}
           render={(t) => (

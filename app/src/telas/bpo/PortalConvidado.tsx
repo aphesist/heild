@@ -15,7 +15,7 @@ import { useVariaveisContratante } from './ModuloBpo'
 import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { concorda, plural } from '@/lib/plural'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -127,7 +127,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
               ]}
             />
           </AreaRolagem>
-          <AreaRolagem as="main" className="flex-1 px-4 pt-4 pb-10 sm:px-6">
+          <AreaRolagem as="main" className="pe-pagina flex-1 px-4 pt-4 sm:px-6">
             <div className="mx-auto flex max-w-4xl flex-col gap-4">
               {aba === 'inicio' && (
                 <>
@@ -137,7 +137,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                       { v: `${c.sla_mes}%`, r: 'no prazo este mês' },
                       { v: compartilhada.filter((f) => f.bola === 'bpo').length, r: 'com a equipe' },
                       { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, r: 'esperando vocês ou o cliente' },
-                      { v: pendentesRt.length, r: 'revisões para aprovar' },
+                      { v: pendentesRt.length, r: concorda(pendentesRt.length, 'revisão para aprovar', 'revisões para aprovar') },
                     ].map((x) => (
                       <div key={x.r} className="bg-surface shadow-cartao flex flex-col rounded-cartao p-3">
                         <span className="text-2xl font-light tabular-nums">{x.v}</span>

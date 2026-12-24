@@ -479,7 +479,7 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   }
   return (
     <>
-      <p className="text-sm">{plural(semAcesso.length, 'cliente', 'clientes')} ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido para todos de uma vez.</p>
+      <p className="text-sm">{plural(semAcesso.length, 'cliente', 'clientes')} ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido{semAcesso.length > 1 && ' para todos de uma vez'}.</p>
       <ul className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
         {semAcesso.map((c) => (
           <li key={c.id} className="bg-sunken rounded-full px-2 py-0.5">

@@ -451,7 +451,7 @@ function Conversa({
   const novoContato = !pendencia && podeContato && fichaDoCliente ? contatoAOferecer(c, fichaDoCliente.contatos) : null
   const adicionarContato = (contato: ContatoCliente) => {
     if (!fichaDoCliente) return
-    lojaConv.fazerComDesfazer(`${contato.nome} agora é contato do cliente`, () => {
+    lojaConv.fazerComDesfazer('crm/contato/vincular', `${contato.nome} agora é contato do cliente`, () => {
       lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
       registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
     })

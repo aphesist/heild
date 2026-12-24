@@ -180,7 +180,7 @@ export function Sla() {
   const [regras, setRegras] = usePersistente('crm.cfg.atend.regras', regrasSla)
   const [ed, setEd] = useState<RegraSla | null>(null)
   const mudar = (id: string, p: Partial<RegraSla>) => setRegras((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)))
-  const apagar = (r: RegraSla) => loja.fazerComDesfazer(`Regra apagada: ${r.onde}`, () => setRegras((xs) => xs.filter((x) => x.id !== r.id)))
+  const apagar = (r: RegraSla) => loja.fazerComDesfazer('crm/sla/apagar', `Regra apagada: ${r.onde}`, () => setRegras((xs) => xs.filter((x) => x.id !== r.id)))
   return (
     <div className="flex flex-col gap-3">
       <CabecalhoSecao

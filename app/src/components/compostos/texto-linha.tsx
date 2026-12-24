@@ -1,22 +1,10 @@
 import { Children, Fragment, type ReactNode } from 'react'
+import { semQuebrarCodigo, temCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 
 /** Data, competência, hora, valor e percentual (a mesma lista do `corte-esconde-dado`, em `scripts/lib/detector.cjs`). */
 const DADO = /(?<![\d./])\d{1,2}\/\d{2,4}|\d{1,2}:\d{2}|\d{1,2}h(\d{2})?(?![\p{L}\d])|R\$\s?[\d.,]*\d|\d[\d.,]*\s?%/u
 export const temDado = (texto: string) => DADO.test(texto)
-
-/** Código de atividade ("FIS-019") não quebra no hífen, e "R$" não se separa do valor. */
-const CODIGO = /(\p{Lu}{2,4}-\d{2,4}(?!\d)|R\$\s?[\d.,]*\d)/u
-export const semQuebrarCodigo = (texto: string): ReactNode =>
-  texto.split(CODIGO).map((p, i) =>
-    i % 2 ? (
-      <span key={i} className="whitespace-nowrap">
-        {p}
-      </span>
-    ) : (
-      p
-    ),
-  )
 
 /**
  * Linha de texto de lista. Nome, empresa e e-mail terminam em reticências
@@ -42,7 +30,7 @@ export function TextoLinha({ children, className, title }: { children: ReactNode
             const ponto = i < todos.length - 1 && '\u00a0·'
             return (
               <Fragment key={i}>
-                {temDado(p) || CODIGO.test(p) ? (
+                {temDado(p) || temCodigo(p) ? (
                   <>
                     {semQuebrarCodigo(p)}
                     {ponto}

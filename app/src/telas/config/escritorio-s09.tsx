@@ -94,7 +94,7 @@ export function CalendarioEscritorio() {
                 aria-label={`Tirar ${f.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Tirar ${f.nome}?`, descricao: 'O dia volta a contar como útil para prazos internos e para o CRM.', acao: 'Tirar', perigo: true }))) return
-                  loja.fazerComDesfazer(`${f.nome} tirado do calendário.`, () => setFeriados((xs) => xs.filter((x) => x.id !== f.id)))
+                  loja.fazerComDesfazer('escritorio/feriado/tirar', `${f.nome} tirado do calendário.`, () => setFeriados((xs) => xs.filter((x) => x.id !== f.id)))
                 }}
               >
                 <TrashIcon />

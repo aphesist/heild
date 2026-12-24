@@ -63,7 +63,7 @@ export function EnvioPorCategoria() {
   const mudar = (c: CategoriaEnvio, m: ModoEnvio) => {
     const antes = modoDe(cfg, c.id)
     if (antes === m || (m === 'automatico' && impedidoDe(c.id))) return
-    loja.fazerComDesfazer(`${c.nome}: ${m === 'automatico' ? 'sai sozinha para os clientes-piloto' : explica[m]}`, () => {
+    loja.fazerComDesfazer('crm/envio/modo', `${c.nome}: ${m === 'automatico' ? 'sai sozinha para os clientes-piloto' : explica[m]}`, () => {
       setCfg((x) => ({ ...x, [c.id]: m }))
       registrar(`${usuario.nome} mudou o envio de “${c.nome}” de ${rotuloModoEnvio[antes].toLowerCase()} para ${rotuloModoEnvio[m].toLowerCase()}`, 'integrante.configurar', { setor_id: c.setor })
     })

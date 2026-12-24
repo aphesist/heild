@@ -10,6 +10,7 @@ import { integrantes } from '@/dados/exemplo'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
 import { useAparencia } from '@/hooks/useAparencia'
 import { useMedia } from '@/hooks/useMedia'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import { eventoBpo } from '@/nucleo/repositorios'
@@ -76,7 +77,7 @@ export function CabecalhoBpo({ titulo, sub, status, integrante = 'i-bpo', childr
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={bpo.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{status ?? bpo.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{semQuebrarCodigo(status ?? bpo.resumo)}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: bpo.id })}>

@@ -31,7 +31,7 @@ export function LiberacaoAtendimento() {
   // Desfazer devolve a lista e as categorias que voltaram ao cartão por ela ter ficado vazia.
   const mudarPilotos = (novos: string[]) => {
     const nomes = loja.clientes.filter((c) => novos.includes(c.id)).map((c) => c.nome)
-    loja.fazerComDesfazer(`Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.definir(novos))
+    loja.fazerComDesfazer('integrantes/pilotos', `Clientes-piloto: ${resumoNomes(nomes) || 'nenhum'}`, () => pilotos.definir(novos))
   }
 
   return (

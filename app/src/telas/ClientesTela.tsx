@@ -16,6 +16,7 @@ import { rotuloSituacaoPerfil, useBpo } from './bpo/dados'
 import { FichaEmpresa, NovaEmpresaBpo } from './bpo/FichaEmpresa'
 import { useEfeitosS08a } from './bpo/integrantes-s08a'
 import type { Cliente } from '@/dados/tipos'
+import { semPlural } from '@/lib/plural'
 
 type Pacote = 'contabil' | 'bpo'
 const rotuloPacote: Record<Pacote, string> = { contabil: 'Contabilidade', bpo: 'BPO financeiro' }
@@ -95,10 +96,10 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
           <>
             <Caixa>
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Numero valor={todos.length} rotulo="clientes" />
-                <Numero valor={conta('ativo')} rotulo="com o BPO ativo" />
-                <Numero valor={conta('implantacao')} rotulo="em implantação" detalhe="oito passos na ficha BPO" />
-                <Numero valor={todos.reduce((s, c) => s + (loja.fichaDe(c.id)?.contatos.filter((x) => x.app).length ?? 0), 0)} rotulo="pessoas no app" />
+                <Numero valor={todos.length} rotulo={['cliente', 'clientes']} />
+                <Numero valor={conta('ativo')} rotulo={semPlural('com o BPO ativo')} />
+                <Numero valor={conta('implantacao')} rotulo={semPlural('em implantação')} detalhe="oito passos na ficha BPO" />
+                <Numero valor={todos.reduce((s, c) => s + (loja.fichaDe(c.id)?.contatos.filter((x) => x.app).length ?? 0), 0)} rotulo={['pessoa no app', 'pessoas no app']} />
               </div>
             </Caixa>
             <Segmentado

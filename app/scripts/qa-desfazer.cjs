@@ -1,7 +1,7 @@
 // Prova de dois passos de todo "Desfazer" do sistema. A vigia (lib/vigia-desfazer.cjs)
 // confere cada ação no momento em que ela acontece: muda outra coisa em cada linha que
 // a ação mexeu, desfaz, e a ação volta inteira com a outra mudança no lugar. Aqui ficam
-// os fluxos que levam a cada ponto do inventário (lib/inventario-desfazer.cjs); os que
+// os fluxos que levam a cada ponto do inventário (lib/pontos-desfazer.cjs); os que
 // outro roteiro já percorre rodam nele, com a mesma vigia. No fim, todo ponto precisa de
 // pelo menos uma prova certa: ponto sem prova é falha, não silêncio.
 //
@@ -24,8 +24,7 @@ fs.writeFileSync(saida, '')
 require(vigia)
 const { chromium } = require('playwright')
 const { entrar } = require('./lib/entrar.cjs')
-const { pontos, regexDe } = require('./lib/inventario-desfazer.cjs')
-const { PONTOS, BOTOES } = require('./lib/pontos-desfazer.cjs')
+const PONTOS = require('./lib/pontos-desfazer.cjs')
 
 const provas = () => fs.readFileSync(saida, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const botao = (p, nome, exact) => p.getByRole('button', { name: nome, exact }).first()
@@ -79,7 +78,7 @@ const linhaDe = (p, tabela, id) =>
  * O botão "Desfazer" que não vem de um aviso (não passa pela vigia): faz A, muda B na mesma linha, clica em
  * "Desfazer" e confere: a linha volta ao que era antes de A, com B no lugar.
  */
-const provarBotao = async (p, { nome, tabela, id, fazer, mudar, desfazer }) => {
+const provarBotao = async (p, { ponto, nome, tabela, id, fazer, mudar, desfazer }) => {
   await comTabela(p, tabela, (xs) => xs)
   const antes = await linhaDe(p, tabela, id)
   await fazer()
@@ -97,7 +96,14 @@ const provarBotao = async (p, { nome, tabela, id, fazer, mudar, desfazer }) => {
     const espera = b.get(k) !== c.get(k) ? c.get(k) : a.get(k)
     if (d.get(k) !== espera) falhas.push(`${k}: devia ser ${espera}, ficou ${d.get(k)}`)
   }
-  fs.appendFileSync(saida, JSON.stringify({ roteiro: 'qa-desfazer', oQue: `botão: ${nome}`, rota: await p.evaluate(() => location.hash), linhas: [`${tabela}:${id}`], falhas, nasceram: [] }) + '\n')
+  fs.appendFileSync(saida, JSON.stringify({ roteiro: 'qa-desfazer', ponto, oQue: `botão: ${nome}`, rota: await p.evaluate(() => location.hash), linhas: [`${tabela}:${id}`], falhas, nasceram: [] }) + '\n')
+}
+
+/** Telas em que a linha que a ação mexe não tem outro campo que uma pessoa mude, e por quê. */
+const SEM_OUTRO_CAMPO = {
+  '#/painel/contabil': 'as recebidas são só ids marcados, guardados na primeira vez',
+  '#/interna/conversas': 'do grupo, só o nome se muda; as pessoas ficam em linhas próprias',
+  '#/financeiro/caixa': 'excluir o cenário tira a linha inteira',
 }
 
 /** Um fluxo por ponto: a rota, e o caminho até a ação. */
@@ -165,12 +171,27 @@ const FLUXOS = {
     await confirmar(p, 'Desbloquear')
     await clicar(p.getByRole('tab', { name: 'Fluxo do chatbot' }).first(), 800)
     await clicar(botao(p, /Versões|Histórico/))
-    await clicar(p.getByRole('menuitem', { name: /^Versão/ }).last(), 600)
+    await p.keyboard.press('Escape')
+    // Rascunho é o que difere do que está no ar: muda um texto do fluxo.
+    await clicar(botao(p, /Texto de falar com uma pessoa/))
+    await p.locator('textarea').last().fill('Texto da prova do desfazer.')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForTimeout(500)
     await clicar(botao(p, 'Descartar', true))
   }],
   'CRM: base de perguntas': ['#/config/integrantes', async (p) => {
     await clicar(botao(p, /base de perguntas|perguntas frequentes/i), 700)
     if (await botao(p, /exemplos/i).count()) await clicar(botao(p, /exemplos/i), 500)
+    const base = p.locator('[data-pergunta]').first()
+    await clicar(base.getByRole('button', { name: /Resposta/ }).first())
+    await p.locator('textarea').last().fill('Resposta da prova do desfazer.')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForTimeout(500)
+    await clicar(botao(p, /^(?:Nova|Escrever|Adicionar).*pergunta/i), 500)
+    const gaveta = p.locator('[role=dialog]').last()
+    await gaveta.getByLabel(/^Pergunta/).fill('Pergunta da prova?')
+    await gaveta.getByLabel(/^Resposta/).fill('Resposta nova da prova.')
+    await confirmar(p, 'Salvar rascunho')
     await clicar(botao(p, 'Aprovar', true), 500)
     await clicar(botao(p, /^Tirar da base/), 500)
   }],
@@ -181,6 +202,7 @@ const FLUXOS = {
     await clicar(linha.getByRole('radio', { name: /sozinh|automátic/i }).first(), 600)
     const tirar = p.getByRole('button', { name: /^Tirar da base/ })
     for (let i = await tirar.count(); i > 0; i--) await clicar(tirar.first(), 500)
+    await clicar(botao(p, /exemplos/i), 500)
   }],
   'CRM: tirar combinado': ['#/crm/comunicados', async (p) => {
     await clicar(botao(p, /^Tirar o combinado/), 500)
@@ -216,6 +238,21 @@ const FLUXOS = {
       await clicar(p.getByRole('option', { name: /malote|físic|papel|motoboy/i }).first(), 600)
     }
     for (let i = 0; i < 2; i++) await clicar(p.getByRole('switch', { name: /Protocolo de devolução/ }).first(), 500)
+  }],
+  'ficha: incluir, tornar principal e tirar contato': ['#/painel/cliente?cliente=c1', async (p) => {
+    await clicar(botao(p, 'Adicionar ou editar na ficha'), 900)
+    const ficha = p.locator('[role=dialog]').last()
+    await clicar(ficha.getByRole('button', { name: 'Adicionar contato', exact: true }))
+    await ficha.getByLabel('Nome').last().fill('Pessoa da Prova')
+    await ficha.getByLabel('WhatsApp').last().fill('+55 11 98200-3301')
+    await clicar(ficha.getByRole('button', { name: 'Incluir contato', exact: true }), 600)
+    await clicar(ficha.getByRole('button', { name: /^Tornar principal/ }).first(), 600)
+    await clicar(ficha.getByRole('button', { name: 'Tirar contato', exact: true }).first(), 600)
+  }],
+  'painel: concluir a tarefa em andamento': ['#/painel/fiscal', async (p) => {
+    // A faixa "trabalhando em" pede uma tarefa do setor em andamento com quem está na tela.
+    await comTabela(p, 'tarefa', (xs) => xs.map((x, i, t) => (i === t.findIndex((y) => y.setor_id === 'fiscal' && y.status === 'a_fazer') ? { ...x, status: 'em_andamento', responsavel_tipo: 'usuario', responsavel_id: JSON.parse(localStorage.getItem('heild:banco:esc-andrade:usuario')).find((u) => /Fernanda Lima/.test(u.nome)).id } : x)))
+    await clicar(botao(p, 'concluir', true), 700)
   }],
   'fiscal: guia paga e desfazer a conferência': ['#/painel/fiscal?cliente=c1', async (p) => clicar(botao(p, 'Paga', true))],
   'notas: captura, aceitar e corrigir': ['#/painel/notas?cliente=c1', async (p) => {
@@ -272,7 +309,7 @@ const FLUXOS = {
   }],
   'timesheet: ajustes do módulo': ['#/timesheet/meu', async (p) => {
     await noMenu(p, 'Configurar', /Configurações do módulo/, 900)
-    await clicar(p.locator('[role=dialog]').last().getByRole('switch').first(), 500)
+    for (const nome of [/Extensão de navegador/, /Inferir por arquivos/, /benchmark/]) await clicar(p.locator('[role=dialog]').last().getByRole('switch', { name: nome }).first(), 500)
     await clicar(p.getByTestId('ts-tempos-padrao').getByRole('button', { name: /^Tirar / }).first(), 500)
   }],
   'timesheet: faturável': ['#/timesheet/meu', async (p) => {
@@ -286,6 +323,7 @@ const FLUXOS = {
     // O estado da aba precisa existir antes, para a comparação partir dele.
     await clicar(botao(p, 'Paga', true), 600)
     await provarBotao(p, {
+      ponto: 'botao/fiscal/conferencia',
       nome: 'conferência fiscal',
       tabela: 'registro_tela',
       id: 's03:fiscal:c1',
@@ -305,6 +343,7 @@ const FLUXOS = {
     const id = await p.evaluate((d) => JSON.parse(localStorage.getItem('heild:banco:esc-andrade:bpo_transacao')).find((x) => x.cliente_id === 'c2' && x.situacao !== 'conciliada' && x.descricao === d).id, descricao)
     const naConciliacao = () => clicar(p.getByRole('radio', { name: /^Conciliação/ }).first(), 800)
     await provarBotao(p, {
+      ponto: 'botao/bpo/conciliacao',
       nome: 'conciliação do BPO',
       tabela: 'bpo_transacao',
       id,
@@ -328,6 +367,7 @@ const FLUXOS = {
     const abrir = async () => { if (!(await botao(p, 'Ignorar', true).count())) await clicar(botao(p, /Raio-X/), 1200) }
     await abrir()
     await provarBotao(p, {
+      ponto: 'botao/raio-x/decisao',
       nome: 'decisão do Raio-X',
       tabela: 'registro_tela',
       id: 's09:raiox',
@@ -371,31 +411,36 @@ async function proprios() {
 ;(async () => {
   const falhas = await proprios()
   if (!soProprios) {
-    const roteiros = [...new Set(Object.values(PONTOS).map((x) => x.roteiro).filter((r) => r !== 'qa-desfazer'))].sort()
+    const roteiros = [...new Set(Object.values(PONTOS).flatMap((x) => (x.roteiro && x.roteiro !== 'qa-desfazer' ? [x.roteiro] : [])))].sort()
     for (const r of roteiros) {
       const url = r === 's09c-equipe-contas' ? process.env.URL_DEV : base
       if (!url) {
         falhas.push(`${r}: precisa de URL_DEV (npx vite --port …)`)
         continue
       }
-      const { status } = spawnSync(process.execPath, ['--require', vigia, path.join(__dirname, `${r}.cjs`), ...(r === 'qa-edicao' ? ['--so=telas', '--larguras=1440'] : [])], { env: { ...process.env, URL_APP: url }, stdio: ['ignore', 'ignore', 'inherit'] })
-      if (status) falhas.push(`${r}: saiu com ${status}`)
+      const { status, stdout } = spawnSync(process.execPath, ['--require', vigia, path.join(__dirname, `${r}.cjs`), ...(r === 'qa-edicao' ? ['--so=telas', '--larguras=1440'] : [])], { env: { ...process.env, URL_APP: url }, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 28 })
+      // O que o próprio roteiro reprovou vai junto: "saiu com 1" sozinho não diz nada.
+      if (status) falhas.push(...[`${r}: saiu com ${status}`, ...stdout.split('\n').filter((l) => /^\s*(?:FALHA|- )/.test(l)).map((l) => `${r}: ${l.trim().slice(0, 400)}`)])
       console.log(`${status ? 'FALHA' : 'ok   '} ${r}`)
     }
   }
   const todas = provas()
   for (const r of todas) for (const f of r.falhas) falhas.push(`${r.oQue} (${r.roteiro}, ${r.rota}): ${f}`)
-  let provados = 0
-  if (!soProprios)
-    for (const { chave, texto } of pontos()) {
-      const { roteiro, aviso, propria } = PONTOS[chave] ?? {}
-      // A grade tem a prova dentro do próprio roteiro (o arranjo é uma lista, sem diário): ele passou, está provado.
-      const minhas = propria ? [!falhas.some((f) => f.startsWith(`${roteiro}:`))].filter(Boolean) : todas.filter((r) => r.roteiro === roteiro && (aviso ?? regexDe(texto)).test(r.oQue))
-      if (minhas.length) provados++
-      else falhas.push(`${chave}: nenhuma prova em ${roteiro ?? 'lugar nenhum'}`)
+  const comProva = Object.keys(PONTOS).filter((n) => !PONTOS[n].motivo)
+  const provados = comProva.filter((n) => todas.some((r) => r.ponto === n && r.roteiro === PONTOS[n].roteiro))
+  if (!soProprios) {
+    for (const n of comProva) if (!provados.includes(n)) falhas.push(`${n}: nenhuma prova em ${PONTOS[n].roteiro}`)
+    // Cada tela tem pelo menos uma prova em que a outra mudança foi num campo de verdade da mesma linha.
+    const telas = new Map()
+    for (const r of todas) {
+      if (r.rota.startsWith('#/lab/')) continue
+      const tela = r.rota.replace(/[?].*/, '')
+      telas.set(tela, telas.get(tela) || !!r.reais?.length || r.ponto.startsWith('botao/'))
     }
-  if (!soProprios) for (const [arquivo, { aviso, motivo: porque }] of Object.entries(BOTOES)) if (!porque && !todas.some((r) => aviso.test(r.oQue))) falhas.push(`${arquivo}: o botão "Desfazer" não teve prova`)
-  console.log(`\n${todas.length} ações provadas em dois passos${soProprios ? '' : `; ${provados} de ${pontos().length} pontos do inventário`}.`)
+    for (const [tela, provou] of telas) if (!provou && !SEM_OUTRO_CAMPO[tela]) falhas.push(`${tela}: nenhuma prova mudou um campo de verdade da mesma linha`)
+    for (const tela of Object.keys(SEM_OUTRO_CAMPO)) if (telas.get(tela)) falhas.push(`${tela}: já tem prova com campo de verdade: tire de SEM_OUTRO_CAMPO`)
+  }
+  console.log(`\n${todas.length} ações provadas em dois passos${soProprios ? '' : `; ${provados.length} de ${comProva.length} pontos com nome`}.`)
   if (falhas.length) {
     console.log(`${falhas.length} ${falhas.length === 1 ? 'falha' : 'falhas'}:`)
     for (const f of [...new Set(falhas)]) console.log(`  ${f}`)

@@ -21,7 +21,7 @@ export function GavetaLarga({ titulo, descricao, onFechar, children, rodape, lar
           <SheetTitle className="text-base leading-snug">{titulo}</SheetTitle>
           {descricao && <SheetDescription asChild><div>{descricao}</div></SheetDescription>}
         </SheetHeader>
-        <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
+        <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 pe-aviso">{children}</AreaRolagem>
         {rodape && <footer className="flex flex-wrap items-center gap-2 border-t p-3">{rodape}</footer>}
       </SheetContent>
     </Sheet>

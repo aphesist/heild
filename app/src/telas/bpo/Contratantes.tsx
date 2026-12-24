@@ -23,6 +23,7 @@ import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { semPlural } from '@/lib/plural'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 const rotuloModoContato: Record<Subinquilino['modo_contato'], string> = { invisivel: 'invisível (o cliente final não vê o BPO)', marca: 'com a marca do contratante', direto: 'direto (o BPO fala em nome próprio)' }
@@ -114,10 +115,10 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
       </CabecalhoBpo>
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Numero valor={contratantes.length} rotulo="contratantes" detalhe={`${contratantes.filter((c) => c.situacao === 'entrada').length} em entrada · ${contratantes.filter((c) => c.situacao === 'saida').length} em saída`} />
-          <Numero valor={empresas} rotulo="empresas atendidas" detalhe="clientes finais nos departamentos contratados" />
+          <Numero valor={contratantes.length} rotulo={['contratante', 'contratantes']} detalhe={`${contratantes.filter((c) => c.situacao === 'entrada').length} em entrada · ${contratantes.filter((c) => c.situacao === 'saida').length} em saída`} />
+          <Numero valor={empresas} rotulo={['empresa atendida', 'empresas atendidas']} detalhe="clientes finais nos departamentos contratados" />
           <Numero valor={`${sla}%`} rotulo="SLA do mês" />
-          <Numero valor={contratantes.reduce((s, c) => s + c.emRisco, 0)} rotulo="itens em risco" detalhe="bola conosco, prazo até amanhã" />
+          <Numero valor={contratantes.reduce((s, c) => s + c.emRisco, 0)} rotulo={['item em risco', 'itens em risco']} detalhe="bola conosco, prazo até amanhã" />
         </div>
       </Caixa>
       <Caixa className="gap-0 p-0 sm:p-0">
@@ -409,9 +410,9 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Numero valor={slaTexto(c)} rotulo="SLA do mês" detalhe={`meta do contrato: ${c.contrato.sla_h} h`} />
-          <Numero valor={c.bolaBpo} rotulo="com o BPO" detalhe={`${c.emRisco} em risco`} />
-          <Numero valor={c.bolaContratante} rotulo="com o contratante ou o cliente final" detalhe="SLA pausado" />
-          <Numero valor={revisoes.length} rotulo="revisões do responsável técnico" detalhe={c.transferencia === 'parcial' ? 'transferência parcial: o RT revisa' : 'transferência total'} />
+          <Numero valor={c.bolaBpo} rotulo={semPlural('com o BPO')} detalhe={`${c.emRisco} em risco`} />
+          <Numero valor={c.bolaContratante} rotulo={semPlural('com o contratante ou o cliente final')} detalhe="SLA pausado" />
+          <Numero valor={revisoes.length} rotulo={['revisão do responsável técnico', 'revisões do responsável técnico']} detalhe={c.transferencia === 'parcial' ? 'transferência parcial: o RT revisa' : 'transferência total'} />
         </div>
       </Caixa>
       <DuasPilhas
@@ -996,7 +997,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
                   title={v.contestacoes.some((x) => x.situacao === 'aberta') ? 'Decida a contestação antes de faturar' : undefined}
                   onClick={async () => {
                     const ok = await confirmar({ titulo: `Faturar ${brl(total)} a ${c.nome}?`, descricao: 'Vai para a fatura do contratante no Financeiro (o contratante é cliente do BPO; o Financeiro conta os contratantes, não os clientes finais).', acao: 'Faturar' })
-                    if (ok === true) executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'faturado', extra_valor: total, faturado_por: usuario.nome }, { ferramenta: 'bpo.volume.faturar', texto: `Volume de ${c.nome} faturado (${brl(total)})` }), { sucesso: 'Faturado no Financeiro', desfazer: true })
+                    if (ok === true) executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'faturado', extra_valor: total, faturado_por: usuario.nome }, { ferramenta: 'bpo.volume.faturar', texto: `Volume de ${c.nome} faturado (${brl(total)})` }), { sucesso: 'Faturado no Financeiro', desfazer: 'bpo/volume/faturar' })
                   }}
                 >
                   Faturar

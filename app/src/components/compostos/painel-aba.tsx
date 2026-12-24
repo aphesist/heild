@@ -18,9 +18,10 @@ import type { Integrante } from '@/dados/tipos'
 import { useAparencia } from '@/hooks/useAparencia'
 import { HistoricoPerfil } from '@/telas/painel/anatomia'
 import { DocumentosDaAba } from '@/telas/painel/documentos-aba'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, plural } from '@/lib/plural'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -100,7 +101,7 @@ export function CabecalhoAba({
             <Orb cor={t.cor} corOlhos={t.corOlhos} estado={integrante.estado} tamanho={40} animado modo="wander" cutucavel={false} />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium">{t.nome}</div>
-              <p className="text-muted-foreground line-clamp-4 text-xs text-pretty">{statusIntegrante}</p>
+              <p className="text-muted-foreground line-clamp-4 text-xs text-pretty">{semQuebrarCodigo(statusIntegrante)}</p>
             </div>
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={onFalar}>
               Falar
@@ -130,7 +131,7 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
   const itens = todos.filter((p) => !recebidas.includes(p.id))
   const cobrar = (p: PendenciaSetor) => (p.cliente ?? ctx.cliente) && fluxos.cobrar({ cliente: (p.cliente ?? ctx.cliente)!, setor: ctx.setor, texto: '', assunto: p.item.toLowerCase(), tarefa: p.id.startsWith('t') ? p.id : undefined })
   const receber = (p: PendenciaSetor) => {
-    loja.fazerComDesfazer(`${p.item}: recebida. A tarefa volta a andar.`, () => {
+    loja.fazerComDesfazer('pendencia/receber', `${p.item}: recebida. A tarefa volta a andar.`, () => {
       setRecebidas((xs) => [...xs, p.id])
       if (p.id.startsWith('t')) loja.atualizarTarefa(p.id, { status: 'em_andamento' })
       loja.registrar(usuario.nome, `Marcou como recebida: ${p.item}${(p.cliente ?? ctx.cliente) ? ` (${p.cliente ?? ctx.cliente})` : ''}`)
@@ -226,7 +227,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
         titulo: a.rotulo,
         cliente: ctx.cliente,
         clienteId: ctx.clienteId,
-        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando ${concorda(clientes.length, 'o', 'os')} ${plural(clientes.length, 'cliente', 'clientes')}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
+        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando ${comArtigo(clientes.length, ['o', 'os'], ['cliente', 'clientes'])}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
         seg: 0.9,
         texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${plural(clientes.length, 'cliente', 'clientes')}, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
         cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${plural(clientes.length, 'cliente', 'clientes')}`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
@@ -388,7 +389,7 @@ export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: num
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-        <span className="min-w-0">{rotulo}</span>
+        <span className="min-w-0">{semQuebrarCodigo(rotulo)}</span>
         <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{fmt(usado)}</strong>{' '}
           <span className="text-muted-foreground">

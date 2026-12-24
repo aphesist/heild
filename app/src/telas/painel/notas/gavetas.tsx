@@ -41,7 +41,7 @@ export function GavetaConfigurarCaptura({ clienteId, onFechar }: { clienteId: st
       acao="Salvar"
       onAcao={() => {
         if (!f.tentar()) return
-        loja.fazerComDesfazer('Configuração de captura salva. A próxima rodada já usa os caminhos novos.', () => mudarNotas(
+        loja.fazerComDesfazer('notas/captura', 'Configuração de captura salva. A próxima rodada já usa os caminhos novos.', () => mudarNotas(
           clienteId,
           (x) => ({
             ...x,
@@ -99,7 +99,7 @@ export function GavetaDivergencia({ clienteId, item, onFechar }: { clienteId: st
       onAcao={() => {
         const nome = nomeCliente(clienteId)
         const texto = modo === 'aceitar' ? 'Sugestão aceita. O integrante aprendeu a regra.' : 'Correção salva. O integrante aprendeu com ela.'
-        loja.fazerComDesfazer(texto, () => {
+        loja.fazerComDesfazer(modo === 'aceitar' ? 'notas/sugestao/aceitar' : 'notas/sugestao/corrigir', texto, () => {
           mudarNotas(
             clienteId,
             (e) => ({ ...e, tributaria: e.tributaria.map((t) => (t.id === item.id ? { ...t, situacao: modo === 'aceitar' ? 'aceita' : 'corrigida', correcao: modo === 'corrigir' ? correcao : undefined } : t)) }),

@@ -1,10 +1,11 @@
 import { CheckIcon, MinusIcon, WarningIcon, XCircleIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { Situacao } from '@/dados/painel-abas'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { legendaDe, plural, type ValorComLegenda } from '@/lib/plural'
 
 /**
  * Tabela compacta dos widgets do Painel: rola de lado e para baixo dentro da caixa quando não cabe.
@@ -19,7 +20,7 @@ export function Tabela({ colunas, minimo = 480, children }: { colunas: { rotulo:
           <tr className="text-muted-foreground text-left text-xs">
             {colunas.map((c, i) => (
               <th key={i} scope="col" className={cn('border-border border-b pt-1 pr-2 pb-2 font-normal last:pr-0', c.direita && 'text-right', c.centro && 'text-center')}>
-                {c.rotulo}
+                {semQuebrarCodigo(c.rotulo)}
               </th>
             ))}
           </tr>
@@ -45,13 +46,13 @@ export function Linha({ inicio, titulo, detalhe, fim, className }: { inicio?: Re
   )
 }
 
-/** Número grande com legenda, para widgets pequenos. */
-export function Numero({ valor, legenda, alerta }: { valor: ReactNode; legenda: ReactNode; alerta?: boolean }) {
+/** Número grande com legenda, para widgets pequenos. Contagem pede o par: `legenda={['divergência', 'divergências']}`. */
+export function Numero({ valor, legenda, alerta }: ValorComLegenda<string, ReactNode> & { alerta?: boolean }) {
   return (
     // O número e a legenda não encolhem por causa do texto ao lado (o texto do lado é que quebra ou corta).
     <div className="flex h-full max-w-full shrink-0 flex-col justify-end">
       <span className={cn('font-heading text-4xl font-light tabular-nums', alerta && 'text-warning-text')}>{valor}</span>
-      <span className="text-muted-foreground text-xs">{legenda}</span>
+      <span className="text-muted-foreground text-xs">{semQuebrarCodigo(legendaDe<ReactNode>(valor, legenda))}</span>
     </div>
   )
 }

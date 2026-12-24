@@ -220,8 +220,8 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
 
       <Caixa>
         <div className={cn('grid grid-cols-2 gap-4', veMargem && !empresa ? 'sm:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4')}>
-          <Numero valor={decisoes.length} rotulo="precisam de decisão" detalhe={`${decisoes.filter((d) => d.cor === 'vermelho').length} para hoje`} />
-          <Numero valor={aguardando.length} rotulo="lotes com o cliente" detalhe={brl(aguardando.reduce((s, l) => s + l.total, 0))} />
+          <Numero valor={decisoes.length} rotulo={['precisa de decisão', 'precisam de decisão']} detalhe={`${decisoes.filter((d) => d.cor === 'vermelho').length} para hoje`} />
+          <Numero valor={aguardando.length} rotulo={['lote com o cliente', 'lotes com o cliente']} detalhe={brl(aguardando.reduce((s, l) => s + l.total, 0))} />
           <Numero valor={`${sla}%`} rotulo="SLA do mês" detalhe={risco.length ? `${risco.length} na fila em risco` : 'no prazo combinado'} />
           <Numero valor={<ContagemCores lista={lista} />} rotulo="auditoria contínua" detalhe="em dia · atenção · agir hoje" />
           {veMargem && !empresa && <Numero valor={`${margem}%`} rotulo="margem do BPO" detalhe="honorário menos horas × custo-hora" />}

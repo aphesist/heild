@@ -422,7 +422,7 @@ function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => v
               onClick={async () => {
                 const ok = await confirmar({ titulo: `Excluir “${r.nome}”?`, descricao: 'Some do checklist desta empresa. As marcas já feitas ficam nos eventos.', acao: 'Excluir', perigo: true })
                 if (ok !== true) return
-                executar(() => repos.bpo.rotinas.excluir(r.id), { sucesso: 'Rotina excluída', desfazer: true })
+                executar(() => repos.bpo.rotinas.excluir(r.id), { sucesso: 'Rotina excluída', desfazer: 'bpo/rotina/excluir' })
               }}
             >
               <TrashIcon />

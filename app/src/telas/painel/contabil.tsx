@@ -25,7 +25,8 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { Confianca } from '@/components/compostos/painel-aba'
 import { Carregando, EstadoErro, Quadro, SeloDemonstracao, useConfirmar, usePode, type ColunaQuadro } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -43,7 +44,8 @@ import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { GavetaAjustes } from './ajustes'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { concorda, plural } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
+import { concorda, plural, semPlural } from '@/lib/plural'
 
 /**
  * Contábil (03, 6.6; mapa S03-T02): fechar a competência. Com cliente: as cinco
@@ -231,7 +233,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   }
   const pend = estado.pendentes['cobrar']
   const marcar = (id: string, nome: string) => {
-    loja.fazerComDesfazer(`${nome}: chegou. A pendência baixou.`, () => {
+    loja.fazerComDesfazer('contabil/pendencia/receber', `${nome}: chegou. A pendência baixou.`, () => {
       atualizar((x) => ({ ...x, chegou: { ...x.chegou, [id]: hojeCurto() } }))
       loja.registrar(usuario.nome, `Marcou como chegou: ${nome} · ${cliente.nome}`)
     })
@@ -254,8 +256,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', faltam.length && 'text-warning-text')}>{faltam.length}</span>
-        <span className="text-muted-foreground text-xs">faltando</span>
+        <Contagem valor={faltam.length} legenda={semPlural('faltando')} className={cn('text-4xl', faltam.length && 'text-warning-text')} />
       </div>
     )
   return (
@@ -447,10 +448,7 @@ function ClassificacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
   if (tamanho === 'M')
     return (
       <div className="flex h-full flex-col justify-end gap-1">
-        <span className="font-heading text-3xl font-light tabular-nums">{baixas.length}</span>
-        <span className="text-muted-foreground text-xs">
-          com confiança baixa · {classificadas} de {plural(d.totalLinhas, 'classificada', 'classificadas')}
-        </span>
+        <Contagem valor={baixas.length} legenda={semPlural(`com confiança baixa · ${classificadas} de ${plural(d.totalLinhas, 'classificada', 'classificadas')}`)} className="text-3xl" />
         <Barra valor={classificadas} total={d.totalLinhas} rotulo="Linhas classificadas" />
       </div>
     )
@@ -556,8 +554,7 @@ function ConciliacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', abertas.length && 'text-warning-text')}>{abertas.filter((c) => !estado.diferencas[c.id]).length}</span>
-        <span className="text-muted-foreground text-xs">diferenças sem tarefa</span>
+        <Contagem valor={abertas.filter((c) => !estado.diferencas[c.id]).length} legenda={['diferença sem tarefa', 'diferenças sem tarefa']} className={cn('text-4xl', abertas.length && 'text-warning-text')} />
       </div>
     )
   if (!d.conciliacoes.length) return <Vazio>Nenhuma conta para conciliar.</Vazio>
@@ -770,7 +767,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
           <Rotulo tom="ok">
             <CheckIcon weight="bold" className="text-success size-3" /> no core
           </Rotulo>{' '}
-          lote {estado.core.lote} · {plural(estado.core.aceitos, 'aceito', 'aceitos')}{estado.core.rejeitados ? `, ${estado.core.rejeitados} rejeitado` : ''} · {estado.core.quando}
+          lote {estado.core.lote} · {plural(estado.core.aceitos, 'aceito', 'aceitos')}{estado.core.rejeitados ? `, ${plural(estado.core.rejeitados, 'rejeitado', 'rejeitados')}` : ''} · {estado.core.quando}
         </p>
       ) : (
         <p className="text-muted-foreground text-sm">Lote de {COMPETENCIA}: {falta ? `aguardando (${falta})` : 'pronto para enviar'}.</p>
@@ -1270,7 +1267,7 @@ function KanbanCarteira() {
               <span className="flex flex-wrap gap-1">
                 <Rotulo tom={l.d.fase === 'Completo' ? 'ok' : l.d.fase === 'Pendente' || l.d.fase === 'Estrutura incompleta' ? 'atencao' : 'neutro'}>{l.d.fase}</Rotulo>
                 {l.lucroPendente && <Rotulo tom="atencao">lucro a conferir</Rotulo>}
-                {l.travas > 0 && <Rotulo tom="erro">{l.travas} trava</Rotulo>}
+                {l.travas > 0 && <Rotulo tom="erro">{plural(l.travas, 'trava', 'travas')}</Rotulo>}
               </span>
             </div>
           )}

@@ -13,6 +13,7 @@ import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/config
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { plural } from '@/telas/financeiro/comum'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
@@ -64,7 +65,7 @@ export function AssinaturaTela() {
                   <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full', m.contratado || m.id === 'app_cliente' ? 'bg-success/15' : 'bg-sunken')}>{(m.contratado || m.id === 'app_cliente') && <CheckIcon weight="bold" className="text-success size-3.5" />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm">{m.nome}</span>
-                    <span className="text-muted-foreground block text-xs">{m.descricao}</span>
+                    <span className="text-muted-foreground block text-xs">{semQuebrarCodigo(m.descricao)}</span>
                   </span>
                   {m.id === 'app_cliente' && <Badge variant="sucesso">incluído</Badge>}
                   {!m.contratado && m.id !== 'app_cliente' && (

@@ -30,7 +30,7 @@ import { servicos } from '@/servicos'
 import { Ficha } from '../config/comum-s09'
 import { MolduraTelaCheia } from '../config/telas-cheias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { concorda, plural } from '@/lib/plural'
+import { comArtigo, concorda, plural, semPlural } from '@/lib/plural'
 
 type Aba = 'achados' | 'clientes' | 'estrutura' | 'padroes' | 'orgaos' | 'dicionario'
 
@@ -83,7 +83,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
         seg: 1.1,
         fim: {
           texto: `Raio-X pronto: ${plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; ${resumo.casaram} ${concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} ${concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em ${plural(resumo.padroesFiscal, 'padrão', 'padrões')}; ${plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão. Nada muda sem o seu sim.`,
-          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar ${concorda(achados.length, 'a', 'as')} ${plural(achados.length, 'sugestão', 'sugestões')} do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
+          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar ${comArtigo(achados.length, ['a', 'as'], ['sugestão', 'sugestões'])} do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
           aviso: `Raio-X de ${nomeOrigem} pronto para decidir`,
         },
       },
@@ -165,10 +165,10 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 {plural(resumo.pastasCliente, 'pasta', 'pastas')} de cliente; {resumo.casaram} {concorda(resumo.casaram, 'casou', 'casaram')} pelo CNPJ ou nome; {resumo.semCliente} sem cliente; {resumo.exClientes} {concorda(resumo.exClientes, 'parece ex-cliente', 'parecem ex-clientes')}; Fiscal em {plural(resumo.padroesFiscal, 'padrão', 'padrões')}; {plural(resumo.mesesFora, 'pasta', 'pastas')} de mês fora do padrão.
               </p>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <Numero valor={resumo.casaram} rotulo="casaram com clientes" />
-                <Numero valor={resumo.semCliente} rotulo="sem cliente" />
-                <Numero valor={resumo.exClientes} rotulo="parecem ex-clientes" />
-                <Numero valor={pendentes.length} rotulo="achados aguardando você" />
+                <Numero valor={resumo.casaram} rotulo={['casou com um cliente', 'casaram com clientes']} />
+                <Numero valor={resumo.semCliente} rotulo={semPlural('sem cliente')} />
+                <Numero valor={resumo.exClientes} rotulo={['parece ex-cliente', 'parecem ex-clientes']} />
+                <Numero valor={pendentes.length} rotulo={['achado aguardando você', 'achados aguardando você']} />
               </div>
             </Caixa>
             <nav aria-label="Partes do relatório" className="flex flex-wrap gap-1.5">
@@ -243,7 +243,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                                 </Button>
                               </>
                             ) : (
-                              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setRx((x) => ({ ...x, decisoes: Object.fromEntries(Object.entries(x.decisoes).filter(([k]) => k !== a.id)) }))}>
+                              <Button data-desfazer="botao/raio-x/decisao" size="sm" variant="ghost" className="rounded-full" onClick={() => setRx((x) => ({ ...x, decisoes: Object.fromEntries(Object.entries(x.decisoes).filter(([k]) => k !== a.id)) }))}>
                                 Desfazer
                               </Button>
                             )}

@@ -60,7 +60,7 @@ export function GavetaMover({ d, onFechar }: { d: Documento; onFechar: () => voi
           registrar(`${usuario.nome} pediu para mover ${d.nome} para ${pastaDoCliente(cliente === '_escritorio' ? undefined : cliente)} (aguarda conferência)`, 'documento.mover')
           loja.toast('Mudança de cliente enviada para conferência. Até um Gestor confirmar, o arquivo fica onde está.')
         } else {
-          loja.fazerComDesfazer(`${nome.trim()} salvo em ${novaPasta.join('/')}.`, () => {
+          loja.fazerComDesfazer('arquivos/salvar-como', `${nome.trim()} salvo em ${novaPasta.join('/')}.`, () => {
             loja.ajustarDocumento(d.id, { nome: nome.trim(), pasta: novaPasta })
             registrar(`${usuario.nome} moveu ${d.nome} para ${[pastaDoCliente(d.clienteId), ...novaPasta].join('/')}${nome.trim() !== d.nome ? ` e renomeou para ${nome.trim()}` : ''}`, 'documento.mover')
           })

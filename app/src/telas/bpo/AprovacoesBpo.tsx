@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { Tooltip } from '@/components/ui/tooltip'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoConta, BpoLote } from '@/nucleo/modelo/entidades'
@@ -22,7 +23,7 @@ import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { plural, semPlural } from '@/lib/plural'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -149,10 +150,10 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
 
       <Caixa>
         <div className="grid grid-cols-2 items-start gap-4 lg:grid-cols-4">
-          <Numero valor={capturadas.length} rotulo="para conferir" detalhe={`${capturadas.filter(({ c }) => !motivoDe(c)).length} você pode conferir`} />
-          <Numero valor={lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'conferida' || c.etapa === 'em_lote').length, 0)} rotulo="conferidas, esperando lote" />
-          <Numero valor={brl(comCliente)} rotulo={`com o cliente em ${abertos.length} lote${abertos.length === 1 ? '' : 's'}`} />
-          <Numero valor={vencendoSem.length} rotulo="vencem até amanhã sem aprovação" detalhe={vencendoSem.length ? 'só alerta, nunca execução' : 'nada perto de vencer'} />
+          <Numero valor={capturadas.length} rotulo={semPlural('para conferir')} detalhe={`${capturadas.filter(({ c }) => !motivoDe(c)).length} você pode conferir`} />
+          <Numero valor={lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'conferida' || c.etapa === 'em_lote').length, 0)} rotulo={['conferida, esperando lote', 'conferidas, esperando lote']} />
+          <Numero valor={brl(comCliente)} rotulo={`com o cliente em ${plural(abertos.length, 'lote', 'lotes')}`} />
+          <Numero valor={vencendoSem.length} rotulo={['vence até amanhã sem aprovação', 'vencem até amanhã sem aprovação']} detalhe={vencendoSem.length ? 'só alerta, nunca execução' : 'nada perto de vencer'} />
         </div>
       </Caixa>
 
@@ -291,7 +292,7 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
           {mostrarEmpresa && <span className="text-muted-foreground"> · {e.nome}</span>}
         </span>
         <span className="text-muted-foreground block text-xs">
-          vence {quando(c.vencimento)} · via {c.origem} · digitou {c.digitado_por_nome}
+          vence {quando(c.vencimento)} · via {semQuebrarCodigo(c.origem)} · digitou {c.digitado_por_nome}
           {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`} · {c.conferencias.length} de {precisa} conferência{precisa > 1 ? 's' : ''}
         </span>
         {motivo && <span className="text-muted-foreground block text-xs">{motivo}</span>}

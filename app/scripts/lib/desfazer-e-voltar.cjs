@@ -41,6 +41,10 @@ function onde(a, b) {
 const comecou = Date.now()
 const semHora = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z)"/g, (t, d) => (Date.parse(d) >= comecou ? '"agora"' : t))]))
 
+/** O contador de versão não volta: é da linha, não da edição. */
+const semVersao = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/"versao":\d+,?/g, '')]))
+const semCarimbos = (banco) => semVersao(semHora(banco))
+
 /** Guarda e repõe o que o navegador tem: cada caso parte do mesmo ponto. */
 const guardar = (p) => p.evaluate(() => JSON.stringify({ ...localStorage }))
 async function repor(p, base, foto) {
@@ -92,34 +96,23 @@ function mesmoPonto(inicio, comA, comAB) {
   }
 }
 
-/** O padrão que a tela mostrava, nos grupos que a primeira edição não gravou. */
-function completar(x, padrao) {
-  if (x === undefined) return padrao
-  const ehObjeto = (v) => v && typeof v === 'object' && !Array.isArray(v)
-  return ehObjeto(x) && ehObjeto(padrao) ? Object.fromEntries(chaves(x, padrao).sort().map((k) => [k, completar(x[k], padrao[k])])) : x
-}
-
-/** A diferença é só um grupo que não existia e ficou com o padrão, ou o contador de versão. */
-function soNasceu(antes, agora) {
-  if (mesmo(antes, agora)) return true
-  if ((antes ?? null) === null) return true
-  const [p, q] = [partes(antes), partes(agora)]
-  return !!p && !!q && chaves(p, q).every((k) => (k === 'versao' ? agora[k] >= antes[k] : soNasceu(p[k], q[k])))
-}
-
 /**
  * Desfeita só a primeira de duas edições, ponto a ponto: o que só ela mudou volta
- * ao começo; o que só a segunda mudou fica como está. Devolve o primeiro ponto errado.
+ * ao começo; o que só a segunda mudou fica como está. O ponto que está como a segunda sozinha o deixa (`so`) está
+ * certo: ela grava junto o que a tela mostrava no mesmo grupo. Devolve o primeiro ponto errado.
  */
-function pontoErrado(inicio, comA, comAB, fim, em = '') {
+function pontoErrado(inicio, comA, comAB, fim, so, em = '') {
+  if (mesmo(fim, so)) return null
   if (mesmo(comA, comAB)) return mesmo(fim, inicio) ? null : `${em} devia voltar a ${JSON.stringify(inicio)?.slice(0, 60)} e está ${JSON.stringify(fim)?.slice(0, 60)}`
   if (mesmo(inicio, comA)) return mesmo(fim, comAB) ? null : `${em} devia ficar ${JSON.stringify(comAB)?.slice(0, 60)} e está ${JSON.stringify(fim)?.slice(0, 60)}`
-  const [i, a, ab, f] = mesmaLista(inicio, comA, comAB, fim) ? [inicio, comA, comAB, fim] : [inicio, comA, comAB, fim].map(partes)
+  const todos = [inicio, comA, comAB, fim]
+  const [i, a, ab, f] = mesmaLista(...todos) ? todos : todos.map(partes)
+  const s = mesmaLista(...todos) ? so : partes(so)
   if (a && ab && f && (i || (inicio ?? null) === null || mesmo(inicio, []))) {
     for (const k of chaves(i, a, ab, f)) {
       // Carimbo e contador de versão não são conteúdo: fica o mais novo.
       if (k === 'atualizado_em' || (k === 'versao' && f[k] === ab[k])) continue
-      const erro = pontoErrado(i?.[k], a[k], ab[k], f[k], `${em}.${k}`)
+      const erro = pontoErrado(i?.[k], a[k], ab[k], f[k], s?.[k], `${em}.${k}`)
       if (erro) return erro
     }
     return null
@@ -163,17 +156,23 @@ const aberta = (p) => p.locator('[data-valor-editavel][aria-expanded=true]').cou
 /** Textos a tentar, do mais comum ao de formato próprio: o campo aceita o primeiro que valida. */
 const candidatos = (v) => [v ? `${v} QA` : 'Texto do QA', '(11) 91234-5678', 'qa@exemplo.com.br', '11.222.333/0001-81', 'qa.exemplo.com.br', '7', '3550308', 'QA', '10/2026', '09/2026', 'SP-123456/O-1', 'https://exemplo.com.br/qa']
 
-/** Escolhe outro valor, seja qual for o tipo. Devolve `false` quando não há outro para escolher. */
-async function escolherOutro(p, tipo, preferido) {
+/**
+ * Escolhe outro valor, seja qual for o tipo. Devolve o texto da opção (ou `true`), e `false` quando não há outro para
+ * escolher. `repetir` é a opção de uma vez anterior: a lista muda de ordem com a outra edição, e a escolha tem de ser a mesma.
+ */
+async function escolherOutro(p, tipo, preferido, repetir) {
   const c = caixa(p)
   if (preferido && tipo === 'escolha') await c.locator('[role=option]').filter({ hasText: preferido }).first().click()
   else if (preferido) {
     await c.getByRole('textbox').first().fill(preferido)
     await p.keyboard.press('Enter')
   } else if (tipo === 'escolha' || tipo === 'entidade') {
-    const outra = c.locator('[role=option][aria-selected=false]').first()
-    if (!(await outra.count())) return false
-    await outra.click()
+    const outras = c.locator('[role=option][aria-selected=false]')
+    const textos = (await outras.allInnerTexts()).map(norm)
+    if (!textos.length) return false
+    const qual = Math.max(0, textos.indexOf(repetir))
+    await outras.nth(qual).click()
+    return textos[qual] || true
   } else if (tipo === 'multipla') {
     const livre = c.locator('[aria-pressed=false]').first()
     const marcado = c.locator('[aria-pressed=true]').first()
@@ -250,7 +249,7 @@ async function escolherOutro(p, tipo, preferido) {
  * é o que este campo tem de perguntar com este valor (o prazo depois do legal):
  * sem o diálogo, falha.
  */
-async function mudar(p, indice, preferido, pergunta) {
+async function mudar(p, indice, preferido, pergunta, repetir) {
   await editaveis(p)
   const g = (await p.evaluateHandle((i) => window.__editaveis()[i], indice)).asElement()
   if (!g) throw new Error('o valor saiu da tela')
@@ -259,7 +258,8 @@ async function mudar(p, indice, preferido, pergunta) {
   // O aviso flutua 8 s por cima do canto da página: a pessoa espera ou fecha; a prova clica direto. Coberto por outra coisa, falha.
   await g.click({ timeout: 3000 }).catch((e) => (/aria-label="Notificações"/.test(e.message) ? g.dispatchEvent('click') : Promise.reject(e)))
   await espera(p, 350)
-  if (!(await escolherOutro(p, tipo, preferido))) {
+  const escolheu = await escolherOutro(p, tipo, preferido, repetir)
+  if (!escolheu) {
     await p.keyboard.press('Escape')
     return false
   }
@@ -275,7 +275,7 @@ async function mudar(p, indice, preferido, pergunta) {
     await espera(p, 400)
   }
   await espera(p, 350)
-  return true
+  return escolheu
 }
 
 /**
@@ -316,7 +316,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
   const todos = lugares()
   const casa = todos.map((l) => ({ ...l, chave: `${l.arquivo}:${l.rotulo}`, com: new RegExp(l.regra.source.slice(0, -1) + ': ', 's') }))
   const vistos = new Set()
-  const conta = { duas: 0, sair: 0 }
+  const conta = { duas: 0, volta: 0, sair: 0 }
   const passos = roteiro.filter((r) => !filtro || filtro.test(`${r.rota} ${(r.abrir ?? []).join(' ')}`))
   const fila = [...passos]
   const umaTela = async (p, r, estado) => {
@@ -415,9 +415,10 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
           await repor(p, base, foto)
           await abrir()
           const inicio = await lerBanco(p)
-          const telaInicio = (await editaveis(p)).join('|')
           // Só B, para saber como B fica sozinho; depois tudo de volta e o par.
-          if (!(await mudar(p, b.i, b.preferido, b.pergunta))) continue
+          const escolhaB = await mudar(p, b.i, b.preferido, b.pergunta)
+          if (!escolhaB) continue
+          const soB = await lerBanco(p)
           await (await avisoNovo(p)).dispatchEvent('click')
           await espera(p, 450)
           await limparAvisos(p)
@@ -433,7 +434,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
             registrar(nomeDuas, null, 'a primeira mudança tira a segunda da tela')
             continue
           }
-          if (!(await mudar(p, lugar, b.preferido, b.pergunta))) continue
+          if (!(await mudar(p, lugar, b.preferido, b.pergunta, escolhaB))) continue
           const comOsDois = await lerBanco(p)
           if (!diferenca(mudouA, comOsDois).length) throw new Error('a segunda edição não gravou')
           await aviso.dispatchEvent('click')
@@ -450,25 +451,52 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
             await (await avisoNovo(p)).dispatchEvent('click')
             await espera(p, 450)
             const voltou = await lerBanco(p)
-            // Um estado de tela que ainda não existia fica gravado com o valor inicial: vale se a tela mostra o mesmo de antes.
-            const mesmaTela = (await editaveis(p)).join('|') === telaInicio
-            const criado = (x) => !inicio[x] && /^registro_tela:/.test(x)
             const linha = (banco, x) => (banco[x] ? JSON.parse(banco[x]) : undefined)
-            // O ponto de partida: o do banco, ou o padrão que a tela mostrava, quando o grupo nasceu com a edição.
-            const nasceu = (x) => mesmaTela && (criado(x) || (!!inicio[x] && soNasceu(linha(inicio, x), linha(voltou, x))))
-            const tudo = diferenca(inicio, voltou).filter((x) => !nasceu(x))
-            const errados = [...new Set([...diferenca(inicio, comOsDois), ...diferenca(inicio, fim)])]
+            // Desfeita a primeira, o banco é o de quem só fez a segunda. Se a segunda depende da primeira (uma hora, um id novo), ponto a ponto.
+            const errados = diferenca(semCarimbos(soB), semCarimbos(fim))
               .map((x) => {
-                const [i, a, ab, f] = [nasceu(x) ? voltou : inicio, mudouA, comOsDois, fim].map((b) => linha(b, x))
-                const e = pontoErrado(i, nasceu(x) ? completar(a, i) : a, ab, f)
+                const e = pontoErrado(...[inicio, mudouA, comOsDois, fim, soB].map((b) => linha(semCarimbos(b), x)))
                 return e && `${x}${e}`
               })
               .filter(Boolean)
-            registrar(nomeDuas, errados.length ? errados[0] : tudo.length ? `desfeitas as duas, ${tudo.join(', ')} não voltou` : null)
+            // Desfeitas as duas, o estado inteiro é o de antes: nem chave vazia sobra.
+            const tudo = diferenca(semVersao(inicio), semVersao(voltou))
+            registrar(nomeDuas, errados.length ? errados[0] : tudo.length ? `desfeitas as duas, ${tudo[0]} não voltou inteiro: ${onde(inicio[tudo[0]], voltou[tudo[0]])}` : null)
           }
         } catch (e) {
           await p.keyboard.press('Escape').catch(() => {})
           registrar(nomeDuas, norm(e.message.split('\n')[0]).slice(0, 200))
+        }
+      }
+      if (b) {
+        const nomeVolta = `${caso} e depois ${b.campo}, desfazer a segunda e então a primeira`
+        try {
+          await repor(p, base, foto)
+          await abrir()
+          const inicio = await lerBanco(p)
+          const quantos = (await editaveis(p)).length
+          if (!(await mudar(p, a.i, a.preferido, a.pergunta))) continue
+          const mudouA = await lerBanco(p)
+          const doA = await avisoNovo(p)
+          const lugar = (await editaveis(p)).findIndex((x) => x === b.rotulo)
+          if (lugar >= 0 && (await editaveis(p)).length === quantos && (await mudar(p, lugar, b.preferido, b.pergunta))) {
+            const avisos = await p.getByRole('button', { name: 'Desfazer', exact: true }).elementHandles()
+            let doB
+            for (const x of avisos) if (!(await x.evaluate((n, m) => n === m, doA))) doB = x
+            if (!doB) throw new Error('a segunda edição não abriu o aviso dela')
+            await doB.dispatchEvent('click')
+            await espera(p, 450)
+            const semB = diferenca(semCarimbos(mudouA), semCarimbos(await lerBanco(p)))
+            await doA.dispatchEvent('click')
+            await espera(p, 450)
+            const fim = await lerBanco(p)
+            const tudo = diferenca(semVersao(inicio), semVersao(fim))
+            conta.volta++
+            registrar(nomeVolta, semB.length ? `desfeita a segunda, ${semB[0]} não é o de quem só fez a primeira` : tudo.length ? `desfeitas as duas, ${tudo[0]} não voltou inteiro: ${onde(inicio[tudo[0]], fim[tudo[0]])}` : null)
+          }
+        } catch (e) {
+          await p.keyboard.press('Escape').catch(() => {})
+          registrar(nomeVolta, norm(e.message.split('\n')[0]).slice(0, 200))
         }
       }
       if (k > 2) continue
@@ -566,7 +594,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
     }),
   )
   if (!filtro || filtro.test('contato')) await contatoTirado({ navegador, base, registrar })
-  console.log(`Duas edições seguidas: ${conta.duas} pares. Sair e desfazer: ${conta.sair}.`)
+  console.log(`Duas edições seguidas: ${conta.duas} pares desfeitos da primeira para a segunda e ${conta.volta} da segunda para a primeira. Sair e desfazer: ${conta.sair}.`)
   if (!filtro)
     for (const l of casa) {
       if (l.solto || vistos.has(l.chave)) continue

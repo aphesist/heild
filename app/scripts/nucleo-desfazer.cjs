@@ -21,18 +21,25 @@ const path = require('path')
     console.log(`${r ? 'ok   ' : 'FALHA'} ${m}`)
   }
   const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  /** Nada voltou, e a mensagem diz isso. */
   const recusa = (f) => {
     try {
       f()
       return false
     } catch (e) {
-      return /mudou de novo|foi excluído depois/.test(e.message)
+      return /(?:mudou de novo|foi excluído) depois, então nada voltou/.test(e.message)
     }
   }
   try {
     const { banco } = await vite.ssrLoadModule('/src/nucleo/banco/index.ts')
-    const { repos, anotando, retoques } = await vite.ssrLoadModule('/src/nucleo/repositorios/index.ts')
-    const { semAMudanca } = await vite.ssrLoadModule('/src/nucleo/banco/diario.ts')
+    const nucleo = await vite.ssrLoadModule('/src/nucleo/repositorios/index.ts')
+    const { repos, retoques } = nucleo
+    // A volta é um objeto fechado: aqui vira função, para as provas ficarem curtas. Devolve o que o aviso diria.
+    const anotando = (fazer, oQue, opcoes) => {
+      const r = nucleo.anotando('lab/aviso', oQue, fazer, opcoes)
+      return { ...r, volta: r.desfazer, desfazer: () => r.desfazer.agora() }
+    }
+    const { semAMudanca, voltarParte } = await vite.ssrLoadModule('/src/nucleo/banco/diario.ts')
     const { definirEstadoConector, estadoConector } = await vite.ssrLoadModule('/src/dados/conectores.ts')
     const { gravarGestao, lerGestao } = await vite.ssrLoadModule('/src/telas/painel/gestao/estado.ts')
     const { colecao } = await vite.ssrLoadModule('/src/dados/s02/colecao.ts')
@@ -71,7 +78,8 @@ const path = require('path')
     const [t1, t2] = repos.tarefas.listar().slice(1, 3)
     const duas = anotando(() => { repos.tarefas.atualizar(t1.id, { titulo: 'Um' }); repos.tarefas.atualizar(t2.id, { titulo: 'Dois' }) }, 'duas')
     repos.tarefas.atualizar(t2.id, { titulo: 'Dois de novo' })
-    ok(recusa(duas.desfazer) && repos.tarefas.obter(t1.id).titulo === 'Um', 'ação de duas linhas com uma já mudada: recusa inteira, nada volta pela metade')
+const dito = duas.desfazer()
+    ok(repos.tarefas.obter(t1.id).titulo === t1.titulo && repos.tarefas.obter(t2.id).titulo === 'Dois de novo' && dito === '1 voltou; Dois de novo mudou depois e ficou como está.', `ação de duas linhas com uma já mudada: a outra volta, e o aviso diz qual ficou ("${dito}")`)
 
     // Linha excluída depois não ressuscita; excluir e desfazer devolve a linha.
     const r = repos.bpo.rotinas.listar()[0]
@@ -111,18 +119,20 @@ const path = require('path')
     // Mapa por chave: a entrada nasce na primeira edição, com o registro novo e com ele já gravado; e o rascunho que era nulo.
     const padraoDe = { versoes: [1], rascunho: { a: 1, b: 1 } }
     const doMapa = () => banco.obter('registro_tela', 'prova.mapa')?.valor
-    for (const [nome, base] of [['registro novo', undefined], ['outra entrada já gravada', { n1: { versoes: [9], rascunho: null } }], ['rascunho nulo', { n2: { versoes: [1], rascunho: null } }]]) {
-      banco.transacao((tx) => (base ? tx.gravar('registro_tela', { id: 'prova.mapa', valor: base }) : tx.remover('registro_tela', 'prova.mapa')))
-      const edita = (campo, v) => repos.telas.lembrar('prova.mapa', { ...doMapa(), n2: { versoes: [1], rascunho: { ...(doMapa()?.n2?.rascunho ?? padraoDe.rascunho), [campo]: v } } }, { n2: padraoDe })
-      const um = anotando(() => edita('a', 2), 'a')
-      const dois = anotando(() => edita('b', 2), 'b')
-      um.desfazer()
-      ok(igual(doMapa().n2.rascunho, { a: 1, b: 2 }), `mapa, ${nome}: desfazer o primeiro campo mantém o segundo`)
-      dois.desfazer()
-      const sozinho = anotando(() => edita('a', 3), 'a')
-      sozinho.desfazer()
-      ok(nome === 'registro novo' ? igual(doMapa()?.n2 ?? padraoDe, padraoDe) : igual(doMapa().n2?.rascunho ?? padraoDe.rascunho, padraoDe.rascunho), `mapa, ${nome}: desfazer os dois volta ao começo`)
-    }
+    for (const [nome, base] of [['registro novo', undefined], ['outra entrada já gravada', { n1: { versoes: [9], rascunho: null } }], ['rascunho nulo', { n2: { versoes: [1], rascunho: null } }], ['rascunho já aberto', { n2: { versoes: [1], rascunho: { a: 7, b: 7 } } }]])
+      for (const ordem of ['A e depois B', 'B e depois A']) {
+        banco.transacao((tx) => (base ? tx.gravar('registro_tela', { id: 'prova.mapa', valor: base }) : tx.remover('registro_tela', 'prova.mapa')))
+        const de = () => doMapa()?.n2?.rascunho ?? padraoDe.rascunho
+        const era = de()
+        const edita = (campo, v) => repos.telas.lembrar('prova.mapa', { ...doMapa(), n2: { versoes: [1], rascunho: { ...de(), [campo]: v } } }, { n2: padraoDe })
+        const um = anotando(() => edita('a', 2), 'a')
+        const dois = anotando(() => edita('b', 2), 'b')
+        const [primeiro, segundo] = ordem[0] === 'A' ? [um, dois] : [dois, um]
+        primeiro.desfazer()
+        ok(igual(de(), ordem[0] === 'A' ? { a: era.a, b: 2 } : { a: 2, b: era.b }), `mapa, ${nome}, desfaz ${ordem}: o primeiro volta e o outro fica`)
+        segundo.desfazer()
+        ok(igual(doMapa(), base), `mapa, ${nome}, desfaz ${ordem}: o estado inteiro é o de antes (${JSON.stringify(doMapa())})`)
+      }
     banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.mapa', valor: { n2: { versoes: [1], rascunho: null } } }))
     anotando(() => repos.telas.lembrar('prova.mapa', { n2: { versoes: [1], rascunho: { a: 5, b: 1 } } }, { n2: padraoDe }), 'a').desfazer()
     ok(igual(doMapa(), { n2: { versoes: [1], rascunho: null } }), 'desfazer a única edição devolve o registro como era, sem rascunho')
@@ -137,6 +147,62 @@ const path = require('path')
       paga.desfazer()
       ok(igual(agoraEh().guias.g1, { lida: true }) && igual(agoraEh().guias.g9, base?.guias.g9), `retoques, ${base ? JSON.stringify(base) : 'registro novo'}: desfazer um campo mantém o outro`)
     }
+
+    // Em qualquer profundidade: `{ setor: { guia: { envio: { … } } } }`, com cada nível nascendo na primeira edição.
+    for (const fundo of [1, 2, 3])
+      for (const ordem of ['A e depois B', 'B e depois A']) {
+        banco.transacao((tx) => tx.remover('registro_tela', 'prova.fundo'))
+        const passos = Array.from({ length: fundo }, (_, i) => `n${i}`)
+        const agoraEh = () => banco.obter('registro_tela', 'prova.fundo')?.valor
+        const com = (o, [k, ...resto], patch) => (k ? { ...o, [k]: com(o?.[k], resto, patch) } : { ...o, ...patch })
+        const retoca = (patch) => anotando(() => repos.telas.lembrar('prova.fundo', com(agoraEh(), passos, patch), retoques()), 'fundo')
+        const [a1, b1] = [retoca({ a: 1 }), retoca({ b: 1 })]
+        const [x, y, resta] = ordem[0] === 'A' ? [a1, b1, { b: 1 }] : [b1, a1, { a: 1 }]
+        x.desfazer()
+        const meio = igual(agoraEh(), com(undefined, passos, resta))
+        y.desfazer()
+        ok(meio && agoraEh() === undefined, `retoques com ${fundo} ${fundo === 1 ? 'nível' : 'níveis'}, desfaz ${ordem}: o outro campo fica, e no fim não sobra nada gravado`)
+      }
+
+    // A regra, uma só: volta o que está como a ação deixou; o que já voltou sozinho não é conflito; o que mudou fica.
+    const cons = nove.map((id) => ({ id, nome: estadoConector(id).nome }))
+    const pausa = () => anotando(() => nove.forEach((id) => definirEstadoConector(id, { estado: 'pausado_teto' })), 'teto', { nomear: (k) => (k === nove[2] ? 'Conector X' : undefined) })
+    const p9 = pausa()
+    definirEstadoConector(nove[1], { estado: eram[1] })
+    ok(p9.desfazer() === null && nove.every((id, i) => estadoConector(id).estado === eram[i]), `teto de ${cons.length} conectores, um retomado à mão: os outros 8 voltam, sem conflito`)
+    const p10 = pausa()
+    definirEstadoConector(nove[2], { estado: 'erro' })
+    const dito10 = p10.desfazer()
+    ok(estadoConector(nove[2]).estado === 'erro' && nove.every((id, i) => i === 2 || estadoConector(id).estado === eram[i]) && dito10 === '8 voltaram; Conector X mudou depois e ficou como está.', `teto com um mudado para outra coisa: 8 voltam, um fica, e o aviso diz qual ("${dito10}")`)
+    definirEstadoConector(nove[2], { estado: eram[2] })
+    // Uma escolha que muda de dono não volta pela metade: seriam dois principais.
+    const pessoas = [{ id: 'a', principal: true }, { id: 'b', principal: false }, { id: 'c', principal: false }]
+    const dono = (id) => pessoas.map((x) => ({ ...x, principal: x.id === id }))
+    ok(recusa(() => voltarParte(pessoas, dono('b'), dono('c'))), 'contato principal A→B→C, desfazer o primeiro: recusa, não ficam dois principais')
+    ok(JSON.stringify(voltarParte({ x: { a: 1, b: null } }, { x: { a: 2, b: null } }, { x: { a: 2 } }).valor) === '{"x":{"a":1}}', 'chave vazia que outra volta já tirou não reaparece')
+    // Campos da mesma coisa andam juntos: o início não volta sem o fim.
+    ok(recusa(() => voltarParte({ inicio: 1, fim: 2 }, { inicio: 3, fim: 4 }, { inicio: 3, fim: 5 })), 'início e fim do mesmo lançamento: mudou o fim, nenhum volta')
+
+    // Várias ações num aviso só: uma transação, a última primeiro.
+    const v0 = [col.criar({ id: 'v1', nome: 'V1', nota: 'n' }), col.criar({ id: 'v2', nome: 'V2', nota: 'n' })].map((x) => x.id)
+    const antesDasDuas = JSON.stringify([col.obter('v1'), col.obter('v2')].map(({ nome, nota }) => ({ nome, nota })))
+    const varias = ['v1', 'v2'].map((id) => anotando(() => col.atualizar(id, { nome: `${id} mudado` }), id).volta)
+    col.atualizar('v1', { nome: 'V1 de novo' })
+    let escritas = 0
+    const parar = banco.assinar(() => escritas++)
+    const ditas = nucleo.devolverTodas(varias).agora()
+    parar()
+    ok(col.obter('v1').nome === 'V1 de novo' && col.obter('v2').nome === JSON.parse(antesDasDuas)[1].nome && escritas === 1 && /1 voltou; V1 de novo mudou depois/.test(ditas), `duas ações num aviso, a primeira já mudada: a outra volta, numa transação só ("${ditas}")`)
+
+    // Fotografia forçada para dentro do tipo: não executa.
+    let fingiu = 0
+    const foto = () => void fingiu++
+    for (const [nome, f] of [['as any', foto], ['Object.assign', Object.assign(foto, anotando(() => col.atualizar('v2', { nota: 'x' }), 'x').volta)], ['objeto parecido', { agora: undefined, ...anotando(() => col.atualizar('v2', { nota: 'y' }), 'y').volta }]]) {
+      let executou = true
+      try { f.agora() } catch { executou = false }
+      ok(!executou && fingiu === 0, `volta escrita à mão (${nome}): não executa`)
+    }
+    ok(nucleo.devolverTodas([foto]).agora() === 'Já estava como antes.' && fingiu === 0, 'volta escrita à mão dentro de devolverTodas: não executa')
 
     // Papéis do contato no app: cada serviço tem o seu padrão, e o grupo nasce com a primeira escolha.
     const contatosDe = () => repos.clientes.obter(cli.id).extras.ficha.contatos

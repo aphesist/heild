@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
-import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useMedia } from '@/hooks/useMedia'
-import { anotando } from '@/nucleo/repositorios'
+// Só aqui: a volta de um valor que vive no estado da tela não é oferecida ao resto do sistema.
+import { anotandoValor } from '@/nucleo/repositorios/desfazer'
 import { cn } from '@/lib/utils'
 import { Amostra } from './seletor-cor'
 import { Seletor } from './seletores'
@@ -107,12 +108,12 @@ export function ValorEditavel<V extends QualquerValor>({
       }
       const gravar = () => ultimoOnMudar.current(novo as V)
       // Sem "Desfazer" (o que já saiu daqui, o que é só da tela), não há o que anotar.
-      const { resultado, desfazer: devolver, gravou } = !desfazer ? { resultado: gravar(), desfazer: null, gravou: false } : anotando(gravar, rotulo, {
-        soDaTela: () => { // desfazer: só corre quando nada foi gravado (o valor vive no estado da tela)
-          setMostrado(antes)
-          void ultimoOnMudar.current(antes as V)
-        },
-      })
+      const { resultado, desfazer: devolver, gravou } = !desfazer
+        ? { resultado: gravar(), desfazer: null, gravou: false }
+        : anotandoValor('valor/editavel', rotulo, gravar, () => {
+            setMostrado(antes)
+            void ultimoOnMudar.current(antes as V)
+          })
       await resultado
       // Dá a vez ao React: quem chama pode ter guardado outra coisa (o telefone formatado, o nome sem espaço sobrando).
       await new Promise((r) => setTimeout(r, 0))

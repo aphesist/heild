@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import type { Cliente, EstadoCiclo } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { servicos } from '@/servicos'
-import { rotuloEstado, useClienteEntidade } from './anatomia'
+import { legendaEstado, rotuloEstado, useClienteEntidade } from './anatomia'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
 import { widgetCicloDeVida } from './trilha/faixa'
 import {
@@ -55,6 +55,7 @@ import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir,
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { concorda, plural } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
 
 /**
  * Clientes e Societário (03, 6.1; S02-T02): a base de tudo. Ficha com versões,
@@ -395,7 +396,7 @@ function Certificados({ t }: { t: TamanhoWidget }) {
       )}
     </>
   )
-  if (t === 'P') return principal ? <Numero valor={dias(principal.validade)} legenda={`dias · ${principal.tipo}`} alerta={dias(principal.validade) <= 30} /> : <Numero valor="—" legenda="sem certificado" />
+  if (t === 'P') return principal ? <Numero valor={dias(principal.validade)} legenda={[`dia · ${principal.tipo}`, `dias · ${principal.tipo}`]} alerta={dias(principal.validade) <= 30} /> : <Numero valor="—" legenda="sem certificado" />
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
       {gavetas}
@@ -737,7 +738,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
   const revogar = async (a: AcessoApp) => {
     const ok = await confirmar({ titulo: `Revogar o acesso de ${a.pessoa}?`, descricao: 'A sessão no app cai na hora. Mensagens, documentos e registros de entrega continuam guardados.', acao: 'Revogar acesso', perigo: true })
     if (!ok) return
-    loja.fazerComDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` }))
+    loja.fazerComDesfazer('societario/acesso/revogar', `Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` }))
   }
   const reenviar = (a: AcessoApp) => {
     colApp.atualizar(a.id, { convidado_em: HOJE_DEMO }, { texto: `${usuario.nome} reenviou o convite do app a ${a.pessoa}` })
@@ -986,8 +987,7 @@ function EstadosCarteira({ t }: { t: TamanhoWidget }) {
       <div className={cn('grid gap-1', t === 'M' ? 'grid-cols-[repeat(4,minmax(min-content,1fr))]' : 'grid-cols-[repeat(3,minmax(min-content,1fr))] sm:grid-cols-[repeat(4,minmax(min-content,1fr))]')}>
         {porEstado.slice(0, t === 'M' ? 4 : 8).map(([e, l]) => (
           <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-1.5 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
-            <span className="font-heading text-2xl font-light tabular-nums">{l.length}</span>
-            <span className="text-muted-foreground text-xs leading-4 [overflow-wrap:normal]">{rotuloEstado[e]}</span>
+            <Contagem valor={l.length} legenda={legendaEstado(e)} />
           </button>
         ))}
       </div>

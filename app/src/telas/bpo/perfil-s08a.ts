@@ -1,6 +1,6 @@
 import { banco } from '@/nucleo/banco'
 import type { BpoPerfil } from '@/nucleo/modelo/entidades'
-import { repos } from '@/nucleo/repositorios'
+import { repos, retoques } from '@/nucleo/repositorios'
 import type { OpcoesEscrita } from '@/nucleo/repositorios/repositorio'
 import { agoraBpo } from './dados'
 
@@ -83,8 +83,9 @@ export function gravarS08a(perfilId: string, mudar: (x: ExtrasS08a, p: BpoPerfil
   if (!p) throw new Error('Perfil BPO não encontrado.')
   const atual = extrasS08a(p)
   const novo = mudar(atual, p)
-  // Os prazos e o histórico que a tela mostrava, quando é esta mudança que os grava pela primeira vez.
-  const mostrava = { ...atual, ...(novo.versoes && { versoes: atual.versoes ?? [] }), ...(novo.sla_termos && { sla_termos: { ...slaPadrao, ...atual.sla_termos } }) }
+  // Os prazos e o histórico que a tela mostrava, quando é esta mudança que os grava pela primeira vez. Cada grupo de
+  // `s08a` existe sozinho: o prazo que volta ao padrão some, e o histórico que outra mudança já usa fica.
+  const mostrava = Object.assign(retoques<unknown>(), atual, novo.versoes && { versoes: atual.versoes ?? [] }, novo.sla_termos && { sla_termos: { ...slaPadrao, ...atual.sla_termos } })
   return repos.bpo.perfis.atualizar(perfilId, { ...colunas, extras: { ...p.extras, s08a: novo } }, { ...op, padrao: { extras: { ...p.extras, s08a: mostrava } } })
 }
 
