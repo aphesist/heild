@@ -423,7 +423,7 @@ describe('quarta revisão', () => {
     expect(await codigo(a.c.habilitar(admin, { conector: 'pago', ambiente: 'teste', aceita_termo: true }))).toBe('ENTRADA_INVALIDA')
     const x = await montar(m, { conectores: [definirConector({ ...pago, hosts_teste: ['hom.pago.teste'], modo_teste: 'sandbox' })] })
     try {
-      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
+      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', ambiente: 'teste', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
       await x.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas', 'mensagens'], termo_versao: 'v1' })
       const h = (await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })) as { id: string }
       expect(h).toMatchObject({ ambiente: 'teste' })
@@ -475,7 +475,7 @@ describe('quarta revisão', () => {
     const x = await montar(m, { conectores: [definirConector({ ...pago, hosts_teste: ['hom.pago.teste'], modo_teste: 'sandbox', capacidades: { ...pago.capacidades, consultar: { ...pago.capacidades.consultar!, dado_vencido: { ate_segundos: 86_400 }, executar: (_e: unknown, c: { ambiente: string }) => (fora ? Promise.reject(new ErroConector('INDISPONIVEL', 'Fora do ar.')) : Promise.resolve({ nome: `empresa de ${c.ambiente}` })) } as never } })] })
     let fora = false
     try {
-      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
+      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', ambiente: 'teste', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
       await x.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas', 'mensagens'], termo_versao: 'v1' })
       await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })
       await a.sql`update conexao set situacao = 'ativa' where escritorio_id = ${s.esc} and conector_id = 'pago'`
