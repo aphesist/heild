@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "051360fa673482a5",
+    "version": "d3c35f907c48097f",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -95910,7 +95910,7 @@
     "/v1/ferramentas/obrigacao.autorias_a_confirmar": {
       "post": {
         "operationId": "obrigacao_autorias_a_confirmar",
-        "summary": "Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo.",
+        "summary": "Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo. Em `sem_prova`, as atribuídas ao único candidato, sem prova do órgão: vale conferir lá qual arquivo está.",
         "tags": [
           "painel"
         ],

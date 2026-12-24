@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { colunasDaDecisao, comEscritorio, comPapel, naDecisaoDoCartao, PAPEL_COFRE, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, type DecisaoDoCartao, type Tx } from '@heild/processos'
 import { type PedidoUso } from '../src/index.ts'
@@ -136,6 +137,46 @@ describe('a perda de acesso derruba a aprovação que ainda não saiu', () => {
     await naApi((tx) => tx`update usuario set situacao = 'bloqueado' where id = 'u-fiscal'`)
     const marcados = await sql`select id from cartao_aprovacao where id = any(${[pendente, feito, cancelado, aSair, confirmado, deFora]}) and decisao_revogada_em is not null`
     expect(marcados.map((c) => c.id)).toEqual([aSair])
+  })
+})
+
+describe('ao entrar, a migração marca uma vez as decisões de quem já tinha perdido o acesso', () => {
+  const passada = () => {
+    const m = readFileSync(new URL('../../../app/supabase/migrations/20261224100000_mcp_aprovacao_que_cai.sql', import.meta.url), 'utf8')
+    const comando = m.slice(m.indexOf('-- passada única: início'), m.indexOf('-- passada única: fim'))
+    // Os outros testes usam o mesmo banco ao mesmo tempo: aqui ela só alcança este escritório.
+    const so_este = comando.replace('where c.status in', `where c.escritorio_id = '${s.esc}' and c.status in`)
+    expect(so_este).not.toBe(comando)
+    return so_este
+  }
+  /** A perda de antes da migração: sem os gatilhos. */
+  const antesDela = (fazer: (tx: Tx) => Promise<unknown>) =>
+    sql.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`
+      await tx`select set_config('app.escritorio_id', ${s.esc}, true)`
+      await fazer(tx as unknown as Tx)
+    })
+  const deU = (tx: Tx) => tx`where escritorio_id = ${s.esc} and usuario_id = 'u-fiscal'`
+  it.each<Caso>([
+    { nome: 'conta bloqueada', muda: (tx) => tx`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-fiscal'`, motivo: /conta/ },
+    { nome: 'conta arquivada', muda: (tx) => tx`update usuario set arquivado_em = now() where escritorio_id = ${s.esc} and id = 'u-fiscal'`, motivo: /conta/ },
+    { nome: 'sem o vínculo', muda: (tx) => tx`delete from vinculo_setor ${deU(tx)}`, motivo: /setor/ },
+    { nome: 'vínculo que acabou', muda: (tx) => tx`update vinculo_setor set vigente_ate = '2026-02-01' ${deU(tx)}`, motivo: /setor/ },
+    { nome: 'bloqueio depois da decisão', muda: excecao({ efeito: 'bloquear' }), motivo: /bloqueio/ },
+    { nome: 'nada mudou', muda: async () => {} },
+    { nome: 'sem o vínculo, com a liberação', muda: async (tx) => (await tx`delete from vinculo_setor ${deU(tx)}`, excecao({})(tx)) },
+    { nome: 'bloqueio de outro setor', muda: excecao({ efeito: 'bloquear', tela: 'aba.contabil' }) },
+    { nome: 'bloqueio que já havia quando decidiu', muda: async (tx) => (await excecao({ efeito: 'bloquear', tela: 'outra' })(tx), tx`update excecao_tela set criado_em = '2026-01-01' ${deU(tx)}`) },
+    { nome: 'o Administrador, sem vínculo', quem: 'u-admin', muda: async () => {} },
+  ])('$nome', async ({ muda, motivo, quem }) => {
+    const pedir = await cofre()
+    const [id, feito] = [await aprovado(quem), await aprovado(quem, { estado: 'concluida' })]
+    await antesDela(muda)
+    expect([await marca(id), await pedir(id)]).toEqual([{ em: null, motivo: null }, 'passou'])
+    await sql.unsafe(passada())
+    expect(await marca(id)).toEqual(motivo ? { em: expect.any(Date), motivo: expect.stringMatching(motivo) } : { em: null, motivo: null })
+    expect(await pedir(id)).toBe(motivo ? 'SEM_CARTAO' : 'passou')
+    expect(await marca(feito)).toEqual({ em: null, motivo: null })
   })
 })
 

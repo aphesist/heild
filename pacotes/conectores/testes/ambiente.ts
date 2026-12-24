@@ -74,6 +74,8 @@ export const pago = definirConector({
     enviar: envio({
       nome: 'enviar', nivel: 'A', descricao: 'Mensagem', servico: 'mensagens', credencial: ['token_api'], pedidos: [doPago('e/{id}', 'POST'), doPago('e/{id}')], tempo_ms: 1_000, entrada: z.object({ id: z.string() }).strict(), saida: z.object({ recibo: z.string() }), chave: (e) => e.id,
       executar: async (e, x) => json(await x.http({ metodo: 'POST', url: `https://api.pago.teste/e/${x.chave}`, corpo: e.id, credencial: true })),
+      // A chave vai na URL: o fornecedor não aceita a mesma duas vezes.
+      repetir_e_seguro: true,
       consultar: async (chave, _e, x) => {
         const r = await x.http({ metodo: 'GET', url: `https://api.pago.teste/e/${chave}`, credencial: true })
         return r.status === 404 ? null : json(r)

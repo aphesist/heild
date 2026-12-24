@@ -507,6 +507,7 @@ describe('quarta revisão', () => {
       ...(pago.capacidades.enviar as Envio), nome: 'contrario', excludentes: (e: { id: string }) => [`${e.id}:a`, `${e.id}:b`], chave: (e: { id: string }) => `${e.id}:a`,
       impedimento: () => Promise.resolve(noBanco ? new ErroConector('RECUSADO', 'Já há outro.', { codigo_externo: noBanco }) : null),
       recusaVencivel: (c: string) => c.startsWith('C'),
+      repetir_e_seguro: true,
       consultar: () => { aoPerguntar(); return noOrgao ? Promise.reject(new ErroConector('RECUSADO', 'O órgão recusou.', { codigo_externo: noOrgao })) : Promise.resolve(null) },
       executar: () => Promise.resolve({ recibo: `r-${++saidas}` }),
     } as never)

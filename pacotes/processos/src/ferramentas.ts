@@ -3,7 +3,7 @@ import type { Sql } from './banco.ts'
 import { comEscritorio } from './banco.ts'
 import { ErroEntrada, ErroHeild, ErroPermissao, ErroRegra, type ContextoExec } from './contexto.ts'
 import { autorizarFerramenta, metadadosDoCatalogo, type Alvo, type Ferramenta } from './dominio.ts'
-import { autoriasAConfirmar, CONFIRMA_AUTORIA, confirmarAutoria } from './entregas.ts'
+import { autoriasAConfirmar, CONFIRMA_AUTORIA, confirmarAutoria, entregasSemProva } from './entregas.ts'
 import type { PortaEventos } from './eventos.ts'
 import type { Motor } from './motor/motor.ts'
 import type { Procedimento } from './motor/definicao.ts'
@@ -190,12 +190,12 @@ export function ferramentasDoMotor(motor: Motor, sql: Sql, eventos: PortaEventos
     definirFerramenta({
       nome: 'obrigacao.autorias_a_confirmar',
       versao: 1,
-      descricao_modelo: 'Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo.',
+      descricao_modelo: 'Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo. Em `sem_prova`, as atribuídas ao único candidato, sem prova do órgão: vale conferir lá qual arquivo está.',
       entrada: z.object({ cliente_id: z.string().optional() }).strict(),
       meta: meta('obrigacao.autorias_a_confirmar', 'ler', { modulo: 'painel' }),
       exposta_mcp: false,
       recorte: 'geral',
-      executar: async (e, ctx) => ({ resultado: 'ok', dados: { entregas: await comEscritorio(sql, ctx.escritorio_id, (tx) => autoriasAConfirmar(tx, ctx, e)) } }),
+      executar: async (e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(sql, ctx.escritorio_id, async (tx) => ({ entregas: await autoriasAConfirmar(tx, ctx, e), sem_prova: await entregasSemProva(tx, ctx, e) })) }),
     }),
     definirFerramenta({
       nome: CONFIRMA_AUTORIA.nome,

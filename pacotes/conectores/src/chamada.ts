@@ -416,7 +416,9 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     // porque só ele a encerra; o banco é conferido de novo logo antes de sair.
     if (!informado && !duvida) await exigirSemImpedimento(tx, cap, entrada, (p.cliente_id ?? null) as string | null, vista, agora)
     const aprovada = duvida || informado ? await cartaoServe(d, tx, cap, p) : true
-    const so_pergunta = Boolean(cap.consultar) && (soPediuPergunta || !aprovada)
+    // O envio pode ter chegado, e só se repete sozinho onde repetir não faz dois atos. Nos outros, só a pergunta sai.
+    const esperaPessoa = duvida && !negada && !informado && !cap.repetir_e_seguro && !cap.repetivel
+    const so_pergunta = Boolean(cap.consultar) && (soPediuPergunta || !aprovada || esperaPessoa)
     const pedido: Pedido = so_pergunta ? { entrada: linha.entrada, cliente_id: linha.cliente_id, cartao_id: linha.cartao_id } : { entrada, cliente_id: p.cliente_id ?? null, cartao_id: p.cartao_id ?? linha.cartao_id }
     const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, { ...p, ...pedido }, { id: linha.id, tentativa: Number(linha.tentativas) + 1 }, so_pergunta))
     if ('recusa' in x) {

@@ -45,15 +45,14 @@ returns void language plpgsql security definer set search_path = public, pg_temp
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('heild.acesso:' || p_escritorio, 0));
   update public.cartao_aprovacao c set decisao_revogada_em = pg_catalog.now(), decisao_revogada_motivo = p_motivo
-  from public.execucao e, public.usuario u
+  from public.execucao e
   where c.escritorio_id = p_escritorio and (p_usuario is null or c.decidido_por = p_usuario)
     and c.status in ('aprovado', 'editado_e_aprovado') and c.tipo = 'aprovacao' and c.execucao_id is not null and c.decisao_revogada_em is null
     and e.escritorio_id = c.escritorio_id and e.id = c.execucao_id and e.estado not in ('concluida', 'cancelada')
-    and u.escritorio_id = c.escritorio_id and u.id = c.decidido_por
     and (p_setor is null or e.setor = p_setor)
     and (p_cliente is null or e.cliente_id = p_cliente)
     and (p_modulos is null or coalesce(c.extras ->> 'modulo', p_modulos[1]) = any(p_modulos))
-    and (not p_fora_da_carteira or (u.papel <> 'administrador' and e.cliente_id is not null and not exists (
+    and (not p_fora_da_carteira or (not public.e_administrador(c.escritorio_id, c.decidido_por) and e.cliente_id is not null and not exists (
       select 1 from public.carteira_cliente k where k.escritorio_id = c.escritorio_id and k.usuario_id = c.decidido_por and k.cliente_id = e.cliente_id and k.arquivado_em is null)))
     and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado');
 end $$;
@@ -171,6 +170,37 @@ begin
 end $$;
 create trigger decisao_cai_com_o_modulo after update or delete on public.assinatura for each row execute function public.modulo_saiu_da_assinatura();
 
+-- Os gatilhos só veem a perda de agora em diante. Uma vez, ao entrar, a mesma marca vai nas decisões por cumprir de
+-- quem já perdeu: a conta não está ativa, veio um bloqueio depois da decisão, ou não há mais vínculo nem liberação
+-- em vigor para o setor.
+-- passada única: início
+with por_cumprir as (
+  select c.escritorio_id, c.id, c.decidido_por, c.decidido_em, e.setor, u.situacao, u.arquivado_em, u.papel
+  from public.cartao_aprovacao c
+  join public.execucao e on e.escritorio_id = c.escritorio_id and e.id = c.execucao_id and e.estado not in ('concluida', 'cancelada')
+  left join public.usuario u on u.escritorio_id = c.escritorio_id and u.id = c.decidido_por
+  where c.status in ('aprovado', 'editado_e_aprovado') and c.tipo = 'aprovacao' and c.decidido_por is not null and c.decisao_revogada_em is null
+    and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado')
+), em_vigor as (
+  select x.*, x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar' as libera, pg_catalog.substring(x.tela_ou_ferramenta, '^aba\.(.+)$') as setor
+  from public.excecao_tela x where x.arquivado_em is null and x.vigente_de <= current_date and coalesce(x.vigente_ate, 'infinity') >= current_date
+), perdida as (
+  select p.escritorio_id, p.id, case
+    when p.situacao is distinct from 'ativo' or p.arquivado_em is not null then 'A conta de quem aprovou não está mais ativa.'
+    when p.papel = 'administrador' then null
+    when exists (select 1 from em_vigor x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and not x.libera and coalesce(x.setor, p.setor) = p.setor
+                 and (x.criado_em > p.decidido_em or x.vigente_de > p.decidido_em::date)) then 'Quem aprovou ganhou um bloqueio.'
+    when not exists (select 1 from public.vinculo_setor v join public.setor t on t.escritorio_id = v.escritorio_id and t.id = v.setor_id
+                     where v.escritorio_id = p.escritorio_id and v.usuario_id = p.decidido_por and t.codigo = p.setor and v.arquivado_em is null
+                       and v.vigente_de <= current_date and coalesce(v.vigente_ate, 'infinity') >= current_date)
+     and not exists (select 1 from em_vigor x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and x.libera and coalesce(x.setor, p.setor) = p.setor) then 'Quem aprovou não tem mais o setor.'
+  end as motivo
+  from por_cumprir p
+)
+update public.cartao_aprovacao c set decisao_revogada_em = pg_catalog.now(), decisao_revogada_motivo = p.motivo
+from perdida p where c.escritorio_id = p.escritorio_id and c.id = p.id and p.motivo is not null;
+-- passada única: fim
+
 -- 2. O envio que está no órgão e não se sabe de quem é ----------------------------------------
 -- A obrigação está entregue: ela não volta à fila e ninguém manda de novo. Falta a autoria, e quem responde
 -- pela obrigação a confirma: um dos pedidos da Heild, ou feito por fora.
@@ -209,6 +239,9 @@ begin
   return new;
 end $$;
 create trigger confirmada_uma_vez before update on public.entrega_a_confirmar for each row execute function public.entrega_confirmada_uma_vez();
+
+-- O órgão mostrou o recibo sem dizer qual arquivo tem, e só um pedido podia ter feito: a entrega é dele, sem prova.
+alter table public.entrega_obrigacao add column autoria_sem_prova boolean not null default false;
 
 -- A entrega que uma pessoa atestou diz quem foi. A que foi feita por fora não tem pedido, cartão nem quem aprovou.
 alter table public.entrega_obrigacao add column atestada_por text;

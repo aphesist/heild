@@ -38,6 +38,9 @@ export async function concluirTarefas(tx: Tx, execucoes: string[], extras: Recor
     from execucao e where e.id = any(${execucoes}) and t.escritorio_id = e.escritorio_id and t.id = e.tarefa_id and t.status not in ('concluida', 'cancelada')`
 }
 
+/** O órgão diz qual arquivo tem, e o deste candidato é outro: ele não fez esta entrega. */
+const desmentido = (hash_do_orgao: string | null, c: CandidatoDaEntrega) => hash_do_orgao !== null && c.hash_arquivo !== null && c.hash_arquivo !== hash_do_orgao
+
 const alvoDe = (p: Record<string, unknown>) => ({ setor_id: p.setor as string, cliente_id: p.cliente_id as string })
 
 /** As que esperam alguém dizer de quem são, com o que ajuda a dizer: quem pediu, quem aprovou, quando e qual arquivo. */
@@ -57,9 +60,21 @@ export async function autoriasAConfirmar(tx: Tx, ctx: ContextoExec, f: { cliente
     entrega_id: l.id as string, cliente_id: l.cliente_id as string, cliente: l.cliente as string, obrigacao: l.obrigacao as string, periodo: l.periodo as string, recibo: l.recibo as string, hash_do_orgao: l.hash_do_orgao as string | null,
     candidatos: (l.candidatos as CandidatoDaEntrega[]).map((c) => {
       const p = pedidos.find((x) => x.id === c.execucao_id && x.cartao_id === c.cartao_id) ?? pedidos.find((x) => x.id === c.execucao_id)
-      return { execucao_id: c.execucao_id, hash_arquivo: c.hash_arquivo, pediu: (p?.pediu as string) ?? null, aprovou: (p?.aprovou as string) ?? null, aprovado_em: (p?.decidido_em as Date) ?? null }
+      return { execucao_id: c.execucao_id, hash_arquivo: c.hash_arquivo, desmentido: desmentido(l.hash_do_orgao as string | null, c), pediu: (p?.pediu as string) ?? null, aprovou: (p?.aprovou as string) ?? null, aprovado_em: (p?.decidido_em as Date) ?? null }
     }),
   }))
+}
+
+/** As que ficaram com o único pedido que podia ter feito, sem o órgão dizer qual arquivo tem: pode ter sido por fora. */
+export async function entregasSemProva(tx: Tx, ctx: ContextoExec, f: { cliente_id?: string }) {
+  const linhas = await tx`
+    select o.*, c.nome as cliente, e.setor from entrega_obrigacao o
+    join cliente c on c.escritorio_id = o.escritorio_id and c.id = o.cliente_id
+    join execucao e on e.escritorio_id = o.escritorio_id and e.id = o.execucao_id
+    where o.autoria_sem_prova and (${f.cliente_id ?? null}::text is null or o.cliente_id = ${f.cliente_id ?? null}) order by o.criado_em desc limit 200`
+  return linhas
+    .filter((l) => autorizarFerramenta(ctx, CONFIRMA_AUTORIA, alvoDe(l), 'ler').permitido)
+    .map((l) => ({ entrega_id: l.id as string, cliente_id: l.cliente_id as string, cliente: l.cliente as string, obrigacao: l.obrigacao as string, periodo: l.periodo as string, recibo: l.recibo as string, hash_arquivo: l.hash_arquivo as string, execucao_id: l.execucao_id as string }))
 }
 
 /** Uma pessoa diz de quem foi a entrega: um dos pedidos candidatos, ou ninguém da Heild (`por_fora`). */
@@ -73,6 +88,7 @@ export async function confirmarAutoria(tx: Tx, eventos: Pick<PortaEventos, 'grav
   if (p.confirmada_em) throw new ErroRegra('JA_CONFIRMADA', 'Alguém já disse de quem foi esta entrega.', 'entrega_id')
   const de = (p.candidatos as CandidatoDaEntrega[]).find((c) => c.execucao_id === d.execucao_id)
   if (d.execucao_id && !de) throw new ErroRegra('NAO_E_CANDIDATO', 'Este pedido não é um dos que podem ter feito a entrega.', 'execucao_id')
+  if (de && desmentido(p.hash_do_orgao as string | null, de)) throw new ErroRegra('ARQUIVO_NAO_CONFERE', 'O arquivo que o órgão tem não é o deste pedido: ele não fez esta entrega. Se nenhum outro pedido confere, diga que foi feita por fora.', 'execucao_id')
   const quem = ctx.ator.perfil.usuario_id
   // Quem aprovou só vale como aprovação se o cartão diz isso; a palavra de quem atesta fica à parte.
   const [cartao] = de?.cartao_id ? await tx`select decidido_por from cartao_aprovacao where id = ${de.cartao_id} and status in ('aprovado', 'editado_e_aprovado')` : []

@@ -26,11 +26,12 @@ export interface OpcoesEstrutura {
   conferir_ato: Dependencias['conferir_ato']
 }
 
-/** O que vale para todo conector daqui, no motor. Quem embrulha `paraOMotor` leva junto: sem isto ele não espera a porta. */
-export const COMO_O_MOTOR_TRATA = {
+/** O que vale para o conector no motor. Quem embrulha `paraOMotor` leva junto: sem isto ele não espera a porta. */
+export const comoOMotorTrata = (def: DefinicaoConector | undefined) => ({
   pergunta_antes: true,
-  onde_responder: 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu: aí dá para pedir outro.',
-} satisfies Partial<ConectorDoMotor>
+  repetir_e_seguro: Object.values(def?.capacidades ?? {}).flatMap((c) => (c.tipo === 'envio' && (c.repetir_e_seguro || c.repetivel) ? c.nome : [])),
+  onde_responder: 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu: se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro.',
+}) satisfies Partial<ConectorDoMotor>
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
 export class Conectores {
@@ -159,7 +160,7 @@ export class Conectores {
     // `envio.cartao_id`: o cartão do pedido cujo envio o órgão tem. Nulo, veio de fora; sem `envio`, não se sabe.
     const daResposta = (r: RespostaChamada<Record<string, unknown>>) => ({ ...r.dados, repetido: r.repetido, ...(r.envio ? { envio: r.envio } : {}) })
     return {
-      ...COMO_O_MOTOR_TRATA,
+      ...comoOMotorTrata(this.d.conectores.get(conector)),
       executar: async (metodo, argumentos, o) => {
         const { cliente_id, ...entrada } = argumentos as { cliente_id?: string } & Record<string, unknown>
         try {

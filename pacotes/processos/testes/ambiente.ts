@@ -18,7 +18,8 @@ export const URL_BANCO = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.
 /** Conector SPED simulado (os conectores reais são de uma sessão futura). Guarda o que "chegou ao órgão". */
 export class ConectorSpedSimulado implements Conector {
   readonly recebidos = new Map<string, { recibo: string; argumentos: Record<string, unknown> }>()
-  envios = 0
+  /** Toda transmissão que chegou ao órgão, a repetida inclusive: é aqui que um envio duplo aparece. */
+  readonly transmissoes: { chave: string; hash: unknown }[] = []
   consultas = 0
   falharAntesDeEnviar = 0
   falharDepoisDeEnviar = 0
@@ -27,6 +28,8 @@ export class ConectorSpedSimulado implements Conector {
   atraso_ms = 0
   /** O órgão mostra o recibo sem dizer qual arquivo é. */
   semMarca = false
+  /** O conector declara que repetir não faz dois atos. O padrão, e o da ECD até haver um de verdade, é não declarar. */
+  repetir_e_seguro?: readonly string[]
 
   async executar(_metodo: string, argumentos: Record<string, unknown>, o: { chave: string; escritorio_id: string }) {
     const chave = `${o.escritorio_id}|${o.chave}`
@@ -37,8 +40,8 @@ export class ConectorSpedSimulado implements Conector {
       this.falharAntesDeEnviar--
       throw new Error('Conexão recusada pelo órgão (simulado).')
     }
+    this.transmissoes.push({ chave, hash: argumentos.hash_arquivo })
     if (this.recebidos.has(chave)) throw new Error(`DUPLICADO no órgão: ${chave}`)
-    this.envios++
     const recibo = `REC-${createHash('sha1').update(chave).digest('hex').slice(0, 10).toUpperCase()}`
     this.recebidos.set(chave, { recibo, argumentos })
     if (this.falharDepoisDeEnviar > 0) {
@@ -46,6 +49,16 @@ export class ConectorSpedSimulado implements Conector {
       throw new Error('Tempo esgotado esperando o recibo (simulado: o envio chegou).')
     }
     return { recibo }
+  }
+
+  /** Quantas transmissões o órgão recebeu, a repetida inclusive. */
+  get envios() {
+    return this.transmissoes.length
+  }
+
+  /** Quantas transmissões desta obrigação o órgão recebeu. */
+  chegadas(esc: string, chave = 'ECD:c-1:2025') {
+    return this.transmissoes.filter((t) => t.chave === `${esc}|${chave}`).length
   }
 
   async consultar(_metodo: string, chave: string, o: { escritorio_id: string }) {
@@ -174,8 +187,18 @@ export async function montar(o: Partial<OpcoesProcessos> & { sped?: ConectorSped
   const sped = o.sped ?? new ConectorSpedSimulado()
   const fornecedor = o.fornecedor ?? fornecedorPadrao()
   const p = await criarProcessos({ url: URL_BANCO, fornecedor, conectores: { sped }, filas: { esperaInicialSegundos: 1, ...o.filas }, ...o })
+  // O pg-boss procura trabalho no mínimo a cada meio segundo, e cada passo é um job: aqui os workers são chamados
+  // antes. Só muda a espera; a fila, as tentativas e as marcadas para depois são as mesmas.
+  const acordar: string[] = []
+  const work = p.boss.work.bind(p.boss) as (...a: unknown[]) => Promise<string>
+  p.boss.work = (async (...a: unknown[]) => {
+    const id = await work(...a)
+    acordar.push(id)
+    return id
+  }) as unknown as typeof p.boss.work
   if (o.workers !== false) await p.iniciarWorkers({ intervalo: 0.5 })
-  return { ...p, sped, fornecedor: fornecedor as FornecedorDemonstracao }
+  const relogio = setInterval(() => acordar.forEach((id) => p.boss.notifyWorker(id)), 100)
+  return { ...p, sped, fornecedor: fornecedor as FornecedorDemonstracao, parar: (...a: Parameters<typeof p.parar>) => (clearInterval(relogio), p.parar(...a)) }
 }
 
 export const sqlAdmin = () => conectar(URL_BANCO, 4)

@@ -68,8 +68,11 @@ export class ErroAindaSaindo extends Error {
 const DO_MOTOR = new Set(['envio', 'marca', 'repetido'])
 export const semOsDoMotor = (r: Record<string, unknown>, declarados: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !DO_MOTOR.has(k) || Object.hasOwn(declarados, k)))
 
-/** `de_fora`: o órgão mostra um envio que não é de nenhum pedido da Heild. */
-export type DonoDoEnvio = { dono: OrigemDoEnvio } | { dono: null; de_fora: boolean }
+/**
+ * `de_fora`: o órgão mostra um envio que não é de nenhum pedido da Heild. `sem_prova`: o dono é o único candidato, e o
+ * órgão não disse nada que o confirme (pode ser um envio feito por fora).
+ */
+export type DonoDoEnvio = { dono: OrigemDoEnvio; sem_prova?: true } | { dono: null; de_fora: boolean }
 
 /** Todos os que podem ser o dono do que o órgão mostrar, uma vez cada. */
 export const candidatosDe = (c: Pick<ControleDoEnvio, 'envios' | 'desistidos'>) => c.desistidos.reduce(comEnvio, c.envios)
@@ -95,5 +98,5 @@ export async function donoDoQueChegou(tx: Tx, o: { resposta: Record<string, unkn
     return iguais.length === 1 ? { dono: iguais[0]! } : { dono: null, de_fora: iguais.length === 0 }
   }
   // Sem marca, o desistido também pode ser o dono: ele tira a certeza, e não a ganha.
-  return todos.length === 1 && o.controle.envios.length === 1 ? { dono: todos[0]! } : { dono: null, de_fora: false }
+  return todos.length === 1 && o.controle.envios.length === 1 ? { dono: todos[0]!, sem_prova: true } : { dono: null, de_fora: false }
 }

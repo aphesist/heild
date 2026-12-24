@@ -215,6 +215,12 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector & { primeira: boolean; marcas: string[] }) => Promise<z.input<S> | null>
   /** Repetir não faz mal nem deixa dúvida: o fornecedor responde que já tinha (a ciência da NF-e). */
   repetivel?: boolean
+  /**
+   * Mandar o mesmo envio outra vez não faz dois atos (a SEFAZ recusa o mesmo evento com 573). Só com isto a Heild
+   * repete sozinha um envio que pode ter saído e que `consultar` não mostra. Sem isto, ela só pergunta: o "não
+   * aparece" não prova nada, e uma pessoa decide.
+   */
+  repetir_e_seguro?: true
   /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
   excludentes?: (entrada: z.output<E>) => string[]
   /**

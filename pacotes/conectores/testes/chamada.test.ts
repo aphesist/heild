@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { comEscritorio, desistirDaExecucaoParada, ErroEnvioEmDuvida, ErroForaDaVez, ErroRegra, NAO_SAIU, PortaEventos, type ContextoExec } from '@heild/processos'
-import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
+import { consulta, definirConector, envio, FILAS_CONECTORES, type Envio, type ErroConector, type PedidoChamada } from '../src/index.ts'
 import { cartao, comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
 let m: Mundo
@@ -261,6 +261,30 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     a.relogio.passar(120)
     expect(await porta()).toMatchObject({ recibo: 'r-m1' })
     expect([perguntas(), f.recebidos.get('m1')]).toEqual([2, 1])
+  })
+
+  it('sem declarar que repetir é seguro, o "não aparece" não vira envio: só pergunta, por qualquer caminho, até uma pessoa dizer que não saiu', async () => {
+    const f = caixa()
+    const cap = a.c.d.conectores.get('pago')!.capacidades.enviar as Envio
+    expect(a.c.paraOMotor('pago').repetir_e_seguro).toEqual(['enviar'])
+    onTestFinished(() => void (cap.repetir_e_seguro = true))
+    delete cap.repetir_e_seguro
+    expect(a.c.paraOMotor('pago').repetir_e_seguro).toEqual([])
+    const mandar = () => codigo(enviar('sd-1'))
+    const posts = () => m.pedidos().filter((p) => p.metodo === 'POST').length
+    f.cair('depois')
+    expect([await mandar(), posts()]).toEqual(['INDISPONIVEL', 1])
+    // Chegou, e o órgão ainda não mostra.
+    f.recebidos.delete('sd-1')
+    f.cair(null)
+    a.relogio.passar(3600)
+    expect([await mandar(), posts(), (await linha('sd-1')).situacao]).toEqual(['EM_DUVIDA', 1, 'em_duvida'])
+    const { id } = await linha('sd-1')
+    await a.sql`update conexao_execucao set situacao = 'na_fila', proxima_em = now() - interval '1 minute' where id = ${id}`
+    a.relogio.passar(3600)
+    expect([await a.c.pedido({ escritorio_id: s.esc, execucao_id: id }), posts()]).toEqual(['em_duvida', 1])
+    await a.c.reprocessar(admin, { id: `envio:${id}`, confirmo_que_nao_saiu: true })
+    expect([await a.c.pedido({ escritorio_id: s.esc, execucao_id: id }), posts()]).toEqual(['ok', 2])
   })
 
   it('irreversível só com o cartão certo: aprovado, deste escritório, desta ferramenta e com estes dados', async () => {

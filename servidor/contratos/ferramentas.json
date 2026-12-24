@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "051360fa673482a5",
+  "catalogo_hash": "d3c35f907c48097f",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -7148,7 +7148,7 @@
     {
       "name": "obrigacao_autorias_a_confirmar",
       "nome": "obrigacao.autorias_a_confirmar",
-      "description": "Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo.",
+      "description": "Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo. Em `sem_prova`, as atribuídas ao único candidato, sem prova do órgão: vale conferir lá qual arquivo está.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
