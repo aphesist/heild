@@ -396,15 +396,34 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await pronta(p, 'u2')
     const preso = `Nunca mais sai ${randomUUID().slice(0, 8)}`
     await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => ((rota.request().postData() ?? '').includes(preso) ? rota.abort() : rota.fallback()))
+    // Esta vai na frente e o servidor só a responde depois da desativação: a recusa é do João, e fica para ele.
+    const recusada = `Recusada no meio ${randomUUID().slice(0, 8)}`
+    let soltar
+    const desativado = new Promise((r) => (soltar = r))
+    let saiu = null
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+      if (!(rota.request().postData() ?? '').includes(recusada)) return rota.fallback()
+      saiu = { url: new URL('/v1/sincronizar?classes=1&desde=0', rota.request().url()).href, authorization: rota.request().headers().authorization }
+      await desativado
+      await rota.fallback()
+    })
+    await mandar(p, recusada)
     await mandar(p, preso)
+    await ate(() => saiu)
     try {
       await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u2'`
+      // O servidor leva um instante para saber da desativação: só depois de ele recusar a conta é que a escrita chega.
+      const recusa = await ate(async () => (await fetch(saiu.url, { headers: { authorization: saiu.authorization } })).status === 403)
+      soltar()
       await p.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible' })
       await entrar(p, /Ana Souza/, 'u3')
       await pronta(p, 'u3')
       await p.waitForTimeout(2500)
       const espera = (await naFila(p)).map((x) => `${x.ator.usuario_id}: ${x.recusa?.pessoa ?? x.comando.ferramenta ?? x.comando.operacao ?? 'linhas'}`)
-      ok(espera.join() === 'u2: mensagem_interna.enviar' && !(await gravada(preso)).length, `conta desativada: a escrita não sai pela Ana, e fica guardada (${espera.join(' | ') || 'nada'})`)
+      // O app também grava sozinho o estado da tela: a recusa dessa, se ela estava a caminho, é mais um aviso do João.
+      const avisosDele = espera.filter((x) => x === 'u2: A conta não está ativa neste escritório.')
+      ok(espera.filter((x) => x === 'u2: mensagem_interna.enviar').length === 1 && !(await gravada(preso)).length, `conta desativada: a escrita não sai pela Ana, e fica guardada (${espera.join(' | ') || 'nada'})`)
+      ok(recusa && avisosDele.length >= 1 && avisosDele.length + 1 === espera.length && !(await gravada(recusada)).length && !(await aviso(p, /não está ativa/, 1000)), `a que o servidor recusou por isso vira aviso guardado para ele, e a Ana não o lê (${avisosDele.length})`)
       await p.evaluate(() => {
         for (const k of Object.keys(localStorage).filter((k) => k.startsWith('heild:fila-api:'))) localStorage[k] = JSON.stringify(JSON.parse(localStorage[k]).map((x) => ({ ...x, feita_em: Date.now() - 8 * 86400000 })))
       })
