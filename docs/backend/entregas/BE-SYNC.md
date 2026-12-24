@@ -715,7 +715,7 @@ O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala c
 **A escrita na loja, do mesmo jeito.** Duas defesas, além do autor que cada escrita leva:
 
 - **A loja pertence à sessão de quem a recebeu.** Depois da troca, chamar uma função dela não faz nada.
-- **A espera da tela morre com a sessão** (proposta, para a coordenação confirmar). Na compilação, o Vite embrulha cada `await`, `then`, `catch` e `finally` das telas (264 na última contagem). Se a sessão mudou enquanto esperava, o código depois da espera não roda. Não muda como se escreve tela, e quem precisa seguir depois do "Sair" diz por quê na linha ("não é da sessão: …").
+- **A espera da tela morre com a sessão** (proposta; a coordenação decide com o resultado da releitura). Na compilação, o Vite embrulha cada `await`, `then`, `catch` e `finally` das telas (264 na última contagem). Se a sessão mudou enquanto esperava, o código depois da espera não roda. Não muda como se escreve tela, e quem precisa seguir depois do "Sair" diz por quê na linha ("não é da sessão: …").
 
 **O que a regra e o embrulho pegam, e o que não pegam**
 
@@ -725,7 +725,7 @@ O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala c
 | `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria) | Não vê | Morre com a sessão |
 | `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores, apelido de `setTimeout` | Não vê | Não pega |
 
-Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída única), a loja não escreve, e a escrita feita direto no repositório leva a autora e fica guardada para ela. Uma alternativa mata a classe inteira: recarregar a página ao encerrar a sessão. Não fiz, porque troca a passagem de uma conta a outra por uma tela em branco. Fica para a coordenação.
+Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída única), a loja não escreve, e a escrita feita direto no repositório leva a autora e fica guardada para ela. Uma alternativa mata a classe inteira: recarregar a página ao encerrar a sessão. Não fiz: sem rede a página não recarrega, e a tela de entrada tem de aparecer mesmo sem rede. A coordenação confirmou, e fica como reforço possível para quando houver rede.
 
 **A aba que ainda não tem tela.** Quem saía por outra aba deixava logada a que estava em erro ou ainda abrindo: ela não ouvia o aviso. João saía numa aba, a Ana tocava em "Tentar de novo" na outra, e o escritório abria como João. Agora a aba confere ao montar, ao começar cada leitura e antes de cada pedido enquanto o escritório não abriu. Vale também para "Tentar de novo".
 
@@ -747,7 +747,7 @@ Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída
 | Saiu, e ninguém entrou | Espera por ela. A tela de entrada diz quantas coisas ficaram por enviar |
 | A mesma pessoa volta, nesta ou em outra aba | Vai com a conta dela, e ela lê o que não entrou. A que ficou sem resposta vai com a mesma chave, e não grava duas vezes |
 | Outra conta entra | Não sai, não aparece, e a outra não a lê pela tela |
-| Conta desativada | Fica guardada, com o prazo abaixo. Se o servidor chegou a recusá-la, vira aviso para a dona |
+| Conta desativada | Fica guardada, com o prazo abaixo, e vai se a conta for reativada. Se o servidor chegou a recusá-la, vira aviso para a dona. O app pode saber da desativação pela resposta da escrita ou pela da leitura; o `troca-de-sessao` confere as duas ordens |
 | Outro escritório aberto | Espera, e só vai para o escritório em que foi feita |
 
 - **Prazo:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
@@ -771,7 +771,7 @@ Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída
   1. **Parada local, sem rede.** Ao sair, trocar de conta ou perder a conta, o app avisa a extensão no próprio navegador, pelo canal que o vínculo já usa. Ela para de registrar na hora e guarda o que tinha até a dona voltar e confirmar.
   2. **Desligar no servidor.** O vínculo entrega um código que só serve para desligar aquele dispositivo. Ele pode ficar guardado depois do "Sair", porque não lê nem grava nada.
 - **Encerrar a sessão no servidor.** O "Sair" esquece o token no navegador. Na demonstração não há rota que o anule no servidor, e ele vale até 12 horas para quem o tiver copiado antes. Com o login de verdade, o "Sair" tem de encerrar a sessão no Supabase Auth.
-- **A escrita guardada não tem proteção contra adulteração.** Quem abre as ferramentas de desenvolvedor do navegador consegue mudar a dona de uma escrita guardada, e ela sairia com a credencial de quem entrar depois. O servidor só vê a credencial. Um selo por conta fecha isso, e é barato: o servidor entrega no login uma chave da conta, que fica só na memória da página; cada escrita guardada leva a assinatura feita com ela (HMAC, pela Web Crypto), e a fila não manda o que não confere. Proposta para um PR seguinte. Não protege de quem já controla a página com a pessoa dentro. Pendência do dono, junto de encerrar a sessão no servidor ao sair.
+- **A escrita guardada não tem proteção contra adulteração.** Quem abre as ferramentas de desenvolvedor do navegador consegue mudar a dona de uma escrita guardada, e ela sairia com a credencial de quem entrar depois. O servidor só vê a credencial. Um selo por conta fecha isso, e é barato: o servidor entrega no login uma chave da conta, que fica só na memória da página; cada escrita guardada leva a assinatura feita com ela (HMAC, pela Web Crypto), e a fila não manda o que não confere. Fica para um PR seguinte, como a coordenação confirmou. Não protege de quem já controla a página com a pessoa dentro. Pendência do dono, junto de encerrar a sessão no servidor ao sair.
 - **Armazenamento do navegador cheio.** Só nesse caso, a escrita pendente fica na memória da página até ela fechar, mesmo com outra conta na tela. Não aparece nem sai. A pessoa já leu que o armazenamento encheu.
 - **Escrita pendente em claro.** A escrita pendente fica no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
 
