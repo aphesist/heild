@@ -403,7 +403,7 @@ describe('o segredo não vaza', () => {
     const m = montar({ kms })
     const metodos = Object.getOwnPropertyNames(Object.getPrototypeOf(m.cofre)).filter((n) => n !== 'constructor')
     // Os que abrem, executam e montam com o segredo são `#`: não existem para quem está de fora.
-    expect(metodos.sort()).toEqual(['anunciar', 'autorizar', 'cartaoServe', 'confirmar', 'dadosDoUso', 'depositar', 'faxina', 'fechar', 'fecharPendentes', 'insistir', 'recusar', 'usar'])
+    expect(metodos.sort()).toEqual(['anunciar', 'autorizar', 'cartaoServe', 'confirmar', 'dadosDoUso', 'depositar', 'faxina', 'fechar', 'fecharPendentes', 'insistir', 'perguntaServe', 'recusar', 'usar'])
     for (const x of [kms, m.cofre]) for (const texto of [JSON.stringify(Object.keys(x)), inspect(x, { depth: 8, showHidden: true })]) expect(texto).not.toMatch(/M{8}|4d 4d 4d|77, *77, *77/)
     expect(JSON.stringify(kms)).toBe('{"nome":"local","destruidas":{}}')
   })

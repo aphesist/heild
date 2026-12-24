@@ -53,7 +53,7 @@ Primeira revisão independente do PR #68. Cada linha tem teste; a maior parte es
 | 8 | O mesmo envio virava dois documentos | O envio é lido pela transação: o segundo uso dá `ID_EM_USO` e nada é gravado |
 | 9 | Dinheiro errado no extrato | Coluna D/C dá o sinal; no OFX o ponto é sempre decimal; NF-e com `Decimal` |
 | 10 | Token de cliente sem `login_id` não entra em produção | Continua sem entrar, por segurança. Não há conta de cliente em produção hoje; se houver alguma quando ligar, o roteiro está na seção 8 ("Acesso de antes do app") |
-| 11 | O aceite do convite não era atômico | O convite é gasto primeiro e volta a valer se o Supabase falhar. Login criado no meio é retomado por uma marca. Teste com quatro senhas ao mesmo tempo confere qual ficou |
+| 11 | O aceite do convite não era atômico | O convite é gasto primeiro e volta a valer se o Supabase falhar. Login criado no meio é retomado: o id dele é sempre o mesmo para a mesma conta. Teste com quatro senhas ao mesmo tempo confere qual ficou |
 | 12 | Link do e-mail para `localhost` | Em produção, sem `HEILD_URL_APP` com https os documentos e os e-mails não ligam |
 | 13 | Envio aberto por outra pessoa | Só registra quem pediu a URL |
 | 13 | Hash dito pelo conector valendo como prova | O hash do documento sai dos bytes; o do conector fica à parte (`sha256_origem`). Ciência e entrega são recusadas até haver hash conferido |
@@ -630,6 +630,12 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **Documentos:** a E4A não grava em `documento`. As notas têm tabelas próprias, que nenhum cliente nem a porta genérica lê.
   - **Testes:** `e2-acesso` passou a conhecer `pacotes/conectores/src/limites.ts`, que escolhe entre as duas tabelas de ritmo; e o teste da E4A que lista as tabelas `cone%` deixa de fora `conexao_armazenamento`, que é da E2.
   - **Selo da decisão:** o worker só sobe com `HEILD_CARTAO_CHAVE_PUBLICA`, ou com `HEILD_WORKER_LOCAL=1` na máquina de desenvolvimento (`BE-E4A.md`).
+- **BE-SYNC (leva 3, #86) e BE-E4A (#85).** Quarta junção, sobre o `backend` `db3729e8`:
+  - **Prazo do pedido:** as ferramentas de documento que não passam pelo executor (link, busca, zip do mês, Raio-X, pastas) usam `comEscritorioNoPrazo`. A espera pelo original, em `documento.obter_link` e `documento.baixar_mes`, desceu de 8 para 6 segundos, para caber no prazo de 9. Depois dela vem `202`, como antes.
+  - **Convite do cliente:** o login nasce com o id de `idDoLogin`, no lugar da marca em `app_metadata`. Se o tempo do pedido acaba no meio, o convite volta a valer, numa transação que o prazo não corta, e a resposta diz para usar o mesmo link.
+  - **Sincronização:** a leitura em fila e a mudança que confirma fora de ordem são da BE-SYNC; o corte das entregas de documento de pessoal vale nas duas.
+  - **Cartão:** o resumo traz o que a E2 diz do documento e, sem documento, a frase da ação da BE-E4A.
+  - A migração da E2 passou a `20261223220000`.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
@@ -772,7 +778,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `pacotes/processos/src/contexto.ts`, `ligacao-api.ts` | Evento de pessoa do cliente sai como `pessoa`; status HTTP de quatro códigos |
 | `pacotes/integrantes/scripts/worker.ts`, `package.json`, `tsconfig.json` | O worker soma a extensão de arquivos |
 | `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
-| `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
+| `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; três funções exportadas (`evento`, `EntradaPrimeiroAcesso`, `idDoLogin`) |
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
 | `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; quatro tabelas que o cliente deixa de receber, e `bpo_fornecedor` só com o nome do recorrente; a pessoa do cliente nomeada pelo cadastro (pelo nome, só na demonstração) |
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava, a devolução do que ele não recebeu e o aviso da ferramenta à equipe |

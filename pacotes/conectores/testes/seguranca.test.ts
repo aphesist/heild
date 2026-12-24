@@ -647,7 +647,7 @@ describe('segunda revisão: o que saiu e o que não saiu', () => {
     const id = `envio:${l.id as string}`
     expect(await codigo(a.c.reprocessar(admin, { id, saiu: { protocolo: '1'.repeat(15) } }))).toBe('NAO_SE_APLICA')
     expect(await codigo(a.c.reprocessar(admin, { id, saiu: { protocolo: '1'.repeat(15) }, confirmo_que_nao_saiu: true }))).toBe('ENTRADA_INVALIDA')
-    const avisos = () => a.sql`select titulo from notificacao where escritorio_id = ${s.esc} and id = ${`em-duvida:${l.id as string}`}`
+    const avisos = () => a.sql`select titulo from notificacao where escritorio_id = ${s.esc} and id like ${`em-duvida:${l.id as string}:%`}`
     await rondaDoEscritorio(a.c.d, s.esc)
     expect(await avisos()).toHaveLength(0)
     a.relogio.passar(25 * 3600)
