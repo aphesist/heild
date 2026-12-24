@@ -733,7 +733,7 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 | Aviso na reabertura pelo app | "O cliente voltou a escrever numa conversa encerrada", a quem atende. Sem responsável, avisa quem gere o setor, porque no app não há triagem. Do cliente arquivado também avisa. A tela do cliente deixou de mandar o próprio aviso quando fala com a API: seriam dois. |
 | Conversa transferida | O que o cliente ainda escreve por ela vai para a que continua dela, no setor de agora, e a antiga segue encerrada. Vale no app e na resposta no fio do e-mail, também quando a conversa mudou de caixa. Pelo app, a mensagem é gravada já na nova, e a resposta do servidor leva as duas conversas. No WhatsApp nunca reabriu a antiga; quem escreve ao número de setor de onde saiu abre conversa nova lá, como antes. |
 | Conversa arquivada | Com mensagem nova do cliente pelo app, volta a aparecer, como a encerrada. Quem já não atende o setor não fica como responsável, e o aviso vai a quem o gere. |
-| Quem fala | `conversa.pessoa_nome` acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, sem a marcação do WhatsApp, e não muda. O banco grava as duas; o que vier de fora é ignorado. Pelo app, quem fala é a pessoa do login: ela não escreve por outra nem como o escritório. O que o cliente recebe disso está em "O nome do contato que o cliente lê". |
+| Quem fala | `conversa.pessoa_nome` acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, sem a marcação do WhatsApp, e não muda. O banco grava as duas; o que vier de fora é ignorado. Pelo app, quem fala é a pessoa do login: ela não escreve por outra nem como o escritório (a única linha de sistema que a tela dela grava é o separador do dia, "Hoje", quando a conversa nasce). O que o cliente recebe disso está em "O nome do contato que o cliente lê". |
 | De quem é a mensagem que chega | A entrada nova guarda `extras.cliente_id` e `extras.cliente_certo`, como a saída já fazia. **Nulo quer dizer que a conversa não tinha cliente quando ela chegou**, também na mensagem que trouxe o CNPJ. Nas de antes desta migração, a chave falta. A tela regrava a mensagem sem conhecer estas chaves: o banco as mantém, e recusa só quem as muda. |
 | Conversa religada | `conversa.religada` é coluna própria, e não chave de `extras`. O gatilho a marca na mesma gravação que troca o cliente, venha de onde vier, e nada a desmarca. Fundir dois cadastros da mesma empresa não conta. |
 | Interesse em serviço extra | Registro próprio (`interesse_servico`), que não é lead. O cliente pede com `servico_extra.registrar_interesse {servico_id}`, de lista fechada e sem texto livre, e lê os abertos com `servico_extra.meus_interesses`. Repetir devolve o mesmo, com `ja_aberto: true`. Serviço ativo ou oculto na ficha é recusado. A equipe de Gestão e Atendimento vê com `servico_extra.interesses` e encerra com `servico_extra.encerrar_interesse {interesse_id, desfecho}` (`contratado` ou `sem_interesse`). Encerrar é de pessoa: o integrante só propõe, por cartão. |
@@ -829,13 +829,13 @@ O trabalho `crm` caiu uma vez, em "cada campo do pedido ao provedor tem origem d
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM | 558 de 558, em três rodadas completas seguidas |
-| API | 662 de 662 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
-| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 59, 98, 90, 154, 80, 170 e 22 (1 pulado, que já era), todos verdes |
+| CRM | 627 de 627, em três rodadas completas seguidas |
+| API | 666 de 666 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
+| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 60, 105, 90, 155, 80, 170 e 23 (1 pulado, que já era), todos verdes |
 | Tela, modo `api` | 22 de 22 roteiros, 1160 checagens |
 | Tela, modo `local` | 17 de 17 roteiros, 817 checagens |
 
-Cada uma das 35 correções foi retirada, uma por vez, e o teste dela caiu.
+Cada correção foi retirada, uma por vez (84 retiradas: 35 antes da leitura do #91 e 49 depois), e o teste dela caiu.
 
 ### O que ficou para depois
 
