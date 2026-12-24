@@ -21,6 +21,8 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -35,7 +37,7 @@ import type { Cliente } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
-import { Aprendizado, CartaoPendente, useConversaS03, usePostarS03 } from './s03/cartoes'
+import { Aprendizado, CartaoPendente, usePostarS03 } from './s03/cartoes'
 import { chaveFiscal, fiscalVazio, hojeCurto, lerEstado, useDadosS03, useEstadoFiscal, type EstadoFiscal } from './s03/estado'
 import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
@@ -589,21 +591,27 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
   const loja = useLoja()
   const { usuario } = useSessao()
   const postar = usePostarS03()
-  const conversa = useConversaS03()
+  const { enviarDireto } = useEnvioDireto()
   const podeEnviar = usePode('fiscal.guia.enviar', { setor_id: 'fiscal' })
   const [recalc, setRecalc] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const guias = [...f.guias, ...estado.guiasNovas].map((g) => guiaAtual(g, estado))
   const comImposto = guias.filter((g) => g.valor > 0)
   const naoEnviadas = comImposto.filter((g) => !g.enviada)
-  const enviarDireto = (g: GuiaS03) => {
-    // DAS e DAS-MEI: FIS-010 foi promovida para "faz sozinho" (Configurações › Integrantes).
+  const enviarDas = async (g: GuiaS03) => {
+    // DAS e DAS-MEI: FIS-010 foi promovida para "faz sozinho" (Configurações › Integrantes); quem aperta ainda vê a mensagem.
+    const arquivo = `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`
+    const p = destinoDo({ clienteId: cliente.id, setor: 'fiscal' })
+    const saiu = await enviarDireto('fiscal.das', {
+      titulo: `Enviar o ${g.tributo} de ${g.competencia}?`,
+      acao: 'Enviar',
+      envio: { ...p, texto: `Oi, ${p.nome}! Segue o ${g.tributo} de ${g.competencia}: ${brl(g.valor)}, vence em ${ddmm(g.vencimento)}.`, anexos: [{ nome: arquivo, tipo: 'guia', competencia: g.competencia }] },
+    })
+    if (!saiu) return
     atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], enviada: true } } }))
-    const cv = conversa(cliente, 'fiscal')
-    loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'integrante', autor: 'Fiscal', setor: 'fiscal', canal: 'whatsapp', texto: `Oi! Segue o ${g.tributo} de ${g.competencia}: ${brl(g.valor)}, vence em ${ddmm(g.vencimento)}.`, entrega: 'enviada', anexos: [{ nome: `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`, tipo: 'pdf' }] })
-    loja.adicionarDocumento({ nome: `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`, clienteId: cliente.id, pasta: ['Entregáveis', 'Fiscal'], tipo: 'guia', competencia: g.competencia, origem: 'gerado_plataforma', conector: 'a1', tamanho: '90 KB', quando: 'hoje', por: 'Fiscal (integrante)', entregas: [{ quem: 'app do cliente', acao: 'enviado', quando: hojeCurto() }] })
+    loja.adicionarDocumento({ nome: arquivo, clienteId: cliente.id, pasta: ['Entregáveis', 'Fiscal'], tipo: 'guia', competencia: g.competencia, origem: 'gerado_plataforma', conector: 'a1', tamanho: '90 KB', quando: 'hoje', por: 'Fiscal (integrante)', entregas: [{ quem: 'app do cliente', acao: 'enviado', quando: hojeCurto() }] })
     loja.registrar(usuario.nome, `Enviou o ${g.tributo} ${g.competencia} a ${cliente.nome} (FIS-010, executar)`)
-    loja.toast(`${g.tributo} enviado ao contato de guias. O registro de entrega mostra quando abrirem.`, { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
+    loja.toast(`${g.tributo} enviado ao contato de guias. O registro de entrega mostra quando abrirem.`, { modulo: 'crm', aba: 'conversas', conversa: saiu[0] }, 'Ver a conversa')
   }
   const enviarComCartao = (lista: GuiaS03[]) =>
     postar({
@@ -694,7 +702,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
               </td>
               <td className="py-1.5 text-right whitespace-nowrap">
                 {g.valor > 0 && !g.enviada && podeEnviar && (g.tributo.startsWith('DAS') ? (
-                  <BotaoNivel compacto nivel="executar" variante="ghost" onClick={() => enviarDireto(g)}>
+                  <BotaoNivel compacto nivel="executar" variante="ghost" onClick={() => void enviarDas(g)}>
                     Enviar
                   </BotaoNivel>
                 ) : null)}
@@ -1019,7 +1027,16 @@ function IrpfBloco({ cliente }: { cliente: Cliente }) {
   const pf = f.pf!
   const etapa = estado.irpf.etapa ?? pf.campanha.etapa
   const coletados = estado.irpf.coletados ?? pf.campanha.coletados
-  const pedirDocs = () => {
+  const { enviarDireto } = useEnvioDireto()
+  const pedirDocs = async () => {
+    const faltam = Math.max(0, pf.campanha.pedidos - coletados)
+    const p = destinoDo({ clienteId: cliente.id, setor: 'fiscal', canal: 'app' })
+    const saiu = await enviarDireto('fiscal.irpf_documentos', {
+      titulo: 'Pedir os documentos do IRPF?',
+      acao: 'Pedir ao cliente',
+      envio: { ...p, texto: `Oi, ${p.nome}! Para a sua declaração de IRPF 2027 ainda ${concorda(faltam, 'falta', 'faltam')} ${plural(faltam, 'documento', 'documentos')}. A lista está em Pendências, no app; pode mandar por lá.` },
+    })
+    if (!saiu) return
     atualizar((x) => ({ ...x, irpf: { ...x.irpf, coletados: Math.min(pf.campanha.pedidos, coletados + 2), etapa: Math.max(etapa, 1) } }))
     loja.registrar('Fiscal', `Pediu pelo app os documentos do IRPF 2027 que faltam a ${cliente.nome} (PF-004, coleta adaptativa)`)
     loja.toast('Pedido de documentos no app do cliente; cada um baixa a pendência ao chegar.')

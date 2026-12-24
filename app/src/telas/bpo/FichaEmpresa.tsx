@@ -1,7 +1,9 @@
 import { ArrowsClockwiseIcon, BankIcon, CheckIcon, PlugsConnectedIcon, SignOutIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { aoCliente } from './envios-diretos'
 import { useAcao, useConfirmar, usePode, Carregando, EstadoErro, SeloDemonstracao, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -51,6 +53,7 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
   const loja = useLoja()
   const pedir = usePedirBpo()
   const [estado, setEstado] = useState<{ carregando?: string; erro?: string; demo?: string }>({})
+  const { enviarDireto } = useEnvioDireto()
   const sincronizar = async () => {
     if (!e) return
     setEstado({ carregando: `Lendo o ${e.erp.provedor}…` })
@@ -81,6 +84,7 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
   }
   const pedirAutorizacao = async () => {
     if (!e) return
+    if (!(await enviarDireto('bpo.reautorizar_erp', { titulo: `Pedir a autorização do ${e.erp.provedor}?`, acao: 'Pedir ao cliente', envio: aoCliente(e.clienteId, (n) => `Oi, ${n}! O acesso ao ${e.erp.provedor} de ${e.nome} precisa ser autorizado de novo. Abra o link em Pendências, no app.`, { canal: 'app' }) }))) return
     setEstado({ carregando: `Gerando o link do ${e.erp.provedor}…` })
     try {
       const r = await servicos.erp.reautorizar(e.erp.provedor, e.nome)

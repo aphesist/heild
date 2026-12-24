@@ -1,13 +1,15 @@
 import { CakeIcon, ChatCircleTextIcon, EnvelopeSimpleIcon, FilePdfIcon, NewspaperIcon, PlusIcon, SparkleIcon, TrashIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useConfirmar, SeloDemonstracao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, CampoTexto, Interruptor } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import type { Comunicado, Regua } from '@/dados/crm'
+import { modelosMensagem, variaveisModelo, type Comunicado, type Regua } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/lib/plural'
@@ -103,20 +105,46 @@ export function SegmentoPorTexto({ onUsar }: { onUsar: (descricao: string, predi
 
 type StatusDest = 'lida' | 'entregue' | 'respondeu' | 'falhou' | 'parou'
 
+interface Destinatario {
+  nome: string
+  cliente: string
+  status: StatusDest
+}
+
+function destinatariosDo(c: Comunicado, clientes: { nome: string }[]): Destinatario[] {
+  const nomes = ['Rita Campos', 'Marcos Andrade', 'João Batista', 'Ana Prates', 'Paula Reis', 'Dra. Lívia Mendes', 'Carlos Menezes', 'Sônia Prado', 'Pedro Lins', 'Júlia Ramos', 'Tiago Melo', 'Beatriz Alves']
+  const n = Math.min(c.destinatarios, 12)
+  return Array.from({ length: n }, (_, i) => {
+    const status: StatusDest = i < (c.falhas ?? 0) ? 'falhou' : i === n - 1 && (c.respostas ?? 0) > 1 ? 'parou' : i < (c.falhas ?? 0) + (c.respostas ?? 0) ? 'respondeu' : i % 3 === 0 ? 'entregue' : 'lida'
+    return { nome: nomes[i % nomes.length], cliente: clientes[i % clientes.length]?.nome ?? '', status }
+  })
+}
+
+/** Mandar de novo, por e-mail, a quem o WhatsApp falhou: o mesmo comunicado, mostrado antes. Devolve quem recebeu. */
+export function useReenviarComunicado() {
+  const loja = useLoja()
+  const { enviarDireto } = useEnvioDireto()
+  return async (c: Comunicado, quem: Destinatario[] = destinatariosDo(c, loja.clientes).filter((d) => d.status === 'falhou')): Promise<string[]> => {
+    const modelo = modelosMensagem.find((m) => m.nome === c.modelo)?.texto ?? `Oi, {nome}! Segue: ${c.titulo}.`
+    const campo = Object.fromEntries(variaveisModelo.map((v) => [v.nome, v.exemplo]))
+    const envio = quem.map((d) => {
+      const p = destinoDo({ cliente: d.cliente, setor: 'gestao_atendimento', assunto: 'comunicados', contato: d.nome, canal: 'email', exato: true })
+      return { ...p, assunto: c.titulo, texto: modelo.replace(/\{(\w+)\}/g, (_m, k: string) => (k === 'nome' ? p.nome : k === 'empresa' ? d.cliente : (campo[k] ?? ''))) }
+    })
+    const saiu = await enviarDireto('crm.comunicado_reenvio', { titulo: 'Reenviar por e-mail?', detalhe: 'A quem o WhatsApp falhou. Sai o mesmo comunicado.', acao: 'Reenviar', envio })
+    if (!saiu) return []
+    const receberam = quem.filter((_, i) => !envio[i].falta).map((d) => d.nome)
+    loja.toast(`Reenviado por e-mail a ${plural(receberam.length, 'contato', 'contatos')} em que o WhatsApp falhou.`)
+    return receberam
+  }
+}
+
 export function ResultadoComunicado({ c, onFechar }: { c: Comunicado | null; onFechar: () => void }) {
   const loja = useLoja()
   const nav = useNavegacao()
   const [reenviados, setReenviados] = useState<string[]>([])
-  const destinatarios = useMemo(() => {
-    if (!c) return []
-    const nomes = ['Rita Campos', 'Marcos Andrade', 'João Batista', 'Ana Prates', 'Paula Reis', 'Dra. Lívia Mendes', 'Carlos Menezes', 'Sônia Prado', 'Pedro Lins', 'Júlia Ramos', 'Tiago Melo', 'Beatriz Alves']
-    const n = Math.min(c.destinatarios, 12)
-    return Array.from({ length: n }, (_, i): { nome: string; cliente: string; status: StatusDest } => {
-      const cli = loja.clientes[i % loja.clientes.length]
-      const status: StatusDest = i < (c.falhas ?? 0) ? 'falhou' : i === n - 1 && (c.respostas ?? 0) > 1 ? 'parou' : i < (c.falhas ?? 0) + (c.respostas ?? 0) ? 'respondeu' : i % 3 === 0 ? 'entregue' : 'lida'
-      return { nome: nomes[i % nomes.length], cliente: cli?.nome ?? '', status }
-    })
-  }, [c, loja.clientes])
+  const reenviar = useReenviarComunicado()
+  const destinatarios = useMemo(() => (c ? destinatariosDo(c, loja.clientes) : []), [c, loja.clientes])
   const rotulo: Record<StatusDest, string> = { lida: 'lida', entregue: 'entregue', respondeu: 'respondeu', falhou: 'falhou no WhatsApp', parou: 'respondeu PARAR · opt-in revogado' }
   return (
     <Sheet open={!!c} onOpenChange={(v) => !v && onFechar()}>
@@ -141,7 +169,7 @@ export function ResultadoComunicado({ c, onFechar }: { c: Comunicado | null; onF
                   </Button>
                 )}
                 {d.status === 'falhou' && !reenviados.includes(d.nome) && (
-                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Reenviar por e-mail a ${d.nome}`} onClick={() => setReenviados((x) => [...x, d.nome])}>
+                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Reenviar por e-mail a ${d.nome}`} onClick={async () => { const foram = await reenviar(c, [d]); setReenviados((x) => [...x, ...foram]) }}>
                     <EnvelopeSimpleIcon />
                   </Button>
                 )}

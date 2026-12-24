@@ -1,5 +1,6 @@
 import { CaretDownIcon, CheckCircleIcon, CheckIcon, PaperPlaneTiltIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useSessao } from '@/ambiente/sessao'
@@ -17,6 +18,7 @@ import { agoraBpo, dataCurta, dataHora, hojeBpo, type EmpresaVista } from './dad
 import { nomeIntegranteS08a, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, prova, type ConviteApp } from './perfil-s08a'
 import { concorda, plural } from '@/lib/plural'
+import { aoCliente } from './envios-diretos'
 
 /** Passos da implantação da empresa no BPO (10, 3.3), na ordem do plano. */
 export const passosImplantacao: { id: string; rotulo: string; detalhe: string; quem: string }[] = [
@@ -202,6 +204,7 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
 /* ---------- 2. Termo de dados ---------- */
 
 function PassoTermo({ e, perfil, nome, feito, pode, onConcluir }: { e?: EmpresaVista; perfil: BpoPerfil; nome: string; feito: boolean; pode: boolean; onConcluir: (nota: string, colunas: Partial<BpoPerfil>) => void }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const loja = useLoja()
   const { usuario } = useSessao()
@@ -216,9 +219,11 @@ function PassoTermo({ e, perfil, nome, feito, pode, onConcluir }: { e?: EmpresaV
           <Button
             size="sm"
             className="w-fit rounded-full"
-            onClick={() =>
-              executar(() => gravarS08a(perfil.id, (s) => ({ ...s, termo: { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome } }), {}, { ferramenta: 'bpo.onboarding', texto: `Termo de dados enviado ao app de ${nome}` }), { sucesso: `Termo enviado ao app${socio ? ` de ${socio.nome}` : ''}` })
-            }
+            onClick={async () => {
+              const envio = aoCliente(perfil.cliente_id, (n) => `Oi, ${n}! Antes de começar o BPO financeiro de ${nome}, leia e aceite o termo de tratamento de dados: ele diz que o escritório é operador dos dados da empresa (LGPD). Está em Pendências, no app.`, { contato: socio?.nome, canal: 'app', por: usuario.nome, anexos: [{ nome: 'Termo de tratamento de dados.pdf', tipo: 'para aceitar' }] })
+              if (!(await enviarDireto('bpo.termo', { titulo: 'Enviar o termo de dados?', acao: 'Enviar o termo', envio }))) return
+              executar(() => gravarS08a(perfil.id, (s) => ({ ...s, termo: { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome } }), {}, { ferramenta: 'bpo.onboarding', texto: `Termo de dados enviado ao app de ${nome}` }), { sucesso: `Termo enviado${socio ? ` a ${socio.nome}` : ''}` })
+            }}
           >
             <PaperPlaneTiltIcon /> Enviar o termo pelo app
           </Button>

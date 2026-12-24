@@ -1,5 +1,6 @@
 import { ArrowSquareOutIcon, CheckCircleIcon, CircleDashedIcon, CircleHalfIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, EyeIcon, FileArchiveIcon, LockSimpleIcon, PaperPlaneTiltIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { registrarEnvio } from '@/ambiente/envios-registro'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
@@ -224,6 +225,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
   const [previa, setPrevia] = useState(false)
   const raiz = estado ? tarefas.find((t) => t.id === estado.raizId) : undefined
   const filhas = useMemo(() => (raiz ? tarefas.filter((t) => t.tarefa_pai_id === raiz.id).sort((a, b) => String(a.extras?.marco).localeCompare(String(b.extras?.marco), 'pt', { numeric: true })) : []), [tarefas, raiz])
+  const { enviarDireto } = useEnvioDireto()
   if (!estado || !raiz) return <GerarTrilha c={c} tipo="entrada" />
   const m = moldes[estado.molde]
   const feitas = filhas.filter((t) => t.status === 'concluida').length
@@ -278,10 +280,9 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 variant="ghost"
                 className="h-7 rounded-full"
                 disabled={!pendentesCliente.length}
-                onClick={() => {
-                  atualizar({ cliente: estado.cliente.map((x) => (x.recebido_em ? x : { ...x, cobrancas: x.cobrancas + 1 })) })
-                  fluxos.cobrar({ cliente: c.nome, setor: 'societario', texto: '', assunto: pendentesCliente.map((i) => i.item.toLowerCase()).join(', ') })
-                }}
+                onClick={() =>
+                  fluxos.cobrar({ cliente: c.nome, setor: 'societario', texto: '', assunto: pendentesCliente.map((i) => i.item.toLowerCase()).join(', '), depois: () => atualizar({ cliente: estado.cliente.map((x) => (x.recebido_em ? x : { ...x, cobrancas: x.cobrancas + 1 })) }) })
+                }
               >
                 <PaperPlaneTiltIcon /> Cobrar pelo CRM
               </Button>
@@ -334,7 +335,25 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 size="sm"
                 variant="ghost"
                 className="h-7 rounded-full"
-                onClick={() => {
+                onClick={async () => {
+                  const email = estado.anterior_email?.trim()
+                  const saiu = await enviarDireto('trilha.carta_anterior', {
+                    titulo: 'Reenviar a carta única?',
+                    acao: 'Reenviar',
+                    envio: {
+                      para: 'Contador anterior',
+                      canal: 'email',
+                      endereco: email || undefined,
+                      falta: email ? undefined : 'informar o e-mail do contador anterior, na trilha',
+                      setor: 'societario',
+                      cliente: c.nome,
+                      semConversa: true,
+                      por: usuario.nome,
+                      assunto: `Documentos de ${c.nome}`,
+                      texto: `Olá! Assumimos a contabilidade de ${c.nome}. Para concluir a passagem, ainda falta enviar:\n${estado.anterior.filter((x) => !x.recebido_em).map((x) => `· ${x.item}`).join('\n')}`,
+                    },
+                  })
+                  if (!saiu) return
                   atualizar({ anterior: estado.anterior.map((x) => (x.recebido_em ? x : { ...x, cobrancas: x.cobrancas + 1, ultima_carta: HOJE_ISO })) })
                   loja.registrar(usuario.nome, `Reenviou a carta única ao contador anterior de ${c.nome} (CIC-002)`)
                   loja.toast('Carta única reenviada ao contador anterior, com a lista do que falta.')
@@ -348,6 +367,8 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.anterior.length === 0 ? (
             <p className="text-muted-foreground text-sm">Sem contador anterior neste molde.</p>
           ) : (
+            <>
+            <Entrada className="mb-2 h-8" type="email" aria-label="E-mail do contador anterior" placeholder="E-mail do contador anterior" value={estado.anterior_email ?? ''} onChange={(e) => atualizar({ anterior_email: e.target.value })} />
             <ListaComTeto
               itens={estado.anterior}
               chave={(_, k) => String(k)}
@@ -363,6 +384,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 </div>
               )}
             />
+            </>
           )}
         </Secao>
       </div>

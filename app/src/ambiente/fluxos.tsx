@@ -1,6 +1,8 @@
-import { CheckCircleIcon, FileTextIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
+import { CheckCircleIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { definirItemDaRota, hashParaDestino, rotaAtual, useHash } from '@/nucleo/rotas'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
+import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import * as exemplo from '@/dados/exemplo'
 import type { PedidoNovaTarefa } from '@/dados/tipos'
@@ -8,6 +10,9 @@ import { useAparencia } from '@/hooks/useAparencia'
 import type { SetorIntegrante } from '@/theme/tipos'
 import type { ContatoCliente } from './clientes'
 import { abrirAprovacoes, filtroDoParametro } from './cartoes-aprovacao'
+import { useEnvioDireto } from './envio-direto'
+import { destinoDo } from './envios'
+import type { Envio } from './envios-registro'
 import { GavetaTrilha } from '@/telas/painel/trilha'
 import { FichaClienteGaveta } from '@/telas/painel/ficha-cliente'
 import { FichaTarefa } from '@/telas/tarefas/FichaTarefa'
@@ -32,6 +37,8 @@ interface PedidoCobrar {
   assunto?: string
   tarefa?: string
   anexo?: string
+  /** O que muda na tela de origem, só depois de enviado. */
+  depois?: () => void
 }
 interface PedidoPreparar {
   cliente: string
@@ -223,11 +230,26 @@ export function useConversaDe() {
   }
 }
 
+/** Sem endereço não sai: o que falta e o caminho até a ficha. */
+function FaltaNaFicha({ falta, ficha }: { falta: string; ficha?: string }) {
+  const fluxos = useFluxos()
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="min-w-0 wrap-anywhere">Não dá para enviar: falta {falta}.</span>
+      {ficha && (
+        <Button size="sm" variant="outline" className="rounded-full" onClick={() => fluxos.fichaCliente(ficha)}>
+          Abrir a ficha
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** Cobrar ou enviar ao cliente: vai para a conversa do CRM do setor, pelo contato com o assunto. */
 function GavetaCobrar({ p, onFechar }: { p: PedidoCobrar; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const conversaDe = useConversaDe()
+  const { mandar } = useEnvioDireto()
   const c = clientePorNome(p.cliente)
   const contatos = loja.fichaDe(c?.id)?.contatos ?? []
   const sugerido = contatoPorAssunto(contatos, assuntoDoSetor(p.setor))
@@ -239,6 +261,7 @@ function GavetaCobrar({ p, onFechar }: { p: PedidoCobrar; onFechar: () => void }
     p.texto ||
       (p.anexo ? `Oi, ${primeiro}! Segue ${p.anexo}. Qualquer dúvida, é só responder aqui.` : `Oi, ${primeiro}! Para seguirmos com ${p.assunto ?? 'a competência'}, precisamos de um retorno seu. Consegue nos enviar ainda esta semana?`),
   )
+  const envio: Envio = { ...destinoDo({ clienteId: c?.id, cliente: p.cliente, setor: p.setor, contato: contato || undefined, canal, exato: true }), texto: texto.trim(), anexos: p.anexo ? [{ nome: p.anexo, tipo: 'pdf' }] : undefined, por: usuario.nome }
   return (
     <GavetaFormulario
       aberta
@@ -246,10 +269,10 @@ function GavetaCobrar({ p, onFechar }: { p: PedidoCobrar; onFechar: () => void }
       titulo={p.anexo ? `Enviar a ${p.cliente}` : `Cobrar ${p.cliente}`}
       descricao="Vai pela conversa do setor no CRM, com o seu nome. A resposta do cliente volta para lá."
       acao="Enviar"
-      acaoDesabilitada={!texto.trim()}
+      acaoDesabilitada={!texto.trim() || !!envio.falta}
       onAcao={() => {
-        const conversa = conversaDe(p.cliente, p.setor, contato)
-        loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'atendente', autor: usuario.nome, canal, texto: texto.trim(), entrega: 'enviada', anexos: p.anexo ? [{ nome: p.anexo, tipo: 'pdf' }] : undefined })
+        const [conversa] = mandar('conversa.cobrar', envio)
+        p.depois?.()
         loja.statusConversa(conversa, 'aguardando_cliente')
         if (p.tarefa) loja.atualizarTarefa(p.tarefa, { status: 'aguardando_cliente' })
         loja.registrar(usuario.nome, `${p.anexo ? 'Enviou' : 'Cobrou'} ${contato} (${p.cliente})${p.assunto ? `: ${p.assunto}` : ''}`)
@@ -274,12 +297,10 @@ function GavetaCobrar({ p, onFechar }: { p: PedidoCobrar; onFechar: () => void }
           />
         )}
       </Campo>
-      {p.anexo && (
-        <p className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
-          <FileTextIcon className="size-4" /> {p.anexo}
-        </p>
-      )}
-      <Campo rotulo="Mensagem">{(id) => <CampoArea id={id} linhas={5} valor={texto} onMudar={setTexto} />}</Campo>
+      {/* O campo mostra a mensagem inteira: cresce com o texto. */}
+      <Campo rotulo="Mensagem">{(id) => <CampoArea id={id} linhas={Math.max(5, texto.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 42)), 0))} valor={texto} onMudar={setTexto} />}</Campo>
+      <OQueClienteRecebe envio={{ ...envio, texto: '' }} />
+      {envio.falta && <FaltaNaFicha falta={envio.falta} ficha={envio.ficha} />}
     </GavetaFormulario>
   )
 }
@@ -333,9 +354,16 @@ function GavetaPreparar({ p, onFechar }: { p: PedidoPreparar; onFechar: () => vo
 function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const conversaDe = useConversaDe()
+  const { mandar } = useEnvioDireto()
   const [conferi, setConferi] = useState(false)
   const [enviarCliente, setEnviarCliente] = useState(true)
+  const envio: Envio = {
+    ...destinoDo({ cliente: p.cliente, setor: p.setor }),
+    texto: `${p.documento} transmitido hoje.${p.valor ? ` A guia de ${p.valor} segue anexa.` : ' O recibo segue anexo.'}`,
+    anexos: [{ nome: `Recibo ${p.documento}.pdf`, tipo: 'recibo' }, ...(p.valor ? [{ nome: `Guia ${p.documento}.pdf`, tipo: 'guia' }] : [])],
+    por: usuario.nome,
+  }
+  const avisa = enviarCliente && !envio.falta
   return (
     <GavetaFormulario
       aberta
@@ -347,19 +375,7 @@ function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () =
       onAcao={() => {
         loja.registrar(usuario.nome, `Transmitiu ${p.documento} de ${p.cliente} (${p.orgao})`)
         if (p.tarefa) loja.atualizarTarefa(p.tarefa, { status: 'concluida', cartaoPendente: false, atrasada: false })
-        let conversa: string | undefined
-        if (enviarCliente) {
-          conversa = conversaDe(p.cliente, p.setor)
-          loja.mensagemCrm(conversa, {
-            tipo: 'mensagem',
-            de: 'atendente',
-            autor: usuario.nome,
-            canal: 'whatsapp',
-            texto: `${p.documento} transmitido hoje.${p.valor ? ` A guia de ${p.valor} segue anexa.` : ' O recibo segue anexo.'}`,
-            entrega: 'enviada',
-            anexos: [{ nome: `Recibo ${p.documento}.pdf`, tipo: 'pdf' }],
-          })
-        }
+        const [conversa] = avisa ? mandar('obrigacao.transmitir', envio) : []
         loja.toast(`${p.documento} de ${p.cliente} transmitido. Recibo salvo na pasta do cliente.`, conversa ? { modulo: 'crm', aba: 'conversas', conversa } : undefined, conversa ? 'Ver o envio ao cliente' : undefined)
         onFechar()
       }}
@@ -389,7 +405,9 @@ function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () =
         </div>
       </dl>
       <Interruptor ligado={conferi} onMudar={setConferi} rotulo="Conferi os valores" detalhe="Fica no evento com o seu nome." />
-      <Interruptor ligado={enviarCliente} onMudar={setEnviarCliente} rotulo="Enviar recibo e guia ao cliente" detalhe="Pela conversa do setor, ao contato com o assunto." />
+      <Interruptor ligado={avisa} desabilitado={!!envio.falta} onMudar={setEnviarCliente} rotulo={p.valor ? 'Enviar recibo e guia ao cliente' : 'Enviar o recibo ao cliente'} detalhe="Pela conversa do setor, ao contato com o assunto." />
+      {avisa && <OQueClienteRecebe envio={envio} />}
+      {envio.falta && <FaltaNaFicha falta={envio.falta} ficha={envio.ficha} />}
     </GavetaFormulario>
   )
 }

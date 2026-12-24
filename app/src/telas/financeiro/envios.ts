@@ -5,7 +5,7 @@ import { banco } from '@/nucleo/banco'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { linhasDoMes } from './cartoes'
 import type { AcaoCartao } from './dados'
-import { centavos, dataCurta, dataLonga, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
+import { centavos, dataCurta, dataLonga, HOJE, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
 import { reguaPadrao } from '@/nucleo/semente/s07'
 import { plural } from '@/lib/plural'
 
@@ -156,3 +156,25 @@ registrar('propor_avulso', (a) => {
   const p = para(av.cliente_id, { canal: 'app' })
   return { ...p, texto: `Oi, ${p.nome}! Temos uma proposta de serviço: ${av.descricao}, por ${brl(av.valor)}. Com o seu aceite, entra na próxima fatura.` }
 })
+
+/* ---------- Envios diretos (sem cartão) ---------- */
+
+export const envioRecibo = (c: Cobranca, valor: number, data: string): Envio => {
+  const p = para(c.cliente_id)
+  return { ...p, texto: `Oi, ${p.nome}! Recebemos o pagamento de ${brl(valor)} da ${c.numero}, em ${dataCurta(data)}. Segue o recibo.`, anexos: [{ nome: `Recibo ${c.numero}.pdf`, tipo: 'recibo' }] }
+}
+
+export const envioNaoLocalizado = (c: Cobranca): Envio => {
+  const p = para(c.cliente_id)
+  return { ...p, texto: `Oi, ${p.nome}! Não localizamos no extrato o pagamento da ${c.numero}, de ${brl(c.valor)}. Pode mandar o comprovante por aqui?` }
+}
+
+export function envioPixAutomatico(clienteId: string, valor: number, dia: number): Envio {
+  const p = para(clienteId, { canal: 'app' })
+  return { ...p, ...comModelo('Oi, {{contato}}! Que tal pagar os honorários de {{valor}} por Pix Automático, todo dia {{dia}}? A autorização é sua, no aplicativo do seu banco.', { contato: p.nome, valor: brl(valor), dia: String(dia) }) }
+}
+
+export const envioContestacao = (c: Cobranca): Envio => {
+  const p = para(c.cliente_id)
+  return { ...p, texto: `Oi, ${p.nome}! Recebemos a sua contestação da ${c.numero}, de ${brl(c.valor)}. A cobrança fica parada até ${dataCurta(somarDias(HOJE, 10))}, enquanto conferimos.` }
+}

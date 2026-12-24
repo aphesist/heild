@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, StarIcon, WarningIcon } from '@phosphor-icons/react'
 import { comIdDeContato, type ContatoCliente, type FichaCliente, type PreferenciaEntrega, type ServicoFicha } from '@/ambiente/clientes'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { rotuloSetorCurto, useSessao } from '@/ambiente/sessao'
@@ -460,6 +462,7 @@ function ContatoNovo({ nomes, onIncluir, onCancelar }: { nomes: string[]; onIncl
 function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; contatos: ContatoCliente[]; edita: boolean }) {
   const loja = useLoja()
   const { usuario } = useSessao()
+  const { enviarDireto } = useEnvioDireto()
   const empresa = empresasBpo.find((e) => e.clienteId === clienteId)
   const aceitas = loja.estado.bpoAlcadas[clienteId]
   const vigente = aceitas ? { ...empresa?.alcadas, ...aceitas } : empresa?.alcadas
@@ -512,7 +515,15 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
               size="sm"
               className="rounded-full"
               disabled={!!erro}
-              onClick={() => {
+              onClick={async () => {
+                const p = destinoDo({ clienteId, setor: 'bpo_financeiro', contato: aprovador?.nome, canal: 'app' })
+                const limites = contatos.filter((c) => Number(pessoas[c.nome]) > 0).map((c) => `${c.nome}, até ${brl(Number(pessoas[c.nome]))}`)
+                const saiu = await enviarDireto('ficha.propor_alcada', {
+                  titulo: 'Propor esta alçada ao cliente?',
+                  acao: 'Propor ao cliente',
+                  envio: { ...p, texto: `Oi, ${p.nome}! O escritório propõe novos limites de pagamento: até ${brl(n1)}, uma aprovação; até ${brl(n2)}, com o sócio; acima disso, duas pessoas. Janela: ${janela}.${limites.length ? ` Quem aprova: ${limites.join('; ')}.` : ''} Só vale depois que você aceitar no app.`, por: usuario.nome },
+                })
+                if (!saiu) return
                 loja.proporAlcada(clienteId, { faixa1: n1, faixa2: n2, janela, pessoas: Object.fromEntries(Object.entries(pessoas).map(([k, v]) => [k, Number(v) || 0])), por: usuario.nome })
                 registrar(`${usuario.nome} propôs alçada de pagamento (até ${brl(n1)} · até ${brl(n2)} · ${janela}); vale depois do aceite no app`, 'ficha.atualizar', { cliente_id: clienteId })
                 loja.toast(`Proposta enviada ao app. Vale quando ${aprovador?.nome ?? 'o sócio aprovador'} aceitar.`)

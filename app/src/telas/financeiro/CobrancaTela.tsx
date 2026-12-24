@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, CalendarCheckIcon, CheckIcon, CopyIcon, FileArrowUpIcon, HandCoinsIcon, LinkIcon, MagnifyingGlassIcon, PauseIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
@@ -17,6 +18,7 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Nume
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
+import { envioContestacao, envioNaoLocalizado, envioPixAutomatico, envioRecibo } from './envios'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
@@ -256,6 +258,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
 
 /** S07-A14 a A19, A22, A23 · Fatura aberta: linhas, notas, parcelas, régua, histórico e as ações (as irreversíveis por cartão). */
 function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode: boolean; onFechar: () => void }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const confirmar = useConfirmar()
   const integrante = useIntegranteFin()
@@ -283,7 +286,9 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
       onSelecionar: async () => {
         if (c.regua_pausada_ate) return executar(() => repos.cobrancas.anotar(c.id, `${usuario.nome} retomou a régua`, { regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua retomada.' })
         const motivo = await confirmar({ titulo: 'Pausar a régua desta fatura?', descricao: 'O cliente contestou (no app ou na conversa). A régua para até alguém resolver; a contestação vira tarefa do Financeiro.', acao: 'Pausar', exigirMotivo: true, rotuloMotivo: 'O que o cliente contestou' })
-        if (typeof motivo === 'string') executar(() => repos.cobrancas.anotar(c.id, `Régua pausada por contestação: ${motivo}`, { regua_pausada_ate: somarDias(HOJE, 10), regua_pausa_motivo: `contestação: ${motivo}` }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua pausada por 10 dias; o cliente foi avisado.' })
+        if (typeof motivo !== 'string') return
+        if (!(await enviarDireto('cobranca.contestacao', { titulo: 'Pausar e avisar o cliente?', detalhe: 'A régua fica parada por 10 dias.', acao: 'Pausar e avisar', envio: envioContestacao(c) }))) return
+        executar(() => repos.cobrancas.anotar(c.id, `Régua pausada por contestação: ${motivo}`, { regua_pausada_ate: somarDias(HOJE, 10), regua_pausa_motivo: `contestação: ${motivo}` }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua pausada por 10 dias; o cliente foi avisado.' })
       },
     },
     {
@@ -320,7 +325,8 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         <PagamentoFora
           c={c}
           onFechar={() => setModal(null)}
-          onSalvar={(valor, data, comprovante) => {
+          onSalvar={async (valor, data, comprovante) => {
+            if (!(await enviarDireto('cobranca.recibo', { titulo: 'Registrar o pagamento e enviar o recibo?', acao: 'Registrar e enviar', envio: envioRecibo(c, valor, data) }))) return
             const ok = executar(() => {
               repos.recebimentos.criar({ cobranca_id: c.id, valor, pago_em: data, meio: 'fora do provedor', tarifa: 0, pagador: fin.nomeCliente(c.cliente_id), origem: 'manual', situacao: 'confirmado', comprovante })
               for (const p of parcelas.filter((x) => x.situacao === 'aberta')) repos.parcelas.atualizar(p.id, { situacao: 'paga' })
@@ -452,6 +458,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
 }
 
 function ConfirmarInformado({ fin, c }: { fin: Fin; c: Cobranca }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const { usuario } = useSessao()
   const rec = fin.recebimentos.find((r) => r.cobranca_id === c.id && r.situacao === 'informado')
@@ -476,12 +483,13 @@ function ConfirmarInformado({ fin, c }: { fin: Fin; c: Cobranca }) {
           size="sm"
           variant="outline"
           className="rounded-full"
-          onClick={() =>
+          onClick={async () => {
+            if (!(await enviarDireto('cobranca.nao_localizado', { titulo: 'Avisar que o pagamento não foi localizado?', detalhe: 'A régua volta a correr.', acao: 'Avisar o cliente', envio: envioNaoLocalizado(c) }))) return
             executar(() => {
               repos.recebimentos.atualizar(rec.id, { situacao: 'nao_localizado' }, { texto: 'Pagamento informado não localizado no extrato' })
               return repos.cobrancas.anotar(c.id, 'Pagamento não localizado: a régua retomou e o cliente recebeu "não localizamos seu pagamento"', { regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'recebimento.vincular' })
             }, { sucesso: 'Régua retomada; o cliente foi avisado.' })
-          }
+          }}
         >
           Não localizado
         </Button>
@@ -799,13 +807,17 @@ function Provedor({ fin }: { fin: Fin }) {
   const p = fin.politica?.provedor
   if (!p) return null
   const semPixAuto = fin.contratos.filter((c) => c.meio_pagamento === 'boleto' && c.situacao === 'ativo')
+  const { enviarDireto } = useEnvioDireto()
   const convidar = async () => {
+    const convites = semPixAuto.map((c) => ({ ...c, envio: envioPixAutomatico(c.cliente_id, c.total, c.dia_vencimento) }))
+    if (!(await enviarDireto('cobranca.convite_pix', { titulo: `Convidar ${plural(convites.length, 'cliente', 'clientes')} para o Pix Automático?`, acao: 'Enviar os convites', envio: convites.map((x) => x.envio) }))) return
+    const recebem = convites.filter((x) => !x.envio.falta)
     setEstado({ s: 'indo' })
     try {
       let fonte = ''
-      for (const c of semPixAuto) fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
-      setEstado({ s: 'ok', n: semPixAuto.length, fonte })
-      for (const c of semPixAuto) executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático enviado a ${c.cliente} pelo app` }))
+      for (const c of recebem) fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
+      setEstado({ s: 'ok', n: recebem.length, fonte })
+      for (const c of recebem) executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático enviado a ${c.cliente} pelo app` }))
     } catch (e) {
       setEstado({ s: 'erro', erro: e instanceof Error ? e.message : String(e) })
     }
@@ -829,7 +841,7 @@ function Provedor({ fin }: { fin: Fin }) {
           </Button>
           {estado.s === 'ok' && (
             <>
-              <span className="text-sm">{plural(estado.n ?? 0, 'convite enviado', 'convites enviados')} pelo app; a autorização é do cliente, no banco dele.</span>
+              <span className="text-sm">{plural(estado.n ?? 0, 'convite enviado', 'convites enviados')} ; a autorização é do cliente, no banco dele.</span>
               <SeloDemonstracao fonte={estado.fonte} />
             </>
           )}

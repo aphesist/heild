@@ -203,7 +203,7 @@ export function useEfeitosS03() {
     }
     const d = p.dados as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
     // O que sai é o que o cartão mostrou (`envios.ts`); devolve a conversa em que entrou.
-    const mandar = () => enviarDoCartao(loja, id)[0]
+    const mandarOMostrado = () => enviarDoCartao(loja, id)[0]
     const documento = (nome: string, pasta: string[], tipo: Parameters<typeof loja.adicionarDocumento>[0]['tipo'], visivel = true) =>
       cli && loja.adicionarDocumento({ nome, clienteId: cli.id, pasta, tipo, competencia: COMPETENCIA, origem: 'gerado_plataforma', conector: 'a1', tamanho: '180 KB', quando: 'hoje', por: `${quem} (aprovou)`, forcarVisivel: visivel, entregas: visivel ? [{ quem: 'app do cliente', acao: 'enviado', quando: hojeCurto() }] : undefined })
 
@@ -257,7 +257,7 @@ export function useEfeitosS03() {
         fiscal((x) => ({ ...x, guias: { ...x.guias, ...Object.fromEntries(ids.map((g) => [g, { ...x.guias[g], enviada: true }])) } }))
         const nomes = (d.nomes as string[]) ?? []
         nomes.forEach((n) => documento(n, ['Entregáveis', 'Fiscal'], 'guia'))
-        const cv = mandar()
+        const cv = mandarOMostrado()
         loja.registrar(quem, `Aprovou${sufixo} o envio de ${plural(nomes.length, 'guia', 'guias')} a ${p.cliente} (FIS-031)`)
         loja.toast(`Guias enviadas a ${p.cliente}. O registro de entrega mostra quando abrirem.`, cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
         return true
@@ -269,7 +269,7 @@ export function useEfeitosS03() {
           vezes = (x.guias[g]?.cobrancas ?? (d.cobrancas as number) ?? 0) + 1
           return { ...x, guias: { ...x.guias, [g]: { ...x.guias[g], cobrancas: vezes } } }
         })
-        const cv = mandar()
+        const cv = mandarOMostrado()
         if (vezes >= 3) loja.avisar({ para: [], tipo: 'prazo', setor: 'fiscal', titulo: `3ª cobrança sem pagamento: ${d.tributo}`, detalhe: `${p.cliente}: a régua avisa o dono da carteira`, destino: { modulo: 'painel', aba: 'fiscal', cliente: cli?.id } })
         loja.registrar(quem, `Aprovou${sufixo} a cobrança da guia ${d.tributo} (${vezes}ª) · ${p.cliente} (FIS-032)`)
         loja.toast(`Cobrança enviada (${vezes}ª).${vezes >= 3 ? ' O dono da carteira foi avisado.' : ''}`, cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
@@ -284,7 +284,7 @@ export function useEfeitosS03() {
       }
       case 'fiscal.resumo.enviar': {
         fiscal((x) => ({ ...x, resumo: 'enviado' }))
-        const cv = mandar()
+        const cv = mandarOMostrado()
         loja.registrar(quem, `Aprovou${sufixo} o resumo fiscal de ${COMPETENCIA} · ${p.cliente} (FIS-033)`)
         loja.toast('Resumo do mês enviado ao cliente.', cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
         return true
@@ -309,7 +309,7 @@ export function useEfeitosS03() {
       }
       case 'contabil.perguntar':
       case 'contabil.cobrar': {
-        const cv = mandar()
+        const cv = mandarOMostrado()
         if (p.acao === 'contabil.cobrar') contabil((x) => ({ ...x, cobrancas: { ...x.cobrancas, ...Object.fromEntries(((d.itens as string[]) ?? []).map((i) => [i, (x.cobrancas[i] ?? 0) + 1])) } }))
         loja.registrar(quem, `Aprovou${sufixo} ${p.acao === 'contabil.cobrar' ? 'a cobrança dos documentos' : 'a pergunta sobre lançamentos'} · ${p.cliente}`)
         loja.toast(p.acao === 'contabil.cobrar' ? 'Cobrança enviada pela régua “Documentos da competência”.' : 'Pergunta enviada. Quando o cliente responder, o Contábil classifica sozinho.', cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
@@ -320,7 +320,7 @@ export function useEfeitosS03() {
         const campo = p.acao === 'contabil.declaracao.enviar' ? 'declaracoes' : 'relatorios'
         contabil((x) => ({ ...x, [campo]: { ...x[campo], [d.relId]: { ...x[campo][d.relId], situacao: 'enviado', quando: hojeCurto() } } }))
         documento(`${d.nome}.pdf`, ['Entregáveis', 'Contábil'], p.acao === 'contabil.declaracao.enviar' ? 'outro' : 'balancete')
-        const cv = mandar()
+        const cv = mandarOMostrado()
         loja.registrar(quem, `Aprovou${sufixo} o envio de “${d.nome}” a ${p.cliente}${d.assinado ? ' (assinatura conferida)' : ''}`)
         loja.toast(`“${d.nome}” enviado; já aparece no app do cliente.`, cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
         return true
@@ -332,7 +332,7 @@ export function useEfeitosS03() {
           pareceres: [{ id: `pn-${Date.now()}`, titulo: d.titulo, data: new Date().toLocaleDateString('pt-BR'), base: `base de ${ddmm(HOJE)}`, versao: 1, citacoes: d.citacoes ?? 0 }, ...x.pareceres],
         }))
         documento(`Parecer · ${d.titulo}.pdf`, ['Consultoria', 'Pareceres'], 'parecer')
-        const cv = mandar()
+        const cv = mandarOMostrado()
         loja.registrar(quem, `Aprovou${sufixo} o envio do parecer “${d.titulo}” a ${p.cliente} (CON-002)`)
         loja.toast('Parecer enviado: virou documento no app do cliente.', cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
         return true
@@ -340,7 +340,7 @@ export function useEfeitosS03() {
       case 'consultoria.estudo.enviar': {
         consult((x) => ({ ...x, estudos: { ...x.estudos, [d.estudo]: 'enviado' } }))
         documento(`${d.titulo}.pdf`, ['Consultoria'], 'relatorio')
-        mandar()
+        mandarOMostrado()
         loja.registrar(quem, `Aprovou${sufixo} o envio de “${d.titulo}” a ${p.cliente}`)
         loja.toast(`“${d.titulo}” enviado ao cliente.`)
         return true

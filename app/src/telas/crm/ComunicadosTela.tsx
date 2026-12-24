@@ -2,7 +2,6 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
-import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type ReactNode } from 'react'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -11,9 +10,9 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '
 import { comunicados as iniciais, reguas as reguasIniciais, segmentoExemplo as seg, type Comunicado, type Regua } from '@/dados/crm'
 import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
-import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
+import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto, useReenviarComunicado } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
-import { concorda, plural } from '@/lib/plural'
+import { plural } from '@/lib/plural'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -241,6 +240,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
 const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque' | 'secondary'> = { enviado: 'sucesso', agendado: 'outline', 'em aprovação': 'destaque', rascunho: 'secondary' }
 
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
+  const reenviar = useReenviarComunicado()
   const pct = (n?: number) => (n != null && c.destinatarios ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
@@ -286,9 +286,9 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           </Button>
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
-          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${concorda(c.falhas ?? 0, 'ao', 'aos')} ${plural(c.falhas ?? 0, 'contato', 'contatos')} em que o WhatsApp falhou.`}>
+          <Button size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" onClick={() => void reenviar(c)}>
             {c.falhas === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${c.falhas}`}
-          </BotaoFeito>
+          </Button>
         )}
       </div>
     </article>
@@ -430,7 +430,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
         </div>
       </Linha>
 
-      {exemplos && (
+      {(exemplos || aprovando) && (
         <div className="grid gap-2 sm:grid-cols-3">
           {seg.exemplos.map((e) => (
             <div key={e.nome} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">

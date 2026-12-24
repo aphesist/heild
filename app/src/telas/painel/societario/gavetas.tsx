@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
+import { type Envio } from '@/ambiente/envios-registro'
 import { useLoja } from '@/ambiente/loja'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { useSessao } from '@/ambiente/sessao'
 import { EstadoErro, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
@@ -286,6 +290,9 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
   const [i, setI] = useState(0)
   const [validade, setValidade] = useState('2031-11')
   const o = orgaos[i]
+  const { mandar } = useEnvioDireto()
+  const p = destinoDo({ clienteId: cliente.id, setor: 'societario', canal: 'app' })
+  const envio: Envio = { ...p, texto: `Oi, ${p.nome}! Para ${cliente.nome}, precisamos de: ${o.servico} (${o.orgao}). O passo a passo:\n${o.passos.split(' › ').map((x, k) => `${k + 1}. ${x}`).join('\n')}` }
   return (
     <GavetaFormulario
       aberta
@@ -293,19 +300,21 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
       titulo={registrarFora ? 'Registrar procuração fora da RFB' : 'Pedir procuração ou acesso'}
       descricao={registrarFora ? 'Procuração já feita em outro órgão: fica registrada com a validade (sem guardar o conteúdo).' : 'Vira pendência no app do cliente com o passo a passo; a régua cobra até chegar. O Atendimento faz o pedido.'}
       acao={registrarFora ? 'Registrar' : 'Pedir ao cliente'}
+      acaoDesabilitada={!registrarFora && !!envio.falta}
       onAcao={() => {
         if (registrarFora) {
           colAcessos.criar({ cliente_id: cliente.id, orgao: o.orgao, servico: o.servico, validade, situacao: 'confirmada', fora_rfb: true }, { texto: `${usuario.nome} registrou procuração ${o.orgao} de ${cliente.nome} até ${validade}` })
           loja.toast(`Procuração ${o.orgao} registrada até ${validade}.`)
           return onFechar()
         }
+        mandar('societario.pedir_acesso', envio)
         trabalhar({
           setor: 'gestao_atendimento',
           titulo: `Pedir ${o.servico}`,
           cliente: cliente.nome,
           clienteId: cliente.id,
           atividade: 'SOC-014',
-          etapas: ['Escolhendo quem recebe o assunto societário', 'Escrevendo o passo a passo em linguagem simples', 'Publicando a pendência no app e ligando a régua'],
+          etapas: ['Publicando a pendência no app', 'Ligando a régua'],
           seg: 0.8,
           texto: `Pedi ${o.servico.toLowerCase()} a ${cliente.nome} pelo app, com o passo a passo. A régua cobra em 2, 5 e 10 dias; quando a procuração aparecer, o Societário confirma sozinho.`,
           aoTerminar: () => {
@@ -322,14 +331,10 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
       {registrarFora ? (
         <Campo rotulo="Validade (mês/ano)">{(id) => <CampoTexto id={id} tipo="month" valor={validade} onMudar={setValidade} />}</Campo>
       ) : (
-        <div className="bg-sunken rounded-md p-3 text-sm">
-          <p className="mb-1 font-medium">Passo a passo que o cliente vê no app</p>
-          <ol className="text-muted-foreground list-decimal pl-4">
-            {o.passos.split(' › ').map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ol>
-        </div>
+        <>
+          <OQueClienteRecebe envio={envio} />
+          {envio.falta && <p className="text-xs">Não dá para enviar: falta {envio.falta}.</p>}
+        </>
       )}
     </GavetaFormulario>
   )

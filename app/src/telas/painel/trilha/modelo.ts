@@ -172,6 +172,8 @@ export interface EstadoTrilha {
   cliente: { item: string; marco: string; pedido_em: string; recebido_em?: string; cobrancas: number }[]
   anterior: { item: string; pedido_em: string; recebido_em?: string; cobrancas: number; ultima_carta?: string }[]
   capturaXml?: number
+  /** E-mail do contador anterior, para a carta única. */
+  anterior_email?: string
   saida?: { motivo: string; data: string; corte: string; aviso: string; sucessor?: string; sucessor_email?: string }
   clientePrecisa?: { item: string; feito?: boolean }[]
   revogacoes?: { codigo: string; item: string; feito_por?: string; em?: string }[]

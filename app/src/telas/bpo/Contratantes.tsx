@@ -1,7 +1,10 @@
 import { ArrowRightIcon, BellRingingIcon, BuildingsIcon, CheckIcon, EyeIcon, FileTextIcon, LockSimpleIcon, PaperPlaneTiltIcon, PlusIcon, RobotIcon, ScalesIcon, SignOutIcon, UploadSimpleIcon, UserPlusIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { oQueFalta } from '@/ambiente/envios'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EdicaoEmLinha, EstadoVazio, ListaComTeto, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -18,6 +21,7 @@ import { Falta, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra,
 import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
+import { aoConvidado, aosConvidados, textoConvite } from './envios-diretos'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
@@ -371,6 +375,7 @@ export function ConversaContratante({ c, lado, nome }: { c: ContratanteVista; la
 }
 
 function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id: string) => void }) {
+  const { enviarDireto } = useEnvioDireto()
   const { usuario } = useSessao()
   const pedir = usePedirS08d()
   const cobrando = useTrabalhandoS08d('cobrar_bola')
@@ -388,17 +393,19 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
             variant="ghost"
             className="rounded-full"
             disabled={cobrando}
-            onClick={() =>
+            onClick={async () => {
+              const envio = aosConvidados(c, (n) => `Oi, ${n}! Estes pedidos estão esperando vocês ou o cliente final:\n${paradas.map((f) => `· ${f.texto}${f.cliente_final ? ` (${f.cliente_final})` : ''}`).join('\n')}\nEles estão no portal.`)
+              if (!(await enviarDireto('bpo.cobrar_contratante', { titulo: `Cobrar ${c.nome}?`, acao: 'Cobrar', envio }))) return
               pedir({
                 integrante: 'i-atendimento',
                 titulo: `Cobrar a bola parada com ${c.nome}`,
                 cliente: c.nome,
-                inicio: `Vou lembrar ${c.nome} do que está com eles ou com o cliente final, no tom do contratante.`,
-                etapas: ['Separando o que está parado e há quanto tempo', 'Escrevendo o lembrete no tom do contratante', 'Enviando pelo portal'],
+                inicio: `O lembrete a ${c.nome} saiu. Vou anotar em cada pedido.`,
+                etapas: ['Anotando a cobrança em cada pedido'],
                 fim: { texto: `Lembrei ${c.nome} de ${plural(paradas.length, 'item', 'itens')}. O SLA continua pausado até a resposta.`, aviso: `Atendimento cobrou ${c.nome}` },
                 efeito: { tipo: 'cobrar_bola', subinquilinoId: c.id },
               })
-            }
+            }}
           >
             <RobotIcon /> {cobrando ? 'Atendimento cobrando…' : `Cobrar a bola parada (${paradas.length})`}
           </Button>
@@ -600,7 +607,10 @@ function useEnviarAoRt(c: ContratanteVista) {
 
 function GavetaRevisao({ c, f, onFechar }: { c: ContratanteVista; f: BpoItemFila; onFechar: () => void }) {
   const enviar = useEnviarAoRt(c)
+  const { mandar } = useEnvioDireto()
   const [resumo, setResumo] = useState((f.extras?.resumo as string | undefined) ?? '')
+  const envio = aosConvidados(c, (n) => `Oi, ${n}! “${f.texto}”, de ${f.cliente_final}, está no portal para a sua revisão. O que mudou: ${resumo.trim()}`, { papel: 'responsavel_tecnico' })
+  const falta = oQueFalta(envio)
   return (
     <GavetaFormulario
       aberta
@@ -608,15 +618,18 @@ function GavetaRevisao({ c, f, onFechar }: { c: ContratanteVista; f: BpoItemFila
       titulo={`Mandar à revisão · ${f.texto}`}
       descricao={`${f.cliente_final} · transferência ${c.transferencia}: transmitir só depois do "pode transmitir" do responsável técnico do contratante.`}
       acao="Mandar ao responsável técnico"
-      acaoDesabilitada={!resumo.trim()}
+      acaoDesabilitada={!resumo.trim() || !!falta}
       onAcao={() => {
-        if (enviar(f, resumo.trim())) onFechar()
+        if (!enviar(f, resumo.trim())) return
+        mandar('bpo.revisao_rt', envio)
+        onFechar()
       }}
     >
       <Campo rotulo="Resumo do que mudou" ajuda="O RT lê isto antes de aprovar. Vai ligado à entrega por hash.">
         {(id) => <CampoArea id={id} valor={resumo} onMudar={setResumo} linhas={4} placeholder="Ex.: receita de outubro R$ 84 mil (setembro R$ 79 mil); anexo III; sem retenção" />}
       </Campo>
-      <Falta itens={[!resumo.trim() && 'o resumo']} />
+      <OQueClienteRecebe envio={envio} />
+      <Falta itens={[!resumo.trim() && 'o resumo', falta]} />
     </GavetaFormulario>
   )
 }
@@ -776,6 +789,7 @@ function CalendarioEntregas({ contratantes, mae }: { contratantes: ContratanteVi
 
 /** Aprovações na frente entre escritórios: revisões do responsável técnico, "pode transmitir" (BPO-005). */
 function RevisoesContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id: string) => void }) {
+  const { enviarDireto } = useEnvioDireto()
   const tFila = useTabela('bpo_item_fila')
   const revisoes = c.fila.filter((f) => f.tipo === 'revisao')
   const decididas = useMemo(() => tFila.filter((f) => f.subinquilino_id === c.id && f.tipo === 'revisao' && f.situacao === 'resolvido'), [tFila, c.id])
@@ -810,9 +824,10 @@ function RevisoesContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (
                     size="sm"
                     variant="outline"
                     className="w-fit rounded-full"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (!(await enviarDireto('bpo.lembrar_rt', { titulo: 'Lembrar o responsável técnico?', acao: 'Enviar o lembrete', envio: aosConvidados(c, (n) => `Oi, ${n}! “${f.texto}”, de ${f.cliente_final}, ainda espera a sua revisão no portal. Prazo legal: ${quando(f.prazo_legal ?? f.prazo)}.`, { papel: 'responsavel_tecnico' }) }))) return
                       eventoBpo(banco, `Lembrete ao responsável técnico de ${c.nome}: ${f.texto}`, null)
-                      loja.toast(`Lembrete enviado a ${rt?.nome ?? 'o responsável técnico'} no portal`)
+                      loja.toast(`Lembrete enviado a ${rt?.nome ?? 'o responsável técnico'}`)
                     }}
                   >
                     <BellRingingIcon /> Lembrar o RT
@@ -853,7 +868,11 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
   const pode = usePode('bpo.relatorio_mensal')
   const [ver, setVer] = useState<string | null>(null)
   const umSo = contratantes.length === 1
-  const fechar = (c: ContratanteVista, id: string) => executar(() => repos.bpo.entregas.atualizar(id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Relatório de outubro enviado a ${c.nome}, com a marca dele` }), { sucesso: `Relatório no portal de ${c.nome}` })
+  const { enviarDireto } = useEnvioDireto()
+  const fechar = async (c: ContratanteVista, id: string) => {
+    if (!(await enviarDireto('bpo.relatorio_contratante', { titulo: `Fechar e enviar o relatório a ${c.nome}?`, acao: 'Fechar e enviar', envio: aosConvidados(c, (n) => `Oi, ${n}! O relatório de outubro de ${c.nome} está no portal.`, { anexos: [{ nome: `Relatório ${c.nome} 10-2026.pdf`, tipo: 'relatorio' }] }) }))) return
+    executar(() => repos.bpo.entregas.atualizar(id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Relatório de outubro enviado a ${c.nome}, com a marca dele` }), { sucesso: `Relatório no portal de ${c.nome}` })
+  }
   const garantir = (c: ContratanteVista) => c.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR) ?? executar(() => repos.bpo.entregas.criar({ subinquilino_id: c.id, competencia: COMPETENCIA_FECHAR, tipo: 'relatorio_contratante', situacao: 'pendente' }))
   const aberto = contratantes.find((c) => c.id === ver)
   return (
@@ -1142,6 +1161,7 @@ function EncerrarContratante({ c, onFechar }: { c: ContratanteVista; onFechar: (
 
 /** Configuração entre escritórios (S08-A39, A45, A46): contrato, escopo, suboperadores, procurações, marca, convidados e teto, modo de contato, procedimentos, trilha e saída. */
 function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: { contratantes: ContratanteVista[]; contratante?: ContratanteVista; onContexto: (id: string) => void; onPortal: (id: string) => void }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const confirmar = useConfirmar()
   const loja = useLoja()
@@ -1295,7 +1315,8 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
                           size="sm"
                           variant="ghost"
                           className="rounded-full"
-                          onClick={() => {
+                          onClick={async () => {
+                            if (!(await enviarDireto('bpo.reenviar_convite', { titulo: `Reenviar o convite a ${g.nome}?`, acao: 'Reenviar', envio: aoConvidado(c, g, textoConvite(c, g.nome, rotuloPapel(g.papel))) }))) return
                             eventoBpo(banco, `Convite reenviado a ${g.nome} (${c.nome})`, null, 'bpo.convidado.convidar')
                             loja.toast(`Convite reenviado a ${g.email}, com a marca de ${c.nome}`)
                           }}
@@ -1304,7 +1325,7 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
                         </Button>
                       )}
                       {pode && g.situacao === 'desativado' && (
-                        <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'convidado' }, { texto: `Reativou o convite de ${g.nome} (${c.nome})` }), { sucesso: 'Convite reenviado' })}>
+                        <Button size="sm" variant="ghost" className="rounded-full" onClick={async () => (await enviarDireto('bpo.reativar_convite', { titulo: `Reativar o convite de ${g.nome}?`, acao: 'Reenviar o convite', envio: aoConvidado(c, g, textoConvite(c, g.nome, rotuloPapel(g.papel))) })) && executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'convidado' }, { texto: `Reativou o convite de ${g.nome} (${c.nome})` }), { sucesso: 'Convite reenviado' })}>
                           Reativar
                         </Button>
                       )}
@@ -1369,6 +1390,8 @@ function ConvidarPessoa({ c, onFechar, onConvidou }: { c: ContratanteVista; onFe
   const executar = useAcao()
   const [r, setR] = useState({ nome: '', email: '', papel: 'equipe' as 'equipe' | 'responsavel_tecnico' | 'socio' })
   const repetido = c.convidados.some((g) => g.email.toLowerCase() === r.email.trim().toLowerCase())
+  const { mandar } = useEnvioDireto()
+  const envio = aoConvidado(c, { nome: r.nome.trim() || 'Convidado', email: r.email.trim() || 'falta o e-mail' }, textoConvite(c, r.nome.trim() || '…', rotuloPapel(r.papel)))
   return (
     <GavetaFormulario
       aberta
@@ -1380,6 +1403,7 @@ function ConvidarPessoa({ c, onFechar, onConvidou }: { c: ContratanteVista; onFe
       onAcao={() => {
         const ok = executar(() => repos.bpo.convidados.criar({ subinquilino_id: c.id, nome: r.nome.trim(), email: r.email.trim(), papel: r.papel, situacao: 'convidado' }, { texto: `Convidou ${r.nome.trim()} para o portal de ${c.nome}` }))
         if (ok) {
+          mandar('bpo.convidar', envio)
           if (r.papel === 'responsavel_tecnico' && c.situacao === 'entrada') repos.bpo.subinquilinos.atualizar(c.id, { extras: { ...c.extras, entrada: { ...(c.extras?.entrada as object), [passosEntrada[5]]: true } } })
           onConvidou(r.nome.trim())
           onFechar()
@@ -1404,6 +1428,7 @@ function ConvidarPessoa({ c, onFechar, onConvidou }: { c: ContratanteVista; onFe
           />
         )}
       </Campo>
+      <OQueClienteRecebe envio={envio} />
       <Falta itens={[!r.nome.trim() && 'o nome', !r.email.trim() ? 'o e-mail' : (repetido || !/^\S+@\S+\.\S+$/.test(r.email)) && 'corrigir o e-mail']} />
     </GavetaFormulario>
   )

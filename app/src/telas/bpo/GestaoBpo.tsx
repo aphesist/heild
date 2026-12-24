@@ -1,6 +1,7 @@
 import { concorda } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
@@ -24,6 +25,7 @@ import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useC
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
 import { COMPETENCIA_FECHAR, RelatorioEmpresa, resumoPadraoEmpresa, rotuloCompetencia } from './RelatorioBpo'
+import { aoCliente, fechamentoAoCliente } from './envios-diretos'
 
 const PRECO_EXCEDENTE = 2.5
 export const glosaDe = (v?: BpoVolume, unidade = 'lançamentos') => (v?.contestacoes ?? []).filter((c) => c.situacao === 'aceita' && c.unidade === unidade).reduce((s, c) => s + c.quantidade, 0)
@@ -92,6 +94,7 @@ export const rotuloDeptoG: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal'
  * amostra sorteada (BPO-013).
  */
 export function EntregasBpoTela({ empresa }: PropsBpo) {
+  const { enviarDireto } = useEnvioDireto()
   const { empresas } = useBpo()
   const loja = useLoja()
   const executar = useAcao()
@@ -108,9 +111,12 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
   const docDe = (e: EmpresaVista) => loja.documentos.find((d) => d.clienteId === e.clienteId && d.nome === 'Relatório financeiro 10-2026.pdf')
   const analistas = [...new Set(lista.map((e) => e.perfil.analista_nome))]
 
-  const enviarRelatorio = (e: EmpresaVista, resumo?: string) => {
+  const enviarRelatorio = async (e: EmpresaVista, revisto?: string) => {
     const rel = relatorioDe(e)
     if (!rel) return
+    const resumo = revisto ?? (rel.extras?.resumo as string | undefined) ?? resumoPadraoEmpresa(e)
+    const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O relatório financeiro de outubro de ${e.nome} está pronto. ${resumo}`, { canal: 'app', por: usuario.nome, anexos: [{ nome: 'Relatório financeiro 10-2026.pdf', tipo: 'relatorio', competencia: '10/2026' }] })
+    if (!(await enviarDireto('bpo.relatorio', { titulo: `Fechar e enviar o relatório de ${e.nome}?`, acao: 'Fechar e enviar', envio }))) return
     executar(() => {
       const doc = docDe(e) ?? loja.adicionarDocumento({ clienteId: e.clienteId, nome: 'Relatório financeiro 10-2026.pdf', pasta: P.bpo, tipo: 'relatorio', competencia: '10/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '312 KB', quando: '18/11/2026', por: 'Gerencial (integrante)', dados: { caixa: brl(e.caixa), pagamentos: String(e.perfil.volume.pagamentos), resumo: resumo ?? resumoPadraoEmpresa(e) } })
       loja.ajustarDocumento(doc.id, { dados: { ...doc.dados, resumo: resumo ?? String(rel.extras?.resumo ?? resumoPadraoEmpresa(e)) }, entregas: [...(doc.entregas ?? []), { quem: e.ficha?.contatos[0]?.nome ?? 'cliente', acao: 'enviado', quando: '18/11 ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }] })
@@ -121,13 +127,14 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
     const rel = relatorioDe(e)
     if (rel) executar(() => repos.bpo.entregas.atualizar(rel.id, { extras: { ...rel.extras, resumo, rascunho: true } }, { texto: `${usuario.nome} revisou o resumo do relatório de ${e.nome}` }), { sucesso: 'Rascunho guardado' })
   }
-  const entregarFechamento = (e: EmpresaVista) => {
+  const entregarFechamento = async (e: EmpresaVista) => {
     const f = fechamentoDe(e)
     if (!f) return
+    if (!e.contabil && !(await enviarDireto('bpo.fechamento', { titulo: `Entregar o fechamento de ${e.nome}?`, acao: 'Entregar', envio: fechamentoAoCliente(e, '10/2026', usuario.nome) }))) return
     executar(() => {
       eventoBpo(banco, e.contabil ? `bpo.mes_fechado: lançamentos de outubro de ${e.nome} entregues ao setor Contábil, já classificados` : `Fechamento de outubro de ${e.nome} enviado ao contador da empresa`, e.clienteId, 'bpo.relatorio_mensal')
       return repos.bpo.entregas.atualizar(f.id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Fechamento de outubro de ${e.nome} entregue` })
-    }, { sucesso: e.contabil ? 'Fechamento entregue ao Contábil (sem redigitar)' : 'Fechamento enviado ao contador da empresa' })
+    }, { sucesso: e.contabil ? 'Fechamento entregue ao Contábil (sem redigitar)' : 'Fechamento enviado ao cliente, para o contador da empresa' })
   }
   const pedirRascunho = (e: EmpresaVista) =>
     pedir({
@@ -565,6 +572,7 @@ export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo
  * aditivo de faixa). Embaixo, o que o BPO conta na assinatura da plataforma.
  */
 export function VolumeBpoTela({ empresa }: PropsBpo) {
+  const { enviarDireto } = useEnvioDireto()
   const { empresas } = useBpo()
   const contratantes = useContratantes()
   const loja = useLoja()
@@ -592,10 +600,12 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
       return repos.bpo.volumes.atualizar(v.id, { contestacoes, situacao: contestacoes.some((c) => c.situacao === 'aberta') ? 'contestado' : 'aberto' }, { texto: `${usuario.nome} ${situacao === 'aceita' ? 'aceitou a contestação de ' + e.nome + ': vira glosa' : 'recusou a contestação de ' + e.nome + `: ${motivo}`}` })
     }, { sucesso: situacao === 'aceita' ? 'Glosa aplicada' : 'Contestação recusada' })
   }
-  const enviarExtrato = (e: EmpresaVista) => {
+  const enviarExtrato = async (e: EmpresaVista) => {
     const v = e.volume
     if (!v) return
     const prazo = prazoContestacao()
+    const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O extrato de volume do BPO de ${rotuloCompetencia(COMPETENCIA_BPO)} está no app: ${plural(e.perfil.volume.lancamentos, 'lançamento', 'lançamentos')}, para a faixa ${e.perfil.volume.faixa}. Se discordar de algum, conteste até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)}.`, { canal: 'app', por: usuario.nome })
+    if (!(await enviarDireto('bpo.extrato', { titulo: `Enviar o extrato a ${e.nome}?`, acao: 'Enviar', envio }))) return
     const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, extrato_enviado_em: agoraBpo(), extrato_enviado_por: usuario.nome, prazo_contestacao: prazo } }, { texto: `${usuario.nome} enviou ao app de ${e.nome} o extrato de volume de ${rotuloCompetencia(COMPETENCIA_BPO)} (contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)})` }), { sucesso: `Extrato no app de ${e.nome}; contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)}` })
     if (ok) loja.avisar({ para: [], tipo: 'cliente', setor: 'bpo_financeiro', titulo: `Extrato de volume enviado a ${e.nome}`, detalhe: `prazo de contestação: ${quando(prazo)}`, destino: { modulo: 'bpo', aba: 'volume', cliente: e.clienteId } })
   }

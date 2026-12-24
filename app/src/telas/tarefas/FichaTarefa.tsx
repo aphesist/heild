@@ -23,7 +23,8 @@ import {
   WrenchIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { aoClienteDo, destinoDo, oQueFalta } from '@/ambiente/envios'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -86,6 +87,7 @@ const CHAVE_EM_CURSO = 's04:tarefas:em-curso'
  * de menos de 60 s sem ação é descartada.
  */
 export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrirTarefa }: { id: string } & CallbacksFicha) {
+  const { enviarDireto } = useEnvioDireto()
   const loja = useLoja()
   const nav = useNavegacao()
   const { usuario, permissoes } = useSessao()
@@ -164,11 +166,17 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   }
   const lembrete = !!t.extras?.exige_confirmacao
 
-  const pedirIntegrante = () => {
+  const pedirIntegrante = async () => {
+    if (t.status === 'aguardando_cliente') {
+      const p = destinoDo({ clienteId: clienteE?.id, cliente, setor, conversa: conversaId })
+      const itens = t.aguardando_detalhe?.itens ?? []
+      const saiu = await enviarDireto('tarefa.cobrar', { titulo: `Cobrar ${cliente}?`, acao: 'Cobrar o cliente', envio: { ...p, texto: `Oi, ${p.nome}! Para seguir com “${t.titulo}”, ${itens.length ? `ainda precisamos de: ${itens.join(', ')}.` : 'estamos esperando a sua resposta.'} Pode responder por aqui.` } })
+      if (!saiu) return
+    }
     acoesFeitas.current++
     const nome = tom.nome
     const prepara = (a?.autonomia ?? 'P') !== 'S'
-    const etapas = t.status === 'aguardando_cliente' ? ['Vendo o que falta e há quanto tempo', 'Escolhendo o contato do assunto na ficha', 'Enviando a cobrança e marcando o retorno'] : ['Abrindo a tarefa e o histórico do cliente', 'Juntando os documentos das pastas', `Fazendo: ${t.titulo.toLowerCase()}`, 'Conferindo contra as regras do escritório']
+    const etapas = t.status === 'aguardando_cliente' ? ['Marcando o retorno'] : ['Abrindo a tarefa e o histórico do cliente', 'Juntando os documentos das pastas', `Fazendo: ${t.titulo.toLowerCase()}`, 'Conferindo contra as regras do escritório']
     const seg = 2
     loja.iniciarTrabalho(
       {
@@ -177,7 +185,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         setor,
         titulo: t.titulo,
         cliente,
-        inicio: t.status === 'aguardando_cliente' ? `Vou cobrar ${cliente} pelo canal e contato do assunto.` : `Começando ${t.atividade_id} para ${cliente}.`,
+        inicio: t.status === 'aguardando_cliente' ? `A cobrança a ${cliente} saiu. Vou marcar o retorno.` : `Começando ${t.atividade_id} para ${cliente}.`,
         etapas,
         seg,
         fim:

@@ -1,5 +1,7 @@
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import type { Envio } from '@/ambiente/envios-registro'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useConfirmar, SeloDemonstracao, ValorEditavel } from '@/components/kit'
 import { repos } from '@/nucleo/repositorios'
@@ -16,6 +18,7 @@ import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, 
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/plural'
+import { useSessao } from '@/ambiente/sessao'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -179,6 +182,8 @@ const FaltaNumero = () => (
 )
 
 function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa }: { lead: Lead; onMover: (e: EtapaLead, extra?: Partial<Lead>) => void; onAtualizar: (patch: Partial<Lead>) => void; onFechar: () => void; onAbrirConversa?: () => void }) {
+  const { usuario } = useSessao()
+  const { enviarDireto, mandar } = useEnvioDireto()
   const [confirmando, setConfirmando] = useState(false)
   const loja = useLoja()
   const confirmar = useConfirmar()
@@ -194,7 +199,12 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
   const quemRecebe = [...new Set([l.contato.split(' · ')[0], l.nome])].filter((x) => !ehNumero(x) && x !== 'WhatsApp').join(', ') || 'lead ainda sem nome'
   const parado = /há (\d+) dias/.exec(l.desde)
   const semContato = l.etapa !== 'perdido' && l.etapa !== 'implantacao' && !!parado && Number(parado[1]) >= 3
-  const fecharContrato = () => {
+  /** Ao lead: na conversa dele, se há uma; senão, pelo WhatsApp informado. */
+  const aoLead = (texto: string, anexos?: Envio['anexos']): Envio => ({ para: quemRecebe, canal: 'whatsapp', endereco: numero, falta: numero ? undefined : 'informar o WhatsApp do lead', setor: 'gestao_atendimento', conversa: l.conversaId, semConversa: !l.conversaId, por: usuario.nome, texto, anexos })
+  const primeiro = l.contato.includes('·') ? `, ${l.contato.split(' ')[0]}` : ''
+  const fecharContrato = async () => {
+    const saiu = await enviarDireto('crm.lead_convite', { titulo: `Fechar o contrato de ${l.nome}?`, detalhe: 'O cliente é criado em implantação, e o convite do app sai agora.', acao: 'Fechar e enviar o convite', envio: aoLead(`Oi${primeiro}! O contrato de ${l.nome} está fechado. Este é o convite para o app do cliente: toque no link para criar o acesso e acompanhar a implantação.`) })
+    if (!saiu) return
     // Fechar contrato cria o cliente em implantação, com a primeira versão do perfil (04, 6.2).
     let clienteId: string | undefined
     try {
@@ -324,12 +334,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     size="sm"
                     className="rounded-full"
                     onClick={async () => {
-                      if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: (
-                        <span className="flex flex-col gap-2">
-                          <span>A proposta sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.</span>
-                          <OQueClienteRecebe envio={{ para: quemRecebe, canal: 'whatsapp', endereco: numero, texto: '', anexos: [{ nome: d.nome, tipo: 'proposta' }] }} />
-                        </span>
-                      ), acao: 'Aprovar e enviar' }))) return
+                      if (!(await enviarDireto('crm.lead_proposta', { titulo: 'Enviar a proposta ao lead?', detalhe: 'A proposta sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.', acao: 'Aprovar e enviar', envio: aoLead('', [{ nome: d.nome, tipo: 'proposta' }]) }))) return
                       atualizarDoc('proposta', { situacao: 'enviado' })
                       window.setTimeout(() => atualizarDoc('proposta', { situacao: 'visto', visto: 'visto 2 vezes · agora' }), 3500)
                     }}
@@ -341,7 +346,8 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                   <Button
                     size="sm"
                     className="rounded-full"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (!(await enviarDireto('crm.lead_contrato', { titulo: 'Enviar o contrato para assinatura?', acao: 'Enviar', envio: aoLead(`Oi${primeiro}! Segue o contrato para assinar pelo celular: toque no link, leia e assine.`, [{ nome: d.nome, tipo: 'para assinar' }]) }))) return
                       atualizarDoc('contrato', { situacao: 'aguardando_assinatura' })
                       loja.toast('Contrato enviado ao provedor de assinatura; o lead assina pelo celular.')
                       window.setTimeout(() => {
@@ -366,13 +372,14 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
             </span>
             {retomada ? (
               <>
-                <OQueClienteRecebe envio={{ para: quemRecebe, canal: 'whatsapp', endereco: numero, texto: retomada }} />
+                <OQueClienteRecebe envio={aoLead(retomada)} />
                 <div className="flex flex-wrap items-center gap-2">
                   {!numero && <FaltaNumero />}
                   {numero && <Button
                     size="sm"
                     className="rounded-full"
                     onClick={() => {
+                      mandar('crm.lead_retomada', aoLead(retomada))
                       onAtualizar({ desde: 'agora', proxima: 'retomada enviada; aguardando resposta' })
                       setRetomada(null)
                       loja.toast('Retomada enviada pelo WhatsApp, com o seu nome.')
@@ -446,7 +453,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                   <li>abre a trilha de implantação (Societário e Atendimento)</li>
                 </ul>
                 <div className="flex gap-2">
-                  <Button size="sm" className="rounded-full" onClick={fecharContrato}>
+                  <Button size="sm" className="rounded-full" onClick={() => void fecharContrato()}>
                     <HandshakeIcon /> Fechar contrato
                   </Button>
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setConfirmando(false)}>

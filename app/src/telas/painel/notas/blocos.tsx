@@ -3,6 +3,8 @@ import { VazioWidget } from '@/components/widgets/widget'
 import { useState, type ReactNode } from 'react'
 import { ArrowClockwiseIcon, ArrowsInLineHorizontalIcon, ChatsCircleIcon, CloudArrowDownIcon, FileArrowUpIcon, FileZipIcon, GearSixIcon, HandPointingIcon, MagnifyingGlassIcon, PackageIcon, PercentIcon, ReceiptIcon, SirenIcon } from '@phosphor-icons/react'
 import { useAgenteS02 } from '@/ambiente/agente-s02'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -481,11 +483,8 @@ function EventosPosteriores({ clienteId, t }: { clienteId: string; t: TamanhoWid
   const agir = (id: string) => {
     const ev = e.eventos.find((x) => x.id === id)!
     if (ev.tipo === 'mdfe_aberto') {
-      mudarNotas(clienteId, (x) => ({
-        ...x,
-        eventos: x.eventos.map((y) => (y.id === id ? { ...y, situacao: 'cobrado' } : y)),
-      }))
       return fluxos.cobrar({
+        depois: () => mudarNotas(clienteId, (x) => ({ ...x, eventos: x.eventos.map((y) => (y.id === id ? { ...y, situacao: 'cobrado' } : y)) })),
         cliente: nome,
         setor: 'notas',
         texto: '',
@@ -686,15 +685,23 @@ function AtendimentoEmissao({ clienteId, t }: { clienteId: string; t: TamanhoWid
   const [gaveta, setGaveta] = useState<'nfse' | 'zip' | null>(null)
   const [emitindo, setEmitindo] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
-  const atender = (id: string) => {
+  const { enviarDireto } = useEnvioDireto()
+  const atender = async (id: string) => {
     const a = e.atendimento.find((x) => x.id === id)!
+    const p = destinoDo({ clienteId, setor: 'notas', contato: a.quem === 'contato do cliente' ? undefined : a.quem, canal: a.canal === 'app' ? 'app' : 'whatsapp' })
+    const saiu = await enviarDireto('notas.enviar_xml', {
+      titulo: 'Enviar os arquivos pedidos?',
+      acao: 'Enviar',
+      envio: { ...p, texto: `Oi, ${p.nome}! Aqui está o que você pediu: ${a.pedido}. O link vale 7 dias.`, anexos: [{ nome: a.pedido, tipo: 'link para baixar' }] },
+    })
+    if (!saiu) return
     trabalhar({
       setor: 'notas',
       titulo: 'Atender pedido de XML',
       cliente: nome,
       clienteId,
       etapas: ['Separando os XMLs pedidos', 'Gerando o link de download com validade de 7 dias'],
-      texto: `Mandei a ${a.quem} o link com os XMLs pedidos (${a.pedido}). Registro de entrega na pasta.`,
+      texto: `Mandei a ${p.pessoa?.nome ?? a.quem} o link com os XMLs pedidos (${a.pedido}). Registro de entrega na pasta.`,
       aoTerminar: () =>
         mudarNotas(
           clienteId,
@@ -835,11 +842,8 @@ function AtendimentoEmissao({ clienteId, t }: { clienteId: string; t: TamanhoWid
                 variant="ghost"
                 className={botaoAcao}
                 onClick={() => {
-                  mudarNotas(clienteId, (x) => ({
-                    ...x,
-                    faltando: x.faltando.map((y) => (y.id === f.id ? { ...y, cobrado: true } : y)),
-                  }))
                   fluxos.cobrar({
+                    depois: () => mudarNotas(clienteId, (x) => ({ ...x, faltando: x.faltando.map((y) => (y.id === f.id ? { ...y, cobrado: true } : y)) })),
                     cliente: nome,
                     setor: 'notas',
                     texto: '',

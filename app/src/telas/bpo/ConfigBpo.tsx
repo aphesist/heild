@@ -1,6 +1,8 @@
 import { ArrowCounterClockwiseIcon, BankIcon, LockSimpleIcon, PaperPlaneTiltIcon, PlugsConnectedIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useSessao } from '@/ambiente/sessao'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas, Deslizante } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -21,6 +23,7 @@ import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBp
 import { passosEscalonamento } from './AprovacoesBpo'
 import { BlocoErp, ConectarGaveta } from './FichaEmpresa'
 import { integrantesBpo, limitesDa, parametrosS08c, regrasSlaDe, salvarParametrosS08c, slaPadrao, type RegrasSla } from './regras-s08c'
+import { aoCliente, socioDa } from './envios-diretos'
 
 const explicaModo: Record<BpoPerfil['modo_pagamento'], string> = {
   M1: 'O BPO prepara e o cliente aprova no app; depois ele mesmo libera no banco. O padrão.',
@@ -79,6 +82,7 @@ export function ConfigBpoTela({ empresa, onEscolher }: PropsBpo) {
 }
 
 function ConfigEmpresa({ e }: { e: EmpresaVista }) {
+  const { enviarDireto } = useEnvioDireto()
   const { usuario } = useSessao()
   const executar = useAcao()
   const confirmar = useConfirmar()
@@ -101,8 +105,8 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
   }
 
   const proporModo = async (m: BpoPerfil['modo_pagamento'], teto?: number) => {
-    const ok = await confirmar({ titulo: `Propor ${rotuloModoPagamento[m]}?`, descricao: 'O modo de pagamento só vale depois do aceite do sócio no app. Até lá, continua o atual. Quem propõe não confere nem aprova pagamentos desta empresa.', acao: 'Mandar para o aceite' })
-    if (ok !== true) return
+    const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O escritório propõe mudar o modo de pagamento de ${e.nome} para ${rotuloModoPagamento[m]}${teto ? `, com teto de ${brl(teto)}` : ''}. Só vale depois que você aceitar no app.`, { contato: socioDa(e), canal: 'app' })
+    if (!(await enviarDireto('bpo.propor_modo', { titulo: `Propor ${rotuloModoPagamento[m]}?`, detalhe: 'O modo de pagamento só vale depois do aceite do sócio no app. Até lá, continua o atual. Quem propõe não confere nem aprova pagamentos desta empresa.', acao: 'Mandar para o aceite', envio }))) return
     executar(() => repos.bpo.alcadas.propor(e.clienteId, { faixa1: e.faixa1, faixa2: e.faixa2, janela: e.alcada?.janela ?? e.perfil.janela.dias, pessoas: e.alcada?.pessoas ?? {}, extras: { ...e.alcada?.extras, modo_pagamento: m, teto_m2: teto ?? null } }), { sucesso: 'Modo proposto: vale com o aceite do sócio no app' })
     setModo(null)
   }
@@ -221,7 +225,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
                       </span>
                       {vencendo && (
                         <SePode ferramenta="banco.conectar" alvo={{ cliente_id: e.clienteId }}>
-                          <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.bancos.atualizar(b.id, { consentimento_ate: '2027-11-18' }, { texto: `Pediu ao cliente a renovação do consentimento do ${b.nome}; renovado no app` }), { sucesso: 'Consentimento renovado pelo cliente no app (demonstração)' })}>
+                          <Button size="sm" variant="outline" className="rounded-full" onClick={async () => (await enviarDireto('bpo.consentimento', { titulo: `Pedir a renovação do consentimento do ${b.nome}?`, acao: 'Pedir ao cliente', envio: aoCliente(e.clienteId, (n) => `Oi, ${n}! O consentimento do ${b.nome} para o escritório ler o extrato está vencendo. Renove pelo link em Pendências, no app.`, { canal: 'app' }) })) && executar(() => repos.bpo.bancos.atualizar(b.id, { consentimento_ate: '2027-11-18' }, { texto: `Pediu ao cliente a renovação do consentimento do ${b.nome}; renovado no app` }), { sucesso: 'Consentimento renovado pelo cliente no app (demonstração)' })}>
                             Renovar consentimento
                           </Button>
                         </SePode>
@@ -363,6 +367,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
 
 /** Alçadas (S08-A36): a proposta vai ao aceite do sócio no app; nada muda antes. */
 function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: () => void; usuario: string }) {
+  const { mandar } = useEnvioDireto()
   const executar = useAcao()
   const contatos = e.ficha?.contatos ?? []
   const lim = limitesDa(e)
@@ -379,6 +384,9 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
   const erro = !(Number(r.f1) > 0) ? 'A faixa 1 precisa ser maior que zero.' : !(Number(r.f2) > Number(r.f1)) ? 'A faixa 2 precisa ser maior que a faixa 1.' : undefined
   const erroDia = r.dia && r.mes && Number(r.dia) > Number(r.mes) ? 'O limite do dia não pode passar o do mês.' : undefined
   const marcadas = Object.values(r.reforcada).filter(Boolean).length
+  const aprovam = Object.entries(r.pessoas).filter(([, v]) => Number(v) > 0).map(([nome, v]) => `${nome}, até ${brl(Number(v))}${r.reforcada[nome] ? ' com confirmação reforçada' : ''}`)
+  const limites = [Number(r.dia) > 0 && `por dia, até ${brl(Number(r.dia))}`, Number(r.mes) > 0 && `por mês, até ${brl(Number(r.mes))}`].filter(Boolean)
+  const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O escritório propõe novos limites de pagamento para ${e.nome}: até ${brl(Number(r.f1) || 0)}, um aprovador; até ${brl(Number(r.f2) || 0)}, aprovador com alçada; acima disso, duas pessoas. Janela: ${r.janela}.${limites.length ? ` Limites: ${limites.join('; ')}.` : ''}${aprovam.length ? ` Quem aprova: ${aprovam.join('; ')}.` : ''} Só vale depois que você aceitar no app.`, { contato: socioDa(e), canal: 'app', por: usuario })
   return (
     <GavetaFormulario
       aberta
@@ -386,7 +394,7 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
       titulo="Alçadas de pagamento"
       descricao="Nada muda até o sócio aceitar no app. Quem propõe deixa de conferir e aprovar pagamentos desta empresa."
       acao="Mandar para o aceite"
-      acaoDesabilitada={!!erro || !!erroDia}
+      acaoDesabilitada={!!erro || !!erroDia || !!envio.falta}
       onAcao={() => {
         const ok = executar(
           () =>
@@ -399,7 +407,10 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
             }),
           { sucesso: `Proposta enviada: vale depois do aceite do sócio no app. ${usuario}, você não confere pagamentos desta empresa.` },
         )
-        if (ok) onFechar()
+        if (ok) {
+          mandar('bpo.propor_alcada', envio)
+          onFechar()
+        }
       }}
     >
       <Campo rotulo="Faixa 1 (1 aprovador, 1 conferência), até R$" erro={erro?.includes('faixa 1 precisa ser maior que zero') ? erro : undefined}>
@@ -428,6 +439,8 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
         </div>
       ))}
       {marcadas < 2 && contatos.length > 0 && <p className="text-warning-text text-xs">A aprovação reforçada pede duas pessoas marcadas; hoje {marcadas === 1 ? 'há uma' : 'não há nenhuma'}. Lotes acima da faixa 2 ficam sem quem aprove.</p>}
+      <OQueClienteRecebe envio={envio} />
+      {envio.falta && <p className="text-xs">Não dá para enviar: falta {envio.falta}.</p>}
     </GavetaFormulario>
   )
 }

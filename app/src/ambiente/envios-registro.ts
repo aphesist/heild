@@ -20,6 +20,10 @@ export interface Envio extends AoCliente {
   conversa?: string
   /** Quem recebe, para abrir a conversa. */
   pessoa?: { nome: string; papel: string }
+  /** A pessoa que manda, quando não é o integrante. */
+  por?: string
+  /** Quem recebe não tem conversa no CRM (contratante, contador de fora, lead sem conversa). */
+  semConversa?: boolean
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

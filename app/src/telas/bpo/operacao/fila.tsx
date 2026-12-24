@@ -1,6 +1,8 @@
 import { ArrowCounterClockwiseIcon, ArrowRightIcon, BellRingingIcon, CaretDownIcon, CheckIcon, ClockIcon, LinkIcon, MagnifyingGlassIcon, PaperclipIcon, PlusIcon, TrayIcon, UserIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { usePersistente } from '@/ambiente/loja'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { useSessao } from '@/ambiente/sessao'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EstadoVazio, Quadro, SePode, useAcao, useConfirmar, usePode, type AcaoMenu } from '@/components/kit'
@@ -22,6 +24,7 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { aoCliente, canalDoItem, cobrancaDaFila } from '../envios-diretos'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -465,16 +468,19 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
   const paraAnexar = docs.filter((d) => d.fila_id !== f.id && (d.situacao === 'recebido' || d.situacao === 'lido'))
   const notas = [...notasDe(f)].reverse()
   const bolas: BolaBpo[] = ['bpo', 'cliente', 'terceiro']
-  const cobrarComIntegrante = () =>
+  const { enviarDireto } = useEnvioDireto()
+  const cobrarComIntegrante = async () => {
+    if (f.bola === 'cliente' && !(await enviarDireto('bpo.cobrar_bola', { titulo: 'Cobrar o cliente?', acao: 'Cobrar', envio: aoCliente(e.clienteId, cobrancaDaFila(f), { canal: canalDoItem(f) }) }))) return
     pedirOp({
       integrante: 'i-bpo',
       titulo: `Cobrar: ${f.texto}`,
       cliente: e.nome,
-      inicio: f.bola === 'cliente' ? `A bola está com o cliente há ${textoHoras(horasDesde(bolaDesde(f, eventos)))}. Vou cobrar pelo mesmo canal, com o que falta.` : `Vou lembrar quem está com a bola: ${f.bola === 'bpo' ? f.responsavel_nome : rotuloBola[f.bola]}.`,
-      etapas: ['Relendo o pedido e o que falta', f.bola === 'cliente' ? `Escrevendo ao cliente (${rotuloCanal[f.canal]})` : 'Avisando pelo sino'],
+      inicio: f.bola === 'cliente' ? `A bola está com o cliente há ${textoHoras(horasDesde(bolaDesde(f, eventos)))}. A cobrança saiu; vou acompanhar a resposta.` : `Vou lembrar quem está com a bola: ${f.bola === 'bpo' ? f.responsavel_nome : rotuloBola[f.bola]}.`,
+      etapas: [f.bola === 'cliente' ? 'Anotando a cobrança no pedido' : 'Avisando pelo sino'],
       fim: { texto: `Cobrei sobre “${f.texto}”. O SLA ${f.bola === 'bpo' ? 'segue correndo' : 'segue pausado até a resposta'}.`, aviso: `Contas a Pagar cobrou: ${f.texto}` },
-      efeito: { tipo: 'cobrar_bola', filaId: f.id, como: f.bola === 'cliente' ? `cobrança ao cliente pelo ${rotuloCanal[f.canal]} (integrante)` : 'lembrete pelo sino (integrante)' },
+      efeito: { tipo: 'cobrar_bola', filaId: f.id, como: f.bola === 'cliente' ? 'cobrança ao cliente (integrante)' : 'lembrete pelo sino (integrante)' },
     })
+  }
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
       <SheetContent className="gap-0 sm:max-w-xl">
@@ -577,9 +583,10 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
                       size="sm"
                       variant="ghost"
                       className="rounded-full"
-                      onClick={() =>
-                        pedirBpo({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${f.texto}`, cliente: e.nome, inicio: `O pedido está sem ${f.faltando.join(' e ')}. Vou pedir ao cliente pelo mesmo canal.`, etapas: ['Conferindo a completude do pedido', 'Escrevendo ao cliente o que falta'], fim: { texto: `Pedi ao cliente: ${f.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: f.id } })
-                      }
+                      onClick={async () => {
+                        if (!(await enviarDireto('bpo.pedir_falta', { titulo: 'Pedir ao cliente o que falta?', acao: 'Pedir ao cliente', envio: aoCliente(e.clienteId, cobrancaDaFila(f), { canal: canalDoItem(f) }) }))) return
+                        pedirBpo({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${f.texto}`, cliente: e.nome, inicio: `Pedi ao cliente: ${f.faltando.join(' e ')}. Vou acompanhar a resposta.`, etapas: ['Anotando no pedido'], fim: { texto: `Pedi ao cliente: ${f.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: f.id } })
+                      }}
                     >
                       Pedir ao cliente pelo integrante
                     </Button>
@@ -684,6 +691,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
 /* ---------- + Pedido (S08-A14): completude conferida na entrada (BPO-009) ---------- */
 
 function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar: () => void; empresas: EmpresaVista[] }) {
+  const { mandar } = useEnvioDireto()
   const executar = useAcao()
   const pedir = usePedirBpo()
   const { usuario } = useSessao()
@@ -696,6 +704,9 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
   const faltando = [...(pagamento && !r.anexo ? ['boleto ou nota'] : []), ...(pagamento && !(Number(r.valor) > 0) ? ['valor'] : []), ...(!r.prazo ? ['prazo'] : [])]
   const erroTexto = !r.texto.trim() ? 'Descreva o pedido.' : undefined
   const interno = r.canal === 'interno'
+  const faltaDoCliente = !interno && !!empresa && faltando.length > 0
+  const envio = empresa && aoCliente(empresa.clienteId, (n) => `Oi, ${n}! Recebemos o pedido “${r.texto.trim() || '…'}”. Para seguir, falta: ${faltando.join(', ')}. Pode mandar por aqui ou pelo app.`, { canal: canalDoItem(r) })
+  const avisa = faltaDoCliente && envio && !envio.falta
   return (
     <GavetaFormulario
       aberta={aberto}
@@ -723,10 +734,12 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
               visibilidade: interno ? 'interna_bpo' : 'compartilhada',
               extras: interno ? { pedido_por: usuario.nome } : undefined,
             }),
-          { sucesso: faltando.length && !interno ? `Pedido aberto: falta ${faltando.join(', ')} (o integrante pede ao cliente)` : 'Pedido completo: o SLA começou' },
+          { sucesso: faltando.length && !interno ? `Pedido aberto: falta ${faltando.join(', ')} ${avisa ? ' (pedido ao cliente enviado)' : ''}` : 'Pedido completo: o SLA começou' },
         )
-        if (item && item.faltando.length && !interno)
-          pedir({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${item.texto}`, cliente: empresa.nome, inicio: `O pedido chegou sem ${item.faltando.join(' e ')}. Vou pedir ao cliente pelo mesmo canal.`, etapas: ['Conferindo a completude do pedido', 'Escrevendo ao cliente o que falta'], fim: { texto: `Pedi ao cliente: ${item.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: item.id } })
+        if (item && avisa) {
+          mandar('bpo.novo_pedido', envio)
+          pedir({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${item.texto}`, cliente: empresa.nome, inicio: `O pedido chegou sem ${item.faltando.join(' e ')}. O pedido ao cliente saiu; vou acompanhar a resposta.`, etapas: ['Anotando no pedido'], fim: { texto: `Pedi ao cliente: ${item.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: item.id } })
+        }
         if (item) {
           setR(vazio)
           setTentou(false)
@@ -777,6 +790,8 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
       <p className={cn('rounded-md px-3 py-2 text-xs', faltando.length && !interno ? 'bg-warning/10' : 'bg-success/10')}>
         {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: falta ${faltando.join(', ')}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
       </p>
+      {faltaDoCliente && envio && <OQueClienteRecebe envio={envio} />}
+      {faltaDoCliente && envio?.falta && <p className="text-xs">O pedido abre, mas nada sai ao cliente: falta {envio.falta}.</p>}
     </GavetaFormulario>
   )
 }

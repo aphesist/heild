@@ -1,6 +1,7 @@
 import { ArrowRightIcon, CalculatorIcon, CheckIcon, EyeIcon, LifebuoyIcon, PaperPlaneTiltIcon, QuestionIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useConversaDe } from '@/ambiente/fluxos'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useJobs } from '@/ambiente/jobs-s01'
 import { useLoja, useNavegacao, type IdModulo } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -13,6 +14,7 @@ import type { Cartao } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
+import { OQueClienteRecebe } from './ao-cliente'
 
 /** Cartões da S01 no chat: ajuda do sistema, regra (job), cálculo, prévia de mensagem e escolha. */
 
@@ -148,16 +150,17 @@ const rotuloCanal = { whatsapp: 'WhatsApp', email: 'E-mail', app: 'App' } as con
 export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'> }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const conversaDe = useConversaDe()
+  const { mandar } = useEnvioDireto()
   const decidido = loja.estado.decisoes[cartao.id] as Decisao | undefined
   const [texto, setTexto] = useState(cartao.texto)
   const [canal, setCanal] = useState(cartao.canal)
   const [pedindo, setPedindo] = useState(false)
+  const envio = { ...destinoDo({ cliente: cartao.cliente, setor: cartao.setor, contato: cartao.para, canal, exato: true }), texto: texto.trim(), por: usuario.nome }
   const decidir = (d: Decisao) => {
+    if (d !== 'recusar' && envio.falta) return loja.toastErro(`Não saiu: falta ${envio.falta}.`)
     loja.decidir(cartao.id, d)
     if (d === 'recusar') return loja.toast('Mensagem descartada. Nada saiu.')
-    const cv = conversaDe(cartao.cliente, cartao.setor, cartao.para)
-    loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'atendente', autor: usuario.nome, canal, texto: texto.trim(), entrega: 'enviada' })
+    const [cv] = mandar('chat.previa', envio)
     loja.registrar(usuario.nome, `Aprovou e enviou mensagem a ${cartao.para} (${cartao.cliente}) pelo ${rotuloCanal[canal]}`)
     loja.toast(`Enviada a ${cartao.para} pelo ${rotuloCanal[canal]}.`, { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
   }
@@ -184,13 +187,15 @@ export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'
               </button>
             ))}
           </div>
+          <OQueClienteRecebe envio={{ ...envio, texto: '' }} />
+          {envio.falta && <span className="text-xs">Não dá para enviar: falta {envio.falta}.</span>}
           {pedindo ? (
             <div className="flex flex-col gap-2">
               <span className="text-xs font-medium">Isto sai ao cliente: precisa da sua aprovação.</span>
               <BotoesDecisao semEditar onDecidir={decidir} />
             </div>
           ) : (
-            <Button size="sm" className="w-fit rounded-full" disabled={!texto.trim()} onClick={() => setPedindo(true)}>
+            <Button size="sm" className="w-fit rounded-full" disabled={!texto.trim() || !!envio.falta} onClick={() => setPedindo(true)}>
               <PaperPlaneTiltIcon /> Enviar
             </Button>
           )}

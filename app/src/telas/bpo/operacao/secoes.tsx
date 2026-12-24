@@ -1,5 +1,6 @@
 import { ArrowCounterClockwiseIcon, ArrowRightIcon, ArrowsClockwiseIcon, BankIcon, CheckIcon, CircleNotchIcon, PlusIcon, ProhibitIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
@@ -20,6 +21,7 @@ import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { concorda, plural } from '@/lib/plural'
+import { comModelo } from '@/ambiente/envios'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -194,6 +196,7 @@ function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => voi
 /* ---------- Contas a receber e cobrança ---------- */
 
 export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const pedir = usePedirBpo()
   const podeEditar = usePode('bpo.perfil.editar', { cliente_id: e.clienteId })
@@ -229,17 +232,20 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                 size="sm"
                 variant="outline"
                 className="rounded-full"
-                onClick={() =>
+                onClick={async () => {
+                  // Quem deve à empresa não está na ficha: o e-mail vem do cadastro do ERP.
+                  const envio = atrasadas.map((c) => ({ para: c.contraparte, canal: 'email' as const, endereco: `e-mail do cadastro no ${e.erp.provedor}`, setor: 'bpo_financeiro' as const, cliente: e.nome, semConversa: true, assunto: `Lembrete de ${e.nome}`, ...comModelo('Olá! Lembramos que {{valor}}, com vencimento em {{vencimento}}, ainda está em aberto com {{empresa}}. Se já pagou, desconsidere.', { valor: brl(c.valor, true), vencimento: dataCurta(c.vencimento), empresa: e.nome }) }))
+                  if (!(await enviarDireto('bpo.lembrar_atrasados', { titulo: `Enviar ${plural(envio.length, 'lembrete', 'lembretes')} em nome de ${e.nome}?`, acao: 'Enviar', envio }))) return
                   pedir({
                     integrante: 'i-bpo-receber',
                     titulo: `Lembrete ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'atrasado', 'atrasados')} de ${e.nome}`,
                     cliente: e.nome,
-                    inicio: `Vou preparar um lembrete amigável ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
-                    etapas: ['Lendo os vencidos no ERP', 'Escrevendo o lembrete no tom da empresa', 'Passando ao Atendimento'],
-                    fim: { texto: `Lembretes prontos e enviados pelo Atendimento (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
+                    inicio: `O lembrete amigável saiu ${concorda(atrasadas.length, 'ao', 'aos')} ${plural(atrasadas.length, 'cliente', 'clientes')} em atraso de ${e.nome}. Cobrança firme é de uma pessoa.`,
+                    etapas: ['Anotando os lembretes no ERP'],
+                    fim: { texto: `Lembretes enviados (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
                     efeito: { tipo: 'cobrar', clienteId: e.clienteId },
                   })
-                }
+                }}
               >
                 Pedir ao Contas a Receber: lembrete aos atrasados
               </Button>

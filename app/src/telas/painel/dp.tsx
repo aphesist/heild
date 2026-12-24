@@ -21,8 +21,9 @@ import {
   XCircleIcon,
 } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
-import { destinoDo } from '@/ambiente/envios'
-import { registrarEnvio } from '@/ambiente/envios-registro'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { comModelo, destinoDo } from '@/ambiente/envios'
+import { registrarEnvio, type Envio } from '@/ambiente/envios-registro'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -337,22 +338,30 @@ registrarEfeitoS04('dp.contrato', (c, ctx) => {
 function folha(id: string): DefWidget {
   return { id: 'folha', titulo: 'Fechamento da folha · 11/2026', atividades: 'DP-009 a 015', descricao: 'Variáveis recebidas × esperadas, prévia, importação no core', icone: MoneyIcon, tamanhos: ['M', 'G'], conteudo: (t) => <Folha id={id} t={t} /> }
 }
+/** O pedido das variáveis do mês, com o que falta de cada cliente. */
+function pedidoDeVariaveis(id: string, e: { variaveis: { item: string; recebido: boolean }[] }): Envio {
+  const p = destinoDo({ clienteId: id, setor: 'dp', canal: 'app' })
+  return { ...p, ...comModelo('Oi, {{contato}}! Para fechar a folha de 11/2026, ainda precisamos de: {{o que falta}}. Preencha o formulário do mês no app ou responda por aqui, por texto, foto ou áudio.', { contato: p.nome, 'o que falta': e.variaveis.filter((v) => !v.recebido).map((v) => v.item.toLowerCase()).join(', ') }) }
+}
 function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
+  const { enviarDireto } = useEnvioDireto()
   const e = useDP(id)
   const integrante = useIntegranteDP()
   const fluxos = useFluxos()
   const cliente = nomeCliente(id)
   const faltam = e.variaveis.filter((v) => !v.recebido)
-  const pedir = () =>
+  const pedir = async () => {
+    if (!(await enviarDireto('dp.variaveis', { titulo: 'Pedir as variáveis da folha?', acao: 'Pedir ao cliente', envio: pedidoDeVariaveis(id, e) }))) return
     integrante({
       titulo: `Pedir variáveis da folha · ${cliente}`,
       cliente,
-      inicio: 'Vou mandar o formulário mensal pelo app e cobrar o que falta.',
-      etapas: ['Montando o formulário com o que costuma variar', 'Enviando ao contato com o assunto “folha”', 'Lendo a resposta (foto e áudio viram dados)'],
+      inicio: 'O pedido saiu com o formulário mensal. Vou cobrar o que falta.',
+      etapas: ['Esperando a resposta do contato com o assunto “folha”', 'Lendo a resposta (foto e áudio viram dados)'],
       fim: `${cliente} respondeu por áudio: extraí as comissões (R$ 8.420,00 para 6 pessoas). Variáveis completas.`,
       aviso: `Variáveis da folha de ${cliente} completas`,
       depois: () => gravarDP(id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, recebido: true, via: v.recebido ? v.via : 'áudio no app' })) })),
     })
+  }
   if (t === 'M')
     return (
       <div className="flex h-full flex-col justify-end gap-1">
@@ -378,10 +387,10 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
         {!e.variaveis.length && <li className="text-muted-foreground text-sm">Nenhuma variável esperada.</li>}
       </ul>
       <div className="flex flex-wrap gap-1.5">
-        {faltam.length > 0 && <Mini onClick={pedir}>Pedir variáveis</Mini>}
+        {faltam.length > 0 && <Mini onClick={() => void pedir()}>Pedir variáveis</Mini>}
         {!faltam.length && e.previa === 'aguardando' && <Mini onClick={() => gravarDP(id, () => ({ previa: 'gerada' }))}>Gerar prévia</Mini>}
         {e.previa === 'gerada' && (
-          <Mini onClick={() => (gravarDP(id, () => ({ previa: 'enviada' })), fluxos.enviar({ cliente, setor: 'dp', texto: '', anexo: 'Prévia da folha 11-2026.pdf', assunto: 'a prévia da folha de novembro' }))}>Enviar prévia ao cliente</Mini>
+          <Mini onClick={() => fluxos.enviar({ cliente, setor: 'dp', texto: '', anexo: 'Prévia da folha 11-2026.pdf', assunto: 'a prévia da folha de novembro', depois: () => gravarDP(id, () => ({ previa: 'enviada' })) })}>Enviar prévia ao cliente</Mini>
         )}
         {e.previa === 'enviada' && <Mini onClick={() => gravarDP(id, () => ({ previa: 'ciente' }))}>Registrar ciência do cliente</Mini>}
         {e.previa === 'ciente' && !e.importada && (
@@ -761,10 +770,21 @@ function simulados(id: string): DefWidget {
   return { id: 'simulados', titulo: 'Simulados de rescisão', atividades: 'C2-02', descricao: 'Pedidos, data de pagamento, simulado legível, cobrança diária da resposta', icone: CalculatorIcon, tamanhos: ['G', 'XL'], conteudo: (t) => <Simulados id={id} t={t} /> }
 }
 function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
+  const loja = useLoja()
   const e = useDP(id)
   const integrante = useIntegranteDP()
+  const { enviarDireto } = useEnvioDireto()
   const [novo, setNovo] = useState('')
   const cliente = nomeCliente(id)
+  const cobrar = async (qual: string) => {
+    const s = e.simulados.find((x) => x.id === qual)
+    if (!s) return
+    const p = destinoDo({ clienteId: id, setor: 'dp' })
+    const saiu = await enviarDireto('dp.cobrar_simulado', { titulo: 'Cobrar a resposta do simulado?', acao: 'Enviar', envio: { ...p, texto: `Oi, ${p.nome}! O simulado de rescisão de ${s.nome} ainda espera a sua resposta. Vai seguir com a rescisão?` } })
+    if (!saiu) return
+    gravarDP(id, (x) => ({ simulados: x.simulados.map((y) => (y.id === s.id ? { ...y, cobrancas: y.cobrancas + 1 } : y)) }))
+    loja.toast('Cobrança enviada. Se não responder, o DP volta a cobrar amanhã.', { modulo: 'crm', aba: 'conversas', conversa: saiu[0] }, 'Ver a conversa')
+  }
   const gerar = (s: EstadoDP['simulados'][number]) =>
     integrante({
       titulo: `Simulado de rescisão · ${s.nome}`,
@@ -807,7 +827,7 @@ function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
               {s.status === 'pedido' && <Mini onClick={() => gerar(s)}>Gerar simulado</Mini>}
               {s.status === 'enviado' && (
                 <>
-                  <Mini onClick={() => (gravarDP(id, (x) => ({ simulados: x.simulados.map((y) => (y.id === s.id ? { ...y, cobrancas: y.cobrancas + 1 } : y)) })), integrante({ titulo: `Cobrar resposta do simulado · ${s.nome}`, cliente, inicio: 'Régua diária: vou cobrar a resposta do simulado.', etapas: ['Mandando a cobrança ao contato do RH'], fim: 'Cobrei. Se não responder, volto a cobrar amanhã.' }))}>Cobrar resposta</Mini>
+                  <Mini onClick={() => void cobrar(s.id)}>Cobrar resposta</Mini>
                   <Mini onClick={() => gravarDP(id, (x) => ({ simulados: x.simulados.map((y) => (y.id === s.id ? { ...y, status: 'respondido' } : y)) }))}>Cliente respondeu</Mini>
                 </>
               )}
@@ -1034,6 +1054,7 @@ const clientesComFolha = () => ['c1', 'c2', 'c3', 'c5', 'c7'].filter((id) => rep
 
 function Carteira() {
   useTabela('registro_tela')
+  const { enviarDireto } = useEnvioDireto()
   const integrante = useIntegranteDP()
   const ids = clientesComFolha()
   const linhas = ids.map((id) => ({ id, nome: nomeCliente(id), e: lerDP(id), empregados: dpDe(id).quadro.ativos }))
@@ -1060,16 +1081,19 @@ function Carteira() {
       {faltando.length > 0 && (
         <Mini
           className="h-7 w-fit rounded-full"
-          onClick={() =>
+          onClick={async () => {
+            const pedidos = faltando.map((l) => ({ ...l, envio: pedidoDeVariaveis(l.id, l.e) }))
+            if (!(await enviarDireto('dp.variaveis_lote', { titulo: `Pedir as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}?`, acao: 'Pedir aos clientes', envio: pedidos.map((x) => x.envio) }))) return
+            const receberam = pedidos.filter((x) => !x.envio.falta)
             integrante({
-              titulo: `Pedir variáveis em lote (${plural(faltando.length, 'cliente', 'clientes')})`,
+              titulo: `Pedir variáveis em lote (${plural(receberam.length, 'cliente', 'clientes')})`,
               cliente: 'carteira',
-              inicio: `Vou pedir as variáveis de novembro a ${plural(faltando.length, 'cliente', 'clientes')}.`,
-              etapas: faltando.map((l) => `Enviando o formulário a ${l.nome}`),
-              fim: `Pedi as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
-              depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
+              inicio: `Os pedidos de novembro saíram para ${plural(receberam.length, 'cliente', 'clientes')}.`,
+              etapas: ['Ligando a régua de cada um'],
+              fim: `Pedi as variáveis a ${plural(receberam.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
+              depois: () => receberam.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
             })
-          }
+          }}
         >
           Pedir variáveis em lote ({faltando.length})
         </Mini>

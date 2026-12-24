@@ -3,9 +3,11 @@ import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
 import { ArrowsClockwiseIcon, BuildingsIcon, CertificateIcon, ClockCounterClockwiseIcon, CopyIcon, DeviceMobileIcon, GavelIcon, HandshakeIcon, IdentificationCardIcon, KeyIcon, PackageIcon, PlusIcon, StampIcon, TreeStructureIcon, WarningIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
-import { comModelo, destinoDo } from '@/ambiente/envios'
-import { registrarEnvio } from '@/ambiente/envios-registro'
+import { comModelo, destinoDo, oQueFalta } from '@/ambiente/envios'
+import { registrarEnvio, type Envio } from '@/ambiente/envios-registro'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { useDocumentos } from '@/ambiente/documentos'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -355,8 +357,16 @@ function Certificados({ t }: { t: TamanhoWidget }) {
   const [a3, setA3] = useState(false)
   const [trilha, setTrilha] = useState<Credencial | null>(null)
   useGatilhoCertificados(cliente?.id)
+  const { enviarDireto } = useEnvioDireto()
   if (!cliente) return null
-  const pedirA1 = (c?: Credencial) =>
+  const pedirA1 = async (c?: Credencial) => {
+    const p = destinoDo({ clienteId: cliente.id, setor: 'societario', canal: 'app' })
+    const saiu = await enviarDireto('societario.pedir_a1', {
+      titulo: 'Pedir o certificado A1?',
+      acao: 'Pedir ao cliente',
+      envio: { ...p, texto: `Oi, ${p.nome}! ${c ? `O certificado digital ${c.tipo} de ${cliente.nome} precisa ser renovado (validade ${ddmm(c.validade)}/${c.validade.slice(0, 4)}).` : `Precisamos do certificado digital A1 de ${cliente.nome}.`} Envie o arquivo em Pendências, no app: ele vai direto ao cofre, e a senha nunca passa pela conversa.` },
+    })
+    if (!saiu) return
     trabalhar({
       setor: 'gestao_atendimento',
       titulo: 'Pedir o certificado A1 pelo app',
@@ -377,6 +387,7 @@ function Certificados({ t }: { t: TamanhoWidget }) {
         }, 6000)
       },
     })
+  }
   const principal = [...lista].sort((a, b) => a.validade.localeCompare(b.validade))[0]
   const gavetas = (
     <>
@@ -738,6 +749,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
   const { usuario } = useSessao()
   const lista = useColecao<AcessoApp>('app-acessos', appSemente, (a) => a.cliente_id === cliente?.id)
   const [convidar, setConvidar] = useState(false)
+  const { enviarDireto } = useEnvioDireto()
   if (!cliente) return null
   const contatos = loja.fichaDe(cliente.id)?.contatos ?? []
   const semConvite = contatos.filter((c) => !lista.some((a) => a.pessoa === c.nome && a.situacao !== 'revogado'))
@@ -746,9 +758,11 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
     if (!ok) return
     loja.fazerComDesfazer(`Acesso de ${a.pessoa} revogado. A sessão caiu.`, () => colApp.atualizar(a.id, { situacao: 'revogado', revogado_por: usuario.nome }, { texto: `${usuario.nome} revogou o acesso de ${a.pessoa} ao app (${cliente.nome})` }))
   }
-  const reenviar = (a: AcessoApp) => {
+  const reenviar = async (a: AcessoApp) => {
+    const envio = convitesDoApp(cliente, a.pessoa, [a.papeis.contabil && `no Contábil, ${a.papeis.contabil}`, a.papeis.bpo_financeiro && `no BPO financeiro, ${a.papeis.bpo_financeiro}`], usuario.nome)
+    if (!(await enviarDireto('societario.reenviar_convite', { titulo: `Reenviar o convite a ${a.pessoa}?`, acao: 'Reenviar', envio }))) return
     colApp.atualizar(a.id, { convidado_em: HOJE_DEMO }, { texto: `${usuario.nome} reenviou o convite do app a ${a.pessoa}` })
-    loja.toast(`Convite reenviado a ${a.pessoa} (WhatsApp e e-mail).`)
+    loja.toast(`Convite reenviado a ${a.pessoa}.`)
   }
   const servicosExtras = Object.values(loja.fichaDe(cliente.id)?.servicos ?? {}).filter((s) => s === 'ativo').length
   return (
@@ -767,7 +781,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
             {podeSoc && a.situacao !== 'revogado' && (
               <BotaoAcoes
                 rotulo={`Ações de ${a.pessoa}`}
-                acoes={[...(a.situacao === 'convite_pendente' ? [{ rotulo: 'Reenviar convite', onSelecionar: () => reenviar(a) }] : []), ...(gestor ? [{ rotulo: 'Revogar acesso', perigo: true, onSelecionar: () => void revogar(a) }] : [])]}
+                acoes={[...(a.situacao === 'convite_pendente' ? [{ rotulo: 'Reenviar convite', onSelecionar: () => void reenviar(a) }] : []), ...(gestor ? [{ rotulo: 'Revogar acesso', perigo: true, onSelecionar: () => void revogar(a) }] : [])]}
               />
             )}
           </li>
@@ -790,6 +804,16 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
   )
 }
 
+/** O convite do app, pelo WhatsApp e pelo e-mail que a pessoa tiver na ficha. */
+function convitesDoApp(cliente: Cliente, pessoa: string, papeis: (string | false | undefined)[], por: string): Envio[] {
+  const todos = (['whatsapp', 'email'] as const).map((canal): Envio => {
+    const p = destinoDo({ clienteId: cliente.id, setor: 'societario', contato: pessoa, canal, exato: true })
+    return { ...p, texto: `Oi, ${p.nome}! Este é o convite para o app do cliente de ${cliente.nome}. O seu papel: ${papeis.filter(Boolean).join('; ')}. Toque no link para criar o acesso.`, por }
+  })
+  const tem = todos.filter((e) => !e.falta)
+  return tem.length ? tem : todos.slice(0, 1)
+}
+
 function GavetaConvidar({ cliente, contatos, onFechar }: { cliente: Cliente; contatos: string[]; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
@@ -797,6 +821,9 @@ function GavetaConvidar({ cliente, contatos, onFechar }: { cliente: Cliente; con
   const [pessoa, setPessoa] = useState(contatos[0] ?? '')
   const [contabil, setContabil] = useState('financeiro (guias)')
   const [bpoPapel, setBpoPapel] = useState('envia documentos')
+  const { mandar } = useEnvioDireto()
+  const envio = pessoa ? convitesDoApp(cliente, pessoa, [`no Contábil, ${contabil}`, bpo && `no BPO financeiro, ${bpoPapel}`], usuario.nome) : []
+  const falta = oQueFalta(envio)
   return (
     <GavetaFormulario
       aberta
@@ -804,8 +831,9 @@ function GavetaConvidar({ cliente, contatos, onFechar }: { cliente: Cliente; con
       titulo="Convidar para o app do cliente"
       descricao="Convite por WhatsApp e e-mail, com o papel em cada serviço contratado (06, 2.1). Fica em “convites pendentes” até a pessoa entrar."
       acao="Convidar"
-      acaoDesabilitada={!pessoa}
+      acaoDesabilitada={!pessoa || !!falta}
       onAcao={() => {
+        mandar('societario.convite', envio)
         colApp.criar({ cliente_id: cliente.id, pessoa, papeis: { contabil, ...(bpo ? { bpo_financeiro: bpoPapel } : {}) }, situacao: 'convite_pendente', convidado_em: HOJE_DEMO }, { texto: `${usuario.nome} convidou ${pessoa} para o app (${cliente.nome})` })
         loja.toast(`Convite enviado a ${pessoa}.`)
         onFechar()
@@ -814,6 +842,8 @@ function GavetaConvidar({ cliente, contatos, onFechar }: { cliente: Cliente; con
       <Campo rotulo="Pessoa">{(id) => <CampoEscolha id={id} valor={pessoa} onMudar={setPessoa} opcoes={contatos.map((c) => ({ valor: c, rotulo: c }))} />}</Campo>
       <Campo rotulo="Papel no Contábil">{(id) => <CampoEscolha id={id} valor={contabil} onMudar={setContabil} opcoes={['sócio (vê tudo)', 'financeiro (guias)', 'RH (holerites e folha)', 'contador interno', 'leitura'].map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
       {bpo && <Campo rotulo="Papel no BPO financeiro">{(id) => <CampoEscolha id={id} valor={bpoPapel} onMudar={setBpoPapel} opcoes={['aprovador de pagamentos', 'envia documentos', 'leitura'].map((x) => ({ valor: x, rotulo: x }))} />}</Campo>}
+      <OQueClienteRecebe envio={envio} />
+      {falta && <p className="text-xs">Não dá para enviar: falta {falta}.</p>}
     </GavetaFormulario>
   )
 }

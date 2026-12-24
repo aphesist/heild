@@ -12,6 +12,9 @@ import { brl, Caixa, Regra, TituloBloco } from '../comum'
 import { dataHora, type EmpresaVista } from '../dados'
 import { COMPETENCIA_FECHAMENTO, rotuloCompetencia } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { fechamentoAoCliente } from '../envios-diretos'
+import { useSessao } from '@/ambiente/sessao'
 
 /**
  * S08b · Fechamento do mês e relatório gerencial (10, 3.10; FIN-006 e
@@ -22,6 +25,8 @@ import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
  * relatório ao cliente fica em Entregas.
  */
 export function SecaoFechamento({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: string) => void; onEscolher: (id: string | null, aba?: string) => void }) {
+  const { usuario } = useSessao()
+  const { enviarDireto } = useEnvioDireto()
   const competencia = COMPETENCIA_FECHAMENTO
   const tEntrega = useTabela('bpo_entrega')
   useTabela('bpo_transacao')
@@ -94,7 +99,10 @@ export function SecaoFechamento({ e, onSecao, onEscolher }: { e: EmpresaVista; o
                   size="sm"
                   className="rounded-full"
                   onClick={async () => {
-                    const ok = await confirmar({ titulo: `Fechar ${rotuloCompetencia(competencia)} de ${e.nome}?`, descricao: e.contabil ? 'Os lançamentos classificados vão ao setor Contábil. Reabrir depois só com o Administrador e um motivo.' : 'O fechamento vai ao contador da empresa. Reabrir depois só com o Administrador e um motivo.', acao: 'Fechar o mês' })
+                    const titulo = `Fechar ${rotuloCompetencia(competencia)} de ${e.nome}?`
+                    const ok = e.contabil
+                      ? await confirmar({ titulo, descricao: 'Os lançamentos classificados vão ao setor Contábil. Reabrir depois só com o Administrador e um motivo.', acao: 'Fechar o mês' })
+                      : !!(await enviarDireto('bpo.fechar_mes', { titulo, detalhe: 'O fechamento vai ao cliente, para o contador da empresa. Reabrir depois só com o Administrador e um motivo.', acao: 'Fechar o mês', envio: fechamentoAoCliente(e, rotuloCompetencia(competencia), usuario.nome) }))
                     if (ok === true) executar(() => fechamentoOperacao.executar(e.clienteId, competencia), { sucesso: e.contabil ? `${rotuloCompetencia(competencia)} fechado: lançamentos ao Contábil` : `${rotuloCompetencia(competencia)} fechado` })
                   }}
                 >

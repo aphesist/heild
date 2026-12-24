@@ -1,5 +1,6 @@
 import { ArrowsClockwiseIcon, BellRingingIcon, CheckIcon, ClockCountdownIcon, DeviceMobileIcon, HandPalmIcon, ListChecksIcon, MagicWandIcon, PlusIcon, ShieldCheckIcon, StackIcon, WarningIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao, useSessaoBruta } from '@/ambiente/sessao'
 import { BarraLote, BotaoAcoes, CaixaSelecao, EstadoVazio, SeloDemonstracao, SePode, useAcao, useConfirmar, usePode, useSelecao } from '@/components/kit'
@@ -23,6 +24,7 @@ import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/lib/plural'
+import { aosAprovadores, textoLote } from './envios-diretos'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -364,6 +366,7 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
 
 /** As contas conferidas de uma empresa: pôr no próximo lote (A23) e montar e enviar ao cliente (A24). */
 function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: boolean }) {
+  const { enviarDireto } = useEnvioDireto()
   const executar = useAcao()
   const confirmar = useConfirmar()
   const loja = useLoja()
@@ -383,12 +386,13 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
   const foraSla = loteForaDoSla(e, noLote)
   const teto = config?.teto_whatsapp ?? 3_000
   const enviar = async () => {
-    const ok = await confirmar({
+    const saiu = await enviarDireto('bpo.lote', {
       titulo: `Mandar o lote de ${brl(total)} a ${e.nome}?`,
-      descricao: `${noLote.length} conta${noLote.length > 1 ? 's' : ''} conferida${noLote.length > 1 ? 's' : ''}. ${reforcada ? `Aprovação reforçada${excecoes.length && total <= e.faixa2 ? ' por exceção' : ''} (duas pessoas: ${podem.map((p) => p.nome).join(' e ') || 'ninguém marcado na ficha'}).` : `Quem aprova: ${podem.map((p) => p.nome).join(' ou ') || 'ninguém com alçada para o total'}.`} ${modo.motivo ?? ''} ${total <= teto ? 'Pode ser aprovado pelo WhatsApp com código de uso único.' : 'Acima do teto do WhatsApp: só no app, com segundo fator.'} Vira cartão no app; se ninguém responder, o escalonamento avisa (nunca paga sozinho).`,
+      envio: aosAprovadores(e.clienteId, podem.map((p) => p.nome), textoLote(e.nome, total, noLote), usuario.nome),
+      detalhe: `${noLote.length} conta${noLote.length > 1 ? 's' : ''} conferida${noLote.length > 1 ? 's' : ''}. ${reforcada ? `Aprovação reforçada${excecoes.length && total <= e.faixa2 ? ' por exceção' : ''} (duas pessoas: ${podem.map((p) => p.nome).join(' e ') || 'ninguém marcado na ficha'}).` : `Quem aprova: ${podem.map((p) => p.nome).join(' ou ') || 'ninguém com alçada para o total'}.`} ${modo.motivo ?? ''} ${total <= teto ? 'Pode ser aprovado pelo WhatsApp com código de uso único.' : 'Acima do teto do WhatsApp: só no app, com segundo fator.'} Vira cartão no app; se ninguém responder, o escalonamento avisa (nunca paga sozinho).`,
       acao: 'Mandar ao cliente',
     })
-    if (ok !== true) return
+    if (!saiu) return
     const amanha = new Date(Date.parse(`${hojeBpo}T12:00:00Z`) + 864e5).toISOString().slice(0, 10)
     const lote = executar(() => {
       const l = repos.bpo.lotes.montarEEnviar(e.clienteId, noLote.map((c) => c.id), { saldo: e.caixa, modo: modo.modo, expiraEm: `${amanha}T12:00:00-03:00`, podeAprovar: podem.map((p) => p.nome) })
@@ -497,6 +501,7 @@ export function passosEscalonamento(e: EmpresaVista, l?: BpoLote) {
 
 /** Acompanhar lote (S08-A25): aprovado, editado, recusado, expirado; no M1, "Já liberei no banco" pelo cliente. */
 function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean; /** Sozinho na linha e com contas que enchem a coluna: as contas de um lado, o total e as ações do outro. */ largo?: boolean }) {
+  const { enviarDireto } = useEnvioDireto()
   const loja = useLoja()
   const executar = useAcao()
   const confirmar = useConfirmar()
@@ -585,9 +590,10 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
                 size="sm"
                 variant="outline"
                 className="rounded-full"
-                onClick={() => {
+                onClick={async () => {
+                  if (!(await enviarDireto('bpo.lembrar_lote', { titulo: 'Lembrar quem aprova?', acao: 'Enviar o lembrete', envio: aosAprovadores(e.clienteId, podem.map((p) => p.nome), (n) => `Oi, ${n}! O lote “${l.titulo}”, de ${brl(l.total, true)}, está esperando a sua aprovação no app.`, usuario.nome) }))) return
                   eventoBpo(banco, `${usuario.nome} lembrou ${podem.map((p) => p.nome).join(' e ')} do lote “${l.titulo}”`, e.clienteId, 'pagamento_lote.pedir_aprovacao')
-                  loja.toast(`Lembrete enviado a ${podem.map((p) => p.nome).join(' e ') || 'o aprovador'} pelo app e WhatsApp`)
+                  loja.toast(`Lembrete enviado a ${podem.map((p) => p.nome).join(' e ') || 'o aprovador'}`)
                 }}
               >
                 <BellRingingIcon /> Lembrar

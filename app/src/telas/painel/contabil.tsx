@@ -22,6 +22,8 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -351,7 +353,15 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       .catch((e: Error) => setErro(e.message))
       .finally(() => setLendo(false))
   }
-  const consentimento = () => {
+  const { enviarDireto } = useEnvioDireto()
+  const consentimento = async () => {
+    const p = destinoDo({ clienteId: cliente.id, setor: 'contabil', canal: 'app' })
+    const saiu = await enviarDireto('contabil.open_finance', {
+      titulo: 'Pedir o consentimento do Open Finance?',
+      acao: 'Pedir ao cliente',
+      envio: { ...p, texto: `Oi, ${p.nome}! Para os extratos de ${cliente.nome} chegarem sozinhos ao Contábil, autorize o Open Finance pelo link em Pendências, no app.` },
+    })
+    if (!saiu) return
     atualizar((x) => ({ ...x, consentimento: hojeCurto() }))
     loja.registrar('Contábil', `Pediu consentimento do Open Finance a ${cliente.nome} pelo app (CTB-010)`)
     loja.toast('Pendência criada no app do cliente com o link do consentimento (Open Finance, demonstração).')
