@@ -609,7 +609,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 189 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 236 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.382 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
