@@ -65,7 +65,7 @@ export const ferramentas: Ferramenta[] = [
   f('tarefa.listar', 'painel', 'ler', 'alvo'),
   f('tarefa.criar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true, editaveis: ['titulo', 'descricao', 'competencia', 'prazo_interno', 'prazo_legal'] }),
   f('tarefa.atualizar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true, editaveis: ['campos.titulo', 'campos.descricao', 'campos.competencia', 'campos.prazo_interno', 'campos.prazo_legal'] }),
-  f('tarefa.iniciar', 'painel', 'executar', 'alvo'),
+  f('tarefa.iniciar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }), // no app, só a que espera pela pessoa ou o pedido dela (`servidor/src/executor/cliente.ts`)
   f('tarefa.aguardar_cliente', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_terceiro', 'painel', 'executar', 'alvo'),
   f('tarefa.enviar_revisao', 'painel', 'executar', 'alvo'),

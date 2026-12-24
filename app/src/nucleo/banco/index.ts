@@ -5,7 +5,7 @@ import { adaptadorSupabase } from './supabase'
 import { adaptadorApi } from './api'
 
 export * from './adaptador'
-export { Banco, type EstadoBanco, type MarcaEscrita, type Transacao } from './banco'
+export { Banco, LEITURA_MS, type EstadoBanco, type MarcaEscrita, type Transacao } from './banco'
 export { fotografiaVazia } from './navegador'
 
 /**
