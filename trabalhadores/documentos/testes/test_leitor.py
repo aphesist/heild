@@ -113,7 +113,7 @@ def test_o_sinal_de_uma_linha_nao_vale_pelas_outras():
     e = "02/10/2026;Tarifa;-3,00\n03/10/2026;Aluguel;-4,00\n04/10/2026;PIX recebido Bia;50,00\n06/10/2026;Cliente X;9,00\n07/10/2026;PIX recebido Caio;-8,00\n"
     esperado = [(-300, None), (-400, None), (5000, "sem_sinal"), (900, "sem_sinal"), (-800, "sinal_contraditorio")]
     assert _linhas(ler_csv("Data;Histórico;Valor\n" + e)) == esperado
-    assert _linhas(ler_texto(e.replace(";", " "))) == esperado
+    assert _linhas(ler_texto(e.replace(";", " ").replace("Cliente X ", "Cliente XY "))) == esperado
     # Débito positivo e negativo na mesma coluna: um dos dois pode ser estorno.
     assert _linhas(ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;a;;150,00\n02/10/2026;b;;80,00\n03/10/2026;c;;-50,00\n03/10/2026;d;9,00;\n")) == [(-15000, "sinal_contraditorio"), (-8000, "sinal_contraditorio"), (-5000, "sinal_contraditorio"), (900, None)]
 
@@ -233,8 +233,9 @@ def test_data_e_moeda_estrangeira_no_lugar_do_valor():
 
 def test_pdf_com_tres_valores_na_linha():
     assert _pdf("02/10/2026 PAGTO 10,00 20,00 30,00") == [(2000, "mais_de_um_valor")]
-    # Mesmo com o saldo fechando: não se sabe de qual coluna veio.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00 C", "02/10/2026 PAGTO 10,00 20,00 30,00 C") == [(-2000, "mais_de_um_valor")]
+    # Com o saldo antes e depois, a conta diz qual é: 50,00 menos 20,00 dá 30,00. Se não fecha, continua sem se saber.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00 C", "02/10/2026 PAGTO 10,00 20,00 30,00 C") == [(-2000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00 C", "02/10/2026 PAGTO 20,00 10,00 30,00 C") == [(1000, "mais_de_um_valor")]
 
 
 def test_linha_descartada_e_contada(tmp_path):
@@ -374,7 +375,7 @@ def test_duvida_fica_abaixo_do_corte():
 def test_extrato_nao_e_descartado_calado(tmp_path):
     curto = ["Banco Fictício S.A.", "Extrato de conta corrente", "Período: 01/10/2026 a 31/10/2026", "05/10/2026 DARF 100,00 D", "06/10/2026 PIX RECEBIDO ANA 50,00 C"]
     _, r, _ = ler(tmp_path, ex.pdf(curto), "application/pdf")
-    assert r["tipo"] == "extrato" and _linhas(r["extrato"]) == [(-10000, None), (5000, None)] and r["avisos"] == []
+    assert r["tipo"] == "extrato" and _linhas(r["extrato"]) == [(-10000, None), (5000, None)] and r["avisos"] == ["Este extrato não traz saldo: os valores não puderam ser conferidos pela conta"]
     # Sem o título, parece guia: não vira extrato sozinho, mas avisa e pede uma pessoa.
     _, r, _ = ler(tmp_path, ex.pdf(["Banco Fictício S.A.", "05/10/2026 DARF 100,00 D", "06/10/2026 PIX RECEBIDO ANA 50,00 C", "07/10/2026 X 5,00 C"]), "application/pdf")
     assert r["tipo"] == "guia" and r["confianca"] < 0.8 and r["extrato"] is None and "como um extrato" in r["avisos"][0]
@@ -393,7 +394,7 @@ def test_extrato_nao_e_descartado_calado(tmp_path):
 
 def test_avisos_de_futuros_e_de_duas_contas(tmp_path):
     _, r, _ = ler(tmp_path, ex.pdf(["Extrato de conta corrente", "05/10/2026 TARIFA 1,00 D", "Lançamentos futuros", "06/11/2026 BOLETO 5,00 D", "Outro 1,00 D"]), "application/pdf")
-    assert _linhas(r["extrato"]) == [(-100, None)] and r["avisos"] == ["2 lançamentos futuros não entraram no extrato"]
+    assert _linhas(r["extrato"]) == [(-100, None)] and r["avisos"][1:] == ["2 lançamentos futuros não entraram no extrato"]
     conta = "<STMTRS><BANKACCTFROM><ACCTID>{}</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261002<TRNAMT>-1.00</STMTTRN></BANKTRANLIST></STMTRS>"
     _, r, _ = ler(tmp_path, f"<OFX>{conta.format(1)}{conta.format(2)}</OFX>".encode(), "application/x-ofx", "ofx")
     assert len(r["extrato"]["lancamentos"]) == 1 and "2 contas" in r["avisos"][0]
@@ -426,6 +427,75 @@ def test_a_digitalizacao_com_texto_por_baixo_vale_como_ocr(tmp_path):
     assert "pagina_de_imagem" in r["faltou"] and r["extrato"]["lancamentos"][-1]["conferir"]
     _, r, _ = ler(tmp_path, montar(False), "application/pdf")
     assert r["faltou"] == [] and r["extrato"]["lancamentos"][0]["conferir"] is None and r["extrato"]["lancamentos"][-1]["conferir"]
+
+
+def _pdf_de_scanner(jeito: str) -> bytes:
+    """As maneiras de guardar o texto reconhecido junto da foto, e as do banco que se parecem com elas."""
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    linhas = ["Extrato de conta corrente", "Periodo de 01/10/2026 a 31/10/2026", "02/10/2026 PIX RECEBIDO ANA 500,00 C", "03/10/2026 TARIFA PACOTE 35,90 D"]
+    foto, b = ImageReader(io.BytesIO(ex.foto(["."]))), io.BytesIO()
+    c = canvas.Canvas(b, pagesize=A4)
+    largura, altura = A4
+
+    def texto(modo=0, alfa=1.0):
+        c.saveState()
+        c.setFillAlpha(alfa)
+        t = c.beginText(50, 780)
+        t.setTextRenderMode(modo)
+        for l in linhas:
+            t.textLine(l)
+        c.drawText(t)
+        c.restoreState()
+
+    def tiras(n=13, parte=1.0):
+        for i in range(n):
+            c.drawImage(foto, 0, altura * i / n, width=largura * parte, height=altura / n)
+
+    if jeito == "texto debaixo de 13 tiras":
+        texto(), tiras()
+    elif jeito == "texto debaixo de tiras dentro de um grupo":
+        texto()
+        c.beginForm("tiras")
+        for i in range(13):
+            c.drawImage(foto, 0, altura * i / 130, width=largura / 10, height=altura / 130)
+        c.endForm()
+        # O tamanho está na posição do grupo, e não na das imagens de dentro.
+        c.scale(10, 10), c.doForm("tiras")
+    elif jeito == "tinta transparente sobre a imagem":
+        tiras(1), texto(alfa=0)
+    elif jeito == "tinta transparente sobre tiras":
+        tiras(), texto(alfa=0.01)
+    elif jeito == "invisível sobre a imagem":
+        tiras(1), texto(modo=3)
+    elif jeito == "invisível sobre tiras":
+        tiras(), texto(modo=3)
+    elif jeito == "do banco: marca em tiras debaixo do texto":
+        tiras(), texto()
+    elif jeito == "do banco: marca, texto e logotipo num grupo":
+        c.beginForm("pagina")
+        tiras(1), texto()
+        c.drawImage(foto, 400, 20, width=90, height=30)
+        c.endForm()
+        c.doForm("pagina")
+    c.save()
+    return b.getvalue()
+
+
+@pytest.mark.parametrize("jeito", ["texto debaixo de 13 tiras", "texto debaixo de tiras dentro de um grupo", "tinta transparente sobre a imagem", "tinta transparente sobre tiras", "invisível sobre a imagem", "invisível sobre tiras"])
+def test_o_texto_que_nao_se_ve_e_de_ocr(tmp_path, jeito):
+    _, r, _ = ler(tmp_path, _pdf_de_scanner(jeito), "application/pdf")
+    assert r["origem_texto"] == "ocr" and [x["conferir"] for x in r["extrato"]["lancamentos"]] == ["leitura_incerta"] * 2
+
+
+@pytest.mark.parametrize("jeito", ["do banco: marca em tiras debaixo do texto", "do banco: marca, texto e logotipo num grupo"])
+def test_o_texto_a_vista_sobre_a_marca_dagua_e_do_banco(tmp_path, jeito):
+    _, r, _ = ler(tmp_path, _pdf_de_scanner(jeito), "application/pdf")
+    assert r["origem_texto"] == "pdf" and [x["conferir"] for x in r["extrato"]["lancamentos"]] == [None] * 2
 
 
 def test_a_marca_dagua_grande_nao_faz_do_extrato_uma_digitalizacao(tmp_path):

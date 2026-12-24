@@ -94,25 +94,78 @@ def _tem_imagem(grupo, fundo: int = 0) -> bool:
     return False
 
 
+def _invisivel(texto) -> bool:
+    """O texto está na página e não se vê: no modo invisível (ou só de recorte), ou pintado com tinta transparente."""
+    import ctypes
+
+    import pypdfium2.raw as crua
+
+    modo = crua.FPDFTextObj_GetTextRenderMode(texto)
+    cores = {crua.FPDF_TEXTRENDERMODE_FILL: ["Fill"], crua.FPDF_TEXTRENDERMODE_STROKE: ["Stroke"], crua.FPDF_TEXTRENDERMODE_FILL_STROKE: ["Fill", "Stroke"]}.get(modo)
+    if cores is None:
+        return True
+    for cor in cores:
+        r, g, b, alfa = (ctypes.c_uint(255) for _ in range(4))
+        if not getattr(crua, f"FPDFPageObj_Get{cor}Color")(texto, r, g, b, alfa) or alfa.value > TINTA_MINIMA:
+            return False
+    return True
+
+
+# De 0 a 255: abaixo disto a tinta não se vê no papel.
+TINTA_MINIMA = 12
+
+
+def _vezes(a, b):
+    """A matriz do grupo de dentro, depois a do de fora."""
+    return (a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5])
+
+
+def _na_ordem(pagina):
+    """`(objeto, matriz)` do que a página desenha, na ordem, com o que está dentro dos grupos no lugar do grupo."""
+    import pypdfium2.raw as crua
+
+    def abrir(quantos, qual, m, fundo):
+        for i in range(quantos):
+            o = qual(i)
+            if crua.FPDFPageObj_GetType(o) != crua.FPDF_PAGEOBJ_FORM:
+                yield o, m
+            elif fundo > 5:
+                raise RecursionError
+            else:
+                g = crua.FS_MATRIX()
+                if not crua.FPDFPageObj_GetMatrix(o, g):
+                    raise ValueError
+                yield from abrir(crua.FPDFFormObj_CountObjects(o), lambda i, o=o: crua.FPDFFormObj_GetObject(o, i), _vezes((g.a, g.b, g.c, g.d, g.e, g.f), m), fundo + 1)
+
+    return abrir(crua.FPDFPage_CountObjects(pagina.raw), lambda i: crua.FPDFPage_GetObject(pagina.raw, i), (1, 0, 0, 1, 0, 0), 0)
+
+
 def _texto_a_vista(pagina) -> bool:
     """
     O texto da página é o que se vê? O de uma digitalização, posto pelo programa do scanner, vem invisível ou debaixo da
-    imagem, e é de OCR. O extrato do banco com uma marca-d'água grande tem o texto escrito por cima dela.
+    imagem, inteira ou em tiras, e é de OCR. O extrato do banco com uma marca-d'água grande tem o texto escrito por cima
+    dela, e o logotipo posto depois do texto não esconde nada.
     """
+    import ctypes
+
     import pypdfium2.raw as crua
 
-    l, a = pagina.get_size()
-    letras = 0
+    e0, b0, d0, c0 = pagina.get_mediabox()
+    letras, soma = 0, 0.0
     try:
-        for o in pagina.get_objects(max_depth=3):
-            if o.type == crua.FPDF_PAGEOBJ_TEXT:
+        for o, m in _na_ordem(pagina):
+            tipo = crua.FPDFPageObj_GetType(o)
+            if tipo == crua.FPDF_PAGEOBJ_TEXT:
                 letras += 1
-                if crua.FPDFTextObj_GetTextRenderMode(o.raw) not in (crua.FPDF_TEXTRENDERMODE_FILL, crua.FPDF_TEXTRENDERMODE_STROKE, crua.FPDF_TEXTRENDERMODE_FILL_STROKE):
+                if _invisivel(o):
                     return False
-            elif o.type == crua.FPDF_PAGEOBJ_IMAGE and letras:
-                e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
-                # O logotipo posto depois do texto não esconde nada.
-                if max(0.0, min(d, l) - max(e, 0.0)) * max(0.0, min(c, a) - max(b, 0.0)) >= AREA_DE_IMAGEM * l * a:
+            elif tipo == crua.FPDF_PAGEOBJ_IMAGE and letras:
+                e, b, d, c = (ctypes.c_float() for _ in range(4))
+                if not crua.FPDFPageObj_GetBounds(o, e, b, d, c):
+                    return False
+                xs, ys = zip(*[(x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]) for x in (e.value, d.value) for y in (b.value, c.value)])
+                soma += max(0.0, min(max(xs), d0) - max(min(xs), e0)) * max(0.0, min(max(ys), c0) - max(min(ys), b0))
+                if soma >= AREA_DE_IMAGEM * (d0 - e0) * (c0 - b0):
                     return False
         return letras > 0
     except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
