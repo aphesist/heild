@@ -8,7 +8,7 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 
 | Item | Como ficou |
 | --- | --- |
-| Núcleo do CRM | 58 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
+| Núcleo do CRM | 62 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`, `servico_extra.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
 | Mensagem | Nunca é apagada nem reescrita (gatilhos no banco). O que o contato apaga no WhatsApp fica marcado; o que ele edita guarda as versões em `mensagem_versao`, só de inserção. Toda saída diz quem falou: pessoa, integrante "(IA)" ou, na resposta automática, o nome do número. |
 | Número único | Modo por número (de um setor ou compartilhado). Transferir fecha na origem, abre no destino com a conversa anterior ligada e mantém o número. |
 | Triagem | Padrão: o integrante de Atendimento conversa, com o procedimento da B3. Sem integrante ativo: fluxo de menu, sem IA. Ou manual. |
@@ -568,7 +568,7 @@ Testes em `pacotes/crm/testes/decima-primeira-revisao.test.ts` e `oitava-revisao
 
 **Aprovar vários de uma vez:** o diálogo "Aprovar os N" mostra o resumo inteiro de cada cartão, com destinatário e mensagem, e diz quais levam correção da pessoa. A lista rola, e o botão vem depois dela. O roteiro da tela confere o texto inteiro, o destinatário, a rolagem e a posição do botão; a marca de correção não tem checagem própria.
 
-**Para o PR seguinte:** no caso dos dois arquivos iguais, além da data e da hora do registro no cartão, a tela deixa abrir o anexo antes de aprovar.
+**Para o PR seguinte:** no caso dos dois arquivos iguais, além da data e da hora do registro no cartão, a tela deixa abrir o anexo antes de aprovar. A data e a hora entraram; o resto está em "Segundo PR".
 
 ## Junção com a fundação (BE-SYNC)
 
@@ -721,6 +721,46 @@ Pedido da coordenação, a partir da BE-SYNC: o app do cliente chamava `conversa
 
 `git show 16cde554 --remerge-diff` mostra o conteúdo da tabela acima e a chave do sistema da BE-E7B, no mesmo commit. Mecânicos, com os dois lados mantidos: `pacotes/processos/src/memoria.ts` e as importações de `pacotes/integrantes/src/extensao.ts`. Gerados: `servidor/contratos/*`.
 
+## Segundo PR: entrada única e o que a última leitura deixou
+
+Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_unica.sql`. Testes em `pacotes/crm/testes/entrada-unica.test.ts`, `decima-primeira-revisao.test.ts`, `pacotes/integrantes/testes/envio.test.ts` e `servidor/test/crm.test.ts`; os da tela, em `app/scripts/api-tela-ligada.cjs`.
+
+### O que entrou
+
+| Item | Como ficou |
+| --- | --- |
+| Entrada única | Toda mensagem do cliente passa pelo mesmo caminho, em `pacotes/crm/src/chegada.ts`: status, prévia, hora e aviso a quem atende. O número e a caixa chamam direto; o app, pelo executor da API, que o aplica a qualquer mensagem de entrada que grava, na transação dela. A operação ou a ferramenta que escreve pelo app só grava a mensagem (vale para `conversa.escrever_no_app`, da BE-E2). |
+| Aviso na reabertura pelo app | "O cliente voltou a escrever numa conversa encerrada", a quem atende. Sem responsável, avisa quem gere o setor, porque no app não há triagem. Do cliente arquivado também avisa. A tela do cliente deixou de mandar o próprio aviso quando fala com a API: seriam dois. |
+| Quem fala, na conversa que o cliente recebe | `conversa.pessoa_nome` está em `CAMPOS_DO_CLIENTE` e acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, e não muda. O banco grava as duas; o que vier de fora é ignorado. |
+| De quem é a mensagem que chega | A entrada nova guarda `extras.cliente_id` e `extras.cliente_certo`, como a saída já fazia. **Nulo quer dizer que a conversa não tinha cliente quando ela chegou**, também na mensagem que trouxe o CNPJ. Nas de antes desta migração, a chave falta. |
+| Conversa religada | `conversa.religada` é coluna própria, e não chave de `extras`. O gatilho a marca na mesma gravação que troca o cliente, venha de onde vier, e nada a desmarca. Fundir dois cadastros da mesma empresa não conta. |
+| Interesse em serviço extra | Registro próprio (`interesse_servico`), que não é lead. O cliente pede com `servico_extra.registrar_interesse {servico_id}`, de lista fechada e sem texto livre, e lê os abertos com `servico_extra.meus_interesses`. Repetir devolve o mesmo, com `ja_aberto: true`. Serviço ativo ou oculto na ficha é recusado. A equipe de Gestão e Atendimento vê com `servico_extra.interesses` e encerra com `servico_extra.encerrar_interesse {interesse_id, desfecho}` (`contratado` ou `sem_interesse`). |
+| Base de perguntas | A aprovação guarda o hash da pergunta com a resposta (e, nas outras redações, da pergunta com a redação). Mudou o texto, por qualquer porta, volta a rascunho e a resposta não sai; voltou ao texto exato, vale a aprovação que ele tinha. |
+| Anexo indistinguível | Havendo outro documento do cliente igual em nome, tipo, competência e tamanho, o cartão mostra também a data e a hora do registro, com segundos. |
+
+**Aprovações de antes do hash não valem:** não dá para saber que texto a pessoa leu. Quem já tinha base aprovada precisa aprovar de novo, uma vez.
+
+**Religadas de antes:** a migração as reconhece pelo evento `conversa.ligar_cliente` e pelas mensagens que guardam outro cliente. **Não reconhece** a troca feita por fora das ferramentas do CRM (a porta genérica da tela) numa conversa sem mensagem que guarde o cliente anterior.
+
+### A última leitura do delta: achado → o que foi feito
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. O endereço mostrado não era o recalculado | O cartão mostra, e o envio usa, o endereço refeito do cadastro, sempre com o país: "41 99277-4581" virava +41, da Suíça. Ao aprovar, só vale o mesmo endereço ou a variante do nono dígito, com o +55 e só em celular. Número gravado com "+" fica no país que ele diz. |
+| 2. O teste das falas não via `atendimento.ts` | Vê as duas chamadas de lá, a do fluxo e a de fora do horário, que ganhou caminho próprio. O teste confere que são exatamente duas. |
+| 3. Largura zero e marcas de direção | O corpo recusa U+200B, U+2060, U+FEFF, U+200E, U+200F e U+061C. A junção de emoji (U+200D) e a de escrita (U+200C) continuam. A trava de link ignora qualquer caractere que não se vê. |
+| 4. Cartão de integrante com regra velha | Mudou o setor da conversa com o cartão esperando: quem o vê e o decide é quem atende o novo setor, e ele muda de grupo na central. Aprovar e recusar refazem a conta no servidor; as colunas `setor_agora` e `decide_agora` só dizem à tela, e escrevê-las por fora não abre o cartão a ninguém. Aviso que apareceu depois do pedido vem escrito na recusa, com quem escreveu o nome ou o endereço. |
+| 5. O limite do aviso | Logo abaixo. |
+
+### O limite do aviso "endereço novo"
+
+O aviso é refeito do registro de eventos. Isso protege contra o cartão adulterado, **não contra quem escreve no próprio registro**: o papel do worker no banco consegue gravar um evento `identidade.confirmar` em nome de uma pessoa e trocar a identidade. Para ele, o endereço passa por confirmado. É a mesma condição da seção "Nona leitura do delta": antes de ligar um provedor de verdade, a mensagem só sai pelo cofre, com prova de origem assinada pela API e conferida por quem guarda a credencial.
+
+### O que ficou para depois
+
+- **Abrir o anexo antes de aprovar:** o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
+- **O botão do interesse** na tela de Serviços do cliente é da BE-SYNC.
+
 ## Decisões da coordenação já aplicadas
 
 - **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
@@ -763,6 +803,7 @@ Segui com estas decisões para não parar:
 26. **O que uma pessoa escreve à mão** sai para endereço não confirmado, sem cartão: ela está vendo a conversa.
 27. **Operações do CRM em `OPERACOES_DO_SISTEMA`:** o mecanismo é o da BE-E7B (#64). O cartão do CRM guarda `argumentos.crm`, e não `argumentos.comando`; por isso entrou `operacaoDe`, em `servidor/src/executor/assinatura.ts`, e os nomes levam `crm.` na frente. Quem entrar depois junta as duas listas.
 28. **Conversa que espera alguém do escritório** (`aguardando_interno`) não muda de status quando o cliente escreve, em nenhum canal: quem a tira da espera é a tarefa ou o prazo. A equipe sabe que chegou: o aviso vai ao responsável e, sem ele, a quem gere o setor. Aceita pela coordenação.
+29. **Nomes novos do interesse:** `servico_extra.registrar_interesse`, `servico_extra.meus_interesses`, `servico_extra.interesses` e `servico_extra.encerrar_interesse`. Quem encerra é qualquer pessoa do setor, e o cliente pode pedir de novo depois.
 
 ## O que falta
 
@@ -820,6 +861,8 @@ Segui com estas decisões para não parar:
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
 - `pacotes/processos/src/fila.ts` (BE-E4A): a mensagem de quem esqueceu de publicar cita também a publicação do CRM.
 - `servidor/contratos/*`: gerados pelo script.
+- Segundo PR: `servidor/src/executor/executor.ts` (a chamada da entrada única); `app/src/nucleo/permissoes/decisao.ts`, `leitura.ts` e `regras-leitura.ts`, `app/src/nucleo/modelo/entidades.ts`, `app/src/nucleo/mapeadores/index.ts`, `app/src/ambiente/aprovacoes.tsx` e `cartoes-aprovacao.ts` (o cartão que segue a conversa e o nome da pessoa); `app/src/cliente/conversa.tsx` (o aviso em dobro); `pacotes/dominio/src/index.ts` (o catálogo de serviços extras e `quemPodeAprovar`); em `pacotes/integrantes`, `src/base-perguntas.ts`, `src/setores/atendimento.ts` e `src/texto-com-dado.ts`.
+- Migração `20261224090000_e6_entrada_unica.sql`: colunas em `conversa`, `mensagem` e `cartao_aprovacao`, a tabela `interesse_servico` e gatilhos em `conversa`, `mensagem` e `pessoa`.
 - Migração `20261223220000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e dois gatilhos em tabelas da fundação: um em `documento`, descrito abaixo, e `saiu` em `cliente`, que ao arquivar ou fundir cancela a fila e, ao fundir, leva contatos e conversas.
 - **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.
 

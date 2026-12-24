@@ -312,6 +312,7 @@ describe('1. o endereço que um integrante cadastrou', () => {
       ['recado sem número', (d) => { d.endereco = 'número conferido pela Gestora' }, 'CARTAO_ALTERADO'],
       ['espaço no número', (d) => { d.endereco = d.endereco.replace('+55', '+55 ') }, 'CARTAO_ALTERADO'],
       ['outro número', (d) => { d.endereco = '+5541900000000' }, 'DESTINO_MUDOU'],
+      ['sem o 55: seria outro país', (d) => { d.endereco = d.endereco.replace('+55', '+') }, 'DESTINO_MUDOU'],
       ['outro nome', (d) => { d.nome = 'Marina Diretora' }, 'DESTINO_MUDOU'],
       ['campo a mais', (d) => { d.mensagem = 'Bom dia.' }, 'CARTAO_ALTERADO'],
       ['assunto de integrante', (d) => { d.assunto_de_integrante = true }, 'CARTAO_ALTERADO'],

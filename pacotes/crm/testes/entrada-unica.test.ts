@@ -5,8 +5,8 @@ import { comEscritorio } from '@heild/processos'
 import { quemPodeAprovar } from '@heild/dominio'
 import { pessoa } from '../../integrantes/testes/ambiente.ts'
 import { chegouPeloApp } from '../src/chegada.ts'
-import { comPais, conferirTexto, soMudaONono } from '../src/texto.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem, type Semente } from './ambiente.ts'
+import { comPais, conferirTexto, problemaDeLink, soMudaONono } from '../src/texto.ts'
+import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem, type Semente } from './ambiente.ts'
 
 /** A segunda parte da entrega: a entrada única, de quem é cada conversa e mensagem, o interesse em serviço e o cartão que segue a conversa. Cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -129,6 +129,7 @@ describe('a conversa religada', () => {
     await ok(m, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: v.cv.id, cliente_id: 'c-2' })
     expect(await lerCv(v.cv.id)).toMatchObject({ cliente_id: 'c-2', religada: true })
     await sql`update conversa set religada = false where id = ${v.cv.id}`
+    expect((await lerCv(v.cv.id)).religada).toBe(true)
     await sql`update conversa set cliente_id = 'c-1' where id = ${v.cv.id}`
     expect((await lerCv(v.cv.id)).religada).toBe(true)
     // Tirar o cliente também é trocar; ligar a que não tinha nenhum, não.
@@ -266,7 +267,18 @@ describe('o endereço e o texto que a pessoa lê', () => {
     const [i] = await sql`insert into identidade (escritorio_id, pessoa_id, tipo, valor, ativa) values (${c.esc}, ${p!.id}, 'telefone', '41 99277-4581', true) returning id`
     const modelo = (await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Aviso', textos: ['Temos uma novidade sua.'] })).modelo_id
     const r = await integrante(c, 'mensagem.enviar_modelo', { identidade_id: i!.id, modelo_id: modelo })
-    expect((await cartao(r.cartao_id)).resumo_humano).toContain('+5541992774581')
+    const k = await cartao(r.cartao_id)
+    expect(k.resumo_humano).toContain('+5541992774581')
+    expect(await decidir(m, c.esc, k.pode_aprovar[0], { cartao_id: k.id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
+    const pedidos: { telefone: string | null; chat_id: string | null }[] = []
+    const waha = m.d.adaptadores.get('whatsapp_web')!
+    const enviar = waha.enviar.bind(waha)
+    waha.enviar = (x, s) => { pedidos.push(s as never); return enviar(x, s) }
+    await sql`update entrega_mensagem set sair_em = now() where escritorio_id = ${c.esc} and estado = 'na_fila'`
+    await drenar(m, c.esc, c.id).finally(() => { waha.enviar = enviar })
+    expect(pedidos).toHaveLength(1)
+    expect(JSON.stringify(pedidos)).toMatch(/5541992774581|554192774581/)
+    expect(JSON.stringify(pedidos)).not.toMatch(/"\+?41992774581/)
   })
   it('o país: só entra em número brasileiro local, e o "+" do cadastro manda', () => {
     expect(['41 99277-4581', '(41) 3322-4455', '5541992774581', '+45 20 12 34 56', '+1 415 555 1234', '554192774581@c.us'].map(comPais)).toEqual(['5541992774581', '554133224455', '5541992774581', '4520123456', '14155551234', '554192774581'])
@@ -277,6 +289,9 @@ describe('o endereço e o texto que a pessoa lê', () => {
   })
   it.each([['largura zero', '\u200B'], ['junção de palavra', '\u2060'], ['marca de ordem', '\uFEFF'], ['da esquerda', '\u200E'], ['da direita', '\u200F'], ['árabe', '\u061C']])('o corpo com a marca invisível "%s" é recusado', (_n, x) => {
     expect(() => conferirTexto(`Bom${x} dia.`)).toThrow()
+  })
+  it('a trava de link vê o endereço partido por um caractere que não aparece', () => {
+    for (const x of ['\u200B', '\u200D', '\u00AD', '\uFE0F']) expect(problemaDeLink(`veja ht${x}tps://bit.ly/x`), JSON.stringify(x)).toMatch(/encurtado/i)
   })
   it('emoji composto e letra que precisa da junção continuam valendo', () => {
     for (const x of ['👩\u200D💻 Bom dia.', 'می\u200Cخواهم falar.']) expect(() => conferirTexto(x)).not.toThrow()
