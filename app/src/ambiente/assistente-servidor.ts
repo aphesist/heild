@@ -80,6 +80,8 @@ const guardar = (id: string, l: Leitura) => {
   ouvintes.forEach((o) => o())
 }
 const assinar = (f: () => void) => (ouvintes.add(f), () => void ouvintes.delete(f))
+// A resposta é de quem pediu: quem entra depois não a encontra aqui.
+banco.aoTrocarSessao(() => (leituras = {}))
 
 /** Abre o pedido. Devolve o id, para a conversa guardar, ou o motivo de não ter aberto. */
 export async function pedirAoAssistente(texto: string, anexos: AnexosPedido): Promise<{ pedidoId: string } | { erro: string }> {

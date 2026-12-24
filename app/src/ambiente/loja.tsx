@@ -294,7 +294,7 @@ function reduzirVolatil(s: Volatil, a: Acao): Volatil {
     case 'fecharToast':
       return { ...s, toasts: s.toasts.filter((x) => x.id !== a.id) }
     case 'esvaziarToasts':
-      return s.toasts.length ? { ...s, toasts: [] } : s
+      return { ...s, toasts: [], digitando: {} }
     case 'toastMostrado':
       return { ...s, toasts: s.toasts.map((x) => (x.id === a.id ? { ...x, mostrado: undefined } : x)) }
     case 'largarToastsGuardados':

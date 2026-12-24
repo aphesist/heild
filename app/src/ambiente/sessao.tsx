@@ -162,6 +162,8 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
   // deixaria a tela agindo como sistema. A limpeza só tira o que é deste provedor, não o do que o substituiu.
   useLayoutEffect(() => {
     definirContexto(ctx)
+    // Antes de a tela aparecer: se a pessoa é outra, a memória da anterior sai agora.
+    ;(banco.adaptador as Partial<AdaptadorApi>).quemEstaNaTela?.()
     return () => {
       if (ctx && contextoAtual() === ctx) definirContexto(null)
     }

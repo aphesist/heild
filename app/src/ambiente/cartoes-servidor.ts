@@ -205,6 +205,8 @@ const mudar = (id: string, f: (a: Andamento) => Andamento | null) => {
   ouvintes.forEach((o) => o())
 }
 const assinar = (f: () => void) => (ouvintes.add(f), () => void ouvintes.delete(f))
+// As correções são de quem corrigiu.
+banco.aoTrocarSessao(() => (andamentos = {}))
 
 export const correcoesDe = (id: string): Obj => (andamentos[id] ?? VAZIO).correcoes
 /** Correções, espera e aviso do cartão (o mesmo no chat, no sino e na central). */

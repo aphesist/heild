@@ -62,6 +62,16 @@ export function useBanco(): BancoContexto {
 
 export const temBanco = () => banco.estado === 'pronto'
 
+/** Entre uma pessoa e outra (modo `api`), nada aparece até a leitura da que entrou: nem o da anterior, nem uma tela vazia. */
+export function EsperaSessao({ children }: { children: ReactNode }) {
+  const trocando = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => banco.trocando,
+  )
+  if (trocando) return <Carregando className="min-h-dvh" rotulo={trocando === 'sem_resposta' ? 'O servidor não respondeu. Tentando de novo' : 'Abrindo o escritório'} />
+  return <>{children}</>
+}
+
 /** Todas as linhas de uma tabela (com as arquivadas). Re-renderiza só quando ela muda. */
 export function useTabela<K extends NomeTabela>(tabela: K): Tabelas[K][] {
   return useSyncExternalStore(

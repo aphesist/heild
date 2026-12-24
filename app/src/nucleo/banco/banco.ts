@@ -58,6 +58,13 @@ export class Banco {
    */
   aoTransacao: ((marcas: MarcaEscrita[]) => void) | null = null
 
+  /**
+   * A pessoa mudou, e a leitura da nova ainda não chegou: a memória já não tem nada da anterior, e a tela espera.
+   * `sem_resposta`: o servidor não respondeu, e o adaptador segue tentando.
+   */
+  trocando: false | 'lendo' | 'sem_resposta' = false
+  private aoTrocar = new Set<() => void>()
+
   constructor(adaptador: Adaptador) {
     this.adaptador = adaptador
     if (typeof window !== 'undefined') window.addEventListener('pagehide', () => void this.descarregar())
@@ -78,6 +85,8 @@ export class Banco {
 
   private async abrirDeVerdade(escritorioId: Id, semente: () => Fotografia): Promise<void> {
     await this.descarregar()
+    // O que era do outro escritório sai já, e não só quando este chegar.
+    if (this.escritorioId !== null && this.escritorioId !== escritorioId) this.trocarSessao(fotografiaVazia())
     this.escritorioId = escritorioId
     this.mudarEstado('carregando')
     try {
@@ -153,11 +162,12 @@ export class Banco {
     }
     const resultado = fazer(tx)
     if (novas.size) {
-      // Fora do estado pronto (abrindo, trocando de escritório, restaurando), a escrita é da tela que
+      // Fora do estado pronto (abrindo, trocando de escritório ou de pessoa, restaurando), a escrita é da tela que
       // está saindo: muda a memória que vai ser trocada, mas não vai para o adaptador (iria para o
       // escritório errado, ou para um que acabou de ser apagado).
-      if (this.estado === 'pronto') for (const [t, linha, id] of marcas) this.marcar(t, linha, id)
-      if (this.estado === 'pronto' && this.aoTransacao) this.aoTransacao(marcas.map(([tabela, linha, removido]) => ({ tabela, linha, removido })))
+      const grava = this.estado === 'pronto' && !this.trocando
+      if (grava) for (const [t, linha, id] of marcas) this.marcar(t, linha, id)
+      if (grava && this.aoTransacao) this.aoTransacao(marcas.map(([tabela, linha, removido]) => ({ tabela, linha, removido })))
       for (const [t, linhas] of novas) {
         ;(this.foto as Record<string, Registro[]>)[t] = linhas
         this.indices.delete(t)
@@ -165,7 +175,7 @@ export class Banco {
       this.foto = { ...this.foto }
       this.versao++
       this.avisar(new Set(novas.keys()))
-      if (this.estado === 'pronto') this.agendarGravacao()
+      if (grava) this.agendarGravacao()
     }
     return resultado
   }
@@ -199,6 +209,27 @@ export class Banco {
   /** Troca a memória inteira pela fotografia do servidor (depois de uma escrita recusada lá). */
   recarregarDe(foto: Fotografia): void {
     this.trocarFoto(foto)
+  }
+
+  /** Outra pessoa (ou outro escritório): fica só `base` até a leitura chegar. O que se guardava fora do banco também sai. */
+  trocarSessao(base: Fotografia): void {
+    this.foto = { ...fotografiaVazia(), ...base }
+    this.indices.clear()
+    this.trocando = 'lendo'
+    this.aoTrocar.forEach((f) => f())
+    this.versao++
+    this.avisar(new Set())
+  }
+  semResposta(): void {
+    if (!this.trocando || this.trocando === 'sem_resposta') return
+    this.trocando = 'sem_resposta'
+    this.versao++
+    this.avisar(new Set())
+  }
+  /** Quem guarda resposta do servidor fora do banco esquece aqui o que era da pessoa anterior. */
+  aoTrocarSessao(esquecer: () => void): () => void {
+    this.aoTrocar.add(esquecer)
+    return () => this.aoTrocar.delete(esquecer)
   }
 
   /** Cópia do escritório inteiro (exportar, depurar). */
@@ -272,6 +303,7 @@ export class Banco {
   private trocarFoto(foto: Fotografia) {
     // Tabela nova (versão mais nova do código) entra vazia em fotografia antiga.
     this.foto = { ...fotografiaVazia(), ...foto }
+    this.trocando = false
     this.indices.clear()
     this.versao++
     this.avisar(new Set(Object.keys(this.foto) as NomeTabela[]))

@@ -1,0 +1,286 @@
+// O que era de uma pessoa não fica no navegador para a próxima (BE-SYNC). Sai, troca de conta, perde a conta e troca de
+// escritório, sempre com leituras e escritas a caminho, e olha a memória da página a cada mudança (pelo depurador do
+// Chromium, sem porta nova no app), o armazenamento e o texto da tela.
+// Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
+const { chromium } = require('playwright')
+const postgres = require('postgres')
+const { randomUUID } = require('crypto')
+const path = require('path')
+
+const PRIVADA = 'ci-s05-pessoal-u1-u2'
+/** O que a tela de entrada mostra; `registro_tela` só com os nomes das unidades. */
+const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela']
+
+;(async () => {
+  const out = path.resolve(process.argv[2] || '.')
+  const { URL_APP: base, URL_API: api, URL_BANCO } = process.env
+  if (!base || !api || !URL_BANCO) throw new Error('Rode pela suite-tela.cjs --modo=api: ela sobe o banco, o worker e a API deste teste.')
+  const sql = postgres(URL_BANCO, { max: 2, onnotice: () => {} })
+  const b = await chromium.launch()
+  let falhas = 0
+  const ok = (certo, m) => {
+    if (!certo) falhas++
+    console.log((certo ? 'ok   ' : 'FALHA') + ' ' + m)
+  }
+  const deQuem = (q) => Buffer.from((q.headers().authorization ?? '').split('.')[1] ?? '', 'base64url').toString()
+
+  /** Tudo que a conta lê no servidor, por ela mesma: o que passar disso na memória dela é de outra pessoa. */
+  const oQueLe = async (usuario_id, escritorio_id = 'esc-andrade') => {
+    const pedir = async (metodo, caminho, corpo, token) => {
+      const r = await fetch(api + caminho, { method: metodo, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: corpo && JSON.stringify(corpo) })
+      if (!r.ok) throw new Error(`${caminho}: ${r.status} ${await r.text()}`)
+      return r.json()
+    }
+    const { token } = await pedir('POST', '/v1/auth/demonstracao', { escritorio_id, usuario_id })
+    const tabelas = (await pedir('GET', '/v1/sincronizar?classes=1,2', undefined, token)).tabelas
+    const chaves = Object.entries(tabelas).flatMap(([t, ls]) => ls.map((l) => `${t} ${l.id}`))
+    for (const [t, ferramenta] of [['evento', 'evento.listar'], ['mensagem_interna', 'mensagem_interna.listar']]) {
+      let cursor
+      do {
+        const r = await pedir('POST', `/v1/ferramentas/${ferramenta}`, { visao: 'tela', limite: 100, ...(t === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }, token)
+        chaves.push(...r.dados.linhas.map((l) => `${t} ${l.id}`))
+        cursor = r.pagina.ha_mais ? r.pagina.cursor : null
+      } while (cursor)
+    }
+    return chaves
+  }
+
+  const abrir = async () => {
+    const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+    p.setDefaultTimeout(25000)
+    p.on('pageerror', (e) => ok(false, `erro na página: ${e.message}`))
+    await p.goto(base)
+    await p.getByRole('button', { name: /Fernanda/ }).first().waitFor({ state: 'visible', timeout: 45000 })
+    const cdp = await p.context().newCDPSession(p)
+    const { result: proto } = await cdp.send('Runtime.evaluate', { expression: 'Object.prototype' })
+    const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: proto.objectId })
+    // Olha a memória a cada mudança dela. `anotado`: o que apareceu e não podia, por quem estava na tela.
+    const { result } = await cdp.send('Runtime.callFunctionOn', {
+      objectId: objects.objectId,
+      returnByValue: true,
+      functionDeclaration: `function () {
+        const banco = this.find((o) => { try { return Object.hasOwn(o, 'escritorioId') && Object.hasOwn(o, 'adaptador') && Object.hasOwn(o, 'estado') } catch { return false } })
+        if (!banco) return false
+        window.__banco = banco
+        window.__vigia = { anteriores: new Set(), entrada: [], podem: {}, vazou: {}, texto: {}, marcas: [] }
+        const olhar = () => {
+          const v = window.__vigia
+          const quem = sessionStorage.getItem('heild:sessao') ?? 'entrada'
+          const podem = v.podem[banco.escritorioId + ' ' + quem]
+          const anotar = (onde, x) => ((v[onde][quem] ??= {})[x] = ((v[onde][quem] ??= {})[x] ?? 0) + 1)
+          for (const [t, ls] of Object.entries(banco.foto)) for (const l of ls) {
+            if (l.escritorio_id !== banco.escritorioId && t !== 'escritorio') anotar('vazou', 'de outro escritório: ' + t)
+            else if (quem === 'entrada' ? !v.entrada.includes(t) : podem && v.anteriores.has(t + ' ' + l.id) && !podem.has(t + ' ' + l.id)) anotar('vazou', t + ' ' + l.id)
+          }
+        }
+        banco.assinar(olhar)
+        setInterval(olhar, 5)
+        const ver = () => {
+          const v = window.__vigia
+          const quem = sessionStorage.getItem('heild:sessao') ?? 'entrada'
+          const tela = document.body.innerText
+          for (const m of v.marcas) if (tela.includes(m.texto) && !m.de.includes(quem)) (v.texto[quem] ??= {})[m.texto] = true
+          requestAnimationFrame(ver)
+        }
+        requestAnimationFrame(ver)
+        return true
+      }`,
+    })
+    if (!result.value) throw new Error('não achei o banco na memória da página')
+    await p.evaluate((e) => (window.__vigia.entrada = e), DA_ENTRADA)
+    return p
+  }
+  const pronta = (p, id) => p.waitForFunction((x) => sessionStorage.getItem('heild:sessao') === x && window.__banco.estado === 'pronto' && !window.__banco.trocando && window.__banco.foto.usuario.length > 1, id)
+  const entrar = async (p, nome, id) => {
+    await p.getByRole('button', { name: nome }).first().click()
+    await p.getByRole('button', { name: 'Entrar', exact: true }).click()
+    await p.waitForTimeout(400)
+    if (await p.getByLabel('Código').count()) {
+      await p.getByLabel('Código').fill('123456')
+      await p.keyboard.press('Enter')
+    }
+    await p.waitForFunction((x) => sessionStorage.getItem('heild:sessao') === x, id)
+  }
+  const painel = async (p, fazer) => {
+    await p.getByRole('button', { name: /^Demonstração/ }).click()
+    await fazer()
+  }
+  /** Lembra o que a memória tem agora (é da pessoa que vai sair) e o que cada uma das próximas pode ler. */
+  const marcar = (p, podem) =>
+    p.evaluate((podem) => {
+      const v = window.__vigia
+      for (const [t, ls] of Object.entries(window.__banco.foto)) for (const l of ls) v.anteriores.add(`${t} ${l.id}`)
+      v.podem = Object.fromEntries(Object.entries(podem).map(([k, l]) => [k, new Set(l)]))
+      Object.assign(v, { vazou: {}, texto: {} })
+      return v.anteriores.size
+    }, podem)
+  const vigia = (p) => p.evaluate(() => ({ vazou: window.__vigia.vazou, texto: window.__vigia.texto }))
+  /** Segura as respostas (o servidor já fez): tudo volta quando quem pediu não está mais na tela. */
+  const atrasar = async (p, quem) => {
+    const presas = { leituras: 0, escritas: 0 }
+    await p.route(/\/v1\/(sincronizar|ferramentas|operacoes)/, async (rota) => {
+      if (!deQuem(rota.request()).includes(`"${quem}"`)) return rota.fallback()
+      const escrita = !!rota.request().headers()['idempotency-key']
+      const resposta = await rota.fetch().catch(() => null)
+      if (!resposta) return rota.abort().catch(() => {})
+      presas[escrita ? 'escritas' : 'leituras']++
+      await new Promise((r) => setTimeout(r, escrita ? 2500 : 3500))
+      await rota.fulfill({ response: resposta }).catch(() => {})
+    })
+    return presas
+  }
+  /** Põe leituras de todo tipo e uma escrita a caminho, em nome de quem está na tela. */
+  const emVoo = async (p, texto) => {
+    await sql`update cliente set atualizado_em = now() where escritorio_id = 'esc-andrade' and id = (select id from cliente where escritorio_id = 'esc-andrade' order by id limit 1)`
+    await p.evaluate(({ PRIVADA }) => {
+      const a = window.__banco.adaptador
+      for (const f of ['mensagem_interna.listar', 'evento.listar']) a.consultar(f, { visao: 'tela', limite: 100, ...(f === 'evento.listar' ? { so_linha_do_tempo: false } : { conversa_interna_id: PRIVADA }) }).catch(() => {})
+    }, { PRIVADA })
+    const caixa = p.getByRole('textbox', { name: /^Mensagem para/ }).filter({ visible: true }).last()
+    await caixa.fill(texto)
+    await caixa.press('Enter')
+    await p.waitForTimeout(400)
+  }
+  const guardado = (p, textos) => p.evaluate((textos) => [localStorage, sessionStorage].flatMap((s) => Object.keys(s).filter((k) => textos.some((t) => s.getItem(k).includes(t)))), textos)
+  const resumo = (o) => (Object.keys(o).length ? JSON.stringify(o).slice(0, 400) : 'nada')
+
+  const daAna = await oQueLe('u3')
+  const [{ corpo: privado }] = await sql`select corpo from mensagem_interna where escritorio_id = 'esc-andrade' and id = 'mn-s05-p1'`
+  const trecho = privado.slice(privado.indexOf('pediu'), privado.indexOf('pediu') + 30)
+
+  for (const [caso, como] of [['sai e outra pessoa entra', 'sair'], ['troca de conta direto no painel', 'trocar'], ['perde a conta e outra pessoa entra', 'perder']]) {
+    const [nome, id] = como === 'perder' ? [/João Pereira/, 'u2'] : [/Fernanda/, 'u1']
+    const p = await abrir()
+    await entrar(p, nome, id)
+    await pronta(p, id)
+    await p.goto(`${base}#/interna/conversas?conversaInterna=${PRIVADA}`)
+    await p.getByRole('button', { name: 'Entendi' }).click({ timeout: 4000 }).catch(() => {}) // só na primeira visita
+    await p.getByText(trecho).filter({ visible: true }).first().waitFor({ state: 'visible' })
+    await p.waitForTimeout(1500)
+    const texto = `Só entre nós ${randomUUID().slice(0, 8)}`
+    await marcar(p, { 'esc-andrade u3': daAna })
+    await p.evaluate((m) => (window.__vigia.marcas = m), [{ texto: trecho, de: [id] }, { texto, de: [id] }])
+    const presas = await atrasar(p, id)
+    await emVoo(p, texto)
+    try {
+      if (como === 'sair') {
+        await p.getByRole('button', { name: 'Conta', exact: true }).click()
+        await p.getByRole('button', { name: 'Sair', exact: true }).click()
+        await entrar(p, /Ana Souza/, 'u3')
+      } else if (como === 'trocar') await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
+      else {
+        await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u2'`
+        await p.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible' })
+        await entrar(p, /Ana Souza/, 'u3')
+      }
+      await pronta(p, 'u3')
+      // O que estava preso volta agora, com a Ana na tela.
+      await p.waitForTimeout(4500)
+      const v = await vigia(p)
+      // O que nasceu durante o caso, e a Ana lê, não é vazamento: a lista dela é a de agora.
+      const agora = new Set(await oQueLe('u3'))
+      for (const [quem, achadas] of Object.entries(v.vazou)) {
+        if (quem === 'u3') for (const k of Object.keys(achadas)) if (agora.has(k)) delete achadas[k]
+        if (!Object.keys(achadas).length) delete v.vazou[quem]
+      }
+      ok(presas.leituras > 0 && presas.escritas > 0, `${caso}: havia leituras (${presas.leituras}) e escritas (${presas.escritas}) a caminho`)
+      ok(!Object.keys(v.vazou).length, `${caso}: em nenhum momento a memória teve linha de quem saiu (${resumo(v.vazou)})`)
+      ok(!Object.keys(v.texto).length, `${caso}: e a pessoa seguinte não viu nada dela (${resumo(v.texto)})`)
+      ok((await p.evaluate(() => window.__banco.foto.tarefa.length)) > 0, `${caso}: a Ana está com o que é dela na tela`)
+      const [linha] = await sql`select autor_id from mensagem_interna where corpo = ${texto}`
+      ok(linha?.autor_id === id, `${caso}: o que estava sendo gravado ficou em nome de quem fez (${linha?.autor_id ?? 'não gravou'})`)
+      const sobrou = await guardado(p, [trecho, texto])
+      ok(!sobrou.length, `${caso}: o armazenamento do navegador não guarda o que ela leu nem o que ela escreveu (${sobrou.join(', ') || 'nada'})`)
+      await p.screenshot({ path: `${out}/troca-${como}.png` })
+    } finally {
+      await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u2'`
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      await p.context().close()
+    }
+  }
+
+  /* ---------- As telas principais, na troca direta: algum texto que só a anterior lê aparece para a seguinte? ---------- */
+  for (const pagina of ['inicio', 'painel', 'clientes', 'crm', 'timesheet', 'financeiro', 'arquivos']) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    await p.goto(`${base}#/${pagina}`)
+    await p.waitForTimeout(2000)
+    await marcar(p, { 'esc-andrade u3': daAna })
+    const marcas = await p.evaluate((podem) => {
+      const ana = new Set(podem)
+      const seus = []
+      const dela = []
+      for (const t of ['tarefa', 'documento', 'conversa', 'mensagem', 'evento', 'cartao_aprovacao', 'cobranca', 'contrato', 'notificacao', 'mensagem_interna'])
+        for (const l of window.__banco.foto[t] ?? []) (ana.has(`${t} ${l.id}`) ? dela : seus).push(...['titulo', 'nome', 'texto', 'corpo', 'assunto', 'resumo_humano', 'descricao'].map((c) => l[c]).filter((x) => typeof x === 'string' && x.length > 14).map((x) => x.slice(0, 60)))
+      const comum = dela.join('\n')
+      return [...new Set(seus)].filter((x) => !comum.includes(x)).map((texto) => ({ texto, de: ['u1'] }))
+    }, daAna)
+    await p.evaluate((m) => (window.__vigia.marcas = m), marcas)
+    const antes = await p.evaluate(() => window.__vigia.marcas.filter((m) => document.body.innerText.includes(m.texto)).length)
+    await atrasar(p, 'u1')
+    await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
+    await pronta(p, 'u3')
+    await p.waitForTimeout(1500)
+    const { texto } = await vigia(p)
+    ok(!Object.keys(texto).length, `#/${pagina}: de ${marcas.length} textos que só a Fernanda lê (${antes} na tela dela), a Ana não viu nenhum (${resumo(texto)})`)
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await p.context().close()
+  }
+
+  /* ---------- Uma decisão que espera a fila sai em nome de quem decidiu ---------- */
+  {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    await atrasar(p, 'u1')
+    const texto = `Quem fez foi a Fernanda ${randomUUID().slice(0, 8)}`
+    await p.evaluate(({ texto }) => {
+      const a = window.__banco.adaptador
+      const manda = (corpo) => a.chamarFerramenta('mensagem_interna.enviar', { conversa_interna_id: 'ci-geral', corpo }, { escreve: true, chave: crypto.randomUUID() })
+      void manda(`${texto} (primeira)`).catch(() => {})
+      void manda(texto).catch((e) => (window.__depois = e.message))
+    }, { texto })
+    await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
+    await pronta(p, 'u3')
+    let linha
+    for (let i = 0; i < 60 && !linha; i++) {
+      ;[linha] = await sql`select autor_id from mensagem_interna where corpo = ${texto}`
+      if (!linha) await p.waitForTimeout(200)
+    }
+    ok(linha?.autor_id === 'u1', `o que esperava a fila quando a pessoa trocou saiu em nome de quem pediu (${linha?.autor_id ?? 'não gravou'})`)
+    ok(await p.waitForFunction(() => window.__depois, null, { timeout: 8000 }).then(() => true, () => false), 'e a resposta não volta para a tela de quem entrou')
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await p.context().close()
+  }
+
+  /* ---------- Troca de escritório ---------- */
+  {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    await p.waitForTimeout(1000)
+    const eram = await marcar(p, {})
+    const presas = await atrasar(p, 'u1')
+    await sql`update cliente set atualizado_em = now() where escritorio_id = 'esc-andrade' and id = (select id from cliente where escritorio_id = 'esc-andrade' order by id limit 1)`
+    await p.evaluate(() => void window.__banco.adaptador.consultar('evento.listar', { visao: 'tela', limite: 100, so_linha_do_tempo: false }).catch(() => {}))
+    await p.waitForTimeout(400)
+    await painel(p, async () => {
+      await p.getByLabel('Escritório de exemplo').selectOption('esc-horizonte')
+    })
+    await p.waitForFunction(() => window.__banco.escritorioId !== 'esc-andrade' && window.__banco.estado === 'pronto' && !window.__banco.trocando)
+    await p.waitForTimeout(4500)
+    const v = await vigia(p)
+    ok(presas.leituras > 0 && !Object.keys(v.vazou).length, `trocou de escritório com ${presas.leituras} leitura(s) a caminho: nenhuma das ${eram} linhas do anterior ficou na memória (${resumo(v.vazou)})`)
+    await p.screenshot({ path: `${out}/troca-escritorio.png` })
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await p.context().close()
+  }
+
+  await b.close()
+  await sql.end()
+  process.exit(falhas ? 1 : 0)
+})().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})

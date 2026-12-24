@@ -92,6 +92,15 @@ interface ItemFila {
   saem?: { tabela: NomeTabela; id: Id }[]
 }
 
+/** Dona da sessão da tela de entrada: ninguém. */
+const ENTRADA = 'entrada'
+/** O que voltou foi pedido por uma sessão que já acabou. */
+const DE_OUTRA_SESSAO = Symbol('de outra sessão')
+/** Na entrada, sem ninguém, a memória só tem o que ela mostra: as contas da demonstração e a marca do escritório. */
+const DA_ENTRADA = new Set<NomeTabela>(['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite'])
+const daEntrada = (x: { tabela: NomeTabela; linha: Registro }) => DA_ENTRADA.has(x.tabela) || (x.tabela === 'registro_tela' && x.linha.id === 'cfg.esc.subs')
+const soDaEntrada = (tabelas: Partial<Record<NomeTabela, Registro[]>>) =>
+  Object.fromEntries(Object.entries(tabelas).map(([t, ls]) => [t, ls.filter((linha) => daEntrada({ tabela: t as NomeTabela, linha }))])) as Partial<Record<NomeTabela, Registro[]>>
 const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
 /** Acima disto (caracteres), a escrita não guarda a cópia das linhas: o armazenamento é da fila, e não da tela. */
 const COPIA_MAX = 20_000
@@ -243,6 +252,8 @@ export interface AdaptadorApi extends Adaptador {
   /** Como se chama uma linha para a pessoa ("o item Conferir a folha"). */
   definirNomes(nome: (tabela: NomeTabela, id: Id) => string | undefined): void
   definirLeitor(quem: () => AtorComando): void
+  /** A pessoa da tela mudou: se a sessão é outra, a memória esvazia agora. */
+  quemEstaNaTela(): void
   /**
    * Demonstração: aceitar o convite (tocar na conta convidada é abrir o link do e-mail). O servidor
    * ativa a conta e devolve o token dela. Na produção, o aceite é o fluxo do Supabase Auth.
@@ -297,7 +308,17 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   const ouvintesConsulta = new Set<(tabela: NomeTabela) => void>()
   let leitor: (() => AtorComando) | null = null
-  let fluxo: { chave: string; parar: () => void } | null = null
+  /**
+   * A sessão da tela: muda quando alguém sai, entra, perde a conta ou abre outro escritório. Tudo que é lido (e a
+   * resposta de tudo que é escrito) leva o número da sessão em que foi pedido. Se ela mudou, o que voltou é de outra
+   * pessoa: não entra na memória e não conta como leitura feita.
+   */
+  let sessao = 0
+  /** De quem é esta sessão. */
+  let dona: string | null = null
+  /** A última sessão que tem na tela uma leitura inteira. */
+  let sessaoLida: number | null = null
+  let fluxo: { sessao: number; parar: () => void } | null = null
   aoEncher = () => banco?.avisarErro(ARMAZENAMENTO_CHEIO, true)
 
   const chamar = async (metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, cabecalhos: Record<string, string> = {}, sinal?: AbortSignal) => {
@@ -324,6 +345,24 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }
   }
   const semConta = new Set<string>()
+  /**
+   * De quem é a credencial com que a tela lê. "Sistema" com uma conta guardada é ela (a página acabou de abrir); sem
+   * nenhuma, é a tela de entrada. O app do cliente, enquanto não tem login próprio, lê com o acesso do escritório.
+   */
+  const pessoaDaTela = (escritorio: Id): string | null => {
+    const quem = atorLeitor()
+    if (quem.tipo === 'pessoa') return quem.usuario_id
+    if (quem.tipo === 'integrante' && quem.dono_usuario_id) return quem.dono_usuario_id
+    if (quem.tipo === 'pessoa_cliente' && quem.cliente_id) return null
+    const guardada = pessoaGuardada(escritorio)
+    return guardada && !semConta.has(`${escritorio}|${guardada}`) ? guardada : null
+  }
+  const donaDaTela = (escritorio: Id): string => {
+    const pessoa = pessoaDaTela(escritorio)
+    if (pessoa) return `pessoa ${pessoa}`
+    const quem = atorLeitor()
+    return quem.tipo === 'pessoa_cliente' ? (quem.cliente_id ? `cliente ${quem.cliente_id} ${quem.nome}` : 'escritório') : ENTRADA
+  }
   /** Token de demonstração para quem age (cacheado por pessoa). */
   const token = (escritorio: Id, ator: AtorComando): Promise<string> => {
     const pedido =
@@ -391,12 +430,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const quem = atorLeitor()
     const daTela = quem.tipo === 'pessoa' ? quem.usuario_id : quem.tipo === 'integrante' ? quem.dono_usuario_id : quem.tipo === 'sistema' ? pessoaGuardada(escritorio) : null
     if (daTela !== pessoa || banco?.escritorioId !== escritorio) return r
-    esquecerPendencias()
-    acessos.delete(escritorio)
-    banco.recarregarDe(paraFotografia({ escritorio: banco.ler('escritorio') as Registro[], assinatura: banco.ler('assinatura') as Registro[] }))
+    semConta.add(`${escritorio}|${pessoa}`)
     ouvintesConta.forEach((o) => o())
-    // A tela ficou vazia: o `relogioLeitor` relê para a entrada, mesmo que o sistema já tivesse lido com a credencial dela.
-    leitorSincronizado = ''
+    // O que já estava a caminho com a credencial dela é da sessão que acabou.
+    outraSessao(escritorio)
     return r
   }
   /** Só o que venceu: outro pedido pode já ter trocado. */
@@ -424,8 +461,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const sairam = new Map<string, number>()
   const esquecerPendencias = () => [adiadas, saidas, sairam].forEach((m) => m.clear())
   const versaoDa = (l: Registro) => Number((l as Registro & { versao_linha?: number }).versao_linha ?? 0)
-  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: Saida[]) => {
-    if (banco?.escritorioId !== escritorio) return
+  /** `de`: a sessão em que se pediu o que chegou. Antes da primeira leitura inteira, a tela não tem o que atualizar. */
+  const aplicar = (escritorio: Id, recebidas: { tabela: NomeTabela; linha: Registro }[], removidas: Saida[], de: number) => {
+    if (banco?.escritorioId !== escritorio || de !== sessao || banco.trocando) return
+    const linhas = dona === ENTRADA ? recebidas.filter(daEntrada) : recebidas
     const naFila = new Set(porMandar(escritorio).flatMap((x) => x.toca ?? []))
     const todas = new Map(adiadas)
     for (const l of linhas) {
@@ -553,6 +592,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       trocarNaFila(item)
       let r: { status: number; json: Record<string, unknown> }
       const c = item.comando
+      const de = sessao
       try {
         const chave = { 'idempotency-key': item.chave }
         r =
@@ -608,7 +648,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: x.motivo, oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
         } else tirarDaFila(escritorio, [item.chave])
         const { linhas, removidas } = linhasDaResposta(r.json)
-        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)])
+        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)], de)
         if (item.reler) aReler.add(escritorio)
       } else {
         recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, recusaParaPessoa(r.json, item.oque, !!item.semResposta))
@@ -634,13 +674,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    */
   const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; tecnica: string; mostrado: () => void; aTempo: () => boolean } | null> => {
     const tela = telaDosAvisos
-    const reler = aReler.delete(escritorio)
+    const falta = aReler.delete(escritorio)
     const achadas = lerFila(escritorio).filter((x) => x.recusa && !mostrando.has(x.chave) && !deOutraPessoa(x))
     achadas.forEach((x) => mostrando.add(x.chave))
-    if (!lido && (reler || achadas.length)) {
-      const foto = await sincronizar(escritorio).catch(() => null)
-      if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
-      else if (!foto && banco?.escritorioId === escritorio) {
+    if (!lido && (falta || achadas.length)) {
+      const de = sessao
+      const leu = await reler(escritorio).catch(() => false)
+      if (!leu && de === sessao && banco?.escritorioId === escritorio) {
         // Não leu agora: com um acesso que não confere, o próximo delta traz tudo.
         acessos.set(escritorio, '0'.repeat(32))
         pedirDelta(escritorio)
@@ -764,13 +804,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** A classe 3 ao abrir: a página mais recente que a pessoa pode ver, por tabela (nunca a tabela inteira). */
   const aquecer = async (escritorio: Id): Promise<Partial<Record<NomeTabela, Registro[]>>> => {
     const r: Partial<Record<NomeTabela, Registro[]>> = {}
+    const de = sessao
     for (const [tabela, ferramenta] of Object.entries(LISTA_DA_TABELA) as [NomeTabela, string][]) {
+      if (de !== sessao) break
       const linhas: Registro[] = []
       let cursor: string | null = null
       // Os pulsos são da equipe (o app do cliente nem pede), e "Meu tempo" mostra os de quem está na tela.
-      const quem = atorLeitor()
-      if (tabela === 'pulso_portal' && quem.tipo === 'pessoa_cliente') continue
-      const recorte = tabela === 'pulso_portal' && quem.tipo === 'pessoa' ? { usuario_id: quem.usuario_id } : {}
+      const pessoa = pessoaDaTela(escritorio)
+      if (tabela === 'pulso_portal' && !pessoa && atorLeitor().tipo === 'pessoa_cliente') continue
+      const recorte = tabela === 'pulso_portal' && pessoa ? { usuario_id: pessoa } : {}
       for (let i = 0; i < AQUECER_PAGINAS; i++) {
         const entrada: Record<string, unknown> = { visao: 'tela', limite: 100, ...recorte, ...(tabela === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }
         const p = await pagina(escritorio, ferramenta, entrada).catch((e) => {
@@ -816,7 +858,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (!mesmaPessoa && !(x.ator.tipo === 'pessoa' && quem.tipo === 'pessoa' && x.ator.usuario_id === quem.usuario_id)) continue
       for (const k of x.toca ?? []) {
         const [t, id] = [k.slice(0, k.indexOf(' ')) as NomeTabela, k.slice(k.indexOf(' ') + 1)]
-        daqui.set(k, banco!.obter(t, id) as Registro | undefined)
+        const l = banco!.obter(t, id) as Registro | undefined
+        // Com a memória esvaziada na troca, não estar nela não quer dizer que a pessoa apagou.
+        if (!l && !mesmaPessoa && !naTelaDoItem(x).saem.some((y) => y.tabela === t && y.id === id)) continue
+        daqui.set(k, l)
       }
     }
     for (const [k, l] of daqui) {
@@ -828,15 +873,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }
   }
 
-  /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
-  const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
-    const quem = chaveDoLeitor()
+  /** `limpo`: o acesso de quem lê mudou; nem o histórico que estava no cache continua. */
+  const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null | typeof DE_OUTRA_SESSAO> => {
+    const de = sessao
     const r = await pedirComo(escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2')
-    // A pessoa trocou com a leitura a caminho: o que voltou é da outra.
-    if (chaveDoLeitor() !== quem) return sincronizar(escritorio, true)
+    if (de !== sessao) return DE_OUTRA_SESSAO
     if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
-    const tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
+    let tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
     if (!tabelas.escritorio?.length) return null
+    if (dona === ENTRADA) tabelas = soDaEntrada(tabelas)
     const versaoDaFoto = Number(r.json.versao ?? 0)
     // O acesso mudou desde a última leitura, peça quem pedir esta: o histórico de antes pode não ser mais dela.
     const outroAcesso = acessos.has(escritorio) && acessos.get(escritorio) !== r.json.acesso
@@ -845,7 +890,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     anotarLeitura(escritorio, r.json)
     esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
-    const quentes = await aquecer(escritorio)
+    const quentes = dona === ENTRADA ? {} : await aquecer(escritorio)
+    if (de !== sessao) return DE_OUTRA_SESSAO
     const naFila = new Set(porMandar(escritorio).flatMap((x) => x.toca ?? []))
     const semEfeito = new Set([...desfeitas].filter((k) => !naFila.has(k)))
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
@@ -855,14 +901,22 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
-    if (chaveDoLeitor() !== quem) return sincronizar(escritorio, true)
-    manterOQueEDaTela(escritorio, tabelas, versaoDaFoto, leitorSincronizado === quem && !outroAcesso)
-    // Só agora, com tudo na mão: se a rede cair antes, a troca de pessoa continua por fazer.
-    leitorSincronizado = quem
+    manterOQueEDaTela(escritorio, tabelas, versaoDaFoto, sessaoLida === sessao && !outroAcesso)
+    // Só agora, com tudo na mão: se a rede cair antes, a leitura continua por fazer.
+    sessaoLida = sessao
     semEfeito.forEach((k) => desfeitas.delete(k))
     garantirFluxo(escritorio)
     retomarDaFoto(escritorio, versaoDaFoto)
     return paraFotografia(tabelas)
+  }
+
+  /** Lê o escritório inteiro e põe na tela. `false`: não leu, ou a sessão mudou no caminho (a nova faz a leitura dela). */
+  const reler = async (escritorio: Id, limpo = false): Promise<boolean> => {
+    const de = sessao
+    const foto = await sincronizar(escritorio, limpo)
+    if (!foto || foto === DE_OUTRA_SESSAO || de !== sessao || banco?.escritorioId !== escritorio) return false
+    banco.recarregarDe(foto)
+    return true
   }
 
   /** O delta das classes 1 e 2, depois de um aviso do SSE. */
@@ -877,46 +931,46 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (deltaDeNovo) clearTimeout(deltaDeNovo)
     deltaDeNovo = setTimeout(() => ((deltaDeNovo = null), pedirDelta(escritorio)), espera * 1000)
   }
-  /** O escritório que está sendo relido inteiro: até acabar, o delta só pediria outra leitura inteira. */
-  let relendoTudo: Id | null = null
+  /** A sessão que está sendo relida inteira: até acabar, o delta só pediria outra leitura inteira. */
+  let relendoTudo: number | null = null
   const pedirDelta = (escritorio: Id) => {
-    if (deltaMarcado || relendoTudo === escritorio) return
+    if (deltaMarcado || relendoTudo === sessao) return
     deltaMarcado = setTimeout(() => {
       deltaMarcado = null
+      const de = sessao
       void (async () => {
         const desde = versoes.get(escritorio)
-        if (desde === undefined || banco?.escritorioId !== escritorio) return
-        const quem = chaveDoLeitor()
+        if (desde === undefined || banco?.escritorioId !== escritorio || sessaoLida !== de) return
         const acesso = acessos.get(escritorio)
         const vista = fotos.get(escritorio)
         const r = await pedirComo(escritorio, atorLeitor(), 'GET', `/v1/sincronizar?classes=1,2&desde=${desde}${acesso ? `&acesso=${acesso}` : ''}${vista ? `&foto=${vista}` : ''}`)
-        // Lido para outra pessoa (trocou no caminho, ou a troca ainda não terminou): o `relogioLeitor` relê tudo.
-        if (chaveDoLeitor() !== quem || (leitorSincronizado !== null && leitorSincronizado !== quem)) return
+        if (de !== sessao) return
         if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status >= 500 || semCodigo(r)) throw new Error(String(r.status))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         deltasPerdidos = 0
         if (r.json.completa) {
           // Outro delta pode ter chegado à mesma conclusão antes.
-          if (relendoTudo === escritorio) return
-          relendoTudo = escritorio
+          if (relendoTudo === de) return
+          relendoTudo = de
           try {
             // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
             await emSerie(() => enviarFila(escritorio))
-            const foto = await sincronizar(escritorio, true)
-            if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
-            await resolverRecusas(escritorio, !!foto)
+            const leu = de === sessao && (await reler(escritorio, true))
+            if (de !== sessao) return
+            await resolverRecusas(escritorio, leu)
           } catch (e) {
             void resolverRecusas(escritorio, true)
             throw e
           } finally {
-            relendoTudo = null
+            if (relendoTudo === de) relendoTudo = null
           }
           // O que mudou enquanto ela vinha.
           pedirDelta(escritorio)
           return
         }
         const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string; versao: number }[])
+        if (de !== sessao) return
         // Se a versão mudou no caminho, uma foto entrou: quem conta dali em diante é o delta dela.
         if (versoes.get(escritorio) === desde && fotos.get(escritorio) === vista) {
           versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
@@ -927,8 +981,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           escritorio,
           Object.entries(tabelas).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
           removidas,
+          de,
         )
       })().catch((e) => {
+        if (de !== sessao) return
         // Login recusado não melhora com espera: quem trata é a escrita ou a próxima leitura.
         const { status, codigo } = e as { status?: number; codigo?: string }
         if (codigo && status && status >= 400 && status < 500 && status !== 429) console.warn('[heild] delta não veio:', e instanceof Error ? e.message : e)
@@ -937,46 +993,100 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }, 150)
   }
 
-  /**
-   * A pessoa da tela mudou (login, "agindo como"): o escopo de leitura do servidor é outro, então
-   * o cache das classes 1 e 2 é relido com o token dela e o fluxo troca de token.
-   */
-  let leitorSincronizado: string | null = null
-  const chaveDoLeitor = () => JSON.stringify(atorLeitor())
-  let relendoPara: string | null = null
-  const relogioLeitor = typeof window !== 'undefined' ? window.setInterval(() => {
+  /** A memória e tudo que se sabia da leitura são de quem saiu: vão embora agora, e não quando a leitura da próxima chegar. */
+  const encerrarSessao = (escritorio: Id) => {
+    sessao++
+    const quem = atorLeitor()
+    // Quem entrou de novo tem conta outra vez.
+    if (quem.tipo === 'pessoa') semConta.delete(`${escritorio}|${quem.usuario_id}`)
+    dona = donaDaTela(escritorio)
+    esquecerPendencias()
+    desfeitas.clear()
+    aReler.clear()
+    for (const m of [versoes, acessos, fotos]) m.clear()
+    ultimaPessoa.clear()
+    fluxo?.parar()
+    fluxo = null
+    naoSaiu = null
+    jaDisse = false
+  }
+  const outraSessao = (escritorio: Id) => {
+    encerrarSessao(escritorio)
+    // Abrindo ou restaurando, quem lê é o Banco.
+    if (banco?.escritorioId !== escritorio || banco.estado !== 'pronto') return
+    // De quem entrou, fica só o que diz quem ela é: sem isso a tela não a reconhece.
+    const eu = pessoaDaTela(escritorio)
+    const minhas = (t: 'vinculo_setor' | 'excecao_tela' | 'carteira_cliente') => (banco!.ler(t) as (Registro & { usuario_id: string })[]).filter((l) => l.usuario_id === eu)
+    banco.trocarSessao(
+      paraFotografia({
+        escritorio: banco.ler('escritorio'),
+        assinatura: banco.ler('assinatura'),
+        usuario: banco.ler('usuario').filter((u) => u.id === eu),
+        vinculo_setor: minhas('vinculo_setor'),
+        excecao_tela: minhas('excecao_tela'),
+        carteira_cliente: minhas('carteira_cliente'),
+      }),
+    )
+    void lerParaASessao(escritorio)
+  }
+  /** A primeira leitura da sessão, até conseguir. Enquanto ela não vem, a tela diz que está abrindo. */
+  const lerParaASessao = async (escritorio: Id) => {
+    const de = sessao
+    const minhas = porMandar(escritorio).some((x) => !deOutraPessoa(x))
+    const envio = emSerie(() => enviarAoAbrir(escritorio)).catch(() => undefined)
+    // O que ela deixou por mandar vai antes, para já vir na leitura. O que é de outra pessoa não a faz esperar.
+    if (minhas) await envio
+    while (de === sessao && banco?.escritorioId === escritorio) {
+      try {
+        if (await reler(escritorio, true)) break
+      } catch (e) {
+        console.warn('[heild] não li o escritório para quem entrou:', e instanceof Error ? e.message : e)
+        if (de === sessao) banco.semResposta()
+      }
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    if (de !== sessao) return
+    dizerQueNaoSaiu(escritorio)
+    await resolverRecusas(escritorio, true)
+    if (!minhas) void envio.then(() => de === sessao && pedirDelta(escritorio))
+  }
+  /** Quem está na tela já não é a dona da sessão? A tela avisa ao trocar; o relógio cobre quem não avisou. */
+  const conferirSessao = () => {
     const esc = banco?.escritorioId
-    if (!esc || banco?.estado !== 'pronto' || leitorSincronizado === null || relendoPara !== null) return
-    const chave = chaveDoLeitor()
-    if (chave === leitorSincronizado) return
-    relendoPara = chave
-    void emSerie(() => enviarAoAbrir(esc))
-      .then(() => sincronizar(esc, true))
-      .then(async (foto) => {
-        if (foto && banco?.escritorioId === esc) banco.recarregarDe(foto)
-        dizerQueNaoSaiu(esc)
-        await resolverRecusas(esc, !!foto)
-      })
-      .catch(async (e) => {
-        // Até conseguir: o que está na tela ainda é da pessoa anterior.
-        console.warn('[heild] não reli o escritório para a pessoa nova:', e instanceof Error ? e.message : e)
-        void resolverRecusas(esc, true)
-        await new Promise((r) => setTimeout(r, 2000))
-      })
-      .finally(() => (relendoPara = null))
-  }, 1000) : null
-  void relogioLeitor
+    if (!esc || banco?.estado !== 'pronto' || dona === null) return
+    // A leitura que diz que a conta caiu pode chegar antes de qualquer recusa: ela sai do mesmo jeito.
+    const guardada = atorLeitor().tipo === 'sistema' ? pessoaDaTela(esc) : null
+    if (guardada && (banco.obter('usuario', guardada)?.situacao ?? 'ativo') !== 'ativo') {
+      semConta.add(`${esc}|${guardada}`)
+      ouvintesConta.forEach((o) => o())
+    }
+    if (donaDaTela(esc) !== dona) outraSessao(esc)
+  }
+  const relogioSessao = typeof window !== 'undefined' ? window.setInterval(conferirSessao, 1000) : null
+  void relogioSessao
+  /** A leitura de quando o Banco abre o escritório: ele precisa de uma foto, e não de saber que a sessão mudou no meio. */
+  const lerAoAbrir = async (escritorio: Id): Promise<Fotografia | null> => {
+    for (let vez = 0; ; vez++) {
+      const de = sessao
+      try {
+        const foto = await sincronizar(escritorio)
+        if (foto !== DE_OUTRA_SESSAO) return foto
+      } catch (e) {
+        if (de === sessao || vez >= 2) throw e
+      }
+    }
+  }
 
   /** O SSE do escritório, com o token de quem está na tela (troca de pessoa, troca de fluxo). */
   const garantirFluxo = (escritorio: Id) => {
     if (typeof fetch === 'undefined' || typeof TextDecoder === 'undefined') return
+    if (fluxo?.sessao === sessao) return
     const quem = atorLeitor()
-    const chave = `${escritorio}|${JSON.stringify(quem.tipo === 'integrante' ? { tipo: 'pessoa', usuario_id: quem.dono_usuario_id } : quem)}`
-    if (fluxo?.chave === chave) return
+    const de = sessao
     fluxo?.parar()
     const ctl = new AbortController()
     let vivo = true
-    fluxo = { chave, parar: () => ((vivo = false), ctl.abort()) }
+    fluxo = { sessao, parar: () => ((vivo = false), ctl.abort()) }
     const ligar = async (espera: number): Promise<void> => {
       if (!vivo) return
       try {
@@ -989,7 +1099,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         let resto = ''
         for (;;) {
           const { value, done } = await leitor.read()
-          if (done) break
+          if (done || !vivo) break
           resto += texto.decode(value, { stream: true })
           let i: number
           while ((i = resto.indexOf('\n\n')) >= 0) {
@@ -1004,7 +1114,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             if (evento !== 'mudanca' || !dados) continue
             const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: { marca: string; versao: number }[] }
             if (classeDaTabela(m.tabela) === 3) {
-              if (m.marcas) void reconhecer(m.marcas.map((x) => ({ tabela: m.tabela, ...x }))).then((ls) => aplicar(escritorio, [], ls))
+              if (m.marcas) void reconhecer(m.marcas.map((x) => ({ tabela: m.tabela, ...x }))).then((ls) => aplicar(escritorio, [], ls, de))
               for (const o of ouvintesConsulta) o(m.tabela)
             } else pedirDelta(escritorio)
           }
@@ -1029,13 +1139,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     descricao: `API do backend (${base})`,
 
     async carregar(escritorioId) {
-      naoSaiu = null
-      jaDisse = false
+      encerrarSessao(escritorioId)
       await emSerie(() => enviarFila(escritorioId)).catch((e) => {
         console.error('[heild] fila da API não saiu:', e)
         anotarQueNaoSaiu(e)
       })
-      const foto = await sincronizar(escritorioId)
+      const foto = await lerAoAbrir(escritorioId)
       esperarAsOutras(escritorioId)
       return foto
     },
@@ -1069,7 +1178,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
       anotarLeitura(escritorioId, r.json)
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
-      const tabelas = { ...((r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>), ...(await aquecer(escritorioId)) }
+      const lidas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
+      const tabelas = dona === ENTRADA ? soDaEntrada(lidas) : { ...lidas, ...(await aquecer(escritorioId)) }
+      sessaoLida = sessao
       retomarDaFoto(escritorioId, Number(r.json.versao ?? 0))
       return paraFotografia(tabelas)
     },
@@ -1096,9 +1207,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (!escritorio) throw new ErroAdaptador('api', 'Nenhum escritório aberto.')
       garantirFluxo(escritorio)
       let r: { status: number; json: Record<string, unknown> } | null = null
+      // Quem age é quem pediu, mesmo que outra pessoa entre enquanto isto espera a fila.
+      const quem: AtorComando = opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : atorLeitor()
+      const de = sessao
       const mandar = async () => {
         opcoes.sinal?.throwIfAborted()
-        r = await pedirComo(escritorio, opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : atorLeitor(), 'POST', `/v1/ferramentas/${ferramenta}`, entrada, opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}, opcoes.sinal)
+        r = await pedirComo(escritorio, quem, 'POST', `/v1/ferramentas/${ferramenta}`, entrada, opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}, opcoes.sinal)
       }
       // Na mesma série da fila: o que a tela já mandou chega antes, e nada passa na frente.
       if (opcoes.escreve && !opcoes.foraDaFila)
@@ -1107,12 +1221,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           throw e
         })
       else await mandar()
+      if (de !== sessao && !opcoes.usuarioId) throw new ErroAdaptador('api', 'Quem pediu já saiu: a resposta não é de quem está na tela.')
       const { status, json } = r!
       if (opcoes.escreve) void resolverRecusas(escritorio)
       const deu = status === 200 || status === 202
       if (deu) {
         const { linhas, removidas } = linhasDaResposta(json)
-        if (linhas.length || removidas.length) aplicar(escritorio, linhas, removidas)
+        if (linhas.length || removidas.length) aplicar(escritorio, linhas, removidas, de)
       }
       // O motor muda as linhas fora da resposta (e a recusa também pode mudar: o cartão novo do 409).
       if (opcoes.escreve) pedirDelta(escritorio)
@@ -1124,11 +1239,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const escritorio = banco?.escritorioId
       if (!escritorio) throw new ErroAdaptador('api', 'Nenhum escritório aberto.')
       garantirFluxo(escritorio)
-      const quem = chaveDoLeitor()
+      const de = sessao
       const p = await pagina(escritorio, ferramenta, entrada)
+      if (de !== sessao) throw new ErroAdaptador('api', 'Quem pediu já saiu: a resposta não é de quem está na tela.')
       // As linhas consultadas (visão de tela) entram no cache da classe 3: as telas que leem a tabela as veem.
       const tabela = (Object.entries(LISTA_DA_TABELA).find(([, f]) => f === ferramenta)?.[0] ?? null) as NomeTabela | null
-      if (tabela && entrada.visao === 'tela' && chaveDoLeitor() === quem && banco?.escritorioId === escritorio) aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [])
+      if (tabela && entrada.visao === 'tela') aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [], de)
       return p
     },
 
@@ -1145,6 +1261,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     definirLeitor(quem) {
       leitor = quem
     },
+
+    quemEstaNaTela: conferirSessao,
 
     definirNomes(nome) {
       nomeDe = nome

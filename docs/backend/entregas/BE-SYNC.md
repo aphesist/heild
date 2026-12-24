@@ -458,7 +458,7 @@ As conversas de cliente ficaram fora do resumo: mudariam a cada conversa nova. A
 
 ### Quem está na tela
 
-- **Troca de conta:** o leitor só é marcado depois de tudo aplicado, a resposta pedida por outra pessoa é descartada, e a troca que caiu na rede é tentada de novo.
+- **Troca de conta:** ver "Entre uma pessoa e outra", que substituiu o que esta leva tinha feito.
 - **Conta desativada com a tela aberta:** ao ouvir `CONTA_INATIVA`, a tela esvazia o cache, a pessoa sai e a entrada diz o motivo.
 - **Primeira leitura depois de recarregar,** na demonstração: sai com a sessão guardada, não mais como Administradora. A sessão guarda também o escritório: depois de trocar, a leitura do outro não tenta com a pessoa do anterior.
 - **Último Administrador ativo** não se desativa nem muda de papel. A regra é do repositório, e o servidor confere de novo com trava: de dois que saem ao mesmo tempo, um fica.
@@ -567,6 +567,7 @@ Uma escrita que o servidor nunca conseguia gravar ficava na frente das outras pa
 - **O que foi recusado sai da conversa aberta.** A mensagem recusada continuava lá, como se tivesse ido. A leitura não tinha apontado; o roteiro novo achou.
 - **Quem perdeu o acesso** e recebe a recusa antes do aviso também perde o histórico da tela.
 - **Token vencido de conta desativada:** a recusa vem do login, e a pessoa sai do mesmo jeito.
+- **A leitura que cruza com a desativação** deixava na entrada o que era da pessoa: ver "Entre uma pessoa e outra".
 - **O efeito do trabalho simulado do BPO** é aplicado só pela aba que pediu.
 
 O teste é `app/scripts/fila-da-tela.cjs`. Cada caso foi rodado também contra a tela de antes, e falha nela.
@@ -648,6 +649,37 @@ Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.te
 - Decisão de cartão sem resposta diz que o cartão continua esperando, quando pode estar sendo decidido (`cartoes-servidor.ts`).
 
 **Para a publicação:** o processo da API cai se o Postgres derruba a conexão com uma transação aberta (`postgres.js`). Quem publica precisa de um supervisor que suba o servidor de novo.
+
+### Entre uma pessoa e outra
+
+Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-sessao`, vista pela BE-E4A e pela coordenação. Eram três defeitos, todos já no `backend`:
+
+1. **O que era da conta desativada voltava para a tela de entrada, e ficava.** O servidor ainda respondia a uma leitura inteira com os dados dela, a recusa vinha na consulta seguinte, e a leitura terminava mesmo assim. Como quem lia continuava "sistema", nada pedia outra.
+2. **A memória da pessoa anterior só era trocada quando a leitura da seguinte chegava.** Até lá, e enquanto a rede não voltasse, as linhas das duas conviviam. Na entrada ficava tudo o que a última pessoa lia.
+3. **Autoria trocada.** Uma ação que espera a fila (decidir um cartão, pedir ao Assistente) só escolhia a credencial na hora de sair. Se a pessoa trocava nesse meio, a ação de uma era gravada em nome da outra.
+
+**A regra agora:** cada sessão da tela tem um número. Sair, entrar, perder a conta e abrir outro escritório avançam o número e esvaziam a memória na mesma hora. O que se lê, e a resposta do que se grava, leva o número com que foi pedido. Se ele mudou, não entra na memória e não conta como leitura feita. E toda ação sai com a credencial de quem a pediu.
+
+| Por onde dado entra | O que acontece se a sessão mudou |
+| --- | --- |
+| Leitura inteira, com o histórico | Descartada; a sessão nova faz a dela |
+| Delta | Descartado, e só se pede depois da primeira leitura inteira da sessão |
+| Fluxo de eventos | Fechado na troca; o novo abre com a credencial nova |
+| Resposta de escrita e da fila que termina depois da saída | A escrita vale no servidor, em nome de quem fez; as linhas não entram |
+| Consulta e ferramenta | Quem chamou recebe erro, e nada entra |
+| Fila guardada no navegador | Só volta para a tela o que é da própria pessoa |
+| Respostas do Assistente e correções de cartão, fora do banco | Esquecidas na troca |
+
+- **A tela espera.** Entre uma pessoa e outra aparece "Abrindo o escritório" até a leitura de quem entrou. Se o servidor não responde, ela diz isso e continua tentando. Antes, a entrada sem rede mostrava a lista lida pela pessoa anterior.
+- **Na tela de entrada** a memória só tem as contas da demonstração e a marca do escritório.
+- **De quem entra** fica só o que diz quem ela é: a conta, os vínculos, as exceções e a carteira dela.
+- **Recarregar a página** faz uma leitura inteira, e não duas: a primeira já é a da pessoa guardada.
+- **O app do cliente** lê com o acesso do escritório até ter login próprio. Por isso, abrir o app a partir do sistema não muda a sessão.
+- **Exceção:** a escrita que ainda não saiu, e o aviso de recusa que a pessoa não leu, continuam no armazenamento do navegador. Sem isso ela perderia o que fez. A tela da outra pessoa não os mostra, mas quem abrir as ferramentas do navegador os encontra.
+
+**A conta seguinte viu algo da anterior?** Não vi acontecer. Na troca direta, com 87 textos que só a Administradora lê, nenhum apareceu para um Membro no código anterior, em início, painel, clientes, CRM, tempo, financeiro e arquivos. As linhas estavam na memória, e a tela não as mostrava. BPO, configurações e o app do cliente ficaram fora dessa conta.
+
+O teste é `app/scripts/troca-de-sessao.cjs`. Ele olha a memória da página a cada mudança, pelo depurador do Chromium, nos quatro caminhos e com leituras e escritas presas até a outra pessoa estar na tela. No código anterior, seis checagens falham. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
 ### A mudança que confirma fora de ordem
 

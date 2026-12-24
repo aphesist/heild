@@ -6,7 +6,7 @@ import { LoginTela } from '@/telas/LoginTela'
 import { VincularExtensao } from '@/telas/extensao/VincularTela'
 import { Plataforma } from '@/telas/Plataforma'
 import { MolduraCliente } from '@/cliente/MolduraCliente'
-import { BancoProvider, useBanco } from '@/nucleo/react'
+import { BancoProvider, EsperaSessao, useBanco } from '@/nucleo/react'
 import type { Contexto } from '@/nucleo/permissoes'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import { temas } from '@/theme/temas'
@@ -89,11 +89,13 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
       <SessaoProvider key={`${escritorio.id}-${geracao}`} contextoExterno={contextoApp}>
         <LojaProvider>
           <ConfirmarProvider>
+            <EsperaSessao>
             {pagina === 'lab' ? (
               <Suspense fallback={null}>
                 <UiLab />
               </Suspense>
             ) : pagina === 'kit' ? <VitrineKit /> : pagina === 'extensao' ? <Extensao hash={hash} /> : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
+            </EsperaSessao>
             {!lab && <FaixaVerComo />}
             {!lab && pagina !== 'extensao' && <PainelLab temaId={temaId} onTema={setTemaId} modo={modo} onModo={setModo} visao={visao} onVisao={setVisao} pessoaApp={pessoaApp} onPessoaApp={setPessoaApp} onReiniciar={reiniciarTudo} />}
           </ConfirmarProvider>
