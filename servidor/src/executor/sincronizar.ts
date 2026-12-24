@@ -156,7 +156,7 @@ function resumoDoAcesso(ctx: Sessao['ctx'], e: EscopoLeitura): string {
         ordem(e.participacoes ?? []),
       ]
     : a.tipo === 'pessoa_cliente'
-      ? [a.cliente_id ?? null, a.pessoa_id ?? null]
+      ? [a.cliente_id ?? null, a.pessoa_id ?? null, ...(a.papeis ? [[...a.papeis].sort()] : [])]
       : [a.tipo]
   return createHash('sha256').update(JSON.stringify(partes)).digest('hex').slice(0, 32)
 }

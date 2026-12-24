@@ -372,21 +372,21 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
 
 /* ---------- Cartão ---------- */
 
-/** Quem pode decidir (04, A.10): quem atende a conversa; sem atendente ativo, quem gere o setor e o Administrador. A regra mora no banco (`crm_quem_decide`), porque o gatilho do cartão também a usa. */
+/** Quem pode decidir (04, A.10): quem atende a conversa, quem gere o setor, o Administrador e o dono do integrante. A regra mora no banco (`crm_quem_decide`), porque o gatilho do cartão também a usa. */
 async function quemDecide(tx: Tx, a: { responsavel_id: string | null; setor_id: string | null; dono_id: string | null }): Promise<string[]> {
   const [l] = await tx`select crm_quem_decide(escritorio_atual(), ${a.responsavel_id}, ${a.setor_id}, ${a.dono_id}) as ids`
   return l!.ids as string[]
 }
 
 /**
- * De que setor é o cartão agora e quem o decide. A conversa pode ter mudado de setor depois do pedido, e a lista
- * assinada é a do setor antigo. É a mesma conta do gatilho `cartao_segue_a_conversa`, que diz à tela quem o vê;
+ * De que setor é o cartão agora e quem o decide. A conversa pode ter mudado de setor ou de responsável depois do
+ * pedido, e a lista assinada é a daquela hora. É a mesma conta do gatilho `cartao_segue_a_conversa`, que diz à tela quem o vê;
  * aqui ela é refeita, porque a coluna do gatilho não é assinada.
  */
 async function deAgora(tx: Tx, c: { pode_aprovar?: unknown; usuario_dono_id?: unknown }, args: { alvo: Alvo; entrada: Record<string, unknown> }): Promise<{ alvo: Alvo; pode_aprovar: string[] }> {
   const [cv] = typeof args.entrada.conversa_id === 'string' ? await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${args.entrada.conversa_id}` : []
   const alvo = cv ? { setor_id: cv.setor_id as string | null, cliente_id: cv.cliente_id as string | null } : args.alvo
-  if (!cv || (alvo.setor_id ?? null) === (args.alvo.setor_id ?? null)) return { alvo, pode_aprovar: c.pode_aprovar as string[] }
+  if (!cv) return { alvo, pode_aprovar: c.pode_aprovar as string[] }
   return { alvo, pode_aprovar: await quemDecide(tx, { responsavel_id: cv.responsavel_id as string | null, setor_id: alvo.setor_id ?? null, dono_id: (c.usuario_dono_id as string | null) ?? null }) }
 }
 
@@ -451,6 +451,8 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
   const editou = Object.keys(p.argumentos_editados ?? {}).length > 0
   if (editou !== (p.decisao === 'editar')) throw new ErroEntrada([{ campo: 'argumentos_editados', mensagem: editou ? 'A correção só vale com a decisão de editar e aprovar.' : 'Editar e aprovar exige o que mudou.' }])
   return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
+    // A conversa antes do cartão, na mesma ordem de quem a transfere ou repassa: uma espera a outra, sem se travarem.
+    await tx`select 1 from conversa where id = (select argumentos->'entrada'->>'conversa_id' from cartao_aprovacao where id = ${p.cartao_id} and argumentos ? 'crm') for update`
     const [c] = await tx`select * from cartao_aprovacao where id = ${p.cartao_id} for update`
     if (!c || !cartaoDoCrm(c)) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
     const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem; em_nome_de?: string }

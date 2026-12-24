@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "067ce6028cf0fc3c",
+  "catalogo_hash": "514595c884bfa36d",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -13018,7 +13018,7 @@
     {
       "name": "servico_extra_encerrar_interesse",
       "nome": "servico_extra.encerrar_interesse",
-      "description": "Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo.",
+      "description": "Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo. O integrante só propõe, por cartão.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -13059,7 +13059,7 @@
       "x-heild-nivel": "executar",
       "x-heild-setor": "gestao_atendimento",
       "x-heild-modulo": "crm",
-      "x-heild-aprovacao": "nunca",
+      "x-heild-aprovacao": "se_integrante",
       "x-heild-idempotencia": "pelo_motor",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,

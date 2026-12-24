@@ -24,8 +24,9 @@ export async function destinatarioDe(tx: Tx, p: { canal: Canal | null; identidad
   const valor = chat_id ?? String(i.valor)
   if (email) return { ...comum, canal: 'email', endereco: valor.toLowerCase(), chave: valor.toLowerCase() }
   // O telefone que o fornecedor revelou vale mais que o id interno: é ele que a pessoa reconhece.
-  const numero = semTelefone(valor) ? ((k?.telefone as string | null | undefined) ?? null) : valor.split('@')[0]!
-  return { ...comum, canal: 'whatsapp', endereco: numero ? `+${comPais(numero)}` : `sem número, id ${valor}`, chave: numero ? chaveTelefone(numero) : valor }
+  // Só o cadastro pode estar sem o país; o endereço em que o contato fala e o telefone revelado já o trazem.
+  const numero = semTelefone(valor) ? (k?.telefone ? String(k.telefone).replace(/^\+/, '') : null) : chat_id ? chat_id.split('@')[0]! : comPais(valor)
+  return { ...comum, canal: 'whatsapp', endereco: numero ? `+${numero}` : `sem número, id ${valor}`, chave: numero ? chaveTelefone(`+${numero}`) : valor }
 }
 
 /** O destinatário de uma conversa que já existe, com o assunto com que se responde nela. */

@@ -496,7 +496,7 @@ async function avisarEspera(tx: Tx, ids: string[], quando: Date, conversa_id: st
 }
 const NAO_SAIU = 'Mensagem ainda não saiu'
 async function avisarUm(tx: Tx, mensagem_id: string, quando: Date, sabem: Set<string>) {
-  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.extras->>'execucao_id' as execucao_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   const quem = (await quemEscreveu(tx, m!)).filter((x) => !sabem.has(x))
   if (!quem.length) return
   for (const x of quem) sabem.add(x)

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "067ce6028cf0fc3c",
+    "version": "514595c884bfa36d",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -155485,7 +155485,7 @@
     "/v1/ferramentas/servico_extra.encerrar_interesse": {
       "post": {
         "operationId": "servico_extra_encerrar_interesse",
-        "summary": "Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo.",
+        "summary": "Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo. O integrante só propõe, por cartão.",
         "tags": [
           "crm"
         ],
@@ -156226,7 +156226,7 @@
         "x-heild-nivel": "executar",
         "x-heild-setor": "gestao_atendimento",
         "x-heild-modulo": "crm",
-        "x-heild-aprovacao": "nunca",
+        "x-heild-aprovacao": "se_integrante",
         "x-heild-idempotencia": "pelo_motor",
         "x-heild-versao": 1,
         "x-heild-exposta-mcp": false,

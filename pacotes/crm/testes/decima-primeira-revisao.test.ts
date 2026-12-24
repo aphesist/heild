@@ -345,7 +345,7 @@ describe('1. o endereço que um integrante cadastrou', () => {
     const mesma = await pedir(await conversa(c))
     daGestora(mesma)
     await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora'`
-    await expect(como('u-gestora', mesma.id)).rejects.toThrow('não tem esse setor')
+    await expect(como('u-gestora', mesma.id)).rejects.toThrow('não é para você decidir')
     expect(await sair(c)).toEqual([])
     expect((await cartao(mesma.id)).status).toBe('pendente')
     // Quem ainda pode, decide.

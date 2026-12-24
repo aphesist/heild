@@ -72,7 +72,8 @@ export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensa
 
 /** A linha da conversa na lista da tela: quem falou por último, o começo do que disse, a hora e, na que chega, quantas não foram lidas. São do servidor. */
 export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | null, texto: string, naoLidas?: number) {
-  const previa = cortar(`${quem ? `${quem.split(' ')[0]}: ` : ''}${semDisfarce(texto).replace(/\s+/g, ' ').trim()}`, 200)
+  const nome = quem?.replaceAll('*', '').trim()
+  const previa = cortar(`${nome ? `${nome.split(' ')[0]}: ` : ''}${semDisfarce(texto).replace(/\s+/g, ' ').trim()}`, 200)
   await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, now()), extras = coalesce(extras, '{}'::jsonb) || jsonb_build_object('tela', coalesce(extras->'tela', '{}'::jsonb) || ${tx.json({ previa, ...(naoLidas === undefined ? {} : { naoLidas }) })}::jsonb) where id = ${conversa_id}`
 }
 
@@ -332,7 +333,7 @@ export async function descadastrar(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal
   await tx`update identidade set opt_out_em = greatest(opt_out_em, ${p.em}::timestamptz), opt_out_texto = ${cortar(p.texto, 60)} where id = ${p.identidade_id}`
   if (antes!.em) return
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: p.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
-  await avisar(tx, c.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c.setor_id), { categoria: 'conversa', prioridade: 'alta', titulo: 'O contato pediu para não receber avisos', corpo: `Nenhum aviso sai mais para este ${ehEmail(canal) ? 'e-mail' : 'número'}. Combine com o cliente por onde ele recebe as guias.`, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: p.mensagem_id } })
+  await avisar(tx, c.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c), { categoria: 'conversa', prioridade: 'alta', titulo: 'O contato pediu para não receber avisos', corpo: `Nenhum aviso sai mais para este ${ehEmail(canal) ? 'e-mail' : 'número'}. Combine com o cliente por onde ele recebe as guias.`, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: p.mensagem_id } })
 }
 
 /** Busca pela chave normalizada: "+55 41 99812-3344" e "554198123344@c.us" são a mesma pessoa. */
@@ -357,7 +358,7 @@ export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; ema
 async function juntarIdInterno(d: DepsCrm, tx: Tx, escritorio_id: string, chat_id: string, telefone: string) {
   const [i] = await tx`select id, pessoa_id, opt_out_em, opt_out_texto, bloqueada_em, bloqueada_motivo, bloqueada_por from identidade where identidade_chave(tipo, valor) = ${chat_id} and tipo = 'whatsapp_id' and ativa and arquivado_em is null order by criado_em limit 1 for update`
   if (!i) return
-  const outra = await acharIdentidade(tx, { telefone })
+  const outra = await acharIdentidade(tx, { telefone: `+${telefone}` })
   if (!outra) return void (await tx`update identidade set valor = ${`+${telefone}`} where id = ${i.id}`)
   await tx`update identidade set opt_out_em = greatest(opt_out_em, ${i.opt_out_em}::timestamptz), opt_out_texto = coalesce(opt_out_texto, ${i.opt_out_texto}), bloqueada_em = coalesce(bloqueada_em, ${i.bloqueada_em}::timestamptz), bloqueada_motivo = coalesce(bloqueada_motivo, ${i.bloqueada_motivo}), bloqueada_por = coalesce(bloqueada_por, ${i.bloqueada_por}) where id = ${outra}`
   const k = await contatoDaIdentidade(tx, outra)
@@ -382,7 +383,7 @@ export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { cha
   const email = ehEmail(canal)
   if (q.telefone && q.chat_id.endsWith('@lid')) await juntarIdInterno(d, tx, canal.escritorio_id, q.chat_id, q.telefone)
   const [visto] = await tx`select identidade_id from contato_canal where canal_id = ${canal.id} and chat_id = ${q.chat_id}`
-  let id = (visto?.identidade_id as string | undefined) ?? (await acharIdentidade(tx, email ? { email: q.chat_id } : { telefone: q.telefone, chat_id: q.chat_id }))
+  let id = (visto?.identidade_id as string | undefined) ?? (await acharIdentidade(tx, email ? { email: q.chat_id } : { telefone: q.telefone && `+${q.telefone}`, chat_id: q.chat_id }))
   let novo = false
   if (!id) {
     novo = true

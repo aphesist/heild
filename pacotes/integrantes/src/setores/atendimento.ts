@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { definirContrato, hashDe, type Tx } from '@heild/processos'
+import { definirContrato, hashDaResposta, hashDe, type Tx } from '@heild/processos'
 import { respostaAindaVale } from '../base-perguntas.ts'
 import { procedimentoDeEscolha, type Escolha, type Lido, type OpcoesEscolha } from '../escolha.ts'
 import { resolverCom } from '../metas.ts'
@@ -25,8 +25,7 @@ export interface PerguntaFrequente {
   variantes?: string[]
 }
 
-/** O que uma pessoa aprovou é este texto, a pergunta com a resposta, e nenhum outro: mudou uma letra, por onde for, não está aprovado. */
-export const hashDaResposta = (p: { pergunta: string; resposta: string }) => hashDe({ pergunta: p.pergunta, resposta: p.resposta })
+export { hashDaResposta }
 /** A redação aprovada vale para aquela pergunta: mudou a pergunta, pode não dizer mais a mesma coisa. */
 export const hashDaRedacao = (pergunta: string, texto: string) => hashDe({ pergunta, redacao: texto })
 

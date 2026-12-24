@@ -269,9 +269,11 @@ export interface Conversa extends Registro {
   cliente_id?: Id | null
   lead_id?: Id | null
   pessoa_id?: Id | null
-  /** Quem fala do outro lado; no servidor, é o banco que o grava. O app do cliente o recebe. */
+  /** Quem fala do outro lado; no servidor, é o banco que o grava. O app do cliente recebe aqui só o nome confirmado (`pessoa_nome_cliente`). */
   pessoa_nome?: string | null
-  /** Já foi de outro cliente: não vai a ninguém do cliente. Só no servidor, e é o banco que a grava. */
+  /** O nome que pode chegar a um login do cliente, ou nulo: é o banco que o calcula. */
+  pessoa_nome_cliente?: string | null
+  /** Já foi de outro cliente: o nome do contato não vai a ninguém do cliente. Só no servidor, e é o banco que a grava. */
   religada?: boolean
   setor_id: Id
   responsavel_id?: Id | null

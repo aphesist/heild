@@ -1,4 +1,4 @@
-import type { Tx } from '../banco.ts'
+import { hashDe, type Tx } from '../banco.ts'
 
 export type ModoDaCategoria = 'cartao' | 'automatico' | 'desligado'
 
@@ -18,9 +18,14 @@ export function modoDaCategoria(configuracao: unknown, categoria: string, client
   return modo === 'automatico' && cliente_id !== null && pilotosDe(configuracao).includes(cliente_id) ? 'automatico' : 'cartao'
 }
 
-/** Há ao menos uma pergunta frequente aprovada pelo escritório (memória do setor)? Rascunho não conta, nem a aprovação que não diz de que texto é. */
+/** O que uma pessoa aprovou é este texto, a pergunta com a resposta, e nenhum outro: mudou uma letra, por onde for, não está aprovado. */
+export const hashDaResposta = (p: { pergunta: string; resposta: string }) => hashDe({ pergunta: p.pergunta, resposta: p.resposta })
+
+/** Há ao menos uma pergunta frequente aprovada pelo escritório (memória do setor)? Rascunho não conta, nem a aprovação de outro texto. */
 export async function temBasePropria(tx: Tx): Promise<boolean> {
-  return (await tx`select 1 from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq' and jsonb_path_exists(valor, '$[*].aprovada.hash')`).length > 0
+  const [m] = await tx`select valor from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq'`
+  const l = (Array.isArray(m?.valor) ? m.valor : []) as { pergunta?: unknown; resposta?: unknown; aprovada?: { hash?: unknown } | null }[]
+  return l.some((p) => typeof p?.pergunta === 'string' && typeof p.resposta === 'string' && typeof p.aprovada?.hash === 'string' && p.aprovada.hash === hashDaResposta({ pergunta: p.pergunta, resposta: p.resposta }))
 }
 
 /**

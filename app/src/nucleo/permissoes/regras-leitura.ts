@@ -181,6 +181,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_nonce: 'agente: números já usados',
   // CRM (BE-E6): lidas pelas ferramentas de conversa, canal, fluxo e modelo, com o setor e a carteira conferidos nelas
   contato_cliente: 'crm: por quais clientes a pessoa responde; lida por identidade.resolver',
+  pessoa_nome_confirmado: 'crm: o nome de contato que alguém da equipe confirmou; dele o banco calcula o que o cliente lê',
   canal: 'crm: números e caixas; lida por canal.listar',
   aceite_risco_whatsapp: 'crm: aceite do risco, com IP e navegador; lida por whatsapp_web.clausula_risco',
   ritmo_canal: 'crm: envios por janela, para o ritmo',

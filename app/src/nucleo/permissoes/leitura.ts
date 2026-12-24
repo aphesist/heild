@@ -1,7 +1,7 @@
 import { autorizar, type Alvo } from './autorizar'
 import { alvoDoCartao, estaNaLista, quemPodeAprovar, type CartaoADecidir } from './decisao'
 import { ferramentas } from './ferramentas'
-import type { Contexto, Perfil } from './perfil'
+import type { Ator, Contexto, Perfil } from './perfil'
 import { FIN, FIN_QUALQUER_ABA, REGRAS_DE_LEITURA, type RegraDeLeitura } from './regras-leitura'
 import type { NomeTabela, Registro } from '../modelo/entidades'
 
@@ -328,12 +328,16 @@ const EXTRAS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
 }
 
 /** A linha para a pessoa do cliente: só o que está na lista. Lista que não vai chega vazia, e não ausente: a tela a percorre. */
-function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
+function projetarParaOCliente(t: NomeTabela, l: Linha, a: Extract<Ator, { tipo: 'pessoa_cliente' }>): Linha {
   const vao = new Set([...BASE, ...(CAMPOS_DO_CLIENTE[t] ?? [])])
   const r: Record<string, unknown> = {}
   for (const [c, v] of Object.entries(l)) if (vao.has(c)) r[c] = v
     else if (Array.isArray(v)) r[c] = []
   if (t === 'escritorio') r.configuracao = {}
+  // O nome do contato só vai como alguém da equipe o confirmou (`pessoa_nome_cliente`, que o banco calcula), a ele mesmo
+  // ou ao sócio. O do cadastro (`pessoa_nome`), que um integrante pode ter escrito, não vai a ninguém do cliente.
+  if (t === 'conversa') r.pessoa_nome = a.papeis?.includes('socio') || (!!a.pessoa_id && l.pessoa_id === a.pessoa_id) ? (l.pessoa_nome_cliente ?? null) : null
+  if (t === 'mensagem' && l.autor_tipo === 'pessoa' && 'autor_nome' in r) r.autor_nome = null
   if ('extras' in l) {
     const extras = (l.extras ?? {}) as Record<string, unknown>
     const levam = (EXTRAS_DO_CLIENTE[t] ?? []).filter((c) => c in extras)
@@ -375,7 +379,7 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
     const { resumo: _doServidor, ...resto } = l
     return resto as Linha
   }
-  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
+  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l, a)
   // O honorário guardado na versão do perfil é do contrato: a carteira abre o cadastro, não o que a empresa paga.
   if (t === 'versao_perfil' && l.honorario != null && !autorizar(e.ctx, FIN.contratos, alvoDaLinha(t, l), 'ler').permitido) return { ...l, honorario: null } as Linha
   // Com o custo-hora restrito ao Administrador, o custo não sai nem se deduz: o da máquina (sessão de

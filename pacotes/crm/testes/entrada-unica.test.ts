@@ -208,11 +208,11 @@ describe('a conversa religada', () => {
       await t`insert into mensagem (escritorio_id, id, conversa_id, ordem, direcao, canal, autor_tipo, corpo, extras) values (${c.esc}, ${randomUUID()}, ${v.cv.id}, 9, 'saida', 'whatsapp', 'sistema', 'x', ${t.json({ cliente_id: de })})`
     })
     const migracao = await readFile(new URL('../../../app/supabase/migrations/20261224090000_e6_entrada_unica.sql', import.meta.url), 'utf8')
-    const marcar = migracao.match(/update public\.conversa c set religada = true[\s\S]*?;/)![0]
+    const marcar = migracao.match(/with recursive religadas as[\s\S]*?;/)![0]
     await sql.unsafe(marcar)
     const ids = [pelo_evento, pela_saida, fundida, primeira].map((v) => v.cv.id)
     // O gatilho, que não existia na hora, guarda o valor de antes: aqui se lê o que a consulta acharia.
-    const acha = await sql.unsafe(marcar.replace('update public.conversa c set religada = true', 'select c.id from public.conversa c'))
+    const acha = await sql.unsafe(marcar.replace(/update public\.conversa c set religada = true from religadas r where[\s\S]*$/, 'select id from religadas'))
     expect(ids.map((id) => acha.some((x) => x.id === id))).toEqual([true, true, false, false])
   })
 })
@@ -281,6 +281,7 @@ describe('o cartão segue a conversa', () => {
     const c = await cenario()
     const v = await conversa(c)
     const k = await pedir(c, v.cv.id)
+    await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora' and setor_id = 'fiscal'`
     await sql`update conversa set setor_id = 'fiscal', responsavel_id = 'u-fiscal' where id = ${v.cv.id}`
     expect((await cartao(k.id)).decide_agora).toContain('u-fiscal')
     expect((await cartao(k.id)).decide_agora).not.toContain('u-gestora')
@@ -297,7 +298,7 @@ describe('o cartão segue a conversa', () => {
     const c = await cenario()
     const k = await pedir(c, (await conversa(c)).cv.id)
     await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora'`
-    await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: k.id, decisao: 'recusar' })).rejects.toThrow('não tem esse setor')
+    await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: k.id, decisao: 'recusar' })).rejects.toThrow('não é para você decidir')
     expect((await cartao(k.id)).status).toBe('pendente')
   })
   it('o aviso que apareceu depois do pedido vem escrito na recusa, com quem escreveu o nome', async () => {

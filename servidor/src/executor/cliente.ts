@@ -84,6 +84,12 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     }
     if (!dele && !SEM_CLIENTE.has(tabela)) recusar(tabela)
     if (antes && !podeMexer(ctx, tabela, antes)) recusar(tabela)
+    // Quem fala é a pessoa do login, e o nome dela sai do cadastro: ninguém escreve por outro, nem como o escritório.
+    if (tabela === 'mensagem' && linha && !antes) {
+      const m = linha as Linha
+      if (m.direcao !== 'entrada' || m.autor_tipo !== 'pessoa') throw new ErroApi('NEGADO', { campo: 'mensagem.autor_tipo', mensagem: 'Pelo app, a mensagem é de quem entrou nele.' })
+      m.autor_id = ctx.ator.pessoa_id ?? null
+    }
     if (tabela === 'tarefa' && antes?.arquivado_em) throw new ErroApi('NEGADO', { campo: 'tarefa.arquivado_em', mensagem: 'Esta tarefa foi arquivada pelo escritório: escreva na conversa.' })
     if (tabela === 'tarefa' && linha && antes) {
       const fora = Object.keys(linha).find((c) => !DA_TAREFA.has(c) && canonizar(antes[c] ?? null) !== canonizar((linha as Linha)[c] ?? null))

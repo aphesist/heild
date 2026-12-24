@@ -40,12 +40,13 @@ export async function clienteEscreveu(tx: Tx, c: Conversa, em?: Date): Promise<C
 /**
  * Avisa quem atende que o cliente escreveu, em qualquer canal. Com o cliente arquivado, ninguém automático leva a
  * mensagem adiante: o dono da conversa, se ainda trabalha aqui, ou quem gere o setor, precisa saber.
- * `sem_dono_avisa`: no número e na caixa, a conversa sem responsável espera na triagem e não avisa ninguém; no app não
- * há triagem, e o aviso vai a quem gere o setor.
+ * `sem_dono_avisa`: no número e na caixa, a conversa nova sem responsável entra na fila do setor (na lista, com o contador)
+ * e não toca o sino a cada uma; no app não há triagem, e o aviso vai a quem gere o setor. A encerrada que volta sem o
+ * responsável, porque ele não atende mais o setor, avisa quem gere em qualquer canal.
  */
 export async function avisarChegada(tx: Tx, c: Conversa, m: { titulo: string; texto?: string; sem_dono_avisa?: boolean }): Promise<void> {
-  if (await clienteArquivado(tx, c)) return avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c.setor_id), 'Mensagem de cliente arquivado', m.texto)
-  if (m.sem_dono_avisa) return avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c.setor_id), m.titulo, m.texto)
+  if (await clienteArquivado(tx, c)) return avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c), 'Mensagem de cliente arquivado', m.texto)
+  if (m.sem_dono_avisa) return avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c), m.titulo, m.texto)
   return avisarResponsavel(tx, c, m.titulo, m.texto)
 }
 

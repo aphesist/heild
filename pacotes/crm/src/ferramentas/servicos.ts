@@ -79,17 +79,21 @@ export function ferramentasDeServico(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'servico_extra.encerrar_interesse',
-      descricao: 'Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo.',
-      meta: { nivel: 'executar', setor: GA },
+      descricao: 'Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo. O integrante só propõe, por cartão.',
+      meta: { nivel: 'executar', setor: GA, exige_aprovacao: 'se_integrante' },
       entrada: z.object({ interesse_id: Id, desfecho: z.enum(['contratado', 'sem_interesse']) }),
       carregar: async (tx, e) => {
         const [i] = await tx`select * from interesse_servico where id = ${e.interesse_id} for update`
         if (!i) throw new ErroRegra('NAO_ENCONTRADO', 'Interesse não encontrado.', 'interesse_id')
         return { alvo: { setor_id: GA, cliente_id: String(i.cliente_id) }, s: i }
       },
-      executar: async ({ tx, ctx, e, s, evento }) => {
+      resumo: async (e, s, tx) => {
+        const [c] = await tx`select nome from cliente where id = ${s.cliente_id}`
+        return `Encerrar o interesse de ${c?.nome ?? 'um cliente'} em ${SERVICOS.get(String(s.servico_id)) ?? s.servico_id} como ${e.desfecho === 'contratado' ? 'contratado' : 'sem interesse'}. O pedido do cliente sai da lista do comercial`
+      },
+      executar: async ({ tx, ctx, e, s, evento, aprovada_por }) => {
         if (s.desfecho) throw new ErroRegra('JA_ENCERRADO', 'Este interesse já foi encerrado.', 'interesse_id')
-        await tx`update interesse_servico set desfecho = ${e.desfecho}, encerrado_em = now(), encerrado_por = ${idDoAtor(ctx.ator)} where id = ${e.interesse_id}`
+        await tx`update interesse_servico set desfecho = ${e.desfecho}, encerrado_em = now(), encerrado_por = ${aprovada_por?.usuario_id ?? idDoAtor(ctx.ator)} where id = ${e.interesse_id}`
         const servico = SERVICOS.get(String(s.servico_id)) ?? String(s.servico_id)
         await evento({ nome: 'servico_extra.encerrar_interesse', texto: `Interesse em ${servico} encerrado: ${e.desfecho === 'contratado' ? 'contratado' : 'sem interesse'}`, resultado_ref: String(s.id), argumentos_resumo: { servico_id: s.servico_id, desfecho: e.desfecho } })
         return { interesse: { ...publico(s), desfecho: e.desfecho } }

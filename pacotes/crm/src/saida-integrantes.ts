@@ -82,7 +82,7 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
   } catch (e) {
     if (!(e instanceof ErroRegra)) throw e
     const [c] = await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${f.conversa_id}`
-    if (c) await avisar(tx, f.escritorio_id, await quemEscreveu(tx, { ...c, aprovada_por: (f.extras?.aprovada_por as { usuario_id?: string } | undefined)?.usuario_id }), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: `${e.message}${f.extras?.conferencia ? PODE_CONFERIR : ''}`, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
+    if (c) await avisar(tx, f.escritorio_id, await quemEscreveu(tx, { ...c, execucao_id: f.extras?.execucao_id, aprovada_por: (f.extras?.aprovada_por as { usuario_id?: string } | undefined)?.usuario_id }), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: `${e.message}${f.extras?.conferencia ? PODE_CONFERIR : ''}`, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
     return { enviada: false, motivo: e.message }
   }
 }

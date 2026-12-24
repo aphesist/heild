@@ -213,9 +213,15 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
   if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
 }
 
-/** A pessoa que escreveu e a que aprovou; sem pessoa por trás, o responsável da conversa. Quem já saiu não recebe: sem ninguém, vai a quem gere o setor. */
-export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown }): Promise<string[]> {
-  return quemAvisar(tx, [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por], String(m.setor_id))
+/**
+ * A pessoa que escreveu e a que aprovou; sem pessoa por trás, o responsável da conversa. Quem não abre mais a conversa,
+ * nem o trabalho que a mandou (`execucao_id`: a guia aprovada no Fiscal sai pela conversa de outro setor), não recebe:
+ * sem ninguém, vai a quem gere o setor.
+ */
+export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown; cliente_id?: unknown; execucao_id?: unknown }): Promise<string[]> {
+  const cliente_id = (m.cliente_id as string | null | undefined) ?? null
+  const [x] = m.execucao_id ? await tx`select setor, cliente_id from execucao where id = ${String(m.execucao_id)}` : []
+  return quemAvisar(tx, [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por], { setor_id: String(m.setor_id), cliente_id }, x && { setor_id: String(x.setor), cliente_id: x.cliente_id as string | null })
 }
 export const PODE_CONFERIR = ' O documento já pode ser conferido de novo.'
 
@@ -365,7 +371,9 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const duvida = await arquivoSemDono(tx, contato, m, escolha)
   let c = escolha.conversa
   const nova = !c
+  const era_de = c?.responsavel_id
   if (c?.status === 'resolvida' || c?.arquivado_em) c = await reabrir(d, tx, c)
+  const perdeu_o_dono = Boolean(era_de && !c?.responsavel_id)
   if (!c) {
     // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
@@ -393,7 +401,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   // Só vale de quem provou ser o dono do endereço.
   const pediuParaSair = pedeParaSair(m.texto, email)
   if (pediuParaSair && semProva)
-    await avisar(tx, canal.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c.setor_id), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
+    await avisar(tx, canal.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
   else if (pediuParaSair) {
     await descadastrar(d, tx, c, canal, { identidade_id: contato.identidade_id, em: m.em, texto: m.texto, mensagem_id: id })
     if (!email) {
@@ -401,6 +409,8 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
       return null
     }
   }
+  // Reabriu e quem a atendia não atende mais o setor: ela volta à fila, e quem gere precisa saber, siga ela o caminho que seguir.
+  if (perdeu_o_dono && !(await clienteArquivado(tx, c))) await avisarChegada(tx, c, { titulo: 'O cliente voltou a escrever numa conversa encerrada', texto: email ? m.email?.assunto : m.texto, sem_dono_avisa: true })
   // Com o cliente arquivado, quem responde é gente, e alguém tem de saber: nem fluxo, nem triagem (que viraria
   // tarefa, ou arquivaria a mensagem calada), nem o aviso de fora do horário.
   if (await clienteArquivado(tx, c)) {
