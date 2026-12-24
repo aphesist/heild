@@ -413,7 +413,48 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const chaves = await p.evaluate(async () => ({ local: Object.keys(localStorage), sessao: Object.keys(sessionStorage), indexedDB: (await indexedDB.databases()).map((d) => d.name), caches: await caches.keys().catch(() => []), workers: (await navigator.serviceWorker?.getRegistrations().catch(() => []))?.length ?? 0 }))
     ok(!chaves.local.some((k) => k.startsWith('heild:fila-api:')) && !chaves.indexedDB.length && !chaves.caches.length && !chaves.workers && !chaves.sessao.includes('heild:sessao'), `depois de sair, o navegador guarda só ${JSON.stringify(chaves)}`)
 
-    // Conta desativada com a rede fora, e outra pessoa entra: o conteúdo tem prazo.
+    // A mesma desativação chega ao app por duas respostas, a da leitura e a da escrita que já ia, e a ordem muda o que
+    // fica. Aqui a leitura é a primeira: a escrita não teve resposta, então fica inteira, e vai quando ele volta.
+    {
+      await entrar(p, /João Pereira/, 'u2')
+      await pronta(p, 'u2')
+      const duas = ['primeira', 'segunda'].map((n) => `Guardada ${n} ${randomUUID().slice(0, 8)}`)
+      const tentadas = []
+      let soltar
+      const acabou = new Promise((r) => (soltar = r))
+      await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+        if (!duas.some((t) => (rota.request().postData() ?? '').includes(t))) return rota.fallback()
+        tentadas.push(rota.request())
+        await acabou
+        await rota.fallback().catch(() => {})
+      })
+      for (const t of duas) await mandar(p, t)
+      await ate(() => tentadas.length > 0)
+      const leitura = { url: new URL('/v1/sincronizar?classes=1&desde=0', tentadas[0].url()).href, headers: { authorization: tentadas[0].headers().authorization } }
+      try {
+        await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u2'`
+        await p.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible' })
+        soltar()
+        await entrar(p, /Ana Souza/, 'u3')
+        await pronta(p, 'u3')
+        await p.waitForTimeout(2500)
+        const espera = (await naFila(p)).filter((x) => duas.includes(x.comando.entrada?.corpo)).map((x) => `${x.ator.usuario_id}: ${x.recusa?.pessoa ?? 'por enviar'}`)
+        const foram = (await Promise.all(duas.map((t) => gravada(t)))).flat()
+        ok(espera.join() === 'u2: por enviar,u2: por enviar' && !foram.length && !(await aviso(p, /não está ativa/, 1000)), `conta desativada, e o app soube pela leitura: as duas escritas ficam guardadas para ele, e a Ana não manda nem lê nada (${espera.join(' | ') || 'nada'}; no banco: ${foram.length})`)
+      } finally {
+        await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u2'`
+      }
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      await sair(p)
+      await ate(async () => (await fetch(leitura.url, { headers: leitura.headers })).status === 200)
+      await entrar(p, /João Pereira/, 'u2')
+      await pronta(p, 'u2')
+      const chegaram = await ate(async () => (await Promise.all(duas.map((t) => gravada(t)))).every((quem) => quem.join() === 'u2'))
+      ok(chegaram, 'reativado, ele volta e as duas vão, por ele e uma vez cada')
+      await sair(p)
+    }
+
+    // Conta desativada com a rede fora, e outra pessoa entra: o servidor recusa a escrita que já ia, e o conteúdo da outra tem prazo.
     await entrar(p, /João Pereira/, 'u2')
     await pronta(p, 'u2')
     const preso = `Nunca mais sai ${randomUUID().slice(0, 8)}`
@@ -428,6 +469,12 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       saiu = { url: new URL('/v1/sincronizar?classes=1&desde=0', rota.request().url()).href, authorization: rota.request().headers().authorization }
       await desativado
       await rota.fallback()
+    })
+    // A ordem deste caso: a escrita é respondida primeiro, e a leitura que contaria a desativação espera por ela.
+    const respondida = p.waitForResponse((r) => (r.request().postData() ?? '').includes(recusada)).then((r) => r.finished()).catch(() => {})
+    await p.route(/\/v1\/(sincronizar|ferramentas)/, async (rota) => {
+      if (deQuem(rota.request()).includes('"u2"') && !rota.request().headers()['idempotency-key'] && saiu) await respondida
+      await rota.fallback().catch(() => {})
     })
     await mandar(p, recusada)
     await mandar(p, preso)

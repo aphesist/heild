@@ -723,6 +723,11 @@ describe('decisão de cartão não vai depois', () => {
 })
 
 describe('duas abas num navegador sem Web Locks', () => {
+  // O Node 24 traz Web Locks e o 22 não: aqui elas faltam nos dois, para as duas abas.
+  const doNode = globalThis.navigator
+  beforeAll(() => void vi.stubGlobal('navigator', { onLine: true }))
+  afterAll(() => void vi.stubGlobal('navigator', doNode))
+
   it('a fila que uma adota da outra ainda aberta vai com a mesma chave: o servidor grava uma vez só', async () => {
     const chaves: string[] = []
     const original = globalThis.fetch
@@ -732,6 +737,7 @@ describe('duas abas num navegador sem Web Locks', () => {
       api.enfileirar(ESC, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { corpo: 'uma vez' }, ids: [] }, naTela)
       const primeira = api.persistir(ESC, [], banco.exportar()).catch(() => undefined)
       expect(await ate(() => presos.length === 1)).toBe(true)
+      expect('locks' in navigator).toBe(false)
       vi.resetModules()
       const { Banco } = await import('../../app/src/nucleo/banco/banco')
       const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
