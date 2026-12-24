@@ -683,10 +683,34 @@ describe('manifestação conclusiva', () => {
     } finally {
       a.cofreConhece(true)
     }
+    // Com a chave de volta, a ronda dos conectores passa e nada a acorda: só uma pessoa.
+    await a.c.agendar()
+    expect(await a.sql`select name from pgboss.job where state in ('created', 'retry', 'active') and data ->> 'escritorio_id' = ${s.esc} and (data ->> 'execucao_id' = ${x.id} or name like '%envio%')`).toHaveLength(0)
+    expect([(await x.ver()).estado, envios().length]).toEqual(['falhou', 0])
     await a.motor.retomar(s.admin, x.id)
     await x.em('concluida')
     expect([envios().length, m.eventos.size]).toEqual([1, 1])
     expect(await a.sql`select id from cartao_aprovacao where execucao_id = ${x.id}`).toHaveLength(1)
+  }, 90_000)
+
+  it('a chave vazou e não volta: retomar repete a recusa, e pedir de novo dá outro cartão, que sai', async () => {
+    const n = await comNota()
+    a.cofreConhece(false)
+    let x: Awaited<ReturnType<typeof aprovada>>
+    try {
+      x = await aprovada(n.id)
+      await x.em('falhou')
+      // Retomar tira a execução de `falhou` antes de devolver: a que se espera aqui é a segunda parada.
+      expect(await a.motor.retomar(s.admin, x.id)).toMatchObject({ estado: 'executando' })
+      await x.em('falhou')
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'DA_CIENCIA' })
+    } finally {
+      a.cofreConhece(true)
+    }
+    // A recusa é definitiva e solta o envio: o pedido novo não esbarra na parada.
+    const y = await aprovada(n.id)
+    await y.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([1, 1])
   }, 90_000)
 
   it('da que pode ter saído ninguém desiste', async () => {

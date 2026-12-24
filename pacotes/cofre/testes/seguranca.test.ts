@@ -253,7 +253,7 @@ describe('2. arquivo feito para travar o cofre', () => {
     // A vaga volta: depois de um que estourou, o próximo abre.
     const bom = gerarA1({ cnpj: s.cnpj, senha })
     const abertos = await Promise.all(Array.from({ length: 5 }, () => abrirPfx(bom.pfx, senha)))
-    expect(abertos.map((a) => a.dados.titular_documento)).toEqual(Array(5).fill(s.cnpj))
+    expect(abertos.map(([a]) => a!.dados.titular_documento)).toEqual(Array(5).fill(s.cnpj))
   })
 
   it('com a fila cheia responde na hora que tente depois', async () => {
