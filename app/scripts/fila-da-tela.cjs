@@ -61,7 +61,13 @@ const { randomUUID } = require('crypto')
     return !!(await serve())
   }
   const gravou = async (texto) => (await sql`select 1 from mensagem_interna where corpo = ${texto}`).length === 1
-  const mostra = (p, texto, ms = 15000) => p.getByText(texto).filter({ visible: true }).first().waitFor({ timeout: ms }).then(() => true, () => false)
+  /** Está na tela para ler. Num aviso, inteiro: cortado, o texto continua na página e a pessoa não lê o fim. */
+  const mostra = async (p, texto, ms = 15000) => {
+    const alvo = p.getByText(texto).filter({ visible: true }).first()
+    if (!(await alvo.waitFor({ timeout: ms }).then(() => true, () => false))) return false
+    return alvo.evaluate((e) => !e.closest('[aria-label="Notificações"][aria-live]') || (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1)).catch(() => true)
+  }
+  const naTela = (p, texto) => p.locator('[aria-label="Notificações"][aria-live]').getByText(texto).filter({ visible: true }).count()
   /** A mensagem na conversa (o aviso também cita o texto dela). */
   const naConversa = (p, texto) => p.getByRole('list', { name: 'Mensagens' }).getByText(texto).filter({ visible: true }).count()
   const guardadas = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('heild:fila-api:')).flatMap((k) => JSON.parse(localStorage[k])).map((x) => JSON.stringify(x.comando)))
@@ -310,7 +316,8 @@ const { randomUUID } = require('crypto')
   const comChave = (rota, texto) => !!rota.request().headers()['idempotency-key'] && (rota.request().postData() ?? '').includes(texto)
 
   /* ---------- 9. Recarregou com a primeira ainda gravando ---------- */
-  for (const [n, como] of [[9, 'recarregar'], [10, 'a rede cair']])
+  // `presa`: por quanto tempo a trava da página anterior ainda aparece depois de recarregar.
+  for (const [n, como, presa] of [[9, 'recarregar', 0], [9, 'recarregar com a trava presa 100 ms', 100], [9, 'recarregar com a trava presa 500 ms', 500], [9, 'recarregar com a trava presa 1,8 s', 1800], [10, 'a rede cair', 0]])
     if (caso(n)) {
       const p = await abrir(/Ana Souza/)
       const texto = `Demora a gravar ${marca()}`
@@ -336,10 +343,18 @@ const { randomUUID } = require('crypto')
           await anotarAvisos(p)
           await dizer(p, texto)
           await p.waitForTimeout(700)
+          if (presa) {
+            // Outra página pede a trava da aba, e a recebe assim que ela recarrega.
+            const segura = await p.context().newPage()
+            await segura.goto(`${base}favicon.svg`)
+            const aba = await p.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('heild:fila-api:')).split(':').at(-1))
+            await segura.evaluate(([nome, ms]) => void navigator.locks.request(nome, () => new Promise((r) => setTimeout(r, ms))), [`heild:aba:${aba}`, presa])
+            await p.bringToFront()
+          }
           await p.reload()
           await pronto(p)
-          ok((await ate(async () => (await naConversa(p, texto)) === 1, 5000)) && !(await gravou(texto)), 'recarregou: a mensagem que ainda está sendo gravada volta para a tela antes de o servidor terminar')
-          ok((await mostra(p, /ainda está terminando uma gravação anterior/, 8000)) && !(await gravou(texto)), 'e a pessoa lê que ela ainda está indo')
+          ok((await ate(async () => (await naConversa(p, texto)) === 1, 5000)) && !(await gravou(texto)), `${como}: a mensagem que ainda está sendo gravada volta para a tela antes de o servidor terminar`)
+          ok((await mostra(p, /ainda está terminando uma gravação anterior/, 8000)) && !(await gravou(texto)), `${como}: e a pessoa lê que ela ainda está indo`)
           await p.screenshot({ path: `${out}/fila-recarregou-pendente.png` })
         }
         ok(await ate(() => gravou(texto), 20000), `${como}: a mensagem foi gravada`)
@@ -349,7 +364,7 @@ const { randomUUID } = require('crypto')
       const avisos = await p.evaluate(() => window.avisos)
       ok(avisos.length === 0, `${como}: ninguém leu "não foi gravado" do que foi (${avisos.join(' | ') || 'nenhum aviso'})`)
       ok((await quantas(texto)) === 1 && (await naConversa(p, texto)) === 1, `${como}: uma vez só, no banco e na conversa`)
-      await p.screenshot({ path: `${out}/fila-em-andamento-${n}.png` })
+      await p.screenshot({ path: `${out}/fila-em-andamento-${n}-${presa}.png` })
       await p.context().close()
     }
 
@@ -438,15 +453,18 @@ const { randomUUID } = require('crypto')
   if (caso(14)) {
     const p = await abrir(/Ana Souza/)
     const [primeira, segunda] = [`Ficou presa ${marca()}`, `Feita depois ${marca()}`]
-    let rede = false
-    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (!comChave(rota, primeira) ? rota.fallback() : rede ? rota.fulfill(recusado('Sua conta não tem esse setor.')) : rota.abort()))
+    // A rede só volta com a segunda já na fila: a nova tentativa da primeira não resolve antes.
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => (!comChave(rota, primeira) ? rota.fallback() : (await guardadas(p)).some((x) => x.includes(segunda)) ? rota.fulfill(recusado('Sua conta não tem esse setor.')) : rota.abort()))
     await dizer(p, primeira)
     await mostra(p, /O servidor não respondeu/)
-    rede = true
     await dizer(p, segunda)
     ok(await mostra(p, new RegExp(`Não foi gravado: Sua conta não tem esse setor\\. Era a mensagem ${primeira}`)), 'o aviso diz qual não entrou, e não é a última que ela fez')
     ok((await gravou(segunda)) && (await ate(async () => (await naConversa(p, primeira)) === 0)) && (await naConversa(p, segunda)) === 1, 'a última gravou e continua na conversa')
     await p.screenshot({ path: `${out}/fila-qual-era.png` })
+    await p.waitForTimeout(9000)
+    ok(await naTela(p, /Não foi gravado/), 'nove segundos depois, o aviso continua lá')
+    await p.getByRole('button', { name: 'Fechar notificação' }).first().click()
+    ok(await ate(async () => !(await naTela(p, /Não foi gravado/)), 3000), 'e sai quando a pessoa fecha')
     await p.context().close()
   }
 
@@ -480,6 +498,9 @@ const { randomUUID } = require('crypto')
     await entrar(p, /Ana Souza/)
     ok(await mostra(p, /Não foi gravado: Este canal é só de leitura/, 20000), 'a Ana volta e lê')
     ok(await ate(async () => (await recusas(p)).length === 0), 'e, lida, ela sai do navegador')
+    await sair(p)
+    await entrar(p, /Rafael/)
+    ok(!(await naTela(p, /Não foi gravado/)), 'o aviso que ela não fechou não fica para quem entra depois')
     await p.context().close()
   }
 
@@ -538,6 +559,17 @@ const { randomUUID } = require('crypto')
       await ate(() => sabe)
       soltar()
       ok(await ate(async () => (await recusas(p)).some((x) => x.includes(texto)), 30000), 'a conta foi desativada, e a repetição foi recusada')
+      // Recarrega com a conta ainda desativada: na tela de entrada não há quem leia, e a próxima pessoa não é ela.
+      // A sessão ainda está no navegador: é o que acontece quando a página recarrega antes de saber da desativação.
+      await p.evaluate(() => (sessionStorage.setItem('heild:sessao', 'u7'), sessionStorage.setItem('heild:sessao-escritorio', 'esc-andrade')))
+      await p.reload()
+      await pronto(p)
+      await p.waitForTimeout(6000)
+      ok((await recusas(p)).some((x) => x.includes(texto)), 'recarregou com a conta desativada: o aviso não se gasta na tela de entrada')
+      await entrar(p, /Ana Souza/)
+      await p.waitForTimeout(4000)
+      ok(!(await naTela(p, /ter sido gravado|Não foi gravado/)) && (await recusas(p)).some((x) => x.includes(texto)), 'outra conta entra, não lê, e ele continua guardado')
+      await sair(p)
     } finally {
       soltar()
       await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
@@ -546,32 +578,59 @@ const { randomUUID } = require('crypto')
     ok(/confira antes de refazer/.test(guardada ?? ''), `o aviso não afirma que não gravou (${guardada})`)
     await p.reload()
     await pronto(p)
-    await anotarAvisos(p)
-    if (await p.getByRole('button', { name: 'Entrar', exact: true }).count()) await entrar(p, /Rafael/)
-    ok(await mostra(p, /Pode ter sido gravado ou não: a sua sessão caiu antes da resposta sobre a mensagem/, 20000), 'a pessoa volta e lê que pode ter gravado')
+    await entrar(p, /Rafael/)
+    ok(await mostra(p, /Pode ter sido gravado ou não: a sua sessão caiu antes da resposta sobre a mensagem.*confira antes de refazer/, 20000), 'a pessoa volta e lê que pode ter gravado')
     await p.screenshot({ path: `${out}/fila-talvez.png` })
     ok((await quantas(texto)) === 1 && (await ate(async () => (await naConversa(p, texto)) === 1)), 'e a mensagem está na conversa, uma vez')
     await p.context().close()
   }
 
   /* ---------- 18. Restaurar a demonstração não deu certo ---------- */
-  if (caso(18)) {
-    const p = await abrir(/Fernanda/)
-    const texto = `Antes de restaurar ${marca()}`
+  if (caso(18))
+    for (const [como, responder, mensagem] of [
+      ['o servidor recusou', (rota) => rota.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'O escritório está em uso. Tente de novo.' }) }), /Não restaurou o escritório .*\(503\)/],
+      ['a rede caiu', (rota) => rota.abort(), /Failed to fetch/],
+    ]) {
+      const p = await abrir(/Fernanda/)
+      const texto = `Antes de restaurar ${marca()}`
+      let presa = true
+      let pedidos = 0
+      await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (presa && comChave(rota, texto) ? rota.abort() : rota.fallback()))
+      await p.route(/\/v1\/demonstracao\/restaurar/, (rota) => (pedidos++, responder(rota)))
+      await dizer(p, texto)
+      await mostra(p, /O servidor não respondeu/)
+      await p.getByRole('button', { name: /Demonstração/ }).first().click()
+      await p.getByRole('button', { name: /Resetar o ambiente/ }).click()
+      await p.getByRole('button', { name: 'Resetar agora' }).click()
+      ok((await mostra(p, mensagem, 30000)) && pedidos === 1, `${como}: a restauração não aconteceu (${pedidos} pedido)`)
+      ok((await guardadas(p)).some((x) => x.includes(texto)), `${como}: o que estava por mandar continua guardado`)
+      presa = false
+      await p.reload()
+      ok(await ate(() => gravou(texto), 60000), `${como}: e entra depois`)
+      await p.context().close()
+    }
+
+  /* ---------- 19. Fechou a aba com a escrita presa, abriu outra e entrou de novo ---------- */
+  if (caso(19)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Antes de fechar ${marca()}`
     let presa = true
-    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (presa && comChave(rota, texto) ? rota.abort() : rota.fallback()))
-    await p.route(/\/v1\/demonstracao\/restaurar/, (rota) => rota.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'O escritório está em uso. Tente de novo.' }) }))
+    await p.context().route(/\/v1\/(ferramentas|operacoes)/, (rota) => (presa && comChave(rota, texto) ? rota.abort() : rota.fallback()))
     await dizer(p, texto)
     await mostra(p, /O servidor não respondeu/)
-    await p.getByRole('button', { name: /Demonstração/ }).first().click()
-    await p.getByRole('button', { name: /Resetar o ambiente/ }).click()
-    await p.getByRole('button', { name: 'Resetar agora' }).click()
-    ok(await mostra(p, /Não restaurou o escritório|Não foi possível abrir/, 30000), 'a restauração foi recusada')
-    ok((await guardadas(p)).some((x) => x.includes(texto)), 'e o que estava por mandar continua guardado')
+    const q = await p.context().newPage()
+    q.setDefaultTimeout(15000)
+    await p.close()
+    await q.goto(base)
+    await pronto(q)
+    // Fica na tela de entrada, onde não há quem leia.
+    await q.waitForTimeout(3000)
+    await entrar(q, /Ana Souza/)
+    ok(await ate(async () => (await naConversa(q, texto)) === 1, 4000), 'entrou pela tela de entrada: a mensagem que ainda não foi está na conversa')
+    ok(await mostra(q, /O servidor não respondeu\. O que você fez está guardado/, 5000), 'e a pessoa lê que ela está guardada')
     presa = false
-    await p.reload()
-    ok(await ate(() => gravou(texto), 60000), 'e entra depois')
-    await p.context().close()
+    ok(await ate(() => gravou(texto), 70000), 'e entra quando a rede volta')
+    await q.context().close()
   }
 
   await b.close()

@@ -571,23 +571,40 @@ Uma escrita que o servidor nunca conseguia gravar ficava na frente das outras pa
 
 O teste é `app/scripts/fila-da-tela.cjs`. Cada caso foi rodado também contra a tela de antes, e falha nela.
 
-**Os avisos da fila (PR seguinte ao #86, da leitura curta do `2540f2cd`).**
+**Os avisos da fila (PR seguinte ao #86, das leituras do `2540f2cd` e do `26fe8eae`).**
 
-- **O aviso diz qual escrita não entrou.** A primeira ficava presa, a pessoa fazia outra, que gravava, e lia só o motivo da recusa: podia repetir a errada. Agora lê "Era a tarefa X". Várias com o mesmo motivo são citadas juntas: até três, e o número das demais.
-- **Recarregar com a escrita ainda no servidor não a tira mais da tela.** A fila guarda como ficaram as linhas (até 20 mil caracteres por escrita), a tela aberta as mostra de novo e a pessoa lê que a gravação ainda está terminando. Onde o servidor já tem versão mais nova, vale a dele.
-- **O aviso não passa para quem entrou depois no mesmo navegador.** A pessoa era conferida antes da releitura, e o aviso saía depois dela. Agora é conferida de novo, e a recusa da outra volta a esperar.
+O que o aviso diz:
+
+- **Qual escrita não entrou.** A primeira ficava presa, a pessoa fazia outra, que gravava, e lia só o motivo da recusa: podia repetir a errada. Agora lê "Era a tarefa X". Com vários motivos, cada um traz as suas escritas. As de nome igual são contadas ("a mensagem ok (2 vezes)"), e acima de três nomes vai o número das demais.
+- **No lote, o item que ficou de fora,** e não a primeira linha, que entrou. Um bloco recusado inteiro diz quantos itens levava ("um lote de 50 itens").
 - **"Pode ter sido gravado ou não".** A escrita já tinha ido, a resposta se perdeu, e a sessão ou a conta caiu antes da repetição: o aviso dizia que não gravou. Agora pede para conferir antes de refazer.
-- **Restauração recusada não apaga o que estava por mandar.** As filas só são esquecidas depois do 200.
 
-No `fila-da-tela.cjs`, os casos 9 a 12 ficaram mais exigentes (o código exato do 409, os avisos desde o começo da página, a recusa guardada antes de recarregar e nenhum pedido novo depois), e entraram os casos 14 a 18. Contra a tela do `2ec74f81`, os cinco itens falham.
+Quem lê, e quando:
+
+- **O aviso de erro aparece inteiro.** Era cortado em duas linhas. O do que não foi gravado fica até a pessoa fechar, mesmo com outros chegando. A permissão negada e o "está guardado" continuam saindo sozinhos: não há nada a refazer.
+- **Só há aviso com alguém na tela.** Quem ouve os avisos é o componente que os mostra, e ele só existe com uma pessoa dentro. A tela de entrada os gastava sem mostrar.
+- **O aviso não passa para quem entra depois no mesmo navegador,** nem o que chegou durante a troca, nem o que ficou aberto na tela.
+
+O que ainda não foi gravado:
+
+- **Recarregar, ou fechar a aba e entrar de novo, com a escrita ainda no servidor não a tira da tela.** A fila guarda como ficaram as linhas (até 20 mil caracteres por escrita), a tela aberta as mostra de novo, e a pessoa lê que a gravação ainda está terminando ou que o servidor não respondeu. Vale por qualquer caminho que traga a fila da página anterior, mesmo com a trava dela presa por alguns segundos. Onde o servidor já tem versão mais nova, vale a dele.
+- **Restauração que não deu certo não apaga o que estava por mandar.** As filas só são esquecidas depois do 200.
+
+Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote) e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
+
+**Fora de `nucleo/banco`:** `ambiente/loja.tsx` e `ambiente/interface.tsx` (o aviso que fica e quem o ouve).
 
 **Fica para depois:**
 
 - Com o banco só para leitura, a fila descarta as escritas uma a uma, com aviso, em vez de esperar.
 - Resposta 4xx sem código que nunca passa segura a fila para sempre.
+- Armazenamento quase cheio: a marca de "já mandada" pode não ser guardada, e uma escrita que gravou vira "não foi gravado".
+- Restaurar com a rede caindo depois de o servidor já ter restaurado: a tela não sabe, e a fila antiga vai para o escritório novo.
+- O item ainda não gravado não tem marca visual, e pode ser editado. Se o servidor já tem versão mais nova da linha, a mudança só reaparece depois de gravada.
+- O nome de uma mensagem no aviso são os 40 primeiros caracteres dela. A recusa de um estado de tela (o que foi lido, por exemplo) sai sem nome.
+- O app do cliente não mostra avisos: a recusa de quem o usa fica guardada e não é lida.
 - A aba de outra pessoa adota a recusa alheia: não a mostra, e quem escreveu a lê ao entrar naquela aba.
 - Decisão de cartão sem resposta diz que o cartão continua esperando, quando pode estar sendo decidido (`cartoes-servidor.ts`).
-- Um pedido recarregado mostra o que a fila guardou, menos quando a linha já tem versão mais nova no servidor: aí a mudança só aparece depois de gravada.
 
 **Para a publicação:** o processo da API cai se o Postgres derruba a conexão com uma transação aberta (`postgres.js`). Quem publica precisa de um supervisor que suba o servidor de novo.
 

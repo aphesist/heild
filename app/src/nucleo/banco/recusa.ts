@@ -39,20 +39,28 @@ export function recusaParaPessoa(json: Record<string, unknown> | undefined, oque
   return { pessoa: !mensagem || SO_NO_CONSOLE.has(codigo) ? 'O servidor não aceitou esta ação.' : mensagem }
 }
 
-/** Um motivo e, se ele não diz, quais eram as escritas: a pessoa pode já ter feito outra, que gravou. */
-const comOQue = (pessoa: string, oques: string[]) => {
-  if (!oques.length) return pessoa
-  const [citadas, resto] = [oques.slice(0, 3), oques.length - 3]
-  const lista = resto > 0 ? `${citadas.join(', ')} e mais ${resto}` : [citadas.slice(0, -1).join(', '), citadas.at(-1)].filter(Boolean).join(' e ')
-  return `${/[.!?]$/.test(pessoa) ? pessoa : `${pessoa}.`} ${oques.length === 1 ? 'Era' : 'Eram'} ${lista}.`
+/**
+ * Um motivo e, se ele não diz, quais eram as escritas: a pessoa pode já ter feito outra, que gravou. As de nome
+ * igual são contadas, e as que não têm nome entram no total.
+ */
+const comOQue = (pessoa: string, oques: (string | undefined)[]) => {
+  const frase = /[.!?]$/.test(pessoa) ? pessoa : `${pessoa}.`
+  const nomes = new Map<string, number>()
+  for (const o of oques) if (o && !pessoa.includes(o)) nomes.set(o, (nomes.get(o) ?? 0) + 1)
+  if (!nomes.size) return oques.length > 1 ? `${frase} Foram ${oques.length}.` : pessoa
+  const citadas = [...nomes].slice(0, 3)
+  const resto = oques.length - citadas.reduce((n, [, vezes]) => n + vezes, 0)
+  const lista = [...citadas.map(([o, vezes]) => (vezes > 1 ? `${o} (${vezes} vezes)` : o)), ...(resto ? [`mais ${resto}`] : [])]
+  return `${frase} ${oques.length === 1 ? 'Era' : 'Eram'} ${[lista.slice(0, -1).join(', '), lista.at(-1)].filter(Boolean).join(' e ')}.`
 }
 const juntar = (recusas: RecusaDita[]) => {
-  const motivos = new Map<string, string[]>()
-  for (const { pessoa, oque } of recusas) motivos.set(pessoa, [...(motivos.get(pessoa) ?? []), ...(oque && !pessoa.includes(oque) ? [oque] : [])])
-  const [primeiro, ...outros] = [...motivos].map(([pessoa, oques]) => comOQue(pessoa, [...new Set(oques)]))
-  return `${primeiro}${outros.length ? ` E mais ${outros.length === 1 ? 'um motivo' : `${outros.length} motivos`}.` : ''}`
+  const motivos = new Map<string, (string | undefined)[]>()
+  for (const { pessoa, oque } of recusas) motivos.set(pessoa, [...(motivos.get(pessoa) ?? []), oque])
+  const frases = [...motivos].map(([pessoa, oques]) => comOQue(pessoa, oques))
+  return frases.map((f, i) => (i < frases.length - 1 && !/[.!?]$/.test(f) ? `${f}.` : f)).join(' ')
 }
 export function avisoDeRecusa(recusas: RecusaDita[]): string {
   const [certas, incertas] = [recusas.filter((r) => !r.talvez), recusas.filter((r) => r.talvez)]
-  return [certas.length && `Não foi gravado: ${juntar(certas)}`, incertas.length && `Pode ter sido gravado ou não: ${juntar(incertas)}`].filter(Boolean).join(' ')
+  const partes = [certas.length && `Não foi gravado: ${juntar(certas)}`, incertas.length && `Pode ter sido gravado ou não: ${juntar(incertas)}`].filter(Boolean) as string[]
+  return partes.map((x, i) => (i < partes.length - 1 && !/[.!?]$/.test(x) ? `${x}.` : x)).join(' ')
 }
