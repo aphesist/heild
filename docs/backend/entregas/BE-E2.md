@@ -137,6 +137,8 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 | A coluna de débito tem valores com e sem o menos: um deles pode ser estorno | `sinal_contraditorio` em todos os débitos |
 | Os lançamentos entre dois saldos não explicam a diferença | `saldo_nao_fecha` |
 | O texto veio de imagem e a conta do saldo não prova o número; ou o milhar está partido por espaço (`1. 234,56`) | `leitura_incerta` |
+| Um valor só na linha e, antes dele, um resto de número estragado (`1.050,0OC`, `407,7q`, `407-76`, `1.050,0 O`): o valor pode ter ficado na descrição, com o saldo no lugar dele. A dúvida sai quando a conta do dia fecha com o valor lido, e não fecha com nenhum dos jeitos de ele estar errado | `leitura_incerta` |
+| O valor é zero | `leitura_incerta` |
 | O valor está em outra moeda | `outra_moeda` |
 | Crédito e débito na mesma linha | `credito_e_debito` |
 | Mais de um número na célula (`10,00 20,00`), ou três valores na linha do PDF | `mais_de_um_valor`, com o primeiro |
@@ -180,6 +182,8 @@ No saldo sem sinal, a coluna "nada" depende das duas testemunhas. Se o banco esc
 - `SALDO` ou `SALDO ANTERIOR` com um valor só é saldo, mesmo que o banco tenha dado esse nome a um lançamento.
 - O PDF com duas contas não é separado, e o que não fechar sai marcado.
 - Uma só descrição contrária derruba a prova do saldo no arquivo inteiro, de propósito.
+
+**O saldo não confere.** `extrato.saldo_confere` diz se o saldo anterior mais os lançamentos dá o saldo final: `true`, `false` ou nulo (o arquivo não traz os dois, ou faltou página). Com `false`, o primeiro aviso é "O saldo não confere", e as linhas descartadas como saldo ou total são ditas com a quantidade. Quando confere, a conta já provou que nenhuma delas era lançamento, e o aviso de saldo não aparece.
 
 **Nada some calado.** Toda linha do PDF com dinheiro que não virou lançamento aparece em `descartadas`, com o motivo e o número das primeiras vinte, e o aviso diz quantas ficaram de fora. Linha com mais de 400 caracteres não é lida, mas é contada.
 
@@ -439,6 +443,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 **Tipo não confirmado.** O login do cliente sem a área de folha (só guias, só financeiro, qualquer acesso parcial) só vê o documento de tipo confirmado: o leitor reconheceu aquele tipo, ou uma pessoa da equipe o disse **depois** da leitura. O que o leitor não reconheceu, ou reconheceu de outro tipo, pode ser de pessoal: aparece ao sócio e a quem vê folha, e vai para a triagem da equipe.
 
 - A regra é uma só, `tipoIncerto` (`app/src/nucleo/permissoes/documentos.ts`), e a marca é `extras.tipo_confirmado`: `leitor`, `pessoa` ou vazio. Nenhuma escrita genérica a muda.
+- **Dois limiares.** O forte (seção 2.11) fecha o papel como de pessoal para a equipe sem DP. O fraco só vale para "confirmado pelo leitor": se o papel traz qualquer sinal de pessoa física ou de relação de trabalho (`leitura.sinal_de_pessoa`), o leitor não confirma sozinho. A equipe segue vendo o documento como antes, com o tipo que o leitor achou, e ele entra na triagem. O sinal é um CPF (`cpf`), duas ou mais pessoas com valor (`lista_de_pessoas`) ou uma palavra da lista (`vocabulario`: rescisão, acerto, verba, empregado, salário, férias, 13º, pró-labore, pensão, horas extras, ponto, afastamento, dispensa, admissão, contribuição sindical ou assistencial, e outras do mesmo grupo, em `pessoal.py`). A guia de tributo da empresa (DAS, DARF, GPS, FGTS) que cita empregados em bloco continua confirmada, se traz a empresa e nenhuma pessoa.
 - Confirma quem diz o tipo: `documento.classificar`, ou `documento.confirmar_origem` com `tipo`, por uma pessoa e depois da leitura. Mostrar ou enviar leva o documento só a quem vê folha.
 - Vale para varredura, envio pelo app e registro por uma pessoa. O de integrante e o de captura continuam fechados a todo o cliente até uma pessoa.
 - Quem enviou vê o próprio arquivo, e não o compartilha até o escritório dizer o que é.
@@ -452,6 +457,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 - se a nova traz sinal de pessoal, a anterior fica até o DP dizer o que ela é;
 - se uma pessoa esconde a nova, a põe em pasta interna ou diz que é de pessoal, a anterior sai na hora: é decisão, não fila;
 - arquivar a nova, ou ela ser recusada na conferência, devolve o lugar à anterior;
+- a que muda de cliente sai da corrente de versões, e se volta ao cliente de origem o vínculo é refeito (`extras.versao_em` guarda onde estava). A anterior só volta à vista se não houver outra mais nova na corrente;
 - a nova que ainda espera dono (`captura`, `cliente_mudou`), ou que é de outro cliente, não assume o lugar. Se a que já assumiu troca de cliente, a anterior volta, e a nova fica sozinha no cliente dela;
 - enquanto a nova espera, mudar, arquivar ou trocar a anterior é recusado: muda-se a nova.
 
@@ -534,7 +540,7 @@ Dos 218 de pessoal, 19 fecham por `duvida`. Nenhum comum fecha.
 | 8 | Proposta comercial com "folha de pagamento até 10 funcionários" fechava como folha | "Até, para ou com N funcionários" é serviço oferecido, não título |
 | — | Achado nesta rodada: arquivo com nome de pessoal, enviado pelo app com outro tipo dito, era recusado com `NEGADO`, porque o aviso ao DP parecia registro de outra empresa | O aviso que a ferramenta dá à equipe passa. O envio entra fechado e o DP é avisado |
 
-**O extrato, medido:** nenhuma linha errada sem marca, nenhuma sumida e nenhum saldo final errado em 1,2 milhão de linhas, com a data só na primeira linha do dia ou em todas e até três estragadas por arquivo. No extrato comum com número de documento na descrição, as linhas marcadas são as mesmas de antes quando há D/C (nenhuma).
+**O extrato, medido nesta leitura:** nenhuma linha errada sem marca em 1,2 milhão de linhas. A medida não olhava quanto do extrato bom ia para conferência, e ali havia uma regressão: a tabela que vale é a da seção 2.13.
 
 **De pessoal, medido.** O conjunto da revisão (50 de pessoal, 50 comuns e os três do item 1) entrou como veio, em `conjunto_pessoal_5.json`:
 
@@ -549,6 +555,40 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 **O que esperar de papel novo: escapa entre 1 em 5 e 1 em 2.** Os papéis da revisão foram escritos por quem tinha lido a regra, e a regra foi depois ajustada a eles: servem de regressão, e o placar de hoje não diz o que esperar. Cinco continuam abertos, e ficam listados no teste (`NAO_FECHA`): holerite em colunas soltas sem título, comprovante de Pix com "salário" só na descrição, e-mail sobre pró-labore, ofício de pensão alimentícia e lista de horas extras com primeiro nome.
 
 **Para o outro lado:** em 20 papéis comuns com nomes e dinheiro escritos nesta rodada, a regra nova fechou 6 à primeira vista, e 2 depois do ajuste, os mesmos 2 que a anterior já fechava. Lista de nomes com valor, sem mais nada que diga o que é, vai para o DP olhar.
+
+## 2.13. Décima primeira leitura: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | Extrato com saldo só no fim do dia e documento na descrição saía quase todo marcado | A dúvida só fica na linha que a conta do dia não prova. A mesma regressão pegava a descrição com número curto (`LOJA 12`), mesmo com saldo em toda linha: também saiu |
+| 2 | Papel de pessoal que o leitor toma por recibo, guia ou procuração chegava sozinho ao acesso parcial | O limiar fraco ("Tipo não confirmado", seção 2.10) |
+| 3 | Desfazer a troca de cliente trazia a guia superada de volta ao lado da nova | O vínculo de versão é refeito, e a anterior só volta sem versão mais nova na corrente |
+| 4 | Valor errado sem marca em texto nativo (`1.050,0OC`, `407,7q`), e valor `0,00` | As duas linhas novas da tabela de marcas. O gerador combina os danos e roda nos dois modos |
+| 5 | Linha com nome de total que sumia sem aviso | Contada e dita; "o saldo não confere" vale para o extrato inteiro |
+| 6 | `atestado de capacidade tecnica.pdf` fechava como folha | Atestado de capacidade, regularidade, conclusão, visita, conformidade ou idoneidade não é de pessoal |
+| 6 | Extrato do banco com marca-d'água grande era tratado como digitalização, e saía todo marcado | Vale como OCR só o texto invisível ou coberto pela imagem. O escrito à vista por cima dela é do banco |
+| — | Achado nesta rodada: duas varreduras da mesma pasta ao mesmo tempo (a do relógio e a pedida por alguém) batiam na chave única, e uma das duas falhava. Aparecia como teste intermitente | A segunda espera a página da primeira |
+
+**Certas sem marca, por formato** (60 meses de 30 lançamentos em cada casa; em por cento). As colunas são o que vem no fim da descrição:
+
+| Onde está o saldo e como vem o valor | Nada, documento, código, conta ou data | Número curto (`LOJA 12`) |
+| --- | --- | --- |
+| Saldo em cada linha, valor com D/C | 100 | 97 a 100 |
+| Saldo em cada linha, valor só com o menos | 99 a 100 | 97 a 100 |
+| Saldo no fim do dia (na linha ou em linha própria), valor com D/C | 100 | 95 com o saldo anterior, 86 sem ele |
+| Saldo no fim do dia, valor só com o menos | 64 a 66 | 57 a 64 |
+| Sem saldo nenhum, valor com D/C | 100 | 0 |
+| Sem saldo nenhum, valor só com o menos | 52 | 0 |
+
+- Sem o D/C, o valor que só traz o menos deixa o crédito sem sinal, e o dia com dois créditos não prova nenhum. É o mesmo número do `36668fcc`.
+- Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00 com o ponto perdido. Vai todo para conferência, também como no `36668fcc`.
+- O teste guarda um piso por formato (`PISOS`, em `test_extrato_gerador.py`).
+
+**Danos combinados, medido:** nenhum valor errado sem marca, nenhuma linha sumida sem aviso e nenhum saldo final errado em 3,2 milhões de linhas lidas, em texto nativo e em imagem, num sorteio que não foi usado para acertar a regra. Até três linhas por extrato levam de um a três danos cada: espaço no meio, letra no lugar de algarismo (parecida ou não), outro separador, sem o ponto, D/C colado, valor zerado. Os sorteios anteriores, usados para acertar, começaram em 121 erros por 62 mil linhas no `ef3be91b`. O teste roda 4.800 extratos desses a cada vez.
+
+**O custo do limiar fraco.** Dos 50 comuns da revisão, o leitor confirmava 28 sozinho e confirma **13**; os outros 15 esperam a equipe dizer o tipo antes de chegar a quem tem acesso parcial. Nos cinco conjuntos juntos (297 comuns), eram 145 e ficaram 54. Dos 268 de pessoal, nenhum é confirmado. O que mais passa a esperar: extrato de banco (cita salário, vale ou nome de gente), contrato com CPF dos sócios, recibo e nota para pessoa física, balancete e DRE com a linha de salários.
+
+**O que ainda escapa.** O papel de pessoal sem CPF, sem duas pessoas com valor e sem nenhuma palavra da lista, que o leitor tome por outro tipo (um recibo que só diz "referente ao combinado"), chega ao acesso parcial. Está nas condições do piloto (seção 9).
 
 ## 3. Como rodar
 
@@ -799,6 +839,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 **Condição do piloto:**
 
 - **Papel de pessoal não reconhecido, dentro do escritório.** O cliente com acesso parcial não o vê (seção 2.10), mas o colega da equipe sem o setor DP vê. Fica assim, declarado, até a classificação por modelo dos integrantes somar à do leitor.
+- **Papel de pessoal tomado por outro tipo, no acesso parcial.** Com o limiar fraco, só chega sozinho o que não traz CPF, nem duas pessoas com valor, nem palavra de relação de trabalho. Quanto disso existe no arquivo de um escritório só se mede com papel de verdade.
 - **Confirmar em lote o tipo de planilhas e documentos Word.** O escritório que liga a pasta dele pela primeira vez tem de responder por esses arquivos um a um antes de o cliente os ver. A confirmação em lote é uma entrega pequena, depois do #68, e o piloto não começa sem ela. Na semente de exemplo **nenhum documento** fica nessa situação: dos 101, 99 são PDF, nenhum veio de uma varredura e não há planilha nem Word à vista do cliente. O número de um escritório de verdade só aparece na primeira varredura dele.
 
 **Fica para outra entrega:**
