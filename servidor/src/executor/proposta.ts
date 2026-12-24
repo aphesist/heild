@@ -1,7 +1,7 @@
 import { ErroAprovacao, podeLerLinha, type Alvo, type Contexto, type NomeTabela, type Perfil, type Registro } from '@heild/dominio'
 import type { PedidoDeProposta, Resultado, SessaoExterna } from '@heild/mcp-aberto'
 import type { Sessao } from '../auth/sessao.ts'
-import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { gravarNoEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { ErroApi } from './erro.ts'
@@ -47,7 +47,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
       confiavel: true,
       entradaOriginal: p.entrada,
     }
-    return await noEscritorio(sql, { sub: s.usuario_id, escritorio_id: s.escritorio_id }, async (tx) => {
+    return await gravarNoEscritorio(sql, { sub: s.usuario_id, escritorio_id: s.escritorio_id }, async (tx) => {
       // Uma proposta por vez da mesma conexão: o repetido e o teto não têm corrida.
       await tx`select pg_advisory_xact_lock(hashtextextended(${'heild-mcp-proposta:' + s.origem.conexao_id}, 0))`
       // A revogação pega a mesma trava: depois dela, nenhuma proposta nasce.

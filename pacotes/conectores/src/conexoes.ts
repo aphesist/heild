@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { emDia, exigirPessoa, type PoliticaConector } from '@heild/cofre'
 import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { comEscritorio, confirmarCredencial, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { comEscritorio, comEscritorioNoPrazo, confirmarCredencial, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
 import { ErroConector, type Captura, type DefinicaoConector, type FilaAndou } from './contrato.ts'
 import { politicaDe, TESTAR } from './definir.ts'
 import { FRASE_IMPEDIMENTO, impedimentoDe, pedirResposta, type Impedimento } from './inicio.ts'
@@ -99,7 +99,7 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
   // Quem não disse, ensaia: produção é sempre uma escolha escrita.
   if (e.ambiente !== 'producao' && !def.hosts_teste?.length) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} não tem ambiente de teste. Para ligar valendo, diga ambiente "producao".`, 'ambiente')
   const ambiente = e.ambiente ?? 'teste'
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const apelido = e.apelido ?? 'principal'
     const [novo] = await tx`
       insert into conexao (escritorio_id, conector_id, apelido, situacao, ambiente, configuracao, teto_centavos, termo_aceito_em, termo_aceito_por, webhook_chave)
@@ -152,7 +152,7 @@ async function ligar(d: Dependencias, tx: Tx, def: DefinicaoConector, l: Linha):
 
 export async function configurar(d: Dependencias, ctx: ContextoExec, e: { conector: string; conexao_id?: string; configuracao: Record<string, unknown> }) {
   exigirPessoa(ctx, 'conector.configurar')
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const { def, l } = await conexaoParaMudar(d, tx, e)
     const [n] = await tx`update conexao set configuracao = ${tx.json(configuracao(def, e.configuracao) as never)} where id = ${l.id} returning *`
     await gravar(d, tx, ctx, 'conector.configurar', `mudou a configuração de ${def.nome}`, l, { campos: Object.keys(e.configuracao) })
@@ -162,7 +162,7 @@ export async function configurar(d: Dependencias, ctx: ContextoExec, e: { conect
 
 export async function mudarTeto(d: Dependencias, ctx: ContextoExec, e: { conector?: string; conexao_id?: string; teto_centavos: number | null }) {
   exigirPessoa(ctx, 'conector.teto')
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const valor = e.teto_centavos === null ? 'sem teto' : `${(e.teto_centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} por mês`
     if (!e.conector) {
       await tx`insert into conector_teto (escritorio_id, teto_centavos) values (${ctx.escritorio_id}, ${e.teto_centavos}) on conflict (escritorio_id) do update set teto_centavos = excluded.teto_centavos, avisos = '{}'`
@@ -181,7 +181,7 @@ export async function mudarTeto(d: Dependencias, ctx: ContextoExec, e: { conecto
 
 export async function mudarSituacao(d: Dependencias, ctx: ContextoExec, e: { conector: string; conexao_id?: string; acao: 'pausar' | 'retomar' | 'desligar'; motivo?: string }) {
   exigirPessoa(ctx, 'conector.pausar')
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const { def, l } = await conexaoParaMudar(d, tx, e)
     const alvo = e.acao === 'pausar' ? 'pausada' : e.acao === 'desligar' ? 'desligada' : null
     if (alvo && l.situacao === alvo) return conexaoPublica(l)

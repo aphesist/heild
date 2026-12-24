@@ -6,6 +6,7 @@ import { sqlApi } from '../src/banco/pg.ts'
 import { TROCAR_MARCA } from '../src/banco/conexao.ts'
 import { migrar } from '../src/banco/migrar.ts'
 import { config } from '../src/config.ts'
+import { limparCachePerfil } from '../src/auth/cache-perfil.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -20,7 +21,7 @@ const linhas = (t: string, gravar: object[], remover: object[] = []) => operacao
 const sinc = async (t: string, q = '') => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
-  return r.json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; completa: boolean; versao: number }
+  return r.json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; completa: boolean; versao: number; acesso: string }
 }
 
 beforeAll(async () => {
@@ -236,6 +237,57 @@ describe('o cartão decidido', () => {
   })
 })
 
+describe('último Administrador', () => {
+  const mudada = async (id: string, mudar: object) => {
+    const [u] = await banco()`select id, pessoa_id, nome, papel, email_login, situacao, cargo from usuario where escritorio_id = ${ESC} and id = ${id}`
+    return [{ tabela: 'usuario', linha: { ...u, ...mudar } }]
+  }
+  const conta = async (id: string, mudar: object) => linhas(adm, await mudada(id, mudar))
+
+  it('não se desativa nem muda de papel; com outro ativo, sim', async () => {
+    for (const mudar of [{ papel: 'gestor' }, { situacao: 'desativado' }]) {
+      const r = await conta('u1', mudar)
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([422, 'REGRA_DE_NEGOCIO'])
+      expect(r.corpo.mensagem).toMatch(/sem Administrador ativo/)
+    }
+    expect((await conta('u1', { cargo: 'Sócia' })).status).toBe(200)
+    expect((await conta('u2', { papel: 'administrador' })).status).toBe(200)
+    expect((await conta('u2', { papel: 'gestor' })).status).toBe(200)
+  })
+
+  it('dois que saem ao mesmo tempo: um fica', async () => {
+    expect((await conta('u2', { papel: 'administrador' })).status).toBe(200)
+    limparCachePerfil()
+    const joao = await entrar(app, { escritorio_id: ESC, usuario_id: 'u2' })
+    try {
+      const [deU1, deU2] = [await mudada('u1', { papel: 'gestor' }), await mudada('u2', { papel: 'gestor' })]
+      const r = await Promise.all([linhas(adm, deU1), linhas(joao, deU2)])
+      expect(r.map((x) => x.status).sort()).toEqual([200, 422])
+      expect(await banco()`select id from usuario where escritorio_id = ${ESC} and papel = 'administrador' and situacao = 'ativo'`).toHaveLength(1)
+    } finally {
+      await banco()`update usuario set papel = case id when 'u1' then 'administrador' else 'gestor' end where escritorio_id = ${ESC} and id in ('u1', 'u2')`
+      limparCachePerfil()
+    }
+  })
+})
+
+describe('escrita com o tipo errado e alvo do item da fila', () => {
+  it('a conversa da mensagem do integrante é texto: número é recusado, não 500', async () => {
+    const r = await linhas(rafael, [{ tabela: 'mensagem_integrante', linha: { id: 'mi-t-num', sessao_chave: 12, autor_tipo: 'usuario', autor_id: 'x', corpo: 'oi', extras: {} } }])
+    expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([400, 'ENTRADA_INVALIDA'])
+  })
+
+  it('o setor e o cliente são os do trabalho, mesmo que quem escreve diga outros', async () => {
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pode_aprovar, status) values (${ESC}, 'ca-t-alvo', 'tarefa.criar', '{"alvo":{"setor_id":"dp","cliente_id":"c1"}}', 'Alvo', 'usuario', '{u1}', 'pendente')`
+    const [i] = await banco()`insert into item_fila (escritorio_id, id, integrante_id, tipo, status, enfileirado_em, resumo, setor_id, cliente_id) values (${ESC}, 'if-t-alvo', 'i-fiscal', 'aprovacao', 'pendente', now(), '{"cartao_id":"ca-t-alvo"}', 'fiscal', 'c2') returning setor_id, cliente_id`
+    expect([i.setor_id, i.cliente_id]).toEqual(['dp', 'c1'])
+    // O cartão que não diz o alvo: vale o que veio, e sem nada, o setor do integrante. Nunca fica sem setor.
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pode_aprovar, status) values (${ESC}, 'ca-t-semalvo', 'tarefa.criar', '{}', 'Sem alvo', 'usuario', '{u1}', 'pendente')`
+    const [j] = await banco()`insert into item_fila (escritorio_id, id, integrante_id, tipo, status, enfileirado_em, resumo) values (${ESC}, 'if-t-semalvo', 'i-fiscal', 'aprovacao', 'pendente', now(), '{"cartao_id":"ca-t-semalvo"}') returning setor_id`
+    expect(j.setor_id).toBe('fiscal')
+  })
+})
+
 describe('quem perde o acesso', () => {
   it('recebe tudo de novo, sem o que não lê mais, e uma vez só', async () => {
     await banco()`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values (${ESC}, 'vs-t-perde', 'u3', 'contabil', 'execucao', '2026-01-01')`
@@ -252,6 +304,49 @@ describe('quem perde o acesso', () => {
     expect(sem.tabelas.tarefa.length).toBeGreaterThan(0)
     expect(doContabil(sem)).toBe(0)
     expect((await sinc(ana2, `?desde=${sem.versao}`)).completa).toBe(false)
+  })
+
+  /** Muda a linha sem mudar a versão dela: como o prazo que venceu, ou a gravação que confirmou depois da leitura. */
+  const calado = (fazer: (tx: Parameters<Parameters<ReturnType<typeof banco>['begin']>[1]>[0]) => Promise<unknown>) =>
+    banco().begin(async (tx) => {
+      await tx`set local session_replication_role = replica`
+      await fazer(tx)
+    })
+  const volta = (f: { versao: number; acesso: string }) => `?desde=${f.versao}&acesso=${f.acesso}`
+
+  it('o vínculo com fim marcado vale até o dia, e quando vence a pessoa perde o que ele abria sem linha nenhuma mudar', async () => {
+    await banco()`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de, vigente_ate) values (${ESC}, 'vs-t-prazo', 'u3', 'contabil', 'execucao', '2026-01-01', current_date + 3)`
+    limparCachePerfil()
+    const com = await sinc(ana)
+    const doContabil = (f: typeof com) => f.tabelas.tarefa.filter((t) => t.setor_id === 'contabil').length
+    expect(doContabil(com)).toBeGreaterThan(0)
+    expect((await sinc(ana, volta(com))).completa).toBe(false)
+    await calado((tx) => tx`update vinculo_setor set vigente_ate = current_date - 1 where escritorio_id = ${ESC} and id = 'vs-t-prazo'`)
+    limparCachePerfil()
+    const sem = await sinc(ana, volta(com))
+    expect(sem.completa).toBe(true)
+    expect(doContabil(sem)).toBe(0)
+    expect((await sinc(ana, volta(sem))).completa).toBe(false)
+    await banco()`delete from vinculo_setor where escritorio_id = ${ESC} and id = 'vs-t-prazo'`
+  })
+
+  it('o integrante que troca de setor e o membro que sai da equipe também contam, mesmo com a versão já passada', async () => {
+    limparCachePerfil()
+    const antes = await sinc(ana)
+    await calado((tx) => tx`update integrante set setor = 'fiscal' where escritorio_id = ${ESC} and id = 'i-dp'`)
+    expect((await sinc(ana, volta(antes))).completa).toBe(true)
+    await calado((tx) => tx`update integrante set setor = 'dp' where escritorio_id = ${ESC} and id = 'i-dp'`)
+    expect((await sinc(ana, volta(antes))).completa).toBe(false)
+
+    const [gestor] = await banco()`select v.usuario_id, v.setor_id, m.id as membro from vinculo_setor v join usuario u on u.escritorio_id = v.escritorio_id and u.id = v.usuario_id and u.papel = 'gestor' and u.situacao = 'ativo'
+      join vinculo_setor m on m.escritorio_id = v.escritorio_id and m.setor_id = v.setor_id and m.usuario_id <> v.usuario_id
+      where v.escritorio_id = ${ESC} and v.modo = 'gestao' and not exists (select 1 from vinculo_setor o join vinculo_setor g on g.escritorio_id = o.escritorio_id and g.setor_id = o.setor_id and g.usuario_id = v.usuario_id and g.modo = 'gestao' where o.usuario_id = m.usuario_id and o.escritorio_id = v.escritorio_id and o.id <> m.id) limit 1`
+    const g = await entrar(app, { escritorio_id: ESC, usuario_id: gestor.usuario_id })
+    const com = await sinc(g)
+    expect((await sinc(g, volta(com))).completa).toBe(false)
+    await calado((tx) => tx`update vinculo_setor set arquivado_em = now() where escritorio_id = ${ESC} and id = ${gestor.membro}`)
+    expect((await sinc(g, volta(com))).completa).toBe(true)
+    await calado((tx) => tx`update vinculo_setor set arquivado_em = null where escritorio_id = ${ESC} and id = ${gestor.membro}`)
   })
 
   it('a linha que saiu do alcance vem como marca, sem o id', async () => {

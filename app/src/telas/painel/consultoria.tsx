@@ -103,6 +103,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
   const [abst, setAbst] = useState<Record<string, string>>({})
   const [avulsos, setAvulsos] = usePersistente<{ id: string; cliente: string; clienteId: string; assunto: string; quando: string; por: string }[]>('s03:avulsos', [])
   const pedirRascunho = (q: PerguntaS03) => {
+    if (!loja.podeSimular()) return
     const r = rascunhoPara(q, cliente.nome)
     setGerando(q.id)
     loja.iniciarTrabalho({
@@ -377,6 +378,7 @@ function CctBloco({ cliente }: { cliente: Cliente }) {
   const [lendo, setLendo] = useState(false)
   const cct = k.cct!
   const resumir = () => {
+    if (!loja.podeSimular()) return
     setLendo(true)
     loja.iniciarTrabalho({ id: `s03-cct-${Date.now()}`, integrante: integranteDoSetor('consultor'), setor: 'consultor', titulo: `Resumo da CCT ${cct.sindicato}`, cliente: cliente.nome, inicio: 'Vou ler a convenção nova e separar o que muda no dia a dia.', etapas: ['Lendo as cláusulas', 'Comparando com a CCT anterior', 'Escrevendo os pontos para o DP'], seg: 1.2, fim: { texto: `Resumo da CCT ${cct.vigencia} pronto para revisão. Depois de revisado, publico na memória do DP.`, aviso: 'Resumo da CCT para revisar' } })
     window.setTimeout(() => (atualizar((x) => ({ ...x, cct: 'rascunho' })), setLendo(false)), 4200)

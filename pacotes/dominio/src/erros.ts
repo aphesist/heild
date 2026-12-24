@@ -51,10 +51,12 @@ export const CODIGOS = {
   CAMPO_NAO_EDITAVEL: 'Quem aprova não muda esse campo: recuse e peça de novo.',
   // Concorrência, idempotência e limites
   CHAVE_REUSADA: 'A mesma Idempotency-Key já foi usada com outros argumentos.',
+  PEDIDO_EM_ANDAMENTO: 'Este pedido ainda está em andamento: espere alguns segundos e repita com a mesma chave.',
   VERSAO_DESATUALIZADA: 'O registro mudou desde que foi lido: recarregue e tente de novo.',
   RENOVACAO_EM_ANDAMENTO: 'Outra renovação deste dispositivo acabou de acontecer: espere alguns segundos e use o token que ela devolveu.',
   ID_EM_USO: 'Já existe um registro com esse id.',
   RESTRICAO_DO_BANCO: 'O banco recusou o valor (restrição de integridade).',
+  DOCUMENTO_REPETIDO: 'O CNPJ ou CPF já está no cadastro do escritório.',
   CURSOR_INVALIDO: 'O cursor não vale para estes filtros (ou venceu).',
   LIMITE_TAXA: 'Limite de chamadas atingido.',
   DEMONSTRACAO_DESLIGADA: 'Só existe no ambiente de demonstração.',
@@ -132,6 +134,7 @@ export function statusDoCodigo(c: CodigoErro): number {
     case 'DEMONSTRACAO_DESLIGADA':
       return 404
     case 'CHAVE_REUSADA':
+    case 'PEDIDO_EM_ANDAMENTO':
     case 'VERSAO_DESATUALIZADA':
     case 'RENOVACAO_EM_ANDAMENTO':
     case 'ID_EM_USO':

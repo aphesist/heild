@@ -21,7 +21,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   const feito = () => onFeito?.()
 
   const mensagemCaixa = () => {
-    if (!metal) return
+    if (!metal || !loja.podeSimular()) return
     const id = `${metal.id}:cpx${Date.now()}`
     loja.iniciarTrabalho({
       id: `s03-gatilho-caixa-${Date.now()}`,
@@ -42,7 +42,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   }
 
   const extratoChegou = () => {
-    if (!metal) return
+    if (!metal || !loja.podeSimular()) return
     const p = perfilS03(metal)
     const banco = p.bancos[p.bancos.length - 1]
     loja.iniciarTrabalho({
@@ -64,7 +64,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   }
 
   const guiaVencida = () => {
-    if (!metal) return
+    if (!metal || !loja.podeSimular()) return
     const g = fiscalS03(perfilS03(metal)).guias.find((x) => x.valor > 0 && !x.paga && x.vencimento < HOJE) ?? fiscalS03(perfilS03(metal)).guias.find((x) => x.valor > 0 && !x.paga)
     if (!g) return
     loja.iniciarTrabalho({ id: `s03-gatilho-guia-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'Guia vencida sem pagamento', cliente: metal.nome, inicio: `${g.tributo} de ${metal.nome} venceu sem pagamento informado. Vou preparar a cobrança da régua.`, etapas: ['Conferindo o extrato', 'Recalculando juros e multa', 'Montando a mensagem'], seg: 1, fim: { texto: 'Preparei a cobrança; está como cartão para aprovar.' } })
@@ -73,13 +73,14 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   }
 
   const lucro50k = () => {
-    if (!metal) return
+    if (!metal || !loja.podeSimular()) return
     const socio = perfilS03(metal).socios[0]?.nome ?? 'sócio'
     loja.iniciarTrabalho({ id: `s03-gatilho-50k-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: 'Lucro acima de R$ 50 mil no mês', cliente: metal.nome, inicio: `${socio} passou de R$ 50 mil de lucro no mês. Vou calcular a retenção.`, etapas: ['Somando as saídas classificadas como lucro', 'Aplicando a retenção de 10%', 'Avisando uma vez só'], seg: 1, fim: { texto: `${socio} recebeu R$ 80.000,00 de lucro em ${COMPETENCIA}: retenção de 10% (R$ 8.000,00), DARF até 20/11 (Lei 15.270/2025). O aviso aparece uma vez na distribuição de lucros.`, aviso: `Retenção de 10%: ${socio} · ${metal.nome}` } })
     feito()
   }
 
   const jobPgdas = () => {
+    if (!loja.podeSimular()) return
     const simples = clientes.filter((c) => c.regime === 'Simples Nacional')
     loja.iniciarTrabalho({ id: `s03-gatilho-pgdas-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'PGDAS-D da carteira (job do dia 8)', inicio: `Vou apurar o PGDAS-D de ${COMPETENCIA} de ${simples.length} clientes do Simples.`, etapas: ['Somando as notas de saída de cada cliente', 'Segregando por anexo e calculando o fator R', 'Separando quem tem pendência'], seg: 1.1, fim: { texto: `PGDAS-D de ${COMPETENCIA} apurado para ${simples.length} clientes. Os prontos estão no lote da carteira (aba Fiscal sem cliente); os de fora, com o motivo.`, aviso: `PGDAS-D da carteira apurado (${simples.length} clientes)`, cartoes: [] } })
     feito()

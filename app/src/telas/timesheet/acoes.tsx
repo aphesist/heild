@@ -439,12 +439,13 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
 }
 
 /** Propor reajuste (GES-014): o integrante de Gestão monta a proposta e devolve um cartão; nada vai ao cliente sem você. */
-export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custoHora: number; onFechar: () => void }) {
+export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => void }) {
   const loja = useLoja()
   const [margem, setMargem] = useState('25')
   const sugerido = Math.round(r.custo / (1 - Number(margem) / 100) / 50) * 50
   const atual = r.honorario ?? 0
   const pedir = () => {
+    if (!loja.podeSimular()) return
     loja.iniciarTrabalho({
       id: `s06-reajuste-${r.cliente_id}-${Date.now()}`,
       integrante: 'i-atendimento',
@@ -469,7 +470,7 @@ export function ProporReajuste({ r, custoHora, onFechar }: { r: LinhaRent; custo
         {[
           ['Honorário no período', r.honorario != null ? brl(r.honorario) : 'não informado'],
           ['Custo medido', brl(r.custo)],
-          ['Horas', `${String(r.horas).replace('.', ',')} h × ${brl(custoHora)}`],
+          ['Horas', `${String(r.horas).replace('.', ',')} h${r.custoHora ? ` × ${brl(r.custoHora)}` : ''}`],
           ['Variáveis (agentes, serviços)', brl(r.variaveis)],
         ].map(([k, v]) => (
           <div key={k} className="bg-sunken rounded-md px-3 py-2">

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
-import { comEscritorio, hashDe, papelDe, travarEfeito } from '../banco.ts'
+import { comEscritorio, comEscritorioNoPrazo, hashDe, papelDe, travarEfeito } from '../banco.ts'
 import { naDecisaoDoCartao } from '../cartao.ts'
 import { colunasDaDecisao, colunasDaQueda, decisaoAssinada, decisaoCaiu, selarCartao, type DecisaoDoCartao, type Selo } from '../selo.ts'
 import {
@@ -36,6 +36,9 @@ import { candidatosDe, comEnvio, controleDe, donoDoQueChegou, ErroAindaSaindo, E
 export type EstadoExecucao = 'pendente' | 'executando' | 'aguardando_operario' | 'aguardando_externo' | 'aguardando_cartao' | 'parcial' | 'concluida' | 'falhou' | 'cancelada'
 const TERMINAIS: EstadoExecucao[] = ['concluida', 'falhou', 'cancelada']
 const EM_VOO: EstadoExecucao[] = ['pendente', 'executando', 'aguardando_operario', 'aguardando_externo', 'aguardando_cartao', 'parcial']
+
+/** Minutos entre uma volta e outra com o órgão fora do ar; depois da última, de hora em hora. */
+const ESPERAS_MIN = [5, 15, 60]
 
 /** Conector externo (sessão futura). A B2 só define a forma; os testes usam um simulado. */
 export interface Conector {
@@ -206,6 +209,7 @@ const DECIDE = {
 const pessoasDoSetor = (tx: Tx, setor: string) => tx`
   select distinct u.id, u.nome from usuario u
   join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null
+    and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)
   join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
   where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
 
@@ -274,6 +278,8 @@ interface EnvioPronto {
   impedimento: ErroRegra | null
   /** Uma pessoa afirmou, nesta tentativa, que o envio anterior não chegou. */
   confirmou: boolean
+  /** Até quando o ato ainda pode sair (`esperar_ate` do passo). */
+  ate: Date | null
 }
 
 /** O que a tela oferece para corrigir: os campos declarados no passo, com as opções do esquema dele. */
@@ -383,7 +389,7 @@ export class Motor {
     }
     // A sombra nunca se junta a uma execução de verdade (nem a outra sombra com outra chave).
     const hash_entrada = o.sombra ? hashDe({ entrada: dados, sombra: o.chave_idempotencia ?? true }) : hashDe(dados)
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       // Pedido igual em andamento (mesmo procedimento, mesma entrada) vira a mesma execução:
       // duas pessoas pedindo a mesma entrega do mesmo cliente não abrem duas.
       await tx`select pg_advisory_xact_lock(hashtextextended(${`iniciar|${ctx.escritorio_id}|${p.id}|${hash_entrada}`}, 0))`
@@ -723,7 +729,7 @@ export class Motor {
                        resultado = ${guarda}, tentativas = tentativas + 1 where chave = ${chave}`
             }
             await tx`update execucao set estado = 'aguardando_externo' where id = ${ex.id}`
-            externo = { ex, p, passo, argumentos, chave, eu, posse: posse.id, incerto: podeTerSaido && meuReservado, consultar: Boolean(ef), impedimento, confirmou }
+            externo = { ex, p, passo, argumentos, chave, eu, posse: posse.id, incerto: podeTerSaido && meuReservado, consultar: Boolean(ef), impedimento, confirmou, ate: passo.esperar_ate?.(s) ?? null }
             return
           }
           case 'concluir': {
@@ -1079,7 +1085,7 @@ export class Motor {
     }
     if (d.decisao === 'editar' && !editou) recusarEdicao('Editar e aprovar exige o que mudou.')
     if (d.decisao !== 'editar' && editou) recusarEdicao('A correção só vale com a decisão de editar e aprovar.')
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       await travarAcesso(tx, ctx.escritorio_id)
       const [c] = await tx`select * from cartao_aprovacao where id = ${d.cartao_id} for update`
       if (!c) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
@@ -1256,6 +1262,8 @@ export class Motor {
       if (ef?.estado !== 'reservado' || ef.execucao_id !== ex.id || c.posse?.id !== e.posse) throw new ErroForaDaVez()
       const agora = Date.now()
       if (c.posse.ate && new Date(c.posse.ate).getTime() > agora) throw new ErroAindaSaindo(new Date(c.posse.ate))
+      // Na última hora possível: a consulta demora, e o job pode ter esperado na fila.
+      if (e.ate && !(e.ate.getTime() > agora)) throw new ErroRegra('PRAZO_ENCERRADO', `O prazo de ${e.passo.ferramenta} acabou: nada mais é enviado.`)
       const s = await this.estado(tx, ex, e.p)
       await this.conferirAprovacao(tx, ex, s, e.passo.aprovacao, this.ferramenta(e.passo.ferramenta), e.argumentos)
       await this.revalidarAntesDoAto(tx, ex, e.p, e.passo.aprovacao, s)
@@ -1349,6 +1357,7 @@ export class Motor {
         return
       }
       if (erro instanceof ErroAindaSaindo) return void (await comEscritorio(this.d.sql, job.escritorio_id, (tx) => this.reentrar(tx, job, erro.ate)))
+      if ((erro as { codigo?: string })?.codigo === 'INDISPONIVEL' && (await this.esperarOrgao(job, e, erro as Error, saiu))) return
       if (!(erro instanceof ErroRegra)) {
         // Volta a `executando` no mesmo passo: a retentativa consulta pela chave antes de reenviar.
         await comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
@@ -1439,6 +1448,34 @@ export class Motor {
       escritorio_id: ex.escritorio_id, id: `sem-autor:${hashDe(e.chave)}`, para, cliente_id: ex.cliente_id, setor: ex.setor,
       titulo: 'O órgão tem um envio que a Heild não sabe de quem é',
       corpo: `${e.p.nome}${cli ? `, de ${cli.nome as string}` : ''}: o órgão já tem este envio${numero ? ` (${numero as string})` : ''}, e não dá para saber de qual pedido ele é. Nada é enviado de novo.${marca}${desistiu} ${fazer}`,
+    })
+  }
+
+  /**
+   * O órgão está fora do ar: o mesmo passo volta mais tarde, sem gastar as tentativas da fila nem ocupar vaga
+   * (`aguardando_externo` não conta no limite). A última volta é cinco minutos antes do prazo. Depois da porta, a
+   * resposta pode ter se perdido com o envio lá: ele segue guardado no efeito, e a volta pergunta antes de repetir.
+   * Falso quando o procedimento não informa prazo, quando ele não deixa mais esperar, ou quando o envio pode ter
+   * saído e não há como perguntar: esperar não ajuda, e uma pessoa precisa saber.
+   */
+  private async esperarOrgao(job: JobPasso, e: EnvioPronto, erro: Error, saiu: boolean): Promise<boolean> {
+    const passo = e.passo
+    const conector = this.d.conectores?.[passo.conector]
+    if (!passo.esperar_ate || (saiu && !conector?.consultar && !conector?.pergunta_antes)) return false
+    return comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
+      const ex = await this.travar(tx, job.execucao_id)
+      if (!ex || ex.estado !== 'aguardando_externo' || ex.passo_atual !== job.ordem || ex.tentativa_passo !== job.tentativa) return true // já andou, ou foi cancelada
+      const antes = (ex as unknown as { erro: { codigo?: string; esperas?: number } | null }).erro
+      const esperas = antes?.codigo === 'INDISPONIVEL' ? (antes.esperas ?? 0) : 0
+      const minutos = ESPERAS_MIN[esperas] ?? 60
+      const ultima = passo.esperar_ate!(await this.estado(tx, ex, this.versao(ex.procedimento_id, ex.versao))).getTime() - 5 * 60_000
+      if (!(ultima > Date.now())) return false
+      const volta = new Date(Math.min(Date.now() + minutos * 60_000, ultima))
+      await tx`update execucao set erro = ${tx.json({ codigo: 'INDISPONIVEL', mensagem: saiu || e.incerto ? `${erro.message} O envio pode ter chegado ao órgão: a Heild pergunta antes de repetir.` : erro.message, passo: job.ordem, esperas: esperas + 1, volta_em: volta.toISOString() } as never)} where id = ${ex.id}`
+      // O conector devolveu o controle: este envio não está mais saindo.
+      await tx`update efeito_externo set resultado = jsonb_set(resultado, '{posse,ate}', 'null') where chave = ${e.chave} and estado = 'reservado' and resultado -> 'posse' ->> 'id' = ${e.posse}`
+      await enfileirar(this.d.boss, tx, FILAS.passo, job, { prioridade: ex.prioridade, depois: volta })
+      return true
     })
   }
 
@@ -1533,7 +1570,7 @@ export class Motor {
    * vez e, se ele não aparecer, deixa de contar com ele.
    */
   async retomar(ctx: ContextoExec, execucao_id: string, o: { confirmo_que_nao_saiu?: boolean } = {}) {
-    return comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.d.sql, ctx.escritorio_id, async (tx) => {
       const ex = await this.travar(tx, execucao_id)
       if (!ex) throw new ErroRegra('EXECUCAO_INEXISTENTE', 'Execução não encontrada.')
       if (ex.estado !== 'falhou' && ex.estado !== 'parcial') throw new ErroRegra('EXECUCAO_NAO_RETOMAVEL', `Execução em ${ex.estado} não se retoma.`)

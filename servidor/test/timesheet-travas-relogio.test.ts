@@ -202,7 +202,7 @@ describe('a marca do dia que não entra no commit', () => {
     const soltar = await segurar((tx) => tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u7', ${DIA})`)
     const recusada = await pedir()
     await soltar()
-    expect([recusada.status, recusada.corpo.codigo], JSON.stringify(recusada.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA'])
+    expect([recusada.status, recusada.corpo.codigo], JSON.stringify(recusada.corpo)).toEqual([503, 'SERVICO_INDISPONIVEL'])
     expect(recusada.corpo.mensagem).toContain('tente de novo')
     expect(await gravadas()).toBe(0)
     ok(await pedir())
@@ -338,8 +338,16 @@ describe('restaurar a demonstração contra o relógio', () => {
     return `integrante:${linhas[0]!.id}`
   }
 
-  /** A exclusão do escritório espera, já com as pessoas travadas; ninguém mais é barrado. */
-  const segurarEscritorio = () => segurar((tx) => tx`select 1 from escritorio where id = ${ESC} for key share`)
+  /** A restauração para ao excluir o escritório, já com todas as travas (sem elas, ela desiste em vez de esperar). */
+  async function pausandoNaExclusao(fazer: (soltar: () => Promise<void>) => Promise<void>) {
+    await banco().unsafe(`create function teste_pausa() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(hashtextextended('teste:pausa', 0)); return old; end $$;
+      create trigger teste_pausa before delete on escritorio for each row execute function teste_pausa()`)
+    try {
+      await fazer(await segurar((tx) => tx`select pg_advisory_xact_lock(hashtextextended('teste:pausa', 0))`))
+    } finally {
+      await banco().unsafe('drop function teste_pausa() cascade')
+    }
+  }
 
   it.each([
     ['uma pessoa', async (): Promise<string> => 'u7', 'atividade_pulso'],
@@ -360,14 +368,15 @@ describe('restaurar a demonstração contra o relógio', () => {
 
   it('a restauração começa primeiro', async () => {
     await marcar('u7')
-    const soltar = await segurarEscritorio()
-    const pedido = restaurar()
-    await esperando(1)
-    const derivacao = relogio()
-    const espera = await esperando(2)
-    await soltar()
-    ok(await pedido)
-    await derivacao
-    expect(espera).toContain('pessoa')
+    await pausandoNaExclusao(async (soltar) => {
+      const pedido = restaurar()
+      await esperando(1)
+      const derivacao = relogio()
+      const espera = await esperando(2)
+      await soltar()
+      ok(await pedido)
+      await derivacao
+      expect(espera).toHaveLength(2)
+    })
   })
 })

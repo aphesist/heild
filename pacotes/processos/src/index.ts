@@ -15,6 +15,7 @@ import { iniciarPedidosDaApi } from './ligacao-api.ts'
 import { seloDaApi, seloDoWorker, type ChavesDoSelo, type Selo } from './selo.ts'
 
 export * from './banco.ts'
+export * from './prazo.ts'
 export * from './cartao.ts'
 export * from './selo.ts'
 export * from './desistir.ts'

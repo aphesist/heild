@@ -159,6 +159,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const lembrete = !!t.extras?.exige_confirmacao
 
   const pedirIntegrante = () => {
+    if (!loja.podeSimular()) return
     acoesFeitas.current++
     const nome = tom.nome
     const prepara = (a?.autonomia ?? 'P') !== 'S'

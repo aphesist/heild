@@ -30,9 +30,11 @@ import {
   type Registro,
   type RespostaOk,
   type RespostaValidado,
+  SEM_ADMINISTRADOR,
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
-import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { ErroDePrazo, passouDoTeto } from '@heild/processos'
 import { alvoDaAcao } from './alvo.ts'
 import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
@@ -96,10 +98,14 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
   try {
     if (!p.validarApenas && !p.chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
     const hashArgumentos = sha256Hex(canonizar({ rotulo: p.rotulo, entrada: p.entradaOriginal }))
-    const r = await noEscritorio(sql, claims, async (tx): Promise<Resultado> => {
+    const r = await gravarNoEscritorio(sql, claims, async (tx): Promise<Resultado> => {
       if (p.chave && !p.validarApenas) {
         const novo = await tx`insert into idempotencia (escritorio_id, chave, ferramenta, hash_argumentos, usuario_id)
-          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`
+          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`.catch((e: { code?: string }) => {
+          // A primeira tentativa ainda não terminou, e pode gravar: quem repete não pode ler uma recusa.
+          if (e.code === '55P03') throw new ErroApi('PEDIDO_EM_ANDAMENTO')
+          throw e
+        })
         if (!novo.length) {
           // Já existe: a outra transação terminou (o insert esperou por ela). Mesmo pedido devolve a mesma resposta.
           const [antes] = await tx`select ferramenta, hash_argumentos, status_http, resposta from idempotencia where escritorio_id = ${esc} and chave = ${p.chave}`
@@ -300,6 +306,7 @@ async function conferirMensagem(tx: Tx, antes: Registro | undefined, linha: Regi
     if (!doMotorSimulado && !podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
     if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
   }
+  if (l.sessao_chave != null && typeof l.sessao_chave !== 'string') throw new ErroApi('ENTRADA_INVALIDA', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A conversa da mensagem é um texto.' })
   if (!l.sessao_chave?.startsWith('assistente:')) return
   const dono = era?.extras?.dono_id
   const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
@@ -395,6 +402,16 @@ async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, finais: Es
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
+/**
+ * O repositório já recusa tirar o último Administrador. Aqui é para dois que saem ao mesmo tempo: cada um
+ * ainda via o outro. Com a trava, o segundo confere depois de o primeiro confirmar.
+ */
+async function exigirAdministrador(tx: Tx, escritorioId: string) {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`administrador:${escritorioId}`}, 0))`
+  const [um] = await tx`select 1 from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null limit 1`
+  if (!um) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: SEM_ADMINISTRADOR })
+}
+
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const finais = escritasFinais(bs)
@@ -441,6 +458,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     }
   }
   if (comCartao) await tx`select set_config('heild.cartao', '', true)`
+  if (finais.some((e) => e.tabela === 'usuario' && bs.antes('usuario', e.id))) await exigirAdministrador(tx, esc)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
@@ -528,7 +546,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : e.acao ? `${nomeDoAtor(ator)} quer ${e.acao}` : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -608,17 +626,20 @@ export function resumirRetorno(v: unknown): unknown {
 /** Tudo vira ErroApi com código estável. */
 export function traduzir(e: unknown): ErroApi {
   if (e instanceof ErroApi) return e
+  // O tempo acabou, ou o banco interrompeu a consulta pelo teto dela: a transação voltou inteira.
+  if (passouDoTeto(e)) return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: (e instanceof ErroDePrazo ? e : new ErroDePrazo()).message })
   if (e instanceof ErroPermissao) return new ErroApi(codigoDaNegacao(e.message), { mensagem: e.message, ferramenta: e.ferramenta })
   if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message })
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)
+    if (pg.constraint_name === 'cliente_documento_unico') return new ErroApi('DOCUMENTO_REPETIDO', { campo: 'documento', mensagem: 'Este CNPJ ou CPF já está no cadastro, talvez em um cliente arquivado. O cadastro é um só: use o que existe.' })
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
-    // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
-    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // Impasse ou trava que não veio a tempo: passa sozinho. É 503, e não 409, para a fila da tela repetir em vez de descartar.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.

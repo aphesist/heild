@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4977c08fd62c211f",
+  "catalogo_hash": "77e0ea467fcb3fec",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -2098,6 +2098,7 @@
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "CAMPO_OBRIGATORIO",
+        "DOCUMENTO_REPETIDO",
         "RESTRICAO_DO_BANCO"
       ],
       "x-heild-origem": "catalogo"
@@ -2236,6 +2237,7 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "CAMPO_OBRIGATORIO",
+        "DOCUMENTO_REPETIDO",
         "RESTRICAO_DO_BANCO"
       ],
       "x-heild-origem": "catalogo"
