@@ -439,7 +439,12 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 | Cartão | Na capacidade que declara `cartao`, ele é conferido antes de abrir o segredo: sem um que valha para este cliente e estes dados, nem o token é pedido |
 | Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais |
 
-**O que fica em aberto: o cartão das cobranças.** O cofre só o exige de quem o declara, e as capacidades `cobranca.emitir` e `cobranca.cancelar` do Financeiro (#64) não o declaram. Há um motivo: um cartão do cofre vale para um envio, e a aprovação de um lote ou de um contrato vale para muitas cobranças. Hoje, quem tomar o worker emite uma cobrança sem aprovação, em qualquer provedor. A lista de endereços limita o estrago a criar, consultar e cancelar cobrança: nenhum deles envia dinheiro. **Proposta:** o cofre confere, no lugar do cartão, que a cobrança está registrada no banco com uma decisão selada (o lote, o contrato ou o cartão avulso), com este cliente e este valor. É trabalho das duas trilhas, a decidir com a coordenação.
+**Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor. Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:
+
+1. Emitir e cancelar levam o cliente e a cobrança na chamada.
+2. O cofre confere no banco que a cobrança existe, com aquele cliente, valor e vencimento, e que nasceu de uma decisão selada: lote, contrato ou cartão avulso. Cancelar também exige decisão.
+3. A decisão de um lote ou de um contrato vale só para as cobranças que descreve: os ids do lote, ou o cliente, o valor, a periodicidade e a vigência do contrato.
+4. O teste fica na posição de quem tomou o worker: cobrança inexistente, outro cliente, outro valor, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
 
 **Condições do piloto com banco**
 
