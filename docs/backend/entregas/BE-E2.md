@@ -680,9 +680,9 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 236 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 250 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.388 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.561 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
@@ -692,6 +692,8 @@ Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubunt
 Cada rodada do servidor cria um banco com nome sorteado (`heild_teste_<8 letras e números>`) e, a partir dele, um por arquivo (`<banco>__<arquivo>`). No fim apaga os que criou, e só eles. Várias rodadas podem correr ao mesmo tempo. `HEILD_TESTE_BANCO=heild_teste_<nome>` fixa o nome, que não pode existir.
 
 O teste de vazamento chama 31 combinações de ferramenta e id alheio, com três sessões: administrador de outro escritório, cliente de outro escritório e outro cliente do mesmo escritório. Confere que nada muda no banco e que a recusa é por dono, não por entrada malfeita.
+
+**Uma queda da tela que não é da E2.** No modo `api`, o `s06-timesheet` parou uma vez na bateria desta entrega, no botão "Classificar"; medido depois sozinho, passou 9 de 9. A BE-E6 já tinha descrito a causa, e ela foi confirmada aqui num banco de teste: para o servidor, o dia da demonstração (18/11) já passou, e a derivação do Timesheet (`pacotes/timesheet/src/derivar.ts`) transforma as lacunas em itens "sem registro". Se isso acontece durante o roteiro, o botão some. O pacote e o roteiro são da BE-E7A e não foram tocados.
 
 O envio pelo navegador foi conferido também num Chromium: a origem da lista envia, a de fora é bloqueada.
 
