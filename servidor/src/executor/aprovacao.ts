@@ -154,7 +154,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   })
 
   // O estado mudou desde o cartão? Então o que a pessoa aprovaria não é mais o que o integrante viu.
-  const mudou = aprovar ? await linhasQueMudaram(tx, a.versoes ?? {}) : []
+  // O do sistema não vale pelas versões que guarda: tudo o que ele faz se refaz logo abaixo.
+  const mudou = aprovar && c.pedido_por_tipo !== 'sistema' ? await linhasQueMudaram(tx, a.versoes ?? {}) : []
   if (mudou.length) {
     await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = ${`Cancelado ao aprovar: ${mudou.join(', ')} mudou desde o pedido.`} where id = ${c.id}`)
     const novo = await pedirDeNovo(tx, pedidoDoIntegrante(a.comando, []), deFora ? { ferramenta: String(c.ferramenta), cartao: deFora } : undefined)
@@ -248,8 +249,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
 
 /**
  * O cartão do sistema mostra o que vai sair? Tudo o que ele guarda se refaz a partir da operação assinada: a operação para de novo
- * na alçada, sem gravar nada, e o comando, a entrada que a tela mostra e se edita, o cliente e o resumo têm de ser os mesmos. Se só
- * o valor mudou desde o pedido, este cartão é cancelado e nasce outro, com o resumo de agora: ninguém aprova um valor que não leu.
+ * na alçada, sem gravar nada, e o comando, a entrada que a tela mostra e se edita, o setor e o cliente têm de ser os mesmos; o resumo
+ * tem de trazer inteiro o texto da entrada. Se o que o sistema calcula mudou desde o pedido (valor, data, boleto, destinatário), este
+ * cartão é cancelado e nasce outro, com o conteúdo de agora: ninguém aprova o que não leu, e o dia que virou não é alarme.
  */
 async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, a: ArgumentosDoCartao): Promise<Resultado | null> {
   const outro = (oque: string) => {
@@ -260,16 +262,18 @@ async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<s
   const p = pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, a.comando.argumentos[0], 'Financeiro')
   if (canonizar(a.comando) !== canonizar(p.comando) || a.rotulo !== p.rotulo) throw outro('comando')
   if (canonizar(a.entrada) !== canonizar(a.comando.argumentos[0])) throw outro('entrada')
+  // Fora da assinatura, o cartão do sistema só guarda o que se pode editar: nada mais chega à tela por ali.
+  if (Object.keys((c.extras as object | null) ?? {}).some((k) => k !== 'edicao')) throw outro('extras')
   const bs = new BancoServidor(s.claims.escritorio_id)
   const e = await rodar(tx, bs, p).then(() => null, (x: unknown) => x)
   // Recusada pela regra (paga, em pausa): a decisão diz o porquê, como sempre.
   if (e && !(e instanceof ErroAprovacao)) throw e
   if (!(e instanceof ErroAlcada) || e.ferramenta !== c.ferramenta) throw outro('operacao')
   if (canonizar(soAlvo(alvoDaAcao(bs, e.ferramenta, e))) !== canonizar(soAlvo(a.alvo))) throw outro('alvo')
-  if (e.resumo === c.resumo_humano) return null
-  const semValores = (x: unknown) => String(x).replace(/R\$\s?[\d.,]*\d/g, 'R$')
-  if (semValores(e.resumo) !== semValores(c.resumo_humano)) throw outro('resumo')
-  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = 'Cancelado ao aprovar: o valor mudou desde o pedido.' where id = ${c.id}`)
+  const congelado = (x: object) => canonizar((x as { congelado?: unknown }).congelado ?? null)
+  if (e.resumo === c.resumo_humano && congelado(e) === congelado(a)) return null
+  if (Object.values(a.entrada ?? {}).some((x) => typeof x === 'string' && /\s/.test(x) && !String(c.resumo_humano).includes(x))) throw outro('resumo')
+  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = 'Cancelado ao aprovar: o que ia sair mudou desde o pedido.' where id = ${c.id}`)
   const r = await pedirAprovacao(tx, p, e)
   const novo = (r.corpo as { cartao_id: string }).cartao_id
   // O passo da régua que esperava este cartão espera o novo.
@@ -277,7 +281,7 @@ async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<s
   return erroComCommit(
     new ErroApi('VERSAO_DESATUALIZADA', {
       campo: 'cartao_id',
-      mensagem: 'O valor mudou desde o pedido. Este cartão foi cancelado, e nasceu outro com o valor de agora: leia e decida o novo.',
+      mensagem: 'O que ia sair mudou desde o pedido (valor, data, boleto ou destinatário). Este cartão foi cancelado, e nasceu outro com o conteúdo de agora: leia e decida o novo.',
       acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada: { cartao_id: novo, decisao: 'aprovado' } },
       detalhes: { cartao_novo: novo },
     }),

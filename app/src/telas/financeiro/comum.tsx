@@ -1,5 +1,6 @@
 import { ArrowsClockwiseIcon, BankIcon, DownloadSimpleIcon, GavelIcon, GearSixIcon, ListBulletsIcon, ReceiptIcon, ScalesIcon, TableIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { argumentosDoServidor, donoDoCartao } from '@/ambiente/cartoes-servidor'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -155,7 +156,7 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
       {lista.map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
-            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
+            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: donoDoCartao(c) ? argumentosDoServidor(c, { cliente: fin.nomeCliente }) : ((c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? []), expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
             onDecidir={(d) => efeitos(c.id, d)}
           />
           <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>

@@ -684,8 +684,11 @@ export const cobrancas = {
     exigirSaldoCerto(c)
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
     const via = viaQueVale(c.id)
-    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}), com o boleto ou o Pix que valer na hora do envio: ${e.texto}` })
     if (!via) recusar('A cobrança está sem boleto nem Pix valendo agora (uma 2ª via pode estar saindo): aprove de novo em instantes.')
+    // O cartão mostra a mensagem inteira, com o boleto e o Pix, e para quem vai: é isso que sai.
+    const envio = envioLido(cv, comDadosParaPagar('', via!))
+    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, congelado: envio, resumo: `Enviar a ${nomeDoCliente(c)}, ${destinoDe(cv)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): ${comDadosParaPagar(e.texto, via!)}` })
+    exigirOLido('cobranca.pausar_regua', envio)
     const m = mensagemAoCliente(cv, c, comDadosParaPagar(e.texto, via!))
     gravar([['mensagem', m], ['passo_regua', { ...passo, situacao: 'enviado', mensagem_id: m.id }], ['cobranca', { ...c, regua_etapa: passo.passo, historico: historico(c, `Régua ${passo.passo}: mensagem enviada`) }]], { nome: 'cobranca.enviar_lembrete', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `Régua ${passo.passo} de ${c.numero}: mensagem aprovada por ${quem()} e enviada` })
     return { id: m.id }
@@ -700,11 +703,15 @@ export const cobrancas = {
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
-    const x = exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', outraPessoa: pausa, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}`}` })
-    const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
     // O aviso formal vai na conversa do cliente; sem conversa, quem aprovou entrega por outro meio.
     const cv = pausa ? undefined : conversaDe(c.cliente_id)
-    const m = cv ? mensagemAoCliente(cv, c, avisoFormal({ numero: c.numero, competencia: c.competencia, falta: deReais(c.valor) - deReais(c.valor_pago), vencimento: dia(c.vencimento), ate: somarDias(hoje(), 10) })) : null
+    // O prazo conta do dia em que o cartão foi escrito: o que a pessoa leu é o que sai.
+    const aviso = congelado<{ aviso?: string }>('suspensao.aplicar')?.aviso ?? avisoFormal({ numero: c.numero, competencia: c.competencia, falta: deReais(c.valor) - deReais(c.valor_pago), vencimento: dia(c.vencimento), ate: somarDias(hoje(), 10) })
+    const envio = envioLido(cv, aviso)
+    const x = exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', outraPessoa: pausa, congelado: pausa ? undefined : { ...envio, aviso }, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}, ${cv ? destinoDe(cv) : 'sem conversa no CRM (quem aprova entrega por outro meio)'}: ${aviso}`}` })
+    if (!pausa) exigirOLido('suspensao.aplicar', envio)
+    const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
+    const m = cv ? mensagemAoCliente(cv, c, aviso) : null
     gravar([...(m ? [['mensagem', m] as [string, Reg]] : []), ['cobranca', { ...c, [pausa ? 'pausa_parcial_em' : 'aviso_formal_em']: hoje(), historico: historico(c, pausa ? 'Pausa parcial aplicada: obrigações, prazos, guias e documentos devidos continuam' : 'Aviso formal aprovado') }], ...passos.map((p) => ['passo_regua', { ...p, situacao: 'enviado' }] as [string, Reg])], { nome: `suspensao.${e.medida}`, ferramenta: 'suspensao.aplicar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} aprovou ${pausa ? 'a pausa parcial' : 'o aviso formal'} por ${c.numero}`, dados: { nunca_pausa: ['obrigação', 'prazo legal', 'guia', 'documento devido'], ...(pausa ? {} : { enviado_na_conversa: !!m }), ...x } })
     return { id: c.id }
   },
@@ -715,6 +722,15 @@ const conversaDe = (cliente_id: string) => banco().lerPor('conversa', 'cliente_i
 const mensagemAoCliente = (cv: Reg, c: Reg, corpo: string): Reg => ({
   id: novoId('ms'), conversa_id: cv.id, direcao: 'saida', canal: canalDe(cv.canal_resposta_atual), autor_tipo: 'usuario', autor_id: pessoaAtual(), corpo, extras: { tipo: 'mensagem_padronizada', categoria: CATEGORIA_COBRANCA, modo: 'cartao', cobranca_id: c.id },
 })
+/** Para quem a mensagem vai: a conversa, a pessoa e o canal. */
+const destinoDe = (cv: Reg) => `na conversa com ${(cv.pessoa_id && banco().obter('pessoa', cv.pessoa_id)?.nome) || 'o contato do cliente'} (${{ whatsapp: 'WhatsApp', email: 'e-mail', chat_app: 'chat do app' }[canalDe(cv.canal_resposta_atual)]})`
+/** O que o cartão guarda do envio, além do texto que a pessoa pode corrigir. */
+const envioLido = (cv: Reg | undefined, dados: string) => ({ conversa_id: cv?.id ?? null, pessoa_id: cv?.pessoa_id ?? null, canal: cv ? canalDe(cv.canal_resposta_atual) : null, dados })
+/** Na hora de executar, o destinatário e o que se paga têm de ser os que o cartão mostrou. */
+function exigirOLido(ferramenta: string, envio: ReturnType<typeof envioLido>) {
+  const visto = congelado<ReturnType<typeof envioLido>>(ferramenta)
+  if (visto && (Object.keys(envio) as (keyof typeof envio)[]).some((k) => (visto[k] ?? null) !== envio[k])) recusar('O destinatário, o boleto ou o Pix mudou desde o pedido: recuse este cartão e peça de novo.')
+}
 /** O boleto e o Pix da primeira parcela em aberto, da via que vale agora. Cobrança antiga (S07), sem emissão, guarda os dela na parcela. */
 function viaQueVale(cobranca_id: string): { linha_digitavel?: string | null; pix_copia_cola?: string | null; url?: string | null } | null {
   const p = parcelasDe(cobranca_id).find((x) => x.situacao === 'aberta')
@@ -978,15 +994,18 @@ function cairComOEstorno(r: Reg, m: Reg, dela: Reg, via: Reg | undefined, quemDi
   const devolvido = somar(partes.filter((p) => p.situacao === 'estornado').map((p) => deReais(p.valor)))
   const cai: Reg = { ...m, valor: fixo ? m.valor : paraReais(bruto), tarifa: fixo ? 0 : paraReais(tarifa), ...idsDe(r), situacao: 'estornado', estornado_em: dia(r.estornado_em), motivo: r.motivo, extras: { ...(m.extras ?? {}), ...guardarBaixa(m, r.id), pago_no_provedor: dia(r.pago_em) } }
   const reaberta = semEsteRecebimento(m.cobranca_id ? dela : null, m, `${r.motivo}; é esta baixa, disse ${quemDisse}`)
+  // A parte que cobria o que uma cobrança já fora do contas a receber tinha como pago deixa essa falta de novo, e a gestão lê quanto.
+  const descobertas = caidas.filter((p) => p.extras?.cobriu_antes && !refazBaixa(exigirLinha('cobranca', p.cobranca_id, 'a cobrança') as never))
+  const falta = (p: Reg) => ({ id: r.id_externo ?? '', alocacao: alocacaoDe(p, []), encargos: Number(p.extras?.encargos_centavos ?? 0) })
   const reabriu = !!via && reaberta.some(([t, l]) => t === 'parcela' && l.id === via.parcela_id && l.situacao === 'aberta')
   // Uma gravação por cobrança que muda: a seguinte já lê o que a anterior deixou.
   gravar([
     arquivar(r, `É o mesmo dinheiro de ${m.id}`),
     ['recebimento', cai],
-    ...caidas.map((p) => arquivar(p, motivo)),
+    ...caidas.map((p) => arquivar(descobertas.includes(p) ? { ...p, extras: { ...p.extras, ficou_pago: falta(p) } } : p, motivo)),
     ...reaberta,
     ...(reabriu && via.situacao === 'paga' ? [['emissao_cobranca', { ...via, situacao: 'falhou', erro_codigo: 'ESTORNADA', erro: 'O pagamento foi estornado: emita a 2ª via para cobrar de novo.' }] as [string, Reg]] : []),
-    avisoDaGestao({ id: `fin-estorno-${m.id}`, cliente_id: dela.cliente_id, titulo: 'Pagamento estornado', corpo: `${emReais(bruto)} de ${dela.numero} voltaram pelo provedor em ${dataCurta(dia(r.estornado_em))}: era a baixa manual de ${dataCurta(dia(m.pago_em))}, e ela caiu.${dela.sucessora_id || !refazBaixa(dela as never) ? ' A cobrança já saiu do contas a receber: decida como cobrar.' : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}`, acao: { modulo: 'financeiro', recebimento_id: m.id } }),
+    avisoDaGestao({ id: `fin-estorno-${m.id}`, cliente_id: dela.cliente_id, titulo: 'Pagamento estornado', corpo: `${emReais(bruto)} de ${dela.numero} voltaram pelo provedor em ${dataCurta(dia(r.estornado_em))}: era a baixa manual de ${dataCurta(dia(m.pago_em))}, e ela caiu.${dela.sucessora_id || !refazBaixa(dela as never) ? ' A cobrança já saiu do contas a receber: decida como cobrar.' : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}${descobertas.length ? ` Sobre ${[...new Set(descobertas.map((p) => exigirLinha('cobranca', p.cobranca_id, 'a cobrança').numero))].join(' e ')}:${textoDaFalta(somar(descobertas.map((p) => deReais(p.valor))))}` : ''}`, acao: { modulo: 'financeiro', recebimento_id: m.id } }),
   ], ev(`os ${emReais(bruto)} que o provedor avisou e devolveu são a baixa manual de ${dela.numero}, que cai com o estorno`, m.id, { valor_centavos: fixo ? manual : bruto }))
   for (const p of caidas.filter((x) => x.cobranca_id)) {
     const paga = exigirLinha('cobranca', p.cobranca_id, 'a cobrança do crédito')

@@ -1221,7 +1221,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   const [pessoa] = cv!.pessoa_id ? await tx`select nome from pessoa where id = ${cv!.pessoa_id}` : []
   const texto = textoDoPasso({ texto: p.texto, contato: String(pessoa?.nome ?? c.cliente_nome).split(' ')[0]!, competencia: c.competencia, vencimento })
   if (modo === 'cartao') {
-    // O boleto e o Pix entram na hora do envio: até a pessoa aprovar, uma 2ª via pode ter trocado os dois.
+    // O cartão mostra a mensagem com o boleto e o Pix de agora; se uma 2ª via os trocar antes da decisão, nasce outro cartão.
     const cartao = await pedirCartao('cobranca.enviar_lembrete', { cobranca_id: c.id, passo_id: passo.id, texto })
     await registrar('mensagem esperando aprovação', { cartao_id: cartao })
     return 1
