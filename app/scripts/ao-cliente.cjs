@@ -79,6 +79,8 @@ const CARTOES = {
   'sim-fin1': pronto('sim-fin1', 'financeiro_escritorio'),
   'sim-fis1': pronto('sim-fis1', 'fiscal'),
   'sim-dp1': pronto('sim-dp1', 'dp'),
+  'sim-pix': pronto('sim-pix', 'gestao_atendimento'),
+  'sim-docs': pronto('sim-docs', 'gestao_atendimento'),
 }
 // Chegam como aviso no app, com o documento ao lado; não abrem conversa.
 const NO_APP = ['s10.declaracao', 's10.termo']
@@ -232,6 +234,7 @@ const DIRETOS = {
   'bpo.extrato': { rota: '#/bpo/volume?cliente=c2', passos: [clicar(/Enviar o extrato ao cliente/)], botao: 'Enviar' },
   'bpo.lote': { rota: '#/bpo/aprovacoes?cliente=c3', antes: [clicar('Pôr no próximo lote')], passos: [clicar(/Montar lote e enviar ao cliente/)], botao: 'Mandar ao cliente' },
   'bpo.lembrar_lote': { rota: '#/bpo/aprovacoes', passos: [clicar('Lembrar')], botao: 'Enviar o lembrete' },
+  'bpo.escalonar': { rota: '#/bpo/aprovacoes', antes: [(p) => p.getByText('Se ninguém responder (escalonamento)').first().click()], passos: [clicar(/^Avançar o relógio: lembrete/)], botao: 'Avançar' },
   'bpo.propor_modo': { rota: '#/bpo/configuracao?cliente=c2', passos: [naVisao(/^M2/), clicar('Propor ao sócio', noTopo)], botao: 'Mandar para o aceite' },
   'bpo.propor_alcada': { rota: '#/bpo/configuracao?cliente=c2', passos: [clicar('Propor'), rotulo('Limite por dia (R$)', '1000')], botao: 'Mandar para o aceite' },
   'bpo.consentimento': { rota: '#/bpo/configuracao?cliente=c9', passos: [clicar('Renovar consentimento')], botao: /^Pedir/ },
@@ -456,6 +459,35 @@ function diferenca(m, pessoa, x) {
   }])
 
   const guia = CARTOES['fiscal.guia.enviar']
+  // Os trabalhos que o integrante faz sem ninguém pedir na hora: param no cartão e só mandam depois de aprovado.
+  provas.push(['certificado-30-dias', async ({ p, ok, espera, shot }) => {
+    await entrar(p, base)
+    const antes = await doBanco(p)
+    await p.goto(`${base}#/painel/societario?cliente=c2`)
+    await espera(6000)
+    const novas = async () => (await doBanco(p)).mensagens.filter((m) => !antes.mensagens.some((x) => x.id === m.id) && /certificado/i.test(m.texto))
+    ok(!(await novas()).length, 'o gatilho dos 30 dias não manda nada sozinho')
+    const id = await p.evaluate((T) => JSON.parse(localStorage.getItem(T + 'cartao_aprovacao') ?? '[]').find((c) => c.ferramenta === 'societario.regua_certificados')?.id, T)
+    ok(!!id, 'deixa o pedido de renovação num cartão')
+    if (!id) return
+    await p.goto(`${base}#/inicio?aprovacoes=${encodeURIComponent(id)}`)
+    const cartao = p.locator(`[id="aprovacao-${id}"]`)
+    await cartao.waitFor()
+    await espera(500)
+    const previa = await lerPrevia(cartao)
+    await shot('certificado-30-dias')
+    ok(previa.length > 0 && !/Pedido por/.test(await cartao.innerText()), 'o cartão mostra as mensagens e não diz que alguém pediu')
+    await cartao.getByRole('button', { name: /^Aprovar/ }).click()
+    await espera(1500)
+    ok((await novas()).length > 0, `aprovado, o pedido entra na conversa (${(await novas()).length})`)
+  }])
+  provas.push(['cliente-responde', async ({ p, ok, espera, abrir }) => {
+    const cartao = await abrir(CARTOES['sim-docs'])
+    await cartao.getByRole('button', { name: /^Aprovar/ }).click()
+    await espera(17000)
+    const respondeu = await p.evaluate((T) => JSON.parse(localStorage.getItem(T + 'mensagem') ?? '[]').some((m) => m.extras?.item?.de === 'cliente' && /Mando tudo junto de manhã/.test(m.extras.item.texto ?? '')), T)
+    ok(respondeu, 'depois que a cobrança sai, o João responde na conversa')
+  }])
   provas.push(['recusar', async ({ p, ok, espera, abrir }) => {
     const cartao = await abrir(guia)
     const antes = (await doBanco(p)).mensagens.length

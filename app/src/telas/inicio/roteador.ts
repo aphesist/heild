@@ -301,8 +301,11 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
       const resposta = `Guardei ${guardados.join('; ')}${cliente ? ` nas pastas de ${cliente.nome}` : ' em Arquivos › recebidos pelo chat (escolha um cliente para eu classificar na pasta certa)'}, competência ${competencia}. ${texto.trim() ? 'Já estou usando no seu pedido.' : 'O que quer que eu faça com ele?'}`
       return conversa.enviar(texto, anexos, { texto: resposta })
     }
+    // O cliente que a pessoa escreveu (o da faixa "Vou supor") vale mais que o do seletor.
+    const suposto = suposicoes?.find((s) => s.campo === 'cliente')?.valor
+    const doPedido = loja.clientes.find((c) => c.id === suposto) ?? cliente
     const ctx: ContextoRoteiro = {
-      cliente: cliente ? { id: cliente.id, nome: cliente.nome } : undefined,
+      cliente: doPedido ? { id: doPedido.id, nome: doPedido.nome } : undefined,
       tarefas: loja.tarefas,
       papel: usuario.papel,
       setores: permissoes.setores,

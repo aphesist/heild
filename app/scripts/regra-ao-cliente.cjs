@@ -11,8 +11,10 @@
 //      id em lib/envios-diretos.cjs. `enviarDireto` mostra a mensagem na confirmação;
 //      `mandar` exige `<OQueClienteRecebe>` no componente que o chama;
 //   7. fora de ambiente/envios.ts ninguém escreve fala do escritório na conversa;
-//   8. aviso que diz "enviado", "cobrei", "pedi"… fica ao lado de um envio de verdade ou
-//      tem o motivo escrito em lib/envios-diretos.cjs.
+//   8. todo texto de aviso, evento, fala de integrante ou resposta da demonstração que diz
+//      "enviado", "avisei", "cobrei", "lembrei", "pedi"… fica ao lado do que manda de
+//      verdade (ou do aviso interno, quando é a equipe) ou tem o motivo escrito em
+//      lib/envios-diretos.cjs. Vale para o src/ inteiro, com os dados da demonstração.
 //
 // Uso: node scripts/regra-ao-cliente.cjs   (roda também em `npm run build`)
 const fs = require('fs')
@@ -44,8 +46,16 @@ const textos = (e) => {
   })
   return saida
 }
-const DIZ_QUE_MANDOU = /(?:^|[^\p{L}])(?:(?:re)?enviad[oa]s?|foi avisad[oa]|cobrei|cobrou|mandei|mandou|lembrei|pedi)(?=$|[^\p{L}])/iu
+const DIZ_QUE_MANDOU = /(?:^|[^\p{L}])(?:(?:re)?enviad[oa]s?|enviei|enviou|avisei|avisou|avisad[oa]s?|notifiquei|notificou|notificad[oa]s?|cobrei|cobrou|cobrad[oa]s?|mandei|mandou|lembrei|lembrou|perguntei|pedi)(?=$|[^\p{L}])/iu
+const SO_AVISO = /avis(?:ei|ou|ad[oa]s?)|notific/i
+/** Onde uma fala aparece: aviso, evento, chat do integrante, app do cliente. */
+const FALAM = /^(?:toast|toastErro|avisar|avisarApp|avisarBpo|noApp|registrar|registrarEvento|eventoBpo|marco|mensagemTime|falar|assistenteFala|trabalhar|integrante|iniciarTrabalho|atualizar|criar|gravar|mudarNotas|mudarStatus|executar|fazer)$/
+const CAMPOS = /^(?:texto|titulo|detalhe|aviso|retorno|paraAssistente|sucesso|inicio|toast|fiz|previa|alerta)$/
+/** O que põe a fala diante de quem ela diz que avisou: a equipe (sino) ou o escritório, quando quem fala é o app do cliente. */
+const AVISAM = /^avisar(?:Bpo)?$/
+const CHEGA_AO_ESCRITORIO = /^(?:avisar|mensagemCrm|registrar|atualizar|criar|criarTarefa|transacao)$/
 const MANDAM = /^(?:enviarDireto|mandar|enviar|enviarDoCartao|confirmarEnvio)$/
+const nomeDaChamada = (x) => x.callee.name ?? x.callee.property?.name ?? ''
 
 /** Os envios diretos e os avisos de um arquivo de tela. */
 function conferirDiretos(arquivo, program, onde) {
@@ -68,18 +78,38 @@ function conferirDiretos(arquivo, program, onde) {
       const de = fala?.type === 'ObjectExpression' ? literal(prop(fala, 'de')) : undefined
       if (de !== 'cliente') achados.push(`${onde(n)}: fala do escritório escrita direto na conversa: use useEnvioDireto`)
     }
-    const aviso = f === 'toast' ? n.arguments[0] : n.type === 'Property' && nomeDe(n.key) === 'sucesso' ? n.value : undefined
-    const texto = aviso && textos(aviso).find((t) => DIZ_QUE_MANDOU.test(t))
-    if (texto) {
-      // A função que trata o clique: a mais de fora que não é componente nem hook.
-      const trata = acima.filter((x, i) => ehFuncao(x) && !/^(?:[A-Z]|use[A-Z])/.test(x.id?.name ?? acima[i - 1]?.id?.name ?? ''))[0]
-      let manda = false
-      if (trata) andar(trata, (x) => { if (x.type === 'CallExpression' && MANDAM.test(x.callee.name ?? x.callee.property?.name ?? '')) manda = true })
-      if (manda) return
-      const chave = Object.keys(DIZEM_ENVIADO).find((k) => `${arquivo} › ${texto}`.startsWith(k))
-      if (chave) dizem.add(chave)
-      else achados.push(`${onde(n)}: o aviso “${texto.slice(0, 60)}” diz que algo saiu, e nada é enviado aqui`)
+  })
+}
+
+/** Os textos que dizem que algo saiu, no arquivo inteiro. */
+function conferirFalas(arquivo, program, onde) {
+  andarCom(program, [], (n, acima) => {
+    const texto = literal(n) ?? (n.type === 'TemplateLiteral' ? n.quasis.map((q) => q.value.cooked).join('…') : undefined)
+    if (!texto || !/\S\s+\S/.test(texto) || !DIZ_QUE_MANDOU.test(texto)) return
+    let fala = false
+    for (let i = acima.length - 1; i >= 0 && !fala; i--) {
+      const x = acima[i]
+      const filho = acima[i + 1] ?? n
+      if (/^JSX/.test(x.type) || (ehFuncao(x) && x.body !== filho)) return
+      // A mensagem que vai ao cliente não é uma fala sobre ela.
+      if (x.type === 'CallExpression' && /^(?:registrarEnvio|mensagemCrm)$/.test(nomeDaChamada(x))) return
+      if (x.type === 'ObjectExpression' && prop(x, 'de')) return
+      fala = (x.type === 'Property' && x.value === filho && CAMPOS.test(nomeDe(x.key))) || (x.type === 'CallExpression' && x.callee !== filho && FALAM.test(nomeDaChamada(x)))
     }
+    if (!fala) return
+    // Demonstração: o trabalho que manda sozinho traz a mensagem ao lado (`crm`, sem cartão).
+    if (acima.some((x) => x.type === 'ObjectExpression' && prop(x, 'crm')?.type === 'ObjectExpression' && !prop(prop(x, 'crm'), 'cartao'))) return
+    // A função que trata o clique: a mais de fora que não é componente nem hook.
+    const trata = acima.filter((x, i) => ehFuncao(x) && !/^(?:[A-Z]|use[A-Z])/.test(x.id?.name ?? acima[i - 1]?.id?.name ?? ''))[0]
+    const chama = (re) => {
+      let achou = false
+      if (trata) andar(trata, (x) => { if (x.type === 'CallExpression' && re.test(nomeDaChamada(x))) achou = true })
+      return achou
+    }
+    if (chama(MANDAM) || (SO_AVISO.test(texto) && chama(AVISAM)) || (arquivo.startsWith('cliente/') && chama(CHEGA_AO_ESCRITORIO))) return
+    const chave = Object.keys(DIZEM_ENVIADO).find((k) => `${arquivo} › ${texto}`.startsWith(k))
+    if (chave) dizem.add(chave)
+    else achados.push(`${onde(n)}: “${texto.slice(0, 110)}” diz que algo saiu, e nada é enviado aqui`)
   })
 }
 
@@ -114,12 +144,13 @@ function ids(e, programa) {
 
 for (const nome of fs.readdirSync(raiz, { recursive: true }).sort()) {
   const arquivo = nome.split(path.sep).join('/')
-  if (!/\.tsx?$/.test(arquivo) || /\.stories\.tsx$/.test(arquivo) || /^(?:lab|nucleo)\//.test(arquivo)) continue
+  if (!/\.tsx?$/.test(arquivo) || /\.stories\.tsx$/.test(arquivo) || /^(?:lab|nucleo\/semente)\//.test(arquivo)) continue
   const fonte = fs.readFileSync(path.join(raiz, nome), 'utf8')
+  const onde = (n) => `src/${arquivo}:${fonte.slice(0, n.start).split('\n').length}`
+  if (!/^site\/|Vitrine|(?:^|\/)lab[-.]/.test(arquivo) && DIZ_QUE_MANDOU.test(fonte)) conferirFalas(arquivo, parseSync(arquivo, fonte).program, onde)
   const deTela = !/^(?:cliente|site)\//.test(arquivo) && !/Vitrine/.test(arquivo)
   if (!(deTela && /enviarDireto|mandar\(|mensagemCrm|toast|sucesso:/.test(fonte)) && !/aprovacao|registrar(?:Envio|Executor|EfeitoS04)|executar com aprovação|AcaoS03|AcaoCartao|PayloadCartao|mensagemCrm|useEfeitosCartao/.test(fonte)) continue
   const { program } = parseSync(arquivo, fonte)
-  const onde = (n) => `src/${arquivo}:${fonte.slice(0, n.start).split('\n').length}`
   const existe = (chave, n) => existem.has(chave) || existem.set(chave, onde(n))
   const semChave = (n, o) => achados.push(`${onde(n)}: ${o}: escreva a chave por extenso para a regra conferir`)
 

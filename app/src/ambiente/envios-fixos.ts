@@ -1,7 +1,9 @@
 import { dpDe } from '@/dados/painel'
+import { fluxos } from '@/dados/simulacao'
 import { banco } from '@/nucleo/banco'
 import { plural } from '@/lib/plural'
-import { comModelo, destinoDo } from './envios'
+import type { SetorIntegrante } from '@/theme/tipos'
+import { comModelo, destinoDo, type Canal } from './envios'
 import { registrarEnvio, registrarLeitor } from './envios-registro'
 
 /** O que mandam os cartões prontos da demonstração (os do chat dos integrantes e os dos pedidos sugeridos). */
@@ -11,6 +13,8 @@ fixo('k3')
 fixo('sk2')
 fixo('sim-fis1')
 fixo('sim-dp1')
+fixo('sim-pix')
+fixo('sim-docs')
 
 registrarEnvio('k3', () => {
   const p = destinoDo({ cliente: 'Café Central ME', setor: 'fiscal', contato: 'João Batista' })
@@ -32,6 +36,27 @@ registrarEnvio('sim-fis1', () => {
       { nome: 'PIS-COFINS 10-2026.pdf', tipo: 'guia', competencia: '10/2026' },
     ],
   }
+})
+
+// A pergunta e a cobrança que o Atendimento prepara: o que o fluxo escreve é o que o cartão mostra e o que sai.
+registrarEnvio('sim-pix', () => ({
+  ...destinoDo({ cliente: 'Metalúrgica Andrade Ltda', setor: 'gestao_atendimento', contato: 'Rita Campos', conversa: 'cv1' }),
+  texto: fluxos['atd-pix'].fim.crm!.texto,
+}))
+
+registrarEnvio('sim-docs', () => {
+  const joao = destinoDo({ cliente: 'Padaria Pão Quente ME', setor: 'dp', contato: 'João Batista', conversa: 'cv2' })
+  const cobrar = (cliente: string, setor: SetorIntegrante, falta: string, canal?: Canal) => {
+    const p = destinoDo({ cliente, setor, canal })
+    return { ...p, texto: `Oi, ${p.nome}! ${falta} Pode mandar por aqui ou pelo app, em Pendências.` }
+  }
+  return [
+    { ...joao, texto: fluxos['atd-docs'].fim.crm!.texto },
+    cobrar('Metalúrgica Andrade Ltda', 'contabil', 'Para fechar 10/2026, falta o extrato bancário de outubro.'),
+    cobrar('Loja Bela Vista Eireli', 'notas', 'Faltam os XML de 3 notas de compra de outubro.', 'app'),
+    cobrar('Transportes Rota Sul S.A.', 'fiscal', 'Para responder à SEFAZ-RS, falta o comprovante da operação do CT-e 0912.'),
+    cobrar('Clínica Sorriso Ltda', 'societario', 'O certificado digital A1 da empresa está para vencer e falta o arquivo novo.', 'app'),
+  ]
 })
 
 /** Clientes com folha no pedido da demonstração: os que o escritório tem cadastrados e, nos totais, o resto da carteira. */

@@ -194,6 +194,7 @@ const { chromium } = require('playwright')
   await novo.getByText('Se ninguém responder (escalonamento)').click()
   for (const passo of ['lembrete', 'substituto', 'alerta da véspera']) {
     await novo.getByRole('button', { name: new RegExp(`Avançar o relógio: ${passo}`) }).click()
+    if (passo !== 'substituto') ok(await visivel(p.getByRole('alertdialog').or(p.getByRole('dialog')).locator('[data-ao-cliente]')), `${passo}: a mensagem aparece antes de avançar`)
     await confirmarDialogo('Avançar')
     await espera(400)
   }

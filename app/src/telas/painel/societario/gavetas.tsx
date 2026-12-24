@@ -590,7 +590,7 @@ export function useAbrirComunicacao() {
 
 /* ---------- Gatilho: certificado a 30 dias (SOC-009) ---------- */
 
-/** O integrante acorda quando um certificado entra nos 30 dias e pede a renovação pelo app (uma vez). */
+/** O integrante acorda quando um certificado entra nos 30 dias e prepara o pedido de renovação, que sai quando alguém aprova (uma vez). */
 export function useGatilhoCertificados(clienteId?: string) {
   const trabalhar = useAgenteS02()
   const tela = useTabela('registro_tela')
@@ -600,23 +600,24 @@ export function useGatilhoCertificados(clienteId?: string) {
     const novos = lista.filter((c) => !ja.includes(c.id) && c.cliente_id !== 'c1')
     if (!novos.length) return
     repos.telas.lembrar('s02:gatilho-certificado', [...ja, ...novos.map((c) => c.id)], [])
-    for (const c of novos) {
-      const nome = banco.ler('cliente').find((x) => x.id === c.cliente_id)?.nome ?? ''
-      trabalhar({
-        setor: 'societario',
-        titulo: 'Pedir a renovação do certificado',
-        cliente: nome,
-        clienteId: c.cliente_id,
-        atividade: 'SOC-009',
-        inicio: `Gatilho certificado.vencer_em_30_dias: o ${c.tipo} de ${nome} vence em ${ddmm(c.validade)}. Vou pedir a renovação pelo app.`,
-        etapas: ['Explicando o motivo em linguagem simples', 'Publicando a pendência com o termo no app', 'Ligando a régua até chegar'],
-        seg: 0.8,
-        texto: `Pedi a renovação do ${c.tipo} de ${nome} pelo app (vence em ${ddmm(c.validade)}). O arquivo vai direto ao cofre; aviso quando chegar.`,
-        aviso: `Renovação do certificado pedida · ${nome}`,
-        toast: false,
-        aoTerminar: () => colCredenciais.atualizar(c.id, { situacao: 'pedido_ao_cliente' }, { texto: `Societário pediu a renovação do ${c.tipo} de ${nome} (gatilho dos 30 dias)` }),
-      })
-    }
+    const nomeDe = (c: Credencial) => banco.ler('cliente').find((x) => x.id === c.cliente_id)?.nome ?? ''
+    const um = novos.length === 1 ? novos[0] : undefined
+    const quais = plural(novos.length, 'certificado', 'certificados')
+    trabalhar({
+      setor: 'societario',
+      titulo: 'Preparar o pedido de renovação do certificado',
+      cliente: um && nomeDe(um),
+      clienteId: um?.cliente_id,
+      atividade: 'SOC-009',
+      gatilho: 'vence em até 30 dias',
+      inicio: `Gatilho certificado.vencer_em_30_dias: ${um ? `o ${um.tipo} de ${nomeDe(um)} vence em ${ddmm(um.validade)}` : `${quais} para vencer`}. Vou preparar o pedido de renovação.`,
+      etapas: ['Explicando o motivo em linguagem simples', 'Deixando o cartão para aprovar'],
+      seg: 0.8,
+      texto: `O pedido de renovação está pronto (${quais}). Aprove para eu mandar pelo app; o arquivo novo vai direto ao cofre.`,
+      cartao: { acao: { tipo: 'societario.regua_certificados', ids: novos.map((c) => c.id) }, resumo: `Pedir a renovação · ${quais}`, argumentos: [['Certificados', String(novos.length)]] },
+      aviso: `Renovação de ${quais} pronta para aprovar`,
+      toast: false,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clienteId])
 }

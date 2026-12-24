@@ -186,31 +186,44 @@ export const escalonamentoDo = (l: BpoLote) => ((l.extras?.s08c_escalonamento ??
 /** Rótulos curtos dos passos (o passo 0 é o envio do cartão). */
 export const nomesPassos = ['cartão enviado', 'lembrete', 'substituto', 'alerta da véspera', 'vencido: só alerta']
 
+export const contasDoLote = (e: EmpresaVista, l: BpoLote) =>
+  l.conta_ids
+    .filter((id) => !l.removidos.includes(id))
+    .map((id) => e.contas.find((c) => c.id === id))
+    .filter((c): c is BpoConta => !!c)
+
+/** Quem o escalonamento avisa, pela configuração da empresa. O substituto só aprova se tiver alçada na ficha. */
+export function quemEscalona(e: EmpresaVista, l: BpoLote) {
+  const { aprovador, substituto, socio } = e.perfil.escalonamento
+  return {
+    aprovador: aprovador || aprovadoresPara(e.ficha, l.total, e.faixa2)[0]?.nome,
+    substituto: substituto ? { nome: substituto, pode: (e.ficha?.contatos ?? []).some((c) => c.nome === substituto && (c.alcadaPagamento ?? 0) > 0) } : undefined,
+    socio: socio || undefined,
+  }
+}
+
 /**
  * Avança o relógio da demonstração para o próximo passo do escalonamento:
  * lembrete ao aprovador; substituto (copiando o aprovador); alerta da véspera
  * ao Gestor do BPO e ao sócio com a lista; vencido, só alerta e o cartão
- * expira (nada é pago; as contas voltam para um lote novo).
+ * expira (nada é pago; as contas voltam para um lote novo). As mensagens são
+ * as de `aoEscalonar`; `naoSaiu` diz quem ficou sem e o que falta.
  */
-export function avancarEscalonamento(e: EmpresaVista, l: BpoLote, avisar: (a: Omit<AvisoSistema, 'id' | 'quando' | 'lidoPor'>) => void): { texto: string } {
+export function avancarEscalonamento(e: EmpresaVista, l: BpoLote, avisar: (a: Omit<AvisoSistema, 'id' | 'quando' | 'lidoPor'>) => void, naoSaiu = ''): { texto: string } {
   const feitos = escalonamentoDo(l)
   const passo = feitos.length + 1
-  const esc = e.perfil.escalonamento
-  const podem = aprovadoresPara(e.ficha, l.total, e.faixa2).map((p) => p.nome)
-  const aprovador = esc.aprovador || podem[0] || 'o aprovador da ficha'
-  const socio = esc.socio || 'o sócio'
+  const quem = quemEscalona(e, l)
+  const aprovador = quem.aprovador ?? 'o aprovador da ficha'
+  const socio = quem.socio ?? 'o sócio'
   const destino = { modulo: 'bpo' as const, aba: 'aprovacoes', cliente: e.clienteId }
-  const itens = l.conta_ids
-    .filter((id) => !l.removidos.includes(id))
-    .map((id) => e.contas.find((c) => c.id === id))
-    .filter((c): c is BpoConta => !!c)
+  const itens = contasDoLote(e, l)
   let texto = ''
   if (passo === 1) {
-    texto = `Lembrete a ${aprovador} pelo app e pelo WhatsApp: “${l.titulo}” (${brl(l.total)}) espera a aprovação`
-    avisar({ para: [], tipo: 'cartao', setor: 'bpo_pagar', titulo: `Lembrete enviado a ${aprovador}`, detalhe: `${e.nome} · ${l.titulo}`, destino })
+    texto = `Lembrete a ${aprovador}: “${l.titulo}” (${brl(l.total)}) espera a aprovação`
+    avisar({ para: [], tipo: 'cartao', setor: 'bpo_pagar', titulo: naoSaiu ? `O lembrete a ${aprovador} não saiu` : `Lembrete enviado a ${aprovador}`, detalhe: naoSaiu || `${e.nome} · ${l.titulo}`, destino })
   } else if (passo === 2) {
-    const sub = esc.substituto
-    const subPode = sub ? (e.ficha?.contatos ?? []).some((c) => c.nome === sub && (c.alcadaPagamento ?? 0) > 0) : false
+    const sub = quem.substituto?.nome
+    const subPode = !!quem.substituto?.pode
     texto = sub ? `O cartão foi ao substituto, ${sub}, com ${aprovador} em cópia${subPode ? '' : ` (${sub} não tem alçada na ficha: só acompanha; o alerta vai ao Gestor do BPO)`}` : 'Sem substituto cadastrado: alerta ao Gestor do BPO para falar com o cliente'
     if (sub && subPode && l.cartao_id) {
       const ca = banco.obter('cartao_aprovacao', l.cartao_id)
@@ -225,6 +238,7 @@ export function avancarEscalonamento(e: EmpresaVista, l: BpoLote, avisar: (a: Om
     texto = `Venceu sem aprovação: só alerta ao Gestor do BPO e a ${socio}. Nada foi pago; a empresa fica vermelha na auditoria`
     avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Vencido sem aprovação: ${e.nome}`, detalhe: 'nunca paga sozinho; as contas voltam para um lote novo', destino })
   }
+  if (naoSaiu) texto += `. ${naoSaiu}`
   const registro: PassoEscalonado = { passo, quando: new Date().toISOString(), texto }
   repos.bpo.lotes.atualizar(l.id, { extras: { ...l.extras, s08c_escalonamento: [...feitos, registro] } }, { texto: `Escalonamento do lote “${l.titulo}”, passo ${passo} (${nomesPassos[passo]}): ${texto}` })
   if (passo >= 4) repos.bpo.lotes.expirar(l.id)

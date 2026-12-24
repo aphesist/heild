@@ -1,6 +1,7 @@
 import { ArrowsClockwiseIcon, BellRingingIcon, CheckIcon, ClockCountdownIcon, DeviceMobileIcon, HandPalmIcon, ListChecksIcon, MagicWandIcon, PlusIcon, ShieldCheckIcon, StackIcon, WarningIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao, useSessaoBruta } from '@/ambiente/sessao'
 import { BarraLote, BotaoAcoes, CaixaSelecao, EstadoVazio, SeloDemonstracao, SePode, useAcao, useConfirmar, usePode, useSelecao } from '@/components/kit'
@@ -24,7 +25,7 @@ import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/lib/plural'
-import { aosAprovadores, textoLote } from './envios-diretos'
+import { aoEscalonar, aosAprovadores, textoLote } from './envios-diretos'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -501,7 +502,7 @@ export function passosEscalonamento(e: EmpresaVista, l?: BpoLote) {
 
 /** Acompanhar lote (S08-A25): aprovado, editado, recusado, expirado; no M1, "Já liberei no banco" pelo cliente. */
 function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean; /** Sozinho na linha e com contas que enchem a coluna: as contas de um lado, o total e as ações do outro. */ largo?: boolean }) {
-  const { enviarDireto } = useEnvioDireto()
+  const { enviarDireto, mandar } = useEnvioDireto()
   const loja = useLoja()
   const executar = useAcao()
   const confirmar = useConfirmar()
@@ -528,9 +529,22 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
   const passos = passosEscalonamento(e, l)
   const avancar = async () => {
     const proximo = feitos.length + 1
-    const ok = await confirmar({ titulo: `Avançar o relógio: ${nomesPassos[proximo]}?`, descricao: proximo >= 4 ? 'Simula o vencimento sem resposta: o cartão expira, nada é pago, o Gestor do BPO e o sócio recebem só o alerta e as contas voltam para um lote novo.' : 'Simula a passagem do tempo na demonstração: o passo seguinte do escalonamento acontece agora (aviso no sino e na trilha).', acao: 'Avançar', perigo: proximo >= 4 })
+    const envio = aoEscalonar(e, l, proximo)
+    const ok = await confirmar({
+      titulo: `Avançar o relógio: ${nomesPassos[proximo]}?`,
+      descricao: (
+        <span className="flex flex-col gap-3">
+          <span>{proximo >= 4 ? 'Simula o vencimento sem resposta: o cartão expira, nada é pago, o Gestor do BPO e o sócio recebem só o alerta e as contas voltam para um lote novo.' : 'Simula a passagem do tempo na demonstração: o passo seguinte do escalonamento acontece agora (aviso no sino e na trilha).'}</span>
+          {envio.length > 0 && <OQueClienteRecebe envio={envio} />}
+        </span>
+      ),
+      acao: 'Avançar',
+      perigo: proximo >= 4,
+    })
     if (ok !== true) return
-    executar(() => avancarEscalonamento(e, l, loja.avisar), { sucesso: proximo >= 4 ? 'Venceu sem aprovação: só alerta, nada foi pago' : `Escalonamento: ${nomesPassos[proximo]}` })
+    const naoSaiu = envio.filter((x) => x.falta).map((x) => `A mensagem a ${x.para} não saiu: falta ${x.falta}`).join('. ')
+    const feito = executar(() => avancarEscalonamento(e, l, loja.avisar, naoSaiu), { sucesso: proximo >= 4 ? 'Venceu sem aprovação: só alerta, nada foi pago' : `Escalonamento: ${nomesPassos[proximo]}` })
+    if (feito) mandar('bpo.escalonar', envio)
   }
   return (
     <Caixa className={cn(l.situacao === 'expirado' && 'opacity-90')}>

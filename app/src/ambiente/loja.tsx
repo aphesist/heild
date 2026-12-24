@@ -507,6 +507,8 @@ interface Loja {
   lembrar: (chave: string, inicial: unknown, valor: unknown) => void
   /** Põe um integrante para "fazer" um fluxo simulado (etapas, aviso ao terminar, passagens). */
   iniciarTrabalho: (f: FluxoSimulado, opcoes?: { tarefaId?: string; origem?: string; final?: PedidoAssistente['final'] }) => void
+  /** O cartão que um trabalho simulado deixou foi aprovado e a mensagem saiu: o cliente responde e o trabalho segue. */
+  seguirAposEnvio: (cartao: string) => void
   /** Informa o que a pessoa está olhando (avisos do que ela já vê não viram toast). */
   definirVista: (v: Vista) => void
   /** Trabalho em andamento de um integrante (ou de uma tarefa). */
@@ -712,7 +714,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     [falar],
   )
   /** Passagem animada: o cartão aparece no chat de quem passa e o outro começa depois de um instante. */
-  const passarAdiante = (de: Trabalho, f: FluxoSimulado) => {
+  const passarAdiante = (de: Pick<Trabalho, 'integrante' | 'setor' | 'origem'>, f: FluxoSimulado) => {
     despachar({
       t: 'timeMsg',
       integrante: de.integrante,
@@ -723,13 +725,10 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const passagemNoAssistente =
     (de: SetorIntegrante, f: FluxoSimulado) =>
     (em: number): Cartao[] => [{ tipo: 'encaminhamento', id: novoId('enc'), de, para: f.setor, pedido: f.titulo, em }]
-  const enviarAoCliente = useCallback(
-    (t: Trabalho, crm: NonNullable<Trabalho['fim']['crm']>) => {
-      const id = novoId('m')
+  /** O cliente lê, digita e responde; a resposta pode destravar o próximo trabalho. */
+  const clienteResponde = useCallback(
+    (t: Pick<Trabalho, 'setor' | 'cliente' | 'integrante' | 'origem'>, crm: NonNullable<Trabalho['fim']['crm']>) => {
       const comoCliente = (autor: string, f: () => void) => comoAtor({ ator: { tipo: 'pessoa_cliente', nome: autor }, origem: 'api_externa' }, f)
-      despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', autor: t.setor === 'gestao_atendimento' ? NOME_TRIAGEM : nomeDoSetor(t.setor), setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
-      depois(1400, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'entregue' } }))
-      depois(4200, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'lida' } }))
       const r = crm.resposta
       if (!r) return
       const começa = 4200 + r.depoisDeSeg * 1000
@@ -763,6 +762,16 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [toast],
   )
+  const enviarAoCliente = useCallback(
+    (t: Trabalho, crm: NonNullable<Trabalho['fim']['crm']>) => {
+      const id = novoId('m')
+      despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', autor: t.setor === 'gestao_atendimento' ? NOME_TRIAGEM : nomeDoSetor(t.setor), setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
+      depois(1400, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'entregue' } }))
+      depois(4200, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'lida' } }))
+      clienteResponde(t, crm)
+    },
+    [clienteResponde],
+  )
   const concluirTrabalho = useCallback(
     (t: Trabalho) => {
       const fim = t.fim
@@ -792,7 +801,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
             estado: pedeVoce ? 'precisa_de_voce' : 'concluido',
           })
         despachar({ t: 'evento', evento: { id: novoId('e'), quando: hora(), ator: t.integrante, texto: `Terminou: ${t.titulo}` } })
-        if (fim.crm) depois(800, () => enviarAoCliente(t, fim.crm!))
+        if (fim.crm && !fim.crm.cartao) depois(800, () => enviarAoCliente(t, fim.crm!))
         const proximos = (fim.depois ?? []).map((id) => catalogoFluxos[id]).filter(Boolean)
         if (!t.origem) {
           for (const f of proximos) depois(1200, () => passarAdiante(t, f))
@@ -806,7 +815,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
           const texto = fim.paraAssistente ?? `O ${nomeDoSetor(t.setor)} terminou: ${t.titulo.toLowerCase()}. Agora o ${nomeDoSetor(f.setor)} segue com ${f.titulo.toLowerCase()}.`
           depois(1300, () => assistenteFala(conv, texto, passagemNoAssistente(t.setor, f), () => passarAdiante(t, f)))
         } else if (fim.crm?.resposta?.fluxo) {
-          depois(1300, () => assistenteFala(conv, `O ${nomeDoSetor(t.setor)} mandou a pergunta a ${fim.crm!.resposta!.autor} pelo WhatsApp. Quando a resposta chegar, o trabalho segue sozinho.`))
+          depois(1300, () => assistenteFala(conv, `O ${nomeDoSetor(t.setor)} escreveu a pergunta a ${fim.crm!.resposta!.autor}. Aprove para ele mandar; quando a resposta chegar, o trabalho segue sozinho.`, () => fim.cartoes ?? []))
         } else {
           const final = finaisRef.current[conv]
           depois(1300, () => assistenteFala(conv, final?.texto ?? `Pronto: ${t.titulo}.`, () => final?.cartoes ?? fim.cartoes ?? []))
@@ -896,6 +905,10 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       ligarCustoPorPacote: (ligado) => despachar({ t: 'custoPorPacote', ligado }),
       lembrar: (chave, inicial, valor) => despachar({ t: 'memoria', chave, inicial, valor }),
       iniciarTrabalho: (f, opcoes) => iniciarTrabalho(f, opcoes),
+      seguirAposEnvio: (cartao) => {
+        const f = Object.values(catalogoFluxos).find((x) => x.fim.crm?.cartao === cartao)
+        if (f?.fim.crm) clienteResponde(trabalhos.findLast((t) => t.id === f.id) ?? f, f.fim.crm)
+      },
       definirVista,
       trabalhoDe: ({ integrante, tarefaId }) => estado.trabalhos.find((t) => t.situacao === 'rodando' && (integrante ? t.integrante === integrante : true) && (tarefaId ? t.tarefaId === tarefaId : true)),
       mensagemTimeComId: (integrante, msg) => despachar({ t: 'timeMsg', integrante, msg }),
@@ -971,6 +984,7 @@ export function useLoja(): Loja {
     ligarCustoPorPacote: nada,
     lembrar: nada,
     iniciarTrabalho: nada,
+    seguirAposEnvio: nada,
     definirVista: nada,
     trabalhoDe: () => undefined,
     mensagemTimeComId: nada,

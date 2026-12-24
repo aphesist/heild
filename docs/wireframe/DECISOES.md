@@ -1843,11 +1843,26 @@ Formato de cada registro:
   - O contratante recebe por e-mail, com o link do portal.
   - O lembrete a quem deve à empresa do BPO usa o e-mail do cadastro no ERP.
   - Pedido parado com terceiro (banco, órgão) só fica anotado: nada sai pelo Heild.
-- **Fora, com motivo:** a mensagem que a pessoa escreve na conversa do CRM, os convites da equipe, o app do cliente e as réguas automáticas e os trabalhos simulados do integrante (cobrar documentos, avisar do lote), que mandam sozinhos na demonstração.
+- **Fora, com motivo:** a mensagem que a pessoa escreve na conversa do CRM, os convites da equipe e o app do cliente. O que o integrante faz sem ninguém pedir na hora está na decisão abaixo.
 - **Regra de build:** `scripts/regra-ao-cliente.cjs` confere a lista fechada `scripts/lib/envios-diretos.cjs`. Param o build: envio fora da lista, mensagem que não aparece antes, fala do escritório escrita direto na conversa e aviso que diz "enviado" onde nada é enviado, se não houver o motivo na lista.
 - **Impacto no plano:** o servidor recebe do envio direto a mesma mensagem que a tela mostrou.
 - **Arquivos compartilhados:** `ambiente/envio-direto.tsx` (novo), `ambiente/envios.ts`, `ambiente/envios-registro.ts`, `ambiente/fluxos.tsx`, `ambiente/pedir.ts`, `components/compostos/cartoes-s01.tsx`, `ao-cliente.tsx` (as respostas de tocar), `painel-aba.tsx`, `dados/painel.ts`, `dados/tipos.ts`.
 - **Situação:** pedido da coordenação; as propostas acima esperam o dono.
+
+#### 2026-12-24 · WF-CRM · O integrante só diz que avisou se a mensagem existe, e só manda sozinho o que o escritório deixou
+
+- **Decisão:** trabalho que o integrante faz sem ninguém pedir na hora para no cartão, com a mensagem inteira, se a categoria está em "Cartão" ou se não há categoria para ela. No escritório de exemplo, todas estão em "Cartão".
+  - **Cobrar documentos** (categoria Documento faltando): cartão com as cinco mensagens.
+  - **Pergunta do PIX** (fora das categorias): cartão. Aprovada, a Rita responde e o Contábil termina a CTB-016, como antes.
+  - **Certificado a vencer em 30 dias:** o gatilho prepara o pedido num cartão; antes dizia "Pedi a renovação" sem mandar.
+  - **Lote do BPO** (avisar e lembrar quem aprova): segue sozinho. Quem manda aqui é a janela e o escalonamento da empresa, na Configuração do BPO (01, adendo 27; 10, 3.6), não a tela de Envio ao cliente. A mensagem fica na conversa.
+- **Escalonamento do lote:** cada passo manda e grava a mensagem (lembrete a quem aprova; substituto, com quem aprova avisado; véspera e vencido ao sócio, com a lista). "Avançar o relógio" mostra a mensagem antes. Quem não tem contato fica de fora, e o registro diz o que falta.
+- **Regra de build:** a `regra-ao-cliente` lê o `src/` inteiro, com os dados da demonstração. Texto de aviso, evento ou fala de integrante com "enviado", "avisei", "cobrei", "lembrei", "notificado", "pedi"… para o build se nada é mandado ali e o motivo não está em `scripts/lib/envios-diretos.cjs`.
+- **Assistente:** o cliente escrito no pedido vale mais que o do seletor; ele mostrava "Para Padaria" e perguntava "Para qual cliente?".
+- **Fica como está:** oito trechos da semente contam envios de antes da demonstração abrir (documentos da admissão da Metalúrgica, link ao Wagner Lima, prévia ao João e o histórico das cobranças) sem a mensagem na conversa. Estão na lista com esse motivo.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `ambiente/loja.tsx`, `efeitos.tsx`, `agente-s02.ts`, `envios-fixos.ts`, `dados/simulacao.ts`, `telas/inicio/roteador.ts`.
+- **Situação:** pedido da coordenação.
 
 #### 2026-12-24 · WF-CRM · Em todo módulo, o cartão mostra a mensagem que vai ao cliente, e só ela sai
 

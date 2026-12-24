@@ -22,6 +22,8 @@ export interface FimFluxo {
   crm?: {
     conversa: string
     texto: string
+    /** Pede aprovação: o cartão (em `cartoes`) mostra a mensagem, e ela só sai quando alguém aprova. */
+    cartao?: string
     /** O cliente responde: aparece digitando antes; a resposta pode destravar outro fluxo. */
     resposta?: { autor: string; texto: string; digitarSeg: number; depoisDeSeg: number; fluxo?: string }
   }
@@ -196,6 +198,9 @@ const legalSublimite: RespostaLegal = {
   versaoBase: '2026-11-07.3',
 }
 
+/** O mesmo cartão no chat do Atendimento e no do Assistente: decidir em um vale nos dois. */
+const cobrancaDeDocumentos = ap('sim-docs', 'Cobrar os documentos pendentes de 5 clientes', [['Clientes', '5'], ['Pendentes há', 'mais de 5 dias']])
+
 export const fluxos: Record<string, FluxoSimulado> = {
   // Contábil: a tarefa da imagem (CTB-016), com passagem ao Atendimento para o PIX sem identificação.
   'ctb-classificar': {
@@ -209,9 +214,9 @@ export const fluxos: Record<string, FluxoSimulado> = {
     seg: 2.6,
     fim: {
       texto:
-        'Classifiquei 2 dos 3: a tarifa em duplicidade virou estorno pedido ao banco, e o PIX da Fundição Lima é recebimento de cliente (nota 1452). O PIX de R$ 1.200 de "M. SILVA" não tem pista: passei para o Atendimento perguntar à Rita.',
-      tarefaStatus: 'aguardando_cliente',
-      aviso: 'Contábil classificou 2 lançamentos da Metalúrgica; 1 foi ao cliente',
+        'Classifiquei 2 dos 3: a tarifa em duplicidade virou estorno pedido ao banco, e o PIX da Fundição Lima é recebimento de cliente (nota 1452). O PIX de R$ 1.200 de "M. SILVA" não tem pista: passei para o Atendimento preparar a pergunta à Rita.',
+      tarefaStatus: 'em_andamento',
+      aviso: 'Contábil classificou 2 lançamentos da Metalúrgica; 1 depende do cliente',
       depois: ['atd-pix'],
     },
   },
@@ -219,19 +224,21 @@ export const fluxos: Record<string, FluxoSimulado> = {
     id: 'atd-pix',
     integrante: 'i-atendimento',
     setor: 'gestao_atendimento',
-    titulo: 'Perguntar à Rita sobre o PIX de R$ 1.200',
+    titulo: 'Preparar a pergunta à Rita sobre o PIX de R$ 1.200',
     cliente: 'Metalúrgica Andrade Ltda',
-    inicio: 'Recebi do Contábil. Vou perguntar à Rita pelo WhatsApp, no tom do escritório.',
-    etapas: ['Abrindo a conversa da Metalúrgica no CRM', 'Escrevendo a pergunta com o comprovante', 'Enviando pelo WhatsApp (canal Contábil)'],
+    inicio: 'Recebi do Contábil. Vou escrever a pergunta à Rita, no tom do escritório, e deixar para a sua aprovação.',
+    etapas: ['Abrindo a conversa da Metalúrgica no CRM', 'Escrevendo a pergunta com o comprovante', 'Deixando o cartão para aprovar'],
     seg: 2,
     fim: {
-      texto: 'Perguntei à Rita Campos sobre o PIX de R$ 1.200 de 04/11. Quando ela responder, a resposta volta para o Contábil classificar.',
+      texto: 'A pergunta à Rita Campos sobre o PIX de R$ 1.200 de 04/11 está pronta. Aprove para eu mandar; quando ela responder, a resposta volta para o Contábil classificar.',
+      cartoes: [ap('sim-pix', 'Perguntar à Rita sobre o PIX de R$ 1.200', [['Lançamento', 'PIX de R$ 1.200,00 · 04/11 · Itaú'], ['Tarefa', 'CTB-016']])],
       crm: {
         conversa: 'cv1',
         texto: 'Oi, Rita! No extrato do Itaú de 04/11 tem um PIX de R$ 1.200,00 de "M. SILVA" que não achamos a origem. Sabe dizer do que é? Se tiver comprovante ou nota, pode mandar por aqui.',
+        cartao: 'sim-pix',
         resposta: { autor: 'Rita Campos', texto: 'Oi! É do Marcos Silva, cliente nosso: adiantamento do pedido 3381. A nota sai semana que vem.', digitarSeg: 4.5, depoisDeSeg: 3, fluxo: 'ctb-pix-final' },
       },
-      aviso: 'Atendimento perguntou à Rita (Metalúrgica) sobre o PIX',
+      aviso: 'Atendimento: pergunta à Rita (Metalúrgica) pronta para aprovar',
     },
   },
 
@@ -347,19 +354,21 @@ export const fluxos: Record<string, FluxoSimulado> = {
     id: 'atd-docs',
     integrante: 'i-atendimento',
     setor: 'gestao_atendimento',
-    titulo: 'Cobrar os documentos pendentes',
-    inicio: 'Vou cobrar quem está devendo documento há mais de 5 dias, cada um no canal e no contato certo.',
-    etapas: ['Listando as tarefas aguardando cliente', 'Escolhendo o contato de cada assunto na ficha', 'Enviando as mensagens (WhatsApp e app)'],
+    titulo: 'Preparar a cobrança dos documentos pendentes',
+    inicio: 'Vou preparar a cobrança de quem está devendo documento há mais de 5 dias, cada um no canal e no contato certo.',
+    etapas: ['Listando as tarefas aguardando cliente', 'Escolhendo o contato de cada assunto na ficha', 'Escrevendo uma mensagem para cada um'],
     seg: 2.2,
     fim: {
-      texto: 'Cobrei 5 clientes: Padaria (documentos das admissões), Metalúrgica (extrato de outubro), Loja Bela Vista (XML de 3 compras), Rota Sul (CT-e 0912) e Clínica (certificado A1). As respostas caem no CRM e destravam as tarefas.',
+      texto: 'A cobrança de 5 clientes está pronta: Padaria (documentos das admissões), Metalúrgica (extrato de outubro), Loja Bela Vista (XML de 3 compras), Rota Sul (CT-e 0912) e Clínica (certificado A1). Aprove para eu mandar; as respostas caem no CRM e destravam as tarefas.',
+      cartoes: [cobrancaDeDocumentos],
       crm: {
         conversa: 'cv2',
         texto: 'Oi, João! Para fechar as 2 admissões, faltam RG, CPF, CTPS e o exame admissional de cada um. Pode mandar por aqui ou pelo app, em Pendências.',
+        cartao: 'sim-docs',
         resposta: { autor: 'João Batista', texto: 'Bom dia! Os exames ficam prontos amanhã. Mando tudo junto de manhã pelo app.', digitarSeg: 5, depoisDeSeg: 4 },
       },
-      aviso: 'Atendimento cobrou 5 clientes por documentos',
-      retorno: 'Cobrei 5 clientes, cada um no contato do assunto. As respostas chegam no CRM.',
+      aviso: 'Atendimento: cobrança de 5 clientes pronta para aprovar',
+      retorno: 'Escrevi a cobrança de 5 clientes, cada um no contato do assunto. O envio espera aprovação.',
     },
   },
 
@@ -374,11 +383,11 @@ export const fluxos: Record<string, FluxoSimulado> = {
     etapas: ['Lendo o áudio: cargos, salários e início', 'Preparando contratos de experiência e ficha de registro', 'Conferindo convenção (Padeiros de SP) e o piso'],
     seg: 2.4,
     fim: {
-      texto: 'Contratos de experiência prontos (atendente e auxiliar de padeiro, piso da convenção). Faltam os documentos dos dois: pedi ao Atendimento para cobrar o João. O eSocial (S-2200) sai assim que chegarem.',
+      texto: 'Contratos de experiência prontos (atendente e auxiliar de padeiro, piso da convenção). Faltam os documentos dos dois: passei ao Atendimento, que prepara a cobrança ao João. O eSocial (S-2200) sai assim que chegarem.',
       cartoes: [{ tipo: 'documento', id: 'sim-dpdoc', nome: 'Contratos de experiência · Padaria.pdf', especie: 'documento', cliente: 'Padaria Pão Quente ME', competencia: '11/2026' }],
-      aviso: 'DP preparou as admissões da Padaria; documentos com o cliente',
+      aviso: 'DP preparou as admissões da Padaria; faltam documentos do cliente',
       retorno: 'Contratos de experiência prontos (atendente e auxiliar de padeiro). Faltam os documentos dos dois funcionários.',
-      paraAssistente: 'O DP preparou os dois contratos de experiência, no piso da convenção dos padeiros. Faltam os documentos dos funcionários: o Atendimento vai cobrar o João Batista.',
+      paraAssistente: 'O DP preparou os dois contratos de experiência, no piso da convenção dos padeiros. Faltam os documentos dos funcionários: o Atendimento prepara a cobrança ao João Batista.',
       depois: ['atd-docs'],
     },
   },
@@ -578,24 +587,25 @@ export const pedidosAssistente: PedidoAssistente[] = [
   },
   {
     texto: 'Prepare a admissão dos 2 funcionários da Padaria',
-    resposta: 'Passei ao DP, que prepara os contratos; depois o Atendimento cobra os documentos do João Batista. Vou acompanhando aqui.',
+    resposta: 'Passei ao DP, que prepara os contratos; depois o Atendimento prepara a cobrança dos documentos ao João Batista. Vou acompanhando aqui.',
     fluxos: ['dp-admissao'],
     final: {
-      texto: 'As duas admissões estão encaminhadas: contratos de experiência prontos e o João Batista já foi cobrado pelos documentos. Assim que chegarem, o DP manda o S-2200 ao eSocial antes do primeiro dia de trabalho.',
-      cartoes: [{ tipo: 'documento', id: 'sim-dpdoc', nome: 'Contratos de experiência · Padaria.pdf', especie: 'documento', cliente: 'Padaria Pão Quente ME', competencia: '11/2026' }],
+      texto: 'Os contratos de experiência das duas admissões estão prontos. Faltam os documentos: aprove a cobrança para o Atendimento mandar ao João Batista, junto com a dos outros clientes que devem documento. Assim que chegarem, o DP manda o S-2200 ao eSocial antes do primeiro dia de trabalho.',
+      cartoes: [cobrancaDeDocumentos, { tipo: 'documento', id: 'sim-dpdoc', nome: 'Contratos de experiência · Padaria.pdf', especie: 'documento', cliente: 'Padaria Pão Quente ME', competencia: '11/2026' }],
     },
   },
   {
     texto: 'Cobre os documentos pendentes dos clientes',
-    resposta: 'Passei ao Atendimento, que cobra cada cliente no contato certo. Vou acompanhando aqui.',
+    resposta: 'Passei ao Atendimento, que escreve a cobrança de cada cliente no contato certo. Vou acompanhando aqui.',
     fluxos: ['atd-docs'],
     final: {
-      texto: 'Cobrança feita: 5 clientes, cada um no contato do assunto. As respostas caem no CRM e destravam as tarefas sozinhas.',
+      texto: 'A cobrança está pronta: 5 clientes, cada um no contato do assunto. Aprove para o Atendimento mandar; as respostas caem no CRM e destravam as tarefas sozinhas.',
       cartoes: [
+        cobrancaDeDocumentos,
         {
           tipo: 'tabela',
           id: 'cobr-docs',
-          titulo: 'Documentos cobrados',
+          titulo: 'Documentos a cobrar',
           colunas: [
             { chave: 'cliente', rotulo: 'Cliente' },
             { chave: 'falta', rotulo: 'O que falta' },
@@ -737,7 +747,7 @@ export const rotinas: (FluxoSimulado & { feitoSeg: number })[] = [
     etapas: ['Baixando as notas pelo certificado de cada cliente', 'Conferindo XML e chave de acesso', 'Separando as notas sem XML'],
     seg: 12,
     feitoSeg: 14,
-    fim: { texto: 'Capturei 1.284 notas de entrada de outubro em 31 clientes. Faltam os XML de 3 compras da Loja Bela Vista: já pedi ao cliente pelo app.', aviso: 'Notas: 1.284 notas de entrada de outubro capturadas' },
+    fim: { texto: 'Capturei 1.284 notas de entrada de outubro em 31 clientes. Faltam os XML de 3 compras da Loja Bela Vista: falta pedir ao cliente.', aviso: 'Notas: 1.284 notas de entrada de outubro capturadas' },
   },
   {
     id: 'r-soc-cadastro',
@@ -761,7 +771,7 @@ export const rotinas: (FluxoSimulado & { feitoSeg: number })[] = [
     seg: 18,
     feitoSeg: 30,
     fim: {
-      texto: 'A resposta à exigência da JUCESP da Metalúrgica está montada (cláusula de administração ajustada). Falta a assinatura dos dois sócios, que já está pedida no app.',
+      texto: 'A resposta à exigência da JUCESP da Metalúrgica está montada (cláusula de administração ajustada). Falta a assinatura dos sócios: o envio espera aprovação.',
       aviso: 'Societário montou a resposta à JUCESP da Metalúrgica',
     },
   },
@@ -857,10 +867,10 @@ export const respostasProntas: { re: RegExp; texto: string }[] = [
   { re: /fora do padr[ãa]o na concilia/i, texto: 'Na Metalúrgica, 3 de 214: 2 PIX sem identificação e 1 tarifa em duplicidade. Estão na tarefa CTB-016; posso classificar o que dá e perguntar o resto ao cliente.' },
   { re: /n[ãa]o mandaram extrato/i, texto: 'Faltam 3: Metalúrgica (Itaú), Café Central e Carlos Menezes. Posso pedir ao Atendimento para cobrar.' },
   { re: /PGDAS-D de outubro/i, texto: '14 prontos para transmitir (cartão aguardando você) e 2 esperando notas: Café Central e Padaria.' },
-  { re: /guias que vencem/i, texto: 'Esta semana: 6 DAS (dia 20), ISS da Metalúrgica (dia 20) e o FGTS de 9 clientes (dia 20). Todas já enviadas; 2 ainda não foram vistas.' },
+  { re: /guias que vencem/i, texto: 'Esta semana: 6 DAS (dia 20), ISS da Metalúrgica (dia 20) e o FGTS de 9 clientes (dia 20). O que já foi enviado e visto está em Painel › Fiscal.' },
   { re: /admiss[õo]es da Metal/i, texto: 'Duas em andamento: o contrato de experiência do soldador está assinado; o do auxiliar espera o exame admissional.' },
   { re: /f[ée]rias vencendo/i, texto: '4 pessoas com férias vencendo em dezembro: 2 na Rota Sul e 2 na Metalúrgica. Posso propor as datas aos clientes.' },
-  { re: /sem XML/i, texto: '3 notas de compra da Loja Bela Vista sem XML. Pedi ao cliente pelo app há 2 dias.' },
+  { re: /sem XML/i, texto: '3 notas de compra da Loja Bela Vista sem XML. Quer que o Atendimento prepare a cobrança?' },
   { re: /certificado/i, texto: 'O A1 da Clínica Sorriso vence em 3 dias e o da Padaria em 9. A renovação da Clínica está como pendência no app.' },
   { re: /altera[çc][ãa]o contratual/i, texto: 'Minuta revisada; falta a assinatura dos dois sócios pelo app. Depois vai à Junta (prazo de 5 dias úteis).' },
   { re: /sem resposta h[áa] mais de 1 hora/i, texto: 'Duas: Rita Campos (ISS, 38 min fora do SLA) e um lead do site. Assumi o lead; a da Rita está com o Rafael.' },
@@ -868,7 +878,7 @@ export const respostasProntas: { re: RegExp; texto: string }[] = [
   { re: /honor[áa]rio vencido/i, texto: 'Loja Bela Vista (R$ 6.116, 3 dias) e a parcela do acordo da Padaria. A régua segue; o D+3 da Loja sai amanhã.' },
   { re: /caixa at[ée] o fim do m[êe]s/i, texto: 'Sobra projetada de R$ 41 mil no fim de novembro, com as cobranças de dezembro saindo dia 01. O ponto mais baixo é dia 20 (folha e impostos).' },
   { re: /no vermelho/i, texto: 'Duas: Loja Bela Vista (Bling parado há 26 h e caixa abaixo do mínimo) e AutoPeças Rota 9 (credencial do Conta Azul vencida).' },
-  { re: /vence hoje sem aprova/i, texto: 'O lote da Padaria (R$ 13.940) vence hoje às 17h e ainda espera o João Batista. Lembrei por WhatsApp às 13h.' },
+  { re: /vence hoje sem aprova/i, texto: 'O lote da Padaria (R$ 13.940) vence hoje às 17h e ainda espera o João Batista. O lembrete sai pelo WhatsApp dele antes do corte.' },
   { re: /caixa do Mercado/i, texto: 'R$ 96.400 nas duas contas, mínimo de R$ 40 mil. O lote de R$ 31.200 de amanhã cabe; depois dele sobram R$ 65.200.' },
   { re: /time fez ontem/i, texto: 'Ontem: 41 tarefas concluídas sozinhas, 12 preparadas para aprovação, 6 conversas respondidas e 2 passagens entre setores.' },
   { re: /aguardando documento/i, texto: '5 clientes: Padaria, Metalúrgica, Loja Bela Vista, Rota Sul e Clínica. Quer que o Atendimento cobre todos?' },

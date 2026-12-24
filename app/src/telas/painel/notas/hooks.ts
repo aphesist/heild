@@ -40,7 +40,7 @@ export function useForcarCaptura() {
     const nome = nomeCliente(clienteId)
     const id = loja.criarTarefa({ codigo: 'NFE-020', titulo: 'Conferir buraco na sequência de saídas (nº 9.131 a 9.132)', cliente: nome, setor: 'notas', prazo: '22/11', status: 'a_fazer', responsavel: { tipo: 'integrante', nome: 'Notas', setor: 'notas' } })
     mudarNotas(clienteId, (e) => ({ ...e, completude: [{ id: `cp-lac-${Date.now()}`, item: 'Buraco na sequência de saídas', valor: 'nº 9.131 a 9.132 · tarefa aberta pelo integrante', situacao: 'atencao', atividade: 'NFE-020', tarefa: id }, ...e.completude] }), `Notas achou um buraco na sequência de saídas de ${nome} e abriu a tarefa NFE-020 sozinho`)
-    loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'notas', titulo: `Buraco na sequência de saídas · ${nome}`, detalhe: 'nº 9.131 a 9.132 não chegaram; abri a tarefa e pedi ao cliente', destino: { modulo: 'painel', aba: 'notas', cliente: clienteId, tarefa: id } })
+    loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'notas', titulo: `Buraco na sequência de saídas · ${nome}`, detalhe: 'nº 9.131 a 9.132 não chegaram; abri a tarefa para conferir com o cliente', destino: { modulo: 'painel', aba: 'notas', cliente: clienteId, tarefa: id } })
   }
 
   const forcar = async (clienteIds: string[], origem: 'forçada' | 'rotina 03:00' | 'lote' = 'forçada') => {
@@ -70,7 +70,7 @@ export function useForcarCaptura() {
         inicio: livres.length > 1 ? `Vou ler a SEFAZ e o ADN de ${livres.length} clientes agora.` : `Vou ler a SEFAZ e o ADN de ${nomes[0]} agora, do NSU ${estadoNotas(livres[0]).captura.nsu.toLocaleString('pt-BR')} em diante.`,
         etapas: ['Consultando a distribuição de DF-e pelo NSU', 'Baixando resumos e XMLs novos', 'Lendo o ADN (NFS-e do padrão nacional)', 'Conferindo sequência, canceladas e paridade'],
         seg: 1,
-        texto: `Pronto: ${plural(total, 'documento novo', 'documentos novos')}${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}`,
+        texto: `Pronto: ${plural(total, 'documento novo', 'documentos novos')}${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido; a renovação é no Societário.` : ''}`,
         aviso: livres.length > 1 ? `Captura em lote: ${total} documentos novos` : undefined,
         aoTerminar: () => {
           r.dados.forEach((x) => aplicarCaptura(x.c, x.novos, origem, origem === 'forçada' ? usuario.nome : 'Notas'))

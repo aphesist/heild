@@ -61,6 +61,8 @@ const MANDA = {
   'sim-fin1': 'lote',
   'sim-fis1': '',
   'sim-dp1': '',
+  'sim-pix': '',
+  'sim-docs': '',
 }
 
 /** Não chegam ao cliente. O valor diz o que fazem. */

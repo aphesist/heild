@@ -18,7 +18,7 @@ import type { useLoja } from './loja'
  */
 
 type Loja = ReturnType<typeof useLoja>
-type Canal = AoCliente['canal']
+export type Canal = AoCliente['canal']
 
 const fichaDe = (c?: Cliente): FichaCliente | undefined => (c ? ((c.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[c.id] : undefined)) : undefined)
 const assuntoDoSetor = (s: SetorIntegrante) => (s === 'dp' ? 'folha' : s === 'societario' ? 'societario' : s === 'fiscal' || s === 'notas' ? 'guias' : s === 'financeiro_escritorio' ? 'honorarios' : s === 'consultor' ? 'comunicados' : 'documentos_pendentes')

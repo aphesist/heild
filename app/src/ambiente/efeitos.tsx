@@ -141,6 +141,9 @@ export function useEfeitosCartao() {
         // Os cartões prontos da demonstração (`envios-fixos.ts`) mandam o que mostraram; os outros só registram.
         const [cv, ...mais] = enviarDoCartao(loja, cartao)
         loja.registrar(quem, `Aprovou${editado} o cartão ${cartao}`)
+        // A pergunta do PIX saiu: agora, sim, a CTB-016 espera o cliente.
+        if (cv && cartao === 'sim-pix') loja.tarefas.filter((t) => t.codigo === 'CTB-016' && t.status === 'em_andamento').forEach((t) => loja.atualizarTarefa(t.id, { status: 'aguardando_cliente', diasAguardando: 0 }))
+        if (cv) loja.seguirAposEnvio(cartao)
         if (cv) loja.toast('Aprovado e enviado ao cliente.', { modulo: 'crm', aba: 'conversas', ...(mais.length ? {} : { conversa: cv }) }, mais.length ? 'Ver no CRM' : 'Ver a conversa')
         else loja.toast('Aprovado. O integrante segue com o trabalho.')
       }

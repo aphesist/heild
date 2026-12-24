@@ -1,7 +1,8 @@
 import { destinoDo, primeiroNome, type PedidoDestino } from '@/ambiente/envios'
 import type { Envio } from '@/ambiente/envios-registro'
-import type { BpoConta, BpoConvidado, BpoItemFila } from '@/nucleo/modelo/entidades'
+import type { BpoConta, BpoConvidado, BpoItemFila, BpoLote } from '@/nucleo/modelo/entidades'
 import { brl } from './comum'
+import { contasDoLote, quemEscalona } from './regras-s08c'
 import { dataCurta, type ContratanteVista, type EmpresaVista } from './dados'
 
 /**
@@ -18,6 +19,27 @@ export function aoCliente(clienteId: string, texto: (nome: string) => string, re
 
 /** Quem aprova: uma mensagem para cada pessoa; ninguém marcado na ficha, o contato do assunto. */
 export const aosAprovadores = (clienteId: string, pessoas: string[], texto: (nome: string) => string, por?: string): Envio[] => (pessoas.length ? pessoas : [undefined]).map((contato) => aoCliente(clienteId, texto, { contato, por }))
+
+/**
+ * O que cada passo do escalonamento manda (1 lembrete, 2 substituto, 3 véspera, 4 vencido).
+ * Quem é avisado e quando está na Configuração do BPO da empresa; o passo só avisa quem está aqui.
+ */
+export function aoEscalonar(e: EmpresaVista, l: BpoLote, passo: number): Envio[] {
+  const { aprovador, substituto, socio } = quemEscalona(e, l)
+  const lote = `O lote “${l.titulo}”, de ${brl(l.total, true)}`
+  const para = (contato: string | undefined, texto: string) => aoCliente(e.clienteId, (n) => `Oi, ${n}! ${texto}`, { contato })
+  if (passo === 1) return [para(aprovador, `Passando para lembrar: ${lote.replace(/^O/, 'o')}, está esperando a sua aprovação no app.`)]
+  if (passo === 2)
+    return substituto
+      ? [
+          para(substituto.nome, substituto.pode ? `${lote}, está esperando aprovação no app. ${aprovador ?? 'Quem aprova'} ainda não respondeu, e você também pode aprovar.` : `${lote}, está esperando a aprovação de ${aprovador ?? 'quem aprova'} no app. É só para você acompanhar.`),
+          para(aprovador, `${lote}, ainda espera aprovação no app. Avisamos também ${substituto.nome}.`),
+        ]
+      : []
+  const contas = contasDoLote(e, l).map((c) => `${c.contraparte}, ${brl(c.valor, true)}, vence em ${dataCurta(c.vencimento)}`)
+  if (passo === 3) return [para(socio, `${lote}, ainda não foi aprovado e tem conta perto de vencer:\n${contas.join('\n')}\nSem a aprovação no app, nada é pago.`)]
+  return [para(socio, `${lote}, venceu sem aprovação e nada foi pago. As contas voltam para um lote novo:\n${contas.join('\n')}`)]
+}
 
 /** O sócio da empresa, que aceita termo, alçada e modo de pagamento no app. */
 export const socioDa = (e?: Pick<EmpresaVista, 'ficha'>) => (e?.ficha?.contatos.find((c) => /s[óo]ci|titular/i.test(c.papel)) ?? e?.ficha?.contatos[0])?.nome

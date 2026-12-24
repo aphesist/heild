@@ -13,7 +13,15 @@ const { abrir } = require('./lib/teste.cjs')
   await p.waitForTimeout(17000); await shot('3-passagem');
   ok(await p.getByText(/Classifiquei 2 dos 3/).count() > 0, 'resultado do Contábil');
   ok(await p.getByText(/Passando para|passou para/).count() > 0, 'passagem animada ao Atendimento');
-  await p.waitForTimeout(18000);
+  // O Atendimento escreve a pergunta e para: nada sai antes de alguém aprovar.
+  await aba('Time'); await p.locator('main').getByText('Atendimento', { exact: true }).first().click(); await p.waitForTimeout(500);
+  const aprovar = p.getByRole('button', { name: /^Aprovar/ }).last();
+  await p.getByText('Perguntar à Rita sobre o PIX de R$ 1.200').last().waitFor({ timeout: 40000 }); await p.waitForTimeout(800); await shot('3b-cartao');
+  const naConversa = () => p.evaluate(() => Object.keys(localStorage).filter((k) => /mensagem$/.test(k)).some((k) => localStorage.getItem(k).includes('que não achamos a origem')));
+  ok(!(await naConversa()), 'a pergunta não saiu sozinha');
+  ok(await p.locator('[data-ao-cliente]').filter({ hasText: 'que não achamos a origem' }).count() > 0, 'o cartão mostra a pergunta inteira');
+  await aprovar.click(); await p.waitForTimeout(1200);
+  ok(await naConversa(), 'aprovada, a pergunta está na conversa');
   await mod('CRM'); await p.getByRole('button', { name: /Rita Campos/ }).first().click().catch(() => {}); await p.waitForTimeout(600); await shot('4-crm');
   ok(await p.getByText(/M. SILVA/).count() > 0, 'mensagem do integrante no CRM');
   let digitou = false; for (let i = 0; i < 40 && !digitou; i++) { if (await p.getByText(/Rita Campos está digitando/).count()) digitou = true; else await p.waitForTimeout(500) }

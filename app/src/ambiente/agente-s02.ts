@@ -156,6 +156,8 @@ export interface PedidoTrabalhoS02 {
   cartoes?: Cartao[]
   /** Mensagem ao cliente pelo CRM (só em ação já aprovada). */
   crm?: FimFluxo['crm']
+  /** Ninguém pediu: o que fez o integrante acordar (aparece no cartão no lugar de quem pediu). */
+  gatilho?: string
   /** Link do toast do início. */
   destino?: Destino
   /** Toast ao pedir (padrão: "<integrante> começou: <titulo>"). */
@@ -177,7 +179,7 @@ export function useAgenteS02() {
       const cartoes: Cartao[] = [...(p.cartoes ?? [])]
       if (p.cartao) {
         // Os argumentos de exibição também vão para o banco: a central de aprovações monta o mesmo cartão (e corrige no lugar) sem o chat.
-        const exibidos: ArgumentoCartao[] = [...(p.cartao.argumentos ?? []), ['Pedido por', usuario.nome] as [string, string]].map((a) => (Array.isArray(a) ? { rotulo: a[0], valor: a[1] } : a))
+        const exibidos: ArgumentoCartao[] = [...(p.cartao.argumentos ?? []), (p.gatilho ? ['Motivo', p.gatilho] : ['Pedido por', usuario.nome]) as [string, string]].map((a) => (Array.isArray(a) ? { rotulo: a[0], valor: a[1] } : a))
         const expira = p.cartao.expira ?? 'expira em 2 dias'
         // O cartão nasce no banco já com a ação (decidir em qualquer lugar executa a mesma coisa).
         repos.cartoes.criar(
@@ -192,7 +194,7 @@ export function useAgenteS02() {
             pode_aprovar: p.cartao.podeAprovar ?? [],
             status: 'pendente',
             expira_em: null,
-            extras: { setor: p.setor, rotulo: p.cartao.resumo, cliente_id: p.clienteId ?? null, pedido_por_nome: usuario.nome, argumentos_exibidos: argumentosParaGuardar(exibidos), expira },
+            extras: { setor: p.setor, rotulo: p.cartao.resumo, cliente_id: p.clienteId ?? null, pedido_por_nome: p.gatilho ? undefined : usuario.nome, argumentos_exibidos: argumentosParaGuardar(exibidos), expira },
           },
           { ferramenta: 'aprovacao.decidir', texto: `${nomeDoSetor(p.setor)} preparou para aprovar: ${p.cartao.resumo}${p.cliente ? ` · ${p.cliente}` : ''}` },
         )
