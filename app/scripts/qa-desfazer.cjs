@@ -204,6 +204,21 @@ const FLUXOS = {
     for (let i = await tirar.count(); i > 0; i--) await clicar(tirar.first(), 500)
     await clicar(botao(p, /exemplos/i), 500)
   }],
+  // O outro caminho até o mesmo aviso: mudar o texto da única aprovada também tira o envio do automático.
+  'CRM: mudar a última pergunta aprovada volta o envio ao cartão': ['#/config/integrantes', async (p) => {
+    const linha = p.locator('[data-modo]').filter({ hasText: 'Pergunta frequente' }).first()
+    await clicar(botao(p, /base de perguntas/i), 700)
+    await clicar(linha.getByRole('radio', { name: /sozinh|automátic/i }).first(), 600)
+    const aprovadas = p.locator('[data-pergunta][data-situacao=aprovada]')
+    for (let i = await aprovadas.count(); i > 0; i--) {
+      if ((await linha.getAttribute('data-modo')) !== 'automatico') throw new Error('com pergunta aprovada, o envio devia estar no automático')
+      await clicar(aprovadas.first().getByRole('button', { name: /Resposta/ }).first())
+      await p.locator('textarea').last().fill('Outra resposta, que ninguém aprovou.')
+      await p.keyboard.press('Control+Enter')
+      await p.waitForTimeout(500)
+    }
+    if ((await linha.getAttribute('data-modo')) !== 'cartao' || !(await p.getByText(/Voltou a rascunho:.*O envio voltou ao cartão/).count())) throw new Error('mudar a última aprovada não avisou que o envio voltou ao cartão')
+  }],
   'CRM: tirar combinado': ['#/crm/comunicados', async (p) => {
     await clicar(botao(p, /^Tirar o combinado/), 500)
     await confirmar(p, 'Tirar')
