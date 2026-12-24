@@ -29,7 +29,7 @@ const p = await criarProcessos({
   publicado: true,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
-  procedimentos: procedimentosDoWorker,
+  procedimentos: procedimentosDoWorker(() => conectores.conectores),
   extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
   conectores: conectores.paraOMotor,
 })

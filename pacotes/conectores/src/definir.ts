@@ -42,6 +42,8 @@ export function definirConector(d: DefinicaoConector): DefinicaoConector {
     if ((c.irreversivel || c.da_ciencia) && !c.cartao) erros.push(`${chave}: ato sem volta ou que dá ciência precisa declarar a ferramenta do cartão`)
     if (c.pedidos?.length && !c.credencial?.length) erros.push(`${chave}: pedido autenticado sem credencial`)
     if (c.tipo === 'envio' && c.excludentes && !c.consultar) erros.push(`${chave}: envio que se contradiz com outro precisa perguntar ao órgão antes de sair`)
+    if (c.tipo === 'envio' && c.cartao && c.consultar && c.pedidos?.length && !c.pedidos.some((q) => q.so_pergunta)) erros.push(`${chave}: diga quais pedidos só perguntam (\`so_pergunta\`): a dúvida se resolve sem cartão novo`)
+    if (c.da_ciencia && c.pedidos?.some((q) => q.so_pergunta)) erros.push(`${chave}: o que dá ciência não é só pergunta`)
     if (c.nome !== chave) erros.push(`capacidade ${chave}: o nome tem de ser igual à chave`)
     if (c.nivel === 'A$' && !c.custo) erros.push(`${chave}: nível A$ sem custo declarado`)
     if (c.custo && !(c.custo.centavos > 0)) erros.push(`${chave}: custo tem de ser maior que zero`)

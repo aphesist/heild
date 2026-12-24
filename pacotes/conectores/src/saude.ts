@@ -29,7 +29,7 @@ export async function anotarFalha(d: Dependencias, tx: Tx, def: DefinicaoConecto
 }
 
 /** Algo parou de vez e só anda com uma pessoa. */
-export async function avisarFilaMorta(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, o: { chave: string; oque: string; erro: string; cliente_id: string | null }) {
+export async function avisarFilaMorta(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, o: { chave: string; oque: string; erro: string; cliente_id: string | null; para?: string[] }) {
   await d.eventos.gravar(tx, ctxSistema(conexao.escritorio_id, 'Conectores'), { nome: 'conector.fila_morta', ferramenta: 'conector.fila_morta', nivel: 'executar', resultado: 'ok', texto: `${def.nome}: ${o.oque} parou depois de todas as tentativas`, cliente_id: o.cliente_id, resultado_ref: conexao.id, argumentos_resumo: { conector: def.id, oque: o.oque, erro: o.erro } })
-  await avisar(tx, { chave: `fila-morta:${o.chave}`, prioridade: 'alta', categoria: 'conectores', cliente_id: o.cliente_id, setor_id: null, titulo: `${def.nome}: ${o.oque} parou`, corpo: `${o.erro} Veja em Configurações, Conectores, e use "tentar de novo".` })
+  await avisar(tx, { chave: `fila-morta:${o.chave}`, prioridade: 'alta', categoria: 'conectores', cliente_id: o.cliente_id, setor_id: null, para: o.para, titulo: `${def.nome}: ${o.oque} parou`, corpo: `${o.erro} Veja em Configurações, Conectores, e use "tentar de novo".` })
 }
