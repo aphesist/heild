@@ -127,7 +127,7 @@ O que a sessão de tela faz quando ainda sobra vão no meio:
 - **Quebra:** frases quebram (`break-words`, `text-pretty`); títulos equilibrados (`text-balance`); códigos longos sem espaço (CNPJ, chave, e-mail) `break-all` ou `truncate`.
 - **Botão:** o rótulo quebra em vez de vazar (`button.tsx`).
 - **Números:** `tabular-nums` em toda coluna, total e KPI (a `Tabela` já põe na tabela inteira).
-- **Número e nome concordam:** `plural(n, 'dia', 'dias')` (`src/lib/plural.ts`), nunca "dia(s)" nem plural fixo depois do número. O build barra.
+- **Número e nome concordam:** `plural(n, 'dia', 'dias')` (`src/lib/plural.ts`), nunca "dia(s)" nem plural fixo depois do número. O verbo também: `concorda(n, 'espera', 'esperam')`. O build barra.
 - **Coluna que sai na tela estreita não leva o dado junto:** data, prazo e valor vão para a linha de baixo, ou a tabela rola de lado. A régua acusa (`dado-some`).
 - **Palavra sem espaço** (CNPJ, chave, e-mail) quebra em vez de vazar: a base põe `overflow-wrap: anywhere` no corpo (na tabela, `break-word`: a coluna alarga primeiro). **[QA]**
 - **Quem trunca tem título:** `Linha`, `Celula texto=`, `Badge`, `ListItem`, `Passos` e o título do widget põem o `title` sozinhos; à mão, `truncate` sempre com `title`. **[QA]**

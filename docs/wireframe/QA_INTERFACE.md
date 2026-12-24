@@ -281,6 +281,8 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 **Depois da leitura independente** (código `8a8cc9af`): as 100 rotas em cinco larguras, já com 1080, e sete variantes, já com um item, 3.385 casos, 0 achados; Lab, 4.184 casos, 0; `qa-edicao.cjs`, 612 casos, 0. As regras que nasceram dela estão em [UI_LAB_QA.md](UI_LAB_QA.md).
 
+**Depois da segunda leitura** (código `e071ea37`): as mesmas 100 rotas, larguras e variantes com o detector mais rígido, 3.385 casos, 0 achados; Lab, 4.184 casos, 0; `qa-edicao.cjs`, já com edições seguidas e desfazer fora da tela, 1.049 casos, 0.
+
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
 - O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.

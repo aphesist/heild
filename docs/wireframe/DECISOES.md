@@ -1883,3 +1883,12 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum; guarda em `registro_tela`. O tema publicado ainda não troca as cores do próprio sistema: isso é da ligação com os dados (BE-SYNC).
 - **Arquivos compartilhados:** nenhum (`telas/config/TemaTela.tsx`).
 - **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · Aprovação de pergunta frequente vale para o texto aprovado
+
+- **Decisão:** a aprovação guarda o texto que alguém leu (pergunta e resposta). Mudou uma palavra, a pergunta volta a rascunho; voltou ao texto aprovado, por desfazer ou à mão, vale de novo sem aprovar outra vez.
+- **Por quê:** editar a pergunta, depois a resposta, e desfazer a pergunta devolvia a aprovação a uma resposta que ninguém tinha aprovado, e ela podia ir sozinha ao cliente.
+- **Telas e ações:** CRM › Números › Base de perguntas.
+- **Impacto no plano:** o servidor (BE-E6) deve comparar o texto do mesmo jeito.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/{perguntas,usePerguntas}.ts`.
+- **Situação:** proposta.

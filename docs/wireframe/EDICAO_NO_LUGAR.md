@@ -21,8 +21,10 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 "Desfazer" põe de volta **o registro inteiro** como estava. Antes, chamava o mesmo `onMudar` com o valor antigo, e a regra da ação rodava de novo: mudar o início do lançamento empurrava o fim, e desfazer gravava um horário que nunca existiu; responsável fora das opções não voltava.
 
-- `anotando(fazer, oQue)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve a função que as repõe. Se outra pessoa mudou outro campo no meio, a mudança dela fica; se mudou o mesmo campo, o Desfazer avisa e não grava nada.
+- `anotando(fazer, oQue)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve a função que as repõe. Se outra pessoa mudou outro campo no meio, a mudança dela fica; se mudou o mesmo campo, ou se a linha saiu, o Desfazer avisa e não grava nada. Várias linhas voltam numa transação só.
 - O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('Prazo mudado', () => …)` ou `useAcao({ sucesso, desfazer: true })`. **Não escreva a edição inversa à mão.**
+- **Diga o que a tela mostrava antes da primeira gravação.** Estado de tela: `repos.tela.lembrar(chave, valor, inicial)`, com `inicial` obrigatório. Grupo de configuração que ainda só existe no padrão: `atualizar(id, patch, { padrao: { configuracao: … } })`. Sem isso, a primeira gravação leva o grupo inteiro, e desfazer um campo levaria os outros.
+- **Nada de cópia de antes** (`.reverter(antes)`, `() => setX(antes)`): regravar a cópia apaga o que mudou no meio. A `regra-desfazer.cjs` barra no build.
 - `antesDeMudar` no `ValorEditavel`: pergunta antes de gravar (prazo legal, teto). Recusou, o valor volta e nada foi gravado. `useConfirmarPrazo()` (`compostos/prazo-legal.tsx`) é a mesma confirmação no calendário e na ficha da tarefa.
 - O aviso sai mesmo quando a edição troca a peça (lista cuja chave é o próprio texto).
 - `desfazer={false}` só para o que é da tela (filtro, rascunho por confirmar), para o que já tem aviso próprio e para o que já saiu daqui (nome mandado à Meta).
@@ -95,7 +97,11 @@ A segunda parte do `qa-edicao.cjs` (`--so=telas`; `scripts/lib/desfazer-e-voltar
 
 1. editar grava;
 2. "Desfazer" devolve as linhas **idênticas** às de antes, o registro inteiro, e o texto da tela;
-3. editar, sair, recarregar e voltar: o valor novo está lá.
+3. editar dois campos seguidos e desfazer o primeiro: ele volta, o segundo fica; desfazer o segundo devolve o começo. Recusar só vale quando os dois mexeram no mesmo dado;
+4. editar, sair da tela e então desfazer: volta do mesmo jeito;
+5. editar, sair, recarregar e voltar: o valor novo está lá, e o banco não mudou só por passar.
+
+O campo que pergunta antes de gravar entra no roteiro com `pergunta: { campo: /regex/ }`: sem o diálogo, falha. Um caso à parte muda um contato, tira outro e desfaz a mudança. As mesmas regras, sem tela, estão em `scripts/nucleo-desfazer.cjs` (segundos).
 
 O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se o roteiro não passar por algum**. Valor novo em tela nova: acrescente a tela em `scripts/lib/roteiro-edicao.cjs`. `--filtro=<regex>` roda só umas telas; `--notas` mostra o que ficou sem outra opção para escolher. O histórico, o carimbo `atualizado_em` e a hora de leitura da conversa ficam fora da comparação.
 

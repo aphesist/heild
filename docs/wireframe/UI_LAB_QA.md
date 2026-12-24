@@ -58,10 +58,11 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | Regra | Onde | O que acusa |
 | --- | --- | --- |
 | Largura 1080 | padrão do `ui-lab-qa.cjs`, também na frente de widgets | O que muda entre 1024 e 1440 e nenhuma largura via |
-| `dado-some` | detector | Data ou valor que a linha tem no HTML, o CSS esconde nesta largura e nada na linha repete. É a regra do prazo que saía da lista de tarefas entre 1044 e 1095 px: medir a 1080 não bastava, porque nada fica torto quando um dado falta |
-| `lista-sem-teto` | detector | Mais de 60 linhas de uma vez esticando a página, ou mais de 12 num card do Início do app do cliente, sem "Ver todos (N)" nem rolagem própria (eram 102 em "Próximos vencimentos", com 200 itens) |
-| `plural` | detector | "(s)" à vista e "1" seguido de plural ("1 tarefas", "1 atras."). Rode com `cen:i1`: é o cenário de um item que mostra o erro |
-| `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. O certo é `plural(n, 'dia', 'dias')` (`src/lib/plural.ts`) |
+| `dado-some` | detector | Data ou valor que a linha ou o cartão tem no HTML, o CSS esconde nesta largura (`display: none`, transparente ou sem largura) e nada na linha repete. É a regra do prazo que saía da lista de tarefas entre 1044 e 1095 px: medir a 1080 não bastava, porque nada fica torto quando um dado falta |
+| `lista-sem-teto` | detector | Mais de 60 linhas de uma vez esticando a página ou a gaveta, ou mais de 12 num card do Início do app do cliente, sem "Ver todos (N)" nem rolagem própria (eram 102 em "Próximos vencimentos", com 200 itens) |
+| `plural` | detector | "(s)" à vista e "1" seguido de plural ("1 tarefas", "1 atras.") ou de verbo no plural ("1 esperam"). Rode com `cen:i1`: é o cenário de um item que mostra o erro |
+| `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. O certo é `plural(n, 'dia', 'dias')` e, no verbo, `concorda(n, 'espera', 'esperam')` (`src/lib/plural.ts`) |
+| `regra-desfazer.cjs` | `npm run build` | "Desfazer" que regrava uma cópia de antes. O certo é `loja.fazerComDesfazer` ou `executar(acao, { desfazer: true })` |
 | `botao-editar` | detector | Botão ou item de menu "Editar": o valor se muda no lugar |
 | `corte-livre` e `regra-corte-livre.cjs` | detector e `npm run build` | `data-corte-livre` fora de prévia de mensagem. A lista de prévias é fechada, no script; o resto usa `TextoLinha` |
 | `dado-cru`, o "0" solto | detector | Agora também em `span`, `li`, `p` e linha flex, e não só entre blocos. Número de propósito ao lado de texto vai no seu próprio elemento |
