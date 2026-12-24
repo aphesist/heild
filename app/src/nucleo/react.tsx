@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Carregando, EstadoErro } from '@/components/kit/estados'
 import { banco } from './banco'
+import type { AdaptadorApi } from './banco/api'
 import type { Id, NomeTabela, Tabelas } from './modelo/entidades'
 import { escritorioAtivoGuardado, escritorioDeExemplo, escritoriosDeExemplo, guardarEscritorioAtivo, type EscritorioDeExemplo } from './semente'
 
@@ -45,6 +46,7 @@ export function BancoProvider({ children, escritorioInicial, escritorioFixo }: {
   const valor = useMemo<BancoContexto>(() => ({ escritorio: escritorioDeExemplo(id), trocarEscritorio, restaurar, armazenamento: { nome: banco.adaptador.nome, descricao: banco.adaptador.descricao } }), [id, trocarEscritorio, restaurar])
   if (estado === 'erro') return <EstadoErro className="min-h-dvh" titulo="Não foi possível abrir os dados do escritório" descricao={banco.erro} onTentar={() => setTentativa((n) => n + 1)} />
   // Enquanto abre (ou troca de escritório), nada da tela antiga aparece misturado com a nova.
+  if (estado === 'pronto' && banco.escritorioId !== null && banco.escritorioId !== id) return <EnviandoOQueFalta />
   if (estado !== 'pronto' || banco.escritorioId !== id) return <Carregando className="min-h-dvh" rotulo="Abrindo o escritório" />
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }
@@ -61,6 +63,18 @@ export function useBanco(): BancoContexto {
 }
 
 export const temBanco = () => banco.estado === 'pronto'
+
+/** Antes de encerrar a sessão ou trocar de escritório: o que a pessoa fez e ainda não foi respondido vai agora, com prazo. */
+export function EnviandoOQueFalta({ outro = 'Abrindo o escritório' }: { outro?: string }) {
+  const falta = useSyncExternalStore(
+    (f) => {
+      const relogio = window.setInterval(f, 150)
+      return () => window.clearInterval(relogio)
+    },
+    () => (banco.adaptador as Partial<AdaptadorApi>).faltaEnviar?.() ?? 0,
+  )
+  return <Carregando className="min-h-dvh" rotulo={falta ? `Enviando o que falta (${falta})` : outro} />
+}
 
 /** Entre uma pessoa e outra (modo `api`), nada aparece até a leitura da que entrou: nem o da anterior, nem uma tela vazia. */
 export function EsperaSessao({ children }: { children: ReactNode }) {

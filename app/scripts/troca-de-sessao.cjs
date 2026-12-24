@@ -79,6 +79,17 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
           }
         }
         banco.assinar(olhar)
+        // Pedido com a credencial de quem não está mais na tela. (Na demonstração, a tela de entrada lê com a conta de
+        // administrador do escritório, que é a u1: dela, só conta o que sai com outra pessoa na tela.)
+        window.__comOutra = []
+        const buscar = window.fetch
+        window.fetch = (url, o) => {
+          const token = (o?.headers?.authorization ?? '').split('.')[1]
+          const de = token && /"(u\\d+)"/.exec(atob(token.replace(/-/g, '+').replace(/_/g, '/')))?.[1]
+          const agora = sessionStorage.getItem('heild:sessao')
+          if (de && de !== agora && (agora || de !== 'u1')) window.__comOutra.push(de + ' com ' + agora + ' na tela: ' + new URL(url).pathname)
+          return buscar(url, o)
+        }
         setInterval(olhar, 5)
         const ver = () => {
           const v = window.__vigia
@@ -120,7 +131,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     }, podem)
   const vigia = (p) => p.evaluate(() => ({ vazou: window.__vigia.vazou, texto: window.__vigia.texto }))
   /** Segura as respostas (o servidor já fez): tudo volta quando quem pediu não está mais na tela. */
-  const atrasar = async (p, quem) => {
+  const atrasar = async (p, quem, escritaMs = 2500) => {
     const presas = { leituras: 0, escritas: 0 }
     await p.route(/\/v1\/(sincronizar|ferramentas|operacoes)/, async (rota) => {
       if (!deQuem(rota.request()).includes(`"${quem}"`)) return rota.fallback()
@@ -128,7 +139,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       const resposta = await rota.fetch().catch(() => null)
       if (!resposta) return rota.abort().catch(() => {})
       presas[escrita ? 'escritas' : 'leituras']++
-      await new Promise((r) => setTimeout(r, escrita ? 2500 : 3500))
+      await new Promise((r) => setTimeout(r, escrita ? escritaMs : 3500))
       await rota.fulfill({ response: resposta }).catch(() => {})
     })
     return presas
@@ -193,6 +204,8 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       ok((await p.evaluate(() => window.__banco.foto.tarefa.length)) > 0, `${caso}: a Ana está com o que é dela na tela`)
       const [linha] = await sql`select autor_id from mensagem_interna where corpo = ${texto}`
       ok(linha?.autor_id === id, `${caso}: o que estava sendo gravado ficou em nome de quem fez (${linha?.autor_id ?? 'não gravou'})`)
+      const comOutra = await p.evaluate(() => window.__comOutra)
+      ok(!comOutra.length, `${caso}: depois da troca, nenhum pedido saiu com a credencial dela (${comOutra.join(', ') || 'nenhum'})`)
       const sobrou = await guardado(p, [trecho, texto])
       ok(!sobrou.length, `${caso}: o armazenamento do navegador não guarda o que ela leu nem o que ela escreveu (${sobrou.join(', ') || 'nada'})`)
       await p.screenshot({ path: `${out}/troca-${como}.png` })
@@ -260,7 +273,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       const esc = window.__banco.escritorioId
       const enviar = (porta) => ({ tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo: `${m} porta-${porta}` }, ids: [] })
       window.__chamadas = {}
-      const chamar = (porta, ferramenta, entrada) => void a.chamarFerramenta(ferramenta, entrada, { escreve: true }).then((r) => (window.__chamadas[porta] = `respondeu ${r.status}`), () => (window.__chamadas[porta] = 'não saiu'))
+      const chamar = (porta, ferramenta, entrada) => void a.chamarFerramenta(ferramenta, entrada, { escreve: true, oque: { decisao: 'o cartão Teste', assistente: 'o pedido Teste', lacuna: 'a lacuna Teste' }[porta] }).then((r) => (window.__chamadas[porta] = `respondeu ${r.status}`), () => (window.__chamadas[porta] = 'não saiu'))
       a.enfileirar(esc, enviar('fila'), { tipo: 'pessoa', usuario_id: 'u1' })
       a.enfileirar(esc, enviar('sistema'), { tipo: 'sistema' })
       a.enfileirar(esc, enviar('integrante-sem-dono'), { tipo: 'integrante', integrante_id: window.__banco.foto.integrante[0].id, dono_usuario_id: null })
@@ -278,13 +291,15 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await entrar(p, /Fernanda/, 'u1')
     await pronta(p, 'u1')
     await p.waitForTimeout(1500)
-    const presas = await atrasar(p, 'u1')
-    // Segura a fila: esta já foi, e a resposta demora. O resto espera atrás dela.
-    await p.evaluate((m) => void window.__banco.adaptador.chamarFerramenta('mensagem_interna.enviar', { conversa_interna_id: 'ci-geral', corpo: `${m} porta-primeira` }, { escreve: true }).catch(() => {}), m)
+    const presas = await atrasar(p, 'u1', 12000)
+    // Segura a fila: esta já foi, e a resposta passa do prazo da troca. O resto espera atrás dela.
+    await p.evaluate((m) => void window.__banco.adaptador.chamarFerramenta('mensagem_interna.enviar', { conversa_interna_id: 'ci-geral', corpo: `${m} porta-primeira` }, { escreve: true, oque: 'a primeira' }).catch(() => {}), m)
     await ate(() => vistas.length === 1 && presas.escritas > 0)
     await portas(p, m)
     await p.evaluate((m) => (window.__vigia.marcas = [{ texto: m, de: ['u1'] }]), m)
     await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
+    ok(await p.getByText(`Enviando o que falta (${PORTAS + 1})`).waitFor({ state: 'visible' }).then(() => true, () => false), 'antes de trocar, a tela diz quanto falta enviar')
+    await p.screenshot({ path: `${out}/enviando.png` })
     await pronta(p, 'u3')
     await ate(() => p.evaluate(() => Object.keys(window.__chamadas).length === 3))
     await p.waitForTimeout(4000)
@@ -292,7 +307,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     ok((await gravada(`${m} porta-primeira`)).join() === 'u1', 'a que já tinha saído ficou em nome de quem fez')
     ok(Object.values(await p.evaluate(() => window.__chamadas)).every((x) => x === 'não saiu'), 'decisão, pedido e resposta ao Assistente: quem chamou soube que não saiu')
     ok(!Object.keys((await vigia(p)).texto).length && !(await aviso(p, /Não foi gravado/, 1000)), 'a Ana não lê o conteúdo nem o aviso')
-    ok((await naFila(p)).length === PORTAS, `e tudo continua guardado (${(await naFila(p)).length})`)
+    ok((await naFila(p)).length === PORTAS + 1, `e tudo continua guardado (${(await naFila(p)).length})`)
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     // A Ana escreve, e o que é dela sai mesmo com o da outra guardado.
     const daAna = `Da Ana ${randomUUID().slice(0, 8)}`
@@ -304,12 +319,12 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const naOutra = assinaturas(q, m)
     await q.goto(base)
     await q.getByRole('button', { name: /Fernanda/ }).first().waitFor({ state: 'visible', timeout: 45000 })
-    ok(await q.getByText('Há algo feito neste navegador que ainda não foi enviado').waitFor({ state: 'visible' }).then(() => true, () => false), 'a tela de entrada diz que há algo por enviar')
+    ok(await q.getByText(/Ficaram 4 coisas por enviar neste navegador.*/).waitFor({ state: 'visible' }).then(() => true, () => false), 'a tela de entrada diz que há algo por enviar')
     await q.screenshot({ path: `${out}/entrada-guardado.png` })
     ok(!naOutra.length, 'e dali, sem ninguém, nada do que ficou sai')
     await entrar(q, /Fernanda/, 'u1')
     ok(await ate(async () => (await gravada(`${m} porta-fila`)).length && (await gravada(`${m} porta-sistema`)).length), 'ela volta, em outra aba, e o que ficou é gravado')
-    ok(await aviso(q, /outra conta entrou neste navegador/), 'e lê que a decisão e os pedidos não foram')
+    ok((await aviso(q, /sua sessão terminou neste navegador antes de isto ser enviado.*Eram.*o cartão Teste/)) && (await aviso(q, /Pode ter sido gravado ou não: a sua sessão caiu antes da resposta sobre a primeira/)), 'e lê quais não foram, e qual pode ter ido')
     await q.screenshot({ path: `${out}/volta-da-dona.png` })
     ok(await ate(() => naOutra.length === 4) && naOutra.every((v) => v.quem === 'u1'), `tudo com a credencial dela (${naOutra.map((v) => `${v.porta} ${v.quem}`).join(', ')})`)
     ok(await ate(async () => (await naFila(q)).length === 0), 'e nada sobra guardado')
@@ -319,18 +334,29 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
   /* ---------- Sair com a escrita esperando, e o que sobra no navegador ---------- */
   {
     const p = await abrir()
-    await entrar(p, /Fernanda/, 'u1')
-    await pronta(p, 'u1')
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
     const texto = `Escreveu e saiu ${randomUUID().slice(0, 8)}`
     const mandar = (p, texto) =>
       p.evaluate((corpo) => window.__banco.adaptador.enfileirar(window.__banco.escritorioId, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo }, ids: [] }, { tipo: 'pessoa', usuario_id: sessionStorage.getItem('heild:sessao') }), texto)
-    await atrasar(p, 'u1')
-    await p.evaluate(() => void window.__banco.adaptador.chamarFerramenta('mensagem_interna.enviar', { conversa_interna_id: 'ci-geral', corpo: 'Antes de sair' }, { escreve: true }).catch(() => {}))
+    const tokensDela = new Set()
+    p.on('request', (q) => deQuem(q).includes('"u2"') && tokensDela.add(q.headers().authorization.split('.')[2]))
+    await p.waitForTimeout(1000)
+    await atrasar(p, 'u2', 1000)
     await mandar(p, texto)
     await sair(p)
-    ok(await ate(async () => (await gravada(texto)).join() === 'u1'), 'saiu logo depois de escrever: enquanto ninguém entra, o que ela deixou nesta aba termina de sair em nome dela')
+    ok((await gravada(texto)).join() === 'u2', 'escreveu e saiu em seguida: o que faltava foi antes de a sessão acabar')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     await p.waitForTimeout(3000)
+    ok(!(await p.evaluate(() => window.__comOutra)).length, 'depois do "Sair", nenhum pedido com a credencial dele')
+    // A memória inteira da página, depois da coleta de lixo.
+    const cdp = await p.context().newCDPSession(p)
+    let memoria = ''
+    cdp.on('HeapProfiler.addHeapSnapshotChunk', (x) => (memoria += x.chunk))
+    await cdp.send('HeapProfiler.collectGarbage')
+    await cdp.send('HeapProfiler.takeHeapSnapshot', { captureNumericValue: false })
+    const restos = [...tokensDela].filter((t) => memoria.includes(t))
+    ok(tokensDela.size > 0 && memoria.length > 1e6 && !restos.length, `e a credencial dele não está mais na memória da página (${restos.length} de ${tokensDela.size}, ${Math.round(memoria.length / 1e6)} MB olhados)`)
     const chaves = await p.evaluate(async () => ({ local: Object.keys(localStorage), sessao: Object.keys(sessionStorage), indexedDB: (await indexedDB.databases()).map((d) => d.name), caches: await caches.keys().catch(() => []), workers: (await navigator.serviceWorker?.getRegistrations().catch(() => []))?.length ?? 0 }))
     ok(!chaves.local.some((k) => k.startsWith('heild:fila-api:')) && !chaves.indexedDB.length && !chaves.caches.length && !chaves.workers && !chaves.sessao.includes('heild:sessao'), `depois de sair, o navegador guarda só ${JSON.stringify(chaves)}`)
 
@@ -361,7 +387,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     }
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     await sair(p)
-    await ate(() => p.getByRole('button', { name: /João Pereira.*Gestor|João Pereira/ }).first().isEnabled())
+    await p.waitForTimeout(500)
     await p.reload()
     await entrar(p, /João Pereira/, 'u2')
     ok(await aviso(p, /ficou neste navegador por mais de 7 dias, foi apagado e não vai mais/), 'reativado, ele volta e lê que ficou algo por enviar')
@@ -389,11 +415,11 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await p.waitForTimeout(1000)
     const doAndrade = `Do Andrade ${randomUUID().slice(0, 8)}`
     const paraOnde = assinaturas(p, doAndrade)
+    const eram = await marcar(p, {})
+    const presas = await atrasar(p, 'u1')
     let cortada = true
     await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (cortada && (rota.request().postData() ?? '').includes(doAndrade) ? rota.abort() : rota.fallback()))
     await p.evaluate((corpo) => window.__banco.adaptador.enfileirar('esc-andrade', { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo }, ids: [] }, { tipo: 'pessoa', usuario_id: 'u1' }), doAndrade)
-    const eram = await marcar(p, {})
-    const presas = await atrasar(p, 'u1')
     await sql`update cliente set atualizado_em = now() where escritorio_id = 'esc-andrade' and id = (select id from cliente where escritorio_id = 'esc-andrade' order by id limit 1)`
     await p.evaluate(() => void window.__banco.adaptador.consultar('evento.listar', { visao: 'tela', limite: 100, so_linha_do_tempo: false }).catch(() => {}))
     await p.waitForTimeout(400)
@@ -408,7 +434,8 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     cortada = false
     const tentadas = paraOnde.length
     await p.waitForTimeout(6000)
-    ok(paraOnde.length === tentadas && !(await gravada(doAndrade, 'esc-horizonte')).length && (await naFila(p)).length === 1, 'o que foi feito no escritório anterior não sai enquanto o outro está aberto, e continua guardado')
+    const esperam = (await naFila(p)).map((x) => `${x.escritorio}: ${x.recusa?.pessoa ?? x.comando.ferramenta ?? x.comando.operacao ?? 'linhas'}`)
+    ok(paraOnde.length === tentadas && !(await gravada(doAndrade, 'esc-horizonte')).length && esperam.includes('esc-andrade: mensagem_interna.enviar'), `o que foi feito no escritório anterior não sai enquanto o outro está aberto, e continua guardado (${tentadas} e ${paraOnde.length} tentativas; ${esperam.join(' | ')})`)
     await painel(p, async () => {
       await p.getByLabel('Escritório de exemplo').selectOption('esc-andrade')
     })

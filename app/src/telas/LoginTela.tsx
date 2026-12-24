@@ -301,12 +301,12 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
 /** Modo api: o que alguém fez neste navegador e ainda não foi enviado. Não diz de quem é, nem o quê; quem quiser apaga. */
 function GuardadoNoNavegador() {
   const confirmar = useConfirmar()
-  const [quantas, setQuantas] = useState(0)
+  const [{ porEnviar, avisos }, setGuardado] = useState({ porEnviar: 0, avisos: 0 })
   useEffect(() => {
     const api = banco.adaptador as Partial<AdaptadorApi>
     if (!api.guardadasNoNavegador) return
     let vivo = true
-    const contar = () => void api.guardadasNoNavegador!().then((n) => vivo && setQuantas(n))
+    const contar = () => void api.guardadasNoNavegador!().then((x) => vivo && setGuardado(x))
     contar()
     const relogio = window.setInterval(contar, 2000)
     return () => {
@@ -314,16 +314,21 @@ function GuardadoNoNavegador() {
       window.clearInterval(relogio)
     }
   }, [])
-  if (!quantas) return null
+  if (!porEnviar && !avisos) return null
   const apagar = async () => {
-    const certo = await confirmar({ titulo: 'Apagar o que ficou por enviar?', descricao: 'O que foi feito neste navegador e ainda não chegou ao escritório se perde, e quem fez não é avisado.', acao: 'Apagar', perigo: true })
+    const certo = await confirmar({ titulo: 'Apagar o que ficou guardado?', descricao: 'O que foi feito neste navegador e ainda não chegou ao escritório se perde, e quem fez não é avisado.', acao: 'Apagar', perigo: true })
     if (!certo) return
     await (banco.adaptador as AdaptadorApi).apagarGuardadas()
-    setQuantas(0)
+    setGuardado({ porEnviar: 0, avisos: 0 })
   }
   return (
     <div className="text-muted-foreground mt-6 flex w-full max-w-sm flex-col items-center gap-2 text-center text-sm">
-      <p>Há algo feito neste navegador que ainda não foi enviado. Vai quando quem fez entrar de novo, e é apagado depois de 7 dias.</p>
+      {porEnviar > 0 && (
+        <p>
+          {porEnviar === 1 ? 'Ficou 1 coisa por enviar neste navegador. Ela vai quando quem fez entrar de novo, e é apagada depois de 7 dias.' : `Ficaram ${porEnviar} coisas por enviar neste navegador. Elas vão quando quem fez entrar de novo, e são apagadas depois de 7 dias.`}
+        </p>
+      )}
+      {avisos > 0 && <p>{avisos === 1 ? 'Há 1 aviso por ler. Ele aparece quando a pessoa entrar de novo.' : `Há ${avisos} avisos por ler. Eles aparecem quando a pessoa entrar de novo.`}</p>}
       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void apagar()}>
         Apagar agora
       </Button>

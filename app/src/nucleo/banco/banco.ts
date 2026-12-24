@@ -84,7 +84,12 @@ export class Banco {
   }
 
   private async abrirDeVerdade(escritorioId: Id, semente: () => Fotografia): Promise<void> {
-    await this.descarregar()
+    // Trocando de escritório: o que falta vai antes, com prazo. O que não foi fica guardado para quando ele abrir de novo.
+    const trocando = this.escritorioId !== null && this.escritorioId !== escritorioId && this.adaptador.escoar
+    if (trocando) {
+      void this.descarregar()
+      await this.adaptador.escoar!()
+    } else await this.descarregar()
     // O que era do outro escritório sai já, e não só quando este chegar.
     if (this.escritorioId !== null && this.escritorioId !== escritorioId) this.trocarSessao(fotografiaVazia())
     this.escritorioId = escritorioId

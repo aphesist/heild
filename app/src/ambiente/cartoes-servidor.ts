@@ -264,7 +264,7 @@ export async function decidirCartaoDoServidor(linha: CartaoAprovacao, decisao: s
   }
   mudar(c.id, (a) => ({ ...a, enviando: true }))
   try {
-    const r = await api.chamarFerramenta<{ status?: string }>('aprovacao.decidir', entrada, { escreve: true })
+    const r = await api.chamarFerramenta<{ status?: string }>('aprovacao.decidir', entrada, { escreve: true, oque: `a decisão do cartão “${c.resumo_humano}”` })
     if (r.dados) {
       // O motor responde só o estado da execução: a linha decidida chega pelo delta. O resultado já se sabe.
       const status = recusar ? 'recusado' : r.dados.status === 'editado_e_aprovado' || (entrada.argumentos_editados && c.execucao_id) ? 'editado_e_aprovado' : 'aprovado'

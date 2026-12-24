@@ -676,19 +676,24 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 - **Recarregar a página** faz uma leitura inteira, e não duas: a primeira já é a da pessoa guardada.
 - **O app do cliente** lê com o acesso do escritório até ter login próprio. Por isso, abrir o app a partir do sistema não muda a sessão.
 
+**Sair envia o que falta e depois encerra.** Vale para "Sair", trocar de conta e trocar de escritório, no modo `api`. A página fecha, a tela mostra "Enviando o que falta (N)" e espera até 5 segundos. Enviado ou não, a sessão acaba: o token é esquecido, os pedidos sem resposta são cortados, e nada mais sai com a credencial dela. O que não foi espera ela voltar. Com a conta desativada não há espera, porque a credencial já não vale.
+
 **A escrita que ainda não saiu.** Cada uma leva, desde que foi feita, a conta, o escritório, a sessão e a hora. Só sai com a credencial dessa conta, e não sai com outra conta na tela. "Sistema" e integrante sem dono são de quem estava na tela quando agiram; antes, eram de quem estivesse quando a escrita saía.
 
 | Caso | O que acontece |
 | --- | --- |
-| Saiu, e ninguém entrou | O que ela deixou nesta aba termina de sair, em nome dela. Se a página recarrega, espera por ela |
-| A mesma pessoa volta, nesta ou em outra aba | Vai com a conta dela, e ela lê o que não entrou |
-| Outra conta entra | Não sai, não aparece, e a outra não a lê pela tela. A que já estava a caminho termina, em nome de quem fez |
-| Conta desativada | Recusada pelo servidor, vira aviso para a dona. Se não chegou a sair, vale o prazo abaixo |
+| Saiu, e ninguém entrou | Espera por ela. A tela de entrada diz quantas coisas ficaram por enviar |
+| A mesma pessoa volta, nesta ou em outra aba | Vai com a conta dela, e ela lê o que não entrou. A que ficou sem resposta vai com a mesma chave, e não grava duas vezes |
+| Outra conta entra | Não sai, não aparece, e a outra não a lê pela tela |
+| Conta desativada | Fica guardada, com o prazo abaixo. Se o servidor chegou a recusá-la, vira aviso para a dona |
 | Outro escritório aberto | Espera, e só vai para o escritório em que foi feita |
 
 - **Prazo:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
-- **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela não diz de quem é nem o que é.
-- **Decisão de cartão, pedido e resposta ao Assistente** que esperavam a fila quando outra conta entrou não vão depois. A pessoa lê que não foram e refaz: a decisão pode já não ser a mesma.
+- **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela diz quantas coisas são, e não de quem nem o quê.
+- **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar; o `fila-da-tela` pegou.
+- **Decisão de cartão, pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou não vão depois. A pessoa lê quais não foram (o cartão, o começo do pedido) e refaz: a decisão pode já não ser a mesma. Se já tinham ido, ela lê que podem ter sido gravados.
+- **Extensão do navegador e agente local** não passam por esta fila. Cada um tem fila e credencial próprias, do dispositivo, que não mudam com a conta aberta no app: a extensão fica com quem a vinculou, e o agente assina cada pedido como o dispositivo do escritório.
+- **Desligar a extensão ao sair** agora cabe nos mesmos 5 segundos. Se não deu, o app só tenta de novo quando a pessoa entrar outra vez, porque sem ela não há credencial. Antes, tentava a cada 30 segundos mesmo com outra conta aberta. **Consequência:** quem sai sem rede deixa a extensão ligada até voltar. A tela de entrada avisa.
 - **Portas provadas, esperando juntas:** fila tipada, operação, "sistema", integrante sem dono, decisão, pedido e lacuna. O app não envia arquivo à parte (manda o nome, na linha ou no pedido) e não usa `validar_apenas`.
 - **Banco de demonstração da nuvem:** pode ter autor trocado em decisão de cartão, pedido ao Assistente, lacuna e escrita do "sistema", se alguém trocou de conta com a fila andando. Não foi consultado. A linha gravada não diz quem estava antes, e por isso não dá para separar as erradas. Lá só há dados de exemplo.
 
@@ -700,7 +705,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 | --- | --- |
 | `heild:sessao-escritorio` (da aba) | De que escritório era a última sessão. É a única que sobrou no caso medido |
 | `heild:fila-api:*` | Só se há escrita por enviar ou aviso não lido |
-| `heild:revogar-extensao` | Id de quem saiu, até o servidor confirmar que a extensão foi revogada |
+| `heild:revogar-extensao` | Id de quem saiu sem conseguir desligar a extensão, até a pessoa voltar |
 | `heild:escritorio-ativo`, `ui-lab:tema:*`, `ui-lab:lateral-aberta`, `ui-lab:widgets:*`, `ui-lab:demonstracao-escondida` | Escritório de exemplo escolhido, tema e arrumação da tela |
 | `heild:s01:modo:<conta>`, `heild:s01:recentes:<conta>` | Preferência de cada conta. A segunda tem os ids dos últimos clientes abertos, sem nome |
 | `ui-lab:s10:sessao`, `ui-lab:s10:empresa:<nome>` | Quem abriu o app do cliente e em que empresa, até ele ter login próprio. O nome da pessoa do cliente fica na chave |
@@ -710,7 +715,7 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Não vi acontecer na tela, mas os dados estavam na memória do navegador dela. Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste é `app/scripts/troca-de-sessao.cjs`. Ele olha a memória da página a cada mudança, pelo depurador do Chromium, nos quatro caminhos e com leituras e escritas presas até a outra pessoa estar na tela. No código anterior, seis checagens falham. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
+O teste é `app/scripts/troca-de-sessao.cjs`. Ele olha a memória da página a cada mudança, pelo depurador do Chromium, nos quatro caminhos e com leituras e escritas presas até a outra pessoa estar na tela. As 28 checagens da primeira versão dele rodaram também no código anterior, e seis falharam. A versão final confere ainda que, depois de sair, nenhum pedido leva a credencial da pessoa e o token não está na memória da página. Na demonstração, a tela de entrada lê com a conta de administrador do escritório; com login de verdade, ela não terá o que ler. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
 ### A mudança que confirma fora de ordem
 

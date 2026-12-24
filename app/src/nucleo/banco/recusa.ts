@@ -17,13 +17,13 @@ export const ARMAZENAMENTO_CHEIO = 'O armazenamento deste navegador está cheio.
 /** O servidor respondeu várias vezes que não conseguiu, e a escrita saiu da fila. */
 export const desistiu = (oque?: string) => `o servidor tentou várias vezes e não conseguiu gravar ${oque ?? 'a sua última mudança'}. Confira e faça de novo.`
 
-/** A ação esperava a fila, e outra conta entrou neste navegador antes de ela sair. */
-export const OUTRA_CONTA_ENTROU = 'outra conta entrou neste navegador antes de o seu pedido sair. Confira e faça de novo.'
+/** A ação esperava a fila, e a sessão de quem pediu acabou antes de ela sair. */
+export const SESSAO_ACABOU_ANTES = 'a sua sessão terminou neste navegador antes de isto ser enviado. Confira e faça de novo.'
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
 
 /** A sessão caiu com o pedido já mandado e sem resposta: dizer "não foi gravado" poderia ser falso, e refazer duplicaria. */
-const sessaoCaiuNoMeio = (oque?: string) => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. Saia, entre de novo e confira antes de refazer.`
+export const sessaoCaiuNoMeio = (oque?: string) => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. Saia, entre de novo e confira antes de refazer.`
 
 /** Uma recusa, do jeito que se diz à pessoa. `talvez`: o pedido já tinha sido mandado, e pode ter sido gravado. */
 export interface RecusaDita {

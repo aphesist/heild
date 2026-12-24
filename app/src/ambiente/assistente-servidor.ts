@@ -83,12 +83,14 @@ const assinar = (f: () => void) => (ouvintes.add(f), () => void ouvintes.delete(
 // A resposta é de quem pediu: quem entra depois não a encontra aqui.
 banco.aoTrocarSessao(() => (leituras = {}))
 
+const resumido = (texto: string) => (texto.length > 60 ? `${texto.slice(0, 57).trimEnd()}…` : texto)
+
 /** Abre o pedido. Devolve o id, para a conversa guardar, ou o motivo de não ter aberto. */
 export async function pedirAoAssistente(texto: string, anexos: AnexosPedido): Promise<{ pedidoId: string } | { erro: string }> {
   const api = adaptadorDaApi()
   if (!api) return { erro: 'O Assistente do servidor não está ligado.' }
   try {
-    const r = await api.chamarFerramenta<PedidoRespondido>('assistente.pedir', { texto: texto.slice(0, 4000), anexos: anexosParaApi(anexos) }, { escreve: true })
+    const r = await api.chamarFerramenta<PedidoRespondido>('assistente.pedir', { texto: texto.slice(0, 4000), anexos: anexosParaApi(anexos) }, { escreve: true, oque: `o pedido “${resumido(texto)}”` })
     if (!r.dados) return { erro: r.mensagem ?? 'O servidor não aceitou o pedido.' }
     guardar(r.dados.pedido_id, { dados: r.dados })
     return { pedidoId: r.dados.pedido_id }
@@ -239,7 +241,7 @@ export async function preencherLacunas(pedidoId: string, lacunas: LacunaServidor
   const api = adaptadorDaApi()
   if (!api) return 'O Assistente do servidor não está ligado.'
   try {
-    const r = await api.chamarFerramenta('assistente.preencher_lacuna', { pedido_id: pedidoId, valores: Object.fromEntries(lacunas.map((l) => [l.id, valorDaLacuna(l, valores[l.id])])) }, { escreve: true })
+    const r = await api.chamarFerramenta('assistente.preencher_lacuna', { pedido_id: pedidoId, valores: Object.fromEntries(lacunas.map((l) => [l.id, valorDaLacuna(l, valores[l.id])])) }, { escreve: true, oque: `o que você preencheu em ${lacunas.map((l) => `“${l.rotulo}”`).join(', ')}` })
     if (!r.dados) return r.mensagem ?? 'O servidor não aceitou o que foi preenchido.'
     window.dispatchEvent(new CustomEvent(EVENTO_RELER, { detail: pedidoId }))
     return null

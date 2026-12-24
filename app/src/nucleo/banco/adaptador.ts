@@ -37,6 +37,8 @@ export interface Adaptador {
    * O adaptador `api` semeia no servidor e devolve a fotografia do servidor, que vale no lugar da local.
    */
   substituir(escritorioId: Id, foto: Fotografia): Promise<void | Fotografia>
+  /** Antes de encerrar a sessão ou trocar de escritório: manda o que falta e volta quando acabou, deu errado ou passou do prazo. */
+  escoar?(): Promise<void>
   /** Apaga os dados guardados do escritório (o próximo carregar devolve `null`). */
   esquecer(escritorioId: Id): Promise<void>
 }

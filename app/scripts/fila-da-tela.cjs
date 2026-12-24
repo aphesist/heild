@@ -354,7 +354,11 @@ const { randomUUID } = require('crypto')
           }
           await p.reload()
           await pronto(p)
-          ok((await ate(async () => (await naConversa(p, texto)) === 1, 5000)) && !(await gravou(texto)), `${como}: a mensagem que ainda está sendo gravada volta para a tela antes de o servidor terminar`)
+          const desde = Date.now()
+          const voltou = await ate(async () => (await naConversa(p, texto)) === 1, 5000)
+          const em = Date.now() - desde
+          const cedo = !(await gravou(texto))
+          ok(voltou && cedo, `${como}: a mensagem que ainda está sendo gravada volta para a tela antes de o servidor terminar (${voltou ? `voltou em ${em} ms` : `não voltou, ${await naConversa(p, texto)} na conversa`}${cedo ? '' : ', já gravada'})`)
           ok((await mostra(p, /ainda está terminando uma gravação anterior/, 8000)) && !(await gravou(texto)), `${como}: e a pessoa lê que ela ainda está indo`)
           await p.screenshot({ path: `${out}/fila-recarregou-pendente.png` })
         }
@@ -559,30 +563,26 @@ const { randomUUID } = require('crypto')
       await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`
       await ate(() => sabe)
       soltar()
-      ok(await ate(async () => (await recusas(p)).some((x) => x.includes(texto)), 30000), 'a conta foi desativada, e a repetição foi recusada')
-      // Recarrega com a conta ainda desativada: na tela de entrada não há quem leia, e a próxima pessoa não é ela.
-      // A sessão ainda está no navegador: é o que acontece quando a página recarrega antes de saber da desativação.
-      await p.evaluate(() => (sessionStorage.setItem('heild:sessao', 'u7'), sessionStorage.setItem('heild:sessao-escritorio', 'esc-andrade')))
+      ok(await ate(async () => (await p.evaluate(() => sessionStorage.getItem('heild:sessao'))) === null && (await guardadas(p)).some((x) => x.includes(texto)), 30000), 'a conta foi desativada: ele sai, e a escrita sem resposta fica guardada')
+      // Recarrega com a conta ainda desativada: na tela de entrada não há de quem seja, e a próxima pessoa não é ele.
       await p.reload()
       await pronto(p)
       await p.waitForTimeout(6000)
-      ok((await recusas(p)).some((x) => x.includes(texto)), 'recarregou com a conta desativada: o aviso não se gasta na tela de entrada')
+      ok((await guardadas(p)).some((x) => x.includes(texto)), 'recarregou com a conta desativada: continua guardada')
       await entrar(p, /Ana Souza/)
       await p.waitForTimeout(4000)
-      ok(!(await naTela(p, /ter sido gravado|Não foi gravado/)) && (await recusas(p)).some((x) => x.includes(texto)), 'outra conta entra, não lê, e ele continua guardado')
+      ok(!(await naTela(p, /ter sido gravado|Não foi gravado|está guardado/)) && (await guardadas(p)).some((x) => x.includes(texto)), 'outra conta entra, não lê, e ela continua guardada')
       await sair(p)
     } finally {
       soltar()
       await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
     }
-    const guardada = (await recusas(p)).find((x) => x.includes(texto))
-    ok(/confira antes de refazer/.test(guardada ?? ''), `o aviso não afirma que não gravou (${guardada})`)
     await p.reload()
     await pronto(p)
     await entrar(p, /Rafael/)
-    ok(await mostra(p, /Pode ter sido gravado ou não: a sua sessão caiu antes da resposta sobre a mensagem.*confira antes de refazer/, 20000), 'a pessoa volta e lê que pode ter gravado')
-    await p.screenshot({ path: `${out}/fila-talvez.png` })
+    ok(await ate(async () => (await guardadas(p)).length === 0, 20000), 'a pessoa volta, a mesma escrita vai de novo, com a mesma chave, e a fila esvazia')
     ok((await quantas(texto)) === 1 && (await ate(async () => (await naConversa(p, texto)) === 1)), 'e a mensagem está na conversa, uma vez')
+    ok(!(await naTela(p, /ter sido gravado|Não foi gravado/)), 'sem aviso: o servidor confirmou que tinha gravado')
     await p.context().close()
   }
 
