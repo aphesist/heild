@@ -1237,8 +1237,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const esc = banco?.escritorioId
     if (!esc || banco?.estado !== 'pronto' || dona === null) return
     // A leitura que diz que a conta caiu pode chegar antes de qualquer recusa: ela sai do mesmo jeito.
-    const guardada = atorLeitor().tipo === 'sistema' ? pessoaDaTela(esc) : null
-    if (guardada && (banco.obter('usuario', guardada)?.situacao ?? 'ativo') !== 'ativo') {
+    // Só vale a leitura feita por ela: o que a entrada lia pode ser de antes de ela aceitar o convite ou ser reativada.
+    const guardada = atorLeitor().tipo === 'sistema' && sessaoLida === sessao ? pessoaDaTela(esc) : null
+    if (guardada && dona === `pessoa ${guardada}` && (banco.obter('usuario', guardada)?.situacao ?? 'ativo') !== 'ativo') {
       semConta.add(`${esc}|${guardada}`)
       ouvintesConta.forEach((o) => o())
     }

@@ -674,6 +674,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 - **A tela espera.** Entre uma pessoa e outra aparece "Abrindo o escritório" até a leitura de quem entrou. Se o servidor não responde, ela diz isso, continua tentando e mostra "Sair". Cada leitura tem prazo de 30 segundos. Antes, a entrada sem rede mostrava a lista lida pela pessoa anterior.
 - **Conta que o servidor não aceita** (sessão inválida, falta o segundo fator, sem vínculo): a pessoa volta à entrada e lê o motivo. Também ao recarregar, e com a tela já aberta.
 - **Conta desativada com uma escrita presa:** a releitura espera a fila por até 5 segundos, e não até a resposta vir. Sem isso, a pessoa seguia na tela enquanto a escrita não voltasse.
+- **Conta desativada só se conclui da leitura da própria pessoa.** A tela de entrada pode ter lido a conta antes de ela aceitar o convite. A primeira versão tomava essa leitura por conta desativada e punha para fora quem acabava de aceitar; o `s09` pegou.
 - **O link com que a pessoa abriu o app** vale depois de entrar. A primeira versão desta correção o perdia, e o `s02-painel-a` pegou.
 - **Na tela de entrada** a memória só tem as contas da demonstração e a marca do escritório.
 - **De quem entra** fica só o que diz quem ela é: a conta, os vínculos, as exceções e a carteira dela.
@@ -694,7 +695,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 - **Prazo:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
 - **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela diz quantas coisas são, e não de quem nem o quê.
-- **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar; o `fila-da-tela` pegou.
+- **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar. O caso 24 do `fila-da-tela` monta essa ordem.
 - **Decisão de cartão, pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou não vão depois. A pessoa lê quais não foram (o cartão, o começo do pedido) e refaz: a decisão pode já não ser a mesma. Se já tinham ido, ela lê que podem ter sido gravados.
 - **Extensão do navegador e agente local** não passam por esta fila. Cada um tem fila e credencial próprias, do dispositivo, que não mudam com a conta aberta no app: a extensão fica com quem a vinculou, e o agente assina cada pedido como o dispositivo do escritório.
 - **Desligar a extensão ao sair** agora cabe nos mesmos 5 segundos. Se não deu, o app só tenta de novo quando a pessoa entrar outra vez, porque sem ela não há credencial. Antes, tentava a cada 30 segundos mesmo com outra conta aberta. **Consequência:** quem sai sem rede deixa a extensão ligada até voltar. A tela de entrada avisa.
@@ -726,7 +727,7 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Não vi acontecer na tela, mas os dados estavam na memória do navegador dela. Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste é `app/scripts/troca-de-sessao.cjs`, com 76 checagens. Ele prende as respostas e as solta com a outra pessoa já na tela, e confere:
+O teste é `app/scripts/troca-de-sessao.cjs`, com 77 checagens. Ele prende as respostas e as solta com a outra pessoa já na tela, e confere:
 
 - cada mudança da memória do app: nenhuma linha que a pessoa da vez não leia, inclusive as que chegam depois da troca;
 - a memória inteira da página, depois da coleta de lixo: nem o texto privado que a anterior leu, nem o que escreveu, nem o token dela;

@@ -373,6 +373,29 @@ const { randomUUID } = require('crypto')
       await p.context().close()
     }
 
+  /* ---------- 24. O que veio de outra página aparece, mesmo recolhido por um envio comum ---------- */
+  if (caso(24)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Recolhida no meio ${marca()}`
+    await demorando(texto, async () => {
+      await dizer(p, texto)
+      await p.waitForTimeout(700)
+      // A trava da página anterior só solta quando a pessoa já está mandando outra coisa: é esse envio que acha a fila dela.
+      const segura = await p.context().newPage()
+      await segura.goto(`${base}favicon.svg`)
+      const aba = await p.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('heild:fila-api:')).split(':').at(-1))
+      await segura.evaluate((nome) => void navigator.locks.request(nome, () => new Promise((r) => (window.soltar = r))), `heild:aba:${aba}`)
+      await p.bringToFront()
+      await p.reload()
+      await pronto(p)
+      await Promise.all([dizer(p, `Outra coisa ${marca()}`), segura.evaluate(() => window.soltar())])
+      const voltou = await ate(async () => (await naConversa(p, texto)) === 1, 3000)
+      ok(voltou && !(await gravou(texto)), `a escrita da página anterior, recolhida por um envio comum, aparece antes de o servidor terminar (${voltou ? 'apareceu' : 'não apareceu'})`)
+      ok(await ate(() => gravou(texto), 20000), 'e é gravada')
+    })
+    await p.context().close()
+  }
+
   /* ---------- 11. A primeira é recusada, a segunda fica presa, e a pessoa recarrega ---------- */
   if (caso(11)) {
     const motivo = 'Este canal foi fechado para você'

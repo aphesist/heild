@@ -2,7 +2,7 @@
 // escritório, sempre com leituras e escritas a caminho, e olha a memória da página a cada mudança (pelo depurador do
 // Chromium, sem porta nova no app), o armazenamento e o texto da tela.
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
-// PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, confirmacao, escritorio).
+// PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, convite, confirmacao, escritorio).
 const { chromium } = require('playwright')
 const postgres = require('postgres')
 const { randomUUID } = require('crypto')
@@ -518,6 +518,27 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       ok(deNovo && naEntrada, `recarregou com ${codigo}: o mesmo${deNovo && naEntrada ? '' : ` (${deNovo ? 'leu' : 'não leu'}; na tela: ${(await p.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 200)})`}`)
       await p.unrouteAll({ behavior: 'ignoreErrors' })
     }
+    await p.context().close()
+  }
+
+  /* ---------- Quem aceita o convite entra, mesmo com a entrada ainda mostrando a conta como convidada ---------- */
+  if (parte('convite')) {
+    const p = await abrir()
+    // Sem o fluxo de eventos, a memória da entrada não fica sabendo do aceite.
+    await p.route(/\/v1\/eventos\/fluxo/, (rota) => rota.abort())
+    await p.reload()
+    await p.getByRole('button', { name: /Carla Mendes/ }).click()
+    await p.getByRole('button', { name: 'Continuar' }).click()
+    await p.getByLabel('Senha', { exact: true }).fill('carla2026x')
+    await p.getByLabel('Repita a senha').fill('carla2026x')
+    await p.getByRole('button', { name: 'Continuar' }).click()
+    await p.getByRole('button', { name: 'Continuar' }).click()
+    await p.getByRole('switch', { name: /Li e aceito/ }).click()
+    await p.getByRole('button', { name: 'Aceitar e entrar' }).click()
+    const entrou = await p.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible' }).then(() => true, () => false)
+    await p.waitForTimeout(3000)
+    ok(entrou && (await p.getByRole('button', { name: 'Conta', exact: true }).count()) === 1 && !(await p.getByText(/não está mais ativa/).count()), `aceitou o convite: entra e continua dentro (${entrou ? 'entrou' : 'não entrou'})`)
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
     await p.context().close()
   }
 
