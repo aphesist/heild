@@ -189,6 +189,10 @@ export class Conectores {
           return traduzir(e, { escritorio_id: o.escritorio_id, capacidade: metodo, chave })
         }
       },
+      perguntado_em: async (metodo, chave, o) => {
+        const [l] = await comEscritorio(this.d.sql, o.escritorio_id, (tx) => tx`select ultima_resposta ->> 'em' as em from conexao_execucao where conector_id = ${conector} and capacidade = ${metodo} and tipo = 'envio' and chave = ${chave} limit 1`)
+        return l?.em ? new Date(l.em as string) : null
+      },
     }
   }
 }

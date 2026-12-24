@@ -318,8 +318,8 @@ export interface FacilidadesProcessamento {
   evento: (e: { nome: string; texto: string; ferramenta?: string; cliente_id?: string | null; setor?: string | null; resultado_ref?: string | null; argumentos_resumo?: unknown; visivel?: boolean }) => Promise<string>
   /** Pede uma capacidade de envio ou consulta para depois do commit (nunca chama fora com a transação aberta). */
   pedir: (p: { capacidade: string; entrada: Record<string, unknown>; cliente_id?: string | null; depois?: Date }) => Promise<void>
-  /** O ato deste cartão está no órgão: se o selo da decisão não confere mais, a administração é avisada, uma vez por ato. */
-  conferirAprovacao: (p: { cartao_id: string | null; cliente_id?: string | null; nome: string; numero?: string | null }) => Promise<void>
+  /** O ato está no órgão: se o selo da decisão com que ele saiu não confere mais, a administração é avisada, uma vez por cartão. */
+  conferirAprovacao: (p: { de: { cartoes: (string | null)[]; incerto: boolean }; cliente_id?: string | null; nome: string; numero?: string | null }) => Promise<void>
 }
 
 export type ResultadoProcessamento = { situacao: 'novo' | 'duplicado' | 'ignorado'; ref?: string | null }

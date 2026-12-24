@@ -76,11 +76,13 @@ const parada = async (chegou: boolean) => {
   expect(m.eventos.size).toBe(chegou ? 1 : 0)
   return { n, x }
 }
+/** A manifestação que está na SEFAZ, com a assinatura de quem a fez. */
+const deFora = () => procEventoNFe(nota()).replaceAll('110111', '210200').replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d)).replace(/^<\?xml[^>]*>/, '')
 /** Os avisos à administração de que há um ato no órgão com a aprovação a conferir. */
 const aConferir = async () => [...(await a.sql`select id, destinatario_ids, prioridade, corpo from notificacao where escritorio_id = ${s.esc} and id like 'aprovacao-a-conferir:%'`)]
-const umAviso = async (cartao_id: string) => {
+const umAviso = async (cartao_id: string, corpo = /o selo da aprovação não confere com nenhuma chave em uso.*se a aprovação foi legítima/) => {
   const admins = (await a.sql`select id from usuario where escritorio_id = ${s.esc} and papel = 'administrador' and situacao = 'ativo' order by id`).map((u) => u.id as string)
-  expect(await aConferir()).toEqual([{ id: `aprovacao-a-conferir:${cartao_id}`, destinatario_ids: admins, prioridade: 'alta', corpo: expect.stringMatching(/o selo da aprovação não confere com nenhuma chave em uso.*se a aprovação foi legítima/) }])
+  expect(await aConferir()).toEqual([{ id: `aprovacao-a-conferir:${cartao_id}`, destinatario_ids: admins, prioridade: 'alta', corpo: expect.stringMatching(corpo) }])
 }
 /** A consulta do documento que lista os atos no órgão aprovados com a chave que saiu. */
 const noOrgao = async (troca_anterior: string, troca: string) => {
@@ -131,7 +133,7 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     vazou()
     expect(await aConferir()).toEqual([])
     // O evento que saiu daqui, com a mesma assinatura.
-    m.publicar('nfe', s.cnpj, 'procEventoNFe_v1.00.xsd', procEventoNFe(nota()).replaceAll('110111', '210200').replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d)).replace(/<DigestValue>[^<]*/, `<DigestValue>${(saidas as { marca: string }[])[0]!.marca}`))
+    m.publicar('nfe', s.cnpj, 'procEventoNFe_v1.00.xsd', deFora().replace(/<DigestValue>[^<]*/, `<DigestValue>${(saidas as { marca: string }[])[0]!.marca}`))
     a.relogio.passar(4 * 3600)
     await rodar(a, s.esc)
     await esperar(async () => (await manifestacao()) === 'confirmada')
@@ -155,6 +157,86 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     const { cartao_id } = await linha()
     await umAviso(cartao_id as string)
     expect(await noOrgao('-infinity', troca)).toEqual([[cartao_id, true]])
+  }, 90_000)
+
+  it('retomar logo depois de a SEFAZ responder que não a mostra não repete a pergunta, e não conta como "não chegou"', async () => {
+    const { x } = await parada(true)
+    vazou()
+    m.estado.uf_atrasada = true
+    a.relogio.passar(700)
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('falhou')
+    m.estado.uf_atrasada = false
+    const antes = [perguntas(), envios()]
+    const respondeu = new Date((await linha()).ultima_resposta.em as string)
+    // Menos de dez minutos depois: a SEFAZ já a mostraria, e a Heild ainda não pode perguntar.
+    a.relogio.passar(60)
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('falhou')
+    const hora = respondeu.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+    expect((await x.ver()).erro).toMatchObject({ codigo: 'CARTAO_SEM_SELO', mensagem: expect.stringMatching(new RegExp(`não tem selo que confira com as chaves em uso.* pode ter chegado ao órgão, mas o órgão não o mostra agora \\(perguntado em .* às ${hora}\\).*Não peça outro`)) })
+    expect([perguntas(), envios()]).toEqual(antes)
+    expect(await linha()).toMatchObject({ situacao: 'em_duvida', pode_ter_saido: true })
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc} and execucao_id = ${x.id}`).map((l) => l.estado)).toEqual(['reservado'])
+    a.relogio.passar(700)
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect(envios()).toBe(antes[1])
+  }, 90_000)
+
+  it('o órgão pediu para esperar: retomar espera sem perguntar, e nada se solta', async () => {
+    const { x } = await parada(true)
+    vazou()
+    a.relogio.passar(700)
+    m.estado.antes = (p) => (eConsulta(p) ? { status: 429 } : null)
+    await a.motor.retomar(s.admin, x.id)
+    await esperar(async () => ((await linha()).ultima_resposta?.codigo as string | undefined) === 'LIMITE_EXTERNO')
+    m.estado.antes = () => null
+    const antes = [perguntas(), envios()]
+    await esperar(async () => {
+      await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'escritorio_id' = ${s.esc}`
+      return (await x.ver()).estado === 'falhou'
+    }, 30_000)
+    expect((await x.ver()).erro).toMatchObject({ mensagem: expect.stringMatching(/pode ter chegado ao órgão, e a Heild ainda não tem a resposta dele\. Não peça outro/), ultimo_erro: { mensagem: 'A SEFAZ pediu para esperar na consulta de NF-e.' } })
+    expect([perguntas(), envios()]).toEqual(antes)
+    expect(await linha()).toMatchObject({ pode_ter_saido: true })
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc} and execucao_id = ${x.id}`).map((l) => l.estado)).toEqual(['reservado'])
+    a.relogio.passar(4000)
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect(envios()).toBe(antes[1])
+  }, 90_000)
+
+  it('o órgão tem uma e não diz qual: a aprovação que não confere é avisada, mesmo com a do último pedido em ordem', async () => {
+    const { n } = await parada(true)
+    const { cartao_id: antiga } = await linha()
+    vazou()
+    const troca = await agora()
+    // A consulta da UF ainda não a mostra: a pessoa diz que não saiu, e o pedido novo recebe "duplicado", sem o dono.
+    m.estado.uf_atrasada = true
+    a.relogio.passar(700)
+    await dados(a.registro.chamar(s.admin, 'rotina.reprocessar', { id: `envio:${(await linha()).id as string}`, confirmo_que_nao_saiu: true, motivo: 'conferi no portal' }))
+    await esperar(async () => (await linha()).pode_ter_saido === false)
+    const z = await pedir(n, { desistir_da_parada: true })
+    await aprovar(z)
+    await z.em('concluida')
+    const l = await linha()
+    expect([l.situacao, l.cartao_id === antiga, l.resposta.marca, m.eventos.size]).toEqual(['ok', false, null, 1])
+    await umAviso(antiga as string, /sem dizer de qual envio ele é\. Um dos que podem ser saiu com uma aprovação cujo selo não confere/)
+    expect(await noOrgao('-infinity', troca)).toEqual([[antiga, true]])
+  }, 90_000)
+
+  it('a que está lá veio de fora: não há aprovação da Heild a conferir', async () => {
+    const { x } = await parada(false)
+    vazou()
+    const troca = await agora()
+    m.registrar((await notas(a, s.esc))[0]!.chave as string, deFora())
+    a.relogio.passar(700)
+    await a.motor.retomar(s.admin, x.id)
+    await esperar(async () => (await manifestacao()) === 'confirmada')
+    expect(await linha()).toMatchObject({ situacao: 'ok', resposta: { envio: { cartao_id: null } } })
+    expect(await aConferir()).toEqual([])
+    expect(await noOrgao('-infinity', troca)).toEqual([])
   }, 90_000)
 
   it('a que não chegou: a pessoa diz que não saiu, desiste da parada, e o cartão novo sai', async () => {

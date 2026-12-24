@@ -177,7 +177,9 @@ export function facilidades(d: Dependencias, tx: Tx, o: { escritorio_id: string;
     agora: d.agora,
     evento: (e) => d.eventos.gravar(tx, ctxSistema(o.escritorio_id, o.def.nome), { nome: e.nome, ferramenta: e.ferramenta ?? e.nome, nivel: 'executar', resultado: 'ok', texto: e.texto, cliente_id: e.cliente_id === undefined ? o.cliente_id : e.cliente_id, setor: e.setor ?? null, resultado_ref: e.resultado_ref ?? null, argumentos_resumo: e.argumentos_resumo, visivel: e.visivel }),
     pedir: o.pedir,
-    conferirAprovacao: async (p) => void (await avisarAprovacaoAConferir(tx, { escritorio_id: o.escritorio_id, cartao_id: p.cartao_id, chaves: d.chaves_do_selo, cliente_id: p.cliente_id === undefined ? o.cliente_id : p.cliente_id, setor: o.def.setor, nome: p.nome, numero: p.numero })),
+    conferirAprovacao: async (p) => {
+      for (const cartao_id of p.de.cartoes) await avisarAprovacaoAConferir(tx, { escritorio_id: o.escritorio_id, cartao_id, incerto: p.de.incerto, chaves: d.chaves_do_selo, cliente_id: p.cliente_id === undefined ? o.cliente_id : p.cliente_id, setor: o.def.setor, nome: p.nome, numero: p.numero })
+    },
   }
 }
 

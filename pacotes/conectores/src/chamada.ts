@@ -330,6 +330,16 @@ export const donoDoEnvio = (saidas: unknown, marca: string | null | undefined): 
   if (!marca || (!nossa && Array.isArray(saidas) && (saidas as Saida[]).some((s) => s.marca === null))) return {}
   return { envio: { cartao_id: nossa?.cartao_id ?? null } }
 }
+/**
+ * As aprovações a conferir quando o órgão tem o ato: a de quem enviou, ou nenhuma, se veio de fora. Sem saber de qual
+ * envio é, a de cada um que saiu: a linha guarda só o último pedido, e o que chegou pode ser o de antes dele.
+ */
+export const aprovacoesDoEnvio = (saidas: unknown, marca: string | null | undefined, pedido: string | null): { cartoes: (string | null)[]; incerto: boolean } => {
+  const { envio } = donoDoEnvio(saidas, marca)
+  if (envio) return { cartoes: [envio.cartao_id], incerto: false }
+  const sairam = Array.isArray(saidas) ? [...new Set((saidas as Saida[]).map((s) => s.cartao_id))] : []
+  return sairam.length ? { cartoes: sairam, incerto: true } : { cartoes: [pedido], incerto: false }
+}
 
 /**
  * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
@@ -604,7 +614,7 @@ async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConecto
   const f = facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) })
   // Quem perguntou pode não ser o motor (o pedido feito de novo, a pergunta de todo dia): o aviso sai daqui também.
   const numero = (o.dados as { protocolo?: unknown } | null)?.protocolo
-  if (o.cap.cartao) await f.conferirAprovacao({ cartao_id: chegou ? chegou.cartao_id : envio ? envio.cartao_id : o.cartao_id, nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
+  if (o.cap.cartao) await f.conferirAprovacao({ de: aprovacoesDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never), o.cartao_id), nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
   await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, f)
   return envio ? { envio } : {}
 }

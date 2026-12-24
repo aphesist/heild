@@ -44,8 +44,9 @@ export const APROVACAO_A_CONFERIR = 'o selo da aprovação não confere com nenh
  * O ato está no órgão, e se registra: é a verdade. Mas a decisão com que ele saiu não tem selo que confira com as
  * chaves em uso (a que assinou foi retirada por vazamento, por exemplo), e ninguém garante que foi a pessoa do cartão.
  * A administração recebe um aviso por ato, seja o motor ou o conector quem descobre. Verdadeiro se é o caso.
+ * `incerto`: o órgão não diz de qual envio é o que ele tem, e este é um dos que podem ser.
  */
-export async function avisarAprovacaoAConferir(tx: Tx, a: { escritorio_id: string; cartao_id: string | null; chaves: ChavesDoSelo | null | undefined; cliente_id: string | null; setor: string; nome: string; numero?: string | null }): Promise<boolean> {
+export async function avisarAprovacaoAConferir(tx: Tx, a: { escritorio_id: string; cartao_id: string | null; chaves: ChavesDoSelo | null | undefined; cliente_id: string | null; setor: string; nome: string; numero?: string | null; incerto?: boolean }): Promise<boolean> {
   const [c] = a.cartao_id ? await tx`select ${colunasDaDecisao(tx)}, (select u.nome from usuario u where u.escritorio_id = c.escritorio_id and u.id = c.decidido_por) as quem from cartao_aprovacao c where c.id = ${a.cartao_id}` : []
   if (!c || decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, a.chaves)) return false
   const admins = await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null order by id`
@@ -53,7 +54,7 @@ export async function avisarAprovacaoAConferir(tx: Tx, a: { escritorio_id: strin
   await avisarPessoas(tx, {
     escritorio_id: a.escritorio_id, id: `aprovacao-a-conferir:${a.cartao_id}`, para: admins.map((x) => x.id as string), cliente_id: a.cliente_id, setor: a.setor,
     titulo: 'Um ato está no órgão, e a aprovação dele precisa ser conferida',
-    corpo: `${a.nome}${cli ? `, de ${cli.nome as string}` : ''}: o órgão tem o envio${a.numero ? ` (${a.numero})` : ''}, e o selo da aprovação não confere com nenhuma chave em uso. A chave que assinou foi retirada, ou o cartão foi alterado. ${c.quem ? `O cartão diz que quem aprovou foi ${c.quem as string}: confirme com essa pessoa` : 'Confira quem aprovou'} se a aprovação foi legítima. Se não foi, veja com o órgão como desfazer ou retificar.`,
+    corpo: `${a.nome}${cli ? `, de ${cli.nome as string}` : ''}: ${a.incerto ? 'o órgão tem um registro deste ato' : 'o órgão tem o envio'}${a.numero ? ` (${a.numero})` : ''}, ${a.incerto ? 'sem dizer de qual envio ele é. Um dos que podem ser saiu com uma aprovação cujo selo não confere' : 'e o selo da aprovação não confere'} com nenhuma chave em uso. A chave que assinou foi retirada, ou o cartão foi alterado. ${c.quem ? `O cartão diz que quem aprovou foi ${c.quem as string}: confirme com essa pessoa` : 'Confira quem aprovou'} se a aprovação foi legítima. Se não foi, veja com o órgão como desfazer ou retificar.`,
   })
   return true
 }

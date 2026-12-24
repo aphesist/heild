@@ -105,15 +105,17 @@ O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a 
 
 **Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um, nem envia nada com o antigo. Só pergunta ao órgão pela chave do envio: se ele tinha chegado, a execução o registra e conclui; se não, a recusa se repete. As mesmas consultas dizem o que é.
 
-**O que já está no órgão precisa ser conferido.** Quem tinha a chave podia assinar uma aprovação que ninguém deu. O ato que se registra depois de a chave sair não aparece como um aprovado comum: o evento e a conclusão dizem que o selo da aprovação não confere com nenhuma chave em uso, e cada Administrador recebe um aviso de prioridade alta por ato. É assim por qualquer caminho: retomada, pedido novo, pergunta de todo dia ou captura. Os que se registraram antes de a chave sair não têm aviso (`avisado` falso): confira os decididos desde que ela pode ter vazado. `:troca` e `:troca_anterior` são as mesmas de cima:
+**O que já está no órgão precisa ser conferido.** Quem tinha a chave podia assinar uma aprovação que ninguém deu. O ato que se registra depois de a chave sair não aparece como um aprovado comum: o evento e a conclusão dizem que o selo da aprovação não confere com nenhuma chave em uso, e cada Administrador recebe um aviso de prioridade alta por ato. É assim por qualquer caminho: retomada, pedido novo, pergunta de todo dia ou captura. Se o órgão não diz de qual envio é o registro, o aviso sai para cada aprovação que pode ser a dele e não confere, e diz isso. Os que se registraram antes de a chave sair não têm aviso (`avisado` falso): confira os decididos desde que ela pode ter vazado. `:troca` e `:troca_anterior` são as mesmas de cima:
 
 ```sql
 -- Atos que estão no órgão com a aprovação assinada pela chave que saiu, e os que a Heild avisou que precisam ser conferidos.
 select c.escritorio_id, c.id as cartao_id, c.ferramenta, c.execucao_id, c.decidido_por, c.decidido_em, a.avisado from cartao_aprovacao c
 cross join lateral (select exists (select 1 from notificacao n where n.escritorio_id = c.escritorio_id and n.id = 'aprovacao-a-conferir:' || c.id) as avisado) a
 where (a.avisado or c.decidido_em >= :troca_anterior and c.decidido_em < :troca)
-  and (exists (select 1 from efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado')
-    or exists (select 1 from conexao_execucao x where x.escritorio_id = c.escritorio_id and x.cartao_id = c.id and x.tipo = 'envio' and x.situacao = 'ok'))
+  and (exists (select 1 from efeito_externo f where f.escritorio_id = c.escritorio_id and f.estado = 'confirmado'
+      and case when f.resultado ->> 'sem_autor' = 'true' then f.resultado ->> 'de_fora' = 'false' and f.resultado -> 'candidatos' @> jsonb_build_array(jsonb_build_object('cartao_id', c.id)) else f.cartao_id = c.id end)
+    or exists (select 1 from conexao_execucao x where x.escritorio_id = c.escritorio_id and x.tipo = 'envio' and x.situacao = 'ok'
+      and case when x.resposta ? 'envio' then x.resposta -> 'envio' ->> 'cartao_id' = c.id when jsonb_array_length(x.saidas) = 0 then x.cartao_id = c.id else x.saidas @> jsonb_build_array(jsonb_build_object('cartao_id', c.id)) end))
 order by a.avisado desc, c.decidido_em;
 ```
 

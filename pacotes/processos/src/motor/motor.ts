@@ -72,6 +72,8 @@ export interface Conector {
    * dúvida". Quem não sabe perguntar não implementa, e quem não conseguiu agora lança erro: nunca `null` por não saber.
    */
   consultar?(metodo: string, chave: string, opcoes: { escritorio_id: string }): Promise<Record<string, unknown> | typeof NAO_SAIU | typeof DADO_COMO_NAO_SAIDO | null>
+  /** Quando o órgão respondeu por último sobre esta chave. Quem aproveita a resposta recente, em vez de repetir a pergunta, diz a hora dela. */
+  perguntado_em?(metodo: string, chave: string, opcoes: { escritorio_id: string }): Promise<Date | null>
   /**
    * O `executar` pergunta ao órgão antes de repetir, chama `ao_sair` logo antes de mandar e cuida do prazo do envio
    * em voo. Sem isto e sem `consultar`, o que pode ter saído não se repete nem se libera: só uma pessoa resolve.
@@ -1109,7 +1111,7 @@ export class Motor {
     const aprovados = c?.status === 'editado_e_aprovado' ? c.argumentos_editados : c?.argumentos
     if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || hashDe(aprovados ?? null) !== hashDe(argumentos) || !c.decidido_por || !(c.pode_aprovar as string[]).includes(c.decidido_por))
       throw new ErroRegra('SEM_APROVACAO', `${f.nome} só sai com cartão aprovado por uma pessoa, com estes mesmos argumentos.`)
-    if (!decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, this.d.selo?.publicas)) throw new ErroRegra('CARTAO_SEM_SELO', `${f.nome}: a decisão do cartão não foi assinada pela API. Não executo; peça de novo.`)
+    if (!decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, this.d.selo?.publicas)) throw new ErroRegra('CARTAO_SEM_SELO', `${f.nome}: a decisão do cartão não tem selo que confira com as chaves em uso. Não executo; peça de novo.`)
     const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
     if (passo?.tipo !== 'aprovacao' || !comoPreparado(c, preparado(passo, s)))
       throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: o cartão aprovado não é o que a execução preparou.`)
@@ -1530,6 +1532,7 @@ export class Motor {
     let nada = false
     let prova = false
     let perguntado: Date | null = null
+    const perguntadoEm = async () => (await conector?.perguntado_em?.(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })) ?? new Date()
     let daPorta: unknown = null
     let parou = false
     /**
@@ -1547,7 +1550,7 @@ export class Motor {
         const r = await conector.consultar(e.passo.metodo, e.chave, { escritorio_id: job.escritorio_id })
         nada = naoSaiu(r)
         prova = provaQueNaoSaiu(r)
-        perguntado = new Date()
+        perguntado = await perguntadoEm()
         if (r && !nada) {
           resposta = r
           achado = true
@@ -1561,7 +1564,7 @@ export class Motor {
           if (saiu) return
           try {
             // Quem pergunta dentro do `executar` só chama a porta depois de o órgão não mostrar nada.
-            if (conector.pergunta_antes && e.incerto) perguntado ??= new Date()
+            if (conector.pergunta_antes && e.incerto) perguntado ??= await perguntadoEm()
             exigirDecisao(perguntado ?? new Date())
             await this.abrirPorta(job, e, prova, teto_ms)
             saiu = true
@@ -1679,7 +1682,9 @@ export class Motor {
       const quem = r.achado ? await donoDoQueChegou(tx, { resposta: r.resposta, controle: c, eu: e.eu, marca: e.passo.marca }) : { dono: e.eu }
       // O que chegou fica registrado como de quem enviou, e ninguém ganha recibo do que não enviou.
       // O que se registra em nome de um pedido leva junto se a aprovação dele ainda se garante: a chave que a assinou pode ter sido retirada.
-      const a_conferir = quem.dono !== null && (await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: quem.dono.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado) }))
+      const a_conferir = quem.dono !== null && (await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: quem.dono.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: 'sem_prova' in quem }))
+      // Sem saber de qual é, vale conferir a aprovação de cada um que pode ser.
+      if (quem.dono === null && !quem.de_fora) for (const x of candidatosDe(c)) await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: x.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: true })
       const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}), ...(a_conferir ? { aprovacao_a_conferir: true } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null }
       const { execucao_id, cartao_id, argumentos_hash } = quem.dono ?? e.eu
       await tx`update efeito_externo set estado = 'confirmado', resultado = ${tx.json(guardado as never)}, execucao_id = ${execucao_id}, cartao_id = ${cartao_id}, argumentos_hash = ${argumentos_hash} where chave = ${e.chave}`

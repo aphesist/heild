@@ -77,6 +77,32 @@ describe('selo da decisão', () => {
     expect(h.sped.envios).toBe(envios)
   })
 
+  it('o órgão não diz de qual pedido é: a aprovação de cada um que pode ser é conferida, e o aviso diz que não se sabe', async () => {
+    const x = await comCartao()
+    const executar = h.sped.executar
+    h.sped.semMarca = true
+    h.sped.executar = async (...a) => {
+      h.sped.executar = executar
+      await admin.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`
+        await tx`update cartao_aprovacao set selo_decisao = 'AAAA' where id = ${x.cartao_id}`
+      })
+      // Um pedido de antes deste foi dado como não enviado: o que o órgão tem pode ser o dele.
+      await admin`update efeito_externo set resultado = jsonb_set(resultado, '{desistidos}', ${admin.json([{ execucao_id: 'ex-de-antes', cartao_id: null, argumentos_hash: 'outro' }] as never)}) where escritorio_id = ${x.s.esc} and execucao_id = ${x.execucao_id}`
+      await executar.apply(h.sped, a)
+      throw new Error('Tempo esgotado.')
+    }
+    try {
+      await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })
+      await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'concluida')
+    } finally {
+      h.sped.semMarca = false
+    }
+    expect((await admin`select resultado from efeito_externo where escritorio_id = ${x.s.esc} and execucao_id = ${x.execucao_id}`)[0]!.resultado).toMatchObject({ sem_autor: true, de_fora: false })
+    const avisos = await admin`select id, prioridade, corpo from notificacao where escritorio_id = ${x.s.esc} and id like 'aprovacao-a-conferir:%'`
+    expect([...avisos]).toEqual([{ id: `aprovacao-a-conferir:${x.cartao_id}`, prioridade: 'alta', corpo: expect.stringMatching(/sem dizer de qual envio ele é\. Um dos que podem ser saiu com uma aprovação cujo selo não confere.*quem aprovou foi Ana/) }])
+  })
+
   it('o par trocado com um envio parado: pergunta ao órgão pela chave; se chegou, conclui; se não, para sem enviar', async () => {
     for (const chegou of [true, false]) {
       const x = await comCartao()
