@@ -8,7 +8,7 @@ fecha o acesso até uma pessoa do setor dizer que não é. `DUVIDA` é o que fec
 import csv
 import re
 
-from .campos import _CNPJ_NO_TEXTO, _LINHA_DIGITAVEL, cpf_valido, simples
+from .campos import _CNPJ_NO_TEXTO, _LINHA_DIGITAVEL, cnpj_valido, cpf_valido, normalizar_cnpj, simples
 
 DUVIDA = "duvida"
 LINHA_MAXIMA = 400
@@ -411,6 +411,32 @@ CURTO_DE_CPF = re.compile(r"(?<![\d.,/-])(\d{1,2}\.?\d{3}\.?\d{3}-?\d{2})(?!\d|[
 MAIOR_QUE_CPF = re.compile(r"\d{12,}|(?<!\d)(?:\d{4} ){10}\d{4}(?!\d)|(?<!\d)\d{2} ?\. ?\d{3} ?\. ?\d{3} ?/ ?\d{4} ?- ?\d{2}(?!\d)")
 
 
+# Sem rótulo, a letra que o OCR pôs no lugar de um algarismo só vale se o dígito verificador fecha: `390.533.447-O5`.
+LETRAS_DE_OCR = {"o": "0", "d": "0", "u": "0", "q": "09", "i": "1", "l": "1", "|": "1", "!": "1", "z": "2", "s": "5", "g": "69", "b": "68"}
+ONZE_TROCADO = re.compile(r"(?=(?<!\d)(?<!\d[.,/-])([\doduqil|!zsgb](?:[ .\-/]{0,3}[\doduqil|!zsgb]){10})(?!\d)(?![.,/-]\d))")
+# O rótulo com o número pela metade ou escondido: `CPF final 447-05`, `CPF ***.***.447-05`, `CPF n. 447-05`.
+PELA_METADE = re.compile(r"[\W_]*(?:(?:final|finais|fim|terminad[oa]|terminando|ultimos|digitos|parcial|em|com|n|no|nro|num|numero|sob|do|da|titular)\b[\W_]*){0,5}(?<!\w)([*#•x.\-\s]*\d[\d*#•x.\-]*)(?![\d/%º°ª]|,\d|\s*%)")
+# A planilha come o zero da frente: `Joao Pereira 1234567890 2.150,00`.
+SEM_O_ZERO = re.compile(r"(?<![\w.,/-])(\d{9,10}|\d{1,2}\.\d{3}\.\d{3}-\d{2})(?![\w/]|[.,-]\d)")
+
+
+def _trocado(s: str) -> bool:
+    """Com cada letra lida como o algarismo a que se parece, é um CPF?"""
+    n = re.sub(r"[ .\-/]", "", s)
+    if not 7 <= sum(c.isdigit() for c in n) < 11 or not _como_cpf(s):
+        return False
+    opcoes = [""]
+    for c in n:
+        opcoes = [x + d for x in opcoes for d in LETRAS_DE_OCR.get(c, c)]
+    return any(cpf_valido(x) for x in opcoes)
+
+
+def _sem_cnpj(m) -> str:
+    """Só sai o CNPJ de dígito verificador certo: `PIX39053344705` tem a forma de um alfanumérico, e é o CPF de alguém."""
+    c = normalizar_cnpj(m[0])
+    return " # " if cnpj_valido(m[0]) and not (re.search(r"[A-Z]", c[:3]) and c[3:].isdigit() and cpf_valido(c[3:])) else m[0]
+
+
 def _como_cpf(s: str) -> bool:
     """Os onze vêm juntos, partidos onde o CPF se parte (3, 6 e 9), ou um a um, como nos quadrinhos do formulário?"""
     grupos = [len(g) for g in re.split(r"[\W_]+", s) if g]
@@ -429,8 +455,10 @@ def achar_cpf(corrido: str) -> bool:
     if CPF_ESCRITO.search(corrido):
         return True
     s = re.sub(r"[\u2010-\u2015\u2212]", "-", corrido)
-    s = MAIOR_QUE_CPF.sub(" # ", _CNPJ_NO_TEXTO.sub(" # ", _LINHA_DIGITAVEL.sub(" # ", s).upper()).lower())
+    s = MAIOR_QUE_CPF.sub(" # ", _CNPJ_NO_TEXTO.sub(_sem_cnpj, _LINHA_DIGITAVEL.sub(" # ", s).upper()).lower())
     if SO_ESTRELA.search(s) or any(_como_cpf(m[1]) and cpf_valido(re.sub(r"\D", "", m[1])) for m in ONZE.finditer(s)):
+        return True
+    if any(_trocado(m[1]) for m in ONZE_TROCADO.finditer(s)):
         return True
     for r in ROTULO_CPF.finditer(s):
         perto = s[r.end() : r.end() + 70]
@@ -442,6 +470,8 @@ def achar_cpf(corrido: str) -> bool:
             return True
         # A planilha come o zero da frente.
         if any(m.start() <= 30 and cpf_valido(re.sub(r"\D", "", m[1]).zfill(11)) for m in CURTO_DE_CPF.finditer(perto)):
+            return True
+        if (m := PELA_METADE.match(perto)) and sum(c.isdigit() for c in m[1]) >= 2:
             return True
     return False
 
@@ -456,6 +486,8 @@ def achar_pessoa(texto: str, tipo) -> str | None:
     if achar_cpf(corrido) or re.search(r"<cpf>\s*\d", texto, re.I):
         return "cpf"
     gente = [l for l in ls if _de_gente(l)]
+    if any(_com_valor(l) and any(cpf_valido(re.sub(r"\D", "", m[1]).zfill(11)) for m in SEM_O_ZERO.finditer(l)) and _pode_ser_gente(SEM_O_ZERO.sub(" ", l)) for l in ls):
+        return "cpf"
     soltos = sum(1 for l in ls if re.fullmatch(rf"\W*{VALOR}\W*", l))
     if sum(1 for l in gente if _com_valor(l)) >= 2 or (soltos >= 2 and sum(1 for l in gente if not re.search(r"\d", l)) >= 2):
         return "lista_de_pessoas"

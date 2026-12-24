@@ -34,7 +34,7 @@ export const LeituraEsquema = z.object({
   /** Qualquer sinal de uma pessoa física ou de relação de trabalho. Não fecha nada à equipe: só impede que o `tipo` valha sozinho para o acesso parcial do cliente. */
   sinal_de_pessoa: z.enum(['cpf', 'lista_de_pessoas', 'vocabulario']).nullable(),
   /** O que do arquivo não foi lido com certeza. Vazio: leu tudo. */
-  faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'anotacao', 'texto_cortado'])).max(10),
+  faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'anotacao', 'texto_cortado', 'texto_oculto'])).max(10),
   campos: z.object({
     cnpjs: z.array(z.string().regex(/^[0-9A-Z]{12}\d{2}$/)).max(20),
     cpfs: z.array(z.string().regex(/^\d{11}$/)).max(20),
@@ -43,7 +43,7 @@ export const LeituraEsquema = z.object({
     data_emissao: Data.nullable(),
     valor_centavos: z.number().int().nullable(),
     /** Por que uma pessoa precisa conferir o valor do papel. Nulo: ele está provado. */
-    valor_conferir: z.enum(['mais_de_um_valor', 'rotulo_generico', 'outra_moeda']).nullable(),
+    valor_conferir: z.enum(['mais_de_um_valor', 'rotulo_generico', 'outra_moeda', 'leitura_incerta']).nullable(),
     codigo_barras: z.string().regex(/^\d{44,48}$/).nullable(),
     numero: z.string().max(60).nullable(),
   }),
@@ -56,6 +56,8 @@ export const LeituraEsquema = z.object({
       inicio: Data.nullable(),
       fim: Data.nullable(),
       saldo_final_centavos: z.number().int().nullable(),
+      /** Parte da página é imagem: podem faltar lançamentos. */
+      parte_em_imagem: z.boolean().default(false),
       /** Nenhum saldo do arquivo diz se é positivo ou negativo: sem isso, a conta negativa parece positiva. */
       saldo_sem_sinal: z.boolean().default(false),
       /** O saldo anterior mais os lançamentos dá o saldo final? Nulo: o arquivo não traz os dois saldos, ou parte dele não foi lida. */

@@ -221,7 +221,9 @@ export async function ler(b: Base, j: JobDocumento) {
     // O tipo vale para o acesso parcial do cliente se o leitor o reconheceu no arquivo, ou se uma pessoa o disse depois de uma leitura.
     // Com qualquer sinal de pessoa física ou de relação de trabalho (`sinal_de_pessoa`), o leitor não confirma sozinho: o recibo de um acerto
     // também é um recibo. O documento segue aberto à equipe e vai para a triagem.
-    const reconheceu = Boolean(l && !talvezPessoal && !l.sinal_de_pessoa && l.tipo === tipo && l.confianca >= 0.8)
+    // Nem com o que veio de imagem, em que o OCR troca letra e algarismo, ou com texto escondido na página: a prova tem de estar à vista.
+    const legivel = l?.origem_texto !== 'ocr' && !l?.faltou.includes('texto_oculto')
+    const reconheceu = Boolean(l && legivel && !talvezPessoal && !l.sinal_de_pessoa && l.tipo === tipo && l.confianca >= 0.8)
     const tipo_confirmado = reconheceu ? 'leitor' : r.doc.extras?.tipo_confirmado === 'pessoa' && tipo === r.doc.tipo ? 'pessoa' : null
     // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
@@ -264,7 +266,7 @@ export async function ler(b: Base, j: JobDocumento) {
 async function capturaSeConfirma(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
   const i = arq.conferencia_detalhe?.identificacao
   if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || i.tipo !== 'guia' || doc.versao_de || arq.suspeita_mensagem_id || doc.arquivado_em || doc.extras?.cliente_sugerido !== undefined) return false
-  if (!l || l.faltou.length || l.pessoal || regraDoDocumento(doc)) return false
+  if (!l || l.origem_texto === 'ocr' || l.faltou.length || l.pessoal || regraDoDocumento(doc)) return false
   if (doc.tipo !== 'guia' || l.tipo !== 'guia' || l.confianca < 0.8 || l.campos.cnpjs.length >= 20) return false // 20 é o teto da leitura: pode faltar algum.
   const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
   if (!mesmoCnpj(i.cnpj, cliente?.documento) || !l.campos.cnpjs.some((x) => mesmoCnpj(x, cliente?.documento))) return false

@@ -16,6 +16,7 @@ import pytest
 
 sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
 
+import medir_extrato
 from descricoes import AMBIGUAS, MINHAS_E, MINHAS_S, RESUMOS, REVISOR_E, REVISOR_S, SALDOS
 from heild_leitor.extrato import avisos_do_extrato, ler_csv, ler_ofx, ler_texto
 
@@ -137,9 +138,10 @@ def test_pdf(conta, ordem, onde, vocabulario):
             raise AssertionError(f"{caso}: {erro}") from None
         if datas == "primeira" or vocabulario != "claro":
             continue
-        # E a regra não pode ser dura a ponto de marcar o extrato que se explica.
+        # E a regra não pode ser dura a ponto de marcar o extrato que se explica. O que fica é a linha que só fecha se a
+        # conta tiver ido abaixo de zero naquele intervalo e só nele (o último dia), com o saldo sem o menos: é igual a um sinal errado.
         if valor == "dc":
-            assert marcadas == 0, caso
+            assert marcadas <= (max(Counter(x[0] for x in ls).values()) if (conta, saldo) == ("cruza", "nada") else 0), caso
         if onde == "linha" and saldo == "dc" and abre and ordem != "dias":
             assert marcadas == 0, caso
         # Conta positiva, saldo sem sinal em cada linha: o extrato mais comum que há.
@@ -191,7 +193,7 @@ def test_csv(conta, ordem, vocabulario):
         except AssertionError as erro:
             raise AssertionError(f"{caso}: {erro}") from None
         if colunas in ("duas", "dc") and ordem != "dias" and vocabulario == "claro":
-            assert marcadas == 0, caso
+            assert marcadas <= (1 if (conta, saldo) == ("cruza", "nada") else 0), caso
 
 
 @pytest.mark.parametrize("conta", CONTAS)
@@ -822,10 +824,11 @@ FINAIS = {
 # O piso de lançamentos certos sem marca, em por cento: (os outros, com o número curto da loja, com a letra solta em toda linha).
 # A medida está em `docs/backend/entregas/BE-E2.md`. Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00: sai marcado.
 # Com o saldo anterior e saldo no corpo, é tudo: linha que a conta prova nunca é marcada.
+# Sem saldo anterior, as linhas de antes do primeiro saldo não têm conta que as cale: ali vale a cara da linha.
 PISOS = {
     **{(onde, valor, True): (100, 100, 100) for onde in ("linha", "dia", "propria") for valor in ("dc", "menos")},
-    ("linha", "dc", False): (99, 95, 97), ("dia", "dc", False): (99, 86, 93), ("propria", "dc", False): (99, 86, 93),
-    ("linha", "menos", False): (97, 94, 96), ("dia", "menos", False): (93, 86, 90), ("propria", "menos", False): (93, 86, 90),
+    ("linha", "dc", False): (99, 95, 97), ("dia", "dc", False): (93, 86, 90), ("propria", "dc", False): (99, 86, 93),
+    ("linha", "menos", False): (97, 94, 96), ("dia", "menos", False): (92, 86, 90), ("propria", "menos", False): (93, 86, 90),
     ("nada", "dc", True): (92, 0, 60), ("nada", "menos", True): (45, 0, 30),
 }
 
@@ -905,6 +908,95 @@ def test_um_caractere_estragado_em_texto_nativo(onde, valor, abre):
         assert e["saldo_final_centavos"] in (None, ls[-1][3]) and len(e["lancamentos"]) + sum(x["linhas"] for x in e["descartadas"]) >= len(ls), semente
     # Um erro em cada extrato de 20 linhas: sem saldo, o que passa é o algarismo que some sem deixar rastro (`467,20`, `67,20`).
     assert erradas <= 24, erradas
+
+
+# ---- a linha só sai sem marca quando a conta fecha com o valor e o sinal como foram lidos
+
+TROCADO = """Extrato de conta corrente
+Periodo de 01/10/2026 a 31/10/2026
+Data Historico Valor Saldo
+01/10/2026 SALDO ANTERIOR 1.000,00
+02/10/2026 TARIFA -10,00 990,00
+03/10/2026 DEPOSITO EM DINHEIRO -250,00 1.240,00
+04/10/2026 PAGAMENTO BOLETO -40,00 1.200,00
+"""
+
+
+@pytest.mark.parametrize("propria", [False, True])
+def test_o_sinal_que_a_conta_desmente_sai_marcado_e_so_ele(propria):
+    """`fecharia se` não prova nada. E a marca fica no intervalo que não fecha."""
+    texto = re.sub(r"(?m)^(\d\d/10/2026)( [^S].*,\d\d) ([\d.]+,\d\d)$", r"\1\2\n\1 SALDO DO DIA \3", TROCADO) if propria else TROCADO
+    e = ler_texto(texto)
+    assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-1000, None), (-25000, "saldo_nao_fecha"), (-4000, None)]
+
+
+def test_antes_do_primeiro_saldo_a_conta_nao_cala_ninguem():
+    texto = """Extrato de conta corrente
+Periodo de 01/10/2026 a 31/10/2026
+Data Historico Valor Saldo
+01/10/2026 PAGAMENTO BOLETO 50,00 C
+02/10/2026 PIX RECEBIDO ANA 100,00 C 1.150,00 C
+03/10/2026 TARIFA PACOTE 10,00 D 1.140,00 C
+04/10/2026 PIX RECEBIDO BIA 20,00 C 1.160,00 C
+"""
+    assert [x["conferir"] for x in ler_texto(texto)["lancamentos"]] == ["sinal_contraditorio", None, None, None]
+
+
+@pytest.mark.parametrize("dano", medir_extrato.DANOS)
+@pytest.mark.parametrize("formato", medir_extrato.FORMATOS, ids=lambda f: "-".join(map(str, f)))
+def test_o_estrago_nao_passa_calado(formato, dano):
+    """A medida do documento, em ponto menor: sinal invertido, algarismo trocado, linha comida, linha dobrada e os outros."""
+    if formato[0] == "nada" and dano not in ("nenhum", "sinal"):
+        return
+    soma = sum((medir_extrato.medir_um(formato, dano, semente)[0] for semente in range(60)), Counter())
+    if dano != "dois":
+        # Com dois estragos, o valor e o saldo podem errar juntos de um jeito que fecha: é o limite da conta.
+        assert not soma["erradas_entre_saldos"] and not soma["saldo_final_errado"], soma
+        assert not (formato[3] and soma["erradas_fora"]), soma
+    assert soma["erradas_sem_aviso_nenhum"] == soma["compensadas"] and not soma["sumiu_calada"], soma
+    if formato[3]:
+        # A marca fica no intervalo do estrago. A linha que some junta dois intervalos num só.
+        assert soma["certas_marcadas_longe"] <= soma["certas"] * (0.09 if dano in ("caractere", "comida", "dois") else 0.03), soma
+
+
+QUASE_PASSOU = [
+    ("na outra ordem que explica o arquivo tão bem quanto a escolhida, a linha não fecha", "LIQUIDACAO VANVA", """03/10/2026 ALUGUEL VATVA 295,05 D 112,87
+03/10/2026 TRANSF VARVA 10,00 D
+02/10/2026 LIQUIDACAO VANVA 50,00 D 417,92
+01/10/2026 BOLETO VAMVA 10,00 D 367,92
+01/10/2026 TRANSF VAEVA 50,00 D
+01/10/2026 TRANSF VAAVA 150,00 C
+"""),
+    ("depois do último saldo, e na outra ordem ela não fecha", "ESTORNO TARIFA VARVA", """04/10/2026 TARIFA PACOTE VANVA 10,00 D
+04/10/2026 ESTORNO TARIFA VARVA 10,00 D
+04/10/2026 CLIENTE VATVA 10,00 C 50.617,52 C
+03/10/2026 TED RECEBIDA VAMVA 267,84 C 50.607,52 C
+02/10/2026 LIQUIDACAO VAEVA 10,00 C 50.339,68 C
+01/10/2026 CLIENTE VAAVA 421,74 C 50.329,68 C
+"""),
+    ("no dia em que algo não fecha, a ordem contrária também não a prova", "LIQUIDACAO VAMVA", """05/10/2026 CONVENIO VATVA 214,77 D 50.203,11 C
+04/10/2026 LIQUIDACAO VAMVA 10,00 D
+04/10/2026 LIQUIDACAO VANVA 10,00 C
+04/10/2026 DEPOSITO VARVA 29,19 C 50.417,88 C
+03/10/2026 CLIENTE VAEVA 425,24 C 50.368,69 C
+02/10/2026 CONVENIO VAAVA 50,00 D 49.943,45 C
+"""),
+    ("a última linha se partiu e levou o saldo do dia: as vizinhas ficaram sem prova", "CLIENTE VAMVA", """01/10/2026 SALDO ANTERIOR 166,43 C
+02/10/2026 CREDITO COBRANCA VAAVA 10,00 C
+02/10/2026 PAGTO FORNECEDOR VAEVA 375,97 D
+02/10/2026 CLIENTE VAMVA 150,00 D
+02/10/2026 LIQUIDACAO VANVA 50,00 C
+02/10/2026 BOLETO VARVA 169,79 D
+02/10/2026 ESTORNO TARIFA VATVA 15U,00 C 19,33 D
+"""),
+]
+
+
+@pytest.mark.parametrize("porque,errada,linhas", QUASE_PASSOU, ids=[x[0] for x in QUASE_PASSOU])
+def test_a_linha_errada_que_uma_ordem_das_linhas_calaria(porque, errada, linhas):
+    """Saíram do sorteio de `medir_extrato.py`. Cada uma só é marcada por uma das regras de `_provar`."""
+    e = ler_texto("Extrato de conta corrente\nPeriodo de 01/10/2026 a 31/10/2026\nData Historico Valor Saldo\n" + linhas)
+    assert next(x for x in e["lancamentos"] if errada in x["descricao"])["conferir"], porque
 
 
 def test_sem_saldo_o_caractere_sozinho_antes_de_um_valor_curto_marca():

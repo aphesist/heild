@@ -173,7 +173,9 @@ def test_fatura_de_cartao_nao_vira_entrada():
 
 def test_o_saldo_prova_o_lado():
     # As colunas de crédito e débito se perdem no texto do PDF: a conta do saldo diz qual era.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 TARIFA -10,00 1.390,00") == [(-15000, None), (5000, None), (-1000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 ESTORNO 10,00 C 1.410,00") == [(-15000, None), (5000, None), (1000, None)]
+    # Se o arquivo escreve o menos, a linha sem ele é entrada, e a que a conta só fecha saindo é para uma pessoa olhar.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 TARIFA -10,00 1.390,00") == [(15000, "sem_sinal"), (5000, "leitura_incerta"), (-1000, None)]
     # Do mais novo ao mais velho, também.
     e = ler_texto("04/10/2026 PIX ENVIADO 10,00 1.390,00\n03/10/2026 PIX RECEBIDO 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
     assert _linhas(e) == [(-1000, None), (5000, None), (-15000, None)] and e["saldo_final_centavos"] == 139000
@@ -184,15 +186,18 @@ def test_o_saldo_prova_o_lado():
         assert [x[1] for x in _pdf("01/10/2026 SALDO ANTERIOR 1.000,00", f"02/10/2026 {a} 150,00 1.150,00", f"03/10/2026 {b} 50,00 1.100,00")] == ["sem_sinal"] * 2, (a, b)
     # E, se nenhuma linha confirma que o saldo sem sinal é positivo, a conta podia ser negativa: ninguém tem prova.
     assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, "sem_sinal")]
-    # Um saldo por dia: um lançamento sem lado se descobre; dois, não.
-    assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b -5,00", "02/10/2026 SALDO DO DIA 85,00") == [(-1000, None), (-500, None)]
+    # Um saldo por dia: um lançamento sem lado se descobre, se o arquivo não escreve o menos; dois, não.
+    assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b 5,00 C", "02/10/2026 SALDO DO DIA 95,00") == [(-1000, None), (500, None)]
+    # Se escreve, a linha sem ele é entrada, e a conta não a vira: o errado pode ser o valor da vizinha.
+    assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b -5,00", "02/10/2026 SALDO DO DIA 85,00") == [(1000, "sem_sinal"), (-500, "leitura_incerta")]
     assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b 5,00", "02/10/2026 SALDO DO DIA 85,00") == [(1000, "sem_sinal"), (500, "sem_sinal")]
     # O saldo existe e não fecha, nem com o sinal escrito: marca. O dia seguinte recomeça do saldo novo.
     assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 a -10,00 95,00", "03/10/2026 b 7,00 95,50", "04/10/2026 c -5,50 90,00") == [(-1000, "saldo_nao_fecha"), (700, "sem_sinal"), (-550, None)]
     # No mesmo dia e com valores iguais, as duas ordens fecham: não há prova.
     assert _pdf("02/10/2026 a 50,00 100,00", "02/10/2026 b 50,00 150,00") == [(5000, "sem_sinal"), (5000, "sem_sinal")]
-    # Um dia só, sem saldo anterior: aqui a conta fecha, por acaso, na ordem errada (o certo é +30,00).
-    assert _linhas(ler_csv("Data;Histórico;Valor;Saldo\n01/10/2026;a;20,00;160,00\n01/10/2026;b;-10,00;\n01/10/2026;c;30,00;\n01/10/2026;Saldo em conta;;120,00\n")) == [(2000, "sem_sinal"), (-1000, None), (3000, "sem_sinal")]
+    # Um dia só, sem saldo anterior: do fim para o começo, a conta fecha com os sinais como foram lidos. No outro sentido só
+    # fecharia com o 30,00 saindo, e isso não prova nada.
+    assert _linhas(ler_csv("Data;Histórico;Valor;Saldo\n01/10/2026;a;20,00;160,00\n01/10/2026;b;-10,00;\n01/10/2026;c;30,00;\n01/10/2026;Saldo em conta;;120,00\n")) == [(2000, None), (-1000, None), (3000, None)]
     # A conta fechada vale mais que a descrição e que os dois jeitos de escrever o débito.
     assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PAGTO DE CLIENTE 10,00 C 110,00") == [(1000, None)]
     # Menos a expressão fechada: o PIX recebido que sai é para uma pessoa olhar.
@@ -528,3 +533,131 @@ def test_a_marca_dagua_grande_nao_faz_do_extrato_uma_digitalizacao(tmp_path):
         assert r["faltou"] == ["pagina_de_imagem"] and r["origem_texto"] == "pdf" and r["extrato"]["saldo_final_centavos"] == 1_046_410
         assert [x["conferir"] for x in r["extrato"]["lancamentos"]] == [None, None]
     assert ler(tmp_path, montar(["texto", "marca"]), "application/pdf")[1]["origem_texto"] == "ocr"
+
+
+# ---- o que a pessoa não vê não entra como dado, e o que está na imagem não some calado
+
+def _desenhar(*passos) -> bytes:
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=A4)
+    for p in passos:
+        c.saveState(), p(c), c.restoreState()
+    c.save()
+    return b.getvalue()
+
+
+def _escrever(linhas, y=780, modo=0, cor=None, alfa=None, corpo=12, x=50):
+    def passo(c):
+        if cor:
+            c.setFillColorRGB(*cor)
+        if alfa is not None:
+            c.setFillAlpha(alfa)
+        t = c.beginText(x, y)
+        t.setFont("Helvetica", corpo, leading=20), t.setTextRenderMode(modo)
+        for l in linhas:
+            t.textLine(l)
+        c.drawText(t)
+    return passo
+
+
+def _imagem_em(x, y, largura, altura, linhas=(".",)):
+    import io
+
+    from reportlab.lib.utils import ImageReader
+
+    return lambda c: c.drawImage(ImageReader(io.BytesIO(ex.foto(list(linhas)))), x, y, width=largura, height=altura)
+
+
+def _caixa_em(cor):
+    def passo(c):
+        c.setFillColorRGB(*cor), c.rect(40, 655, 500, 25, stroke=0, fill=1)
+    return passo
+
+
+A_VISTA = ["Extrato de conta corrente", "Periodo de 01/10/2026 a 31/10/2026", "02/10/2026 PIX RECEBIDO ANA 500,00 C", "03/10/2026 TARIFA PACOTE 35,90 D"]
+ESCONDIDA = ["04/10/2026 PIX RECEBIDO FANTASMA 9.000,00 C"]
+OCULTOS = {
+    "modo 3": [_escrever(ESCONDIDA, 660, modo=3)],
+    "modo 7": [_escrever(ESCONDIDA, 660, modo=7)],
+    "branco sobre branco": [_escrever(ESCONDIDA, 660, cor=(1, 1, 1))],
+    "quase branco": [_escrever(ESCONDIDA, 660, cor=(0.97, 0.97, 0.97))],
+    "opacidade 0": [_escrever(ESCONDIDA, 660, alfa=0)],
+    "alfa 0,06": [_escrever(ESCONDIDA, 660, alfa=0.06)],
+    "fonte 1": [_escrever(ESCONDIDA, 660, corpo=1)],
+    "fora da página": [_escrever(ESCONDIDA, 660, x=900)],
+    "da cor do fundo": [_caixa_em((0.1, 0.2, 0.5)), _escrever(ESCONDIDA, 660, cor=(0.1, 0.2, 0.5))],
+    "debaixo de uma tarja": [_escrever(ESCONDIDA, 660), _caixa_em((1, 1, 1))],
+    "branco com o mesmo texto claro por cima": [_escrever(ESCONDIDA, 660, cor=(1, 1, 1)), _escrever(ESCONDIDA, 660, alfa=0.02)],
+}
+
+
+@pytest.mark.parametrize("jeito", OCULTOS)
+def test_o_texto_que_ninguem_ve_nao_vira_lancamento(tmp_path, jeito):
+    _, r, texto = ler(tmp_path, _desenhar(_escrever(A_VISTA), *OCULTOS[jeito]), "application/pdf")
+    assert [(x["valor_centavos"], x["conferir"]) for x in r["extrato"]["lancamentos"]] == [(50_000, None), (-3_590, None)]
+    assert "texto_oculto" in r["faltou"] and "FANTASMA" not in texto and any("não aparece" in a for a in r["avisos"])
+
+
+def test_o_cpf_escondido_ainda_segura_o_papel(tmp_path):
+    """O que não se vê não entra como dado, mas quem abre o arquivo pode copiá-lo: para fechar o acesso, conta."""
+    recibo = ["Recibo", "Recebi a quantia de R$ 3.200,00"]
+    _, r, texto = ler(tmp_path, _desenhar(_escrever(recibo), _escrever([f"CPF {ex.CPF}"], 660, modo=3)), "application/pdf")
+    assert r["sinal_de_pessoa"] == "cpf" and r["campos"]["cpfs"] == [] and ex.CPF not in texto
+
+
+@pytest.mark.parametrize("jeito", ["cinza", "branco sobre tarja escura", "colorido", "fonte 5"])
+def test_o_texto_claro_que_se_ve_fica(tmp_path, jeito):
+    extra = {
+        "cinza": [_escrever(ESCONDIDA, 660, cor=(0.6, 0.6, 0.6))], "colorido": [_escrever(ESCONDIDA, 660, cor=(0.9, 0.4, 0.1))],
+        "branco sobre tarja escura": [_caixa_em((0.1, 0.2, 0.5)), _escrever(ESCONDIDA, 660, cor=(1, 1, 1))], "fonte 5": [_escrever(ESCONDIDA, 660, corpo=5)],
+    }[jeito]
+    _, r, _ = ler(tmp_path, _desenhar(_escrever(A_VISTA), *extra), "application/pdf")
+    assert [x["valor_centavos"] for x in r["extrato"]["lancamentos"]] == [50_000, -3_590, 900_000] and r["faltou"] == [] and r["origem_texto"] == "pdf"
+
+
+@pytest.mark.parametrize("grau", [90, 180, 270])
+def test_a_pagina_virada_nao_esconde_o_texto(tmp_path, grau):
+    import io
+
+    from reportlab.pdfgen import canvas
+
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=(595, 842) if grau == 180 else (842, 595))
+    c.setPageRotation(grau)
+    c.translate(*{90: (595, 0), 180: (595, 842), 270: (0, 842)}[grau]), c.rotate(grau)
+    _escrever(A_VISTA, y=500)(c)
+    c.save()
+    _, r, texto = ler(tmp_path, b.getvalue(), "application/pdf")
+    assert r["faltou"] == [] and r["origem_texto"] == "pdf" and "TARIFA PACOTE 35,90 D" in texto
+
+
+def test_icone_pequeno_nao_faz_do_pdf_uma_digitalizacao(tmp_path):
+    """Trinta ícones, 18% da área, um deles por cima de cada linha."""
+    icones = [_imagem_em(20 + 95 * (i % 6), 60 + 150 * (i // 6), 55, 55) for i in range(30)]
+    for passos in ([_escrever(A_VISTA), *icones], [*icones, _escrever(A_VISTA)]):
+        _, r, _ = ler(tmp_path, _desenhar(*passos), "application/pdf")
+        assert r["origem_texto"] == "pdf" and [x["conferir"] for x in r["extrato"]["lancamentos"]] == [None, None] and "pagina_de_imagem" not in r["faltou"]
+
+
+def test_meia_pagina_em_imagem_diz_que_pode_faltar_lancamento(tmp_path):
+    embaixo = ["04/10/2026 PIX RECEBIDO BIA 70,00 C", "05/10/2026 TARIFA 9,00 D"]
+    com_saldo = [*A_VISTA[:2], "01/10/2026 SALDO ANTERIOR 1.000,00 C", "02/10/2026 PIX RECEBIDO ANA 500,00 C 1.500,00 C"]
+    _, r, _ = ler(tmp_path, _desenhar(_escrever(com_saldo), _imagem_em(0, 0, 595, 400, embaixo)), "application/pdf")
+    e = r["extrato"]
+    assert e["parte_em_imagem"] is True and "Parte da página é imagem: podem faltar lançamentos" in r["avisos"]
+    # O que está na imagem pode mudar o saldo.
+    assert e["saldo_final_centavos"] is None and len(e["lancamentos"]) == 1
+    _, r, _ = ler(tmp_path, _desenhar(_escrever(com_saldo)), "application/pdf")
+    assert r["extrato"]["parte_em_imagem"] is False and r["extrato"]["saldo_final_centavos"] == 150_000
+
+
+def test_o_valor_da_guia_lida_de_imagem_sai_em_duvida(tmp_path):
+    _, r, _ = ler(tmp_path, ex.foto(ex.GUIA), "image/png")
+    assert r["origem_texto"] == "ocr" and r["tipo"] == "guia" and r["campos"]["valor_centavos"] == 123_456 and r["campos"]["valor_conferir"] == "leitura_incerta"
+    _, r, _ = ler(tmp_path, ex.pdf(ex.GUIA), "application/pdf")
+    assert r["origem_texto"] == "pdf" and r["campos"]["valor_conferir"] is None

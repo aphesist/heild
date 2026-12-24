@@ -60,59 +60,13 @@ def _miniatura(imagem, pasta: str) -> bool:
 
 # Logotipo, código de barras e QR somam menos que isto da página. Mais que isto pode ter texto que o PDF não traz escrito.
 AREA_DE_IMAGEM = 0.1
-
-
-def _so_imagem(pagina) -> bool:
-    """As imagens da página, somadas, cobrem o bastante para ter texto nelas? A digitalização em tiras é uma imagem só."""
-    import pypdfium2.raw as crua
-
-    l, a = pagina.get_size()
-    soma = 0.0
-    try:
-        # Dentro de um grupo, a posição é a do grupo: conta a área dele inteiro.
-        for o in pagina.get_objects(max_depth=1):
-            if o.type == crua.FPDF_PAGEOBJ_IMAGE or (o.type == crua.FPDF_PAGEOBJ_FORM and _tem_imagem(o.raw)):
-                e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
-                soma += max(0.0, min(d, l) - max(e, 0.0)) * max(0.0, min(c, a) - max(b, 0.0))
-                if soma >= AREA_DE_IMAGEM * l * a:
-                    return True
-    except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
-        return True
-    return False
-
-
-def _tem_imagem(grupo, fundo: int = 0) -> bool:
-    import pypdfium2.raw as crua
-
-    if fundo > 5:
-        return True
-    for i in range(crua.FPDFFormObj_CountObjects(grupo)):
-        o = crua.FPDFFormObj_GetObject(grupo, i)
-        tipo = crua.FPDFPageObj_GetType(o)
-        if tipo == crua.FPDF_PAGEOBJ_IMAGE or (tipo == crua.FPDF_PAGEOBJ_FORM and _tem_imagem(o, fundo + 1)):
-            return True
-    return False
-
-
-def _invisivel(texto) -> bool:
-    """O texto está na página e não se vê: no modo invisível (ou só de recorte), ou pintado com tinta transparente."""
-    import ctypes
-
-    import pypdfium2.raw as crua
-
-    modo = crua.FPDFTextObj_GetTextRenderMode(texto)
-    cores = {crua.FPDF_TEXTRENDERMODE_FILL: ["Fill"], crua.FPDF_TEXTRENDERMODE_STROKE: ["Stroke"], crua.FPDF_TEXTRENDERMODE_FILL_STROKE: ["Fill", "Stroke"]}.get(modo)
-    if cores is None:
-        return True
-    for cor in cores:
-        r, g, b, alfa = (ctypes.c_uint(255) for _ in range(4))
-        if not getattr(crua, f"FPDFPageObj_Get{cor}Color")(texto, r, g, b, alfa) or alfa.value > TINTA_MINIMA:
-            return False
-    return True
-
-
-# De 0 a 255: abaixo disto a tinta não se vê no papel.
-TINTA_MINIMA = 12
+# A imagem menor que isto nos dois lados é ícone, e trinta deles não fazem uma digitalização. Só contam se, juntos, cobrem
+# boa parte da página: há scanner que grava a página em quadradinhos.
+LADO_DE_ICONE, AREA_DE_ICONES = 0.2, 0.4
+# De 0 a 255: abaixo disto a tinta não se vê no papel. E o quanto a página tem de mudar, sem o texto, para ele estar à vista.
+TINTA_MINIMA, CONTRASTE = 38, 28
+# Em pontos. A letra menor que isto não se lê.
+LETRA_MINIMA = 3.0
 
 
 def _vezes(a, b):
@@ -120,56 +74,199 @@ def _vezes(a, b):
     return (a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5])
 
 
-def _na_ordem(pagina):
-    """`(objeto, matriz)` do que a página desenha, na ordem, com o que está dentro dos grupos no lugar do grupo."""
+def _matriz(o):
     import pypdfium2.raw as crua
 
-    def abrir(quantos, qual, m, fundo):
+    g = crua.FS_MATRIX()
+    if not crua.FPDFPageObj_GetMatrix(o, g):
+        raise ValueError
+    return (g.a, g.b, g.c, g.d, g.e, g.f)
+
+
+def _na_ordem(pagina):
+    """`(objeto, matriz, grupo)` do que a página desenha, na ordem, com o que está dentro dos grupos no lugar do grupo."""
+    import pypdfium2.raw as crua
+
+    def abrir(quantos, qual, m, dono, fundo):
         for i in range(quantos):
             o = qual(i)
             if crua.FPDFPageObj_GetType(o) != crua.FPDF_PAGEOBJ_FORM:
-                yield o, m
+                yield o, m, dono
             elif fundo > 5:
                 raise RecursionError
             else:
-                g = crua.FS_MATRIX()
-                if not crua.FPDFPageObj_GetMatrix(o, g):
-                    raise ValueError
-                yield from abrir(crua.FPDFFormObj_CountObjects(o), lambda i, o=o: crua.FPDFFormObj_GetObject(o, i), _vezes((g.a, g.b, g.c, g.d, g.e, g.f), m), fundo + 1)
+                yield from abrir(crua.FPDFFormObj_CountObjects(o), lambda i, o=o: crua.FPDFFormObj_GetObject(o, i), _vezes(_matriz(o), m), o, fundo + 1)
 
-    return abrir(crua.FPDFPage_CountObjects(pagina.raw), lambda i: crua.FPDFPage_GetObject(pagina.raw, i), (1, 0, 0, 1, 0, 0), 0)
+    return abrir(crua.FPDFPage_CountObjects(pagina.raw), lambda i: crua.FPDFPage_GetObject(pagina.raw, i), (1, 0, 0, 1, 0, 0), None, 0)
 
 
-def _texto_a_vista(pagina) -> bool:
-    """
-    O texto da página é o que se vê? O de uma digitalização, posto pelo programa do scanner, vem invisível ou debaixo da
-    imagem, inteira ou em tiras, e é de OCR. O extrato do banco com uma marca-d'água grande tem o texto escrito por cima
-    dela, e o logotipo posto depois do texto não esconde nada.
-    """
+def _caixa(o, m):
+    """`(esquerda, baixo, direita, alto)` do objeto na página, ou None se ele não ocupa lugar."""
     import ctypes
 
     import pypdfium2.raw as crua
 
-    e0, b0, d0, c0 = pagina.get_mediabox()
-    letras, soma = 0, 0.0
+    e, b, d, c = (ctypes.c_float() for _ in range(4))
+    if not crua.FPDFPageObj_GetBounds(o, e, b, d, c):
+        return None
+    xs, ys = zip(*[(x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]) for x in (e.value, d.value) for y in (b.value, c.value)])
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _tinta(o):
+    """`(o mais claro, o mais escuro, a opacidade)` com que o texto é pintado, de 0 a 255; None se ele não é pintado."""
+    import ctypes
+
+    import pypdfium2.raw as crua
+
+    cores = {crua.FPDF_TEXTRENDERMODE_FILL: ["Fill"], crua.FPDF_TEXTRENDERMODE_STROKE: ["Stroke"], crua.FPDF_TEXTRENDERMODE_FILL_STROKE: ["Fill", "Stroke"]}.get(crua.FPDFTextObj_GetTextRenderMode(o))
+    if cores is None:
+        return None
+    claros, forca = [], 0
+    for cor in cores:
+        r, g, b, alfa = (ctypes.c_uint(255) for _ in range(4))
+        if not getattr(crua, f"FPDFPageObj_Get{cor}Color")(o, r, g, b, alfa):
+            # Padrão ou outra cor que não se sabe: o desenho é que diz.
+            return 255, 0, 255
+        claros.append((r.value + g.value + b.value) / 3)
+        forca = max(forca, alfa.value)
+    return max(claros), min(claros), forca
+
+
+class Pagina:
+    """O que a página mostra: o texto escrito à vista, o que ficou de fora por não se ver, e quanto dela é imagem."""
+
+    def __init__(self, texto: str):
+        # `oculto`: havia texto que não se vê, e ele saiu. `de_scanner`: o texto que não se vê está na imagem, e veio de OCR.
+        # `imagem`: a página tem imagem bastante para ter texto nela. `parte`: e essa imagem não é o fundo do texto.
+        # `parte_embaixo`: ela vai além da última linha escrita.
+        self.texto, self.oculto, self.de_scanner, self.imagem, self.parte, self.parte_embaixo = texto, False, False, False, False, False
+
+
+def _olhar(doc, i: int, pagina, texto: str) -> Pagina:
     try:
-        for o, m in _na_ordem(pagina):
-            tipo = crua.FPDFPageObj_GetType(o)
-            if tipo == crua.FPDF_PAGEOBJ_TEXT:
-                letras += 1
-                if _invisivel(o):
-                    return False
-            elif tipo == crua.FPDF_PAGEOBJ_IMAGE and letras:
-                e, b, d, c = (ctypes.c_float() for _ in range(4))
-                if not crua.FPDFPageObj_GetBounds(o, e, b, d, c):
-                    return False
-                xs, ys = zip(*[(x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]) for x in (e.value, d.value) for y in (b.value, c.value)])
-                soma += max(0.0, min(max(xs), d0) - max(min(xs), e0)) * max(0.0, min(max(ys), c0) - max(min(ys), b0))
-                if soma >= AREA_DE_IMAGEM * (d0 - e0) * (c0 - b0):
-                    return False
-        return letras > 0
-    except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
-        return False
+        return _olhar_de_perto(doc, i, pagina, texto)
+    except Exception:  # noqa: BLE001 — se não dá para saber o que se vê, nada ali vale como escrito
+        r = Pagina(texto)
+        r.de_scanner = r.imagem = r.parte = r.parte_embaixo = True
+        return r
+
+
+def _olhar_de_perto(doc, i: int, pagina, texto: str) -> Pagina:
+    import ctypes
+
+    import pypdfium2.raw as crua
+    from PIL import ImageChops
+
+    r = Pagina(texto)
+    e0, b0, d0, c0 = pagina.get_mediabox()
+    area = max(1.0, (d0 - e0) * (c0 - b0))
+    dentro = lambda c: (max(c[0], e0), max(c[1], b0), min(c[2], d0), min(c[3], c0))
+    tamanho = lambda c: max(0.0, c[2] - c[0]) * max(0.0, c[3] - c[1])
+    letras, imagens, tampas, conta = [], [], [], 0
+    for n, (o, m, _) in enumerate(_na_ordem(pagina)):
+        tipo, caixa = crua.FPDFPageObj_GetType(o), _caixa(o, m)
+        conta += 1
+        if tipo == crua.FPDF_PAGEOBJ_TEXT:
+            letras.append((n, o, m, caixa))
+        elif caixa is not None:
+            caixa = dentro(caixa)
+            if tipo == crua.FPDF_PAGEOBJ_IMAGE:
+                imagens.append(caixa)
+            # O que se desenha depois do texto pode tapá-lo.
+            if letras and tamanho(caixa) > 60:
+                tampas.append((n, caixa))
+        if conta > 200_000:
+            raise ValueError
+    grandes = [c for c in imagens if c[2] - c[0] >= LADO_DE_ICONE * (d0 - e0) or c[3] - c[1] >= LADO_DE_ICONE * (c0 - b0)]
+    if sum(map(tamanho, imagens)) >= AREA_DE_ICONES * area:
+        grandes = imagens
+    r.imagem = sum(map(tamanho, grandes)) >= AREA_DE_IMAGEM * area
+    if not texto.strip():
+        return r
+
+    escala = min(2.0, (PIXELS / 4 / area) ** 0.5)
+
+    def sem(quais):
+        """A página como está no arquivo, sem estes textos. O arquivo não muda."""
+        outra = doc[i]
+        for n, (o, _, dono) in enumerate(list(_na_ordem(outra))):
+            if n in quais:
+                (crua.FPDFFormObj_RemoveObject(dono, o) if dono else crua.FPDFPage_RemoveObject(outra.raw, o)) or _nao_deu()
+        return outra
+
+    desenho = lambda p: p.render(scale=escala, grayscale=True).to_pil().convert("L")
+    inteira = desenho(pagina)
+
+    def na_tela(caixa):
+        x, y, pontos = ctypes.c_int(), ctypes.c_int(), []
+        for a, b in ((caixa[0], caixa[1]), (caixa[2], caixa[3]), (caixa[0], caixa[3]), (caixa[2], caixa[1])):
+            crua.FPDF_PageToDevice(pagina.raw, 0, 0, inteira.width, inteira.height, 0, a, b, x, y)
+            pontos.append((x.value, y.value))
+        xs, ys = zip(*pontos)
+        return max(0, min(xs) - 1), max(0, min(ys) - 1), min(inteira.width, max(xs) + 2), min(inteira.height, max(ys) + 2)
+
+    def sem_mudanca(quais):
+        """Destes textos, os que a página não perde quando eles saem dela."""
+        falta = ImageChops.difference(inteira, desenho(sem({n for n, *_ in quais})))
+        parados = set()
+        for n, _, _, caixa in quais:
+            tela = na_tela(caixa) if caixa else (0, 0, 0, 0)
+            if tela[2] <= tela[0] or tela[3] <= tela[1] or falta.crop(tela).getextrema()[1] < CONTRASTE:
+                parados.add(n)
+        return parados
+
+    ocultos, suspeitos = set(), []
+    tampas = sorted(tampas, key=lambda x: -tamanho(x[1]))[:300]
+    for n, o, m, caixa in letras:
+        tinta, corpo = _tinta(o), ctypes.c_float()
+        dele = _vezes(_matriz(o), m)
+        crua.FPDFTextObj_GetFontSize(o, corpo)
+        if tinta is None or tinta[2] <= TINTA_MINIMA or caixa is None or abs(corpo.value) * (dele[2] ** 2 + dele[3] ** 2) ** 0.5 < LETRA_MINIMA:
+            ocultos.add(n)
+        elif tinta[0] > 200 or tinta[2] < 128 or any(k > n and c[0] <= (caixa[0] + caixa[2]) / 2 <= c[2] and c[1] <= (caixa[1] + caixa[3]) / 2 <= c[3] for k, c in tampas):
+            # Texto claro, fraco ou debaixo de alguma coisa: o desenho diz, e sem a ajuda do texto que estiver por cima.
+            suspeitos.append((n, o, m, caixa))
+    if suspeitos:
+        ocultos |= sem_mudanca(suspeitos)
+    a_vista = [x for x in letras if x[0] not in ocultos]
+    if a_vista:
+        ocultos |= sem_mudanca(a_vista)
+    pagina_de_texto = pagina.get_textpage()
+
+    def escreve(o) -> bool:
+        """Tem letra ou algarismo? O espaço também não se vê, e não é texto escondido."""
+        n = crua.FPDFTextObj_GetText(o, pagina_de_texto.raw, None, 0)
+        buf = ctypes.create_string_buffer(max(2, n))
+        crua.FPDFTextObj_GetText(o, pagina_de_texto.raw, ctypes.cast(buf, ctypes.POINTER(crua.FPDF_WCHAR)), n)
+        return any(c.isalnum() for c in buf.raw[:n].decode("utf-16-le", "replace"))
+
+    escondidos = [x for x in letras if x[0] in ocultos and escreve(x[1])]
+    na_imagem = lambda c: c is not None and any(g[0] <= (c[0] + c[2]) / 2 <= g[2] and g[1] <= (c[1] + c[3]) / 2 <= g[3] for g in grandes)
+    # O texto que o programa do scanner pôs sobre a imagem fica, e vale como OCR. O que não está em imagem nenhuma sai.
+    de_scanner = {x[0] for x in escondidos if r.imagem and na_imagem(x[3])}
+    r.de_scanner = bool(de_scanner)
+    if {x[0] for x in escondidos} - de_scanner:
+        r.oculto = True
+        # Sai tudo o que não se vê: de dois textos iguais no mesmo lugar, a biblioteca só mostra um, e o outro apareceria agora.
+        fora = {x[0] for x in letras if x[0] in ocultos and not (r.imagem and na_imagem(x[3]))}
+        r.texto = sem(fora).get_textpage().get_text_bounded()
+    if r.imagem:
+        # A imagem com linhas escritas de cima a baixo é o fundo delas: a marca-d'água. A outra traz o que não se leu.
+        linhas = [x[3] for x in letras if x[0] not in ocultos and x[3]]
+        soltas = []
+        for g in grandes:
+            alturas = {round((c[1] + c[3]) / 2 / 6) for c in linhas if g[0] <= (c[0] + c[2]) / 2 <= g[2] and g[1] <= (c[1] + c[3]) / 2 <= g[3]}
+            if len(alturas) * 12 < 0.4 * (g[3] - g[1]):
+                soltas.append((g, not alturas))
+        r.parte = sum(tamanho(g) for g, _ in soltas) >= AREA_DE_IMAGEM * area
+        # O logotipo do rodapé não muda o saldo: só a imagem de bom tamanho, sem linha escrita nela.
+        r.parte_embaixo = r.parte and sum(tamanho(g) for g, vazia in soltas if vazia and (not linhas or g[1] < min(c[1] for c in linhas))) >= AREA_DE_IMAGEM * area
+    return r
+
+
+def _nao_deu():
+    raise ValueError
 
 
 def _anotada(pagina) -> bool:
@@ -200,12 +297,22 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
     total = len(doc)
     if not total:
         raise NaoLeu
+    # Antes de desenhar: a biblioteca cria um formulário vazio no documento para desenhar uma anotação de texto.
+    if doc.get_formtype():
+        # O que foi preenchido no formulário não vem no texto da página.
+        faltou.add("formulario")
     partes, origem, com_ocr, tamanho = [], "nenhuma", 0, 0
     mini = False
     lidas = 0
+    partes_de_imagem, escondido = [], []
     for i in range(min(total, PAGINAS_TEXTO)):
         pagina = doc[i]
-        texto = pagina.get_textpage().get_text_bounded()
+        tudo = pagina.get_textpage().get_text_bounded()
+        vista = _olhar(doc, i, pagina, tudo)
+        texto = vista.texto
+        if vista.oculto:
+            faltou.add("texto_oculto")
+            escondido.append(tudo)
         imagem = None
 
         def desenhar(escala):
@@ -231,10 +338,14 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
             origem = "pdf"
         if len(re.sub(r"\s", "", texto)) < 20:
             faltou.add("pagina_sem_texto")
-        elif imagem is None and _so_imagem(pagina):
+        elif imagem is None and vista.imagem:
             faltou.add("pagina_de_imagem")
+        if vista.de_scanner:
             # A camada de texto do scanner também é OCR, de outro programa: os erros são os mesmos.
-            origem = origem if _texto_a_vista(pagina) else "ocr"
+            origem = "ocr"
+        # A página lida inteira por OCR traz o que está na imagem. A outra, não.
+        if vista.parte and imagem is None and not vista.de_scanner:
+            partes_de_imagem.append(vista.parte_embaixo)
         if _anotada(pagina):
             faltou.add("anotacao")
         if i == 0:
@@ -247,10 +358,9 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
     if lidas < total:
         avisos.append(f"Leu {lidas} de {total} páginas")
         faltou.add("paginas")
-    if doc.get_formtype():
-        # O que foi preenchido no formulário não vem no texto da página.
-        faltou.add("formulario")
-    return "\n\f\n".join(partes), origem, total, lidas, mini
+    if "texto_oculto" in faltou:
+        avisos.append("O arquivo tem texto que não aparece na página, e ele ficou de fora da leitura: confira")
+    return "\n\f\n".join(partes), origem, total, lidas, mini, partes_de_imagem, "\n".join(escondido)
 
 
 def _imagem(caminho: str, pasta: str, avisos: list):
@@ -322,13 +432,17 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     # O que do arquivo não foi lido com certeza: quem decide sozinho pela leitura espera uma pessoa.
     faltou: set = set()
     extrato, mini, parece_extrato = None, False, False
+    # O texto que não se vê na página não é dado, mas quem abre o arquivo pode copiá-lo: só serve para fechar o acesso.
+    escondido = ""
     if tipo == "application/pdf":
-        texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos, faltou)
+        texto, origem, paginas, lidas, mini, em_imagem, escondido = _pdf(entrada, pasta, avisos, faltou)
         campos, tipo_doc, confianca = extrair(texto)
         lido = ler_texto(texto, imagem=origem == "ocr")
         linhas = lido["com_data"] if lido else 0
         topo = simples(texto[:1500])
         pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, lido["lancamentos"] if lido else (), bool(DO_BANCO.search(topo)) and (linhas >= 1 or len(re.findall(r"(?m)^\s*\d\d[/.]\d\d\b.*,\d\d\b", texto)) >= 3))
+        if escondido and not pessoal:
+            pessoal, sinal = achar_pessoal(escondido, None, 0.0)
         if tipo_doc in ("holerite", "folha") and not pessoal:
             # A nota, o contrato e o extrato que citam a folha: o tipo é o que sobra.
             tipo_doc, confianca = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
@@ -345,6 +459,11 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         if extrato and lidas < paginas:
             # O saldo final é o da última página, que não foi lida.
             extrato["saldo_final_centavos"] = extrato["saldo_confere"] = None
+        if extrato and em_imagem:
+            extrato["parte_em_imagem"] = True
+            # O que vem depois da última linha escrita pode mudar o saldo.
+            if any(em_imagem):
+                extrato["saldo_final_centavos"] = None
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
@@ -386,6 +505,10 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         avisos.append("O arquivo parece um extrato, mas nenhum lançamento foi lido: confira")
     if campos["valor_conferir"]:
         avisos.append("O arquivo não deixa claro qual é o valor: confira")
+    elif origem == "ocr" and campos["valor_centavos"] is not None:
+        # O OCR troca um algarismo por outro, e o número continua com cara de valor.
+        campos["valor_conferir"] = "leitura_incerta"
+        avisos.append("O valor foi lido de uma imagem: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
         f.write(texto[:TETO_TEXTO])
-    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "pessoal": pessoal, "sinal_de_pessoal": sinal, "sinal_de_pessoa": achar_pessoa(texto, tipo_doc), "faltou": sorted(faltou), "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}
+    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "pessoal": pessoal, "sinal_de_pessoal": sinal, "sinal_de_pessoa": achar_pessoa(f"{texto}\n{escondido}" if escondido else texto, tipo_doc), "faltou": sorted(faltou), "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}

@@ -66,7 +66,7 @@ const PAPEIS: [string, () => Buffer][] = [
   ['comprovante.pdf', () => pdfCom(['Comprovante de transferencia Pix', 'Valor R$ 1.688,00', '05/11/2026 09:12', 'Para Mirtes Quaresma CPF ***.533.447-**', 'De MERCADINHO SOL NASCENTE LTDA', 'Descricao: salario outubro', `Ref ${++vez}`])],
 ]
 
-async function enviado(nome: string, bytes: Buffer, e: L = {}, o: { t?: string; integrante?: string } = {}) {
+async function enviado(nome: string, bytes: Buffer | undefined, e: L = {}, o: { t?: string; integrante?: string } = {}) {
   const x = await enviar(m, o.t ?? adm, nome, { ...(o.t ? {} : { cliente_id: 'c2' }), bytes, integrante: o.integrante })
   return (await pronto(certo(await ferramenta(m.app, o.t ?? adm, 'documento.registrar', { envio_id: x.envio_id, ...e }, { integrante: o.integrante })).documento_id)).id as string
 }
@@ -202,6 +202,26 @@ describe('a confirmação do tipo', () => {
       const id = await enviado('papel.pdf', pdfCom([...linhas, `Ref ${++vez}`]), { tipo: 'guia', pasta: 'Entregáveis' })
       expect(await quemVe(id), linhas[0]).toEqual(['guias', 'financeiro', 'socio', 'enviou'])
     }
+  })
+
+  it('o recibo com o CPF colado, com letra de OCR ou pela metade não chega ao login só de guias', async () => {
+    const escritas = ['PIX39053344705', 'CPF39O53344705', '39O.533.447-O5', 'REF390533447-05', 'TED39053344705', 'CPF final 447-05', 'Ana Beatriz Fontes 1234567890 3.200,00']
+    for (const escrita of escritas) {
+      const id = await enviado('recibo.pdf', pdfCom(['RECIBO', 'Recebi a quantia de R$ 3.200,00', 'Ana Beatriz Fontes', escrita, `Ref ${++vez}`]), { tipo: 'recibo', pasta: 'Entregáveis' })
+      expect(await doc(id), escrita).toMatchObject({ extras: { tipo_confirmado: null, triar: true }, arq: { leitura: { sinal_de_pessoa: 'cpf' } } })
+      expect(await quemVe(id), escrita).toEqual(CHEIOS)
+    }
+  })
+
+  it('a guia lida de uma imagem espera uma pessoa, e o valor dela sai em dúvida', async () => {
+    const id = await enviado('guia-digitalizada.pdf', undefined, { tipo: 'guia', pasta: 'Entregáveis' })
+    const d = await doc(id)
+    expect(d).toMatchObject({ tipo: 'guia', extras: { tipo_confirmado: null, triar: true }, arq: { leitura: { origem_texto: 'ocr', tipo: 'guia', campos: { valor_centavos: 123456, valor_conferir: 'leitura_incerta' } } } })
+    // Os integrantes leem `metadados`: o valor em dúvida não vai para lá.
+    expect(d.metadados?.valor_centavos).toBeUndefined()
+    expect(await quemVe(id)).toEqual(CHEIOS)
+    await equipe('documento.classificar', { documento_id: id, tipo: 'guia' })
+    expect(await quemVe(id)).toEqual(expect.arrayContaining(['guias', 'financeiro', 'socio', 'enviou']))
   })
 
   it('só vale a de uma pessoa, da equipe, com o arquivo lido; a leitura refeita não a desfaz', async () => {
