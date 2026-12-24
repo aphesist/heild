@@ -13,6 +13,7 @@
     "regra-raios": "node scripts/regra-raios.cjs",
     "regra-plural": "node scripts/regra-plural.cjs",
     "regra-corte-livre": "node scripts/regra-corte-livre.cjs",
+    "suite": "node scripts/suite.cjs",
     "typecheck": "tsc -b",
     "lint": "oxlint src",
     "preview": "vite preview"
