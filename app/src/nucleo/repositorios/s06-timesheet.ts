@@ -366,7 +366,7 @@ export const periodoDe = (i: Pick<ItemConfirmacao, 'inicio' | 'fim'>): PeriodoLi
 /**
  * A resposta vale para o que foi lido (a mesma regra dos cartões): se o período do item mudou desde a
  * leitura, ela é recusada. Na tarefa errada e na sessão longa a resposta alcança a sessão inteira:
- * a que passou do período perguntado se responde na própria sessão.
+ * a que passou do período perguntado, mesmo ainda contando, se responde na própria sessão.
  */
 export function exigirPeriodoLido(i: ItemConfirmacao, lido: PeriodoLido | undefined) {
   if (!lido) throw new ErroRegra('Diga o período que você leu no item (início e fim): a resposta vale para o que foi lido.')
@@ -374,8 +374,8 @@ export function exigirPeriodoLido(i: ItemConfirmacao, lido: PeriodoLido | undefi
   if (!igual(lido.inicio, i.inicio) || !igual(lido.fim, i.fim ?? null)) throw new ErroRegra('O período mudou: veja a pergunta de novo.')
   if ((i.tipo !== 'nao_era_esta' && i.tipo !== 'sessao_longa') || !i.sessao_ref_id || !i.fim) return
   const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
-  if (ref && !ref.substituida_por && !ref.ao_vivo && (Date.parse(ref.inicio) < Date.parse(i.inicio) || Date.parse(ref.fim) > Date.parse(i.fim)))
-    throw new ErroRegra('A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+  if (ref && !ref.substituida_por && (Date.parse(ref.inicio) < Date.parse(i.inicio) || Date.parse(ref.fim) > Date.parse(i.fim)))
+    throw new ErroRegra('O período mudou: veja a pergunta de novo. A sessão dela passou do horário perguntado: responda na própria sessão.')
 }
 
 /** Há pergunta aberta da mesma pessoa sobre algum minuto deste item. */

@@ -536,9 +536,18 @@ Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mu
 
 A mesma regra dos cartões. Quem responde um item diz o período que leu: `timesheet.confirmar` e `timesheet.descartar` com `item_id` levam `periodo` (`inicio` e `fim`), `timesheet.confirmar_lote` leva `periodos` por item (o que mudou fica de fora, com o porquê), e `itensConfirmacao.confirmar`, `.descartar` e `.confirmarLote` (por `/v1/operacoes`) levam o mesmo nas opções. Sem o período, a resposta é recusada. As telas mandam o que estavam mostrando, inclusive a gaveta aberta antes da mudança. A pergunta marcada para o lote que **cresce** volta a "pendente".
 
-Na tarefa errada e na sessão longa a resposta alcança a sessão inteira: se a sessão passou do período perguntado, o item recusa e a pessoa responde na própria sessão (que fecha o item). Sessão ainda ao vivo não entra nessa conferência. E a pergunta sobre um **lançamento** cujo horário a pessoa mudou sai da lista como recalculada; o que sobrou do horário antigo volta como "sem registro".
+Na tarefa errada e na sessão longa a resposta alcança a sessão inteira: se a sessão passou do período perguntado, mesmo ainda ao vivo, confirmar, descartar e lote recusam ("O período mudou: veja a pergunta de novo. A sessão dela passou do horário perguntado: responda na própria sessão.") e a pessoa responde na sessão, que fecha o item. E a pergunta sobre um **lançamento** cujo horário a pessoa mudou sai da lista como recalculada; o que sobrou do horário antigo volta como "sem registro".
 
 Pedir correção (`revisar_anomalia`, "corrigida") sobre sessão com contestação recusada é recusado: o item não se confirmaria nem se descartaria. A correção sai por `decidir_contestacao`, aceitando de novo com o ajuste.
+
+**Para publicar:** `periodo` obrigatório é mudança de contrato. O app e o servidor vão juntos na mesma publicação: app antigo contra servidor novo tem toda resposta de item recusada. Quem chama as ferramentas por fora (assistente, integração) precisa mandar o campo.
+
+### Limites conhecidos, para o PR seguinte
+
+- "Não era esta" sobre sessão que segue contando: assim que a sessão anda depois do clique, o item recusa e só a resposta pela sessão funciona. Uma tolerância de poucos minutos evitaria.
+- Lançamento com horário editado (09:00-10:00 para 09:20-09:50): até a derivação passar, a tela velha ainda confirma 09:00-10:00 pelo "não era esta" sobre ele e desfaz a edição. A recusa só vale quando a sessão passou do perguntado, não quando encolheu.
+- "Não era esta" sobre cronômetro rodando some sem aviso quando ele para.
+- No app, se o primeiro item marcado do lote é recusado, o lote inteiro não é enviado.
 
 ## Descartar só a pergunta aberta
 
@@ -574,7 +583,7 @@ Como a derivação cumpre:
 - A pergunta "sem registro" **encolhe ou cresce no lugar** (mesmo item, mesmo prazo). Não há vencer um item e torcer para o substituto entrar.
 - Resposta é: "não era trabalho" em item de qualquer tipo ou na sessão; "sem registro" confirmado; e item vencido no prazo. Confirmar um item **com pista de atividade** (portal e os demais) vale pelas partes confirmadas, que viram sessão: o resto volta a ser perguntado. No portal, volta como portal; nos outros não há o que derivar de novo, e o que sobrar na jornada aparece como "sem registro".
 - Item que sai por recálculo leva `resultado = 'recalculado'` e solta a chave; o mesmo começo pode ser perguntado de novo.
-- O resto de uma pergunta que já existia (inclusive do portal confirmado em parte) entra mesmo com o dia no teto (`itens_dia`) e herda o prazo dela.
+- O resto de uma pergunta que já existia (inclusive de item com pista confirmado em parte, portal ou não) entra mesmo com o dia no teto (`itens_dia`) e herda o prazo dela.
 
 O que fica de fora, por regra:
 
@@ -587,7 +596,9 @@ O que fica de fora, por regra:
 | Dia sem sessão nenhuma e sem pergunta anterior não se pergunta | Folga e ausência, como antes |
 | Confirmar só uma parte do "sem registro" responde o intervalo inteiro | Decisão da coordenação: a gaveta diz antes do botão "os outros 25 min ficam como não trabalhados", e isso fica no `resultado` do item. Vale só para `buraco` e `sem_pista`, onde não há sinal de atividade |
 
-**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento, confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha, "não era esta", contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. O esperado sai do roteiro: cada passo declara o item e a sessão respondidos, e pergunta fechada fora disso é falha, como é falha a resposta de tela velha aceita. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada. Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`), cerca de 25 s nesta máquina. Com o defeito reposto, o padrão acusa: fechar pergunta sem conferir a sessão (40 das 60 rodadas), recalculado que segura a chave (7), confirmado em parte fechando o intervalo inteiro (15) e resposta sem conferir o período (9). O teste também exige que confirmações em partes tenham sido aceitas: passo que só colhe recusa não testa nada. Os roteiros das releituras são casos com nome em `timesheet-perguntas.test.ts`.
+**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento, confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha, "não era esta" (também sobre sessão que segue contando), contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. Onde o sorteio não acha alvo (sugestão, lote, edição), o passo o cria antes. O esperado sai do roteiro: cada passo declara o item e a sessão respondidos; no lote, só entram itens de desfecho conhecido e o servidor tem de confirmar exatamente esses. Pergunta fechada fora disso é falha, como é falha a resposta de tela velha aceita. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada.
+
+Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`), cerca de 36 s nesta máquina; o teto do dia é 1, 3 ou 8. Com o defeito reposto, o padrão acusa: fechar pergunta sem conferir a sessão (51 das 60 rodadas), recalculado que segura a chave (8), confirmado em parte fechando o intervalo inteiro (42), resto de item que não é portal barrado pelo teto (11), resposta sem conferir o período (35) e resposta que alcança a sessão ainda contando (31). O teste também exige um mínimo de aceites de cada ação (partes, sugestão, lote de 2 ou mais, lançamento editado, recusas de tela velha): passo que só colhe recusa não testa nada. Os roteiros das releituras são casos com nome em `timesheet-perguntas.test.ts`.
 
 ## Mês fechado e a migração
 

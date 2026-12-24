@@ -456,8 +456,8 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   const cruzam = (a: { inicio: number; fim: number }, b: { inicio: number; fim: number }) => a.inicio < b.fim && b.inicio < a.fim
   /** A pergunta retirada, ainda no prazo, de que este trecho é resto. */
   const retirada = (n: { inicio: number; fim: number }) => retirados.find((a) => Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
-  /** O portal respondido em parte, ainda no prazo, de que este trecho é resto. */
-  const emParte = (n: { inicio: number; fim: number }) => antigos.find((a) => a.tipo === 'portal' && a.situacao === 'confirmado' && Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
+  /** O item com pista respondido em parte, ainda no prazo, de que este trecho é resto. */
+  const emParte = (n: { inicio: number; fim: number }) => antigos.find((a) => a.tipo !== 'buraco' && a.tipo !== 'sem_pista' && a.situacao === 'confirmado' && Date.parse(String(a.expira_em)) > relogio && cruzam(trechoDoItem(a), n))
   /** O resto de uma pergunta que já existia não passa pelo teto do dia e herda o prazo dela. */
   const inserir = async (n: ItemNovo, herda?: Record<string, unknown>) => {
     if (!herda && (abertos.get(n.dia) ?? 0) >= e.cfg.itens_dia) return false

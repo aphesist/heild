@@ -12,6 +12,7 @@ import { derivar, doItem, doLote, periodoDoItem, sinais } from './timesheet-ajud
  */
 
 const ESC = 'esc-andrade'
+const PASSOU = 'O período mudou: veja a pergunta de novo. A sessão dela passou do horário perguntado: responda na própria sessão.'
 const app = api()
 let adm: string
 let pessoa: string
@@ -316,7 +317,52 @@ describe('confirmar um portal em parte: o resto volta a ser perguntado', () => {
   })
 })
 
+describe('confirmar em parte um item com pista que não é portal', () => {
+  it.each(['nao_era_esta', 'sessao_longa'])('%s com o dia no teto: o resto é perguntado, com o mesmo prazo', async (tipo) => {
+    const dia = DIAS[0]!
+    await limparDia(dia)
+    await sessao(dia, '10:00', '12:00')
+    const s = await sessao(dia, '13:00', '18:00')
+    // A outra pergunta do dia (08:00-10:00) já enche o teto.
+    await feito('timesheet.configurar', { itens_dia: 1 }, adm)
+    await rodar(dia)
+    expect(await faixas(dia)).toEqual(['buraco 08:00-10:00'])
+    if (tipo === 'nao_era_esta') await feito('timesheet.nao_era_esta', { sessao_id: s })
+    else await item(dia, '13:00', '18:00', { tipo, ref: s })
+    const respondido = (await abertos(dia)).find((i) => i.o.startsWith(tipo))!
+    const [{ expira_em }] = (await banco()`select expira_em from item_confirmacao where id = ${respondido.id}`) as unknown as [{ expira_em: Date }]
+    await feito('timesheet.confirmar', { ...(await doItem(respondido.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '13:00'), fim: h(dia, '15:00') }], sobreposicao: 'manter' })
+    await rodar(dia)
+    expect(await faixas(dia)).toEqual(['buraco 08:00-10:00', 'buraco 15:00-18:00'])
+    const resto = (await abertos(dia)).at(-1)!
+    expect((await banco()`select expira_em from item_confirmacao where id = ${resto.id}`)[0]!.expira_em).toEqual(expira_em)
+    await feito('timesheet.configurar', { itens_dia: 8 }, adm)
+  })
+})
+
 describe('a resposta de uma tela desatualizada não alcança o que cresceu', () => {
+  it('a sessão ainda contando que passou do "não era esta" não sai inteira pelo item', async () => {
+    const dia = DIAS[1]!
+    await limparDia(dia)
+    const s = await sessao(dia, '09:00', '09:30')
+    await banco()`update sessao_trabalho set ao_vivo = true where id = ${s}`
+    await feito('timesheet.nao_era_esta', { sessao_id: s, sugestao: { cliente_id: 'c5', atividade_id: 'FIS-002' } })
+    const [{ id }] = (await banco()`select id from item_confirmacao where sessao_ref_id = ${s}`) as unknown as [{ id: string }]
+    const lido = await periodoDoItem(id)
+    await banco()`update sessao_trabalho set fim = ${h(dia, '11:30')} where id = ${s}`
+
+    await recusa('timesheet.descartar', { item_id: id, periodo: lido }, PASSOU)
+    await recusa('timesheet.confirmar', { item_id: id, periodo: lido, partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '09:00'), fim: h(dia, '09:30') }] }, PASSOU)
+    const lote = await feito('timesheet.confirmar_lote', { item_ids: [id], periodos: { [id]: lido } })
+    expect(lote.dados).toMatchObject({ confirmados: [], motivos: { m1: PASSOU } })
+    const g = await app.inject({ method: 'POST', url: '/v1/operacoes', headers: { authorization: `Bearer ${pessoa}`, 'idempotency-key': 'viva-descartar' }, payload: { comando: { tipo: 'operacao', operacao: 'itensConfirmacao.descartar', argumentos: [id, { periodo: lido }], ids: [] } } })
+    expect(g.statusCode, g.body).toBe(422)
+    expect((await banco()`select substituida_por from sessao_trabalho where id = ${s}`)[0]!.substituida_por).toBeNull()
+    // Pela sessão a pessoa vê o horário inteiro que está descartando.
+    await feito('timesheet.descartar', { sessao_id: s })
+    expect((await ler(id)).situacao).toBe('descartado')
+  })
+
   it('o "sem registro" que passou de 10 minutos para a tarde inteira recusa a resposta antiga', async () => {
     const dia = DIAS[4]!
     await limparDia(dia)
@@ -372,7 +418,7 @@ describe('a resposta de uma tela desatualizada não alcança o que cresceu', () 
     await feito('timesheet.nao_era_esta', { sessao_id: s })
     const [{ id }] = (await banco()`select id from item_confirmacao where sessao_ref_id = ${s}`) as unknown as [{ id: string }]
     await banco()`update sessao_trabalho set fim = ${h(dia, '19:00')} where id = ${s}`
-    await recusa('timesheet.descartar', await doItem(id), 'A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+    await recusa('timesheet.descartar', await doItem(id), PASSOU)
     await feito('timesheet.descartar', { sessao_id: s })
     expect((await ler(id)).situacao).toBe('descartado')
   })
@@ -402,7 +448,7 @@ describe('a pergunta sobre um lançamento que mudou de horário', () => {
 
     await feito('timesheet.lancamento.editar', { sessao_id: lancado, inicio: h(dia, '12:00'), fim: h(dia, '12:30') })
     // Entre a edição e a derivação, a resposta não alcança o horário novo.
-    await recusa('timesheet.confirmar', { ...(await doItem(velho!.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '14:00'), fim: h(dia, '14:30') }] }, 'A sessão deste item mudou desde a pergunta: veja e responda na própria sessão.')
+    await recusa('timesheet.confirmar', { ...(await doItem(velho!.id)), partes: [{ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'x', inicio: h(dia, '14:00'), fim: h(dia, '14:30') }] }, PASSOU)
     await rodar(dia)
     expect(await faixas(dia)).toEqual(['buraco 14:00-14:30'])
     expect(await ler(velho!.id)).toMatchObject({ situacao: 'expirado', resultado: 'recalculado' })
