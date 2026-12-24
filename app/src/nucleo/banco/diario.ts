@@ -255,7 +255,7 @@ export function voltarParte(antes: unknown, depois: unknown, atual: unknown, com
     // A coisa foi publicada, enviada, aprovada ou fechada depois da edição: nada nela volta. Num estado de tela, o que a
     // ação mudou dentro de um item de lista é do item, e a situação de quem o contém não conta.
     const doItem = como.mapas && mudou.every((k) => Array.isArray(depois[k]) && Array.isArray(antes[k]) && comId([...(antes[k] as unknown[]), ...(depois[k] as unknown[])]))
-    const ato = doItem ? undefined : atoDepois(depois, atual)
+    const ato = doItem ? undefined : atoDepois(depois, atual, antes, !!como.mapas && !grupo)
     if (ato) throw new MudouDepois(false, [], ato)
     const chaves = mudou.filter((k) => !(k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])))
     const partes = chaves.filter((k) => !NAO_E_CONTEUDO.has(k) && !igual(antes[k], depois[k]))
@@ -366,7 +366,7 @@ function voltarLista(antes: unknown[], depois: unknown[], atual: unknown[], como
     const inteiro = como.inteiro || escolhaUnica(antes.flatMap((x) => (d.has(idDe(x)) ? [[x, d.get(idDe(x))] as [unknown, unknown]] : [])))
     const total: Volta = { valor: [], voltou: 0, ficaram: [] }
     const fica = (x: unknown, saiu = false, e?: MudouDepois) => {
-      const ato = e?.ato ?? (saiu ? undefined : atoDepois(d.get(idDe(x)), x))
+      const ato = e?.ato ?? (saiu ? undefined : atoDepois(d.get(idDe(x)), x, a.get(idDe(x))))
       if (inteiro) throw e ?? new MudouDepois(saiu, [], ato)
       total.ficaram.push({ chave: idDe(x), item: x, saiu, ato, caminho: e?.caminho })
     }

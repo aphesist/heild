@@ -303,7 +303,7 @@ function voltarLinha(tx: Transacao, m: Mudanca, { inteiro, nomear, quando, acomp
     return acompanha?.[m.id] ?? nomeDoItem(linha) ?? (m.tabela === 'registro_tela' ? undefined : tabela?.regras.rotulo(linha as never))
   }
   const artigo = m.tabela === 'registro_tela' ? undefined : tabela?.regras.artigo
-  const fica = (saiu = false, porque: Partial<Sobrou> = { ato: saiu ? undefined : atoDepois(m.depois, atual) }): VoltaDaLinha => ({ voltou: 0, ficaram: [{ nome: nome(), saiu, artigo, ...porque }] })
+  const fica = (saiu = false, porque: Partial<Sobrou> = { ato: saiu ? undefined : atoDepois(m.depois, atual, m.antes) }): VoltaDaLinha => ({ voltou: 0, ficaram: [{ nome: nome(), saiu, artigo, ...porque }] })
   // O ato que fecha esta linha pode morar em outra: o tema publicado, o mês fechado.
   const fechou = fechadaPor(m, atual)
   if (atual && fechou && fechou.ato !== quando.fechadas.get(m)) return fica(false, { ato: fechou.dito })

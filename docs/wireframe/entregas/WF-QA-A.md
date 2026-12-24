@@ -256,6 +256,8 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 
 **O que a prova nova achou, além do pedido:** "faltam 1", "empresas ativas 1" e "revisões do responsável técnico 1" no BPO; "em 0 dias" no lugar de "hoje" nas obrigações; e, dentro da própria regra nova, uma pergunta reaprovada que se lia como "aprovada depois" quando alguém desfazia a segunda aprovação.
 
+**Depois do `31c7fc60`,** antes da releitura terminar: o ato consumia também o que era de outra coisa na mesma linha de estado. Marcar a guia como paga, enviar o resumo do mês e desfazer a guia recusava com "já foi enviado". Agora a situação com nome (`resumo`, `pacote`, `cct`, `previa`) vale só para o que leva o mesmo nome, e o carimbo com nome (`termo_aceito_em`) também. Cinco casos novos no `nucleo-desfazer.cjs` e um fluxo em tela no `qa-desfazer.cjs`. A regra `pisca` passou a contar por peça: acusava lista ao vivo que trocava a linha antiga pela nova (caso trazido pela WF-CRM).
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura

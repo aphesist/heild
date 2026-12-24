@@ -321,6 +321,31 @@ const dito = duas.desfazer()
       pf({ aprovada: ap('2026-11-19T10:00:00Z', 'R4') })
       ok(/Isto já foi aprovado/.test(dizer(antesDela.desfazer)) && listaBase()[0].resposta === 'R4', 'aprovada antes, mudada e aprovada de novo: a mudança não volta')
     }
+    {
+      // O ato tem de ser sobre a mesma coisa: num estado de tela moram várias, lado a lado.
+      const estado = (base) => banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.varias', valor: base }))
+      const le = () => banco.obter('registro_tela', 'prova.varias').valor
+      const grava = (patch) => repos.telas.lembrar('prova.varias', { ...le(), ...patch })
+      const outra = (nome, base, edicao, ato, voltou) => {
+        estado(base)
+        const e = anotando(() => grava(edicao), 'edição')
+        grava(ato)
+        ok(dizer(e.desfazer) === null && voltou(le()) && Object.entries(ato).every(([k, v]) => igual(le()[k], v)), `${nome}: o ato foi de outra coisa, a edição volta e o ato fica`)
+      }
+      outra('guia paga, depois o resumo enviado', { guias: {} }, { guias: { das: { paga: true } } }, { resumo: 'enviado' }, (v) => !v.guias.das)
+      outra('variável da folha, depois o pacote enviado', { variaveis: { a: 1 }, pacote: 'pendente' }, { variaveis: { a: 2 } }, { pacote: 'enviado' }, (v) => v.variaveis.a === 1)
+      outra('pergunta da consultoria, depois a CCT publicada', { perguntas: { p1: { escopo: 'a' } }, cct: 'rascunho' }, { perguntas: { p1: { escopo: 'b' } } }, { cct: 'publicado' }, (v) => v.perguntas.p1.escopo === 'a')
+      estado({ guias: {} })
+      consome('texto do resumo, depois o resumo enviado', () => grava({ resumoTexto: 'novo' }), () => grava({ resumo: 'enviado' }), le, /Isto já foi enviado/)
+      const [perfil] = repos.bpo.perfis.listar()
+      const piso = anotando(() => repos.bpo.perfis.atualizar(perfil.id, { caixa_minimo: 4321 }), 'Caixa mínimo')
+      repos.bpo.perfis.atualizar(perfil.id, { termo_aceito_em: '2026-11-19' })
+      ok(dizer(piso.desfazer) === null && banco.obter('bpo_perfil', perfil.id).caixa_minimo === perfil.caixa_minimo && banco.obter('bpo_perfil', perfil.id).termo_aceito_em === '2026-11-19', 'caixa mínimo da empresa, depois o termo de dados aceito: o caixa volta e o termo fica aceito')
+      const [t1, t2] = repos.tarefas.listar((x) => x.status === 'a_fazer')
+      const prazo = anotando(() => repos.tarefas.atualizar(t1.id, { prazo_interno: '2026-11-29' }), 'Prazo')
+      banco.transacao((tx) => tx.gravar('tarefa', { ...banco.obter('tarefa', t2.id), status: 'concluida', concluida_em: '2026-11-18T10:00:00Z' }))
+      ok(dizer(prazo.desfazer) === null && banco.obter('tarefa', t1.id).prazo_interno === t1.prazo_interno, 'prazo de uma tarefa, depois outra concluída: o prazo volta')
+    }
     const [cor1, cor2] = ['#111111', '#222222']
     consome('tema: mudar a cor, publicar e desfazer a cor', () => repos.telas.lembrar('cfg.tema.rascunho.qa', { cor: cor2 }, { cor: cor1 }), () => repos.telas.lembrar('cfg.tema.publicado.qa', { cor: cor2 }), () => banco.obter('registro_tela', 'cfg.tema.rascunho.qa').valor, /Isto já foi publicado/)
     {

@@ -498,6 +498,10 @@ const PARES = [
     await p.waitForTimeout(500)
   }, (p) => clicar(botao(p, /^Enviar resumo/), 700), 'enviado'],
 ]
+/** O contrário: o ato é de outra coisa, na mesma linha de estado, e o "Desfazer" devolve a edição. [nome, rota, edição, ato, o que prova que voltou] */
+const DE_OUTRA_COISA = [
+  ['guia paga, depois o resumo fiscal enviado', '#/painel/fiscal?cliente=c1', (p) => clicar(botao(p, 'Paga', true), 500), (p) => clicar(botao(p, /^Enviar resumo/), 700), async (p, antes) => (await p.getByRole('button', { name: 'Paga', exact: true }).count()) === antes],
+]
 /** O banco inteiro, sem o que não é conteúdo: a recusa não pode ter mudado nada. */
 const bancoInteiro = (p) => p.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k]) => /^heild:banco:/.test(k) && !/:(?:evento|sessao_trabalho|pulso\w*)$/.test(k)).sort())))
 async function provarPares() {
@@ -531,6 +535,31 @@ async function provarPares() {
       falhas.push(`${nome}: ${e.message.split('\n').slice(0, 2).join(' ').slice(0, 300)}`)
       console.log(`FALHA ${falhas.at(-1)}`)
       if (process.env.QA_PRINT) await p.screenshot({ path: path.join(process.env.QA_PRINT, `par-${nome.replace(/[^\p{L}]+/gu, '-')}.png`) })
+    }
+    await ctx.close()
+  }
+  for (const [nome, rota, editar, ato, voltou] of DE_OUTRA_COISA) {
+    if (!so.test(`→ ${nome}`)) continue
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'pt-BR', reducedMotion: 'reduce' })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(6000)
+    try {
+      await entrar(p, base)
+      await p.goto(base + rota)
+      await p.waitForTimeout(1500)
+      const antes = await p.getByRole('button', { name: 'Paga', exact: true }).count()
+      await editar(p)
+      const desfazer = await p.getByRole('button', { name: 'Desfazer', exact: true }).last().elementHandle()
+      if (await voltou(p, antes)) throw new Error('a edição não mudou a tela')
+      await ato(p)
+      await desfazer.dispatchEvent('click')
+      await p.waitForTimeout(500)
+      const texto = await p.locator('body').innerText()
+      if (/nada voltou|Nada voltou|ficou como está/.test(texto) || !(await voltou(p, antes))) throw new Error('o ato foi de outra coisa e o "Desfazer" recusou')
+      console.log(`ok    ${nome}: volta`)
+    } catch (e) {
+      falhas.push(`${nome}: ${e.message.split('\n').slice(0, 2).join(' ').slice(0, 300)}`)
+      console.log(`FALHA ${falhas.at(-1)}`)
     }
     await ctx.close()
   }

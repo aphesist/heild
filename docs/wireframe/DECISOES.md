@@ -1919,12 +1919,13 @@ Formato de cada registro:
 
 - **Decisão:** publicar, enviar, aprovar ou fechar leva a edição junto. Depois disso, o "Desfazer" da edição não mexe em nada e diz "Isto já foi publicado, então nada voltou. Para mudar, edite e publique de novo." Nunca diz que já estava como antes.
 - **Como o sistema sabe:** pela própria coisa. A situação dela virou "enviado", "aprovado" ou "fechado", ganhou o carimbo do ato, ou nasceu uma versão publicada. Quando o ato mora em outra linha (o tema publicado, o mês fechado do BPO, do Timesheet e do Financeiro), a regra olha essa linha. Desfeito o ato ou reaberto o mês, a edição volta a poder ser desfeita.
+- **O ato tem de ser sobre a mesma coisa.** Num estado de tela moram várias, lado a lado: enviar o resumo fiscal consome o texto do resumo, não a guia marcada como paga; aceitar o termo de dados não trava o caixa mínimo da empresa; concluir uma tarefa não trava o prazo de outra.
 - **Entre coisas:** a que foi consumida fica, as outras voltam. Aprovar o fluxo de um número não impede desfazer o de outro.
 - **Por quê:** editar o fluxo do chatbot, publicar e clicar em "Desfazer" dizia "Já estava como antes." com a mudança no ar.
 - **Telas e ações:** todo aviso com "Desfazer". Os pares que têm a edição e o ato na mesma tela estão no inventário (`depois`, em `scripts/lib/pontos-desfazer.cjs`): publicar o fluxo, publicar o tema, aprovar a pergunta frequente, concluir a tarefa, enviar o resumo fiscal.
 - **Impacto no plano:** o servidor deve seguir a mesma regra.
 - **Arquivos compartilhados:** `nucleo/banco/{consumo,diario}.ts`, `nucleo/repositorios/{desfazer,rotulos}.ts`.
-- **Situação:** pedido da coordenação. **Proposta** desta trilha: concluir, agendar, conciliar, faturar, assinar e protocolar também contam como ato, e o pedido de aprovação conta como envio.
+- **Situação:** pedido da coordenação. Concluir, agendar, conciliar, faturar, assinar e protocolar também contam como ato, e o pedido de aprovação conta como envio: proposta desta trilha, aceita pela coordenação com a condição de o ato ser sobre a mesma coisa.
 
 #### 2026-12-24 · WF-CRM · O que chega ao cliente aparece inteiro antes do botão de aprovar
 

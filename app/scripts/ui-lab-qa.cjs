@@ -209,20 +209,30 @@ async function novoContexto(navegador, largura, extra = {}) {
 
 /**
  * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros (um segundo inteiro, sessenta, em um
- * caso de cada widget e largura, para a alternância lenta), as peças que cada elemento
- * pôs E tirou: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver tudo" que entra, encolhe o corpo,
- * faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa.
+ * caso de cada widget e largura, para a alternância lenta), quantas vezes a MESMA peça (o mesmo elemento, ou outro
+ * com o mesmo nome) entrou e saiu do mesmo lugar: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver
+ * tudo" que entra, encolhe o corpo, faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa. Lista ao
+ * vivo que ganha uma linha nova e perde a mais antiga não pisca: são peças diferentes.
  */
 async function pisca(quadros) {
   const contas = new Map()
   const mo = new MutationObserver((l) => {
     for (const { target, addedNodes, removedNodes } of l) {
-      const c = contas.get(target) ?? { pos: 0, tirou: 0, peca: null }
-      const de = (nos) => [...nos].filter((n) => n.nodeType === 1)
-      c.pos += de(addedNodes).length
-      c.tirou += de(removedNodes).length
-      c.peca = de(addedNodes)[0] ?? de(removedNodes)[0] ?? c.peca
-      contas.set(target, c)
+      const pecas = contas.get(target) ?? new Map()
+      contas.set(target, pecas)
+      const contar = (nos, qual) => {
+        for (const n of nos) {
+          if (n.nodeType !== 1) continue
+          // A conta é uma só para o elemento e para o nome dele: o React pode pôr de volta outro elemento igual.
+          const assinatura = `${n.tagName} ${n.getAttribute('aria-label') ?? ''} ${(n.textContent ?? '').trim()}`
+          const c = pecas.get(n) ?? pecas.get(assinatura) ?? { pos: 0, tirou: 0, peca: n }
+          c[qual]++
+          pecas.set(n, c)
+          pecas.set(assinatura, c)
+        }
+      }
+      contar(removedNodes, 'tirou')
+      contar(addedNodes, 'pos')
     }
   })
   mo.observe(document.body, { childList: true, subtree: true })
@@ -242,7 +252,7 @@ async function pisca(quadros) {
   // Só o de dentro: quem está em volta muda junto.
   const tremendo = medidos.filter((_, k) => vaiEVolta(tamanhos[k]))
   const medidas = tremendo.filter((el) => !tremendo.some((o) => o !== el && el.contains(o))).map((el) => ({ regra: 'pisca', detalhe: `${nome(el)} muda de tamanho sem parar (${[...new Set(tamanhos[medidos.indexOf(el)])].join(' e ')} em 12 quadros)`, caixa: caixaDe(el) }))
-  return medidas.concat([...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
+  return medidas.concat([...contas].flatMap(([alvo, pecas]) => [...new Set(pecas.values())].filter((c) => c.pos >= 2 && c.tirou >= 2).slice(0, 1).map((c) => [alvo, c])).map(([alvo, c]) => {
     return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em ${quadros} quadros)`, caixa: caixaDe(alvo) }
   }))
 }
