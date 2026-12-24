@@ -27,12 +27,19 @@ export const desistiu = (oque?: string) => `o servidor tentou várias vezes e n�
 export const SESSAO_ACABOU_ANTES = 'a sua sessão terminou neste navegador antes de isto ser enviado. Confira e faça de novo.'
 /** A decisão de um cartão não espera a rede nem a pessoa voltar. */
 export const decisaoParada = (oque = 'um cartão', talvez = false) =>
-  talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Veja o cartão antes de decidir de novo.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
+  talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Não decida de novo: assim que o servidor responder, o cartão mostra o que valeu.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
 /** A correção de um cartão vale para a decisão que vem depois dela: também não espera. */
 export const correcaoParada = (oque = 'um cartão', talvez = false) =>
   talvez ? `a resposta sobre a sua correção não chegou (${oque}). Veja o cartão antes de decidir.` : `a sua correção não foi enviada (${oque}). Veja o cartão, que voltou ao que era, e corrija de novo.`
+/** A resposta tinha se perdido, e o servidor disse que a decisão está gravada. */
+export const decisaoValeu = (oque = 'um cartão') => `a sua decisão sobre ${oque}. O que ela faz também vai.`
+/** A resposta tinha se perdido, e o servidor disse que ela não gravou. `quem`: quem decidiu o cartão antes. */
+export const decisaoNaoValeu = (oque = 'um cartão', quem?: { nome: string; recusou: boolean } | null) =>
+  quem ? `${quem.nome} já tinha ${quem.recusou ? 'recusado' : 'aprovado'} ${oque}. A sua decisão não valeu, e nada do que ela faria foi feito.` : `a sua decisão sobre ${oque}, e nada do que ela faria foi feito. Veja o cartão e decida de novo.`
+/** Não deu para saber, nem perguntando ao servidor. */
+export const decisaoSemResposta = (oque = 'um cartão') => `não consegui confirmar a sua decisão sobre ${oque}, e o que ela faria não foi feito. Veja o cartão e confira.`
 /** A decisão valeu, e algo que ela faria esperava um serviço quando a página fechou ou a pessoa saiu. */
-export const faltouDaDecisao = (oque = 'uma parte') => `${oque}. A decisão valeu, mas a página ou a sua sessão acabou antes desta parte. Confira e complete.`
+export const faltouDaDecisao = ({ nome, semEle }: { nome: string; semEle: string }) => `${nome.charAt(0).toUpperCase()}${nome.slice(1)} ${semEle}. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte. Toque para abrir e refazer.`
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
 /** Alguém apagou, na tela de entrada, o que esperava por ela. */
@@ -47,6 +54,8 @@ export interface RecusaDita {
   pessoa: string
   oque?: string
   talvez?: boolean
+  /** Não é recusa: é a decisão em dúvida que o servidor confirmou. */
+  valeu?: boolean
 }
 /** O servidor recusou a sessão antes de olhar o pedido. Se ele já tinha ido uma vez sem resposta, ninguém sabe se gravou. */
 export function semSessao(oque: string | undefined, semResposta: boolean): RecusaDita {
@@ -91,7 +100,7 @@ const juntar = (recusas: RecusaDita[]) => {
   return frases.map((f, i) => (i < frases.length - 1 && !/[.!?]$/.test(f) ? `${f}.` : f)).join(' ')
 }
 export function avisoDeRecusa(recusas: RecusaDita[]): string {
-  const [certas, incertas] = [recusas.filter((r) => !r.talvez), recusas.filter((r) => r.talvez)]
-  const partes = [certas.length && `Não foi gravado: ${juntar(certas)}`, incertas.length && `Pode ter sido gravado ou não: ${juntar(incertas)}`].filter(Boolean) as string[]
+  const [certas, incertas, valeram] = [recusas.filter((r) => !r.talvez && !r.valeu), recusas.filter((r) => r.talvez), recusas.filter((r) => r.valeu)]
+  const partes = [valeram.length && `Foi gravado: ${juntar(valeram)}`, certas.length && `Não foi gravado: ${juntar(certas)}`, incertas.length && `Pode ter sido gravado ou não: ${juntar(incertas)}`].filter(Boolean) as string[]
   return partes.map((x, i) => (i < partes.length - 1 && !/[.!?]$/.test(x) ? `${x}.` : x)).join(' ')
 }

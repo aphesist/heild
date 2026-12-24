@@ -35,15 +35,24 @@ export function aoEncerrarContinuacoes(f: () => void): () => void {
 export interface DecisaoEmCurso {
   chave: string
   parou: boolean
-  /** Foi ao servidor e a resposta não chegou: o que ela faz espera a leitura do cartão dizer se valeu. */
-  duvida?: DuvidaDaDecisao
+  /** Foi ao servidor e a resposta não chegou: o que ela faz espera ele dizer, pela chave, se ela valeu. */
+  duvida?: boolean
   /** O cartão decidido: a tela diz nele o que ainda falta ir. */
   cartao?: string
 }
-/** O que se pediu, para reconhecer no cartão que o servidor devolver. */
-export interface DuvidaDaDecisao {
-  cartao: string
-  aprovar: boolean
+/** Um `Destino` da loja, sem trazer as telas para cá. */
+export interface OndeRefazer {
+  modulo: string
+  aba?: string
+  cliente?: string
+  fatura?: string
+  contrato?: string
+}
+/** O efeito que ainda espera um serviço, em palavras de quem lê: "a parcela da cobrança X" "não foi criada", e onde se refaz. */
+export interface EfeitoQueFalta {
+  nome: string
+  semEle: string
+  destino: OndeRefazer
 }
 let emCurso: DecisaoEmCurso | null = null
 /** A decisão que a tela está fazendo agora: o que ela escreve neste passo é efeito dela, e só vale se ela valer. */
@@ -75,14 +84,15 @@ export function efeitoDaDecisao<A extends unknown[]>(f: (...a: A) => void): (...
   return d ? (...a) => void (d.parou || de !== sessao || comDecisao(d, () => f(...a))) : f
 }
 
-let guardarEspera: (d: DecisaoEmCurso, oque: string) => () => void = () => () => {}
+let guardarEspera: (d: DecisaoEmCurso, falta: EfeitoQueFalta) => () => void = () => () => {}
 /** Quem guarda no navegador que falta um efeito: o adaptador da API. */
 export const aoEsperarEfeito = (f: typeof guardarEspera) => void (guardarEspera = f)
 /**
- * A decisão de agora ainda vai gravar `oque`, quando um serviço responder. Se a página fechar ou a pessoa sair antes,
- * ela lê que faltou: a decisão valeu, e ninguém mais tem como completar. Chame o que volta quando ele tiver respondido.
+ * A decisão de agora ainda vai gravar isto, quando um serviço responder. Se a página fechar ou a pessoa sair antes,
+ * ela lê o que faltou e abre o lugar de refazer: a decisão valeu, e ninguém mais tem como completar. Chame o que volta
+ * quando ele tiver respondido.
  */
-export const faltaDaDecisao = (oque: string): (() => void) => (emCurso ? guardarEspera(emCurso, oque) : () => {})
+export const faltaDaDecisao = (falta: EfeitoQueFalta): (() => void) => (emCurso ? guardarEspera(emCurso, falta) : () => {})
 
 /** `setTimeout` da sessão. O id serve para `clearTimeout`. O que `f` escreve continua sendo da decisão que a adiou. */
 export function adiar(f: () => void, ms = 0): number {

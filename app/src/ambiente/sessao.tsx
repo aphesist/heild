@@ -3,7 +3,7 @@ import { Carregando } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
-import { PRAZO_DE_ESCOAR_MS, type AdaptadorApi } from '@/nucleo/banco/api'
+import { PRAZO_DE_ESCOAR_MS, PRAZO_DOS_EFEITOS_MS, type AdaptadorApi } from '@/nucleo/banco/api'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
@@ -186,7 +186,7 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       setEncerrando(null)
     }
     // não é da sessão: é quem a encerra
-    void Promise.all([api.escoar(), revogar]).then(() => encerrarJa.current())
+    void Promise.all([api.escoar(PRAZO_DOS_EFEITOS_MS), revogar]).then(() => encerrarJa.current())
     return () => {
       vivo = false
     }

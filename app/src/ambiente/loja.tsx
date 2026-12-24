@@ -11,7 +11,7 @@ import { type ContaBpo, lotesBpo } from '@/dados/bpo'
 import { duracaoEscrita } from '@/lib/escrita'
 import { fluxos as catalogoFluxos, nomeDoSetor, type FluxoSimulado, type PedidoAssistente } from '@/dados/simulacao'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { banco } from '@/nucleo/banco'
+import { banco, type MaisDoAviso } from '@/nucleo/banco'
 import { useSessaoBruta } from './sessao'
 import type { Escritorio, Id, Notificacao } from '@/nucleo/modelo/entidades'
 import {
@@ -533,7 +533,8 @@ interface Loja {
   toastDesfazer: (texto: string, desfazer: () => void) => void
   /** Toast de erro (permissão negada, regra de negócio). */
   /** `fica`: até a pessoa fechar. */
-  toastErro: (texto: string, fica?: boolean, mostrado?: () => void) => void
+  /** `mais`: onde se resolve, e se é a resposta que faltava, e não um erro. */
+  toastErro: (texto: string, fica?: boolean, mostrado?: () => void, mais?: MaisDoAviso) => void
   fecharToast: (id: string) => void
   /** A pessoa teve tempo de ler: o aviso deixa de estar guardado no navegador. */
   toastMostrado: (id: string) => void
@@ -944,7 +945,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
             },
           },
         }),
-      toastErro: (texto, fica, mostrado) => toast(texto, undefined, undefined, undefined, { erro: true, fica, mostrado }),
+      toastErro: (texto, fica, mostrado, mais) => toast(texto, mais?.destino as Destino | undefined, mais?.destino && 'Abrir', undefined, { erro: !mais?.certo, fica, mostrado }),
       fecharToast: (id) => {
         // Quem fecha, leu.
         volatil.toasts.find((x) => x.id === id)?.mostrado?.()

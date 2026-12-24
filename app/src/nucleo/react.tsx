@@ -77,13 +77,13 @@ export const temBanco = () => banco.estado === 'pronto'
 
 /** Antes de encerrar a sessão ou trocar de escritório: o que a pessoa fez e ainda não foi respondido vai agora, com prazo. */
 export function EnviandoOQueFalta({ outro = 'Abrindo o escritório', agora, onAgora }: { outro?: string; /** Encerra sem esperar: o que não foi fica guardado para quando a pessoa voltar. */ agora?: string; onAgora?: () => void }) {
-  const falta = useSyncExternalStore(
-    (f) => {
-      const relogio = window.setInterval(f, 150)
-      return () => window.clearInterval(relogio)
-    },
-    () => (banco.adaptador as Partial<AdaptadorApi>).faltaEnviar?.() ?? 0,
-  )
+  const aCada = (f: () => void) => {
+    const relogio = window.setInterval(f, 150)
+    return () => window.clearInterval(relogio)
+  }
+  const falta = useSyncExternalStore(aCada, () => (banco.adaptador as Partial<AdaptadorApi>).faltaEnviar?.() ?? 0)
+  // O efeito de uma decisão que ainda espera um serviço: este não fica guardado, e a pessoa sabe antes de sair.
+  const porConcluir = useSyncExternalStore(aCada, () => [...new Set((banco.adaptador as Partial<AdaptadorApi>).efeitosPorConcluir?.() ?? [])].join('; '))
   const rotulo = falta ? `Enviando o que falta (${falta})` : outro
   if (!onAgora) return <Carregando className="min-h-dvh" rotulo={rotulo} />
   return (
@@ -92,7 +92,12 @@ export function EnviandoOQueFalta({ outro = 'Abrindo o escritório', agora, onAg
       <Button variant="outline" className="rounded-full" onClick={onAgora}>
         {agora}
       </Button>
-      {falta > 0 && <p className="text-muted-foreground mt-3 max-w-sm px-4 text-center text-sm text-pretty">O que não der tempo de enviar fica guardado neste navegador e vai quando você entrar de novo. Decisão de cartão não fica para depois: você decide de novo.</p>}
+      {porConcluir && (
+        <p role="alert" className="mt-4 max-w-sm px-4 text-center text-sm text-pretty">
+          Falta concluir {porConcluir}. Se sair agora, isso não será feito, e você terá de refazer. Esperando, a saída termina sozinha, em até um minuto.
+        </p>
+      )}
+      {falta > 0 && !porConcluir && <p className="text-muted-foreground mt-3 max-w-sm px-4 text-center text-sm text-pretty">O que não der tempo de enviar fica guardado neste navegador e vai quando você entrar de novo. Decisão de cartão não fica para depois: você decide de novo.</p>}
     </div>
   )
 }

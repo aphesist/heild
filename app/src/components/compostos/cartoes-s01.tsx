@@ -12,7 +12,7 @@ import { Orb } from '@/components/ui/orb'
 import type { Cartao } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
-import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, useConferindo, type Decisao } from './botoes-decisao'
 
 /** Cartões da S01 no chat: ajuda do sistema, regra (job), cálculo, prévia de mensagem e escolha. */
 
@@ -56,6 +56,7 @@ export function CartaoRegra({ cartao }: { cartao: Por<'regra'> }) {
   const nav = useNavegacao()
   const i = integrante(cartao.integrante)
   const decidido = loja.estado.decisoes[cartao.id] as Decisao | undefined
+  const conferindo = useConferindo(cartao.id)
   const [regra, setRegra] = useState(cartao.regra)
   const corrigida = regra !== cartao.regra
   const decidir = (d: Decisao) => {
@@ -85,10 +86,10 @@ export function CartaoRegra({ cartao }: { cartao: Por<'regra'> }) {
         </dl>
       )}
       {cartao.compilavel &&
-        (decidido ? (
+        (decidido || conferindo ? (
           <div className="flex items-center gap-2">
             <ResultadoDecisao decisao={decidido} cartao={cartao.id} />
-            {decidido !== 'recusar' && !nav.vitrine && (
+            {decidido && !conferindo && decidido !== 'recusar' && !nav.vitrine && (
               <Button size="sm" variant="link" className="h-auto px-0" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time' })}>
                 ver no Time
               </Button>
@@ -150,6 +151,7 @@ export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'
   const { usuario } = useSessao()
   const conversaDe = useConversaDe()
   const decidido = loja.estado.decisoes[cartao.id] as Decisao | undefined
+  const conferindo = useConferindo(cartao.id)
   const [texto, setTexto] = useState(cartao.texto)
   const [canal, setCanal] = useState(cartao.canal)
   const [pedindo, setPedindo] = useState(false)
@@ -169,7 +171,7 @@ export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'
           Rascunho para {cartao.para} · {cartao.cliente}
         </span>
       </div>
-      {decidido ? (
+      {decidido || conferindo ? (
         <>
           <p className="bg-sunken rounded-lg p-3 text-sm whitespace-pre-wrap">{texto}</p>
           <ResultadoDecisao decisao={decidido} cartao={cartao.id} />

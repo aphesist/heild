@@ -42,7 +42,7 @@ export function Toasts() {
   // é quem mostra: na tela de entrada não há ninguém para ler, e o aviso espera.
   const avisar = useRef(loja.toastErro)
   useEffect(() => void (avisar.current = loja.toastErro))
-  useEffect(() => banco.aoErro((texto, fica, mostrado) => avisar.current(texto, fica, mostrado)), [])
+  useEffect(() => banco.aoErro((texto, fica, mostrado, mais) => avisar.current(texto, fica, mostrado, mais)), [])
   const largar = useRef(loja.largarToastsGuardados)
   useEffect(() => void (largar.current = loja.largarToastsGuardados))
   useEffect(() => () => largar.current(), [])
@@ -158,7 +158,7 @@ function Notificacao({ t, sozinha, onAbrir, onFechar, onMostrada }: { t: Toast; 
         )}
         {/* O texto comprido rola dentro do cartão: o botão de fechar fica sempre à vista. */}
         <AreaRolagem className={sozinha ? 'max-h-[40dvh]' : 'max-h-[20dvh]'}>
-          <p className={cn('leading-snug', t.erro ? 'break-words' : 'line-clamp-2', nome ? 'text-muted-foreground' : 'text-foreground pt-0.5')}>{semNome(t.texto, q?.tipo === 'integrante' ? nome : null)}</p>
+          <p className={cn('leading-snug', t.erro || t.fica ? 'break-words' : 'line-clamp-2', nome ? 'text-muted-foreground' : 'text-foreground pt-0.5')}>{semNome(t.texto, q?.tipo === 'integrante' ? nome : null)}</p>
         </AreaRolagem>
         {t.destino && <span className="mt-1 text-xs font-medium">{t.rotuloDestino ?? 'Abrir'}</span>}
         {t.acao && (

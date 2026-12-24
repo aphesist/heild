@@ -24,7 +24,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import { AvisoIntegrante } from './aviso-integrante'
 import { CartaoRespostaLegal } from './cartoes-legal'
 import { ProgressoTrabalho } from './progresso-trabalho'
-import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, useConferindo, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -126,6 +126,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     setDecidido(final)
     onDecidir?.(final, nota.trim() || undefined)
   }
+  const conferindo = useConferindo(cartao.id)
   const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
@@ -181,8 +182,8 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           />
         </div>
       )}
-      {decidido ? (
-        <ResultadoDecisao decisao={decidido} cartao={cartao.id} />
+      {decidido || conferindo ? (
+        <ResultadoDecisao decisao={decidido ?? undefined} cartao={cartao.id} />
       ) : servidor?.enviando ? (
         <p role="status" className="text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
           <CircleNotchIcon className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Enviando a sua decisão…

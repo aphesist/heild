@@ -1,7 +1,9 @@
-import { CheckIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { CheckIcon, CircleNotchIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { adaptadorDaApi } from '@/ambiente/cartoes-servidor'
+import { useSessao } from '@/ambiente/sessao'
 import { Button } from '@/components/ui/button'
+import { banco } from '@/nucleo/banco'
 import { adiar } from '@/nucleo/continuar'
 
 /** Decisões do cartão de aprovação (Fundações 6.4: aprovado, recusado, editado_e_aprovado). */
@@ -51,34 +53,48 @@ export function BotoesDecisao({
 }
 
 const semFila = () => () => {}
-/** Ainda há o que enviar desta decisão? Só depois de um segundo: na ida normal, a frase piscaria. */
-function useFaltaEnviar(cartao?: string): boolean {
+const useEstado = (cartao?: string) => {
   const api = adaptadorDaApi()
-  const falta = useSyncExternalStore(api?.aoMudarFila ?? semFila, () => !!cartao && !!api?.faltaDoCartao(cartao))
-  const [demorou, setDemorou] = useState(false)
+  return useSyncExternalStore(api?.aoMudarFila ?? semFila, () => (cartao ? (api?.estadoDoCartao(cartao) ?? null) : null))
+}
+/** A resposta da decisão se perdeu, e o servidor ainda não disse se ela valeu: o cartão não pede outra, nem se diz decidido. */
+export const useConferindo = (cartao?: string) => useEstado(cartao) === 'conferindo'
+
+/** O que já se disse por mais de um segundo: na ida normal, a frase piscaria. */
+function useEstadoQueDura(cartao?: string) {
+  const estado = useEstado(cartao)
+  const [dura, setDura] = useState(false)
   useEffect(() => {
-    if (!falta) return setDemorou(false)
-    const id = adiar(() => setDemorou(true), 1000)
+    if (!estado) return setDura(false)
+    const id = adiar(() => setDura(true), 1000)
     return () => window.clearTimeout(id)
-  }, [falta])
-  return falta && demorou
+  }, [estado])
+  return estado === 'conferindo' || dura ? estado : null
 }
 
-export function ResultadoDecisao({ decisao, cartao }: { decisao: Decisao; /** O cartão decidido: diz também se falta enviar algo da decisão. */ cartao?: string }) {
-  const falta = useFaltaEnviar(cartao)
+/** `cartao`: o cartão decidido, para dizer também o que o servidor ainda não confirmou. Sem `decisao`, só se confere. */
+export function ResultadoDecisao({ decisao, cartao }: { decisao?: Decisao; cartao?: string }) {
+  const estado = useEstadoQueDura(cartao)
+  const { usuario } = useSessao()
+  // Outra pessoa decidiu antes: o nome é o dela.
+  const outra = cartao && !estado && adaptadorDaApi() ? String(banco.obter('cartao_aprovacao', cartao)?.extras?.decidido_por_nome ?? '') : ''
+  const quem = outra && outra !== usuario.nome ? `por ${outra}` : 'por você agora'
   const textos: Record<Decisao, string> = {
-    aprovar: 'Aprovado por você agora',
-    recusar: 'Recusado por você agora',
-    editar_e_aprovar: 'Aprovado por você agora, com a sua correção',
+    aprovar: `Aprovado ${quem}`,
+    recusar: `Recusado ${quem}`,
+    editar_e_aprovar: `Aprovado ${quem}, com a ${quem === 'por você agora' ? 'sua ' : ''}correção`,
   }
+  const ainda = {
+    conferindo: 'O servidor ainda não respondeu à sua decisão. Assim que ele responder, este cartão mostra o que valeu.',
+    enviando: 'Enviando a sua decisão…',
+    falta: 'A sua decisão está confirmada. Falta enviar o resto do que ela faz, e isso continua sozinho.',
+  }
+  const recusou = decisao === 'recusar'
   return (
     // Ocupa a mesma altura da linha de botões que substitui e entra com um esmaecer: o cartão não pula.
-    <div className="surgir text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
-      {decisao === 'aprovar' || decisao === 'editar_e_aprovar' ? <CheckIcon className="text-success size-3.5" /> : decisao === 'recusar' ? <XIcon className="size-3.5" /> : <PencilSimpleIcon className="size-3.5" />}
-      <span role={falta ? 'status' : undefined}>
-        {textos[decisao]}
-        {falta && '. Ainda falta enviar uma parte: ela vai assim que o servidor responder.'}
-      </span>
+    <div data-estado-decisao={estado ?? undefined} className="surgir text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
+      {estado === 'conferindo' || estado === 'enviando' || !decisao ? <CircleNotchIcon className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : recusou ? <XIcon className="size-3.5 shrink-0" /> : <CheckIcon className="text-success size-3.5 shrink-0" />}
+      <span role={estado ? 'status' : undefined}>{estado ? ainda[estado] : decisao && textos[decisao]}</span>
     </div>
   )
 }

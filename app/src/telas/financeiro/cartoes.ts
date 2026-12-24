@@ -59,7 +59,7 @@ function criarCobranca(dados: { cliente_id: string; competencia: string; origem:
   })
   emitirNotas(cb)
   // A chamada ao provedor (simulada) só preenche a linha digitável e o Pix; a cobrança já existe.
-  const respondeu = faltaDaDecisao(`a linha digitável e o Pix da cobrança ${cb.numero}`)
+  const respondeu = faltaDaDecisao({ nome: `a parcela da cobrança ${cb.numero}`, semEle: 'não foi criada', destino: { modulo: 'financeiro', aba: 'cobranca', fatura: cb.id } })
   void servicos.cobranca
     .emitir({ pagador: dados.cliente_id, documento: '', valor, vencimento: dados.vencimento, meio: cb.meio, provedor: pol?.provedor.nome ?? 'banco' })
     .then(efeitoDaDecisao((r) => {
@@ -218,8 +218,10 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
     case 'aditivo_assinatura': {
       const c = repos.contratosHonorarios.obter(a.contrato_id)!
       const ad = repos.aditivos.criar({ contrato_id: c.id, tipo: 'faixa', situacao: 'aguardando_assinatura', vigente_de: '2026-12', resumo: a.resumo, diff: [], versao_para: c.versao + 1, assinatura: { provedor: 'assinatura eletrônica (demonstração)', enviada_em: quando(), signatario: 'sócio do cliente' } })
+      const respondeu = faltaDaDecisao({ nome: `a assinatura do aditivo do ${c.numero}`, semEle: 'não foi registrada', destino: { modulo: 'financeiro', aba: 'contratos', contrato: c.id } })
       void servicos.assinatura.enviar({ documento: `Aditivo ${c.numero}`, signatarios: [{ nome: 'Sócio do cliente', email: 'socio@cliente.exemplo' }] }).then(
         efeitoDaDecisao(() => void adiar(efeitoDaDecisao(() => {
+          respondeu()
           const atual = repos.aditivos.obter(ad.id)
           if (atual?.situacao === 'aguardando_assinatura') repos.aditivos.atualizar(ad.id, { situacao: 'aceito', assinatura: { ...atual.assinatura!, assinada_em: quando() } }, { semAutorizar: true, texto: `Aditivo do ${c.numero} assinado pelo cliente (demonstração)` })
         }), 6000)),
@@ -255,7 +257,9 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
     }
     case 'propor_avulso': {
       const av = repos.servicosAvulsos.atualizar(a.avulso_id, { extras: { proposta_enviada_em: quando() } }, { texto: `${quem} aprovou o envio da proposta do avulso ao cliente` })
+      const respondeu = faltaDaDecisao({ nome: `o aceite do cliente em “${av.descricao}”`, semEle: 'não foi registrado', destino: { modulo: 'financeiro', aba: 'contratos' } })
       adiar(efeitoDaDecisao(() => {
+        respondeu()
         const atual = repos.servicosAvulsos.obter(av.id)
         if (atual?.situacao === 'proposto') repos.servicosAvulsos.atualizar(av.id, { situacao: 'a_faturar', aceite_ref: `aceite no app do cliente em ${dataCurta(HOJE)} (demonstração)` }, { semAutorizar: true, texto: `Cliente aceitou no app: ${av.descricao}` })
       }), 5000)

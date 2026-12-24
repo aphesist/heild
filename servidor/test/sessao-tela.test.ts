@@ -13,7 +13,7 @@ import type { Banco } from '../../app/src/nucleo/banco/banco'
 
 const ESC = 'esc-1'
 type AtorComando = ReturnType<Parameters<AdaptadorApi['definirLeitor']>[0]>
-type Pedido = { caminho: string; quem: string; corpo: Record<string, unknown> }
+type Pedido = { caminho: string; quem: string; corpo: Record<string, unknown>; chave?: string }
 type Resposta = { status?: number; json?: unknown; corpo?: ReadableStream }
 
 /** Como o do navegador: as chaves são propriedades enumeráveis (o adaptador as lista), e os métodos não. */
@@ -58,7 +58,17 @@ const escritorioDe = (quem: string) => ({
     ...doServidor,
   },
 })
+/** As chaves dos pedidos que o servidor gravou, e as que a tela encerrou. */
+const chavesGravadas = new Set<string>()
+const chavesEncerradas = new Set<string>()
 const responder = (p: Pedido): Resposta => {
+  if (p.caminho === '/v1/pedidos/encerrar') {
+    const chave = String(p.corpo.chave)
+    if (!chavesGravadas.has(chave)) chavesEncerradas.add(chave)
+    return { json: { resultado: 'ok', dados: { gravado: chavesGravadas.has(chave) } } }
+  }
+  if (p.chave && chavesEncerradas.has(p.chave)) return { status: 409, json: { codigo: 'CHAVE_REUSADA', mensagem: 'chave encerrada' } }
+  if (p.chave) chavesGravadas.add(p.chave)
   if (p.caminho === '/v1/auth/demonstracao') {
     const token = `credencial-${String(p.corpo.usuario_id ?? 'escritorio')}-${credenciais.length}`
     credenciais.push(token)
@@ -74,7 +84,7 @@ const fetchSurdo = (url: string, o: { headers?: Record<string, string>; body?: s
     const u = new URL(url)
     const corpo = o.body ? (JSON.parse(o.body) as Record<string, unknown>) : {}
     const quem = /credencial-(\w+)-/.exec(o.headers?.authorization ?? '')?.[1] ?? (typeof corpo.usuario_id === 'string' ? corpo.usuario_id : '')
-    const p: Pedido = { caminho: u.pathname, quem, corpo }
+    const p: Pedido = { caminho: u.pathname, quem, corpo, chave: o.headers?.['idempotency-key'] }
     pedidos.push(p)
     const presa = segurar?.(p) ?? null
     const entregar = () => {
@@ -135,6 +145,8 @@ beforeEach(async () => {
   presos = []
   segurar = null
   doServidor = {}
+  chavesGravadas.clear()
+  chavesEncerradas.clear()
   const { Banco } = await import('../../app/src/nucleo/banco/banco')
   const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
   api = adaptadorApi({ url: 'https://api.heild.test' })
@@ -732,18 +744,21 @@ describe('decisão de cartão não vai depois', () => {
 
   describe('o servidor gravou a decisão e a resposta se perdeu', () => {
     const efeitos = () => pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito-')).map((p) => `${p.quem} ${/efeito-\w+/.exec(JSON.stringify(p.corpo))![0]}`)
-    /** O pedido chega ao servidor, e a rede cai na volta. `gravou`: como o cartão ficou lá. */
-    const perderAResposta = (gravou: Record<string, unknown> | null) => {
+    /** A rede cai na volta da decisão. `gravou`: foi este pedido que decidiu. `ficou`: como o cartão está no servidor. */
+    const perderAResposta = (gravou: boolean, ficou: Record<string, unknown> | null) => {
       const original = globalThis.fetch
-      vi.stubGlobal('fetch', async (url: string, o: { body?: string }) => {
+      vi.stubGlobal('fetch', async (url: string, o: { headers: Record<string, string>; body?: string }) => {
         const r = await original(url, o as never)
         if (!/aprovacao\.decidir/.test(url) && !(o.body ?? '').includes('cartoes.decidir')) return r
-        if (gravou) doServidor = { cartao_aprovacao: [cartao((gravou.id as string) ?? 'ct-1', gravou)] }
+        if (!gravou) chavesGravadas.delete(o.headers['idempotency-key'])
+        if (ficou) doServidor = { cartao_aprovacao: [cartao((ficou.id as string) ?? 'ct-1', ficou)] }
         throw new TypeError('caiu na volta')
       })
       return () => void vi.stubGlobal('fetch', original)
     }
-    const DELA = { status: 'aprovado', decidido_por: 'u1', decidido_em: '2026-11-01T10:00:00.000Z' }
+    const DELA = { status: 'aprovado', decidido_por: 'u1', decidido_em: '2026-11-01T10:00:00.000Z', extras: { decidido_por_nome: 'u1' } }
+    const DE_OUTRA = { ...DELA, decidido_por: 'u2', extras: { decidido_por_nome: 'João Lima' } }
+    const CARTAO = 'o cartão “Enviar o DAS à Padaria”'
     const decidirComEfeito = () => {
       repos.cartoes.decidir('ct-1', 'aprovado')
       repos.telas.lembrar('efeito-a', 'feito')
@@ -753,25 +768,72 @@ describe('decisão de cartão não vai depois', () => {
     const emDuvida = () => ate(() => guardado().includes('duvida'))
 
     it.each([
-      ['o cartão está aprovado por ela: o efeito vai, uma vez, e a decisão não se repete', DELA, ['u1 efeito-a']],
-      ['corrigido e aprovado por ela: também', { ...DELA, status: 'editado_e_aprovado' }, ['u1 efeito-a']],
-      ['o cartão continua pendente: o efeito não vai', null, []],
-      ['outra pessoa decidiu antes: o efeito não vai', { ...DELA, decidido_por: 'u2' }, []],
-      ['ela mesma tinha recusado em outra aba: o efeito não vai', { ...DELA, status: 'recusado' }, []],
-    ])('%s', async (_, gravou, vao) => {
-      const voltar = perderAResposta(gravou)
+      ['foi este pedido que decidiu: o efeito vai, uma vez, e a decisão não se repete', true, DELA, ['u1 efeito-a'], /^$/],
+      ['não chegou a gravar, e o cartão continua pendente: o efeito não vai, e ela decide de novo', false, null, [], /Não foi gravado: a sua decisão sobre o cartão “Enviar o DAS à Padaria”, e nada do que ela faria foi feito\. Veja o cartão e decida de novo/],
+      ['outra pessoa decidiu antes: o efeito não vai, e ela lê o nome', false, DE_OUTRA, [], /João Lima já tinha aprovado o cartão “Enviar o DAS à Padaria”\. A sua decisão não valeu/],
+      ['outra pessoa recusou antes', false, { ...DE_OUTRA, status: 'recusado' }, [], /João Lima já tinha recusado o cartão/],
+      ['ela mesma aprovou em outra aba, com outra chave: o cartão é igual, e o efeito daqui não vai', false, DELA, [], /Você já tinha aprovado o cartão/],
+    ])('%s', async (_, gravou, ficou, vao, le) => {
+      const avisos = vi.fn()
+      const voltar = perderAResposta(gravou, ficou)
       decidirComEfeito()
       expect(await emDuvida()).toBe(true)
+      expect(api.estadoDoCartao('ct-1')).toBe('conferindo')
       voltar()
       expect(await ate(() => !guardado().includes('duvida'), 9000)).toBe(true)
+      banco.aoErro(avisos)
       await pausa(500)
       expect(efeitos()).toEqual(vao)
       expect(decisoes()).toHaveLength(1)
       expect(guardado()).not.toContain('efeito-a')
+      expect(api.estadoDoCartao('ct-1')).toBeNull()
+      // A última palavra é o que valeu, e não "pode ter sido gravado ou não".
+      expect(avisos.mock.calls.map((c) => c[0]).join(' ')).toMatch(le)
+      expect(avisos.mock.calls.flat().join(' ')).not.toContain('Pode ter sido')
     }, 20_000)
 
+    it('ela já tinha lido que a resposta não chegou: lê depois que valeu, e isso não é um erro', async () => {
+      const avisos = vi.fn((_m: string, _f: boolean, mostrado?: () => void) => mostrado?.())
+      banco.aoErro(avisos as never)
+      const voltar = perderAResposta(true, DELA)
+      decidirComEfeito()
+      expect(await ate(() => avisos.mock.calls.some((c) => /Pode ter sido gravado ou não: a resposta sobre a sua decisão não chegou/.test(c[0])))).toBe(true)
+      voltar()
+      expect(await ate(() => avisos.mock.calls.some((c) => c[0].includes(`Foi gravado: a sua decisão sobre ${CARTAO}`)), 9000)).toBe(true)
+      expect((avisos.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ certo: true })
+      expect(await ate(() => efeitos().length > 0)).toBe(true)
+      expect(efeitos()).toEqual(['u1 efeito-a'])
+      expect(await ate(() => !guardado().includes('decisão'))).toBe(true)
+    }, 20_000)
+
+    it('sem efeito nenhum, a dúvida também se resolve sozinha', async () => {
+      const voltar = perderAResposta(false, DE_OUTRA)
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      expect(await emDuvida()).toBe(true)
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      voltar()
+      expect(await ate(() => /João Lima já tinha aprovado/.test(avisos.mock.calls.flat().join(' ')), 9000)).toBe(true)
+      expect(api.estadoDoCartao('ct-1')).toBeNull()
+    }, 20_000)
+
+    it('o pedido ainda está gravando: a tela não decide nada antes de ele acabar', async () => {
+      const voltar = perderAResposta(true, DELA)
+      decidirComEfeito()
+      expect(await emDuvida()).toBe(true)
+      voltar()
+      const original = globalThis.fetch
+      let vezes = 0
+      vi.stubGlobal('fetch', (url: string, o: never) => (url.endsWith('/v1/pedidos/encerrar') && ++vezes === 1 ? Promise.resolve(new Response(JSON.stringify({ codigo: 'PEDIDO_EM_ANDAMENTO', mensagem: 'x' }), { status: 409 })) : original(url, o)))
+      expect(await ate(() => vezes === 1, 9000)).toBe(true)
+      await pausa(300)
+      expect([api.estadoDoCartao('ct-1'), efeitos()]).toEqual(['conferindo', []])
+      expect(await ate(() => efeitos().length > 0, 12_000)).toBe(true)
+      expect(efeitos()).toEqual(['u1 efeito-a'])
+    }, 30_000)
+
     it('o cartão que só a tela tinha: o mesmo', async () => {
-      const voltar = perderAResposta({ id: 'k-9', ...DELA, status: 'recusado' })
+      const voltar = perderAResposta(true, { id: 'k-9', ...DELA, status: 'recusado' })
       repos.cartoes.decidir('k-9', 'recusado', { criarSeFaltar: { resumo_humano: 'Cobrar a Oficina' } })
       repos.telas.lembrar('efeito-k', 'feito')
       expect(await emDuvida()).toBe(true)
@@ -782,7 +844,7 @@ describe('decisão de cartão não vai depois', () => {
     }, 20_000)
 
     it('ela sai na dúvida e outra entra: nada vai pela outra, e na volta o efeito vai por ela', async () => {
-      const voltar = perderAResposta(DELA)
+      const voltar = perderAResposta(true, DELA)
       decidirComEfeito()
       expect(await emDuvida()).toBe(true)
       passar('u2')
@@ -797,7 +859,7 @@ describe('decisão de cartão não vai depois', () => {
     }, 25_000)
 
     it('a sessão acaba com a decisão no caminho: o efeito também espera o cartão', async () => {
-      segurar = (p) => (p.caminho.endsWith('aprovacao.decidir') ? { json: { resultado: 'ok', dados: {} } } : null)
+      segurar = (p) => (p.caminho.endsWith('aprovacao.decidir') ? (chavesGravadas.add(p.chave!), { json: { resultado: 'ok', dados: {} } }) : null)
       decidirComEfeito()
       expect(await ate(() => presos.length > 0)).toBe(true)
       doServidor = { cartao_aprovacao: [cartao('ct-1', DELA)] }
@@ -813,7 +875,7 @@ describe('decisão de cartão não vai depois', () => {
     }, 25_000)
 
     it('a aba fecha na dúvida: a próxima confere o cartão e leva o efeito', async () => {
-      const voltar = perderAResposta(DELA)
+      const voltar = perderAResposta(true, DELA)
       const nossa = Object.keys(local).find((k) => k.startsWith('heild:fila-api:'))
       decidirComEfeito()
       expect(await emDuvida()).toBe(true)
@@ -830,11 +892,11 @@ describe('decisão de cartão não vai depois', () => {
     }, 20_000)
 
     it.each([
-      [DELA, ['u1 efeito-tarde']],
-      [null, []],
-    ])('o efeito que só fica pronto na dúvida segue o cartão (%o)', async (gravou, vao) => {
+      [true, ['u1 efeito-tarde']],
+      [false, []],
+    ])('o efeito que só fica pronto na dúvida segue a decisão (gravou: %s)', async (gravou, vao) => {
       const { efeitoDaDecisao } = await import('../../app/src/nucleo/continuar')
-      const voltar = perderAResposta(gravou)
+      const voltar = perderAResposta(gravou, gravou ? DELA : null)
       let chegou = () => {}
       const servico = new Promise<void>((ok) => (chegou = ok))
       repos.cartoes.decidir('ct-1', 'aprovado')
@@ -864,7 +926,7 @@ describe('decisão de cartão não vai depois', () => {
 
   describe('a decisão valeu, e um efeito dela ainda espera um serviço', () => {
     const naFila = (casa: string) => Object.keys(local).find((k) => k.startsWith('heild:fila-api:') && local[k].includes(casa))
-    const PARCELA = /a linha digitável e o Pix da cobrança FAT-\S+\. A decisão valeu, mas a página ou a sua sessão acabou antes desta parte/
+    const PARCELA = /A parcela da cobrança FAT-\S+ não foi criada\. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte/
     const parcelas = () => pedidos.filter((p) => JSON.stringify(p.corpo).includes('parcelas.criar')).map((p) => p.quem)
     /** Aprova a cobrança avulsa: ela é criada já, e a parcela só quando o provedor responde. */
     const aprovarCobranca = async () => {
@@ -877,9 +939,11 @@ describe('decisão de cartão não vai depois', () => {
       banco.aplicarDoServidor(Object.entries(doServidor).flatMap(([tabela, ls]) => ls.map((l) => ({ tabela, linha: l }))) as never)
       const loja = { decidir: (id: string) => repos.cartoes.decidir(id, 'aprovado'), toast: () => {}, toastErro: (m: string) => { throw new Error(m) } }
       decidirCartaoFin('s07-em', 'aprovar', { loja, usuario: { nome: 'u1', papel: 'administrador' }, permissoes: { gere: [] } } as never)
-      expect(api.faltaDoCartao('s07-em')).toBe(true)
+      expect(api.estadoDoCartao('s07-em')).toBe('enviando')
       expect(await ate(() => pedidos.some((p) => JSON.stringify(p.corpo).includes('cobrancas.criar')) && !guardado().includes('aprovacao.decidir'), 3000)).toBe(true)
-      expect(naFila('"espera":true'), 'o provedor ainda não respondeu').toBeTruthy()
+      expect(naFila('"espera":'), 'o provedor ainda não respondeu').toBeTruthy()
+      expect(api.estadoDoCartao('s07-em')).toBe('falta')
+      expect(api.efeitosPorConcluir()).toEqual([expect.stringMatching(/^a parcela da cobrança FAT-/)])
     }
 
     it('com ela na tela, a parcela vai, e o cartão deixa de dizer que falta', async () => {
@@ -887,7 +951,7 @@ describe('decisão de cartão não vai depois', () => {
       banco.aoErro(avisos)
       await aprovarCobranca()
       expect(await ate(() => parcelas().length > 0, 9000)).toBe(true)
-      expect(await ate(() => !api.faltaDoCartao('s07-em'))).toBe(true)
+      expect(await ate(() => api.estadoDoCartao('s07-em') === null)).toBe(true)
       expect(naFila('espera')).toBeUndefined()
       expect(avisos).not.toHaveBeenCalled()
     }, 20_000)
@@ -906,16 +970,21 @@ describe('decisão de cartão não vai depois', () => {
       banco.aoErro(avisos)
       passar('u2')
       await pausa(3000)
-      expect(avisos.mock.calls.flat().join(' ')).not.toMatch(/linha digitável/)
+      expect(avisos.mock.calls.flat().join(' ')).not.toMatch(/parcela da cobrança/)
       passar('u1')
       expect(await ate(() => PARCELA.test(avisos.mock.calls.flat().join(' ')), 9000)).toBe(true)
       expect(parcelas()).toEqual([])
+      // E o aviso leva à cobrança, onde ela refaz.
+      const [, , mostrado, mais] = avisos.mock.calls.find((c) => PARCELA.test(c[0]))! as [string, boolean, () => void, { destino: unknown }]
+      expect(mais.destino).toMatchObject({ modulo: 'financeiro', aba: 'cobranca', fatura: expect.any(String) })
+      mostrado()
+      expect(guardado()).not.toContain('parcela da cobrança')
     }, 25_000)
 
     it('a página fecha: a próxima diz o que faltou', async () => {
       await aprovarCobranca()
-      const chave = naFila('"espera":true')!
-      const fila = (JSON.parse(local.getItem(chave)!) as { espera?: boolean }[]).filter((x) => x.espera)
+      const chave = naFila('"espera":')!
+      const fila = (JSON.parse(local.getItem(chave)!) as { espera?: unknown }[]).filter((x) => x.espera)
       local.setItem('heild:fila-api:esc-1:fechada', JSON.stringify(fila.map((x) => ({ ...x, chave: 'k-da-fechada', sessao: 'fechada 1', decidida: 'fechada 1' }))))
       const avisos = vi.fn()
       banco.aoErro(avisos)
@@ -931,11 +1000,11 @@ describe('decisão de cartão não vai depois', () => {
         const { faltaDaDecisao } = await import('../../app/src/nucleo/continuar')
         banco.aplicarDoServidor([{ tabela: 'cartao_aprovacao', linha: cartao('s07-em') as never }])
         repos.cartoes.decidir('s07-em', 'aprovado')
-        faltaDaDecisao('a linha digitável')
+        faltaDaDecisao({ nome: 'a parcela', semEle: 'não foi criada', destino: { modulo: 'financeiro' } })
         expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
         passar('u2')
         await pausa(500)
-        expect(guardado()).not.toContain('linha digitável')
+        expect(guardado()).not.toContain('a parcela')
       } finally {
         voltar()
       }

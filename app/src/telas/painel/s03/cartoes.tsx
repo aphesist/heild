@@ -224,7 +224,7 @@ export function useEfeitosS03() {
         const decl = d.nome as string
         const tx = decl === 'EFD-Reinf' ? servicos.reinf.fechar({ documento: d.documento ?? '', competencia: d.competencia }).then((r) => ({ ...r, dados: { recibo: r.dados.recibo, protocolo: r.dados.protocolo } })) : servicos.integraContador.transmitir({ cnpj: d.documento ?? '', declaracao: (['PGDAS-D', 'DCTFWeb', 'DEFIS'].includes(decl) ? decl : 'DCTFWeb') as 'PGDAS-D', competencia: d.competencia, valor: d.valor })
         loja.toast(`Transmitindo ${decl} ${d.competencia} de ${p.cliente}…`)
-        const respondeu = faltaDaDecisao(`o recibo da transmissão do ${decl} ${d.competencia} de ${p.cliente}`)
+        const respondeu = faltaDaDecisao({ nome: `a transmissão do ${decl} ${d.competencia} de ${p.cliente}`, semEle: 'não foi concluída', destino: { modulo: 'painel', aba: 'fiscal', cliente: cli?.id } })
         tx.then(efeitoDaDecisao((r) => {
           respondeu()
           fiscal((x) => {
@@ -298,7 +298,7 @@ export function useEfeitosS03() {
       }
       case 'contabil.core.enviar': {
         loja.toast(`Enviando o lote de ${p.cliente} ao core…`)
-        const respondeu = faltaDaDecisao(`o resultado do lote de ${p.cliente} no core contábil`)
+        const respondeu = faltaDaDecisao({ nome: `o envio do lote de ${p.cliente} ao core contábil`, semEle: 'não foi concluído', destino: { modulo: 'painel', aba: 'contabil', cliente: cli?.id } })
         servicos.coreContabil
           .enviarLote({ cliente: p.cliente ?? '', competencia: COMPETENCIA, lancamentos: d.lancamentos, sistema: d.sistema ?? 'Alterdata' })
           .then(efeitoDaDecisao((r) => {
