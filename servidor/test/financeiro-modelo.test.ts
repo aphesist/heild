@@ -624,6 +624,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   let duvida = false
   /** O dinheiro de verdade, contado pelo roteiro: o que o provedor diz agora da primeira, o que não deu para voltar, o que ele devolveu e o que nunca entrou. */
   let provedor: number | null = null
+  /** Quantas vezes o provedor mudou o que diz, e o que a gestão descontou de cada recebimento enquanto valia aquela. */
+  let provedorDiz = 0
+  const descontado = new Map<string, { de: number; valor: number }>()
   const presa = new Map<string, number>()
   const devolvidos = new Set<string>()
   const nunca: Meses = { '2026-11': 0, '2026-12': 0 }
@@ -688,8 +691,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
         continue
       }
       if (r.parte_de || r.talvez_igual_a) continue
-      // No que nasceu do aviso, o que a gestão disse que não era dinheiro novo já saiu do valor. A baixa ligada vale o que o provedor diz, sem desconto.
-      if (r.emissao_id === emissaoDaPrimeira && r.id_externo) expect(centavos(r.valor) + (escrito.has(r.id) ? 0 : centavos(r.nao_entrou)), `M10: ${r.id} não tem o valor que o provedor diz`).toBe(provedor)
+      // Vale o que o provedor diz, menos o que a gestão disse, já com este aviso ligado, que não entrou.
+      if (r.emissao_id === emissaoDaPrimeira && r.id_externo) expect(centavos(r.valor) + (descontado.get(r.id)?.de === provedorDiz ? descontado.get(r.id)!.valor : 0), `M10: ${r.id} não tem o valor que o provedor diz`).toBe(provedor)
       else if (escrito.has(r.id)) expect([escrito.get(r.id), presa.get(r.id)], `M10: ${r.id} não tem o valor que a pessoa escreveu`).toContain(centavos(r.valor))
     }
     for (const x of await cobrancas()) if (x.situacao === 'paga') informada.delete(x.id)
@@ -875,6 +878,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const valor = qual ? V + 20_000 : emParte && !provedorJaDisse ? Math.round(V * 0.6) : s.um([V, V, Math.round(V * 0.6), V + 20_000])
     if (fechadas()) feito('marca em cobrança que não se refaz')
     provedor = valor
+    provedorDiz++
     provedorJaDisse = true
     await avisar('PAYMENT_RECEIVED', { em_dinheiro: true, valor })
     marcada = true
@@ -897,6 +901,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     for (const x of ordem) {
       chegaram.add(x.nome)
       provedor = chegaram.has('certa') ? certa : chegaram.has('desfeito') ? null : errada
+      provedorDiz++
       const [antes, cobradas, doCaixa, avisados] = [((await recebimentos()) as Record<string, any>[]).map(dinheiro), await cobrancas(), await caixa(), await semVolta()]
       await avisar(x.nome === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : 'PAYMENT_RECEIVED', { em_dinheiro: x.nome !== 'desfeito', valor: x.valor, quando: x.quando })
       if ((await semVolta()) > avisados) await naoVoltou(antes, cobradas, doCaixa)
@@ -941,6 +946,10 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     else {
       presa.set(id, (presa.get(id) ?? 0) - valor)
       nunca[mesDeAgora()] += valor
+      if ((await recebimentos()).find((x) => x.id === id)?.id_externo) {
+        const ja = descontado.get(id)
+        descontado.set(id, { de: provedorDiz, valor: valor + (ja?.de === provedorDiz ? ja.valor : 0) })
+      }
     }
   }
   /** A marca sai: pelo desfazer, ou porque o boleto foi pago (ou pago e devolvido). */
@@ -951,6 +960,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const [avisos, doCaixa] = [await semVolta(), await caixa()]
     const trancadas = new Set(cobradas.filter((x) => !refaz(x)).map((x) => x.id as string))
     provedor = como === 'desfeito' ? null : V
+    provedorDiz++
     if (como === 'devolvido') provedorDevolveu = true
     await avisar(como === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : como === 'boleto' ? 'PAYMENT_RECEIVED' : 'PAYMENT_REFUNDED')
     if (como !== 'desfeito') boleto = true
@@ -1053,6 +1063,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     trilha.push('o boleto é pago')
     if (fechadas()) feito('marca em cobrança que não se refaz')
     provedor = V
+    provedorDiz++
     await avisar('PAYMENT_RECEIVED')
     await conferir()
     await responder()
