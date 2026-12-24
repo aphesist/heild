@@ -520,25 +520,39 @@ O banco só garante o par "sem registro" com "sem registro". O desconto contra o
 
 Acréscimo fora da pasta: uma linha em `pacotes/dominio/src/index.ts` (exporta `HOJE_TS`). Teste: `servidor/test/timesheet-lacunas.test.ts`. Dois testes antigos montavam duas perguntas "sem registro" no mesmo horário (`timesheet-api` e `timesheet-travas-relogio`): a montagem mudou, as afirmações não. Nuvem: aplicar a migração nova no HEILD-BACKEND (não apliquei).
 
-## Item que vence com a tela aberta (pergunta da coordenação)
+## Item que vence com a tela aberta
 
-A tela nunca diz "venceu". Medido no navegador, modo `api`, vencendo o item direto no banco (o caminho até a tela é o mesmo do relógio: a mudança chega pela sincronização); não rodei fora da demonstração.
+Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mudando o item direto no banco (o caminho até a tela é o mesmo do relógio: a mudança chega pela sincronização).
 
 | Situação | O que a pessoa vê |
 |---|---|
-| Parada em Confirmações | O item some da lista em cerca de 1 s, sem aviso; o número da aba e o "N pendentes" baixam. A regra está escrita no alto da aba ("o que não for confirmado em 7 dias fica como sem classificação, sem cobrança"), e o Gestor vê a contagem em "expiraram em 7 dias" |
-| Com a correção do item aberta | A gaveta continua aberta; ao confirmar, o aviso é "Este item já foi resolvido." e nada é gravado |
-| Clica "não era trabalho" antes de a mudança chegar | O servidor aceita e o item vira `descartado` (não grava hora) |
+| Parada em Confirmações e um item vence | O item sai da lista e a tela avisa uma vez: "1 item venceu e saiu da lista: passaram os 7 dias" (ou "2 itens venceram e saíram da lista: ..."). O que já chegou vencido não avisa |
+| Confirma um item que já venceu (correção aberta) | "Este item venceu: passaram os 7 dias." |
+| "Não era trabalho" antes de a mudança chegar | Quem decide é o servidor. Aparece o aviso otimista ("Fora da contagem") e, em seguida, "Não foi gravado: Este item venceu: ..." ou "... já foi confirmado: o tempo segue contando." A linha volta a mostrar o que valeu |
 
-Proposta, se quiserem: a recusa do item vencido dizer "Este item venceu". Não fiz.
+## Descartar só a pergunta aberta
 
-**Defeito achado ao medir, anterior a esta entrega e não corrigido aqui:** `timesheet.descartar` aceita um item **já confirmado**. O item passa a `descartado` ("não era trabalho") e a sessão confirmada continua contando. Acontece com tela desatualizada (outra aba, outro aparelho) ou por chamada direta. Recomendação: recusar o descarte de item que não está `pendente` nem `marcado`, como a confirmação já recusa, num PR à parte.
+`timesheet.descartar` aceitava item já confirmado (ou vencido): o item passava a "não era trabalho" com a sessão confirmada ainda contando. Agora só `pendente` e `marcado` se descartam, e a recusa diz o estado (`exigirAberto`, no repositório, que a confirmação também usa). Recusa também quando o tempo já foi confirmado direto na sessão do item. Quando a sessão do item foi trocada por lançamento ou recálculo, o descarte continua valendo: é o que o aplicativo manda fazer com esse item.
+
+**Estado misto já gravado.** A semente não cria nenhum (só o uso cria). A migração devolve a `confirmado` o item `descartado` que guarda sessão confirmada e não descartada; nenhuma hora muda. No HEILD-BACKEND não consultei; para contar antes de aplicar:
+
+```sql
+select i.escritorio_id, i.id from item_confirmacao i
+join sessao_trabalho s on s.escritorio_id = i.escritorio_id and s.id = i.sessao_id
+where i.situacao = 'descartado' and s.confianca = 'confirmada' and s.substituida_por is distinct from 'descartada';
+```
+
+O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) não guarda `sessao_id`, não entra nessa conta e a migração não o muda.
+
+**Fica em aberto.** O item sem sugestão cuja sessão foi confirmada direto não se confirma nem se descarta: fica na lista até vencer. Recomendo, à parte, fechar o item na hora em que a sessão dele é confirmada.
 
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
+| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirAberto`: confirmar e descartar só a pergunta aberta (decisão da coordenação) |
+| `app/src/telas/timesheet/ConfirmacoesTela.tsx` | o aviso de item que venceu com a aba aberta (decisão da coordenação) |
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | `veCustoHora`; evento de tempo, de ausência e de vínculo da extensão como dado da pessoa; recorte do custo em `projetarLinha`; `ausencia` na janela; o Colaborador busca só o próprio; o delta do cliente sem ids; a ausência de colega como `ausente` |
 | `app/src/nucleo/permissoes/regras-leitura.ts` | bloco do Timesheet em `TABELAS_DO_SERVIDOR` |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts`, `vitest.config.ts` | banco de teste sorteado, iguais aos do #68 |

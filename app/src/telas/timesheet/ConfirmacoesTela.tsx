@@ -1,5 +1,6 @@
 import { CheckIcon, ClockIcon, UserIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLoja } from '@/ambiente/loja'
 import { useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -25,6 +26,8 @@ const primeiroNome = (n: string) => n.split(' ').slice(0, 2).join(' ').replace(/
 export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: PapelTs; clienteNome?: string; clienteId?: string | null }) {
   const ts = useTimesheet()
   const executar = useAcao()
+  const loja = useLoja()
+  const abertosNaTela = useRef(new Set<string>())
   const [corrigir, setCorrigir] = useState<ItemConfirmacao | null>(null)
   const [atribuir, setAtribuir] = useState<ItemConfirmacao | null>(null)
   const u = ts.usuario.id
@@ -60,6 +63,14 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
   const expirados = resolvidos.filter((i) => i.situacao === 'expirado')
   const pct = (n: number) => (resolvidos.length ? `${Math.round((n / resolvidos.length) * 100)}%` : '—')
+
+  // Item que vence com a aba aberta não some calado. O que já chegou vencido não estava na lista.
+  const listados = dias.flatMap((d) => doDia(d).mostrar).filter((i) => i.situacao === 'pendente' || i.situacao === 'marcado')
+  useEffect(() => {
+    const n = ts.itens.filter((i) => i.situacao === 'expirado' && abertosNaTela.current.has(i.id)).length
+    abertosNaTela.current = new Set(listados.map((i) => i.id))
+    if (n) loja.toast(n === 1 ? '1 item venceu e saiu da lista: passaram os 7 dias' : `${n} itens venceram e saíram da lista: passaram os 7 dias`)
+  })
 
   if (ts.vazio) return <TimesheetVazio />
 
