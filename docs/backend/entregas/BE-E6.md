@@ -166,6 +166,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | E-mail sem remetente confirmado | Mostra o aviso e a confirmação | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado`, `remetente_motivo` (`sem_prova`: o provedor não confirmou; `nao_e_contato`: outra pessoa entrou na conversa do cliente) e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | Adaptador. Falta na tela o caso `nao_e_contato`, cujo texto é outro |
 | Base de perguntas: permissões | `memoria.propor` (escrever) e `memoria.aprovar` (aprovar) | `base_perguntas.salvar` e `base_perguntas.tirar` (quem é do setor), `base_perguntas.aprovar` (só pessoa que gere Gestão e Atendimento, ou o Administrador). **`memoria.propor` já existe no motor com outro sentido:** propõe a memória inteira de um setor e vira cartão. Se a linha da tela entrar no catálogo, muda a autorização dela | A tela troca os dois nomes |
 | Base de perguntas: quem aprovou | `aprovada: { por: nome, em }` | `aprovada: { por: id, nome, em }` | Adaptador |
+| Telefone digitado com "+" | Grava sem dizer o país | O "+" diz o país: "+41 99277-4581" é da Suíça | A tela mostra o país que entendeu ("Suíça, +41 …") antes de gravar |
 | Saída editada no aparelho | Mostra os dois textos | `editada_no_aparelho` na mensagem; o texto original fica | Nada |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
@@ -802,6 +803,8 @@ A diferença é de propósito, decidida pela coordenação:
 - **`identidade.confirmar` e o nome confirmado** saem do registro de eventos. O papel do worker consegue gravar um evento em nome de quem gere, e o endereço ou o nome passa por confirmado. Mesma condição.
 - **A migração regrava todas as conversas e mensagens numa transação só,** e tudo desce de novo na sincronização seguinte. Em banco grande, o preenchimento tem de ser feito por lotes antes de aplicar.
 - **Transferência feita antes, pela porta genérica da tela, sem motivo nem evento,** não ganha o elo. A sincronização continua lendo o histórico dela pela regra de antes.
+- **Contato já ligado ao cliente errado** pela chave antiga (o número do Peru no contato de Porto Alegre) não se desfaz com a migração: `contato_canal` guarda a ligação, e ela vale antes da chave. A migração não corrige sozinha nem se recusa a aplicar, porque separar conversas e documentos já ligados é decisão de uma pessoa (de acordo com a coordenação). A chave nova não junta ninguém que era separado. A consulta "Contatos ligados pelo número errado", no roteiro do ensaio, acha os casos.
+- **"+41 99277-4581" digitado querendo dizer o DDD 41** passa a ser da Suíça, como o "+" diz. A tela que cadastra telefone precisa mostrar o país que entendeu antes de gravar (BE-SYNC).
 - **Contato e nome confirmados antes** só são reconhecidos pelo registro de eventos. Sem registro, o cliente fica sem o nome até alguém da equipe confirmar.
 
 ### `CARTAO_SEM_SELO` no CI do #68
@@ -968,6 +971,16 @@ Só depois da exceção do HTTP interno no contrato dos conectores (ver "O que f
 1. Escolher uma máquina sem entrada pública. `docker network create heild-interna`, com a API e o worker nela.
 2. Em `pacotes/crm/compose/wa-gateway`, copiar `exemplo.env` para `.env` e preencher como o arquivo explica. `docker compose --env-file .env up -d`.
 3. Pôr a chave da API, o HMAC e `HEILD_HOSTS_INTERNOS=wa-gateway:3000` nas variáveis da API e do worker. Conferir que nenhuma porta ficou publicada: `docker compose ps`.
+
+**Contatos ligados pelo número errado.** Rodar depois de aplicar a migração `20261224090000`, e de novo antes e depois de ligar cada provedor de WhatsApp de verdade. O esperado é nenhuma linha. Se vier alguma, uma pessoa decide de quem são as conversas e os documentos antes de seguir.
+
+```sql
+select k.escritorio_id, k.canal_id, k.chat_id, k.telefone, i.id as identidade_id, i.valor
+from contato_canal k join identidade i on i.escritorio_id = k.escritorio_id and i.id = k.identidade_id
+cross join lateral (select '+' || case when k.chat_id ~ '^[0-9]+(@c\.us)?$' then split_part(k.chat_id, '@', 1) else ltrim(k.telefone, '+') end as numero) n
+where i.tipo in ('telefone', 'whatsapp_id') and i.valor !~ '@lid$' and i.valor !~ '^[A-Z]{2}\.'
+  and identidade_chave('telefone', n.numero) <> identidade_chave(i.tipo, i.valor);
+```
 
 ### 2. Um número de teste da Heild, antes de qualquer escritório (2 dias)
 
