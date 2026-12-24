@@ -8,7 +8,7 @@ import { societarioDe } from '@/dados/painel-abas'
 import { useTema } from '@/theme/ThemeProvider'
 import { PropostaAlcadaApp, useLotesAbertos } from './bpo'
 import { useContagemPorEmpresa } from './ClienteApp'
-import { oQueMandar, primeiroNome, useNomeEscritorio, type Ctx, type PessoaApp } from './contexto'
+import { leConversaDe, oQueMandar, primeiroNome, useNomeEscritorio, type Ctx, type PessoaApp } from './contexto'
 import { agoraTexto, brl, comunicados, implantacaoPorCliente, textosDoApp } from './dados'
 import { estadoDoc, useDocsDoCliente, useEntrega } from './documentos'
 import { useAcesso, useAssinaturas, useEstadoPendencias, useGuiasInformadas, usePedidosExtra } from './estado'
@@ -77,7 +77,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const novos = docs.filter((d) => estadoDoc(d, ctx.contato.nome) === 'novo' && d.origem !== 'upload_cliente_app')
   const pedidos = loja.tarefas.filter((t) => t.cliente === ctx.clienteNome && t.origem === 'pedido_cliente' && t.status !== 'concluida' && t.status !== 'cancelada')
   const aguardandoVoce = pedidos.filter((t) => t.status === 'aguardando_cliente' || (extras[t.id]?.avulso && !extras[t.id]?.avulso?.autorizado && !extras[t.id]?.avulso?.recusado))
-  const respostaNova = loja.conversas.some((c) => c.clienteId === ctx.clienteId && ctx.setores.includes(c.setor) && c.itens.at(-1)?.tipo === 'mensagem' && (c.itens.at(-1) as { de?: string }).de !== 'cliente')
+  const respostaNova = loja.conversas.some((c) => c.clienteId === ctx.clienteId && leConversaDe(ctx, c.setor) && c.itens.at(-1)?.tipo === 'mensagem' && (c.itens.at(-1) as { de?: string }).de !== 'cliente')
   const avisosEscritorio = comunicados.filter((c) => c.assunto === 'comunicados' || ctx.contato.assuntos.includes(c.assunto) || (c.assunto === 'guias' && ctx.areas.includes('guias')))
   const paraAssinar = assinaturas.filter((a) => a.situacao === 'aguardando')
   const implantacao = implantacaoPorCliente[ctx.clienteId]
@@ -179,7 +179,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               <SealCheckIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block">{l.titulo}</span>
-                <span className="text-muted-foreground block text-xs">{l.itens.reduce((t, i) => t + i.valor, 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })} · preparado pelo escritório</span>
+                <span className="text-muted-foreground block text-xs">{brl(l.itens.reduce((t, i) => t + i.valor, 0))} · preparado pelo escritório</span>
               </span>
               <Button size="sm" className="rounded-full" onClick={() => ctx.ir('aprovacoes')}>
                 Ver

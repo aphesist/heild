@@ -69,13 +69,16 @@ export const nomeSetor: Partial<Record<SetorIntegrante | 'financeiro_escritorio'
   consultor: 'Consultoria',
   gestao_atendimento: 'Atendimento',
   bpo_financeiro: 'BPO Financeiro',
-  financeiro_escritorio: 'Financeiro do escritório',
+  financeiro_escritorio: 'Financeiro',
 }
 
 /** Quem assina a mensagem no app. Sem autor gravado, o setor; sem nome de setor, o escritório: nunca fica em branco. */
 export const quemFala = (m: { de: string; autor?: string; setor?: SetorIntegrante }, setorDaConversa: SetorIntegrante) =>
   // Para o cliente, o integrante da triagem é o Atendimento.
   (m.autor === NOME_TRIAGEM ? 'Atendimento' : m.autor) || nomeSetor[m.setor ?? setorDaConversa] || (m.de === 'atendente' ? 'Escritório' : 'Atendimento')
+
+/** Quem lê as conversas de cada setor. As do Financeiro do escritório (fatura, acordo, pausa) são de quem vê as faturas. */
+export const leConversaDe = (ctx: Pick<Ctx, 'setores' | 'areas'>, setor: SetorIntegrante) => ctx.setores.includes(setor) || (setor === 'financeiro_escritorio' && ctx.areas.includes('financeiro'))
 
 export const primeiroNome = (n: string) => n.replace('Dra. ', '').split(' ')[0]
 export const idDoUsuario = (nome?: string) => banco.ler('usuario').find((u) => u.nome === nome)?.id

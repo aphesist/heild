@@ -51,6 +51,8 @@ export type ItemConversa =
       texto?: string
       assunto?: string
       anexos?: { nome: string; tipo: string }[]
+      /** O boleto ou o Pix que foi junto, como o cartão mostrou. */
+      cobranca?: AoCliente['cobranca']
       audio?: { duracao: string; transcricao: string }
       entrega?: Entrega
       /** Botões da mensagem automática (triagem do lead); `escolhido` marca o que a pessoa tocou. */

@@ -3,7 +3,8 @@
 // a ficha do cliente e os textos de exemplo que citam o valor de uma fatura, e que o "já paguei" e a contestação
 // feitos no app chegam na fatura do Financeiro. Depois troca o que o escritório contratou no painel Demonstração
 // (só BPO, só contabilidade, os dois) e confere que nada do pacote que ele não tem aparece no Financeiro nem no app,
-// que as abas dão a mesma receita, e que voltar ao cenário devolve o que a pessoa tinha feito.
+// que as abas dão a mesma receita, e que voltar ao cenário devolve o que a pessoa tinha feito. Por fim, numa conta à
+// parte, põe centavos na fatura, na parcela e no contrato e confere que o valor exato chega a tudo o que o cliente lê.
 // Uso: app servido em URL_APP (padrão http://localhost:6100/) e node scripts/fatura-unica.cjs <pasta-das-capturas>
 const { chromium } = require('playwright')
 const { readFileSync, readdirSync } = require('node:fs')
@@ -35,6 +36,11 @@ const DO_CLIENTE = [['exemplo.ts', /Seis boletos vencem até sexta/]]
 const numero = (s) => Number(s.replace(/[^\d,]/g, '').replace(',', '.'))
 const reais = (s) => (s.match(/R\$\s?[\d.]+(?:,\d{2})?/g) ?? []).map(numero)
 const tabela = (p, t) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]'), T + t)
+/** O que o valor exato vira na tela: "R$ 6.116,60". */
+const exato = (v) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+const limpo = (s) => s.replace(/\s+/g, ' ')
+/** Os valores sem centavos de um texto. */
+const semCentavos = (s) => limpo(s).match(/R\$ ?\d[\d.]*(?![\d.]*,\d{2})(?![\d.])/g) ?? []
 const curta = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
 
 async function noFinanceiro(p, id) {
@@ -45,14 +51,14 @@ async function noFinanceiro(p, id) {
   return (await g.innerText()).replace(/\s+/g, ' ')
 }
 
-async function noApp(p, cliente, tela = 'financeiro') {
+async function noApp(p, cliente, tela = 'financeiro', pessoa = PESSOA[cliente]) {
   await p.goto(`${base}#/app/${tela}`)
   await p.waitForTimeout(300)
   // Com o app já aberto: ao montar, ele regrava a sessão de quem estava antes.
   await p.evaluate(([nome, cliente]) => {
     localStorage.setItem('ui-lab:s10:sessao', nome)
     localStorage.setItem(`ui-lab:s10:empresa:${nome}`, JSON.stringify(cliente))
-  }, [PESSOA[cliente], cliente])
+  }, [pessoa, cliente])
   await p.reload()
   if (tela !== 'financeiro') return p.waitForTimeout(1500)
   await p.getByRole('button', { name: 'Todas', exact: true }).click()
@@ -135,8 +141,103 @@ async function conferirCenario(p, nome) {
   await comparar(p, cobrancas, la, async (cliente) => sobra(`app de ${PESSOA[cliente]}`, await p.locator('main').last().innerText()))
 }
 
+/** O valor é o exato, com os centavos, em tudo o que o cliente lê (e na fatura e no contrato de quem cobra). */
+async function conferirCentavos(b) {
+  const p = await (await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })).newPage()
+  p.on('pageerror', (e) => ok(false, `centavos: erro de página ${e.message}`))
+  await entrar(p, base)
+  await p.goto(`${base}#/financeiro/cobranca`)
+  await p.waitForTimeout(1200)
+  // A demonstração tem quase tudo em reais inteiros: 60 centavos a mais bastam para um arredondamento aparecer.
+  await p.goto(`${base}favicon.svg`)
+  await p.evaluate((T) => {
+    const mudar = (t, f) => localStorage.setItem(T + t, JSON.stringify(JSON.parse(localStorage.getItem(T + t)).map(f)))
+    const mais = (v) => +(v + 0.6).toFixed(2)
+    const naPrimeira = (linhas) => linhas.map((l, i) => (i ? l : { ...l, valor: mais(l.valor) }))
+    mudar('cobranca', (c) => (['cb-c3-11', 'cb-c2-10'].includes(c.id) ? { ...c, valor: mais(c.valor), linhas: naPrimeira(c.linhas), ...(c.id === 'cb-c3-11' ? { vencimento: '2026-11-05' } : {}) } : c)) // vencida há 13 dias: já cabe a cobrança firme
+    mudar('parcela', (x) => (x.id === 'pc-c2-10-2' ? { ...x, valor: mais(x.valor) } : x))
+    let feito = false
+    const doContrato = JSON.parse(localStorage.getItem(T + 'contrato_honorarios')).find((c) => c.cliente_id === 'c3').id
+    mudar('item_contrato', (i) => (i.contrato_id === doContrato && !i.vigente_ate && !feito ? ((feito = true), { ...i, valor: mais(i.valor) }) : i))
+  }, T)
+  const jaHavia = new Set((await tabela(p, 'mensagem')).map((m) => m.id))
+  const fatura = (await tabela(p, 'cobranca')).find((c) => c.id === 'cb-c3-11')
+  const parcela = (await tabela(p, 'parcela')).find((x) => x.id === 'pc-c2-10-2')
+  const tem = (onde, texto, valor) => {
+    const falta = semCentavos(texto)
+    ok(limpo(texto).includes(exato(valor)) && !falta.length, `centavos, ${onde}: ${exato(valor)}${falta.length ? ` (sem centavos: ${falta.slice(0, 3).join(', ')})` : ''}`)
+  }
+
+  await noApp(p, 'c3', 'inicio')
+  tem('Início do app', await p.locator('main').last().innerText(), fatura.valor)
+  await noApp(p, 'c3')
+  const daLoja = p.locator('[id="fatura-cb-c3-11"]')
+  tem('fatura no app', await daLoja.innerText(), fatura.valor)
+  ok(!semCentavos(await p.locator('main').last().innerText()).length, 'centavos: nenhum valor arredondado em Pagamentos do escritório')
+  await daLoja.getByRole('button', { name: 'Pagar' }).click()
+  const via = p.getByRole('dialog').last()
+  const [, multa, juros, total] = reais(await via.innerText())
+  ok(total === +(fatura.valor + multa + juros).toFixed(2), `centavos, 2ª via no app: ${fatura.valor} + ${multa} + ${juros} = ${total}`)
+  for (const meio of ['Pix', 'Boleto']) {
+    await via.getByRole('radio', { name: meio }).or(via.getByRole('tab', { name: meio })).or(via.getByRole('button', { name: meio, exact: true })).first().click()
+    tem(`${meio} da 2ª via`, await via.innerText(), total)
+  }
+  await p.screenshot({ path: `${out}/centavos-segunda-via.png` })
+  await p.keyboard.press('Escape')
+
+  await noApp(p, 'c2')
+  const daPadaria = p.locator('[id="fatura-cb-c2-10"]')
+  tem('parcela do acordo no app', await daPadaria.innerText(), parcela.valor)
+  await daPadaria.getByRole('button', { name: 'Já paguei' }).click()
+  await p.waitForTimeout(400)
+  await noFinanceiro(p, 'cb-c2-10')
+  await p.getByRole('button', { name: 'Confirmar pelo extrato' }).click()
+  const recibo = p.getByRole('dialog').filter({ has: p.getByRole('button', { name: 'Confirmar e enviar' }) }).last()
+  tem('recibo da parcela', await recibo.innerText(), parcela.valor)
+  await recibo.getByRole('button', { name: 'Confirmar e enviar' }).click()
+  await p.waitForTimeout(900)
+
+  // A cobrança: o cartão que a pessoa aprova e a mensagem que o cliente recebe.
+  tem('fatura no Financeiro', await noFinanceiro(p, 'cb-c3-11'), fatura.valor)
+  await p.getByRole('button', { name: 'Ações da fatura' }).click()
+  await p.getByRole('menuitem', { name: /Mandar a cobrança firme/ }).click()
+  await p.waitForTimeout(600)
+  await p.goto(`${base}#/financeiro/cobranca?aprovacoes=todas`)
+  const cartao = p.locator('[id^="aprovacao-"]').filter({ hasText: 'Mandar a cobrança firme' }).first()
+  await cartao.waitFor()
+  tem('cartão de cobrança', await cartao.innerText(), fatura.valor)
+  await p.screenshot({ path: `${out}/centavos-cartao.png` })
+  await cartao.getByRole('button', { name: /^Aprovar/ }).click()
+  await p.waitForTimeout(900)
+  const novas = (await tabela(p, 'mensagem')).filter((m) => m.direcao === 'saida' && !jaHavia.has(m.id)).map((m) => limpo(JSON.stringify([m.corpo, m.extras?.item])))
+  tem('mensagem do recibo', novas.find((m) => /Recebemos o pagamento/.test(m)) ?? '', parcela.valor)
+  tem('mensagem de cobrança', novas.find((m) => /segue em aberto/.test(m)) ?? '', fatura.valor)
+
+  // O titular lê a cobrança na conversa e no sino do app; quem é do RH não vê honorário nem pelo endereço.
+  await noApp(p, 'c3', 'conversa/financeiro_escritorio')
+  tem('conversa no app', await p.locator('[data-cobranca-envio]').last().innerText().catch(() => ''), fatura.valor)
+  await p.screenshot({ path: `${out}/centavos-conversa-no-app.png` })
+  await noApp(p, 'c3', 'avisos')
+  ok(/A fatura de nov\/26 segue em aberto/.test(await p.locator('main').last().innerText()), 'o sino do app traz a cobrança')
+  await noApp(p, 'c3', 'conversa/financeiro_escritorio', 'Ana Prates')
+  const doRh = await p.locator('main').last().innerText()
+  ok(/Departamento Pessoal/.test(doRh) && !/segue em aberto|assistente do Financeiro|R\$/.test(doRh), 'o RH do cliente não vê a conversa do Financeiro')
+
+  const contrato = (await tabela(p, 'contrato_honorarios')).find((c) => c.cliente_id === 'c3')
+  const mensal = +(await tabela(p, 'item_contrato')).filter((i) => i.contrato_id === contrato.id && !i.vigente_ate).reduce((s, i) => s + i.valor, 0).toFixed(2)
+  await p.goto(`${base}#/financeiro/contratos`)
+  await p.waitForTimeout(900)
+  ok(limpo(await p.locator('main').last().innerText()).includes(exato(mensal)), `centavos, lista de contratos: ${exato(mensal)}`)
+  await p.context().close()
+}
+
 ;(async () => {
   const b = await chromium.launch()
+  await conferirCentavos(b)
+  if (process.env.SO_CENTAVOS) {
+    await b.close()
+    process.exit(falhas ? 1 : 0)
+  }
   const p = await (await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })).newPage()
   const erros = []
   p.on('pageerror', (e) => erros.push(e.message))

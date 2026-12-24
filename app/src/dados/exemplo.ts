@@ -148,7 +148,7 @@ export const integrantes: Integrante[] = [
     funcao: 'Captura as contas dos clientes de BPO (DDA, e-mail e WhatsApp), checa duplicidade, cadastra fornecedores e monta os lotes de pagamento para o cliente aprovar no app. Nunca paga sozinho',
     estado: 'precisa_de_voce',
     resumo: '3 lotes aguardando os clientes',
-    fazendoAgora: ['Lembrando o João Batista do lote de R$ 13.940 (vence 17h)'],
+    fazendoAgora: ['Lembrando o João Batista do lote de R$ 13.940,00 (vence 17h)'],
     fila: 3,
     pendentes: 1,
     sugestoes: ['O que vence hoje sem aprovação?', 'Monte o lote de pagamentos de sexta da Padaria'],
@@ -241,7 +241,7 @@ export const tarefas: Tarefa[] = [
   {
     id: 'tb1',
     codigo: 'FIN-201',
-    titulo: 'Lote de 3 contas (R$ 13.940) aguardando aprovação',
+    titulo: 'Lote de 3 contas (R$ 13.940,00) aguardando aprovação',
     cliente: 'Padaria Pão Quente ME',
     setor: 'bpo_financeiro',
     prazo: '18/11',
@@ -817,13 +817,13 @@ export const conversasPorIntegrante: Record<string, Mensagem[]> = {
       id: 'fi1',
       autor: { tipo: 'integrante', setor: 'financeiro_escritorio' },
       hora: '08:20',
-      texto: 'Bom dia. A fatura de novembro da Loja Bela Vista (R$ 6.116, com 48 notas acima da faixa) venceu no domingo, 15/11, e segue sem pagamento. Os dois avisos foram lidos; hoje às 09:00 sai a 2ª via pelo WhatsApp (D+3), como manda a régua.',
+      texto: 'Bom dia. A fatura de novembro da Loja Bela Vista (R$ 6.116,00, com 48 notas acima da faixa) venceu no domingo, 15/11, e segue sem pagamento. Os dois avisos foram lidos; hoje às 09:00 sai a 2ª via pelo WhatsApp (D+3), como manda a régua.',
     },
     {
       id: 'fi2',
       autor: { tipo: 'integrante', setor: 'financeiro_escritorio' },
       hora: '08:22',
-      texto: 'As cobranças de dezembro estão prontas: 142 clientes, R$ 203.120, com 9 extras e 61 décimos terceiros. Saem dia 01/12 às 06:00 depois da sua aprovação.',
+      texto: 'As cobranças de dezembro estão prontas: 142 clientes, R$ 203.120,00, com 9 extras e 61 décimos terceiros. Saem dia 01/12 às 06:00 depois da sua aprovação.',
       cartoes: [
         {
           tipo: 'aprovacao',
@@ -831,7 +831,7 @@ export const conversasPorIntegrante: Record<string, Mensagem[]> = {
           resumo: 'Gerar as cobranças de dezembro com NFS-e',
           argumentos: [
             { rotulo: 'Clientes', valor: '142' },
-            { rotulo: 'Total', valor: 'R$ 203.120' },
+            { rotulo: 'Total', valor: 'R$ 203.120,00' },
             { rotulo: 'Saem em', valor: '01/12 às 06:00' },
           ],
           expiraEm: 'expira em 5 dias',
@@ -874,7 +874,7 @@ export const conversasPorIntegrante: Record<string, Mensagem[]> = {
       id: 'br2',
       autor: { tipo: 'integrante', setor: 'bpo_receber' },
       hora: '08:11',
-      texto: 'Seis boletos vencem até sexta, R$ 8.420 no total. Dois clientes estão com 12 dias de atraso: mandei o lembrete combinado pelo WhatsApp da Padaria ontem e o Mercado São Jorge já prometeu pagar na quinta. Baixa e conciliação eu faço quando o dinheiro cair no extrato.',
+      texto: 'Seis boletos vencem até sexta, R$ 8.420,00 no total. Dois clientes estão com 12 dias de atraso: mandei o lembrete combinado pelo WhatsApp da Padaria ontem e o Mercado São Jorge já prometeu pagar na quinta. Baixa e conciliação eu faço quando o dinheiro cair no extrato.',
     },
   ],
   'i-bpo-gerencial': [

@@ -99,7 +99,7 @@ export const empresasBpo: EmpresaBpo[] = [
     nome: 'Padaria Pão Quente ME',
     contabil: true,
     erp: { provedor: 'Conta Azul', modo: 'E1', situacao: 'ok', ultima: 'há 12 min', escopo: 'contas a pagar e a receber, lançamentos (leitura e escrita)' },
-    audit: { cor: 'amarelo', motivos: ['fornecedor novo no lote de hoje (Gráfica Nova)', 'cartão de R$ 13.940 vence hoje às 17h'] },
+    audit: { cor: 'amarelo', motivos: ['fornecedor novo no lote de hoje (Gráfica Nova)', 'cartão de R$ 13.940,00 vence hoje às 17h'] },
     responsavel: 'Marina Teixeira',
     analista: 'Lucas Prado',
     modoPagamento: 'M1',
@@ -364,7 +364,7 @@ export const lotesBpo: LoteBpo[] = [
 
 /** Pedidos dos clientes e itens da fila, com a bola (10, 5.3). */
 export const filaBpo = [
-  { id: 'fq1', clienteId: 'c2', tipo: 'pagamento', texto: 'Lote de 3 contas (R$ 13.940)', codigo: 'FIN-201', prazo: 'hoje 17h', bola: 'cliente' as const, detalhe: 'cartão no app do João Batista' },
+  { id: 'fq1', clienteId: 'c2', tipo: 'pagamento', texto: 'Lote de 3 contas (R$ 13.940,00)', codigo: 'FIN-201', prazo: 'hoje 17h', bola: 'cliente' as const, detalhe: 'cartão no app do João Batista' },
   { id: 'fq2', clienteId: 'c8', tipo: 'pagamento', texto: 'Lote de 2 fornecedores (R$ 31.200, 2 aprovadores)', codigo: 'FIN-201', prazo: 'amanhã 12h', bola: 'cliente' as const, detalhe: 'aprovação reforçada: Rogério e Patrícia' },
   { id: 'fq3', clienteId: 'c8', tipo: 'pedido', texto: '“Pague a Hortifruti Vale amanhã”', codigo: 'FIN-201', prazo: '19/11', bola: 'bpo' as const, detalhe: 'pedido da Patrícia pelo WhatsApp; conta digitada, falta conferir' },
   { id: 'fq4', clienteId: 'c3', tipo: 'pendencia', texto: 'Religar a sincronização do Bling', codigo: 'BPO-009', prazo: 'hoje', bola: 'bpo' as const, detalhe: 'token renovado; aguardando nova leitura' },

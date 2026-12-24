@@ -97,7 +97,7 @@ const DIZEM_ENVIADO = {
   'dados/painel.ts › lote enviado às 09:10': 'vai ao sistema contábil',
   'dados/simulacao.ts › Nada mudou nas alíquotas': 'avisa o Fiscal, na equipe',
   'dados/simulacao.ts › Lote de sexta montado': 'o aviso ao João é o trabalho seguinte (atd-lote), que grava a mensagem',
-  'dados/simulacao.ts › Lote de R$ 8.420 montado': 'o mesmo',
+  'dados/simulacao.ts › Lote de R$ 8.420,00 montado': 'o mesmo',
   'dados/simulacao.ts › Conferi o cadastro de 142 clientes': 'pede ao Atendimento, na equipe',
   'dados/simulacao.ts › Cobrei … sobre': 'quem pediu já viu a mensagem e a mandou (tarefa.integrante e cartão do chat, em ambiente/pedir.ts)',
   'dados/simulacao.ts › … cobrou …': 'o mesmo',

@@ -28,7 +28,7 @@ export interface PedidoEnvioDireto {
 }
 
 /** Quem não tem conversa no CRM (contratante, contador de fora, lead novo): a mensagem inteira fica no registro. */
-function anotar({ para, canal, endereco, assunto, texto, anexos, setor, clienteId }: Envio): string[] {
+function anotar({ para, canal, endereco, assunto, texto, anexos, cobranca, setor, clienteId }: Envio): string[] {
   banco.transacao((tx) =>
     registrarEvento(tx, contextoAtual(), {
       nome: 'mensagem.enviar',
@@ -36,7 +36,7 @@ function anotar({ para, canal, endereco, assunto, texto, anexos, setor, clienteI
       texto: `Mensagem enviada a ${para}`,
       setor_id: setor,
       cliente_id: clienteId ?? null,
-      argumentos_resumo: { para, canal, endereco, assunto, texto, anexos: anexos?.map((a) => a.nome) },
+      argumentos_resumo: { para, canal, endereco, assunto, texto, anexos: anexos?.map((a) => a.nome), ...(cobranca ? { cobranca } : {}) },
     }),
   )
   return []

@@ -28,7 +28,7 @@ function Destinatario({ envio, rotulo }: { envio: AoCliente; rotulo?: string }) 
 }
 
 /** O que o cliente paga: "Boleto · R$ 1.390,00 · vence em 20/12/2026 · pagador …". */
-function Cobranca({ c }: { c: NonNullable<AoCliente['cobranca']> }) {
+export function Cobranca({ c }: { c: NonNullable<AoCliente['cobranca']> }) {
   return (
     <span data-cobranca-envio className="flex min-w-0 items-start gap-1.5 text-xs">
       <BarcodeIcon className="mt-px size-3.5 shrink-0" aria-hidden />

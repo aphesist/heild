@@ -306,7 +306,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add, contratado: Contr
         ],
     mudancas: soBpo
       ? ['Loja Bela Vista: 40 lançamentos acima da faixa entram se não houver aditivo até 30/11']
-      : ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450) em cobrança própria'],
+      : ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450,00) em cobrança própria'],
     cartao_id: 'fik1',
     ...(contabil ? { agregado: { clientes: 134, valor: +(totalDez - demoTotal).toFixed(2) } } : {}),
   })

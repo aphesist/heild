@@ -61,7 +61,7 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
                   {b.fatura && ` · ${b.fatura}`}
                 </span>
               </span>
-              <span className={cn('shrink-0 whitespace-nowrap tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo).replace('-', '−')}</span>
+              <span className={cn('shrink-0 whitespace-nowrap tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo, true).replace('-', '−')}</span>
             </li>
           ))}
         </ul>

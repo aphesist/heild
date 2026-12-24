@@ -154,7 +154,7 @@ export function enviar(loja: Loja, e: Envio): string {
       itens: [{ tipo: 'dia', texto: 'Hoje' }],
     })
   const quem = e.por ? ({ de: 'atendente', autor: e.por } as const) : ({ de: 'integrante', autor: rotuloSetorCurto[e.setor] ?? 'Atendimento', setor: e.setor } as const)
-  loja.mensagemCrm(id, { tipo: 'mensagem', ...quem, canal: e.canal, assunto: e.assunto, texto: e.texto, entrega: 'enviada', anexos: e.anexos?.map(({ nome, tipo }) => ({ nome, tipo })), ...(e.botoes ? { botoes: e.botoes.map((rotulo) => ({ rotulo })) } : {}) })
+  loja.mensagemCrm(id, { tipo: 'mensagem', ...quem, canal: e.canal, assunto: e.assunto, texto: e.texto, entrega: 'enviada', anexos: e.anexos?.map(({ nome, tipo }) => ({ nome, tipo })), ...(e.botoes ? { botoes: e.botoes.map((rotulo) => ({ rotulo })) } : {}), ...(e.cobranca ? { cobranca: e.cobranca } : {}) })
   return id
 }
 

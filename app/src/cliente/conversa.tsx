@@ -12,8 +12,9 @@ import { estaAberto, feriadosIniciais, horariosIniciais, useHorarioEscritorio } 
 import { dataDoMomento, useMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { Cobranca } from '@/components/compostos/ao-cliente'
 import { cn } from '@/lib/utils'
-import { ator, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, quemFala, useNomeEscritorio, type Ctx } from './contexto'
+import { ator, idDoUsuario, leConversaDe, nomeSetor, oQueMandar, primeiroNome, quemFala, useNomeEscritorio, type Ctx } from './contexto'
 import { agoraTexto, textosDoApp, tiposPedido } from './dados'
 import { useEstadoConversa } from './estado'
 import { prepararResposta } from './motor'
@@ -66,8 +67,8 @@ function rascunhoFactual(texto: string, clienteId: string, nome: string): string
 export function Conversa({ ctx }: { ctx: Ctx }) {
   const loja = useLoja()
   const setor = (ctx.item as SetorIntegrante | null) ?? null
-  const fios = loja.conversas.filter((c) => c.clienteId === ctx.clienteId && ctx.setores.includes(c.setor) && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio))
-  if (setor) return <Fio ctx={ctx} setor={setor} />
+  const fios = loja.conversas.filter((c) => c.clienteId === ctx.clienteId && leConversaDe(ctx, c.setor) && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio))
+  if (setor && leConversaDe(ctx, setor)) return <Fio ctx={ctx} setor={setor} />
   const semFio = ctx.setores.filter((s) => s !== 'gestao_atendimento' && !fios.some((f) => f.setor === s))
   return (
     <div className="flex flex-col gap-4">
@@ -208,6 +209,7 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
             ) : (
               <span className="whitespace-pre-line">{m.texto}</span>
             )}
+            {m.cobranca && <Cobranca c={m.cobranca} />}
             {m.anexos?.map((a) => (
               <span key={a.nome} className="mt-1 flex items-center gap-1 text-xs opacity-80">
                 <PaperclipIcon className="size-3" /> {a.nome}
@@ -219,7 +221,7 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
             </span>
           </div>
         ))}
-        <div ref={fim} />
+        <div ref={fim} className="scroll-mb-24" />
       </div>
 
       {implicito && estado.implicitos[implicito.msgId] === undefined && (

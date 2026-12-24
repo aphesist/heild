@@ -280,8 +280,8 @@ const lerPrevia = (cartao) =>
       if (grupo.matches('[data-envio-lote]')) {
         const corpo = [...balao.children].find((x) => !/^Assunto:/.test(t(x)))
         const partes = [...corpo.childNodes].map((n) => ({ campo: n.nodeType === 1 && /underline/.test(n.className) ? n.textContent : null, texto: n.textContent }))
-        for (const l of grupo.querySelectorAll('[data-envio-do-lote]')) saida.push({ para: t(l.children[0]), partes, dados: t(l.children[1]), tudo: t(balao) + t(l) })
-      } else saida.push({ para: t(grupo.children[0]), texto: t(balao), tudo: t(balao) })
+        for (const l of grupo.querySelectorAll('[data-envio-do-lote]')) saida.push({ para: t(l.children[0]), partes, dados: t(l.children[1]), tudo: t(balao) + t(l), cobranca: t(l.querySelector('[data-cobranca-envio]')) })
+      } else saida.push({ para: t(grupo.children[0]), texto: t(balao), tudo: t(balao), cobranca: t(grupo.querySelector('[data-cobranca-envio]')) })
     }
     return saida
   })
@@ -304,6 +304,8 @@ function diferenca(m, pessoa, x) {
   } else if (!limpo(x.texto).includes(limpo(m.texto))) falta.push('texto')
   if (m.assunto && !limpo(x.tudo).includes(limpo(m.assunto))) falta.push('assunto')
   for (const a of m.anexos ?? []) if (!limpo(x.tudo).includes(limpo(a.nome))) falta.push(`anexo ${a.nome}`)
+  // O boleto ou o Pix do cartão vai na mensagem, com o mesmo valor, vencimento e pagador.
+  if (!!x.cobranca !== !!m.cobranca || (m.cobranca && !Object.values(m.cobranca).every((v) => limpo(x.cobranca).includes(limpo(v))))) falta.push(`cobrança ${m.cobranca?.valor ?? 'que o cartão mostrava'}`)
   return falta
 }
 
@@ -376,7 +378,7 @@ function diferenca(m, pessoa, x) {
         if (i >= 0) sobram.splice(i, 1)
         else ok(false, `o que saiu não é o que o cartão mostrava: ${JSON.stringify(m.texto).slice(0, 160)} (${diferenca(m, depois.pessoas[m.conversa], previa[0] ?? { para: '', texto: '', tudo: '' }).join(', ')})`)
       }
-      if (!sobram.length && novas.length) ok(true, 'cada mensagem saiu igual à do cartão: pessoa, canal, texto, assunto e anexos')
+      if (!sobram.length && novas.length) ok(true, 'cada mensagem saiu igual à do cartão: pessoa, canal, texto, assunto, anexos e cobrança')
     }])
 
   for (const [id, { rota, antes: preparo = [], passos, botao, raiz }] of Object.entries(DIRETOS))

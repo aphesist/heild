@@ -346,7 +346,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                     </span>
                     <TextoLinha className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">{c.itens.map((i) => i.descricao).join(' · ')}</TextoLinha>
                     <span className="text-right md:col-start-3">
-                      <span className="block whitespace-nowrap tabular-nums">{brl(c.total)}</span>
+                      <span className="block whitespace-nowrap tabular-nums">{brl(c.total, true)}</span>
                       <span className="text-muted-foreground block text-xs">
                         dia {c.dia_vencimento} · {rotuloMeio[c.meio_pagamento]}
                       </span>
@@ -398,7 +398,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
       onAcao={podeEditar ? onEditar : onFechar}
     >
       <div className="grid grid-cols-2 gap-3">
-        <Numero valor={brl(c.total)} rotulo="por mês" />
+        <Numero valor={brl(c.total, true)} rotulo="por mês" />
         <Numero valor={`dia ${c.dia_vencimento}`} rotulo={rotuloMeio[c.meio_pagamento]} />
         <Numero valor={c.indice} rotulo={c.data_base ? `data-base: ${mesesExtenso[c.data_base - 1]}` : 'sem reajuste'} />
         <Numero valor={margem === undefined ? '—' : `${margem}%`} rotulo="margem no Timesheet" detalhe={margem !== undefined && margem < 5 ? 'deficitário' : undefined} />
@@ -433,7 +433,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
                   {i.vigente_ate ? ` até ${rotuloCompetencia(i.vigente_ate)} (fechado)` : ''}
                 </span>
               </span>
-              <span className="tabular-nums">{brl(i.valor)}</span>
+              <span className="tabular-nums">{brl(i.valor, true)}</span>
             </li>
           ))}
           <li className="text-muted-foreground py-2 text-xs">
@@ -470,7 +470,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="w-16 shrink-0">{rotuloCompetencia(x.competencia)}</span>
                 <span className="min-w-0 grow basis-40 text-xs">
-                  contrato {brl(c.total)} · cobrado {brl(base)} em itens{x.valor !== base ? ` + ${brl(x.valor - base, true)} de extras` : ''}
+                  contrato {brl(c.total, true)} · cobrado {brl(base, true)} em itens{x.valor !== base ? ` + ${brl(x.valor - base, true)} de extras` : ''}
                 </span>
                 <Badge variant={confere ? 'sucesso' : 'destaque'}>{confere ? 'confere' : 'diferente (versão anterior?)'}</Badge>
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'financeiro', aba: 'cobranca', fatura: x.id })}>
@@ -530,10 +530,10 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
     const antes = new Map(contrato.itens.map((i) => [i.descricao, i]))
     for (const i of itens) {
       const a = antes.get(i.descricao)
-      if (!a) d.push({ campo: `item ${i.descricao}`, antes: '—', depois: brl(numero(i.valor)) })
-      else if (a.valor !== numero(i.valor) || (a.faixa ?? '') !== i.faixa) d.push({ campo: `item ${i.descricao}`, antes: `${brl(a.valor)}${a.faixa ? ` (${a.faixa})` : ''}`, depois: `${brl(numero(i.valor))}${i.faixa ? ` (${i.faixa})` : ''}` })
+      if (!a) d.push({ campo: `item ${i.descricao}`, antes: '—', depois: brl(numero(i.valor), true) })
+      else if (a.valor !== numero(i.valor) || (a.faixa ?? '') !== i.faixa) d.push({ campo: `item ${i.descricao}`, antes: `${brl(a.valor, true)}${a.faixa ? ` (${a.faixa})` : ''}`, depois: `${brl(numero(i.valor), true)}${i.faixa ? ` (${i.faixa})` : ''}` })
     }
-    for (const a of contrato.itens) if (!itens.some((i) => i.descricao === a.descricao)) d.push({ campo: `item ${a.descricao}`, antes: brl(a.valor), depois: 'retirado' })
+    for (const a of contrato.itens) if (!itens.some((i) => i.descricao === a.descricao)) d.push({ campo: `item ${a.descricao}`, antes: brl(a.valor, true), depois: 'retirado' })
     if (contrato.dia_vencimento !== Number(dia)) d.push({ campo: 'vencimento', antes: `dia ${contrato.dia_vencimento}`, depois: `dia ${dia}` })
     if (contrato.meio_pagamento !== meio) d.push({ campo: 'meio', antes: rotuloMeio[contrato.meio_pagamento], depois: rotuloMeio[meio] })
     if (contrato.indice !== indice) d.push({ campo: 'índice', antes: contrato.indice, depois: indice })
@@ -622,7 +622,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
                 <PlusIcon /> Serviço
               </Button>
               <span className="ml-auto text-sm">
-                Total: <strong className="font-medium tabular-nums">{brl(total)}</strong>/mês
+                Total: <strong className="font-medium tabular-nums">{brl(total, true)}</strong>/mês
               </span>
             </span>
             {erros && mexeu ? <p className="text-destructive-text text-xs">{erros}</p> : <Falta itens={[!cliente && 'escolher o cliente', !itens.length && 'ao menos um serviço', itens.some((i) => !i.descricao.trim()) && 'a descrição de cada serviço', itens.some((i) => numero(i.valor) <= 0) && 'o valor de cada serviço']} />}
@@ -682,7 +682,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
       argumentos: [
         { rotulo: 'Serviço', valor: av.descricao },
         { rotulo: 'Valor', valor: brl(av.valor, true) },
-        { rotulo: 'Tabela', valor: preco ? `${preco.nome} · ${brl(preco.valor_padrao)}` : 'sem preço na tabela' },
+        { rotulo: 'Tabela', valor: preco ? `${preco.nome} · ${brl(preco.valor_padrao, true)}` : 'sem preço na tabela' },
       ],
       texto: `A tarefa "${t.titulo}" foi marcada como serviço extra. Montei a proposta pela tabela de avulsos; sem o aceite do cliente, não fatura.`,
       aba: 'contratos',
@@ -927,7 +927,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
         )}
       </Campo>
       <Campo rotulo="Cliente">{(id) => <CampoEscolha id={id} valor={cliente} onMudar={setCliente} opcoes={fin.clientes.map((x) => ({ valor: x.id, rotulo: x.nome }))} />}</Campo>
-      {tipo === 'avulso' && <Campo rotulo="Da tabela de avulsos">{(id) => <CampoEscolha id={id} valor={preco} onMudar={escolherPreco} opcoes={[{ valor: '', rotulo: 'outro (à mão)' }, ...fin.tabelaAvulsos.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: `${x.nome} · ${brl(x.valor_padrao)}` }))]} />}</Campo>}
+      {tipo === 'avulso' && <Campo rotulo="Da tabela de avulsos">{(id) => <CampoEscolha id={id} valor={preco} onMudar={escolherPreco} opcoes={[{ valor: '', rotulo: 'outro (à mão)' }, ...fin.tabelaAvulsos.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: `${x.nome} · ${brl(x.valor_padrao, true)}` }))]} />}</Campo>}
       <Campo rotulo="Descrição">{(id) => <CampoTexto id={id} valor={descricao} onMudar={setDescricao} placeholder={tipo === 'despesa' ? 'Taxa da Junta, cartório, certidão…' : 'Alteração contratual, IRPF de sócio…'} />}</Campo>
       <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} placeholder="0,00" />}</Campo>
       {tipo === 'despesa' && (
@@ -1057,7 +1057,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
               <li key={x.c.id} className="bg-sunken/50 flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-sm">
                 <span className="min-w-0 grow basis-40">
                   <span className="block font-medium">{x.c.cliente}</span>
-                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : `${x.m}%`} · hoje {brl(x.c.total)}</span>
+                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : `${x.m}%`} · hoje {brl(x.c.total, true)}</span>
                 </span>
                 <Badge variant={x.grupo === 'cheio' ? 'outline' : 'destaque'}>{x.grupo === 'cheio' ? 'índice cheio' : x.grupo === 'acima' ? 'acima do índice' : 'renegociar escopo'}</Badge>
                 <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : `${x.percentual.toLocaleString('pt-BR')}%`}</span>

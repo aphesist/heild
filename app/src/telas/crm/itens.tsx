@@ -1,6 +1,6 @@
 import { CheckIcon, ChecksIcon, ClockIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { negritoWhatsApp, OQueClienteRecebe } from '@/components/compostos/ao-cliente'
+import { Cobranca, negritoWhatsApp, OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -191,6 +191,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
             ))}
           </div>
         )}
+        {item.cobranca && <Cobranca c={item.cobranca} />}
         {item.anexos?.map((a) => (
           <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
             <FileTextIcon className="size-4 shrink-0" /> <span className="min-w-0 underline-offset-2 wrap-anywhere hover:underline">{a.nome}</span>

@@ -68,7 +68,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
       titulo: `Preparar o lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}`,
       inicio: `Preparando as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com os contratos vigentes, os extras aceitos e os reembolsos conferidos.`,
       etapas: [`Lendo ${plural(clientes.length, 'contrato vigente', 'contratos vigentes')}`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
-      fim: `Lote pronto: ${plural(clientes.length, 'cobrança', 'cobranças')}, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
+      fim: `Lote pronto: ${plural(clientes.length, 'cobrança', 'cobranças')}, ${brl(total, true)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
       aviso: `Financeiro: lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} pronto para aprovar`,
       cartao: {
         id: `lote-${novo.id}`,
@@ -76,7 +76,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
         resumo: `Gerar as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com NFS-e`,
         argumentos: [
           { rotulo: 'Clientes', valor: String(clientes.length) },
-          { rotulo: 'Total', valor: brl(total) },
+          { rotulo: 'Total', valor: brl(total, true) },
           { rotulo: 'Exceções', valor: String(fin.semContrato.length) },
         ],
         texto: '',
@@ -210,12 +210,12 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   return (
     <Caixa>
-      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
+      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total, true)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">
           {lote.situacao === 'preparado' && lote.cartao_id && semDecisao && (
-            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
+            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total, true) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
           {lote.situacao === 'preparado' && cartaoS07 && <Nota>O cartão do lote está no topo da aba e no chat do Financeiro.</Nota>}
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}

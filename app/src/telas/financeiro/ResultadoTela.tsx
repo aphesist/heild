@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { projecaoCaixa, useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
-import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
+import { centavos, COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const sinal = (v: number) => (v < 0 ? `−${brl(-v)}` : brl(v))
@@ -167,14 +167,14 @@ export function ResultadoTela() {
                         <span className="block">{c.cliente}</span>
                         <span className="text-muted-foreground block text-xs">{c.itens}</span>
                       </span>
-                      <span className="min-w-16 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
+                      <span className="min-w-16 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
                       {admin ? (
                         <Segmentado
                           rotulo={`Decisão para ${c.cliente}`}
                           valor={decisoes[c.cliente] ?? c.decisao}
                           onMudar={(v) => {
                             setDecisoes({ ...decisoes, [c.cliente]: v })
-                            if (v === 'repassar' && cli) executar(() => repos.servicosAvulsos.criar({ cliente_id: cli.id, descricao: `Custos variáveis repassados (${rotuloCompetencia(COMPETENCIA_ATUAL)})`, valor: c.valor, origem: 'manual', situacao: 'a_faturar', aceite_ref: 'cláusula de repasse de custos de terceiros' }), { sucesso: `Repasse de ${brl(c.valor)} entra na próxima fatura de ${c.cliente}.` })
+                            if (v === 'repassar' && cli) executar(() => repos.servicosAvulsos.criar({ cliente_id: cli.id, descricao: `Custos variáveis repassados (${rotuloCompetencia(COMPETENCIA_ATUAL)})`, valor: c.valor, origem: 'manual', situacao: 'a_faturar', aceite_ref: 'cláusula de repasse de custos de terceiros' }), { sucesso: `Repasse de ${brl(c.valor, true)} entra na próxima fatura de ${c.cliente}.` })
                           }}
                           opcoes={[
                             { valor: 'absorver', rotulo: 'Absorver' },
@@ -279,7 +279,7 @@ export function ResultadoTela() {
                         {c.regra} · {c.base}
                       </span>
                     </span>
-                    <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(c.valor)}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
                   </li>
                 ))}
               </ul>
@@ -386,8 +386,8 @@ function Distribuir({ socios, resultado, onFechar }: { socios: ReturnType<typeof
       descricao="Gera a memória de cálculo e uma conta a pagar por sócio, que segue a alçada como qualquer conta. Fase 4: montado na v1."
       acao="Gerar antecipação"
       onAcao={() => {
-        for (const s of socios) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: Math.round(distribuivel * parte(s)), vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${reserva}% × ${Math.round(parte(s) * 100)}%` } }))
-        executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
+        for (const s of socios) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: centavos(distribuivel * parte(s)), vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado, true)} − reserva ${reserva}% × ${Math.round(parte(s) * 100)}%` } }))
+        executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel, true)} gerada: as contas estão em Contas a pagar, para aprovar.` })
         onFechar()
       }}
     >
@@ -410,15 +410,15 @@ function Distribuir({ socios, resultado, onFechar }: { socios: ReturnType<typeof
       </Campo>
       <ul className="bg-sunken/60 flex flex-col gap-1.5 rounded-lg p-3 text-sm">
         <li className="text-muted-foreground flex justify-between gap-3 text-xs">
-          <span>Memória: resultado {brl(resultado)} − reserva {reserva}%</span>
-          <span className="tabular-nums">{brl(distribuivel)}</span>
+          <span>Memória: resultado {brl(resultado, true)} − reserva {reserva}%</span>
+          <span className="tabular-nums">{brl(distribuivel, true)}</span>
         </li>
         {socios.map((s) => (
           <li key={s.nome} className="flex justify-between gap-3">
             <span>
               {s.nome} ({Math.round(parte(s) * 100)}%)
             </span>
-            <span className="tabular-nums">{brl(distribuivel * parte(s))}</span>
+            <span className="tabular-nums">{brl(parte(s) * distribuivel, true)}</span>
           </li>
         ))}
       </ul>

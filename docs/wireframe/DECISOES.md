@@ -2040,3 +2040,21 @@ Formato de cada registro:
 - **Impacto no plano:** o servidor deve comparar do mesmo jeito.
 - **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`.
 - **Situação:** proposta.
+
+#### 2026-12-24 · WF-CRM · Conta, fatura e pagamento mostram os centavos
+
+- **Decisão:** toda conta, fatura, parcela, cobrança, pagamento, guia, preço de contrato e linha de extrato mostra os centavos. Arredonda-se só em resumo: KPI, gráfico, total de painel e limite de alçada. Vale também para os textos que o integrante escreve ou manda. A distribuição de lucros antecipada grava o valor exato, e não mais o arredondado.
+- **Por quê:** a aprovação de pagamento do BPO mostrava R$ 101,60 como R$ 102.
+- **Telas e ações:** Financeiro (Cobranças, Contratos, Resultado, saldos), app do cliente (Início, Pagamentos, 2ª via, Aprovações), cartão de cobrança e mensagens.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/{exemplo,simulacao,bpo}.ts` (textos), `nucleo/semente/{s07,s08b}.ts` (textos).
+- **Situação:** pedido da coordenação. A `fatura-unica` põe 60 centavos numa fatura, numa parcela e num contrato e confere o valor exato em cada lugar.
+
+#### 2026-12-24 · WF-CRM · A cobrança que o cartão mostra vai na mensagem, e o cliente a lê no app
+
+- **Decisão:** o boleto ou o Pix que o cartão mostra (valor, vencimento, pagador) fica na mensagem enviada e aparece na conversa do CRM e na do app. A conversa do Financeiro do escritório, com o aviso no sino, aparece no app para quem vê as faturas (titular, sócio, financeiro). Quem é do RH ou do fiscal da empresa não a vê, nem abrindo o endereço.
+- **Por quê:** a mensagem saía sem a linha da cobrança, e o app não mostrava a conversa do Financeiro a ninguém: o aviso de pausa parcial, que sai pelo app, não tinha onde ser lido.
+- **Telas e ações:** CRM › Conversas; app › Conversa e Avisos.
+- **Impacto no plano:** no servidor, a mensagem precisa guardar a cobrança junto (`mensagem.extras`, sem tabela nova).
+- **Arquivos compartilhados:** `components/compostos/ao-cliente.tsx` (só exporta a peça que já existia), `ambiente/{envios.ts,envio-direto.tsx}`, `dados/crm.ts`.
+- **Situação:** proposta.

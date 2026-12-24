@@ -214,7 +214,7 @@ export const fluxos: Record<string, FluxoSimulado> = {
     seg: 2.6,
     fim: {
       texto:
-        'Classifiquei 2 dos 3: a tarifa em duplicidade virou estorno pedido ao banco, e o PIX da Fundição Lima é recebimento de cliente (nota 1452). O PIX de R$ 1.200 de "M. SILVA" não tem pista: passei para o Atendimento preparar a pergunta à Rita.',
+        'Classifiquei 2 dos 3: a tarifa em duplicidade virou estorno pedido ao banco, e o PIX da Fundição Lima é recebimento de cliente (nota 1452). O PIX de R$ 1.200,00 de "M. SILVA" não tem pista: passei para o Atendimento preparar a pergunta à Rita.',
       tarefaStatus: 'em_andamento',
       aviso: 'Contábil classificou 2 lançamentos da Metalúrgica; 1 depende do cliente',
       depois: ['atd-pix'],
@@ -224,14 +224,14 @@ export const fluxos: Record<string, FluxoSimulado> = {
     id: 'atd-pix',
     integrante: 'i-atendimento',
     setor: 'gestao_atendimento',
-    titulo: 'Preparar a pergunta à Rita sobre o PIX de R$ 1.200',
+    titulo: 'Preparar a pergunta à Rita sobre o PIX de R$ 1.200,00',
     cliente: 'Metalúrgica Andrade Ltda',
     inicio: 'Recebi do Contábil. Vou escrever a pergunta à Rita, no tom do escritório, e deixar para a sua aprovação.',
     etapas: ['Abrindo a conversa da Metalúrgica no CRM', 'Escrevendo a pergunta com o comprovante', 'Deixando o cartão para aprovar'],
     seg: 2,
     fim: {
-      texto: 'A pergunta à Rita Campos sobre o PIX de R$ 1.200 de 04/11 está pronta. Aprove para eu mandar; quando ela responder, a resposta volta para o Contábil classificar.',
-      cartoes: [ap('sim-pix', 'Perguntar à Rita sobre o PIX de R$ 1.200', [['Lançamento', 'PIX de R$ 1.200,00 · 04/11 · Itaú'], ['Tarefa', 'CTB-016']])],
+      texto: 'A pergunta à Rita Campos sobre o PIX de R$ 1.200,00 de 04/11 está pronta. Aprove para eu mandar; quando ela responder, a resposta volta para o Contábil classificar.',
+      cartoes: [ap('sim-pix', 'Perguntar à Rita sobre o PIX de R$ 1.200,00', [['Lançamento', 'PIX de R$ 1.200,00 · 04/11 · Itaú'], ['Tarefa', 'CTB-016']])],
       crm: {
         conversa: 'cv1',
         texto: 'Oi, Rita! No extrato do Itaú de 04/11 tem um PIX de R$ 1.200,00 de "M. SILVA" que não achamos a origem. Sabe dizer do que é? Se tiver comprovante ou nota, pode mandar por aqui.',
@@ -246,13 +246,13 @@ export const fluxos: Record<string, FluxoSimulado> = {
     id: 'ctb-pix-final',
     integrante: 'i-contabil',
     setor: 'contabil',
-    titulo: 'Classificar o PIX de R$ 1.200 com a resposta da Rita',
+    titulo: 'Classificar o PIX de R$ 1.200,00 com a resposta da Rita',
     cliente: 'Metalúrgica Andrade Ltda',
     inicio: 'A Rita respondeu no CRM: é adiantamento do cliente Marcos Silva (pedido 3381). Classificando.',
     etapas: ['Lendo a resposta da Rita no CRM', 'Lançando como adiantamento de cliente', 'Fechando a tarefa CTB-016'],
     seg: 2,
     fim: {
-      texto: 'Pronto: o PIX de R$ 1.200 virou adiantamento de cliente (Marcos Silva, pedido 3381); quando a nota sair, eu baixo o adiantamento. Os 3 lançamentos fora do padrão estão resolvidos e a CTB-016 foi concluída.',
+      texto: 'Pronto: o PIX de R$ 1.200,00 virou adiantamento de cliente (Marcos Silva, pedido 3381); quando a nota sair, eu baixo o adiantamento. Os 3 lançamentos fora do padrão estão resolvidos e a CTB-016 foi concluída.',
       tarefaPorCodigo: { codigo: 'CTB-016', status: 'concluida' },
       aviso: 'Contábil concluiu a CTB-016 da Metalúrgica',
     },
@@ -319,14 +319,14 @@ export const fluxos: Record<string, FluxoSimulado> = {
     seg: 2.2,
     gatilho: /cobran[çc]as de dezembro/i,
     fim: {
-      texto: 'Cobranças prontas: 142 clientes, R$ 203.120. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço. Saem em 01/12 às 06:00 depois da sua aprovação.',
+      texto: 'Cobranças prontas: 142 clientes, R$ 203.120,00. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço. Saem em 01/12 às 06:00 depois da sua aprovação.',
       cartoes: [
         ap(
           'sim-fin1',
           'Gerar as cobranças de dezembro',
           [
             ['Clientes', '142'],
-            ['Total', 'R$ 203.120'],
+            ['Total', 'R$ 203.120,00'],
             ['Saem em', '01/12 às 06:00'],
           ],
           'expira em 5 dias',
@@ -445,10 +445,10 @@ export const fluxos: Record<string, FluxoSimulado> = {
     etapas: ['Lendo as contas capturadas (DDA, e-mail e WhatsApp)', 'Conferindo os dados bancários do fornecedor novo', 'Montando o lote e conferindo a alçada do João', 'Mandando o lote para aprovação no app do cliente'],
     seg: 2.4,
     fim: {
-      texto: 'Lote de sexta montado: 4 contas, R$ 8.420. A Distribuidora Trigal é fornecedor novo: o Lucas digitou e a Marina conferiu os dados bancários por ligação. Mandei para o João aprovar no app; o banco só libera depois disso.',
-      retorno: 'Lote de R$ 8.420 montado e enviado ao João no app. O fornecedor novo foi conferido por duas pessoas.',
-      paraAssistente: 'O Contas a Pagar montou o lote de sexta: 4 contas, R$ 8.420, com o fornecedor novo conferido por duas pessoas. O Atendimento vai avisar o João pelo WhatsApp.',
-      aviso: 'Contas a Pagar montou o lote de sexta da Padaria (R$ 8.420)',
+      texto: 'Lote de sexta montado: 4 contas, R$ 8.420,00. A Distribuidora Trigal é fornecedor novo: o Lucas digitou e a Marina conferiu os dados bancários por ligação. Mandei para o João aprovar no app; o banco só libera depois disso.',
+      retorno: 'Lote de R$ 8.420,00 montado e enviado ao João no app. O fornecedor novo foi conferido por duas pessoas.',
+      paraAssistente: 'O Contas a Pagar montou o lote de sexta: 4 contas, R$ 8.420,00, com o fornecedor novo conferido por duas pessoas. O Atendimento vai avisar o João pelo WhatsApp.',
+      aviso: 'Contas a Pagar montou o lote de sexta da Padaria (R$ 8.420,00)',
       depois: ['atd-lote'],
     },
   },
@@ -462,11 +462,11 @@ export const fluxos: Record<string, FluxoSimulado> = {
     etapas: ['Abrindo a conversa da Padaria no CRM', 'Escrevendo o aviso com o valor e o prazo', 'Enviando pelo WhatsApp'],
     seg: 2,
     fim: {
-      texto: 'Avisei o João Batista: o lote de sexta, de R$ 8.420, está no app esperando a aprovação dele. A resposta cai no CRM.',
+      texto: 'Avisei o João Batista: o lote de sexta, de R$ 8.420,00, está no app esperando a aprovação dele. A resposta cai no CRM.',
       retorno: 'João avisado pelo WhatsApp. A aprovação é dele, no app.',
       crm: {
         conversa: 'cv2',
-        texto: 'Oi, João! O lote de pagamentos de sexta da Padaria (4 contas, R$ 8.420) está no app, em Aprovações. O banco só libera depois da sua aprovação.',
+        texto: 'Oi, João! O lote de pagamentos de sexta da Padaria (4 contas, R$ 8.420,00) está no app, em Aprovações. O banco só libera depois da sua aprovação.',
         resposta: { autor: 'João Batista', texto: 'Vi aqui. Aprovo hoje à tarde.', digitarSeg: 3.5, depoisDeSeg: 3 },
       },
       aviso: 'Atendimento avisou o João do lote de sexta',
@@ -643,7 +643,7 @@ export const pedidosAssistente: PedidoAssistente[] = [
     fluxos: ['bpo-lote'],
     bpo: true,
     final: {
-      texto: 'O lote de sexta da Padaria está com o João no app: 4 contas, R$ 8.420. O banco só libera depois da aprovação dele, e o fornecedor novo foi conferido por duas pessoas.',
+      texto: 'O lote de sexta da Padaria está com o João no app: 4 contas, R$ 8.420,00. O banco só libera depois da aprovação dele, e o fornecedor novo foi conferido por duas pessoas.',
       cartoes: [
         {
           tipo: 'tabela',
@@ -824,17 +824,17 @@ export const rotinas: (FluxoSimulado & { feitoSeg: number })[] = [
     id: 'r-bpo-lembrete',
     integrante: 'i-bpo',
     setor: 'bpo_pagar',
-    titulo: 'Lembrar o João Batista do lote de R$ 13.940',
+    titulo: 'Lembrar o João Batista do lote de R$ 13.940,00',
     cliente: 'Padaria Pão Quente ME',
     inicio: '',
     etapas: ['Conferindo o lote e o horário de corte (17h)', 'Escrevendo o lembrete', 'Enviando pelo WhatsApp'],
     seg: 12,
     feitoSeg: 4,
     fim: {
-      texto: 'Lembrei o João Batista pelo WhatsApp: o lote de R$ 13.940 da Padaria vence hoje às 17h e espera a aprovação dele no app.',
+      texto: 'Lembrei o João Batista pelo WhatsApp: o lote de R$ 13.940,00 da Padaria vence hoje às 17h e espera a aprovação dele no app.',
       crm: {
         conversa: 'cv2',
-        texto: 'Oi, João! Passando para lembrar: o lote de pagamentos de R$ 13.940 da Padaria vence hoje às 17h e está esperando sua aprovação no app, em Aprovações.',
+        texto: 'Oi, João! Passando para lembrar: o lote de pagamentos de R$ 13.940,00 da Padaria vence hoje às 17h e está esperando sua aprovação no app, em Aprovações.',
         resposta: { autor: 'João Batista', texto: 'Vi agora, aprovo depois do almoço.', digitarSeg: 3.5, depoisDeSeg: 5 },
       },
     },
@@ -875,11 +875,11 @@ export const respostasProntas: { re: RegExp; texto: string }[] = [
   { re: /altera[çc][ãa]o contratual/i, texto: 'Minuta revisada; falta a assinatura dos dois sócios pelo app. Depois vai à Junta (prazo de 5 dias úteis).' },
   { re: /sem resposta h[áa] mais de 1 hora/i, texto: 'Duas: Rita Campos (ISS, 38 min fora do SLA) e um lead do site. Assumi o lead; a da Rita está com o Rafael.' },
   { re: /funil de leads/i, texto: 'Novembro: 11 leads, 4 em proposta, 2 fechados (R$ 2.900 de honorário somado). O site trouxe 6.' },
-  { re: /honor[áa]rio vencido/i, texto: 'Loja Bela Vista (R$ 6.116, 3 dias) e a parcela do acordo da Padaria. A régua segue: a 2ª via da Loja saiu hoje, às 09:00.' },
+  { re: /honor[áa]rio vencido/i, texto: 'Loja Bela Vista (R$ 6.116,00, 3 dias) e a parcela do acordo da Padaria. A régua segue: a 2ª via da Loja saiu hoje, às 09:00.' },
   { re: /caixa at[ée] o fim do m[êe]s/i, texto: 'Sobra projetada de R$ 41 mil no fim de novembro, com as cobranças de dezembro saindo dia 01. O ponto mais baixo é dia 20 (folha e impostos).' },
   { re: /no vermelho/i, texto: 'Duas: Loja Bela Vista (Bling parado há 26 h e caixa abaixo do mínimo) e AutoPeças Rota 9 (credencial do Conta Azul vencida).' },
-  { re: /vence hoje sem aprova/i, texto: 'O lote da Padaria (R$ 13.940) vence hoje às 17h e ainda espera o João Batista. O lembrete sai pelo WhatsApp dele antes do corte.' },
-  { re: /caixa do Mercado/i, texto: 'R$ 96.400 nas duas contas, mínimo de R$ 40 mil. O lote de R$ 31.200 de amanhã cabe; depois dele sobram R$ 65.200.' },
+  { re: /vence hoje sem aprova/i, texto: 'O lote da Padaria (R$ 13.940,00) vence hoje às 17h e ainda espera o João Batista. O lembrete sai pelo WhatsApp dele antes do corte.' },
+  { re: /caixa do Mercado/i, texto: 'R$ 96.400 nas duas contas, mínimo de R$ 40 mil. O lote de R$ 31.200,00 de amanhã cabe; depois dele sobram R$ 65.200.' },
   { re: /time fez ontem/i, texto: 'Ontem: 41 tarefas concluídas sozinhas, 12 preparadas para aprovação, 6 conversas respondidas e 2 passagens entre setores.' },
   { re: /aguardando documento/i, texto: '5 clientes: Padaria, Metalúrgica, Loja Bela Vista, Rota Sul e Clínica. Quer que o Atendimento cobre todos?' },
 ]

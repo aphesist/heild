@@ -8,7 +8,7 @@ import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ItemConversa } from '@/dados/crm'
 import { cn } from '@/lib/utils'
-import { nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './contexto'
+import { leConversaDe, nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './contexto'
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
@@ -44,7 +44,7 @@ export function useCentral(ctx: Ctx) {
   const [pref] = usePreferencias(ctx.pessoa)
   return useMemo(() => {
     const conversas: AvisoApp[] = loja.conversas
-      .filter((c) => c.clienteId === ctx.clienteId && ctx.setores.includes(c.setor) && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio))
+      .filter((c) => c.clienteId === ctx.clienteId && leConversaDe(ctx, c.setor) && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio))
       .flatMap((c) =>
         c.itens
           .filter((i): i is Extract<ItemConversa, { tipo: 'mensagem' }> => i.tipo === 'mensagem' && i.de !== 'cliente' && !i.apagada)
