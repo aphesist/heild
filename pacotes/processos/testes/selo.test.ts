@@ -71,10 +71,17 @@ describe('selo da decisão', () => {
     } finally {
       publicas.push(publica)
     }
-    // Nada tenta de novo sozinho: a mesma recusa é também o sinal de cartão adulterado.
+    // A mesma recusa é também o sinal de cartão adulterado: nada tenta de novo sozinho. Não sobrou trabalho na
+    // fila, e outra execução, que começa e termina depois, não a acorda.
+    const naFila = () => admin`select name from pgboss.job where state in ('created', 'retry', 'active') and data ->> 'execucao_id' = ${x.execucao_id}`
+    expect(await naFila()).toHaveLength(0)
+    const y = await comCartao()
+    await h.registro.chamar(y.ctx, 'aprovacao.decidir', { cartao_id: y.cartao_id, decisao: 'aprovar' })
+    await esperar(() => estado(y.s.esc, y.execucao_id), (e) => e.estado === 'concluida')
+    expect([await naFila(), (await estado(x.s.esc, x.execucao_id)).estado, h.sped.envios]).toEqual([[], 'falhou', envios + 1])
     expect((await h.registro.chamar(x.ctx, 'execucao.retomar', { execucao_id: x.execucao_id })).resultado).toBe('em_execucao')
     await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'concluida')
-    expect(h.sped.envios).toBe(envios + 1)
+    expect(h.sped.envios).toBe(envios + 2)
     expect(await admin`select id from cartao_aprovacao where execucao_id = ${x.execucao_id}`).toHaveLength(1)
   })
 })
