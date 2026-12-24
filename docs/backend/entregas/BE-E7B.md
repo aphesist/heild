@@ -13,7 +13,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
 | Portas para fora (conectores e notas) | `src/portas.ts` |
-| Banco | `app/supabase/migrations/20261223240000_e7b_financeiro.sql` |
+| Banco | `app/supabase/migrations/20261224000000_e7b_financeiro.sql` |
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
@@ -738,7 +738,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 
 ## 22. Junção com o CRM (#67)
 
-- **Migração:** passou a se chamar `20261223240000_e7b_financeiro.sql`, depois da do CRM e da dos arquivos (BE-E2, `20261223230000_e2_arquivos`).
+- **Migração:** passou a se chamar `20261224000000_e7b_financeiro.sql`, depois da do CRM e da dos arquivos (BE-E2, `20261223230000_e2_arquivos`).
 - **Cartão do sistema:** `OPERACOES_DO_SISTEMA` tem as quatro operações, `crm.conversa.responder`, `crm.mensagem.enviar_modelo`, `financeiro.cobranca.enviar_lembrete` e `financeiro.suspensao.aplicar`. A regra é a mesma para todas: pedido pelo sistema, sem dono, e o CRM ou o executor, nunca os dois no mesmo cartão. Regressão em `cartao-assinatura.test.ts`.
 - **Clientes-piloto (D-31):** a régua lia só o modo da categoria. No automático, mandaria a cliente fora da lista `envio_pilotos`. Agora usa `modoDeEnvioPara`, a regra comum: fora da lista, vale o cartão.
 - **Conversa por WhatsApp ou e-mail:** com canal ligado, o banco só aceita mensagem gravada pelas ferramentas do CRM. O lembrete daria erro no banco. **A régua ainda não envia por esses canais:** ela não pede cartão, marca o passo como `a_escrever` e avisa a gestão, para uma pessoa escrever pela conversa. Aprovar um lembrete pedido antes de o canal ser ligado é recusado com a mesma orientação. Na conversa do chat do app, tudo segue como antes.
@@ -751,5 +751,21 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - **A cobrança mostra** `lembretes_a_escrever` em `cobranca.listar` e em `cobranca.obter` (nesta, com o texto pronto e o boleto de agora), até alguém escrever ou dispensar. Paga, pausada ou contestada, a lista vem vazia.
 - **`cobranca.resolver_lembrete`** (`cobranca_id`, `passo_id`, `desfecho`: `escrito` ou `dispensado`, `motivo`), da gestão do Financeiro. Dispensar pede motivo. Escrito um lembrete, os anteriores da mesma cobrança ficam `dispensado`, e não contam como escritos. O sistema não percebe sozinho que alguém escreveu na conversa: é preciso registrar.
 - **Aviso formal:** tinha a mesma falha. Aprovado sem mensagem (canal do CRM, ou cliente sem conversa), era dado como feito, e a pausa parcial podia vir em cima dele. Agora fica `a_escrever`, e `aviso_formal_em` só é gravado na entrega. Até lá, outro aviso formal e a pausa parcial são recusados, e a régua avisa que falta entregar. Dispensado, a régua o propõe de novo no passo seguinte do Administrador.
+
+### O que as telas precisam (BE-SYNC)
+
+**Condição do piloto:** o Financeiro tem as operações; faltam as telas de contestação e de lembrete a escrever. A coordenação as pôs na entrega das telas do app e do Financeiro (BE-SYNC).
+
+| Tela | Operação | Campos | Quem pode |
+|---|---|---|---|
+| Contestar uma cobrança (app do cliente e equipe) | `cobranca.contestar` | `cobranca_id`, `motivo` | A conta do cliente, só na cobrança dele; a equipe do Financeiro |
+| O que o cliente lê | leitura da própria cobrança | `contestacao: { em, motivo, resposta?: { em, decisao, texto }, valor?: { em, desfecho, texto, automatico? } }`. Sem `resposta`, "Contestação em análise" | O cliente, só as dele |
+| Lista "a responder", com os dias de espera | `cobranca.listar` com `a_responder: true` | `contestacao`, `contestacao_espera: { de, desde, dias }`; `de` é `resposta`, `desfecho` ou `cancelamento` | Quem lê as cobranças do Financeiro |
+| Responder à contestação | `cobranca.responder_contestacao` | `cobranca_id`, `resposta` (`aceita` ou `recusada`), `texto` (o cliente lê). `aceita` em cobrança em aberto é recusada: cancele ou substitua | Administrador ou Gestor do Financeiro |
+| Registrar o desfecho do valor | `cobranca.registrar_desfecho` | `cobranca_id`, `desfecho` (`devolvido`, `abatido_na_proxima` ou `nada_a_devolver`), `texto` (o cliente lê). Só quando `de` é `desfecho` | Administrador ou Gestor do Financeiro |
+| Lembretes a escrever | `cobranca.listar` e `cobranca.obter` | `lembretes_a_escrever: [{ passo_id, tipo, dias_do_passo, desde, porque }]`; `tipo` é `lembrete` ou `aviso_formal`. Só o `obter` traz `texto`, pronto para copiar | Quem lê as cobranças do Financeiro |
+| Resolver o lembrete | `cobranca.resolver_lembrete` | `cobranca_id`, `passo_id`, `desfecho` (`escrito` ou `dispensado`), `motivo` (obrigatório em `dispensado`). Não envia nada | Administrador ou Gestor do Financeiro |
+
+Tratar já feito por outra pessoa responde `JA_DECIDIDO`: a tela relê. Não há filtro para listar só as cobranças com lembrete a escrever.
 
 Regressões: "com o CRM: sozinha, só para o cliente-piloto" e "cliente só com WhatsApp: três passos da régua", em `financeiro.test.ts`.
