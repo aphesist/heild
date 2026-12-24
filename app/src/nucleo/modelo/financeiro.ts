@@ -154,8 +154,8 @@ export interface Cobranca extends Registro {
   regua_etapa?: string | null
   regua_pausada_ate?: Data | null
   regua_pausa_motivo?: string | null
-  /** O que o cliente contestou e o escritório ainda confere. */
-  contestacao?: { em: string; motivo: string } | null
+  /** O que o cliente contestou. Sem `resposta`, o escritório ainda confere, mesmo com a cobrança paga. */
+  contestacao?: { em: string; motivo: string; resposta?: { em: string; decisao: 'aceita' | 'recusada'; texto: string } } | null
   /** Degraus do FIN-009 aplicados. */
   aviso_formal_em?: Data | null
   pausa_parcial_em?: Data | null

@@ -7,7 +7,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Parte | Onde |
 |---|---|
 | Regras puras (dinheiro, baixa, encargos, alçada, régua, conciliação) | `pacotes/financeiro/src/{dinheiro,regras}.ts` |
-| Escritas, como ferramentas tipadas no executor (55) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
+| Escritas, como ferramentas tipadas no executor (56) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
 | Leituras (25), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
 | Trabalhos da fila: emitir, avisos, notas, lote, régua, varredura | `src/trabalho.ts`, `src/extensao.ts` |
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
@@ -239,7 +239,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
-- **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). Falta a tela: ela ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
+- **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). A gestão responde em `cobranca.responder_contestacao` e vê o que espera resposta em `cobranca.listar` com `a_responder`. Faltam as telas: a do cliente ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 - **Declarados na nona leitura, para depois do piloto:**
   - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
@@ -248,7 +248,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
   - A chave dos cartões do sistema é uma para todos os escritórios. O cartão só é decidido por quem está em `pode_aprovar`.
   - O lembrete não confere o selo Ed25519 antes de sair: ele sai dentro da própria decisão.
   - "Nunca entrou" não se desfaz: se o dinheiro aparecer depois, é baixa nova.
-  - Marcada em dinheiro e desmarcada, ou com o boleto pago num aviso e devolvido em outro, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
+  - Marcada em dinheiro e desmarcada, ou com o boleto pago num aviso e devolvido em outro, a cobrança que o cliente tinha dito que pagou ficou paga por um momento, e isso encerra a pausa do que ele informou. A contestação dele, não (seção 20). Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
   - O caso da cobrança substituída (e não de acordo nem perda) segue a mesma regra do item 1 da seção 19, mas nenhuma leitura de fora o executou.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
@@ -599,7 +599,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 | Dono | Vale para | Sai quando |
 |---|---|---|
 | `marca` | todas as cobranças do cliente, inclusive as que nascerem depois | o provedor diz o que valeu (boleto pago, ou marca ou desfazer com hora mais nova); a cobrança da dúvida fica paga; uma pessoa a retira; ou 90 dias |
-| `contestada` (seção 20) | a cobrança | ela fica paga inteira (menos se o mesmo aviso a devolve); uma pessoa a retira; ou 90 dias |
+| `contestada` (seção 20) | a cobrança | só a resposta da gestão (ou o cancelamento da cobrança, que dá razão ao cliente). Nem pagamento, nem prazo, nem acordo |
 | `informado` | a cobrança | ela fica paga inteira (pagamento em parte não solta); uma pessoa a retira; ou o prazo da política |
 | `pessoa` | a cobrança | a data combinada, ou uma pessoa |
 
@@ -653,14 +653,22 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 `cobranca.contestar` (`cobranca_id`, `motivo`), a única ferramenta do Financeiro aberta à conta do cliente. A equipe também a usa, para registrar o que chegou por outro canal.
 
 - **Só a cobrança dele.** A de outra empresa, e a que ainda está em preparo, respondem como a que não existe.
-- **A régua para.** Pausa própria em `pausa_regua`, de dono `contestada` e motivo "contestada pelo cliente", por 90 dias ou até alguém do escritório retomar. O lembrete e o aviso formal que esperavam aprovação caem, e outros não saem enquanto isso. O valor não muda.
-- **A gestão do Financeiro é avisada**, com o motivo. Contestar de novo enquanto vale responde `JA_DECIDIDO`.
-- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo }`: quando e o que ele mesmo escreveu, para a tela mostrar "Contestação em análise". Fica vazia quando a pausa é encerrada, inclusive pelo pagamento. Se os 90 dias passam sem resposta, a régua volta a andar, a contestação continua à mostra e ele pode contestar de novo.
-- A pausa acaba sozinha se a cobrança for paga inteira. O boleto pago e devolvido no mesmo aviso não conta: a cobrança volta a ficar em aberto com a contestação e a pausa, no mesmo prazo, e o aviso do estorno diz isso à gestão. Na substituição, segue para a nova; no acordo, acaba.
+- **A régua para.** Pausa própria em `pausa_regua`, de dono `contestada` e motivo "contestada pelo cliente". O lembrete e o aviso formal que esperavam aprovação caem, e outros não saem enquanto isso. O valor não muda.
+- **A gestão do Financeiro é avisada**, com o motivo. Contestar de novo antes da resposta responde `JA_DECIDIDO`.
+- **Só a resposta da gestão a encerra**, por decisão da coordenação. O pior caso é o cliente contestar, pagar e o pagamento voltar, às vezes pedido por ele mesmo no banco: a régua não pode cobrar sozinha quem está em disputa.
+  - Paga, a cobrança sai da régua porque não tem o que cobrar, e a contestação continua aberta. Se o pagamento voltar (no mesmo aviso, em outro, com a marca em dinheiro desfeita ou por estorno à mão), a cobrança reabre com a contestação e a pausa como estavam, e o aviso do estorno diz isso.
+  - Os 90 dias de `ate` são só a data que a tela mostra: vencidos, a régua continua parada. É escolha minha: soltar por prazo seria encerrar sem resposta.
+  - `cobranca.pausar_regua` com `ate: null` recusa a contestada e aponta a operação certa. As outras pausas saem como antes.
+  - Na substituição e no acordo, segue para a cobrança que ficou no lugar. Dada por perdida, continua na lista até a resposta.
+- **Responder:** `cobranca.responder_contestacao` (`cobranca_id`, `resposta`, `texto`), só do Administrador ou do Gestor do Financeiro.
+  - `recusada`: a régua volta a andar.
+  - `aceita`: na cobrança que ainda se cobra, é recusada com a orientação de cancelar ou substituir antes. Cancelar já grava a resposta "aceita", com um texto fixo (o motivo do cancelamento é da equipe). Substituir não responde sozinho, porque pode ter outro motivo: responde-se na nova. Já paga ou em acordo, a resposta é aceita, nada muda no dinheiro, e a gestão é avisada para acertar com o cliente.
+- **O que a gestão vê:** `cobranca.listar` com `a_responder: true` traz as que esperam resposta, pagas ou não; cada item da lista traz `contestacao`.
+- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo, resposta? }`; `resposta` é `{ em, decisao, texto }`. Sem ela, "Contestação em análise". Respondida, ele lê a resposta e pode contestar de novo.
 
 Em arquivos comuns: `contestacao` em `CAMPOS_DO_CLIENTE` (`leitura.ts`) e no tipo `Cobranca`; a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
 
-Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-app-cliente`.
+Testes: "o cliente contesta pelo app", com o token do cliente; "10ª. pagamento não encerra a contestação do cliente", nos três caminhos e no estorno à mão; e o caso do `s10-app-cliente`.
 
 ## 21. Décima leitura: item → o que foi feito
 
@@ -697,7 +705,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - O esperado de cada baixa é o que a pessoa escreveu ou o que o provedor disse no roteiro, e não o que o sistema guardou.
 - M13: nenhuma baixa some, e o que o provedor diz da primeira cobrança está num recebimento só.
 - M14: o retido de cada baixa é o que a marca somou ao que a pessoa escreveu, até o que está livre; e zero em tudo o mais.
-- M12: a contestação que o cliente vê é a que ele fez.
+- M12: a contestação que o cliente vê é a que ele fez, em qualquer situação da cobrança, e a pausa dela está de pé até a gestão responder. Não há exceção para pagamento. Dois em cada dez roteiros começam contestados, porque o sorteio quase nunca chegava a pagar uma contestada.
 - Passos novos: trocar a resposta (nos dois sentidos), baixa no acordo, contestar, substituir a cobrança, e o dia do pagamento sorteado, perto ou longe da baixa.
 
 **O que o modelo rodou.** 200 roteiros da marca em dinheiro por semente:
@@ -709,14 +717,14 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 
 **O que ele achou nesta rodada, no sistema:**
 
-- 61003: o boleto pago e devolvido no mesmo aviso encerrava a contestação do cliente, e a régua voltava a cobrá-lo. Agora ela continua, por decisão da coordenação (regressão "10ª. o boleto pago e devolvido no mesmo aviso").
+- 61003: o boleto pago e devolvido no mesmo aviso encerrava a contestação do cliente, e a régua voltava a cobrá-lo. Agora nenhum pagamento a encerra, em caminho nenhum (seção 20; regressão "10ª. pagamento não encerra a contestação do cliente").
 - 41002 e 41004: a baixa que cobria também uma cobrança já em acordo caía com o boleto devolvido sem anotar a falta. Agora anota e avisa.
 
 **E na conta do próprio modelo,** onde o sistema estava certo:
 
 - 58006: a marca nova pode cobrir direto o que faltava na cobrança que não se refaz.
 - 61005 e 71003: a baixa que o escritório já devolveu fica com o valor que voltou ao cliente, mesmo que a marca caia ou a resposta se troque.
-- 71005: paga entre duas conferências do modelo, a cobrança encerra a contestação do cliente. É a regra da seção 20.
+- 71005: o modelo não via o pagamento entre duas conferências. Deixou de importar: pagar não encerra mais a contestação.
 - 71008: numa baixa que ainda não pagou nada, o valor inteiro está livre, e pode ficar retido.
 
 **O que a bateria achou no cartão.** Com duas conversas do mesmo cliente a menos de um segundo uma da outra, a fila e a API escolhiam conversas diferentes: o cartão do lembrete caducava ao ser aprovado, sem nada ter mudado. As duas agora escolhem a mais recente, com desempate pelo `id`.

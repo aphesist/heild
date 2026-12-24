@@ -143,13 +143,15 @@ function comPausas(linhas: [string, Reg][]): [string, Reg][] {
   const tocadas = mexidas.flatMap((p) => (p.dono === 'marca' ? banco().lerPor('cobranca', 'cliente_id', p.cliente_id) : nelas.has(p.cobranca_id) ? [] : [banco().obter('cobranca', p.cobranca_id)])).filter((c): c is Reg => !!c && ABERTAS.includes(c.situacao) && !nelas.has(c.id))
   const semDono: LinhaPausa[] = []
   const resumir = (c: Reg): Reg => {
-    if (!ABERTAS.includes(c.situacao)) return { ...c, regua_pausada_ate: null, regua_pausa_motivo: c.situacao === 'em_acordo' ? 'acordo' : null, contestacao: null }
     const gravadas = doCliente(c.cliente_id)
+    // Uma linha mexida que mudou de cobrança (substituída, ou em acordo) já não é desta.
+    const juntas = (antigas: LinhaPausa[]) => [...new Map([...gravadas, ...antigas, ...mexidas.filter((p) => p.cliente_id === c.cliente_id)].map((p) => [p.id, p])).values()]
+    if (!ABERTAS.includes(c.situacao)) return { ...c, regua_pausada_ate: null, regua_pausa_motivo: c.situacao === 'em_acordo' ? 'acordo' : null, contestacao: contestacaoDe(juntas([]), c.id) }
     const antiga = mexidas.some((p) => p.id === `pu-${c.id}`) ? [] : pausaSemDono(c, gravadas)
     semDono.push(...antiga)
-    const novas = new Map([...gravadas, ...antiga, ...mexidas.filter((p) => p.cliente_id === c.cliente_id)].map((p) => [p.id, p]))
-    const [p] = pausasQueValem([...novas.values()], c.id, hoje())
-    return { ...c, regua_pausada_ate: p ? dia(p.ate) : null, regua_pausa_motivo: p?.motivo ?? null, contestacao: contestacaoDe([...novas.values()], c.id) }
+    const novas = juntas(antiga)
+    const [p] = pausasQueValem(novas, c.id, hoje())
+    return { ...c, regua_pausada_ate: p ? dia(p.ate) : null, regua_pausa_motivo: p?.motivo ?? null, contestacao: contestacaoDe(novas, c.id) }
   }
   const prontas = [...linhas, ...[...new Map(tocadas.map((c) => [c.id, c])).values()].map((c) => ['cobranca', c] as [string, Reg])].map(([t, l]) => (t === 'cobranca' ? [t, resumir(l)] : [t, l]) as [string, Reg])
   return [...prontas, ...semDono.map((p) => ['pausa_regua', p] as [string, Reg])]

@@ -381,14 +381,23 @@ export interface Pausa {
   ref?: string | null
   ate: unknown
   encerrada_em?: unknown
-  /** Na `contestada`: quando e o que o cliente escreveu. */
-  extras?: { contestacao?: { em: string; motivo: string } } | null
+  /** Na `contestada`: o que o cliente escreveu, e a resposta do escritório. */
+  extras?: { contestacao?: Contestacao; veio_de?: string } | null
 }
-/** A contestação em análise desta cobrança: vale até alguém encerrar a pausa dela, mesmo com o prazo vencido. */
-export const contestacaoDe = (ps: readonly Pausa[], cobranca_id: string) => ps.find((p) => p.dono === 'contestada' && !p.encerrada_em && p.cobranca_id === cobranca_id)?.extras?.contestacao ?? null
-/** As pausas que seguram a régua desta cobrança em `d`, a mais longa primeiro. */
+export interface Contestacao {
+  em: string
+  motivo: string
+  resposta?: { em: string; decisao: 'aceita' | 'recusada'; texto: string }
+}
+/** A contestação desta cobrança: a que espera resposta ou, sem ela, a última respondida. Só a resposta da gestão a encerra: pagamento, prazo e acordo, não. */
+export const contestacaoDe = (ps: readonly Pausa[], cobranca_id: string): Contestacao | null => {
+  const dela = ps.filter((p) => p.dono === 'contestada' && p.cobranca_id === cobranca_id && p.extras?.contestacao)
+  const c = (p: Pausa) => p.extras!.contestacao!
+  return dela.filter((p) => !p.encerrada_em).map(c)[0] ?? dela.map(c).filter((x) => x.resposta).sort((a, b) => b.resposta!.em.localeCompare(a.resposta!.em))[0] ?? null
+}
+/** As pausas que seguram a régua desta cobrança em `d`, a mais longa primeiro. A contestação sem resposta segura sempre: `ate` é só o prazo que o escritório se deu. */
 export const pausasQueValem = <P extends Pausa>(ps: readonly P[], cobranca_id: string, d: string): P[] =>
-  ps.filter((p) => !p.encerrada_em && dia(p.ate) >= d && (p.dono === 'marca' || p.cobranca_id === cobranca_id)).sort((a, b) => dia(b.ate).localeCompare(dia(a.ate)) || a.id.localeCompare(b.id))
+  ps.filter((p) => !p.encerrada_em && (p.dono === 'contestada' || dia(p.ate) >= d) && (p.dono === 'marca' || p.cobranca_id === cobranca_id)).sort((a, b) => dia(b.ate).localeCompare(dia(a.ate)) || a.id.localeCompare(b.id))
 /** Baixa dita pelo provedor que ele ainda não avisou: o que falta na cobrança pode ser só a tarifa. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const esperaAviso = (r: any): boolean => r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && !r.arquivado_em && r.situacao === 'confirmado'

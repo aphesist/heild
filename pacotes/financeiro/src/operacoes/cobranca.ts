@@ -111,10 +111,15 @@ const exigirSaldoCerto = (c: Reg) => {
 /** Régua parada: o que ela já tinha pedido também não sai. A pausa combinada por uma pessoa só para a régua; as outras dizem que ele pode já ter pagado, ou que contestou. */
 const exigirSemPausa = (c: Reg, so?: 'pode_ter_pagado') => {
   const p = pausasQueValem(pausasDe(c), c.id, hoje()).find((x) => !so || x.dono !== 'pessoa')
+  if (p?.dono === 'contestada') recusar(`O cliente contestou ${c.numero}, e a régua está parada até o escritório responder: responda à contestação antes de cobrar.`)
   if (p) recusar(`A régua de ${c.numero} está parada até ${dataCurta(dia(p.ate))} (${p.motivo}): nada sai para o cliente até lá. Se já pode sair, retome a régua antes.`)
 }
-/** As pausas da cobrança que saiu seguem na que ficou no lugar. */
-const passarPausas = (c: Reg, nova: string, so_marca = false): [string, Reg][] => pausasDe(c).filter((p) => p.cobranca_id === c.id && (!so_marca || p.dono === 'marca')).map((p) => ['pausa_regua', { ...p, cobranca_id: nova }])
+/** As pausas da cobrança que saiu seguem na que ficou no lugar. No acordo, só a dúvida sobre um pagamento e a contestação sem resposta. */
+const passarPausas = (c: Reg, nova: string, acordo = false): [string, Reg][] => pausasDe(c).filter((p) => p.cobranca_id === c.id && (!acordo || p.dono === 'marca' || p.dono === 'contestada')).map((p) => ['pausa_regua', { ...p, cobranca_id: nova, ...(p.dono === 'contestada' && !acordo ? { extras: { ...p.extras, veio_de: c.id } } : {}) }])
+/** A contestação desta cobrança que ainda espera a gestão. */
+const contestacaoAberta = (c: Reg) => pausasDe(c).find((p) => p.dono === 'contestada' && p.cobranca_id === c.id)
+/** A resposta encerra a contestação, e fica nela para o cliente ler. */
+const responder = (p: NonNullable<ReturnType<typeof contestacaoAberta>>, decisao: 'aceita' | 'recusada', texto: string): [string, Reg] => encerrarPausa({ ...p, extras: { ...p.extras, contestacao: { ...p.extras!.contestacao!, resposta: { em: agora().toISOString(), decisao, texto } } } }, quem())
 /** Crédito que só existia por uma marca em dinheiro desfeita: não abate nem volta antes de a gestão dizer se entrou. */
 const exigirDecidido = (r: Reg) => {
   const retido = retidoDe(r)
@@ -348,10 +353,11 @@ export const cobrancas = {
     }
     // Sai uma de cada vez: a que se disse, ou a que a tela mostra (a mais longa).
     const valem = pausasQueValem(ps, c.id, hoje())
-    const sai = e.pausa_id ? ps.find((p) => p.id === e.pausa_id) : valem[0]
+    const sai = e.pausa_id ? ps.find((p) => p.id === e.pausa_id) : valem.find((p) => p.dono !== 'contestada') ?? valem[0]
+    if (sai?.dono === 'contestada') recusar(`O cliente contestou ${c.numero}: só a resposta a ele encerra esta pausa. Responda em \`cobranca.responder_contestacao\`, ou cancele a cobrança.`)
     if (!sai) return e.pausa_id ? recusar('Não encontrei esta pausa, ou ela já saiu.', 'JA_DECIDIDO') : { id: c.id }
     const restam = valem.filter((p) => p.id !== sai.id)
-    const fica = restam[0] ? `. Continua parada até ${dataCurta(dia(restam[0].ate))}: ${restam[0].motivo}` : ''
+    const fica = restam[0] ? `. Continua parada ${restam[0].dono === 'contestada' ? 'até o escritório responder' : `até ${dataCurta(dia(restam[0].ate))}`}: ${restam[0].motivo}` : ''
     gravar([['cobranca', { ...c, historico: historico(c, `${restam.length ? 'Saiu uma pausa da régua' : 'Régua retomada'} (${sai.motivo}): ${e.motivo}${fica}`) }], encerrarPausa(sai, quem())], ev(`${restam.length ? 'tirou uma pausa da régua' : 'retomou a régua'} de ${sai.dono === 'marca' ? `${nomeDe(c.cliente_id)}, em todas as cobranças` : c.numero} (${sai.motivo})`))
     return { id: c.id }
   },
@@ -374,19 +380,39 @@ export const cobrancas = {
     if (a.tipo === 'pessoa_cliente' && (!a.cliente_id || vista?.cliente_id !== a.cliente_id || vista.situacao === 'rascunho' || vista.situacao === 'aguardando_aprovacao')) recusar(`Não encontrei a cobrança ${e.cobranca_id}.`, 'NAO_ENCONTRADO')
     const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
     autorizado('cobranca.contestar', c.cliente_id)
+    if (contestacaoAberta(c)) recusar('Esta cobrança já foi contestada, e o escritório está conferindo.', 'JA_DECIDIDO')
     exigirAberta(c)
-    if (pausasQueValem(pausasDe(c), c.id, hoje()).some((p) => p.dono === 'contestada')) recusar('Esta cobrança já foi contestada, e o escritório está conferindo.', 'JA_DECIDIDO')
     const ate = somarDias(hoje(), 90)
-    // A de antes, já vencida, volta a valer com a data nova.
-    const velha = pausasDe(c).find((p) => p.dono === 'contestada')
     gravar(
       [
         ['cobranca', { ...c, historico: historico(c, `Contestada pelo cliente: ${e.motivo}`) }],
-        ['pausa_regua', { ...(velha ?? { id: novoId('pu'), cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'contestada', ref: null, encerrada_em: null }), motivo: 'contestada pelo cliente', ate, extras: { contestacao: { em: agora().toISOString(), motivo: e.motivo } } }],
+        ['pausa_regua', { id: novoId('pu'), cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'contestada', ref: null, encerrada_em: null, motivo: 'contestada pelo cliente', ate, extras: { contestacao: { em: agora().toISOString(), motivo: e.motivo } } }],
         ...cancelarCartoesDaRegua(c.id, 'O cliente contestou a cobrança.', 'expirado'),
-        avisoDaGestao({ id: `fin-contestada-${c.id}`, cliente_id: c.cliente_id, titulo: 'Cobrança contestada', corpo: `${nomeDoCliente(c)} contestou ${c.numero}: ${e.motivo}. A régua dela está parada até ${dataCurta(ate)}, ou até alguém retomar. Confira, responda ao cliente e, se ele tiver razão, cancele a cobrança, ou substitua e retome a régua da nova.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
+        avisoDaGestao({ id: `fin-contestada-${c.id}`, cliente_id: c.cliente_id, titulo: 'Cobrança contestada', corpo: `${nomeDoCliente(c)} contestou ${c.numero}: ${e.motivo}. A régua dela está parada até alguém responder, mesmo que ele pague. Confira e responda: se ele tiver razão, cancele a cobrança, ou substitua e responda na nova.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
       ],
       { nome: 'cobranca.contestar', ferramenta: 'cobranca.contestar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} contestou ${c.numero}: ${e.motivo}` },
+    )
+    return { id: c.id }
+  },
+
+  /** Só a resposta da gestão encerra a contestação. A cobrança pode estar paga, em acordo ou perdida: o cliente espera a resposta do mesmo jeito. */
+  responderContestacao(e: E<'cobranca.responder_contestacao'>) {
+    const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
+    autorizado('cobranca.pausar_regua', c.cliente_id)
+    if (!pessoaOuDecisao('cobranca.pausar_regua') || !aprovadores().some((a) => a.id === pessoaAtual())) throw new ErroPermissao('cobranca.pausar_regua', 'Responder à contestação do cliente é do Administrador ou do Gestor do Financeiro.')
+    const p = contestacaoAberta(c)
+    if (!p) return recusar('Não há contestação esperando resposta nesta cobrança.', 'JA_DECIDIDO')
+    const aberta = c.situacao === 'emitida' || c.situacao === 'paga_parcial'
+    // A que nasceu para corrigir a contestada já é a correção. Acordo não se cancela, e a régua não o cobra.
+    if (e.resposta === 'aceita' && aberta && !emAcordo(c) && !p.extras?.veio_de) recusar(`Se o cliente tem razão, ${c.numero} não pode continuar sendo cobrada como está: cancele a cobrança, e a contestação sai como aceita, ou substitua e responda na nova.`)
+    gravar(
+      [
+        ['cobranca', { ...c, historico: historico(c, `Contestação ${e.resposta} por ${quem()}: ${e.texto}`) }],
+        responder(p, e.resposta, e.texto),
+        // Com razão, mas já paga ou em acordo: o que fazer com o dinheiro é decisão de outra ferramenta.
+        ...(e.resposta === 'aceita' && (deReais(c.valor_pago) > 0 || emAcordo(c)) ? [avisoDaGestao({ id: `fin-contestacao-aceita-${p.id}`, cliente_id: c.cliente_id, titulo: `Contestação aceita em ${emAcordo(c) ? 'acordo' : 'cobrança com pagamento'}`, corpo: `${nomeDoCliente(c)} tinha razão sobre ${c.numero}${deReais(c.valor_pago) > 0 ? `, e ${emReais(deReais(c.valor_pago))} já entraram` : ''}. Nada mudou ${emAcordo(c) ? 'no acordo nem nas parcelas' : 'na cobrança'}: acerte com o cliente.`, acao: { modulo: 'financeiro', cobranca_id: c.id } })] : []),
+      ],
+      { nome: 'cobranca.responder_contestacao', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} respondeu à contestação de ${c.numero}: ${e.resposta}. ${e.texto}`, dados: { resposta: e.resposta } },
     )
     return { id: c.id }
   },
@@ -759,7 +785,7 @@ function passarSaldo(c: Reg, ps: Reg[], nova: Reg, texto: string): [string, Reg]
     // Parcela paga em parte guarda o que foi pago; o saldo dela vai para a nova.
     ...ps.filter((p) => p.situacao !== 'paga' && p.situacao !== 'cancelada').map((p) => ['parcela', deReais(p.valor_pago) > 0 ? { ...p, valor: p.valor_pago, situacao: 'paga' } : { ...p, situacao: 'cancelada' }] as [string, Reg]),
     ...encerrarEmissoes(c.id),
-    // O que se combinou sobre a dívida antiga acaba com o acordo; a dúvida sobre um pagamento, não.
+    // O que se combinou sobre a dívida antiga acaba com o acordo; a dúvida sobre um pagamento e a contestação, não.
     ...passarPausas(c, nova.id, true),
     ...cancelarCartoesDaRegua(c.id, 'O saldo foi para outra cobrança.'),
     ...banco().lerPor('despesa_adiantada', 'cobranca_id', c.id).filter((d) => d.situacao === 'na_fatura').map((d) => ['despesa_adiantada', { ...d, cobranca_id: nova.id }] as [string, Reg]),
@@ -772,7 +798,8 @@ function retirar(c: Reg, ps: Reg[], situacao: 'cancelada' | 'substituida', motiv
     ['cobranca', { ...c, situacao, motivo, sucessora_id: nova ?? null, historico: historico(c, `${situacao === 'cancelada' ? 'Cancelada' : 'Substituída'} por ${quem()}: ${motivo}`) }],
     ...ps.filter((p) => p.situacao !== 'cancelada').map((p) => ['parcela', { ...p, situacao: 'cancelada' }] as [string, Reg]),
     ...encerrarEmissoes(c.id),
-    ...(nova ? passarPausas(c, nova) : []),
+    // Cancelar dá razão a quem contestou; substituir pode ser por outro motivo, e a contestação espera a resposta na nova. O motivo é da equipe: o cliente lê só o fato.
+    ...(nova ? passarPausas(c, nova) : [contestacaoAberta(c)].flatMap((p) => (p ? [responder(p, 'aceita', 'O escritório cancelou esta cobrança.')] : []))),
     ...cancelarCartoesDaRegua(c.id, 'A cobrança saiu do contas a receber.'),
     ...notas.map((n) => ['nota_servico_escritorio', encerrarNota(n, motivo)] as [string, Reg]),
     // Substituída: o avulso e o reembolso seguem na nova. Cancelada: voltam para a próxima fatura.
@@ -852,8 +879,8 @@ function comoFica(c: Reg, ps: Reg[], plano: PlanoBaixa, pago_em: string, texto: 
   const mexidas = new Set(plano.alocacao.map((a) => a.parcela_id))
   linhas.push(...encerrarEmissoes(c.id, null, (e) => mexidas.has(e.parcela_id)))
   if (paga) {
-    // Paga inteira, não se espera mais o banco nem o painel do provedor por ela. Em parte, a espera continua; e a pausa combinada é de quem a pôs.
-    linhas.push(...pausasDe(c).filter((p) => p.dono !== 'pessoa' && p.cobranca_id === c.id).map((p) => encerrarPausa(p, 'a cobrança foi paga')))
+    // Paga inteira, não se espera mais o banco nem o painel do provedor por ela. Em parte, a espera continua; a pausa combinada é de quem a pôs, e a contestação espera a gestão.
+    linhas.push(...pausasDe(c).filter((p) => p.dono !== 'pessoa' && p.dono !== 'contestada' && p.cobranca_id === c.id).map((p) => encerrarPausa(p, 'a cobrança foi paga')))
     linhas.push(...cancelarCartoesDaRegua(c.id, 'A cobrança foi paga.'))
     linhas.push(...despesasDe(c.id, 'na_fatura', 'reembolsada'))
     const dona = cobrancaDaNota(c)

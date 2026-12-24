@@ -31,7 +31,7 @@ const semData = (d: unknown) => (d == null ? null : dia(d))
 const MESES_PARA_COMPARAR = 6
 
 const BRL = { moeda: 'BRL' as const }
-const cobrancaCompacta = (c: L) => ({ id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente: c.cliente, competencia: c.competencia, origem: c.origem, valor_centavos: deReais(c.valor), pago_centavos: deReais(c.valor_pago), ...BRL, vencimento: dia(c.vencimento), situacao: c.situacao, sucessora_id: c.sucessora_id, vencida: aceitaPagamento(c as never) && dia(c.vencimento) < atrasadoAntesDe(hoje()), regua_etapa: c.regua_etapa, regua_pausada_ate: semData(c.regua_pausada_ate) })
+const cobrancaCompacta = (c: L) => ({ id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente: c.cliente, competencia: c.competencia, origem: c.origem, valor_centavos: deReais(c.valor), pago_centavos: deReais(c.valor_pago), ...BRL, vencimento: dia(c.vencimento), situacao: c.situacao, sucessora_id: c.sucessora_id, vencida: aceitaPagamento(c as never) && dia(c.vencimento) < atrasadoAntesDe(hoje()), regua_etapa: c.regua_etapa, regua_pausada_ate: semData(c.regua_pausada_ate), contestacao: c.contestacao ?? null })
 
 /**
  * Cada leitura pede a permissão da aba dela (09, 10.6): o Administrador e o Gestor do Financeiro
@@ -77,12 +77,13 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
 
   return [
     /* ---------- Listas ---------- */
-    ler('cobranca.listar', 'Cobranças do escritório, mais novas primeiro, por cliente, competência ou situação.', z.object({ cliente_id: Id.optional(), competencia: Comp.optional(), situacao: z.enum(['emitida', 'paga_parcial', 'paga', 'em_acordo', 'cancelada', 'substituida', 'baixada_perda']).optional(), so_vencidas: z.boolean().optional(), ...pagina }).strict(), async (tx, e) => {
+    ler('cobranca.listar', 'Cobranças do escritório, mais novas primeiro, por cliente, competência ou situação.', z.object({ cliente_id: Id.optional(), competencia: Comp.optional(), situacao: z.enum(['emitida', 'paga_parcial', 'paga', 'em_acordo', 'cancelada', 'substituida', 'baixada_perda']).optional(), so_vencidas: z.boolean().optional(), a_responder: z.boolean().optional().describe('Só as contestadas pelo cliente que esperam a resposta da gestão, pagas ou não.'), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
       const ls = await tx`
         select c.*, c.criado_em::text as _quando, k.nome as cliente from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
         where c.arquivado_em is null ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``} ${e.competencia ? tx`and c.competencia = ${e.competencia}` : tx``} ${e.situacao ? tx`and c.situacao = ${e.situacao}` : tx``}
-        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and c.vencimento < ${atrasadoAntesDe(hoje())}` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``}
+        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and c.vencimento < ${atrasadoAntesDe(hoje())}` : tx``}
+        ${e.a_responder ? tx`and c.id in (select p.cobranca_id from pausa_regua p where p.dono = 'contestada' and p.encerrada_em is null)` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``}
         order by c.criado_em desc, c.id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, cobrancaCompacta)
     }),
@@ -96,7 +97,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         tx`select * from nota_servico_escritorio where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select passo, dias, situacao, cartao_id, criado_em from passo_regua where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`,
-        tx`select id, dono, motivo, ate, cobranca_id from pausa_regua where cliente_id = ${c.cliente_id} and encerrada_em is null and ate >= ${hoje()} and (dono = 'marca' or cobranca_id = ${c.id}) order by ate desc, id limit 50`,
+        tx`select id, dono, motivo, ate, cobranca_id from pausa_regua where cliente_id = ${c.cliente_id} and encerrada_em is null and (dono = 'contestada' or ate >= ${hoje()}) and (dono = 'marca' or cobranca_id = ${c.id}) order by ate desc, id limit 50`,
       ])
       // Com outra no lugar (acordo, substituição), nada mais se paga por esta.
       const falta = c.sucessora_id ? 0 : deReais(c.valor) - deReais(c.valor_pago)

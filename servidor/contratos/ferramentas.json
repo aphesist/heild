@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "dd5883a4bc0297ec",
+  "catalogo_hash": "4672eca18b5bd1a1",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3153,6 +3153,10 @@
           "so_vencidas": {
             "type": "boolean"
           },
+          "a_responder": {
+            "description": "Só as contestadas pelo cliente que esperam a resposta da gestão, pagas ou não.",
+            "type": "boolean"
+          },
           "limite": {
             "default": 50,
             "type": "integer",
@@ -3395,6 +3399,64 @@
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_responder_contestacao",
+      "nome": "cobranca.responder_contestacao",
+      "description": "A gestão responde ao cliente que contestou, e só isso encerra a contestação: nem pagamento, nem prazo. Recusada, a régua volta. O cliente lê o texto. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "aceita",
+              "recusada"
+            ],
+            "description": "`recusada`: a cobrança está certa, e a régua volta. `aceita`: o cliente tem razão; na que ainda se cobra, cancele ou substitua antes."
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "O que o cliente vai ler."
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "resposta",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "NEGADO",

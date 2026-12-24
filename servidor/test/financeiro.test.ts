@@ -2601,52 +2601,88 @@ describe('terceira leitura: um cenário por item', () => {
       }
       expect(await depois()).toBe(0)
       // Também não sai aviso formal enquanto se confere.
-      expect(JSON.stringify((await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' })).corpo)).toContain('está parada até')
-      // Só uma pessoa do escritório a retoma.
-      ok(await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: null, motivo: 'Conferida: o valor está certo' }))
+      expect(JSON.stringify((await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' })).corpo)).toContain('responda à contestação')
+      // Nem o prazo de 90 dias a encerra, nem retomar a régua: só a resposta, e só da gestão.
+      await adm`update pausa_regua set ate = '2026-11-24' where escritorio_id = ${ESC} and cobranca_id = ${c.id} and encerrada_em is null`
+      await adm`update cobranca set regua_pausada_ate = '2026-11-24' where escritorio_id = ${ESC} and id = ${c.id}`
+      expect(await depois()).toBe(0)
+      // Nem chega a pedir: a API recusaria, e a gestão leria um erro que não há.
+      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-recusada-${c.id}%`}`).toHaveLength(0)
+      expect((await f(fabia, 'cobranca.obter', { cobranca_id: c.id })).corpo.dados.pausas).toEqual([expect.objectContaining({ dono: 'contestada' })])
+      expect((await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: null, motivo: 'Retomar' })).corpo.mensagem).toContain('só a resposta a ele')
+      const responder = (t: string, resposta: string, id = c.id) => f(t, 'cobranca.responder_contestacao', { cobranca_id: id, resposta, texto: 'O valor é o do contrato' })
+      for (const t of [dele, joao]) expect((await responder(t, 'recusada')).status).toBe(403)
+      expect((await responder(fabia, 'aceita')).corpo.mensagem).toContain('cancele a cobrança')
+      expect(await pausas()).toHaveLength(1)
+      ok(await responder(fabia, 'recusada'))
       expect(await pausas()).toHaveLength(0)
-      expect((await cobranca(c.id)).contestacao).toBeNull()
+      expect((await cobranca(c.id)).contestacao).toMatchObject({ motivo: 'O valor veio duplicado', resposta: { decisao: 'recusada', texto: 'O valor é o do contrato' } })
+      expect((await responder(fabia, 'recusada')).corpo.codigo).toBe('JA_DECIDIDO')
       expect(await depois()).toBe(1)
 
-      // Substituída, a contestação segue para a nova; paga pelo provedor, acaba.
+      // Substituída, a contestação segue para a nova. Paga pelo provedor, continua à espera da gestão.
       ok(await contestar(dele))
       const { id: nova } = await comCartao(fabia, 'cobranca.substituir', { cobranca_id: c.id, motivo: 'Linha repetida', vencimento: '2026-12-20' })
       expect((await cobranca(nova)).contestacao).toMatchObject({ motivo: 'O valor veio duplicado' })
-      expect((await cobranca(c.id)).contestacao).toBeNull()
+      // Na antiga fica só a que já foi respondida.
+      expect((await cobranca(c.id)).contestacao).toMatchObject({ resposta: { decisao: 'recusada' } })
       await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave))
-      expect(await cobranca(nova)).toMatchObject({ situacao: 'paga', contestacao: null })
+      expect(await cobranca(nova)).toMatchObject({ situacao: 'paga', regua_pausada_ate: null, contestacao: { motivo: 'O valor veio duplicado' } })
+      const aResponder = async () => ((await f(fabia, 'cobranca.listar', { cliente_id: 'c2', a_responder: true, limite: 100 })).corpo.dados.itens as { id: string; contestacao: unknown }[]).map((x) => x.id)
+      expect(await aResponder()).toEqual([nova])
+      // Paga, e o cliente tinha razão: a nova já veio da correção, e o dinheiro que entrou se acerta à parte.
+      ok(await responder(fabia, 'aceita', nova))
+      expect(await aResponder()).toEqual([])
+      expect((await cobranca(nova)).contestacao).toMatchObject({ resposta: { decisao: 'aceita' } })
+      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em cobrança com pagamento' and acao->>'cobranca_id' = ${nova}`).toHaveLength(1)
+
+      // Cancelar dá razão ao cliente, e ele lê só o fato: o motivo é da equipe.
+      const x = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-20' })
+      ok(await contestar(dele, x.id))
+      await comCartao(fabia, 'cobranca.cancelar', { cobranca_id: x.id, motivo: 'Erro nosso de cadastro' })
+      expect((await cobranca(x.id)).contestacao).toMatchObject({ resposta: { decisao: 'aceita', texto: 'O escritório cancelou esta cobrança.' } })
+
+      // O acordo também não responde: a contestação segue para ele.
+      const y = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-20' })
+      ok(await contestar(dele, y.id))
+      await comCartao(fabia, 'cobranca.propor_acordo', { cobranca_id: y.id, parcelas: 2, primeiro_vencimento: '2027-01-11' })
+      expect((await cobranca(y.id)).contestacao).toBeNull()
+      expect(await aResponder()).toEqual([(await cobranca(y.id)).sucessora_id])
+      // Acordo não se cancela: aceita, a gestão é avisada de que ele continua como está.
+      const acordo = (await cobranca(y.id)).sucessora_id as string
+      ok(await responder(fernanda, 'aceita', acordo))
+      expect(await aResponder()).toEqual([])
+      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em acordo' and acao->>'cobranca_id' = ${acordo}`).toHaveLength(1)
     } finally {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }
   })
-  it('10ª. o boleto pago e devolvido no mesmo aviso não encerra a contestação do cliente: ela volta com a pausa, e a gestão lê', async () => {
+  it('10ª. pagamento não encerra a contestação do cliente: se ele volta, a cobrança reabre com ela e a pausa, no mesmo aviso, em avisos separados ou com a marca desfeita', async () => {
     const dele = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
     const contestada = async () => {
       await zerarCreditos()
       const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-10' })
       ok(await f(dele, 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' }))
-      return c
+      const pausas = await adm`select id, ate::text as ate, encerrada_em, extras from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`
+      expect(pausas).toHaveLength(1)
+      const como = async (situacao: string) => {
+        expect(await cobranca(c.id)).toMatchObject({ situacao, contestacao: { motivo: 'O valor veio duplicado' }, regua_pausa_motivo: situacao === 'paga' ? null : 'contestada pelo cliente' })
+        expect(await adm`select id, ate::text as ate, encerrada_em, extras from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`).toEqual(pausas)
+      }
+      const avisado = async () => expect((await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-estorno-%' and corpo like ${`%O cliente contestou ${c.numero}, e ninguém respondeu ainda%`}`)).toHaveLength(1)
+      return { ...c, como, avisado }
     }
-    const pausas = (id: string) => adm`select dono, ate::text as ate, encerrada_em, encerrada_por, extras from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`
-    const continua = async (c: { id: string; numero: string }, antes: unknown) => {
-      expect(await cobranca(c.id)).toMatchObject({ situacao: 'emitida', contestacao: { motivo: 'O valor veio duplicado' }, regua_pausa_motivo: 'contestada pelo cliente' })
-      expect(await pausas(c.id)).toEqual(antes)
-      const avisos = await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-estorno-%' and corpo like ${`%${c.numero}%`}`
-      expect(avisos).toHaveLength(1)
-      expect(avisos[0]!.corpo).toContain(`O cliente tinha contestado ${c.numero}`)
-      expect(avisos[0]!.corpo).toContain('a contestação continua')
-    }
+    const metade = (id: string, entrou_por: string) => f(fabia, 'recebimento.baixar', { cobranca_id: id, valor_centavos: 50_000, pago_em: '2026-11-23', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por })
 
-    // A devolução chega sem o pagamento, e a baixa de metade é ele: confirma, quita e devolve numa vez só.
+    // Mesmo aviso: a devolução chega sem o pagamento, e a baixa de metade é ele. Confirma, quita e devolve numa vez só.
     const a = await contestada()
-    ok(await f(fabia, 'recebimento.baixar', { cobranca_id: a.id, valor_centavos: 50_000, pago_em: '2026-11-23', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por: 'provedor' }))
-    const deA = await pausas(a.id)
+    ok(await metade(a.id, 'provedor'))
     await aviso(asaas.evento('PAYMENT_REFUNDED', a.chave))
-    await continua(a, deA)
+    await a.como('emitida')
+    await a.avisado()
 
-    // O provedor conta o pagamento e a devolução juntos (a Efí): duas transações do mesmo aviso.
+    // Mesmo aviso, com o pagamento e a devolução contados juntos (a Efí).
     const b = await contestada()
-    const deB = await pausas(b.id)
     const interpretar = provedores.asaas!.interpretar
     const espia = vi.spyOn(provedores.asaas!, 'interpretar').mockImplementationOnce(async (...x) => {
       const [volta] = await interpretar(...x)
@@ -2655,14 +2691,30 @@ describe('terceira leitura: um cenário por item', () => {
     await aviso(asaas.evento('PAYMENT_REFUNDED', b.chave))
     expect(espia).toHaveBeenCalledTimes(1)
     espia.mockRestore()
-    await continua(b, deB)
+    await b.como('emitida')
+    await b.avisado()
 
-    // Pago de verdade, ela acaba; e a devolução que vem depois, noutro aviso, não a traz.
-    const p = await contestada()
-    await aviso(asaas.evento('PAYMENT_RECEIVED', p.chave))
-    expect(await cobranca(p.id)).toMatchObject({ situacao: 'paga', contestacao: null })
-    await aviso(asaas.evento('PAYMENT_REFUNDED', p.chave))
-    expect(await cobranca(p.id)).toMatchObject({ situacao: 'emitida', contestacao: null })
+    // Avisos separados.
+    const d = await contestada()
+    await aviso(asaas.evento('PAYMENT_RECEIVED', d.chave))
+    await d.como('paga')
+    await aviso(asaas.evento('PAYMENT_REFUNDED', d.chave))
+    await d.como('emitida')
+    await d.avisado()
+
+    // A marca em dinheiro, desfeita.
+    const e = await contestada()
+    await aviso(asaas.evento('PAYMENT_RECEIVED', e.chave, { em_dinheiro: true, quando: '2026-11-23 10:00:00' }))
+    await e.como('paga')
+    await aviso(asaas.evento('PAYMENT_RECEIVED_IN_CASH_UNDONE', e.chave, { quando: '2026-11-23 11:00:00' }))
+    await e.como('emitida')
+
+    // E a baixa feita à mão, devolvida à mão.
+    const g = await contestada()
+    const { recebimento_id } = { recebimento_id: ok(await f(fabia, 'recebimento.baixar', { cobranca_id: g.id, valor_centavos: 100_000, pago_em: '2026-11-23', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por: 'fora', confirmar_outro: 'Outro' })).id as string }
+    await g.como('paga')
+    await comCartao(fabia, 'recebimento.estornar', { recebimento_id, motivo: 'Voltou ao cliente' })
+    await g.como('emitida')
   })
   it('duas cobranças iguais aprovadas ao mesmo tempo: uma sai, a outra pede confirmação', async () => {
     const e = { cliente_id: 'c4', competencia: '2026-12', vencimento: '2026-12-10', meio: 'boleto', linhas: [{ descricao: 'Parecer simultâneo', valor_centavos: 70_000 }] }
