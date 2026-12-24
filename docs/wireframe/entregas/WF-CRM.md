@@ -44,7 +44,8 @@ O cartão que manda algo a um cliente mostra para quem vai (nome, canal, número
 - **Peça:** `components/compostos/ao-cliente.tsx` (`OQueClienteRecebe`). O cartão a mostra quando recebe `aoCliente` (`dados/tipos.ts`).
 - **CRM:** `aoClienteDoCartao` (`numero-unico/motor.ts`) monta o texto com a mesma função que envia; o que se lê é o que sai.
 - **Também corrigidos:** o reenvio por outro canal, a proposta ao lead e o rascunho do boletim, que rolava por dentro.
-- **Teste:** blocos `central` e `reenvio` do `s05b`. **Ficha:** "Envios na central de aprovações" (`crm-central`), com 60, 600 e 3.000 caracteres.
+- **Lead sem número:** proposta, contrato e retomada ficam travados, com o que falta; o WhatsApp se completa na própria ficha.
+- **Teste:** blocos `central`, `reenvio` e `lead` do `s05b`. **Ficha:** "Envios na central de aprovações" (`crm-central`), com 60, 600 e 3.000 caracteres.
 
 ### Outros módulos: cartões que mandam algo ao cliente sem mostrar a mensagem
 
@@ -102,7 +103,7 @@ Para cada um, basta preencher `aoCliente` ao criar o cartão. Caminhos a partir 
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 301 de 301; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
+| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 306 de 306; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
 | Suíte completa (os 20 roteiros `fundacao-fumaca` e `s01` a `s10`), modo local, sobre o `wireframe` em `bfb6492` | 20 de 20, 1.296 verificações, nenhuma falha |
 | Ficha `crm-central`, com 60, 600 e 3.000 caracteres e anexo de nome longo, e as outras fichas de cartão e conversa do CRM, cinco larguras | 267 casos, 0 achados |
 | A central de verdade em 390, 768, 1024, 1080 e 1440, com resposta de 60, 600 e 3.000 caracteres vinda da base | nas 15, a mensagem inteira antes do botão e nada cortado. Em 4, a régua acusa o esmaecido da lista no vão entre os cartões seguintes, de outros setores; depende de onde a rolagem para |

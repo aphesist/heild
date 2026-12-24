@@ -599,6 +599,33 @@ const blocos = {
     ok(await ate(async () => (await conversa.innerText()).split('Reenviando o documento por aqui').length === 2 && (await envio.count()) === 0), 'reenviar: sai a mensagem que o cartão mostrava')
   },
 
+  // Lead sem número: nada sai até completar; com ele, a confirmação mostra para onde vai.
+  async lead({ p, ok, espera, ate, shot, visivel, acionar }) {
+    await p.goto(base + '#/crm/leads')
+    await espera(1000)
+    await p.getByRole('button', { name: /Studio Pilates Leve/ }).first().click()
+    await espera(400)
+    const ficha = p.getByRole('dialog').last()
+    await ficha.getByRole('button', { name: /Qualificar pela conversa/ }).click()
+    await ate(() => visivel(ficha.getByRole('button', { name: 'Confirmar', exact: true })))
+    await ficha.getByRole('button', { name: 'Confirmar', exact: true }).click()
+    await ficha.getByRole('button', { name: /Gerar proposta/ }).click()
+    ok((await ate(() => visivel(ficha.locator('[data-falta-numero]')))) && (await ficha.getByRole('button', { name: 'Enviar', exact: true }).count()) === 0, 'lead sem número: a ficha diz o que falta e não oferece enviar a proposta')
+    await shot('69-lead-sem-numero')
+    await acionar(ficha.getByRole('button', { name: /^WhatsApp do lead/ }))
+    await espera(300)
+    const campo = p.locator('[data-radix-popper-content-wrapper] input, [data-radix-popper-content-wrapper] textarea').or(ficha.locator('dd input')).first()
+    await campo.fill('+55 11 96543-2100')
+    await p.keyboard.press('Enter')
+    ok((await ate(() => visivel(ficha.getByRole('button', { name: 'Enviar', exact: true })))) && (await ficha.locator('[data-falta-numero]').count()) === 0, 'com o número completo ali mesmo, o envio volta')
+    await ficha.getByRole('button', { name: 'Enviar', exact: true }).click()
+    await espera(400)
+    const pedido = p.getByRole('alertdialog').or(p.getByRole('dialog')).last()
+    ok(/Vai para Camila, Studio Pilates Leve · WhatsApp · \+55 11 96543-2100/.test((await pedido.innerText()).replace(/\s+/g, ' ')) && /Proposta .+\.pdf · proposta/.test(await pedido.innerText()), 'a confirmação mostra quem recebe, o número e a proposta')
+    await pedido.getByRole('button', { name: 'Aprovar e enviar' }).click()
+    ok(await ate(() => visivel(ficha.getByText(/enviado, sem abrir|visto/))), 'aprovada, a proposta sai')
+  },
+
   // Aviso automático só sai entre 8h e 20h.
   async fila({ p, ok, espera, acionar, recarregar, shot, demo }) {
     const historico = p.getByRole('region', { name: 'Conversa', exact: true })
