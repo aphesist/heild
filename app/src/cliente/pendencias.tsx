@@ -53,7 +53,6 @@ export function useResponderPendencia(ctx: Ctx) {
       const recibo: Recibo = { protocolo: prot, quando: agoraTexto(), hash, arquivos: arquivos.map((a) => a.nome), quem: ctx.contato.nome, item: oQue, tarefaId: t.id }
       setRecibos((l) => [recibo, ...l])
       loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'cliente', autor: primeiroNome(ctx.contato.nome), canal: 'app', texto: `Enviei pelo app: ${oQue.charAt(0).toLowerCase() + oQue.slice(1)}.`, anexos: arquivos.map((a) => ({ nome: a.nome, tipo: a.nome.split('.').pop() ?? 'pdf' })) })
-      loja.statusConversa(conversa, 'em_atendimento')
       loja.registrar(ator(ctx), `Enviou “${oQue}” para ${t.codigo} · ${ctx.clienteNome} (protocolo ${prot})`)
       setEstados((e) => ({ ...e, [t.id]: { situacao: 'em_conferencia', em: agoraTexto(), recibo: prot } }))
       // Validação na hora (GES-405): o integrante do setor confere período, legibilidade e tipo.

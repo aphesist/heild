@@ -146,7 +146,6 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
     if (!t) return
     const id = idConversa()
     loja.mensagemCrm(id, { tipo: 'mensagem', de: 'cliente', autor: primeiroNome(ctx.contato.nome), canal: 'app', texto: t })
-    loja.statusConversa(id, fio?.responsavel ? 'em_atendimento' : 'nova')
     avisarEscritorio(id, t)
     setTexto('')
     // Pedido implícito: cartão no app; o cliente confirma (06, 7.3).
@@ -177,7 +176,6 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
     gravarAudio(seg).then((r) => {
       const id = idConversa()
       loja.mensagemCrm(id, { tipo: 'mensagem', de: 'cliente', autor: primeiroNome(ctx.contato.nome), canal: 'app', audio: { duracao: `0:${String(seg).padStart(2, '0')}`, transcricao: r.dados.transcricao } })
-      loja.statusConversa(id, fio?.responsavel ? 'em_atendimento' : 'nova')
       avisarEscritorio(id, 'Mensagem de áudio (transcrita para a equipe)')
     })
   }
