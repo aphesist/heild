@@ -3,7 +3,7 @@ import { naDecisaoDoCartao } from './cartao.ts'
 import { ErroPermissao, ErroRegra, type ContextoExec } from './contexto.ts'
 import { autorizarFerramenta, type Ferramenta } from './dominio.ts'
 import type { PortaEventos } from './eventos.ts'
-import { comEnvio, controleDe, mesmoEnvio, type OrigemDoEnvio } from './motor/envio.ts'
+import { comEnvio, controleDe, mesmoEnvio, type OrigemDoEnvio } from './motor/envio-externo.ts'
 
 /**
  * Desiste de uma execução que parou com o envio reservado e sem ter saído, para outra poder ser pedida.

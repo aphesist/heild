@@ -66,7 +66,7 @@ describe('segredo dos cartões, na partida', () => {
   /** A configuração lida de novo com este ambiente, como na partida. Sempre em demonstração. */
   const comAmbiente = (e: Record<string, string | undefined>) => {
     vi.resetModules()
-    for (const k of ['HEILD_PG_URL_API', 'HEILD_PG_URL_ADMIN', 'PGHOST', 'HEILD_SUPABASE_URL', 'HEILD_SUPABASE_JWKS_URL', 'NODE_ENV', 'HEILD_API_HOST', 'HEILD_SEGREDO_CARTAO', 'HEILD_CARTAO_CHAVE_PRIVADA']) vi.stubEnv(k, e[k])
+    for (const k of ['HEILD_PG_URL_API', 'HEILD_PG_URL_ADMIN', 'PGHOST', 'HEILD_SUPABASE_URL', 'HEILD_SUPABASE_JWKS_URL', 'NODE_ENV', 'HEILD_API_HOST', 'HEILD_SEGREDO_CARTAO', 'HEILD_SEGREDO_CARTAO_SISTEMA', 'HEILD_CARTAO_CHAVE_PRIVADA']) vi.stubEnv(k, e[k])
     vi.stubEnv('HEILD_DEMONSTRACAO', '1')
     vi.stubEnv('HEILD_SEGREDO_TOKEN', bom)
   }
@@ -80,7 +80,10 @@ describe('segredo dos cartões, na partida', () => {
   })
 
   it('demonstração com banco remoto ou API aberta à rede não sobe com o do repositório nem com um curto', async () => {
-    for (const e of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
+    const dele = 's'.repeat(40)
+    for (const local of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
+      const e = { ...local, HEILD_SEGREDO_CARTAO_SISTEMA: dele }
+      await expect(subir({ ...local, HEILD_SEGREDO_CARTAO: bom, HEILD_CARTAO_CHAVE_PRIVADA: chave })).rejects.toThrow(/HEILD_SEGREDO_CARTAO_SISTEMA/)
       for (const s of [undefined, '', 'curto', SEGREDO_LOCAL, 'segredo-local-dos-cartoes-nao-usar-fora-daqui', 'segredo-local-do-mcp-aberto-so-para-demonstracao', ' '.repeat(32)]) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: s }), JSON.stringify([e, s])).rejects.toThrow(/HEILD_SEGREDO_CARTAO/)
       await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom }), JSON.stringify(e)).rejects.toThrow(/Defina HEILD_CARTAO_CHAVE_PRIVADA/)
       // Torta, nem a configuração carrega, e a mensagem não repete o valor.

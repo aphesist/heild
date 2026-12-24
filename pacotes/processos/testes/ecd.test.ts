@@ -1333,6 +1333,8 @@ describe('CTB-ECD-TRANSMITIR', () => {
                 expect((await efeito(s.esc)).estado, caso).toBe('falhou')
                 const avisos = await avisosDe(s.esc, 'recusou-depois')
                 expect(avisos, caso).toHaveLength(1)
+                // Este aviso já é o de quem aprovou: "parou depois da sua aprovação" só o da primeira parada.
+                expect(await admin`select 1 from notificacao where escritorio_id = ${s.esc} and titulo like '%parou depois%'`, caso).toHaveLength(1)
                 expect(avisos[0], caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda: O arquivo tem um registro inválido/) })
                 expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id })).toMatchObject({ resultado: 'em_execucao' })
                 if (caso === 'cartão caiu' || caso === 'prazo do ato') {
@@ -1425,6 +1427,26 @@ describe('CTB-ECD-TRANSMITIR', () => {
         } finally {
           delete alvo.onde_responder
           passos.forEach((p) => delete p.esperar_ate)
+        }
+      })
+
+      it('parou depois de aprovado: quem aprovou sabe, e quem já não alcança o assunto dá lugar à gestão', async () => {
+        for (const caso of ['alcança', 'saiu do setor'] as const) {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          await naVez({ enviar: [async () => {
+            if (caso === 'saiu do setor') await admin`update vinculo_setor set arquivado_em = now() where escritorio_id = ${s.esc} and usuario_id = 'u-ana'`
+            throw new ErroRegra('RECUSADO_PELO_ORGAO', 'O arquivo tem um registro inválido.')
+          }] }, async () => {
+            expect((await a.aprovar()).erro.codigo).toBe('RECUSADO_PELO_ORGAO')
+          })
+          const avisos = await admin`select titulo, destinatario_ids, cliente_id from notificacao where escritorio_id = ${s.esc} and titulo like '%parou depois%'`
+          expect(avisos, caso).toHaveLength(1)
+          if (caso === 'alcança') expect(avisos[0]).toMatchObject({ titulo: expect.stringContaining('da sua aprovação'), destinatario_ids: ['u-ana'] })
+          else {
+            expect(avisos[0]).toMatchObject({ titulo: expect.stringContaining('de aprovado'), destinatario_ids: expect.arrayContaining(['u-gestora']) })
+            expect(avisos[0]!.destinatario_ids).not.toContain('u-ana')
+          }
         }
       })
 

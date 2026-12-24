@@ -26,7 +26,7 @@ export * from './fila.ts'
 export * from './ferramentas.ts'
 export * from './mcp.ts'
 export * from './motor/definicao.ts'
-export * from './motor/envio.ts'
+export * from './motor/envio-externo.ts'
 export * from './motor/motor.ts'
 export * from './avisos.ts'
 export * from './entregas.ts'
@@ -178,3 +178,4 @@ export async function criarProcessos(o: OpcoesProcessos) {
 
 export type Processos = Awaited<ReturnType<typeof criarProcessos>>
 export { FILAS }
+export { modoDaCategoria, modoDeEnvioPara, pilotosDe, temBasePropria, type ModoDaCategoria } from './motor/envio.ts'

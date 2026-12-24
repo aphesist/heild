@@ -1,0 +1,82 @@
+# Gateway do WhatsApp não oficial (WAHA, motor GOWS) com o Postgres só dele.
+# Suba na máquina dos serviços da Heild, nunca exposto à internet: só a API e o worker falam com ele.
+#   cp exemplo.env .env   # e preencha (o .env não vai para o repositório)
+#   docker compose --env-file .env up -d
+name: heild-wa-gateway
+
+services:
+  wa-gateway:
+    # Versão fixa: atualizar é decisão, com ensaio no número de teste antes (docs/backend/entregas/BE-E6.md).
+    # O resumo (digest) trava o conteúdo: a etiqueta pode ser refeita por quem publica.
+    image: devlikeapro/waha:gows-2026.11.1@sha256:21fe3a3be3f500764ab7705609ad045e147845726423e896a90f7ba4ca179b76
+    restart: unless-stopped
+    depends_on:
+      wa-postgres:
+        condition: service_healthy
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_BASE_URL: http://wa-gateway:3000
+      # Só o hash da chave entra aqui; a chave em si fica no segredo da API (HEILD_SEGREDO_WHATSAPP_WEB_API_KEY).
+      WAHA_API_KEY: sha512:${WAHA_API_KEY_SHA512:?defina no .env}
+      # O webhook é global: endereço, eventos e chave juntos. Webhook na sessão exigiria a chave na sessão.
+      WHATSAPP_HOOK_URL: ${WAHA_HOOK_URL:-http://api:8787/v1/webhooks/whatsapp_web}
+      WHATSAPP_HOOK_EVENTS: message.any,message.ack,message.revoked,message.edited,session.status
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "15"
+      # A mesma chave em HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC, na API. Assina todo aviso.
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC:?defina no .env}
+      WHATSAPP_SESSIONS_POSTGRESQL_URL: postgres://waha:${WAHA_PG_SENHA:?defina no .env}@wa-postgres:5432/waha?sslmode=disable
+      WAHA_MEDIA_STORAGE: POSTGRESQL
+      WAHA_MEDIA_POSTGRESQL_URL: postgres://waha:${WAHA_PG_SENHA}@wa-postgres:5432/waha?sslmode=disable
+      # A API copia a mídia para o armazenamento da Heild em segundos; aqui ela dura um dia.
+      WHATSAPP_FILES_LIFETIME: "86400"
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_LOG_FORMAT: JSON
+      WAHA_LOG_LEVEL: info
+      TZ: America/Sao_Paulo
+    networks: [heild-interna, wa-dados, wa-saida]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ping || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    logging: &registro
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
+
+  wa-postgres:
+    image: postgres:16.6-alpine@sha256:1d04b9ba1d4996401f2552b51beda8187f175c0645c091e4781134fc9c9a3eef
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: waha
+      POSTGRES_PASSWORD: ${WAHA_PG_SENHA}
+      POSTGRES_DB: waha
+    # As chaves das sessões moram aqui: perder este volume é ler o QR de novo em todo número.
+    volumes: ["wa-dados:/var/lib/postgresql/data"]
+    networks: [wa-dados]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U waha -d waha"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+    logging: *registro
+
+networks:
+  # A rede em que a API e o worker já estão (docker network create heild-interna).
+  heild-interna:
+    external: true
+  # Só o gateway enxerga o banco dele.
+  wa-dados:
+    internal: true
+  # Saída para os servidores do WhatsApp. Nenhuma porta é publicada.
+  wa-saida: {}
+
+volumes:
+  wa-dados:

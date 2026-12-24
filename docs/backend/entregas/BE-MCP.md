@@ -207,6 +207,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 - **Regra do que se edita:** `pacotes/dominio/src/edicao.ts` (novo) e o código `CAMPO_NAO_EDITAVEL` em `erros.ts`; `editaveis` na interface e nas ferramentas da tabela, em `app/src/nucleo/permissoes/ferramentas.ts`; `motor/{definicao,motor}.ts`, `dominio.ts` e `procedimentos/contabil/competencia-documento.ts` em `pacotes/processos`; `setores/{triagem,triagem-v1,triagem-conversa}.ts` em `pacotes/integrantes`.
 - **Da BE-E4A (#65), na junção com o motor:** `Conector.executar` recebe `ao_sair` (`pacotes/conectores/src/{contrato,chamada,estrutura}.ts`, uma linha em cada, e um teste); `orienta` em `validadores/registro.ts` e nos dois validadores de `pacotes/notas/src/manifestar.ts`; `desistir.ts` guarda a origem do envio anterior.
+- **Na junção com o CRM (#67):** os dois lados criaram `pacotes/processos/src/motor/envio.ts`, para coisas diferentes. O do CRM (o modo por categoria) fica com o nome; o do motor virou `motor/envio-externo.ts`, sem mudar o conteúdo. Em `falhar`, o aviso do CRM a quem aprovou virou `avisarQuemAprovou` e convive com o da aprovação que cai: um ou outro, nunca os dois. Ele agora só vai a quem ainda alcança o assunto, e não a toda conta ativa; senão, à gestão. A recusa que chega atrasada tem aviso próprio e não repete o dele.
 - `servidor/src/executor/alvo.ts` (novo): o setor e o cliente da ação. `carregarPerfis`, em `sessao.ts`, traz a carteira inteira quando a consulta é de uma pessoa só. `.github/workflows/backend-nuvem.yml`: sorteia também os segredos dos cartões e do MCP.
 
 ## Revisão de segurança independente (22/12/2026)
@@ -409,21 +410,22 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez, sobre o `backend` em `29cab56` (com o #87 e o #88 dentro): duas rodadas completas e a tela, depois dos acertos da última leitura. Todas verdes.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez: duas rodadas completas e a tela sobre o `backend` em `29cab56`, e mais uma rodada e a tela sobre o `d31b11f`, já com o CRM (#67). Todas verdes; os números são os da última. Antes do CRM, a API tinha 626 testes, o motor 135, os integrantes 79, e a tela 1140 checagens.
 
-| Suíte | Resultado sobre o `29cab56` |
+| Suíte | Resultado sobre o `d31b11f` |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 626 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 662 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 135 passaram |
-| Integrantes (`npm run test:b3`) | 79 passaram |
+| Motor (`npm run test:b2`) | 136 passaram |
+| Integrantes (`npm run test:b3`) | 214 passaram |
+| CRM (`npm run test:e6`) | 528 passaram |
 | Cofre, conectores e notas (`npm run test:e4a`) | 166, 96 e 156 passaram |
-| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1140 checagens |
+| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1159 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
-**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 91 no total, incluídos os seis gatilhos do banco, a passada única e as respostas atrasadas do órgão. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
+**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 93 no total (91 antes de juntar o CRM, e 2 da junção), incluídos os seis gatilhos do banco, a passada única, as respostas atrasadas do órgão e os dois avisos que a junção com o CRM pôs lado a lado. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
 
 **Espera ou corrida?** Os testes acordam a fila a cada 100 ms para terminar logo, e isso podia esconder uma corrida. O `ecd.test.ts` inteiro rodou sem o despertar (`HEILD_TESTE_SEM_DESPERTAR=1`), em cinco cópias ao mesmo tempo, com 12 processos ocupando os 4 núcleos (carga entre 10 e 14). Com a espera de 20 s, as cinco falharam, em 14 casos, todos da tabela das combinações e todos do mesmo jeito: o pedido ainda se preparava, em passos diferentes e sem erro, porque a fila sozinha olha de tempos em tempos. Com a espera de 60 s, dez de dez passaram. É só espera, não corrida: 60 s passou a ser o padrão dos testes do motor (`HEILD_TESTE_ESPERA_MS` muda).
 

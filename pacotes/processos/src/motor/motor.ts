@@ -31,7 +31,8 @@ import { ErroOrcamento, acertar, reservar } from '../operarios/orcamento.ts'
 import { avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
 import { rodarValidadores, validador, type ResultadoNomeado } from '../validadores/registro.ts'
 import type { CartaoVisual, Estado, InfoExecucao, Passo, Procedimento, ResumoParaIntegrante } from './definicao.ts'
-import { candidatosDe, comEnvio, controleDe, donoDoQueChegou, ErroAindaSaindo, ErroEnvioEmDuvida, ErroForaDaVez, mesmoEnvio, naoSaiu, provaQueNaoSaiu, semEnvio, semOsDoMotor, type ControleDoEnvio, type DADO_COMO_NAO_SAIDO, type NAO_SAIU, type OrigemDoEnvio } from './envio.ts'
+import { modoDeEnvioPara } from './envio.ts'
+import { candidatosDe, comEnvio, controleDe, donoDoQueChegou, ErroAindaSaindo, ErroEnvioEmDuvida, ErroForaDaVez, mesmoEnvio, naoSaiu, provaQueNaoSaiu, semEnvio, semOsDoMotor, type ControleDoEnvio, type DADO_COMO_NAO_SAIDO, type NAO_SAIU, type OrigemDoEnvio } from './envio-externo.ts'
 
 export type EstadoExecucao = 'pendente' | 'executando' | 'aguardando_operario' | 'aguardando_externo' | 'aguardando_cartao' | 'parcial' | 'concluida' | 'falhou' | 'cancelada'
 const TERMINAIS: EstadoExecucao[] = ['concluida', 'falhou', 'cancelada']
@@ -837,7 +838,8 @@ export class Motor {
     await this.cartaoNaoConsegui(tx, ex, p, sobre, falhas, s.saidas[sobre])
   }
 
-  private async falhar(tx: Tx, ex: LinhaExecucao, p: Procedimento, erro: { codigo: string; mensagem: string; [k: string]: unknown }) {
+  /** `ja_avisa`: quem chama já conta a quem aprovou, com mais do que a mensagem. */
+  private async falhar(tx: Tx, ex: LinhaExecucao, p: Procedimento, erro: { codigo: string; mensagem: string; [k: string]: unknown }, o: { ja_avisa?: boolean } = {}) {
     await tx`update execucao set estado = 'falhou', erro = ${tx.json(erro as never)}, concluida_em = now() where id = ${ex.id}`
     const ctx = await this.contextoDaExecucao(tx, ex).catch(() => ({ escritorio_id: ex.escritorio_id, origem: ex.origem, ator: { tipo: 'sistema' as const } }))
     await this.d.eventos.gravar(tx, ctx, {
@@ -845,8 +847,27 @@ export class Motor {
       cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, argumentos_resumo: { codigo: erro.codigo },
     })
     if (erro.codigo === 'APROVADOR_SEM_PERMISSAO') await this.avisarQueCaiu(tx, ex, p, erro.mensagem)
+    else if (!ex.sombra && !o.ja_avisa) await this.avisarQuemAprovou(tx, ex, p, erro.mensagem)
     await this.acordarIntegrante(tx, ex, 'falhou', { titulo: `${p.nome} parou`, dados: { codigo: erro.codigo, mensagem: erro.mensagem } })
     await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
+  }
+
+  /**
+   * Quem aprovou conta com o que aprovou: fica sabendo que parou, e por quê. Se já não alcança o assunto (saiu do
+   * escritório, do setor, da carteira), quem gere o setor fica.
+   */
+  private async avisarQuemAprovou(tx: Tx, ex: LinhaExecucao, p: Procedimento, mensagem: string) {
+    const [c] = await tx`
+      select ferramenta, decidido_por from cartao_aprovacao
+      where execucao_id = ${ex.id} and tipo = 'aprovacao' and status in ('aprovado', 'editado_e_aprovado') and decidido_por is not null order by decidido_em desc limit 1`
+    if (!c) return
+    const aprovou = await quemAindaAlcanca(tx, [c.decidido_por as string], this.ferramenta(c.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
+    const para = aprovou.length ? aprovou : await gestaoDoSetor(tx, ex.setor)
+    if (!para.length) return
+    await tx`
+      insert into notificacao (escritorio_id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
+      values (${ex.escritorio_id}, 'usuario', ${para}, ${ex.cliente_id}, (select id from setor where codigo = ${ex.setor} limit 1), 'aprovacao', 'alta', ${`${p.nome} parou depois ${aprovou.length ? 'da sua aprovação' : 'de aprovado'}`}, ${mensagem},
+              ${tx.json({ tela: 'execucao', execucao_id: ex.id })}, 'sistema', ${new Date().toISOString()})`
   }
 
   /**
@@ -912,8 +933,8 @@ export class Motor {
     if (!dec.permitido) throw new ErroPermissao(passo.ferramenta, dec.motivo)
     if (passo.exigida === 'por_categoria') {
       // O escritório escolheu o modo desta categoria de mensagem; sem escolha, vale o cartão (D-33).
-      const [cfg] = await tx`select configuracao->'envio_ao_cliente'->>${passo.categoria!} as modo from escritorio where id = ${ex.escritorio_id}`
-      const modo = cfg?.modo === 'automatico' || cfg?.modo === 'desligado' ? (cfg.modo as string) : 'cartao'
+      const escolhido = await modoDeEnvioPara(tx, passo.categoria!, ex.cliente_id)
+      const modo = escolhido === 'automatico' && passo.cartao_se?.(s) ? 'cartao' : escolhido
       if (modo !== 'cartao') {
         await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, {
           dispensada: true, por_categoria: passo.categoria, modo, argumentos: parsed.data,
@@ -1263,6 +1284,8 @@ export class Motor {
         // Editar sem mudar nada é aprovar.
         if (hashDe(argumentos) !== c.argumentos_hash) status = 'editado_e_aprovado'
       }
+      const mudou = (await passo.ainda_vale?.(tx, s, argumentos)) ?? null
+      if (mudou) throw new ErroRegra('CARTAO_DESATUALIZADO', mudou)
       // Aprovar também confere: entre o pedido e a decisão podem passar dias, e quem decide precisa saber
       // agora que o ato não cabe mais, e não depois de aprovar. O cartão continua pendente.
       await revalidar(tx, passo, s, argumentos, c.argumentos as Record<string, unknown>)
@@ -1549,7 +1572,7 @@ export class Motor {
     else await this.soltarEfeito(tx, e.chave, final, c)
     if (['concluida', 'cancelada'].includes(ex.estado) || ex.passo_atual !== job.ordem) return
     await this.registrarPassoFalho(tx, ex, job.ordem, ex.tentativa_passo, e.passo, { codigo: final.codigo, mensagem: final.message })
-    await this.falhar(tx, ex, e.p, { codigo: final.codigo, mensagem: final.message, passo: e.passo.nome })
+    await this.falhar(tx, ex, e.p, { codigo: final.codigo, mensagem: final.message, passo: e.passo.nome }, { ja_avisa: true })
     await this.avisarQuemCuida(tx, ex, e, `recusou-depois:${ex.id}:${e.posse}`, 'O órgão recusou um envio que estava em dúvida', (nome) => `${nome}: ${final.message}`)
   }
 
