@@ -286,6 +286,25 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
     )
   })
 
+  it('transferida e depois reaberta e encerrada na origem: o destino continua lendo o histórico', async () => {
+    const [antiga, nova] = [`cv-elo-a-${Date.now()}`, `cv-elo-b-${Date.now()}`]
+    const fiscal = await conta('u7')
+    const criar = (id: string, setor: string, status: string, motivo: string | null, anterior: string | null) =>
+      banco()`insert into conversa (escritorio_id, id, cliente_id, setor_id, status, motivo_resolucao, canal_resposta_atual, conversa_anterior_id, ultima_mensagem_em) values (${ESC}, ${id}, 'c1', ${setor}, ${status}, ${motivo}, 'chat_app', ${anterior}, now())`
+    await durante(
+      async () => {
+        await criar(antiga, 'dp', 'resolvida', 'transferida', null)
+        await criar(nova, 'fiscal', 'nova', null, antiga)
+        await banco()`update conversa set motivo_resolucao = 'atendida' where escritorio_id = ${ESC} and id = ${antiga}`
+      },
+      async () => {
+        await apagar('conversa', nova)
+        await apagar('conversa', antiga)
+      },
+      async () => expect((await sinc(fiscal)).tabelas.conversa.map((c) => c.id)).toEqual(expect.arrayContaining([antiga, nova])),
+    )
+  })
+
   it('ligar a própria conversa à de outro setor não abre o histórico dela', async () => {
     const fiscal = await conta('u7')
     const [cv] = await banco()`select id from conversa where escritorio_id = ${ESC} and setor_id = 'dp' limit 1`

@@ -30,10 +30,11 @@ export const temAlgoVisivel = (texto: string) => texto.replace(/[\p{C}\p{Z}\p{M}
 // Pelo construtor: o alvo do TypeScript ainda não conhece a marca `v`, que o Node já tem.
 const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv')
 export const semEmoji = (texto: string) => texto.replace(EMOJI, '')
-const DIRECAO = /[\u202A-\u202E\u2066-\u2069]/g
+/** A largura zero sem função no texto e as marcas de direção. A junção (ZWJ) e a separação (ZWNJ) continuam: emojis e nomes as usam. */
+const DIRECAO = /[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
 /**
- * O que faz a pessoa ler uma coisa e o texto dizer outra: a troca da direção da leitura e os caracteres "tag",
- * que não se veem. As bandeiras feitas de "tag", a junção de emojis e os seletores de variação continuam.
+ * O que faz a pessoa ler uma coisa e o texto dizer outra: a troca da direção da leitura, o espaço de largura
+ * zero e os caracteres "tag", que não se veem. As bandeiras feitas de "tag", a junção de emojis e os seletores de variação continuam.
  */
 export const temDisfarce = (texto: string) => texto.search(DIRECAO) >= 0 || /[\u{E0000}-\u{E007F}]/u.test(semEmoji(texto))
 /** O mesmo texto sem o disfarce, para mostrar o que veio de fora (o nome no aplicativo, a mensagem do cliente). */

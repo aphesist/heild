@@ -191,7 +191,7 @@ export function mensagemParaItem(m: Mensagem): ItemConversa {
 
 export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCrm {
   // À conta do cliente a conversa vem sem `extras` (a ficha é do escritório): a tela abre com o que há.
-  const semFicha = { pessoa: { nome: String(c.extras?.pessoa_nome ?? ''), papel: '', contato: '' }, prazoMin: null, previa: '', janelaAberta: false }
+  const semFicha = { pessoa: { nome: String(c.pessoa_nome ?? c.extras?.pessoa_nome ?? ''), papel: '', contato: '' }, prazoMin: null, previa: '', janelaAberta: false }
   const tela = (c.extras?.tela ?? {}) as Omit<ConversaCrm, 'itens'>
   return {
     ...semFicha,

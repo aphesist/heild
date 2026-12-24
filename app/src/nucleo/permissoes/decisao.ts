@@ -16,6 +16,9 @@ import type { Contexto, Perfil } from './perfil'
 export interface CartaoADecidir {
   ferramenta?: string | null
   pode_aprovar?: string[] | null
+  /** Só no cartão do CRM, quando a conversa mudou de setor depois do pedido: o setor e quem decide agora (gatilho no banco). */
+  setor_agora?: string | null
+  decide_agora?: string[] | null
   pedido_por_tipo?: string | null
   pedido_por_id?: string | null
   argumentos?: Record<string, unknown> | null
@@ -26,11 +29,16 @@ export interface CartaoADecidir {
 const FORA_DA_LISTA = 'Este cartão não é para você decidir: só quem está em "pode aprovar".'
 const texto = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
+/** As colunas "de agora" não são assinadas: fora do CRM, que as refaz ao decidir, não valem. */
+const doCrm = (c: CartaoADecidir) => typeof c.argumentos?.crm === 'string'
+/** Quem decide este cartão: a lista dele ou, se a conversa mudou de setor, a de agora. */
+export const quemPodeAprovar = (c: CartaoADecidir): string[] => (doCrm(c) ? c.decide_agora : null) ?? c.pode_aprovar ?? []
+
 /** O setor e o cliente do cartão, de onde a tela ou o servidor os guardou. */
 export function alvoDoCartao(c: CartaoADecidir): Alvo {
   const a = c.argumentos ?? {}
   const alvo = (a.alvo ?? {}) as Record<string, unknown>
-  const setor = texto(alvo.setor_id) ?? texto(a.setor_id) ?? texto(c.extras?.setor)
+  const setor = (doCrm(c) ? texto(c.setor_agora) : null) ?? texto(alvo.setor_id) ?? texto(a.setor_id) ?? texto(c.extras?.setor)
   const cliente = texto(alvo.cliente_id) ?? texto(a.cliente_id) ?? texto(c.extras?.cliente_id)
   // As mesas do BPO (pagar, receber, conciliação) são do mesmo setor.
   return { setor_id: setor?.startsWith('bpo_') ? 'bpo_financeiro' : setor, cliente_id: cliente }
@@ -56,7 +64,7 @@ export function estaNaLista(p: Perfil, lista: readonly string[]): boolean {
 export function motivoParaNaoDecidir(ctx: Contexto, c: CartaoADecidir): string | null {
   const a = ctx.ator
   if (a.tipo === 'sistema' || a.tipo === 'integrante') return 'Aprovar é decisão de uma pessoa.'
-  const lista = c.pode_aprovar ?? []
+  const lista = quemPodeAprovar(c)
   const alvo = alvoDoCartao(c)
   if (a.tipo === 'pessoa_cliente') return a.cliente_id && alvo.cliente_id === a.cliente_id && lista.includes(a.nome) ? null : FORA_DA_LISTA
   const p = a.perfil

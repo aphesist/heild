@@ -34,7 +34,7 @@ import {
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
-import { clienteEscreveuPeloApp } from '@heild/crm'
+import { chegouPeloApp, naoLidasDe } from '@heild/crm'
 import { ErroDePrazo, passouDoTeto } from '@heild/processos'
 import { alvoDaAcao } from './alvo.ts'
 import { config } from '../config.ts'
@@ -441,26 +441,36 @@ async function exigirAdministrador(tx: Tx, escritorioId: string) {
 }
 
 /**
- * O status da conversa é efeito da mensagem que chega do cliente (BE-E6): vale para a que o app grava por aqui
- * como para a do WhatsApp e a do e-mail. A conversa que nasce ou que o próprio pedido encerra fica como veio.
+ * Toda mensagem do cliente gravada por aqui passa pela entrada única do CRM (BE-E6), que cuida do status, da prévia,
+ * da hora, das não lidas e do aviso a quem atende, como na do WhatsApp e na do e-mail: a operação ou a ferramenta só grava a mensagem.
+ * A conversa a que o próprio pedido dá outro status (o escritório que a encerra) fica como veio.
  */
 async function aoChegarDoCliente(tx: Tx, bs: BancoServidor, p: Pedido, finais: Escrita[], r: Aplicado, eventos: Registro[]) {
-  type C = { status: string } | undefined
-  const chegaram = finais.map((e) => (e.tabela === 'mensagem' && !bs.antes('mensagem', e.id) ? (e.linha as unknown as { conversa_id: string; direcao: string; autor_tipo: string } | null) : null)).filter((m) => m?.direcao === 'entrada' && m.autor_tipo === 'pessoa')
-  for (const id of new Set(chegaram.map((m) => m!.conversa_id))) {
+  type C = { status: string; extras?: unknown } | undefined
+  type M = { id: string; conversa_id: string; direcao: string; autor_tipo: string }
+  const chegaram = new Map<string, string[]>()
+  for (const e of finais) {
+    const m = e.tabela === 'mensagem' && !bs.antes('mensagem', e.id) ? (e.linha as unknown as M | null) : null
+    if (m?.direcao === 'entrada' && m.autor_tipo === 'pessoa') chegaram.set(m.conversa_id, [...(chegaram.get(m.conversa_id) ?? []), m.id])
+  }
+  for (const [id, mensagem_ids] of chegaram) {
     const escrita = finais.find((e) => e.tabela === 'conversa' && e.id === id)
     const antes = bs.antes('conversa', id) as unknown as C
-    if (escrita && !antes) continue
+    const nasceu = Boolean(escrita && !antes)
     const [era] = antes ? [antes] : await tx`select status from conversa where id = ${id}`
     const nova = (escrita?.linha as unknown as C)?.status
-    if (!era || (nova && nova !== era.status && nova !== 'nova' && nova !== 'em_atendimento')) continue
-    const x = await clienteEscreveuPeloApp(tx, id, era.status)
+    if (!era || (!nasceu && nova && nova !== era.status && nova !== 'nova' && nova !== 'em_atendimento')) continue
+    const x = await chegouPeloApp(tx, { conversa_id: id, mensagem_ids, antes: nasceu ? null : { status: era.status, ...(escrita ? { nao_lidas: naoLidasDe(antes?.extras) } : {}) } })
     if (!x) continue
-    const l = paraJson(x.conversa)
-    r.linhas.conversa = [...(r.linhas.conversa ?? []).filter((c) => c.id !== id), l]
-    r.versao = Math.max(r.versao ?? 0, Number(l.versao_linha))
+    // A resposta leva as linhas como ficaram: a conversa e, se o assunto já tinha sido transferido, a mensagem na que continua dele.
+    for (const [t, mudadas] of [['conversa', x.conversas], ['mensagem', x.mensagens]] as const) {
+      for (const y of mudadas.map(paraJson)) {
+        r.linhas[t] = [...(r.linhas[t] ?? []).filter((o) => o.id !== y.id), y]
+        r.versao = Math.max(r.versao ?? 0, Number(y.versao_linha))
+      }
+    }
     if (!x.reaberta) continue
-    bs.transacao((t) => registrarEvento(t, p.sessao.ctx, { nome: 'conversa.reabrir', ferramenta: 'conversa.reabrir', texto: 'Conversa reaberta por mensagem nova', setor_id: x.conversa.setor_id as string, cliente_id: (x.conversa.cliente_id as string | null) ?? null, resultado_ref: id, visivel_na_linha_do_tempo: false }))
+    bs.transacao((t) => registrarEvento(t, p.sessao.ctx, { nome: 'conversa.reabrir', ferramenta: 'conversa.reabrir', texto: 'Conversa reaberta por mensagem nova', setor_id: x.conversa.setor_id as string, cliente_id: (x.conversa.cliente_id as string | null) ?? null, resultado_ref: String(x.conversa.id), visivel_na_linha_do_tempo: false }))
     eventos.push(bs.escritas.at(-1)!.linha!)
   }
 }

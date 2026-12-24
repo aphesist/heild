@@ -43,12 +43,12 @@ async function gravarDados(tx: Tx, l: Lead, e: z.infer<typeof Dados>) {
 }
 const publico = (l: Lead) => ({ id: l.id, pessoa_id: l.pessoa_id, empresa_nome: l.empresa_nome, cnpj: l.cnpj, etapa: l.etapa, origem: l.origem, responsavel_id: l.responsavel_id, motivo_perda: l.motivo_perda, cliente_id: l.cliente_id, qualificacao: l.extras?.qualificacao ?? null, valor_proposta: l.extras?.valor_proposta ?? null, servicos_propostos: l.extras?.servicos_propostos ?? null, proxima_acao_em: l.extras?.proxima_acao_em ?? null })
 
-/** O que era do lead passa ao cliente: conversas, documentos recebidos e a pessoa como contato (6.2, regra 1). */
+/** O que era do lead passa ao cliente: conversas, documentos recebidos e a pessoa como contato (6.2, regra 1). Quem chama é uma pessoa, ou um cartão que ela aprovou: o contato nasce confirmado. */
 async function religar(tx: Tx, l: Lead, cliente_id: string, papel: string | null) {
   const conversas = await tx`update conversa set cliente_id = ${cliente_id}, cliente_inferido = false, etiquetas = array_remove(etiquetas, 'lead') where lead_id = ${l.id} and cliente_id is null returning id`
   const ids = conversas.map((c) => String(c.id))
   if (ids.length) await tx`update documento set cliente_id = ${cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where conversa_id = any(${ids}) and not coalesce(extras ? 'conversa_em_duvida', false) and not (extras ? 'remetente_nao_confirmado' and not extras ? 'remetente_confirmado'))`
-  await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id, papel) values (${l.escritorio_id}, ${l.pessoa_id}, ${cliente_id}, ${papel}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null, papel = coalesce(contato_cliente.papel, excluded.papel)`
+  await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id, papel, confirmado) values (${l.escritorio_id}, ${l.pessoa_id}, ${cliente_id}, ${papel}, true) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null, confirmado = true, papel = coalesce(contato_cliente.papel, excluded.papel)`
   await tx`update pessoa set tipo = 'cliente' where id = ${l.pessoa_id} and tipo in ('lead', 'terceiro')`
   return ids.length
 }

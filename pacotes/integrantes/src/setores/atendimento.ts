@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { definirContrato, type Tx } from '@heild/processos'
+import { definirContrato, hashDaResposta, hashDe, type Tx } from '@heild/processos'
 import { respostaAindaVale } from '../base-perguntas.ts'
 import { procedimentoDeEscolha, type Escolha, type Lido, type OpcoesEscolha } from '../escolha.ts'
 import { resolverCom } from '../metas.ts'
@@ -24,6 +24,10 @@ export interface PerguntaFrequente {
   /** Outras redações da mesma pergunta, já aprovadas. */
   variantes?: string[]
 }
+
+export { hashDaResposta }
+/** A redação aprovada vale para aquela pergunta: mudou a pergunta, pode não dizer mais a mesma coisa. */
+export const hashDaRedacao = (pergunta: string, texto: string) => hashDe({ pergunta, redacao: texto })
 
 export const BASE_PADRAO: PerguntaFrequente[] = [
   { id: 'segunda_via_boleto', pergunta: 'Como pego a segunda via do boleto de honorários?', palavras: ['boleto', 'segunda via', 'honorário', 'honorarios', 'mensalidade'], resposta: 'A segunda via do boleto de honorários fica no app, em Financeiro › Boletos. Se preferir, respondemos com o PDF por aqui.' },
@@ -128,9 +132,9 @@ export const contratoFaq = definirContrato({
 })
 
 const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
-  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500), variantes: z.array(z.object({ texto: z.string(), aprovada: z.unknown().optional() }).loose()).default([]), aprovada: z.object({ em: z.string() }).loose().optional() }).loose()).safeParse(memoria.faq)
+  const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500), variantes: z.array(z.object({ texto: z.string(), aprovada: z.object({ hash: z.string().optional() }).loose().optional() }).loose()).default([]), aprovada: z.object({ hash: z.string().optional() }).loose().optional() }).loose()).safeParse(memoria.faq)
   // Rascunho não vale. Pergunta que pede dado do cliente também não, mesmo aprovada antes desta regra.
-  return (m.success ? m.data : []).flatMap((f) => (f.aprovada && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta, variantes: f.variantes.filter((v) => v.aprovada).map((v) => v.texto) }] : []))
+  return (m.success ? m.data : []).flatMap((f) => (f.aprovada?.hash === hashDaResposta(f) && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta, variantes: f.variantes.filter((v) => v.aprovada?.hash === hashDaRedacao(f.pergunta, v.texto)).map((v) => v.texto) }] : []))
 }
 
 const daBase = (e: Escolha, l: Lido) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)

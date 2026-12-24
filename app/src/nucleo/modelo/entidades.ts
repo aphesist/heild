@@ -269,6 +269,12 @@ export interface Conversa extends Registro {
   cliente_id?: Id | null
   lead_id?: Id | null
   pessoa_id?: Id | null
+  /** Quem fala do outro lado; no servidor, é o banco que o grava. O app do cliente recebe aqui só o nome confirmado (`pessoa_nome_cliente`). */
+  pessoa_nome?: string | null
+  /** O nome que pode chegar a um login do cliente, ou nulo: é o banco que o calcula. */
+  pessoa_nome_cliente?: string | null
+  /** Já foi de outro cliente: o nome do contato não vai a ninguém do cliente. Só no servidor, e é o banco que a grava. */
+  religada?: boolean
   setor_id: Id
   responsavel_id?: Id | null
   status: StatusConversa
@@ -277,6 +283,8 @@ export interface Conversa extends Registro {
   etiquetas: string[]
   resumo?: string
   conversa_anterior_id?: Id | null
+  /** De onde esta veio por transferência. Só no servidor, e é o banco que a grava. */
+  transferida_de?: Id | null
   ultima_mensagem_em: DataHora
 }
 
@@ -286,6 +294,8 @@ export interface Mensagem extends Registro {
   canal: CanalMensagem
   autor_tipo: 'pessoa' | 'usuario' | 'integrante' | 'sistema'
   autor_id?: Id | null
+  /** Quem fala, como o cliente o lê, no dia em que falou; no servidor, é o banco que o grava. */
+  autor_nome?: string | null
   corpo?: string
   transcricao?: string
   origem_externa: boolean
@@ -355,6 +365,9 @@ export interface CartaoAprovacao extends Registro {
   pedido_por_id?: Id | null
   usuario_dono_id?: Id | null
   pode_aprovar: Id[]
+  /** Cartão do CRM cuja conversa mudou de setor depois do pedido: o setor e quem decide agora (escritos pelo banco). */
+  setor_agora?: Id | null
+  decide_agora?: Id[] | null
   status: 'pendente' | 'aprovado' | 'recusado' | 'editado_e_aprovado' | 'expirado' | 'cancelado'
   expira_em?: DataHora | null
   /** Decisão humana: sempre com autor e data. */
