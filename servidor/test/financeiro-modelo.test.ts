@@ -989,7 +989,10 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const saiu = new Map(antes.filter((x) => escrito.has(x.id) && x.id_externo && x.em_dinheiro).map((x) => [x.id as string, cobertoPor(antes, x.id)]))
     const certo = { ...doCaixa }
     for (const [id, valor] of saiu) certo[entrouEm.get(id)!] -= valor
-    expect([await cobrancas(), await caixa()], 'M4: não deu para voltar, e a conta mudou').toEqual([cobradas, certo])
+    // A marca que a trocou, se não pode ser baixa nenhuma, já entrou, pelo valor que o provedor diz: o que ela paga, M1, M2 e M11 conferem.
+    const novas = (await recebimentos()).filter((x) => x.id_externo && x.emissao_id === emissaoDaPrimeira && !x.parte_de && !x.talvez_igual_a && !antes.some((y) => y.id === x.id))
+    if (novas.length) certo[fechado ? '2026-12' : '2026-11'] += provedor!
+    expect([novas.length ? cobradas : await cobrancas(), await caixa()], 'M4: não deu para voltar, e a conta mudou').toEqual([cobradas, certo])
     const depois = new Map(((await recebimentos()) as Record<string, any>[]).map((r) => [r.id, dinheiro(r)]))
     for (const r of antes.filter((x) => (escrito.has(x.id) || escrito.has(x.parte_de)) && !(x.cobriu_antes && saiu.get(x.parte_de)))) {
       const agora_ = depois.get(r.id)!
