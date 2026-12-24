@@ -1033,7 +1033,7 @@ describe('Consulta CNPJ', () => {
   const CNPJ = '33683111000280'
   const cadastro = { ni: CNPJ, tipoEstabelecimento: '2', nomeEmpresarial: 'SERVICO DE TESTE', nomeFantasia: '', situacaoCadastral: { codigo: '2', data: '2004-05-22', motivo: '' }, naturezaJuridica: { codigo: '2011', descricao: 'Empresa Pública' }, dataAbertura: '1967-06-30', cnaePrincipal: { codigo: '6204000', descricao: 'Consultoria em TI' }, cnaeSecundarias: [], endereco: { tipoLogradouro: 'AVENIDA', logradouro: 'UM', numero: '1', complemento: '', cep: '70836900', bairro: 'ASA NORTE', municipio: { codigo: '9701', descricao: 'BRASILIA' }, uf: 'DF' }, correioEletronico: '', capitalSocial: 106100486250, porte: '05', socios: [{ tipoSocio: '2', cpf: '12345678901', nome: 'FULANA DE TESTE', qualificacao: '16', dataInclusao: '2020-01-02' }] }
   const comSerpro = async () => {
-    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
+    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', ambiente: 'producao', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
     await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
     await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', ambiente: 'producao', aceita_termo: true })
   }

@@ -48,6 +48,8 @@ export const POLITICAS = new Map<string, PoliticaConector>([
       boleto: { servico: 'cobranca', tipos: ['oauth'], pedidos: [{ metodo: 'POST', url: 'https://boleto.banco-a.com.br/cob', autenticacao: [{ forma: 'oauth2_cliente', url_token: 'https://boleto.banco-a.com.br/token', pedido_do_token: 'basic_json' }] }] },
     },
   }],
+  // Com ambiente de teste, e a chave num cabeçalho com `_`, como o Asaas.
+  ['com_teste', { hosts: ['api.cobra.com.br'], hosts_teste: ['teste.cobra.com.br'], capacidades: { cobrar: { servico: 'cobranca', tipos: ['token_api'], pedidos: ['api', 'teste'].map((h) => ({ metodo: 'POST' as const, url: `https://${h}.cobra.com.br/cob`, autenticacao: [{ forma: 'cabecalho' as const, nome: 'access_token', campo: 'token' }] })) } } }],
   // Um banco como o Inter: nada anda sem o certificado, e o id e o segredo vão no formulário.
   ['banco_b', {
     hosts: ['api.banco-b.com.br'],
@@ -60,7 +62,7 @@ export const POLITICAS = new Map<string, PoliticaConector>([
 export async function semear(sql: Sql, o: Parameters<typeof semearEscritorio>[1] = {}): Promise<Semente> {
   const s = await semearEscritorio(sql, o)
   for (const id of POLITICAS.keys()) {
-    await sql`insert into conector (id, nome, familia, perfil, setor, versao_adaptador, versao_api_externa, risco_mudanca, modo_teste, credenciais_aceitas, capacidades) values (${id}, ${id}, 'mercado', 'nacional', 'fiscal', '1', '1', 'baixo', 'nenhum', '{}', '{}') on conflict do nothing`
+    await sql`insert into conector (id, nome, familia, perfil, setor, versao_adaptador, versao_api_externa, risco_mudanca, modo_teste, credenciais_aceitas, capacidades) values (${id}, ${`Fornecedor ${id}`}, 'mercado', 'nacional', 'fiscal', '1', '1', 'baixo', 'nenhum', '{}', '{}') on conflict do nothing`
     await sql`insert into conexao (escritorio_id, id, conector_id, situacao) values (${s.esc}, ${`cx-${id}`}, ${id}, 'ativa')`
   }
   return s

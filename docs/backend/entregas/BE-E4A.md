@@ -415,18 +415,23 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 | `basic_json` | No cabeçalho, como são | JSON | Efí, nas duas APIs |
 | `formulario` | No corpo | Formulário | Inter, a confirmar |
 
-**Como chega:** `POST /cofre/v1/credenciais`, com `tipo: "oauth"`, `destino`, `campos` e `certificado`:
+**Como chega:** `POST /cofre/v1/credenciais`, com `tipo: "oauth"`, `destino`, `ambiente`, `campos` e `certificado`:
 
 - `{ "pfx_b64": "...", "senha": "" }`, o arquivo único. O da Efí vem sem senha: mandar vazia.
 - `{ "certificado_b64": "...", "chave_b64": "..." }`, os dois arquivos de texto, `.crt` e `.key`.
+
+**`ambiente`** (`producao` ou `teste`) é obrigatório para todo conector que tem endereço de teste, também sem certificado. Ele fica cifrado junto da chave, porque quem grava a conexão no banco é a API ou o worker.
 
 **Regras**
 
 - Se todos os pedidos do conector exigem o certificado (Inter), a credencial sem ele é recusada no envio. Se só parte exige (na Efí, o Pix), ela entra, o boleto funciona, e o Pix é recusado antes de abrir o segredo, com a frase do que falta.
 - A credencial vence com o certificado, inteira: na Efí, o boleto também para. O aviso sai em 30, 15 e 5 dias.
 - Para acrescentar ou renovar o certificado, envia-se a credencial toda de novo, porque o cofre não devolve o que guardou.
-- Só o worker o apresenta. A API não emite Pix nem cancela.
-- Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade.
+- Só o worker o apresenta. Quem tomasse a API não emitiria Pix, mas emitiria e cancelaria o boleto da Efí, que não usa certificado: ver a prova de decisão, abaixo.
+- Há uma credencial ativa por conector. Vincular a da conta de teste troca a de produção, que volta em até 7 dias desfazendo a revogação.
+- Trocar uma credencial com certificado por uma sem ele é aceito e avisa os Administradores na hora.
+- Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade. Um que ainda não começou a valer é recusado, com uma hora de folga para relógio adiantado.
+- São recusados o certificado que emite outros e o que só serve para servidor. **A confirmar com cada banco** que o dele não vem assim.
 - Certificado da ICP-Brasil é recusado aqui: ele entra como A1, com titular e termo, e o cliente consegue revogá-lo.
 
 **O que está garantido, com teste**
@@ -435,27 +440,32 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 | --- | --- |
 | Não sai do cofre | O certificado, a chave, a senha, o segredo da conta e o token são procurados no banco, no arquivo cifrado, na resposta, no erro e no log da porta HTTP no nível mais falante |
 | Cifrado em repouso | O `.p12` sem senha vira um registro cifrado com a chave do escritório, como todo o resto. O arquivo original não é guardado |
-| Só sai para o banco | O endereço do pedido e o do token estão na lista de hosts do conector, e são do mesmo ambiente. Redirecionamento não é seguido |
+| Só sai para o banco | O endereço do pedido e o do token estão na lista de hosts do conector, e são do mesmo ambiente. Redirecionamento não é seguido, e nenhuma variável de ambiente desliga a conferência do servidor |
+| A chave de produção não vai ao endereço de teste, nem o contrário | O ambiente dito no envio é comparado com o da conexão antes de abrir a rede |
 | Cartão | Na capacidade que declara `cartao`, ele é conferido antes de abrir o segredo: sem um que valha para este cliente e estes dados, nem o token é pedido |
-| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais |
+| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais, nem se a revogação for desfeita. Vale uma hora no máximo, diga o banco o que disser, e cai quando o banco responde 401 |
+| O certificado chega ao banco como ele o emitiu | Os bytes originais são mantidos, também com assinatura RSA-PSS ou ECDSA |
 
-**Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor. Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:
+**Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor; e quem tomasse a API, onde não há certificado (Asaas e boleto da Efí). Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:
 
 1. Emitir e cancelar levam o cliente e a cobrança na chamada.
 2. O cofre confere no banco que a cobrança existe, com aquele cliente, valor e vencimento, e que nasceu de uma decisão selada: lote, contrato ou cartão avulso. Cancelar também exige decisão.
 3. A decisão de um lote ou de um contrato vale só para as cobranças que descreve: os ids do lote, ou o cliente, o valor, a periodicidade e a vigência do contrato.
-4. O teste fica na posição de quem tomou o worker: cobrança inexistente, outro cliente, outro valor, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
+4. O corpo que sai para o banco é conferido pelo cofre contra a decisão: valor, vencimento e quem paga. Hoje o cartão não prende o corpo.
+5. O cartão é gasto no começo do uso. Hoje só é gasto na confirmação, e até lá serve de novo.
+6. O cancelamento que o sistema faz sozinho tem só dois motivos, e o cofre confere cada um no banco: a cobrança foi paga por outro caminho, com a mesma referência externa; ou há duas vias vivas da mesma cobrança. Baixa manual é decisão de uma pessoa. Se a cobrança fosse ficar em aberto sem via pagável, o cofre recusa. Há teto por conexão, e o Financeiro lista o que o sistema cancelou.
+7. O teste fica na posição de quem tomou o worker e na de quem tomou a API: cobrança inexistente, outro cliente, outro valor, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
 
 **Condições do piloto com banco**
 
 - Ensaiar cada banco no ambiente de teste dele antes de ligar a conta de verdade. Até lá o conector fica com `a_confirmar`.
 - **Inter, a confirmar no ensaio com o banco:** o par `.crt` e `.key`, o token em formulário, os nomes dos escopos e a validade do certificado.
 - Efí: a validade do certificado, e o token em JSON na API Cobranças.
-- Criar no banco uma aplicação só para a Heild, sem permissão de enviar Pix nem de pagar.
+- Criar no banco uma aplicação só para a Heild, sem permissão de enviar Pix nem de pagar. O cofre não pede escopo à Efí: **conferir no painel os escopos da aplicação** faz parte do ensaio e, se a API do banco deixar, pedir só os de cobrança.
 
 **Fontes.** Efí: [credenciais da API Pix](https://dev.efipay.com.br/docs/api-pix/credenciais) e [da API Cobranças](https://dev.efipay.com.br/docs/api-cobrancas/credenciais/), lidas em 24/12/2026. O certificado é um `.p12` sem senha, da conta e de um ambiente só, exigido em toda a API Pix, inclusive no token; o token se pede em JSON nas duas. A validade não está escrita lá. Inter: a documentação oficial não abre sem navegador, e o par de arquivos e o formulário vêm de bibliotecas de terceiros. **Nenhum banco foi chamado:** os testes usam um servidor local que só aceita quem mostra certificado, e o `.p12` sem senha foi conferido também com arquivos feitos pelo OpenSSL, nos formatos antigo e novo.
 
-**Para a tela (não feito):** enviar o certificado ao vincular a conta do banco.
+**Para a tela (não feito):** enviar o certificado ao vincular a conta do banco, e dizer se a conta é de produção ou de teste.
 
 ## CNPJ alfanumérico
 
