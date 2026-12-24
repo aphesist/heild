@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "7052313b3b997738",
+    "version": "803ba91befe317c7",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -54270,7 +54270,7 @@
                     "maxLength": 500
                   },
                   "pausa_id": {
-                    "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa, que é a que a cobrança mostra; as outras continuam.",
+                    "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa que não seja contestação do cliente (essa, só a resposta a ele encerra); as outras continuam.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80

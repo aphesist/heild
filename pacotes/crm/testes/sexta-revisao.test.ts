@@ -147,7 +147,17 @@ describe('2. religar a conversa alcança a fila da conversa de origem', () => {
 })
 
 describe('3. a regra do dado vale para os avisos', () => {
-  const COM_DADO = (Object.keys(CATEGORIAS_DE_ENVIO) as CategoriaEnvio[]).filter((x) => x !== 'resposta_factual')
+  const COM_DADO = (Object.keys(CATEGORIAS_DE_ENVIO) as CategoriaEnvio[]).filter((x) => x !== 'resposta_factual' && x !== 'cobranca_honorarios')
+  // A cobrança de honorários é da régua do Financeiro: aqui nenhum registro serve a ela, e ela nunca sai sozinha.
+  it('cobranca_honorarios: com registro, recusa; sem ele, pede cartão, mesmo com a categoria no automático', async () => {
+    const c = await cenario()
+    const { cv } = await conversa(c)
+    const modelo_id = await modelo(c, { categoria: 'cobranca_honorarios', textos: ['Temos uma novidade sua.'] })
+    await configurar(c, { cobranca_honorarios: 'automatico' })
+    expect((await enviar(c, { conversa_id: cv.id, modelo_id })).resultado).toBe('aguardando_aprovacao')
+    const registro_id = await tarefa(c, { atividade_id: 'DP-006', status: 'aguardando_cliente' })
+    expect(await enviar(c, { conversa_id: cv.id, modelo_id, registro_id })).toMatchObject({ resultado: 'erro', mensagem: expect.stringContaining('não usa registro') })
+  })
   it.each(COM_DADO)('%s: sem registro, ou com variável livre, pede cartão; texto com número ou data nem se salva', async (categoria) => {
     const c = await cenario()
     const { cv } = await conversa(c)

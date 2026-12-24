@@ -2586,7 +2586,7 @@ describe('terceira leitura: um cenário por item', () => {
           expect([(await aprovar(id, editados)).status, await enviadas()], `${i}${j}`).toEqual([422, 0])
         }
       // Só o alvo trocado, e um argumento a mais que ninguém lê.
-      for (const [nome, argumentos] of [['alvo', { ...deA.argumentos, alvo: deB.argumentos.alvo }], ['sobra', { ...deA.argumentos, comando: { ...deA.argumentos.comando, argumentos: [arg, { escondido: true }] } }]] as const)
+      for (const [nome, argumentos] of [['alvo', { ...deA.argumentos, alvo: deB.argumentos.alvo }], ['cliente', { ...deA.argumentos, cliente_id: 'c1' }], ['sobra', { ...deA.argumentos, comando: { ...deA.argumentos.comando, argumentos: [arg, { escondido: true }] } }]] as const)
         expect([(await aprovar(await plantar(nome, { argumentos }))).status, await enviadas()], nome).toEqual([422, 0])
       // O verdadeiro sai, também corrigido por quem aprova.
       await rodarEmissao(a.id)
@@ -3705,10 +3705,10 @@ describe('quinta leitura: um cenário por item', () => {
     const r = await um(adm`select id from recebimento where escritorio_id = ${ESC} and sugestao_cobranca_id = ${c.id}`)
     expect((await avisos(`fin-solto-${r.id}`))[0]!.corpo).toContain('Se ela era este boleto, estorne a baixa de 18/11')
   })
-  it('7. o banco recusa estorno negativo ou maior que o valor, e parte sem o recebimento de origem', async () => {
+  it('7. o banco recusa estorno negativo ou zerado, e parte sem o recebimento de origem', async () => {
     const c = await cobrar({ cliente_id: await cliente(), valor: 100_000 })
     const { id } = ok(await baixa(c, 100_000))
-    for (const v of [-1, 0, 1000.01]) await expect(adm`update recebimento set valor_estornado = ${v} where escritorio_id = ${ESC} and id = ${id}`).rejects.toMatchObject({ code: '23514' })
+    for (const v of [-1, 0]) await expect(adm`update recebimento set valor_estornado = ${v} where escritorio_id = ${ESC} and id = ${id}`).rejects.toMatchObject({ code: '23514' })
     await expect(adm`insert into recebimento (escritorio_id, id, parte_de, valor, pago_em, meio, pagador, origem, situacao) values (${ESC}, 'rc-orfao', 'rc-que-nao-existe', 1, '2026-11-20', 'TED', 'x', 'manual', 'nao_localizado')`).rejects.toThrow('parte_do_recebimento')
   })
 })
@@ -4635,6 +4635,399 @@ describe('sexta leitura: um cenário por item', () => {
 
     const doCliente = (k: string) => um(adm`select id from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} and talvez_igual_a is not null and arquivado_em is null`)
     const retidos = async (k: string) => Math.round(Number((await um(adm`select coalesce(sum(credito_retido), 0) as t from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} and arquivado_em is null`)).t) * 100)
+
+    /* ---------- Leitura independente do 77c6df3c ---------- */
+    /** O boleto pago por outro valor que o cobrado. */
+    const boletoDe = (c: { chave: string }, valor: number) => aviso(asaas.evento('PAYMENT_RECEIVED', c.chave, { pago_em: '2026-11-20', id: `evt_sexta_${++n}`, valor: valor / 100 }))
+    it.each([['não voltou', false], ['já voltou', true]] as const)('11ª, A. baixa já devolvida, e o provedor avisa R$ 1.200: o crédito que a resposta criou, e que %s, na troca da resposta', async (_n, voltou) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 100_000, { entrou_por: 'provedor' })
+      await estornar(b)
+      await baixa(c, 100_000, { confirmar_outro: 'Outra TED' })
+      await boletoDe(c, 120_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      // Da devolvida voltaram 1.000: os 200 a mais são do cliente. No caixa ficam a outra TED e eles.
+      expect([await mudou(), await saldo(k)]).toEqual([120_000, 20_000])
+      const { id } = await um(adm`select id from recebimento where escritorio_id = ${ESC} and parte_de = ${b} and arquivado_em is null`)
+      if (voltou) {
+        await estornar(id)
+        expect([await mudou(), await saldo(k)]).toEqual([100_000, 0])
+        recusada(await trocar(b, 'outro'), 'já voltou ao cliente')
+        expect([await mudou(), await saldo(k)]).toEqual([100_000, 0])
+      } else {
+        // Sem devolver, a troca vale: são três pagamentos, um deles já devolvido, e o do provedor inteiro é crédito.
+        ok(await trocar(b, 'outro'))
+        expect([await mudou(), await saldo(k), (await recebimento(b)).valor]).toEqual([220_000, 120_000, 1000])
+      }
+    })
+    it('11ª, C. entrou o que o provedor confirma, ou o que a pessoa escreveu; saiu o que voltou: devolvido a mais, o caixa mostra a diferença e a gestão é avisada', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 101_070 })
+      const mudou = await marcar()
+      const b = await baixa(c, 121_070, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 131_070)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect([await mudou(), await saldo(k)]).toEqual([131_070, 30_000])
+      await estornar(ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id)
+      await estornar(b)
+      expect([await mudou(), await saldo(k)]).toEqual([0, 0])
+      // Trocam a marca por outra, também "a mesma": entrou o que ela diz.
+      await AVISOS.dinheiro(c, '2026-11-23 10:00:00', 60_642)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect([await mudou(), await saldo(k)]).toEqual([60_642 - 131_070, 0])
+      // Desfeita, sobra o que a pessoa escreveu: entraram 1.210,70 e saíram 1.310,70.
+      await AVISOS.desfeito(c, '2026-11-23 11:00:00')
+      expect([await mudou(), await saldo(k), (await recebimento(b)).valor]).toEqual([-10_000, 0, 1210.7])
+      expect((await avisosDe(k, 'fin-%')).map((x) => x.corpo).filter((x) => /R\$\s100,00 a mais do que entrou/.test(x)).sort((x) => (x.includes('desmarcaram') ? -1 : 1))).toEqual([expect.stringContaining('desmarcaram'), expect.stringContaining('trocaram')])
+    })
+    it('11ª. a baixa devolvida com crédito já usado, respondida "mesmo" de novo: o crédito usado não nasce outra vez', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 90_000, { entrou_por: 'provedor' })
+      await estornar(b)
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 120_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      // Voltaram 900: os 300 a mais pagam a cobrança que reabriu, e o resto dela sai por perda.
+      expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago]).toEqual([30_000, 0, 300])
+      await tirarDaFila.perda(c.id)
+      await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      await AVISOS.dinheiro(c, '2026-11-23 11:00:00', 110_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      // Entraram 1.100, voltaram 900 e 300 já tinham pago a cobrança: 100 usados a mais, e a gestão lê.
+      expect([await mudou(), await saldo(k)]).toEqual([20_000, 0])
+      expect((await avisosDe(k, `fin-credito-a-mais-${b}%`)).map((x) => x.corpo.replace(/\s/g, ' '))).toEqual([expect.stringContaining('R$ 100,00 já foram usados')])
+    })
+    it.each([['depois da resposta', false], ['antes da resposta', true]] as const)('11ª. o escritório já tinha devolvido a baixa, e o provedor também devolve, %s: o crédito dela que já pagou uma cobrança cai, e ela reabre', async (_n, antes) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 100_000, { entrou_por: 'provedor' })
+      await estornar(b)
+      if (antes) {
+        // Dada por perdida, os 200 a mais da marca, dita a mesma, pagam a outra. No lugar da marca vem o boleto já devolvido, também dito o mesmo.
+        const outra = await cobrar({ cliente_id: k, valor: 20_000 })
+        await tirarDaFila.perda(c.id)
+        await AVISOS.dinheiro(c, undefined, 120_000)
+        ok(await responder((await pendente(c)).id, 'mesmo'))
+        const { id } = await um(adm`select id from recebimento where escritorio_id = ${ESC} and parte_de = ${b} and arquivado_em is null`)
+        ok(await f(fabia, 'recebimento.vincular', { recebimento_id: id, cobranca_id: outra.id }))
+        expect([(await cobranca(outra.id)).situacao, await mudou()]).toEqual(['paga', 20_000])
+        await AVISOS.devolvido(c)
+        ok(await responder((await pendente(c)).id, 'mesmo'))
+        expect([await mudou(), await saldo(k), (await cobranca(outra.id)).situacao]).toEqual([0, 0, 'emitida'])
+        expect((await avisosDe(k, `fin-devolucao-dupla-${b}%`))[0]!.corpo).toContain(`${outra.numero} (R$`)
+      } else {
+        await boletoDe(c, 120_000)
+        ok(await responder((await pendente(c)).id, 'mesmo'))
+        const { id } = await um(adm`select id from recebimento where escritorio_id = ${ESC} and parte_de = ${b} and arquivado_em is null`)
+        expect([(await recebimento(id)).cobranca_id, (await cobranca(c.id)).valor_pago, await mudou()]).toEqual([c.id, 200, 20_000])
+        await aviso(asaas.evento('PAYMENT_REFUNDED', c.chave, { pago_em: '2026-11-20', id: `evt_sexta_${++n}`, valor: 1200 }))
+        expect([(await cobranca(c.id)).valor_pago, await mudou(), await saldo(k)]).toEqual([0, 0, 0])
+        expect((await avisosDe(k, `fin-devolucao-dupla-${b}%`))[0]!.corpo).toContain(`${c.numero} (R$`)
+        // O mesmo aviso de novo não muda nada.
+        await aviso(asaas.evento('PAYMENT_REFUNDED', c.chave, { pago_em: '2026-11-20', id: `evt_sexta_${++n}`, valor: 1200 }))
+        expect([(await cobranca(c.id)).valor_pago, await mudou(), await avisosDe(k, `fin-devolucao-dupla-${b}%`)]).toEqual([0, 0, [expect.anything()]])
+      }
+    })
+    it.each([['a marca é desfeita', false], ['a resposta é trocada', true]] as const)('11ª. devolvida pelo valor da marca, menor que a baixa, e %s: o que não voltou ao cliente é crédito dele', async (_n, troca) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 100_000, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 60_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      await estornar(b)
+      expect([await mudou(), await saldo(k)]).toEqual([0, 0])
+      if (troca) ok(await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: b, resposta: 'outro', motivo: 'Eram dois' }))
+      else await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      // Entraram 1.000 e voltaram 600: 400 ficaram com o escritório. Na troca, a marca é outro dinheiro, e paga a cobrança que reabriu.
+      expect([await mudou(), await saldo(k), (await recebimento(b)).valor_estornado]).toEqual([troca ? 100_000 : 40_000, 40_000, 600])
+      expect((await avisosDe(k, 'fin-%')).filter((x) => /R\$\s400,00 (dela )?não voltaram ao cliente/.test(x.corpo))).toHaveLength(1)
+    })
+    it.each([['o aviso chega devolvido', false, 90_000], ['devolvido depois da resposta', true, 90_000], ['depois da resposta, e no mesmo valor', true, 100_000]] as const)('11ª. o que o provedor devolve além do que o escritório devolveu sai no mês em que saiu, e trocar a resposta não o perde (%s)', async (_n, depois, valor) => {
+      const c = await cobrar({ cliente_id: await cliente(), valor: 100_000 })
+      const mes = async (m: string) => (await um(adm`select financeiro_resultado(${ESC}, ${m}) as r`)).r.recebido_centavos as number
+      const antes = [await mes('2026-11'), await mes('2026-12')]
+      const caixa = async () => [(await mes('2026-11')) - antes[0]!, (await mes('2026-12')) - antes[1]!]
+      const b = await baixa(c, valor, { entrou_por: 'provedor' })
+      await estornar(b)
+      const aviso_ = (e: string) => aviso(asaas.evento(e, c.chave, { pago_em: '2026-11-20', id: `evt_sexta_${++n}`, valor: 1000 }))
+      if (depois) {
+        await aviso_('PAYMENT_RECEIVED')
+        ok(await responder((await pendente(c)).id, 'mesmo'))
+      }
+      dia('2026-12-02')
+      await aviso_('PAYMENT_REFUNDED')
+      if (!depois) ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect((await caixa()).map((x) => x + 0)).toEqual([100_000 - valor, valor - 100_000 + 0])
+      // São dois: os do escritório entraram e voltaram em novembro, e os 1.000 do provedor voltaram em dezembro.
+      ok(await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: b, resposta: 'outro', motivo: 'Eram dois' }))
+      expect(await caixa()).toEqual([100_000, -100_000])
+    })
+    it('11ª. depois da resposta, a sobra separada cobre a própria cobrança, e a marca cai: a baixa volta ao valor que a pessoa escreveu', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const a = await baixa(c, 60_000)
+      const b = await baixa(c, 80_000, { entrou_por: 'provedor', confirmar_outro: 'Outra TED' })
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 90_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b }))
+      await estornar(a)
+      expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago]).toEqual([90_000, 0, 900])
+      await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago, (await recebimento(b)).valor]).toEqual([80_000, 0, 800, 800])
+    })
+    it('11ª. a baixa devolvida cobriu uma falta antiga, e o boleto diz menos: a parte que cobriu conta como usada, e a gestão lê o que faltou', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 50_000, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 30_000)
+      ok(await responder((await pendente(c)).id, 'outro'))
+      await tirarDaFila.perda(c.id)
+      await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      await estornar(b)
+      await AVISOS.dinheiro(c, '2026-11-23 11:00:00', 120_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      // Entraram 1.200: 500 já tinham voltado, 300 cobrem a falta antiga, e 400 são crédito.
+      expect([await mudou(), await saldo(k)]).toEqual([70_000, 40_000])
+      await estornar((await um(adm`select id from recebimento where escritorio_id = ${ESC} and parte_de = ${b} and situacao = 'nao_localizado' and arquivado_em is null`)).id)
+      dia('2026-12-02')
+      await fecharNovembro()
+      await boletoDe(c, 100_000)
+      await reabrirNovembro()
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      // Entraram 1.000, voltaram 900 e 300 cobriram: faltam 200, e nada disso é crédito.
+      expect([await mudou(), await saldo(k)]).toEqual([10_000, 0])
+      expect((await avisosDe(k, `fin-credito-a-mais-${b}%`)).map((x) => x.corpo.replace(/\s/g, ' '))).toEqual([expect.stringContaining('R$ 200,00 já foram usados')])
+    })
+    it.each([90_000, 30_000])('11ª. a sobra da baixa paga a própria cobrança, a marca diz %i centavos, e cai: a conta se refaz inteira, e ela volta ao valor que a pessoa escreveu', async (marca) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const a = await baixa(c, 60_000)
+      const b = await baixa(c, 80_000, { entrou_por: 'provedor', confirmar_outro: 'Outra TED' })
+      const parte = ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id
+      await estornar(a)
+      const dela = await recebimento(parte)
+      if (!dela.cobranca_id) ok(await f(fabia, 'recebimento.vincular', { recebimento_id: parte, cobranca_id: c.id }))
+      expect((await cobranca(c.id)).valor_pago).toBe(800)
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', marca)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago, await avisosDe(k, 'fin-credito-a-mais%')]).toEqual([marca, 0, marca / 100, []])
+      await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      expect([await mudou(), await saldo(k), (await cobranca(c.id)).valor_pago, (await recebimento(b)).valor]).toEqual([80_000, 0, 800, 800])
+    })
+    it.each([60_000, 30_000, 20_000])('11ª. da baixa voltaram R$ 300, e o provedor diz que entraram %i centavos: a cobrança só fica com o que sobrou', async (entrou) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 130_000, { entrou_por: 'provedor' })
+      await estornar(ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id)
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', entrou)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      const x = await cobranca(c.id)
+      expect([await mudou(), await saldo(k), x.valor_pago, x.situacao]).toEqual([entrou - 30_000, 0, Math.max(0, entrou - 30_000) / 100, entrou > 30_000 ? 'paga_parcial' : 'emitida'])
+    })
+    it.each([['pela resposta', true], ['pelo aviso', false]] as const)('11ª. o crédito pagou uma cobrança que depois virou acordo, e o pagamento de origem foi devolvido (%s): fica anotado que ela está paga sem dinheiro', async (_n, pergunta) => {
+      const k = await cliente()
+      const [c, outra] = [await cobrar({ cliente_id: k, valor: 100_000 }), await cobrar({ cliente_id: k, valor: 50_000 })]
+      let b: string
+      if (pergunta) {
+        b = await baixa(c, 120_000, { entrou_por: 'provedor' })
+        await adm`update recebimento set entrou_por = null where id = ${b}`
+      } else {
+        await boletoDe(c, 120_000)
+        b = (await um(adm`select id from recebimento where escritorio_id = ${ESC} and cobranca_id = ${c.id} and arquivado_em is null`)).id
+      }
+      const parte = ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id
+      ok(await f(fabia, 'recebimento.vincular', { recebimento_id: parte, cobranca_id: outra.id }))
+      await tirarDaFila.acordo(outra.id)
+      await aviso(asaas.evento('PAYMENT_REFUNDED', c.chave, { pago_em: '2026-11-20', id: `evt_sexta_${++n}`, valor: 1200 }))
+      if (pergunta) ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect([(await cobranca(c.id)).valor_pago, (await cobranca(outra.id)).valor_pago, ok(await f(fabia, 'cobranca.obter', { cobranca_id: outra.id })).pago_sem_dinheiro_centavos]).toEqual([0, 200, 20_000])
+    })
+    it('11ª. o provedor devolve o boleto que cobria o que uma cobrança em acordo já tinha como pago: a falta volta a ficar anotada nela', async () => {
+      const c = await cobrar({ cliente_id: await cliente(), valor: 100_000 })
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 60_000)
+      await tirarDaFila.acordo(c.id)
+      const falta = async () => ok(await f(fabia, 'cobranca.obter', { cobranca_id: c.id })).pago_sem_dinheiro_centavos
+      await AVISOS.desfeito(c, '2026-11-23 10:00:00')
+      expect(await falta()).toBe(60_000)
+      await AVISOS.boleto(c)
+      expect(await falta()).toBe(0)
+      await AVISOS.devolvido(c)
+      expect([await falta(), (await cobranca(c.id)).valor_pago]).toEqual([60_000, 600])
+    })
+    it.each([['inteiro na baixa', false], ['já separado', true]] as const)('11ª, E. o retido de uma marca antiga (%s), e o boleto de R$ 1.300 que se junta à baixa: o provedor confirmou, nada fica retido, e "nunca entrou" não tira', async (_n, separado) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const antes = await outrosMeses()
+      const b = await baixa(c, 100_000, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c, undefined, 130_000)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      const onde = separado ? (ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id as string) : b
+      dia('2026-12-02')
+      await fecharNovembro()
+      await AVISOS.desfeito(c)
+      await reabrirNovembro()
+      expect(await retidos(k)).toBe(30_000)
+      // O valor é o da baixa, dita do provedor: ele se junta a ela sem pergunta.
+      await boletoDe(c, 130_000)
+      expect((await recebimento(b)).id_externo).toBeTruthy()
+      expect([await retidos(k), await saldo(k), (await outrosMeses()) - antes]).toEqual([0, 30_000, 130_000])
+      recusada(await decidir(onde, false), 'Não há crédito retido')
+      expect((await outrosMeses()) - antes).toBe(130_000)
+    })
+    it('11ª, E. "outro" sem sobra não avisa crédito de zero', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      await baixa(c, 50_000, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c, undefined, 50_000)
+      ok(await responder((await pendente(c)).id, 'outro'))
+      expect([(await cobranca(c.id)).situacao, await saldo(k)]).toEqual(['paga', 0])
+      expect((await avisosDe(k, 'fin-%')).filter((x) => /R\$\s0,00/.test(x.corpo))).toEqual([])
+    })
+    it('11ª, E. o que ficou pago sem dinheiro aparece na cobrança, para quem a abre, e some quando o pagamento chega', async () => {
+      const c = await cobrar({ cliente_id: await cliente(), valor: 100_000 })
+      const ficha = async () => ok(await f(fabia, 'cobranca.obter', { cobranca_id: c.id }))
+      await AVISOS.dinheiro(c, undefined, 60_000)
+      await tirarDaFila.perda(c.id)
+      expect((await ficha()).pago_sem_dinheiro_centavos).toBe(0)
+      await AVISOS.desfeito(c)
+      const x = await ficha()
+      expect([x.pago_sem_dinheiro_centavos, JSON.stringify((await cobranca(c.id)).historico).replace(/\s/g, ' ')]).toEqual([60_000, expect.stringContaining('R$ 600,00')])
+      await AVISOS.boleto(c)
+      expect((await ficha()).pago_sem_dinheiro_centavos).toBe(0)
+    })
+
+    /** Contestada pelo cliente, no app dele. `segue`: a contestação e a pausa dela estão de pé, e a régua não pede nada. */
+    const contestada = async (valor = 100_000) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor })
+      ok(await f(await entrar(app, { escritorio_id: ESC, cliente_id: k }), 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' }))
+      const segue = async (situacao: string, id = c.id) => {
+        expect(await cobranca(id)).toMatchObject({ situacao, contestacao: { motivo: 'O valor veio duplicado' } })
+        expect(await adm`select cobranca_id from pausa_regua where escritorio_id = ${ESC} and cliente_id = ${k} and dono = 'contestada' and encerrada_em is null`).toEqual([{ cobranca_id: id }])
+        const agora_ = relogio.slice(0, 10)
+        await andarEm('2027-01-20')
+        dia(agora_)
+        expect(await passos({ id })).toHaveLength(0)
+      }
+      return { k, c, segue }
+    }
+    it('11ª, B. o crédito abatido quita a contestada: ela segue, e o crédito devolvido a reabre parada', async () => {
+      const { k, c, segue } = await contestada()
+      const outra = await cobrar({ cliente_id: k, valor: 50_000 })
+      const b = await baixa(outra, 150_000)
+      const parte = ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })).id as string
+      ok(await f(fabia, 'recebimento.vincular', { recebimento_id: parte, cobranca_id: c.id }))
+      await segue('paga')
+      await estornar(parte)
+      await segue('emitida')
+    })
+    it('11ª, B. a conciliação do extrato quita a contestada: ela segue, e o estorno a reabre parada', async () => {
+      const { c, segue } = await contestada(103_700)
+      ok(await conciliar(await importar(`S11-${c.id}`, '20261118', 103_700, 'TED CLIENTE CONTESTADA'), c))
+      await segue('paga')
+      await estornar((await um(adm`select id from recebimento where escritorio_id = ${ESC} and cobranca_id = ${c.id} and arquivado_em is null`)).id)
+      await segue('emitida')
+    })
+    it('11ª, B. a resposta à dúvida e a troca dela quitam ou reabrem a contestada: ela segue', async () => {
+      const { c, segue } = await contestada()
+      const b = await baixa(c, 50_000, { entrou_por: 'provedor' })
+      await AVISOS.dinheiro(c)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      await segue('paga')
+      ok(await trocar(b, 'outro'))
+      await segue('paga')
+      await AVISOS.desfeito(c)
+      await segue('paga_parcial')
+    })
+    it('11ª, B. tirar a pausa sem dizer qual nunca tira a contestação, nem com uma pausa mais curta da equipe ao lado', async () => {
+      const { c, segue } = await contestada()
+      ok(await pausar(c, '2026-12-05'))
+      ok(await pausar(c, null))
+      await segue('emitida')
+      recusada(await pausar(c, null), 'só a resposta a ele')
+      await segue('emitida')
+    })
+    it('11ª, B. o acordo herda a contestação, e quebrado o acordo a cobrança nova também', async () => {
+      const { c, segue } = await contestada()
+      const acordo = await comCartao(fabia, 'cobranca.propor_acordo', { cobranca_id: c.id, parcelas: 2, primeiro_vencimento: '2026-12-10' })
+      await segue('em_acordo', acordo.id)
+      dia('2027-01-20')
+      const nova = (await comCartao(fabia, 'acordo.quebrar', { cobranca_id: acordo.id, vencimento: '2027-01-21', motivo: 'Não pagou' })) as { id: string }
+      expect(await adm`select cobranca_id from pausa_regua where escritorio_id = ${ESC} and cliente_id = (select cliente_id from cobranca where escritorio_id = ${ESC} and id = ${c.id}) and dono = 'contestada' and encerrada_em is null`).toEqual([{ cobranca_id: nova.id }])
+      expect(await cobranca(nova.id)).toMatchObject({ situacao: 'emitida', contestacao: { motivo: 'O valor veio duplicado' } })
+      await andarEm('2027-02-10')
+      expect(await passos(nova)).toHaveLength(0)
+    })
+
+    /** Com um passo que pede cartão no dia do vencimento, e o cliente com as conversas dadas, da mais antiga para a mais nova. */
+    const comLembrete = async (nomes: string[], fazer: (x: { k: string; c: Awaited<ReturnType<typeof cobrar>>; conversas: string[]; cartao: () => Promise<Record<string, any>>; aprovar: (id: string) => Promise<Chamada>; saiu: () => Promise<Record<string, any>[]> }) => Promise<void>) => {
+      const { regua } = await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)
+      await adm`update politica_financeira set regua = ${adm.json([{ id: 'onze', dias: 0, canal: 'whatsapp', tom: 'formal', texto: 'Olá, {{contato}}. Segue o lembrete.', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
+      try {
+        const k = await cliente()
+        const conversas = nomes.map((_, i) => `cv-${k}-${i}`)
+        for (const [i, nome] of nomes.entries()) {
+          await adm`insert into pessoa select (jsonb_populate_record(p, ${adm.json({ id: `ps-${k}-${i}`, nome })})).* from pessoa p where escritorio_id = ${ESC} and id = (select pessoa_id from conversa where escritorio_id = ${ESC} and id = 'cv9')`
+          await adm`insert into conversa select (jsonb_populate_record(v, ${adm.json({ id: conversas[i]!, cliente_id: k, pessoa_id: `ps-${k}-${i}`, ultima_mensagem_em: `2026-11-2${i}T12:00:00Z`, arquivado_em: null })})).* from conversa v where escritorio_id = ${ESC} and id = 'cv9'`
+        }
+        const c = await cobrar({ cliente_id: k, valor: 100_000, vencimento: '2026-11-23' })
+        await fazer({
+          k, c, conversas,
+          cartao: async () => um(adm`select k.* from cartao_aprovacao k join passo_regua p on p.escritorio_id = k.escritorio_id and p.cartao_id = k.id where p.escritorio_id = ${ESC} and p.cobranca_id = ${c.id}`),
+          aprovar: (id) => f(fabia, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' }),
+          saiu: async () => [...(await adm`select conversa_id, corpo from mensagem where escritorio_id = ${ESC} and extras->>'cobranca_id' = ${c.id}`)],
+        })
+      } finally {
+        await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
+      }
+    }
+    it('11ª, D. o lembrete vai à conversa mais recente não arquivada, com o nome do contato dela', async () =>
+      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, c, cartao, aprovar, saiu }) => {
+        await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${conversas[1]!}`
+        await andarEm('2026-11-23')
+        // Já no pedido, e não só no cartão: na categoria automática não há cartão.
+        expect((await um(adm`select extras->>'contato' as nome from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)).nome).toBe('Lucas')
+        const k = await cartao()
+        expect([k.argumentos.congelado.conversa_id, k.resumo_humano]).toEqual([conversas[0], expect.stringMatching(/na conversa com Lucas Prado[^]*Olá, Lucas\./)])
+        ok(await aprovar(k.id))
+        expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
+      }))
+    it('11ª, D. a conversa arquivada depois do cartão: ele não sai, e o novo tem a conversa e o nome certos', async () =>
+      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        const primeiro = await cartao()
+        expect(primeiro.resumo_humano).toContain('Olá, Marina.')
+        await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${conversas[1]!}`
+        const r = await aprovar(primeiro.id)
+        expect([r.status, r.corpo.codigo, await saiu()]).toEqual([409, 'VERSAO_DESATUALIZADA', []])
+        const segundo = await cartao()
+        expect([segundo.id, segundo.resumo_humano.includes('Marina'), segundo.resumo_humano]).toEqual([r.corpo.detalhes.cartao_novo, false, expect.stringMatching(/na conversa com Lucas Prado[^]*Olá, Lucas\./)])
+        ok(await aprovar(segundo.id))
+        expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
+      }))
+    it('11ª, E. um pagamento em parte antes de aprovar não prende o cartão: nasce outro, com o valor de agora e sem o boleto antigo', async () =>
+      comLembrete(['Lucas Prado'], async ({ c, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        const primeiro = await cartao()
+        await baixa(c, 40_000)
+        for (let i = 0; i < 2; i++) await rodarEmissao(c.id)
+        const r = await aprovar(primeiro.id)
+        expect([r.status, r.corpo.codigo, await saiu()], JSON.stringify(r.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA', []])
+        const segundo = await cartao()
+        expect(segundo.resumo_humano.replace(/\s/g, ' ')).toMatch(/R\$ 600,00 em aberto; sem boleto nem Pix valendo/)
+        ok(await aprovar(segundo.id))
+        expect(await saiu()).toHaveLength(1)
+      }))
+
     it.each([
       ['acordo', 'mesmo', { pago: [80_000, 0], credito: 20_000 }, 100_000], ['acordo', 'outro', { pago: [80_000, 20_000], credito: 50_000 }, 150_000],
       ['perda', 'mesmo', { pago: [80_000], credito: 20_000 }, 100_000], ['perda', 'outro', { pago: [80_000], credito: 70_000 }, 150_000],

@@ -247,6 +247,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   return responder(tx, s, c, { status: statusFinal, aplicados: [executado?.aplicado, outraAprovacao?.aplicado, decisao], retorno: executado?.retorno, outra: outraAprovacao?.cartao, diferenca, editados })
 }
 
+const DO_CARTAO_DO_SISTEMA = new Set(['rotulo', 'comando', 'alvo', 'confiavel', 'entrada', 'versoes', 'alcada', 'executa_como', 'congelado'])
 /**
  * O cartão do sistema mostra o que vai sair? Tudo o que ele guarda se refaz a partir da operação assinada: a operação para de novo
  * na alçada, sem gravar nada, e o comando, a entrada que a tela mostra e se edita, o setor e o cliente têm de ser os mesmos; o resumo
@@ -262,6 +263,8 @@ async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<s
   const p = pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, a.comando.argumentos[0], 'Financeiro')
   if (canonizar(a.comando) !== canonizar(p.comando) || a.rotulo !== p.rotulo) throw outro('comando')
   if (canonizar(a.entrada) !== canonizar(a.comando.argumentos[0])) throw outro('entrada')
+  // Nem o que ninguém confere: um cliente escrito ao lado do alvo apareceria na tela no lugar do da cobrança.
+  if (Object.keys(a).some((k) => !DO_CARTAO_DO_SISTEMA.has(k))) throw outro('argumentos')
   // Fora da assinatura, o cartão do sistema só guarda o que se pode editar: nada mais chega à tela por ali.
   if (Object.keys((c.extras as object | null) ?? {}).some((k) => k !== 'edicao')) throw outro('extras')
   const bs = new BancoServidor(s.claims.escritorio_id)
@@ -274,7 +277,9 @@ async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<s
   if (e.resumo === c.resumo_humano && congelado(e) === congelado(a)) return null
   if (Object.values(a.entrada ?? {}).some((x) => typeof x === 'string' && /\s/.test(x) && !String(c.resumo_humano).includes(x))) throw outro('resumo')
   await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = 'Cancelado ao aprovar: o que ia sair mudou desde o pedido.' where id = ${c.id}`)
-  const r = await pedirAprovacao(tx, p, e)
+  // A entrada muda só quando a operação diz (o nome de quem recebe, se a conversa agora é outra).
+  const entrada = (e as { entrada?: unknown }).entrada
+  const r = await pedirAprovacao(tx, entrada ? pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, entrada, 'Financeiro') : p, e)
   const novo = (r.corpo as { cartao_id: string }).cartao_id
   // O passo da régua que esperava este cartão espera o novo.
   await tx`update passo_regua set cartao_id = ${novo} where cartao_id = ${c.id} and situacao = 'cartao'`

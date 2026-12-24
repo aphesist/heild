@@ -157,7 +157,7 @@ export interface ParcelaBaixa {
   situacao: string
 }
 export interface PlanoBaixa {
-  situacao: 'paga' | 'paga_parcial' | 'em_acordo'
+  situacao: 'paga' | 'paga_parcial' | 'em_acordo' | 'emitida'
   /** Quanto abateu do principal, por parcela. */
   alocacao: { parcela_id: string | null; centavos: Centavos }[]
   principal: Centavos
@@ -290,12 +290,21 @@ export interface Resposta {
 const DA_BAIXA = ['valor', 'tarifa', 'excedente', 'entrou_por', 'situacao', 'valor_estornado', 'credito_retido', 'lancamento_id', 'parcela_id', 'cobranca_id', 'sugestao_cobranca_id'] as const
 /** A baixa antes de se juntar ao aviso. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const guardarBaixa = (agora: any, aviso: string): { respondido: Resposta } => {
-  // Se ela ainda tem o que outra marca somou (não deu para voltar), a de antes é a que a pessoa escreveu, e não a inflada. O que se provou depois, no banco ou na devolução, vale como está.
+export const guardarBaixa = (agora: any, aviso: string, partes: readonly { id: string }[]): { respondido: Resposta } => {
+  // Se ela ainda tem o que outra marca somou (não deu para voltar), a de antes é a que a pessoa escreveu, e não a inflada. O que o banco provou depois vale como está.
   const antes = (agora.extras?.respondido as Resposta | undefined)?.antes
-  const m = antes && antes.situacao === agora.situacao && (antes.lancamento_id ?? null) === (agora.lancamento_id ?? null) ? comoEra(agora) : agora
-  return { respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null } } }
+  const mesmoBanco = !!antes && (antes.lancamento_id ?? null) === (agora.lancamento_id ?? null)
+  // Devolvida depois, com o que a marca somou: o que saiu é o que saiu, e o que entrou continua sendo o que a pessoa escreveu.
+  const saiu = deReais(agora.valor_estornado ?? agora.valor)
+  const devolvida = mesmoBanco && agora.situacao === 'estornado' && antes.situacao !== 'estornado' ? { ...agora, valor: antes.valor, tarifa: antes.tarifa, entrou_por: antes.entrou_por, valor_estornado: saiu === deReais(antes.valor) ? null : paraReais(saiu) } : null
+  const m = devolvida ?? (mesmoBanco && antes.situacao === agora.situacao ? comoEra(agora) : agora)
+  // As partes que ela já tinha: o que não está aqui nasceu desta resposta, e sai com ela. O que a resposta anterior criou, e continua aqui, não é de antes.
+  const tinha = m === agora ? partes.map((p) => p.id) : (antes!.partes as string[])
+  return { respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null, partes: tinha } } }
 }
+/** As partes que nasceram da resposta guardada em `m`, livres ou não: é o que sai quando ela se desfaz. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const partesDaResposta = <T extends { id?: any }>(m: any, partes: readonly T[]): T[] => partes.filter((p) => !((m.extras?.respondido as Resposta | undefined)?.antes?.partes as string[] | undefined)?.includes(p.id))
 /** Tudo o que a marca em dinheiro deixou nesta baixa e que sai com ela. `respondido` responde por um aviso: quando o aviso é outro, ou nenhum, não vale mais. */
 export const SEM_RESPOSTA = { respondido: undefined, em_dinheiro: undefined }
 /** Como ela era: o que se guardou, por cima do que está. Sem resposta guardada, é ela mesma. */
@@ -303,7 +312,7 @@ export const SEM_RESPOSTA = { respondido: undefined, em_dinheiro: undefined }
 export const comoEra = <T extends Record<string, any>>(m: T): T => {
   const { respondido, ...extras } = (m.extras ?? {}) as { respondido?: Resposta }
   if (!respondido?.antes) return m
-  const { alocacao, encargos_centavos, ...antes } = respondido.antes
+  const { alocacao, encargos_centavos, partes: _, ...antes } = respondido.antes
   return { ...m, ...antes, extras: { ...extras, em_dinheiro: undefined, pago_no_provedor: undefined, valor_da_baixa_centavos: undefined, alocacao: alocacao ?? undefined, encargos_centavos: encargos_centavos ?? undefined } }
 }
 
@@ -457,7 +466,8 @@ export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; 
  */
 export function planejarMesmo(o: {
   /** `excedente`: tudo o que tinha sobrado dela; `usado`: o que disso já pagou outra cobrança ou voltou ao cliente, e não paga esta. */
-  manual: { valor: Centavos; excedente: Centavos; usado?: Centavos; encargos?: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
+  /** `credito`: ainda não paga cobrança nenhuma. */
+  manual: { valor: Centavos; excedente: Centavos; credito?: boolean; usado?: Centavos; encargos?: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
   aviso: { valor: Centavos; tarifa: Centavos; pago_em: string; parcela_id: string | null }
   parcelas: ParcelaBaixa[]
   acordo: boolean
@@ -473,12 +483,15 @@ export function planejarMesmo(o: {
   const fixo = o.mes_fechado && !igual
   const valores = { valor: fixo ? m.valor : a.valor, tarifa: fixo ? 0 : a.tarifa }
   // O que ela cobre, e não o valor dela menos a sobra: numa cobrança que não se refaz, um aviso de antes pode ter diminuído só o valor.
-  const cobre = m.alocacao.length ? somar(m.alocacao.map((x) => x.centavos)) + (m.encargos ?? 0) : m.valor - m.excedente
+  const cobre = m.alocacao.length ? somar(m.alocacao.map((x) => x.centavos)) + (m.encargos ?? 0) : Math.max(0, m.valor - m.excedente)
   const sobra = Math.max(0, a.valor - cobre)
-  if (!o.aberta || !m.alocacao.length) return { ...valores, plano: null, excedente: sobra, faltou: m.alocacao.length ? Math.max(0, cobre - a.valor) : 0 }
-  const parcelas = juntarParcelas(o.parcelas, planejarEstorno({ parcelas: o.parcelas, alocacao: m.alocacao, acordo: o.acordo }).parcelas)
+  if (!o.aberta || m.credito) return { ...valores, plano: null, excedente: sobra, faltou: m.alocacao.length ? Math.max(0, cobre - a.valor) : 0 }
+  const semEla = planejarEstorno({ parcelas: o.parcelas, alocacao: m.alocacao, acordo: o.acordo })
+  const parcelas = juntarParcelas(o.parcelas, semEla.parcelas)
   const usado = Math.min(m.usado ?? 0, a.valor)
-  const plano = usado === a.valor ? null : [a.parcela_id, m.alocacao[0]!.parcela_id].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor - usado, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
+  // Tudo o que entrou já voltou ao cliente ou pagou outra cobrança: nesta não fica nada, e ela reabre.
+  if (usado === a.valor) return { ...valores, plano: { ...semEla, alocacao: [], principal: 0, encargos: 0, encargos_faltando: 0, excedente: 0 }, excedente: usado, faltou: 0 }
+  const plano = [a.parcela_id, m.alocacao[0]?.parcela_id ?? null].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor - usado, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
   return { ...valores, plano, excedente: plano ? plano.excedente + usado : sobra, faltou: 0 }
 }
 
@@ -523,14 +536,36 @@ export const perguntaDeDevolvido = (o: { numero: string; valor: Centavos; pago_e
  * O aviso é o dinheiro que o escritório já tinha devolvido: a linha passa a valer pelo bruto, e o que saiu continua
  * o que saiu. A diferença é a tarifa, que ficou com o provedor; acima dela, o cliente pagou mais do que recebeu de volta, e é crédito.
  */
-export function planejarDevolvido(o: { valor: Centavos; /** Tudo o que já voltou ao cliente. */ saiu: Centavos; aviso: { valor: Centavos; tarifa: Centavos }; mes_fechado: boolean }): { impede: string } | { valor: Centavos; tarifa: Centavos; credito: Centavos; sobra: Centavos; falta: Centavos } {
+export function planejarDevolvido(o: { valor: Centavos; /** Tudo o que já voltou ao cliente. */ saiu: Centavos; /** O que já é crédito dele, livre ou usado, separado antes. */ ja_credito?: Centavos; aviso: { valor: Centavos; tarifa: Centavos }; mes_fechado: boolean }): { impede: string } | { valor: Centavos; tarifa: Centavos; credito: Centavos; sobra: Centavos; falta: Centavos } {
   const { valor: a, tarifa } = o.aviso
   if (o.mes_fechado && o.valor !== a) {
     if (o.valor !== a - tarifa) return { impede: `O recebimento devolvido era de ${emReais(o.valor)} e o provedor avisou ${emReais(a)}, num mês já fechado: reabra o mês antes de juntar os dois.` }
     return { valor: o.valor, tarifa: 0, credito: 0, sobra: 0, falta: 0 }
   }
-  const sobra = Math.max(0, a - o.saiu)
-  return { valor: Math.max(a, o.saiu), tarifa, credito: sobra > tarifa ? sobra : 0, sobra, falta: Math.max(0, o.saiu - a) }
+  // O crédito que uma resposta anterior deixou de pé (a marca dela não deu para voltar) é deste mesmo dinheiro: não nasce de novo.
+  const sobra = Math.max(0, a - o.saiu - (o.ja_credito ?? 0))
+  return { valor: a, tarifa, credito: sobra > tarifa ? sobra : 0, sobra, falta: Math.max(0, o.saiu - a) }
+}
+
+/** O que o provedor devolveu além do que o escritório já tinha anotado: sai no dia em que o provedor devolveu, e não no da devolução antiga. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const parteQueOProvedorDevolveu = (id: string, m: any, valor: Centavos, em: string, motivo: string) => ({ id, parte_de: m.id, cobranca_id: null, sugestao_cobranca_id: m.cobranca_id ?? m.sugestao_cobranca_id ?? null, cliente_id: m.cliente_id, valor: paraReais(valor), moeda: 'BRL', pago_em: em, meio: m.meio, tarifa: 0, pagador: m.pagador, origem: m.origem, entrou_por: m.entrou_por, situacao: 'estornado', estornado_em: em, motivo, extras: { do_provedor: true } })
+/** O que o escritório devolveu. O que o provedor devolveu é do aviso dele, e vai com ele se a resposta se troca. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const devolvidaAqui = (p: any): boolean => p.situacao === 'estornado' && !p.extras?.do_provedor
+
+/** A baixa devolvida volta ao que a pessoa escreveu, e entrou mais do que voltou: o resto ficou com o escritório, e é crédito do cliente. `partes`: as que continuam valendo. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const restoDaDevolvida = (era: any, partes: readonly any[]): Centavos => (era.situacao === 'estornado' ? Math.max(0, deReais(era.valor) - deReais(era.valor_estornado ?? era.valor) - somar(partes.map((p) => deReais(p.valor)))) : 0)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const parteLivre = (id: string, m: any, sugestao: string | null, valor: Centavos) => ({ id, parte_de: m.id, cobranca_id: null, sugestao_cobranca_id: sugestao, cliente_id: m.cliente_id, valor: paraReais(valor), moeda: 'BRL', pago_em: typeof m.pago_em === 'string' ? m.pago_em.slice(0, 10) : m.pago_em, meio: m.meio, tarifa: 0, pagador: m.pagador, origem: m.origem, situacao: 'nao_localizado', entrou_por: m.entrou_por })
+
+/** A sobra da baixa que voltou a pagar a própria cobrança dela é a mesma baixa: ao refazer a conta, volta para dentro. Conciliada, fica onde está. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function separarAsDela<T extends Record<string, any>>(m: T, partes: readonly T[], refaz: boolean): { dela: T[]; outras: T[]; alocacao: PlanoBaixa['alocacao']; encargos: Centavos } {
+  const eDela = (p: T) => refaz && m.situacao === 'confirmado' && p.situacao === 'confirmado' && p.cobranca_id === m.cobranca_id && !p.lancamento_id && !!p.extras?.alocacao
+  const dela = partes.filter(eDela)
+  return { dela, outras: partes.filter((p) => !eDela(p)), alocacao: dela.flatMap((p) => p.extras.alocacao as PlanoBaixa['alocacao']), encargos: somar(dela.map((p) => Number(p.extras.encargos_centavos ?? 0))) }
 }
 
 /* ---------- Chaves ---------- */
@@ -697,6 +732,13 @@ export function textoDoPasso(o: { texto: string; contato: string; competencia: s
   const campos: Record<string, string> = { contato: o.contato, competencia: `${o.competencia.slice(5, 7)}/${o.competencia.slice(0, 4)}`, vencimento: dataCurta(o.vencimento) }
   return o.texto.replace(/\{\{(\w+)\}\}/g, (_t, k: string) => campos[k] ?? '')
 }
+/** O que a ficha da cobrança passa a dizer quando um pagamento cai e ela não se refaz: continua paga, e sem o dinheiro. */
+export const semDinheiro = (centavos: Centavos) => `Ficou sem recebimento: ${emReais(centavos)} do que esta cobrança tem como pago voltaram ou foram desfeitos no provedor`
+/** Como se chama quem recebe: o contato da conversa; sem contato, o cliente. */
+export const primeiroNome = (nome: unknown) => String(nome ?? '').trim().split(/\s+/)[0] ?? ''
+/** O texto escrito para `de`, quando quem recebe agora é `para`: troca o nome da saudação, e só ele. */
+export const paraQuemRecebe = (texto: string, de: string | undefined, para: string) =>
+  !de || de === para ? texto : texto.replace(new RegExp(`(?<![\\p{L}\\p{N}])${de.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u'), () => para)
 /** A mensagem com o que o cliente precisa para pagar, da via que vale agora. */
 export const comDadosParaPagar = (texto: string, v: { linha_digitavel?: string | null; pix_copia_cola?: string | null; url?: string | null }) =>
   [texto, v.linha_digitavel && `Boleto: ${v.linha_digitavel}`, v.pix_copia_cola && `Pix copia e cola: ${v.pix_copia_cola}`, v.url && `Fatura: ${v.url}`].filter(Boolean).join('\n')

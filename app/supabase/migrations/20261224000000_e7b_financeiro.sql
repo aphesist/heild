@@ -60,7 +60,7 @@ alter table public.recebimento
   -- No registro próprio de cada decisão dessas (arquivado, preso ao recebimento por `parte_de`): o dia em que saiu do caixa. Não é estorno, e ninguém o devolveu.
   add column nao_entrou_em date,
   -- Quanto saiu no estorno, quando não foi tudo: o que tinha sobrado já havia sido devolvido antes. Nulo: o valor inteiro.
-  add column valor_estornado numeric(14,2) check (valor_estornado > 0 and valor_estornado <= valor),
+  add column valor_estornado numeric(14,2) check (valor_estornado > 0),
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
   add column competencia_caixa text,
   add column estornado_em date,

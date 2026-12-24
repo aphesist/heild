@@ -180,6 +180,10 @@ O certificado que o banco emite (Pix da Efí e Inter) já tem onde ficar, desde 
 - `servidor/src/config.ts` e `servidor/src/executor/assinatura.ts`: `HEILD_SEGREDO_CARTAO_SISTEMA`, a chave dos cartões que o sistema pede (seção 18). `segredoToken` passou a ser lido quando se usa: o worker carrega a configuração e não precisa dele. `cartao-assinatura.test.ts`, `config.test.ts` e o ponta a ponta do MCP acompanham; `backend-nuvem.yml` sorteia o segredo novo. Nos documentos, as linhas dos segredos de `BE-E4A.md` e `BE-MCP.md`.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
 - Na junção com o CRM (#67), `servidor/src/executor/assinatura.ts` ficou com uma lista só de operações do sistema (as duas do CRM e as duas da régua) e uma regra só (seção 22). A categoria `cobranca_honorarios` entrou nas tabelas por categoria: `pacotes/crm/src/registro.ts`, `pacotes/crm/src/ferramentas/mensagens.ts` e `pacotes/integrantes/src/envio.ts`.
+- `servidor/src/executor/aprovacao.ts`: no cartão pedido pelo sistema, os `argumentos` só aceitam os campos que o sistema põe ali: um `cliente_id` posto à mão é recusado (seção 23, E). E a operação pode dizer com que entrada nasce o cartão que substitui o caducado (o nome de quem recebe).
+- `app/src/ambiente/cartoes-servidor.ts`: o cartão mostra o cliente do alvo assinado antes do que está em `argumentos` (seção 23, E). É mudança em `app/`, feita a pedido da leitura.
+- `servidor/test/traducao-modulos.test.ts`: três usuários se revezam. Com as ferramentas novas, um só passava do teto de pedidos por minuto (429).
+- `pacotes/crm/testes/sexta-revisao.test.ts`: `cobranca_honorarios` saiu da lista das categorias que levam dado, e tem teste próprio.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as dez tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
 - `servidor/vitest.config.ts`, `test/preparar.ts` e `test/banco-por-arquivo.ts`: iguais aos do #68 (BE-E2), menos o pacote dela.
@@ -233,7 +237,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** só se concilia com ela sem perguntar se o meio não é dinheiro nem cheque (reconhecidos pelo texto do meio) e se nenhuma outra baixa ou cobrança em aberto do escritório tem o mesmo valor. Fora disso, `conciliacao.confirmar` pede `mesmo_dinheiro` e lista as outras. Sem outra do mesmo valor, o erro só se vê quando a segunda linha ou o aviso do provedor chega.
 - **Resposta errada à pergunta do aviso** (`mesmo` quando eram dois) só aparece quando a linha do outro pagamento chega no extrato. Conserta-se com `recebimento.trocar_resposta`. Ela só troca a resposta de uma pessoa: o que o servidor juntou sozinho não teve pergunta, e se conserta estornando a baixa.
 - **A busca do DDA e do e-mail ainda não existe no servidor.** O que há é a ferramenta que ela vai chamar (`conta_pagar.capturar`, com `origem`). Na tela, a busca é simulada e grava por `/v1/operacoes`, sem passar pela ferramenta: ali a conta de mês fechado ainda é recusada pelo banco, e a pessoa lê que nada foi gravado.
-- **O caixa não mostra o que se devolveu a mais do que entrou.** O provedor avisou R$ 1.000,00 e o escritório devolveu R$ 1.200,00: o recebimento vira estornado e o caixa dele fica em zero, quando a verdade é menos R$ 200,00. A gestão recebe um aviso alto ("Devolvido mais do que entrou"), e a saída aparece no extrato do banco, sem conciliar. Registrá-la é um `conciliacao.ajustar`.
+- **O caixa mostra o que se devolveu a mais do que entrou.** O provedor avisou R$ 1.000,00 e o escritório devolveu R$ 1.200,00: o caixa fica em menos R$ 200,00, e a gestão recebe um aviso alto (seção 23, C). **Exceção: mês de entrada já fechado.** O valor da baixa fica como estava, porque o retrato do mês não muda, e a gestão é avisada.
 - **13º `integral` com política `diluido`.** Cada mês cobra um doze avos, a partir do início: contrato de R$ 1.000,00 que começa em julho cobra R$ 499,98 de 13º no ano, e não R$ 1.000,01. A pergunta vai ao dono.
 - **Repasse somado com devolução no meio.** Se o provedor desconta do repasse uma devolução ou uma taxa avulsa, o líquido não fecha ao centavo e a conciliação recusa. Resolve-se com `conciliacao.ajustar`.
 - **Segredo errado no webhook ainda consulta o banco.** O teto por IP conta só quem erra, e por isso é conferido depois do segredo (`servidor/src/app.ts`, na rota do webhook): cada tentativa custa uma leitura por índice, limitada pelo teto do endereço.
@@ -242,6 +246,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
 - **Condição do piloto: régua por WhatsApp e e-mail depende da ligação com a fila de saída do CRM** (seção 22).
 - **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). A gestão responde em `cobranca.responder_contestacao` e registra o desfecho em `cobranca.registrar_desfecho` e vê o que espera por ela em `cobranca.listar` com `a_responder`. Faltam as telas: a do cliente ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
+- **Qualquer contato do mesmo cliente contesta qualquer cobrança dele, até o #68.** A conta do app identifica o cliente, e não a pessoa: não dá para restringir a contestação a quem cuida do financeiro da empresa. Outro cliente continua sem ver nem contestar. O #68 (BE-E2) traz a permissão por contato, e a regra entra depois dele.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 - **Declarados na nona leitura, para depois do piloto:**
   - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
@@ -455,7 +460,7 @@ São 100 roteiros por execução, com semente fixa, em quatro testes de 25, mais
 
 Na sexta leitura entraram os três avisos da marca em dinheiro em qualquer ordem, respostas sobre a marca antes de ela ser desfeita, a troca da resposta (e a troca de volta) e a devolução pelo escritório depois de um erro. Pelo menos 15% dos roteiros têm erro humano.
 
-**O que ele não cobre:** acordo e parcelas, mês fechado (a virada, sim) no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
+**O que ele não cobre:** contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e e devolução parcial. Acordo, mês fechado no meio e contestação entraram no modelo da marca (seções 17, 21 e 23).
 
 ## 14. Quinta leitura: item → o que foi feito
 
@@ -547,7 +552,7 @@ Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 d
 | 3. Linha sem nome ligada direto a uma cobrança | Se há baixa ou cobrança do mesmo valor em outro lugar, pergunta antes e lista as duas |
 | 4. "Mesmo" errado não tinha conserto | `recebimento.trocar_resposta`: Gestor do Financeiro ou Administrador, com motivo, mês aberto e trilha. Refaz o efeito nos dois sentidos. Recusa o que já foi feito por cima (crédito usado, devolução, conciliação) e diz o que desfazer antes |
 | 5. Marca em dinheiro com mais de uma baixa `fora` | A segunda pergunta também as aceita e começa pela parcela da via. Desfeita a marca, valor e origem da baixa voltam |
-| 6. Devolvido mais do que o provedor avisou | Escrito na seção 7 |
+| 6. Devolvido mais do que o provedor avisou | Era limite declarado. Corrigido depois (seção 23, C): o caixa mostra a diferença |
 | 7. Tarifa sumia na devolução cheia | Continua em `tarifas_centavos` |
 | 8. Montar a pergunta travava linhas de outros clientes | Os candidatos são lidos sem travar |
 | 9. Teste por modelo | Piso de 15% de roteiros com erro humano. Sorteia as ordens dos avisos do item 1, a troca da resposta (com ida e volta, e a conta tem de ser a mesma) e a devolução pelo escritório depois de um erro |
@@ -730,7 +735,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 **E na conta do próprio modelo,** onde o sistema estava certo:
 
 - 58006: a marca nova pode cobrir direto o que faltava na cobrança que não se refaz.
-- 61005 e 71003: a baixa que o escritório já devolveu fica com o valor que voltou ao cliente, mesmo que a marca caia ou a resposta se troque.
+- 61005 e 71003: **esta conclusão estava errada.** A diferença de R$ 100,00 era real, e foi corrigida (seção 23, C).
 - 71005: o modelo não via o pagamento entre duas conferências. Deixou de importar: pagar não encerra mais a contestação.
 - 71008: numa baixa que ainda não pagou nada, o valor inteiro está livre, e pode ficar retido.
 
@@ -759,6 +764,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 | Tela | Operação | Campos | Quem pode |
 |---|---|---|---|
 | Contestar uma cobrança (app do cliente e equipe) | `cobranca.contestar` | `cobranca_id`, `motivo` | A conta do cliente, só na cobrança dele; a equipe do Financeiro |
+| Cobrança paga sem dinheiro (na ficha) | `cobranca.obter` | `pago_sem_dinheiro_centavos`: quanto dela consta como pago por um pagamento que caiu. Zero, a tela não mostra nada | Quem lê as cobranças do Financeiro |
 | O que o cliente lê | leitura da própria cobrança | `contestacao: { em, motivo, resposta?: { em, decisao, texto }, valor?: { em, desfecho, texto, automatico? } }`. Sem `resposta`, "Contestação em análise" | O cliente, só as dele |
 | Lista "a responder", com os dias de espera | `cobranca.listar` com `a_responder: true` | `contestacao`, `contestacao_espera: { de, desde, dias }`; `de` é `resposta`, `desfecho` ou `cancelamento` | Quem lê as cobranças do Financeiro |
 | Responder à contestação | `cobranca.responder_contestacao` | `cobranca_id`, `resposta` (`aceita` ou `recusada`), `texto` (o cliente lê). `aceita` em cobrança em aberto é recusada: cancele ou substitua | Administrador ou Gestor do Financeiro |
@@ -769,3 +775,76 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 Tratar já feito por outra pessoa responde `JA_DECIDIDO`: a tela relê. Não há filtro para listar só as cobranças com lembrete a escrever.
 
 Regressões: "com o CRM: sozinha, só para o cliente-piloto" e "cliente só com WhatsApp: três passos da régua", em `financeiro.test.ts`.
+
+## 23. Leitura independente do `77c6df3c`: item → o que foi feito
+
+As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirando cada correção, a regressão dela cai. A exceção é uma guarda em `voltarAoQueEra` (a sobra da baixa é zerada antes de ela se desfazer): a correção de 90060/76 passou a cobrir a entrada dela, e nenhum cenário a alcança hoje.
+
+| Item | O que foi feito |
+|---|---|
+| **A.** Trocar a resposta recriava crédito já devolvido | A troca é recusada se uma parte que a resposta criou já voltou ao cliente. Toda restauração passa por `partesLivres`, que recebe as partes e recusa ou devolve todas: não há ramo que filtre. O que voltou antes da resposta continua valendo |
+| **B.** Contestação | Um teste por caminho: baixa manual estornada; boleto pago e devolvido em um aviso e em dois; marca desfeita; crédito abatido; conciliação; resposta à dúvida; troca da resposta; `pausar_regua` sem data e sem `pausa_id`; acordo e acordo quebrado; 90 dias. O modelo passa por eles |
+| **C.** As cinco sementes | Abaixo |
+| **D.** Lembrete na conversa errada | Vai à conversa mais recente **não arquivada** do cliente, e a saudação leva o nome do contato **daquela** conversa. Se a conversa mudou entre o pedido e a aprovação, o cartão novo já traz o nome certo. Vale na fila e na API |
+| **E.** `argumentos.cliente_id` forjado | O cartão do sistema só aceita os campos que o sistema põe, e a tela mostra o cliente do alvo assinado |
+| **E.** Pagamento parcial prendia o cartão | Pago em parte antes da decisão, o cartão velho caduca e nasce outro, com o valor de agora. Só sai o que se aprovou no novo |
+| **E.** "Outro" sem resto avisava R$ 0,00 | Sem resto, não há aviso de crédito |
+| **E.** A falta só aparecia no aviso | `cobranca.obter` traz `pago_sem_dinheiro_centavos`, e o histórico da cobrança diz quanto ficou pago sem recebimento |
+| **E.** Quem contesta | Declarado na seção 7, até o #68 |
+| **E.** Retido antigo com boleto por cima | Teste com boleto de R$ 1.300,00 e R$ 300,00 retidos, inteiro na baixa e já separado: nada fica retido |
+| **E.** Dois testes "3f" que se sujam | Não estão neste repositório: são das sondas da leitura |
+
+### C. De onde vem a verdade
+
+**Entrou** o que o provedor confirma agora. Sem confirmação dele, o que a pessoa escreveu à mão. **Saiu** o que voltou de fato. Se saiu mais do que entrou, o caixa mostra a diferença, negativa, e a gestão é avisada.
+
+- 61003/190, 71005/136 e 71005/88: o esperado antigo estava certo.
+- 71008/151: o novo é mais exato.
+- 61005/107 e 71003/177: **a diferença de R$ 100,00 é real.** O sistema dizia que a baixa valia o que tinha voltado, e o caixa fechava em zero. Era defeito, e foi corrigido.
+
+**61005/107**, cobrança de R$ 1.010,70:
+
+| Passo | Entrou, e quem diz | Voltou | Caixa |
+|---|---|---|---|
+| 1. TED lançada à mão, R$ 1.210,70 | 1.210,70, a pessoa | 0,00 | 1.210,70 |
+| 2. Marca em dinheiro de R$ 1.310,70, "é a mesma" | 1.310,70, o provedor | 0,00 | 1.310,70 |
+| 3. A sobra de R$ 300,00 volta ao cliente | 1.310,70, o provedor | 300,00 | 1.010,70 |
+| 4. Trocar para "é outro": **recusado**, a sobra já voltou | 1.310,70, o provedor | 300,00 | 1.010,70 |
+| 5. A baixa é estornada, e voltam R$ 1.010,70 | 1.310,70, o provedor | 1.310,70 | 0,00 |
+| 6. A marca vira R$ 606,42, "é a mesma" | 606,42, o provedor | 1.310,70 | −704,28 |
+| 7. A marca é desfeita: ninguém mais confirma, e vale o que a pessoa escreveu | 1.210,70, a pessoa | 1.310,70 | **−100,00**, e a gestão é avisada |
+| 8. Nova marca de R$ 1.210,70, "é outro" | 1.210,70 a pessoa, e 1.210,70 o provedor | 1.310,70 | 1.110,70 |
+| 9. No fim, o segundo dinheiro também volta | 2.421,40 | 2.521,40 | **−100,00** |
+
+**71003/177**, cobrança de R$ 1.017,70:
+
+| Passo | Entrou, e quem diz | Voltou | Caixa |
+|---|---|---|---|
+| 1. TED lançada à mão, R$ 1.217,70 | 1.217,70, a pessoa | 0,00 | 1.217,70 |
+| 2. Marca de R$ 1.317,70, "é a mesma" | 1.317,70, o provedor | 0,00 | 1.317,70 |
+| 3. A sobra de R$ 300,00 volta | 1.317,70, o provedor | 300,00 | 1.017,70 |
+| 4. A baixa é estornada, e voltam R$ 1.017,70 | 1.317,70, o provedor | 1.317,70 | 0,00 |
+| 5. A marca vira R$ 610,62, "é outro" | 1.217,70 a pessoa, e 610,62 o provedor | 1.317,70 | 510,62 |
+| 6. Trocada para "é a mesma" | 610,62, o provedor | 1.317,70 | −707,08 |
+| 7. Outra baixa à mão, R$ 254,43 | 610,62 o provedor, e 254,43 a pessoa | 1.317,70 | −452,65 |
+| 8. A marca é desfeita | 1.217,70 e 254,43, a pessoa | 1.317,70 | 154,43: **−100,00** do primeiro dinheiro, e a gestão é avisada |
+
+**O modelo não lê mais do sistema o que devia conferir.** Ele guarda um livro só do roteiro: o que entrou, o que voltou, em que mês, e o que pagou outra cobrança. Do sistema, lê apenas em que registro está o pagamento do provedor. O crédito sai dessa conta: o que nasceu, menos o que se usou e o que voltou. Conferências novas: M15 (a cobrança em aberto tem pago o que o roteiro pôs nela) e M16 (só não dá para voltar ao de antes da marca quando o roteiro sabe por quê). Entraram os passos de retomar a régua, quebrar o acordo contestado, boleto por cima do retido, e o provedor devolvendo depois do escritório.
+
+### O que o modelo novo achou no sistema
+
+| Semente/roteiro | Defeito | Correção |
+|---|---|---|
+| 80/60 | "É a mesma" pela segunda vez, sobre baixa já devolvida: nascia de novo um crédito já usado | O crédito que já existe se desconta |
+| 3/14 | O aviso de "devolvido a mais" não dizia quanto cobriu falta antiga | O texto diz |
+| 2/74 | Devolvida pelo escritório e também pelo provedor: o crédito dela que tinha pago outra cobrança continuava valendo | Ele cai, a cobrança reabre e a gestão é avisada. Vale nas duas ordens |
+| 81001/50 | O que o provedor devolveu além do escritório saía no mês da devolução antiga | Sai no mês em que saiu |
+| 90001/9 e 90004/75 | A mesma, e depois "eram dois": a devolução do provedor se perdia | O aviso guarda que foi devolvido |
+| 1/93 e 90032/1 | Origem devolvida, e o crédito dela pagava cobrança já em acordo: ela ficava paga, sem nada dizer que não há dinheiro | Fica anotado em `pago_sem_dinheiro_centavos` |
+| 90021/16 e 90055/46 | A sobra tinha pago a própria cobrança, e a marca caía: a baixa ficava com o valor da marca | Volta ao que a pessoa escreveu |
+| 90021/31 | Escreveu R$ 501,55, a marca disse R$ 300,93, isso voltou, e a marca caiu: os R$ 200,62 restantes não eram de ninguém | São crédito do cliente, com aviso |
+| 90046/96 | Voltou ao cliente mais do que o provedor diz que entrou, e a cobrança continuava paga | Ela reabre |
+| 90045/4 | A conta do que já se usou esquecia a parte que cobria falta antiga | Entra na conta, e a gestão é avisada |
+| 90060/76 e 90066/0 | A sobra que pagava a própria cobrança contava como usada em outra | Volta para dentro da baixa antes de refazer a conta |
+
+Do livro do próprio modelo, onde o sistema estava certo: 41002/77, 90016/94, 90018/75, 90072/90 e 90082/26.

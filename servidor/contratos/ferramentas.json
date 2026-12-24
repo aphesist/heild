@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "7052313b3b997738",
+  "catalogo_hash": "803ba91befe317c7",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -4031,7 +4031,7 @@
             "maxLength": 500
           },
           "pausa_id": {
-            "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa, que é a que a cobrança mostra; as outras continuam.",
+            "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa que não seja contestação do cliente (essa, só a resposta a ele encerra); as outras continuam.",
             "type": "string",
             "minLength": 1,
             "maxLength": 80

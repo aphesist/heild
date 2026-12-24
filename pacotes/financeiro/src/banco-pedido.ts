@@ -65,7 +65,7 @@ export const aprovadores = () => aprovadoresDe({ usuarios: banco().ler('usuario'
  * Se não há outra pessoa com alçada, quem pediu aprova, e o evento guarda a exceção.
  * Quem aprova não edita: só o texto do lembrete se muda no cartão (`editaveis`, em ferramentas.ts).
  */
-export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string }; outraPessoa?: boolean; congelado?: Fila }): { excecao_segregacao?: string } {
+export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string }; outraPessoa?: boolean; congelado?: Fila; /** O pedido como ele fica se este cartão nascer no lugar de outro. */ entrada?: Fila }): { excecao_segregacao?: string } {
   autorizado(o.ferramenta, o.cliente_id ?? null)
   const alvo = { setor_id: SETOR, cliente_id: o.cliente_id ?? null }
   const papel_minimo = o.papel === 'administrador' ? 'administrador' : 'gestor'
@@ -80,7 +80,7 @@ export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'adm
     return sozinho ? { excecao_segregacao: 'Quem pediu aprovou: não há outra pessoa com alçada no escritório.' } : {}
   }
   const e = new ErroAlcada(o.ferramenta, alcada.fora.length ? 'Quem pediu não aprova: outra pessoa com alçada precisa aprovar.' : 'Uma pessoa com alçada precisa aprovar.', alvo, { alcada, resumo: o.resumo, registro: o.registro })
-  throw o.congelado ? Object.assign(e, { congelado: o.congelado }) : e
+  throw Object.assign(e, o.congelado ? { congelado: o.congelado } : {}, o.entrada ? { entrada: o.entrada } : {})
 }
 /** O cartão que está sendo executado agora, se é o desta ferramenta. */
 function cartaoEmExecucao(ferramenta: string): Reg | undefined {

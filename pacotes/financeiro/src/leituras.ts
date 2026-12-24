@@ -99,7 +99,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     ler('cobranca.obter', 'Uma cobrança com linhas, parcelas, vias, recebimentos, notas, régua e as pausas dela, e quanto custa pagar hoje.', z.object({ cobranca_id: Id }).strict(), async (tx, e) => {
       const [c] = await tx`select c.*, ${dePe(tx)}, ${porEscrever(tx)}, k.nome as cliente from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where c.id = ${e.cobranca_id}`
       if (!c) throw new ErroRegra('NAO_ENCONTRADO', `Não encontrei a cobrança ${e.cobranca_id}.`, 'cobranca_id')
-      const [ps, es, rs, ns, reg, [pol], pausas] = await Promise.all([
+      const [ps, es, rs, ns, reg, [pol], pausas, faltas] = await Promise.all([
         tx`select * from parcela where cobranca_id = ${c.id} order by numero limit 200`,
         tx`select * from emissao_cobranca where cobranca_id = ${c.id} order by criado_em desc limit 200`,
         tx`select * from recebimento where (cobranca_id = ${c.id} or (cliente_id = ${c.cliente_id} and sugestao_cobranca_id = ${c.id})) and arquivado_em is null order by pago_em desc limit 200`,
@@ -107,6 +107,8 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         tx`select id, passo, dias, situacao, cartao_id, criado_em from passo_regua where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`,
         tx`select id, dono, motivo, ate, cobranca_id from pausa_regua where cliente_id = ${c.cliente_id} and encerrada_em is null and (dono = 'contestada' or ate >= ${hoje()}) and (dono = 'marca' or cobranca_id = ${c.id}) order by ate desc, id limit 50`,
+        // O pagamento que caiu depois de a cobrança sair do contas a receber: ela continua com ele como pago. O registro está arquivado, e não aparece entre os recebimentos.
+        tx`select extras->'ficou_pago' as f from recebimento where cobranca_id = ${c.id} and extras ? 'ficou_pago' limit 200`,
       ])
       // Com outra no lugar (acordo, substituição), nada mais se paga por esta.
       const falta = c.sucessora_id ? 0 : deReais(c.valor) - deReais(c.valor_pago)
@@ -122,6 +124,8 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         recebimentos: rs.map((r) => ({ id: r.id, valor_centavos: deReais(r.valor), pago_em: dia(r.pago_em), meio: r.meio, situacao: r.situacao, origem: r.origem, excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a })),
         notas: ns.map((n) => ({ id: n.id, numero: n.numero, servico: n.servico, codigo: n.codigo, valor_centavos: deReais(n.valor), situacao: n.situacao, emissao: n.emissao, motivo: n.motivo })),
         regua: reg.map((r) => ({ ...r })),
+        // Consta como pago, e o dinheiro voltou ou foi desfeito: a gestão decide como cobrar. O próximo pagamento do mesmo boleto cobre isto primeiro.
+        pago_sem_dinheiro_centavos: somar(faltas.map((x) => somar((x.f.alocacao as { centavos: number }[]).map((a) => a.centavos)) + Number(x.f.encargos))),
         // Com o boleto e o Pix de agora, pronto para uma pessoa mandar pela conversa.
         lembretes_a_escrever: lembretes(c).map((x) => ({ ...x, texto: x.tipo === 'aviso_formal' ? x.texto : comDadosParaPagar(x.texto, daVez) })),
         // A régua só anda quando não resta nenhuma. `marca` vale para todas as cobranças do cliente.

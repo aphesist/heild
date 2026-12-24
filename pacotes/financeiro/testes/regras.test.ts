@@ -407,8 +407,12 @@ describe('o aviso de um pagamento já devolvido pelo escritório', () => {
     expect(p({})).toMatchObject({ valor: 100_000, tarifa: 199, credito: 0, sobra: 199, falta: 0 })
     expect(p({ valor: 90_000, saiu: 90_000 })).toMatchObject({ valor: 100_000, credito: 10_000 })
   })
-  it('devolvido mais do que o provedor avisou: conta o que saiu, e diz quanto falta', () => {
-    expect(p({ valor: 110_000, saiu: 110_000 })).toMatchObject({ valor: 110_000, credito: 0, falta: 10_000 })
+  it('devolvido mais do que o provedor avisou: entrou o que ele diz, e a falta é a diferença', () => {
+    expect(p({ valor: 110_000, saiu: 110_000 })).toMatchObject({ valor: 100_000, credito: 0, falta: 10_000 })
+  })
+  it('o crédito que uma resposta anterior já separou não nasce de novo', () => {
+    expect(p({ valor: 90_000, saiu: 60_000, ja_credito: 30_000 })).toMatchObject({ valor: 100_000, credito: 10_000 })
+    expect(p({ valor: 90_000, saiu: 60_000, ja_credito: 45_000 })).toMatchObject({ credito: 0 })
   })
   it('baixa dita do provedor e crédito sem nome no líquido exato: pergunta pelo que o banco mostrou', () => {
     const m = { cobranca_id: 'c', parcelas: [null], valor: 99_801 }
