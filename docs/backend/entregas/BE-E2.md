@@ -876,4 +876,4 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |
 | `servidor/src/agente.ts` | Liga `armazenamento.configurar` ao repasse de pastas do agente |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
-| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint`, no trabalho `leitor` |
+| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml`, `.github/actions/preparar/action.yml` (nova) | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint`, no trabalho `leitor`. A preparação (Node, dependências e, se pedido, o leitor) é uma ação só, usada por todos os trabalhos |
