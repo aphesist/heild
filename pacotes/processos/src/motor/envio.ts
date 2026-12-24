@@ -24,6 +24,8 @@ export interface ControleDoEnvio {
   desistidos: OrigemDoEnvio[]
   /** Quem está com o envio na mão agora, e até quando ele ainda pode estar saindo. */
   posse: { id: string; ate: string | null } | null
+  /** A `posse` do último que passou pela porta: a resposta que chega atrasada só encerra a dúvida se for dele. */
+  ultima: string | null
 }
 
 export const mesmoEnvio = (a: OrigemDoEnvio, b: OrigemDoEnvio) => a.execucao_id === b.execucao_id && a.cartao_id === b.cartao_id && a.argumentos_hash === b.argumentos_hash
@@ -36,10 +38,10 @@ type LinhaEfeito = OrigemDoEnvio & { estado: string; resultado: Record<string, u
 /** O que o efeito guarda. A linha gravada antes desta lista existir não diz se saiu: conta como quem pode ter saído. */
 export function controleDe(ef: LinhaEfeito | null | undefined): ControleDoEnvio {
   const r = (ef?.resultado ?? {}) as Partial<ControleDoEnvio> & { anterior?: OrigemDoEnvio; codigo?: string }
-  if (!ef) return { envios: [], desistidos: [], posse: null }
-  if (Array.isArray(r.envios)) return { envios: r.envios, desistidos: r.desistidos ?? [], posse: r.posse ?? null }
+  if (!ef) return { envios: [], desistidos: [], posse: null, ultima: null }
+  if (Array.isArray(r.envios)) return { envios: r.envios, desistidos: r.desistidos ?? [], posse: r.posse ?? null, ultima: r.ultima ?? null }
   const antes = r.anterior ? [origem(r.anterior)] : []
-  return r.codigo === 'DESISTIU' ? { envios: antes, desistidos: [origem(ef)], posse: null } : { envios: comEnvio(antes, ef), desistidos: [], posse: null }
+  return r.codigo === 'DESISTIU' ? { envios: antes, desistidos: [origem(ef)], posse: null, ultima: null } : { envios: comEnvio(antes, ef), desistidos: [], posse: null, ultima: null }
 }
 
 /** O que o conector devolve em `consultar` quando sabe que nada desta chave saiu. `null` não diz isso. */

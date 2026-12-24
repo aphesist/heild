@@ -171,34 +171,60 @@ end $$;
 create trigger decisao_cai_com_o_modulo after update or delete on public.assinatura for each row execute function public.modulo_saiu_da_assinatura();
 
 -- Os gatilhos só veem a perda de agora em diante. Uma vez, ao entrar, a mesma marca vai nas decisões por cumprir de
--- quem já perdeu: a conta não está ativa, veio um bloqueio depois da decisão, ou não há mais vínculo nem liberação
--- em vigor para o setor.
+-- quem já perdeu: a conta não está ativa; o módulo saiu da assinatura; veio um bloqueio depois da decisão, em vigor ou
+-- marcado para começar (o cartão de antes não tem `decisao_vale_ate`); não há mais vínculo nem liberação em vigor para
+-- o setor; ou o cliente está fora da carteira, com ela ligada.
+-- Papel: quem aplica é o dono das tabelas e ignora RLS (na nuvem, `postgres`). Com RLS por cima, a leitura e a
+-- escrita viriam vazias, e a passada terminaria calada sem marcar ninguém: por isso ela confere antes e depois.
 -- passada única: início
-with por_cumprir as (
-  select c.escritorio_id, c.id, c.decidido_por, c.decidido_em, e.setor, u.situacao, u.arquivado_em, u.papel
-  from public.cartao_aprovacao c
-  join public.execucao e on e.escritorio_id = c.escritorio_id and e.id = c.execucao_id and e.estado not in ('concluida', 'cancelada')
-  left join public.usuario u on u.escritorio_id = c.escritorio_id and u.id = c.decidido_por
-  where c.status in ('aprovado', 'editado_e_aprovado') and c.tipo = 'aprovacao' and c.decidido_por is not null and c.decisao_revogada_em is null
-    and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado')
-), em_vigor as (
-  select x.*, x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar' as libera, pg_catalog.substring(x.tela_ou_ferramenta, '^aba\.(.+)$') as setor
-  from public.excecao_tela x where x.arquivado_em is null and x.vigente_de <= current_date and coalesce(x.vigente_ate, 'infinity') >= current_date
-), perdida as (
-  select p.escritorio_id, p.id, case
-    when p.situacao is distinct from 'ativo' or p.arquivado_em is not null then 'A conta de quem aprovou não está mais ativa.'
-    when p.papel = 'administrador' then null
-    when exists (select 1 from em_vigor x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and not x.libera and coalesce(x.setor, p.setor) = p.setor
-                 and (x.criado_em > p.decidido_em or x.vigente_de > p.decidido_em::date)) then 'Quem aprovou ganhou um bloqueio.'
-    when not exists (select 1 from public.vinculo_setor v join public.setor t on t.escritorio_id = v.escritorio_id and t.id = v.setor_id
-                     where v.escritorio_id = p.escritorio_id and v.usuario_id = p.decidido_por and t.codigo = p.setor and v.arquivado_em is null
-                       and v.vigente_de <= current_date and coalesce(v.vigente_ate, 'infinity') >= current_date)
-     and not exists (select 1 from em_vigor x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and x.libera and coalesce(x.setor, p.setor) = p.setor) then 'Quem aprovou não tem mais o setor.'
-  end as motivo
-  from por_cumprir p
-)
-update public.cartao_aprovacao c set decisao_revogada_em = pg_catalog.now(), decisao_revogada_motivo = p.motivo
-from perdida p where c.escritorio_id = p.escritorio_id and c.id = p.id and p.motivo is not null;
+create function pg_temp.decisoes_perdidas() returns table (escritorio_id text, id text, motivo text) language sql stable as $$
+  with por_cumprir as (
+    select c.escritorio_id, c.id, c.decidido_por, c.decidido_em, e.setor, e.cliente_id, u.situacao, u.arquivado_em, u.papel,
+      -- O cartão só guarda o módulo daqui em diante: o de antes, pela ferramenta.
+      coalesce(c.extras ->> 'modulo', case when c.ferramenta like 'conversa.%' then 'crm' when c.ferramenta = 'documento.atualizar' then 'arquivos' else 'painel' end) as modulo
+    from public.cartao_aprovacao c
+    join public.execucao e on e.escritorio_id = c.escritorio_id and e.id = c.execucao_id and e.estado not in ('concluida', 'cancelada')
+    left join public.usuario u on u.escritorio_id = c.escritorio_id and u.id = c.decidido_por
+    where c.status in ('aprovado', 'editado_e_aprovado') and c.tipo = 'aprovacao' and c.decidido_por is not null and c.decisao_revogada_em is null
+      and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado')
+  ), excecao as (
+    select x.*, x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar' as libera, x.vigente_de <= current_date as em_vigor, pg_catalog.substring(x.tela_ou_ferramenta, '^aba\.(.+)$') as setor
+    from public.excecao_tela x where x.arquivado_em is null and coalesce(x.vigente_ate, 'infinity') >= current_date
+  ), perdida as (
+    select p.escritorio_id, p.id, case
+      when p.situacao is distinct from 'ativo' or p.arquivado_em is not null then 'A conta de quem aprovou não está mais ativa.'
+      when not exists (select 1 from public.assinatura a where a.escritorio_id = p.escritorio_id and a.dono_tipo = 'escritorio' and a.arquivado_em is null and p.modulo = any(a.modulos)
+                       and a.vigente_de <= current_date and coalesce(a.vigente_ate, 'infinity') >= current_date) then 'O módulo não está mais na assinatura do escritório.'
+      when p.papel = 'administrador' then null
+      when exists (select 1 from excecao x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and not x.libera and coalesce(x.setor, p.setor) = p.setor
+                   and (x.criado_em > p.decidido_em or x.vigente_de > p.decidido_em::date)) then 'Quem aprovou ganhou um bloqueio.'
+      when exists (select 1 from excecao x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and x.libera and x.em_vigor and coalesce(x.setor, p.setor) = p.setor) then null
+      when not exists (select 1 from public.vinculo_setor v join public.setor t on t.escritorio_id = v.escritorio_id and t.id = v.setor_id
+                       where v.escritorio_id = p.escritorio_id and v.usuario_id = p.decidido_por and t.codigo = p.setor and v.arquivado_em is null
+                         and v.vigente_de <= current_date and coalesce(v.vigente_ate, 'infinity') >= current_date) then 'Quem aprovou não tem mais o setor.'
+      when p.cliente_id is not null and exists (select 1 from public.escritorio o where o.id = p.escritorio_id and o.carteira_ligada)
+       and not exists (select 1 from public.carteira_cliente k where k.escritorio_id = p.escritorio_id and k.usuario_id = p.decidido_por and k.cliente_id = p.cliente_id and k.arquivado_em is null) then 'O cliente não está mais na carteira de quem aprovou.'
+    end as motivo
+    from por_cumprir p
+  )
+  select p.escritorio_id, p.id, p.motivo from perdida p where p.motivo is not null
+$$;
+do $$
+declare
+  t text;
+  n bigint;
+begin
+  foreach t in array array['cartao_aprovacao', 'execucao', 'usuario', 'efeito_externo', 'excecao_tela', 'vinculo_setor', 'setor', 'escritorio', 'carteira_cliente', 'assinatura'] loop
+    if pg_catalog.row_security_active('public.' || t) then
+      raise exception 'A migração precisa do dono das tabelas, sem RLS por cima (na nuvem, postgres): % veria % só em parte, e nenhuma aprovação cairia', current_user, t using errcode = '42501';
+    end if;
+  end loop;
+  update public.cartao_aprovacao c set decisao_revogada_em = pg_catalog.now(), decisao_revogada_motivo = p.motivo
+  from pg_temp.decisoes_perdidas() p where c.escritorio_id = p.escritorio_id and c.id = p.id;
+  select pg_catalog.count(*) into n from pg_temp.decisoes_perdidas();
+  if n > 0 then raise exception 'Sobraram % aprovações de quem já perdeu o acesso, sem a marca', n; end if;
+end $$;
+drop function pg_temp.decisoes_perdidas();
 -- passada única: fim
 
 -- 2. O envio que está no órgão e não se sabe de quem é ----------------------------------------

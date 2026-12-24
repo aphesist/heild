@@ -351,17 +351,23 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 - **Quem diz que não chegou é uma pessoa.** `execucao.retomar` aceita `confirmo_que_nao_saiu`: só pessoa, pela Heild (nem integrante nem assistente externo), para aquela tentativa. A frase que ela lê diz o que o órgão respondeu e quando foi perguntado, e o evento guarda o texto lido. A Heild pergunta outra vez antes de acreditar, o cartão precisa valer na hora, e quem aprovou é avisado. Nos conectores da estrutura, a resposta é em Configurações, Conectores, e a frase diz isso.
 - **Com `null`, só repete sozinha onde repetir é seguro.** O conector declara, por método, que mandar o mesmo envio outra vez não faz dois atos (`repetir_e_seguro`): o órgão recusa o repetido, ou o `null` dele prova que nada entrou. Sem a declaração, que é o padrão, um envio que pode ter chegado e que o órgão não mostra para em dúvida, e uma pessoa decide. Vale na repetição pela fila, ao retomar sem a palavra de ninguém e na volta do órgão fora do ar. A manifestação da NF-e declara (a SEFAZ recusa o mesmo evento com 573, e a pergunta antes de repetir tem de ser de menos de 60 segundos). **A ECD não declara**, até haver um conector de verdade que prove. A fila da estrutura de conectores segue a mesma regra.
 - **Conector que não sabe perguntar** (sem `consultar` nem `pergunta_antes`): o que pode ter saído nunca se repete sozinho, nunca se solta e nunca manda "peça de novo".
-- **A frase da dúvida diz o que vai acontecer.** Quem decide a promessa é se o ato ainda vale (cartão, o que ele conferiu, prazo), conferido na hora de escrever, e não o erro que o conector deu. O teste `frases da dúvida` cruza como a dúvida nasceu (3) × se o ato vale (3) × o que o conector sabe (5), lê a frase, faz o que ela manda e conta as transmissões que o órgão recebeu:
+- **A frase da dúvida diz o que vai acontecer.** Quem decide a promessa é se o ato ainda vale (cartão, o que ele conferiu, prazo), conferido na hora de escrever, e não o erro que o conector deu. O teste `frases da dúvida` cruza como a dúvida nasceu (3) × se o ato vale (3) × o que o conector sabe (6), lê a frase, faz o que ela manda e conta as transmissões que o órgão recebeu:
 
 | O ato | A frase promete, se a pessoa diz que não chegou | O que acontece |
 |---|---|---|
 | Vale | "ele sai de novo, se a aprovação ainda valer" | Sai uma vez |
 | O cartão não vale | "ele não se repete enquanto a aprovação não valer, e dá para pedir outro" | Não sai; a chave fica livre, e o pedido novo sai uma vez |
 | O prazo acabou | "ele conta como não enviado, e não sai mais" | Não sai; a chave fica livre |
-| Conector com resposta em outra tela | a frase dele, com os dois desfechos | Sai uma vez se vale; senão, não sai |
-| Ainda sem perguntar | "Retome para a Heild perguntar", e se ela manda de novo ou não | Só manda onde repetir é seguro e o ato vale |
+| Conector com resposta em outra tela | o lugar, dito por ele, e o desfecho de uma das três linhas acima, dito pelo motor | O da linha |
+| Ainda sem perguntar | "Retome para a Heild perguntar", e se ela manda de novo ou não. Também de quem só pergunta no envio, com o prazo acabado | Só manda onde repetir é seguro e o ato vale |
+| Pedido novo, com o prazo acabado | 'O prazo de "Conferir e transmitir a ECD" acabou: este pedido não sairia, e nada foi enviado. Confira com o órgão o que ainda dá para fazer.' | Para antes do cartão: ninguém aprova o que não sai |
+| Cartão pendente, com o prazo acabado | '… acabou: aprovar não adianta mais, e nada foi enviado. Recuse o cartão e confira com o órgão…' | A aprovação é recusada, e o cartão continua pendente |
+
+  As frases usam o nome do procedimento, nunca o da ferramenta.
 
 - **O órgão respondeu depois de o pedido parar.** Se o job expira com o envio em voo, a execução para com `FALHA_TECNICA`, e a frase diz que o envio pode ter chegado (ou que já está no órgão). Quando a resposta chega, o pedido volta sozinho, a entrega (ou a autoria a confirmar) se registra e quem pediu, quem aprovou e a gestão são avisados. "Não chegou", dito com o envio ainda em voo, espera o prazo dele antes de valer.
+- **O órgão aceitou depois do prazo do envio** (`teto_ms`). A resposta não se perde: registra-se o recibo, em nome de quem enviou, e o pedido volta sozinho, mesmo que alguém já tenha dito que não chegou ou que a chave esteja com outro pedido. Se outro envio saiu nesse meio e o órgão aceitou os dois, o primeiro que respondeu fica registrado, o segundo vira evento com o número dele, e quem pediu, quem aprovou e a gestão são avisados com os dois números. Só vale enquanto o processo que mandou está de pé: depois de uma queda, quem descobre é a pergunta ao órgão.
+- **O órgão recusou depois de o pedido parar** (ou de alguém retomar). A frase da dúvida dá lugar ao que o órgão disse e ao que retomar faz (manda de novo, com a aprovação que já tem; ou por que não sai mais), a chave se solta e as mesmas pessoas são avisadas. Com o pedido já retomado e nada novo enviado, ele para com a recusa: ninguém manda de novo sem ter lido. A recusa só vale para o último envio que passou pela porta (`resultado.ultima`): a do primeiro não solta o segundo. No conector que não sabe perguntar, ela pode ser a de um repetido: a chave continua presa, e a frase traz o que o órgão disse.
 - **Órgão fora do ar com prazo** (`esperar_ate`, do #86): a porta de saída confere o prazo por último. Prazo vencido sem nada ter saído solta a chave (`PRAZO_ENCERRADO`); com um envio que pode ter chegado, ela continua presa, e a frase diz que o prazo acabou e que o envio está em dúvida. `INDISPONIVEL` depois da porta é "pode ter saído": o passo espera e, na volta, pergunta; só repete sozinho onde repetir é seguro. O conector que não sabe perguntar não espera: para em dúvida.
 - **Envio em voo.** O motor dá 2 minutos a cada envio (`teto_ms`). O mesmo job entregue de novo espera esse prazo na fila; passado ele, pergunta. Quem declara `pergunta_antes` cuida do próprio prazo.
 - **A entrega fica registrada na hora**, na mesma transação, com a execução, o cartão, o aprovador e o arquivo de quem enviou, desde que o cartão dele ainda esteja aprovado; senão, a autoria fica a confirmar. O aviso só vai a quem tem a conta ativa e alcança o cliente; sem ninguém, vai à gestão do setor.
@@ -376,7 +382,8 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 - **Na perda, na mesma transação.** Gatilhos do banco marcam `decisao_revogada_em` nas decisões daquela pessoa cujo ato ainda não saiu, quando ela perde a conta, o papel, o setor, o cliente da carteira ou uma liberação, quando ganha um bloqueio, quando o escritório passa a limitar por carteira e quando a assinatura perde o módulo. Encurtar um prazo conta como perda. Ganhar acesso não derruba nada, nem perder um de dois vínculos que dão o mesmo.
 - **Não se desfaz.** Só as funções da migração escrevem a marca; a API, o worker e o cofre não a põem nem a tiram. Recuperar o acesso não devolve a aprovação: é preciso pedir de novo.
 - **O que já tem data para acabar vai na decisão.** `decisao_vale_ate` é calculado ao aprovar, com o acesso daquela hora (o caminho que dura mais, o bloqueio que ainda vai começar e o fim da assinatura), e entra no selo: mudar, tirar ou pôr um prazo desfaz a assinatura. O selo de cartões anteriores, sem prazo, continua valendo.
-- **Quem já tinha perdido o acesso antes da migração.** Ao ser aplicada, ela marca uma vez as decisões por cumprir de quem está sem a conta ativa, ganhou um bloqueio depois de decidir, ou não tem mais vínculo nem liberação em vigor para o setor.
+- **Quem já tinha perdido o acesso antes da migração.** Ao ser aplicada, ela marca uma vez as decisões por cumprir de quem está sem a conta ativa, ganhou um bloqueio depois de decidir, ou não tem mais vínculo nem liberação em vigor para o setor. Também as de quem tem um bloqueio marcado para começar, de quem não alcança o cliente com a carteira ligada, e as de módulo que saiu da assinatura (o cartão de antes não guarda o módulo: a migração o tira da ferramenta, e um teste confere todas as que têm cartão).
+- **Aplicar como dono das tabelas** (na nuvem, `postgres`), sem RLS por cima. Com outro papel, a passada veria zero linha e terminaria calada: a migração confere antes, nas dez tabelas que lê, e recusa. No fim, reconta, e recusa também se sobrar alguma.
 - **Decidir e perder o acesso não se cruzam:** as duas transações usam a mesma trava do escritório.
 - O motor recusa com `APROVADOR_SEM_PERMISSAO` e o cofre com `SEM_CARTAO`. São avisados quem pediu, a gestão do setor e quem aprovou; se quem aprovou já não alcança o assunto, o aviso dessa pessoa vai sem o nome do cliente.
 
@@ -384,7 +391,8 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
 - **Ganho e perda pela tela:** a tela troca o modo do vínculo excluindo um e criando outro, em duas operações. Promover alguém de execução a gestão por ali tira o vínculo por um instante, e as aprovações pendentes daquela pessoa caem: é preciso pedir de novo.
 - **A revogação derruba mais do que precisava** em três casos, sempre para o lado seguro (a pessoa pede de novo): bloqueio numa tela sem relação com o ato, liberação retirada em outra tela, e bloqueio marcado para começar no futuro. A regra a estreitar depois: só derruba o que toca a ferramenta do ato, e o bloqueio futuro vira `decisao_vale_ate`.
-- **Condição do piloto: a ECD com o órgão fora do ar para e pede uma pessoa.** O conector sem `repetir_e_seguro` que recebe `INDISPONIVEL` depois da porta não repete sozinho: na volta ele pergunta e, se nada aparece, uma pessoa confere. O conector de verdade evita isso respondendo `NAO_SAIU` quando sabe que a conexão nem se abriu, ou declarando que repetir é seguro, com prova.
+- **Condição do piloto: na ECD, qualquer falha de rede depois da porta para e pede uma pessoa.** Não é só o órgão fora do ar: a porta se abre antes de a conexão se abrir, então um DNS que não resolve, uma conexão recusada ou um tempo esgotado, mesmo sem um byte ter chegado ao órgão, contam como "pode ter chegado". Na volta a Heild pergunta; se nada aparece, uma pessoa confere no órgão e diz. O conector de verdade evita isso respondendo `NAO_SAIU` quando sabe que a conexão nem se abriu, ou declarando que repetir é seguro, com prova.
+- **Quem declara que repetir é seguro** está numa lista fechada, com a prova de cada um (`servidor/test/repetir-e-seguro.test.ts`): hoje, `nfe.ciencia` e `nfe.manifestar`, pelo 573 da SEFAZ. Capacidade nova que declare, mesmo copiada de outra, quebra o teste até alguém escrever a prova.
 - **Corrigir uma entrega sem prova.** A marca e o aviso existem; trocar a autoria depois de gravada, não: `entrega_obrigacao` só aceita inserção.
 - **O aviso da queda sai quando o ato ia sair**, e não na hora da perda. O gatilho do banco só marca o cartão.
 - **Prazo pedido pelo órgão** (`tentar_de_novo_em`): o motor ainda não o respeita ao perguntar de novo. Muitos envios incertos ao mesmo tempo podem gastar as cinco tentativas no teto de 60 perguntas por minuto; param com o envio guardado, e nada se repete.
@@ -401,23 +409,25 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez: três rodadas completas sobre o `backend` em `136d453` (com o #87 dentro) e mais uma, com a tela, sobre o `29cab56` (com o #88). Todas verdes; os números são os da última. Nas três primeiras a API tinha 597 testes, e a tela, 21 roteiros e 962 checagens: a diferença é do #88.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez, sobre o `backend` em `29cab56` (com o #87 e o #88 dentro): duas rodadas completas e a tela, depois dos acertos da última leitura. Todas verdes.
 
 | Suíte | Resultado sobre o `29cab56` |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 623 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 626 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 121 passaram |
+| Motor (`npm run test:b2`) | 135 passaram |
 | Integrantes (`npm run test:b3`) | 79 passaram |
-| Cofre, conectores e notas (`npm run test:e4a`) | 152, 94 e 156 passaram |
+| Cofre, conectores e notas (`npm run test:e4a`) | 166, 96 e 156 passaram |
 | Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1140 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
-**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 69 no total, incluídos os seis gatilhos do banco e a passada única. Em todas, o teste dela caiu.
+**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 91 no total, incluídos os seis gatilhos do banco, a passada única e as respostas atrasadas do órgão. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
 
-**As 45 combinações da dúvida**, como o teste `frases da dúvida` as viu (as de mesma frase e mesmo desfecho estão juntas). "As três" são: a resposta se perdeu, o conector ficou em dúvida, a resposta veio ilegível. Em todas, até a última etapa o órgão não tinha recebido nada, e em nenhuma recebeu mais de uma transmissão.
+**Espera ou corrida?** Os testes acordam a fila a cada 100 ms para terminar logo, e isso podia esconder uma corrida. O `ecd.test.ts` inteiro rodou sem o despertar (`HEILD_TESTE_SEM_DESPERTAR=1`), em cinco cópias ao mesmo tempo, com 12 processos ocupando os 4 núcleos (carga entre 10 e 14). Com a espera de 20 s, as cinco falharam, em 14 casos, todos da tabela das combinações e todos do mesmo jeito: o pedido ainda se preparava, em passos diferentes e sem erro, porque a fila sozinha olha de tempos em tempos. Com a espera de 60 s, dez de dez passaram. É só espera, não corrida: 60 s passou a ser o padrão dos testes do motor (`HEILD_TESTE_ESPERA_MS` muda).
+
+**As 54 combinações da dúvida**, como o teste `frases da dúvida` as viu (as de mesma frase e mesmo desfecho estão juntas). "As três" são: a resposta se perdeu, o conector ficou em dúvida, a resposta veio ilegível. Em todas, até a última etapa o órgão não tinha recebido nada, e em nenhuma recebeu mais de uma transmissão, contada por chave e pelo hash do arquivo. Nas de prazo acabado, um pedido novo para antes do cartão.
 
 | O conector | O ato | Como a dúvida nasceu | A frase | O que o motor faz | Chegadas ao órgão |
 |---|---|---|---|---|---|
@@ -436,13 +446,19 @@ Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por ve
 | Só pergunta no envio | Vale | a resposta se perdeu | "ele sai de novo, se a aprovação ainda valer" | Sai depois da palavra | 1 |
 | Só pergunta no envio | Vale | o conector ficou em dúvida ou a resposta veio ilegível | "Retome para a Heild perguntar: ela não manda de novo sozinha"; depois, "ele sai de novo, se a aprovação ainda valer" | Sai depois da palavra | 1 |
 | Só pergunta no envio | Cartão não vale | as três | "ele não se repete enquanto a aprovação não valer, e dá para pedir outro" | Não sai; chave livre, e o pedido novo sai | 1 |
-| Só pergunta no envio | Prazo acabou | as três | "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
+| Só pergunta no envio | Prazo acabou | a resposta se perdeu | "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
+| Só pergunta no envio | Prazo acabou | o conector ficou em dúvida ou a resposta veio ilegível | "Retome para a Heild perguntar: ela não manda de novo sozinha"; depois, "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
+| Só pergunta no envio, e repetir é seguro | Vale | a resposta se perdeu | Nenhuma: não há dúvida a explicar | A fila pergunta e repete sozinha | 1 |
+| Só pergunta no envio, e repetir é seguro | Vale | o conector ficou em dúvida ou a resposta veio ilegível | "se ele não aparecer e a aprovação ainda valer, ela manda de novo, porque este órgão não aceita o mesmo envio duas vezes" | Sai ao retomar | 1 |
+| Só pergunta no envio, e repetir é seguro | Cartão não vale | as três | "ele não se repete enquanto a aprovação não valer, e dá para pedir outro" | Não sai; chave livre, e o pedido novo sai | 1 |
+| Só pergunta no envio, e repetir é seguro | Prazo acabou | a resposta se perdeu | "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
+| Só pergunta no envio, e repetir é seguro | Prazo acabou | o conector ficou em dúvida ou a resposta veio ilegível | "Retome para a Heild perguntar: ela não manda de novo sozinha"; depois, "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
 | Não pergunta | Vale | as três | "ele sai de novo, se a aprovação ainda valer" | Sai depois da palavra | 1 |
 | Não pergunta | Cartão não vale | as três | "ele não se repete enquanto a aprovação não valer, e dá para pedir outro" | Não sai; chave livre, e o pedido novo sai | 1 |
 | Não pergunta | Prazo acabou | as três | "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
-| A pessoa responde noutra tela | Vale | as três | "se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro" | Sai depois da resposta | 1 |
-| A pessoa responde noutra tela | Cartão não vale | as três | "se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro" | Não sai; chave livre, e o pedido novo sai | 1 |
-| A pessoa responde noutra tela | Prazo acabou | as três | "se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro" | Não sai; chave livre | 0 |
+| A pessoa responde noutra tela | Vale | as três | o lugar, e "ele sai de novo, se a aprovação ainda valer" | Sai depois da resposta | 1 |
+| A pessoa responde noutra tela | Cartão não vale | as três | o lugar, e "ele não se repete enquanto a aprovação não valer, e dá para pedir outro" | Não sai; chave livre, e o pedido novo sai | 1 |
+| A pessoa responde noutra tela | Prazo acabou | as três | o lugar, e "ele conta como não enviado, e não sai mais" | Não sai; chave livre | 0 |
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
 

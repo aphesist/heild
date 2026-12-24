@@ -61,6 +61,11 @@ export class ConectorSpedSimulado implements Conector {
     return this.transmissoes.filter((t) => t.chave === `${esc}|${chave}`).length
   }
 
+  /** Quantas vezes este arquivo chegou ao órgão, com qualquer chave. */
+  chegadasDoArquivo(hash: string) {
+    return this.transmissoes.filter((t) => t.hash === hash).length
+  }
+
   async consultar(_metodo: string, chave: string, o: { escritorio_id: string }) {
     this.consultas++
     const r = this.recebidos.get(`${o.escritorio_id}|${chave}`)
@@ -163,8 +168,11 @@ export const pessoa = (sql: Sql, esc: string, usuario: string, origem: ContextoE
 export const integrante = (sql: Sql, esc: string, dono: string | null = null, origem: ContextoExec['origem'] = 'chat') =>
   comEscritorio(sql, esc, (tx) => contextoDeIntegrante(tx, esc, 'i-contabil', origem, dono))
 
+/** Só para achar quem travou: nenhuma espera de verdade chega perto disto, nem com a máquina carregada. */
+const ESPERA_MS = Number(process.env.HEILD_TESTE_ESPERA_MS ?? 60_000)
+
 /** Espera uma condição (fila assíncrona); falha com o último valor visto. */
-export async function esperar<T>(ler: () => Promise<T>, ok: (v: T) => boolean, ms = 20_000): Promise<T> {
+export async function esperar<T>(ler: () => Promise<T>, ok: (v: T) => boolean, ms = ESPERA_MS): Promise<T> {
   const fim = Date.now() + ms
   let v = await ler()
   while (!ok(v)) {
@@ -197,7 +205,7 @@ export async function montar(o: Partial<OpcoesProcessos> & { sped?: ConectorSped
     return id
   }) as unknown as typeof p.boss.work
   if (o.workers !== false) await p.iniciarWorkers({ intervalo: 0.5 })
-  const relogio = setInterval(() => acordar.forEach((id) => p.boss.notifyWorker(id)), 100)
+  const relogio = setInterval(() => process.env.HEILD_TESTE_SEM_DESPERTAR || acordar.forEach((id) => p.boss.notifyWorker(id)), 100)
   return { ...p, sped, fornecedor: fornecedor as FornecedorDemonstracao, parar: (...a: Parameters<typeof p.parar>) => (clearInterval(relogio), p.parar(...a)) }
 }
 

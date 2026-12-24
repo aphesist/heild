@@ -19,7 +19,7 @@ export default defineConfig({
     globalSetup: ['./testes/preparar.ts'],
     // Um arquivo por vez: dividem o mesmo banco e o mesmo esquema do pg-boss.
     fileParallelism: false,
-    testTimeout: 60_000,
+    testTimeout: 180_000,
     hookTimeout: 120_000,
   },
 })

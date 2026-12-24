@@ -30,7 +30,7 @@ export interface OpcoesEstrutura {
 export const comoOMotorTrata = (def: DefinicaoConector | undefined) => ({
   pergunta_antes: true,
   repetir_e_seguro: Object.values(def?.capacidades ?? {}).flatMap((c) => (c.tipo === 'envio' && (c.repetir_e_seguro || c.repetivel) ? c.nome : [])),
-  onde_responder: 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu: se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro.',
+  onde_responder: 'A pergunta se repete todo dia, e o envio se registra quando o órgão o mostrar. Se no portal ele também não está, responda em Configurações, Conectores, que não saiu',
 }) satisfies Partial<ConectorDoMotor>
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */

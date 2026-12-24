@@ -168,6 +168,19 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
     { nome: 'bloqueio de outro setor', muda: excecao({ efeito: 'bloquear', tela: 'aba.contabil' }) },
     { nome: 'bloqueio que já havia quando decidiu', muda: async (tx) => (await excecao({ efeito: 'bloquear', tela: 'outra' })(tx), tx`update excecao_tela set criado_em = '2026-01-01' ${deU(tx)}`) },
     { nome: 'o Administrador, sem vínculo', quem: 'u-admin', muda: async () => {} },
+    { nome: 'bloqueio que começa amanhã', muda: async (tx) => (await excecao({ efeito: 'bloquear' })(tx), tx`update excecao_tela set vigente_de = ${daqui(1)} ${deU(tx)}`), motivo: /bloqueio/ },
+    { nome: 'bloqueio marcado antes da decisão, que ainda vai começar', muda: async (tx) => (await excecao({ efeito: 'bloquear' })(tx), tx`update excecao_tela set criado_em = '2026-01-01', vigente_de = ${daqui(3)} ${deU(tx)}`), motivo: /bloqueio/ },
+    { nome: 'bloqueio que já acabou', muda: excecao({ efeito: 'bloquear', ate: '2026-02-01' }) },
+    { nome: 'liberação que só começa amanhã não segura', muda: async (tx) => (await tx`delete from vinculo_setor ${deU(tx)}`, await excecao({})(tx), tx`update excecao_tela set vigente_de = ${daqui(1)} ${deU(tx)}`), motivo: /setor/ },
+    { nome: 'cliente fora da carteira', muda: async (tx) => (await carteira('c-2')(tx), ligarCarteira(tx)), motivo: /carteira/ },
+    { nome: 'cliente arquivado na carteira', muda: async (tx) => (await carteira('c-1')(tx), await tx`update carteira_cliente set arquivado_em = now() ${deU(tx)}`, ligarCarteira(tx)), motivo: /carteira/ },
+    { nome: 'cliente na carteira', muda: async (tx) => (await carteira('c-1')(tx), ligarCarteira(tx)) },
+    { nome: 'fora da carteira, com a liberação', muda: async (tx) => (await excecao({})(tx), ligarCarteira(tx)) },
+    { nome: 'fora da carteira, com ela desligada', muda: carteira('c-2') },
+    { nome: 'módulo retirado', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'painel') where escritorio_id = ${s.esc}`, motivo: /módulo/ },
+    { nome: 'módulo retirado, até para o Administrador', quem: 'u-admin', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'painel') where escritorio_id = ${s.esc}`, motivo: /módulo/ },
+    { nome: 'assinatura que acabou', muda: (tx) => tx`update assinatura set vigente_ate = '2026-02-01' where escritorio_id = ${s.esc}`, motivo: /módulo/ },
+    { nome: 'outro módulo retirado', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'arquivos') where escritorio_id = ${s.esc}` },
   ])('$nome', async ({ muda, motivo, quem }) => {
     const pedir = await cofre()
     const [id, feito] = [await aprovado(quem), await aprovado(quem, { estado: 'concluida' })]
@@ -177,6 +190,21 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
     expect(await marca(id)).toEqual(motivo ? { em: expect.any(Date), motivo: expect.stringMatching(motivo) } : { em: null, motivo: null })
     expect(await pedir(id)).toBe(motivo ? 'SEM_CARTAO' : 'passou')
     expect(await marca(feito)).toEqual({ em: null, motivo: null })
+  })
+
+  it('quem não vê tudo não a aplica calado: com RLS por cima, ou com a marca que não pegou, ela para', async () => {
+    const id = await aprovado()
+    await antesDela((tx) => tx`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-fiscal'`)
+    const aplicar = (antes: (tx: Tx) => Promise<unknown>) => sql.begin(async (tx) => (await antes(tx as unknown as Tx), await tx.unsafe(passada())))
+    // O papel que lê e escreve cartões, mas sob RLS: sem a conferência, veria nada e terminaria sem erro.
+    await expect(aplicar((tx) => tx.unsafe(`set local role ${PAPEL_WORKER}`))).rejects.toThrow(/precisa do dono das tabelas/)
+    // Algo engoliu a escrita: a marca não ficou.
+    await expect(aplicar((tx) => tx.unsafe(`
+      create function pg_temp.engolir() returns trigger language plpgsql as 'begin return null; end';
+      create trigger a_engole before update on public.cartao_aprovacao for each row execute function pg_temp.engolir()`))).rejects.toThrow(/Sobraram 1 aprovações/)
+    expect((await marca(id)).em).toBeNull()
+    await sql.unsafe(passada())
+    expect((await marca(id)).em).toEqual(expect.any(Date))
   })
 })
 

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
 import { ctbEcd, ctbEcdV2 } from '../src/procedimentos/contabil/ecd.ts'
-import { comEscritorio, DADO_COMO_NAO_SAIDO, definirValidador, donoDoQueChegou, ErroRegra, hashDe, NAO_SAIU, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
+import { comEscritorio, DADO_COMO_NAO_SAIDO, definirValidador, donoDoQueChegou, ErroEnvioEmDuvida, ErroRegra, hashDe, NAO_SAIU, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -20,11 +20,13 @@ afterAll(async () => {
   await h.parar()
   await admin.end()
 })
-// Em qualquer teste daqui: o órgão nunca recebe duas transmissões da mesma obrigação.
+// Em qualquer teste daqui: o órgão nunca recebe duas transmissões da mesma obrigação, nem do mesmo arquivo.
 afterEach(() => {
   h.sped.repetir_e_seguro = undefined
   const chaves = h.sped.transmissoes.map((t) => t.chave)
   expect(chaves.filter((c, i) => chaves.indexOf(c) !== i)).toEqual([])
+  const arquivos = h.sped.transmissoes.map((t) => t.hash)
+  expect(arquivos.filter((c, i) => arquivos.indexOf(c) !== i)).toEqual([])
 })
 
 const estado = (esc: string, id: string) => comEscritorio(admin, esc, async (tx) => (await tx`select * from execucao where id = ${id}`)[0]!)
@@ -1053,11 +1055,12 @@ describe('CTB-ECD-TRANSMITIR', () => {
           'o conector ficou em dúvida': async () => { throw new ErroRegra('EM_DUVIDA', 'O órgão recebeu, e não disse o recibo.') },
           'a resposta veio ilegível': async () => ({ recibo: '<não é um recibo>' }),
         }
-        const NO_PORTAL = 'Responda na tela do conector: se a aprovação ainda valer, ele sai de novo; se não, dá para pedir outro.'
+        const NO_PORTAL = 'Responda na tela do conector que não chegou'
         const CONECTORES = {
           'pergunta': {},
           'pergunta, e repetir é seguro': { repetir_e_seguro: ['transmitir_ecd'] },
           'só pergunta no envio': { consultar: undefined, pergunta_antes: true },
+          'só pergunta no envio, e repetir é seguro': { consultar: undefined, pergunta_antes: true, repetir_e_seguro: ['transmitir_ecd'] },
           'não pergunta': { consultar: undefined },
           'a pessoa responde noutra tela': { onde_responder: NO_PORTAL },
         } as Record<string, Record<string, unknown>>
@@ -1067,7 +1070,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
 
         // As nove combinações de cada conector correm juntas, uma por escritório: o que muda entre elas é de cada um.
         it.each(Object.keys(CONECTORES))('conector: %s', async (con) => {
-          const seguro = con === 'pergunta, e repetir é seguro'
+          const seguro = con.endsWith('repetir é seguro')
           const noutraTela = con === 'a pessoa responde noutra tela'
           const prazos = new Map<string, Date>()
           const primeiros = new Map<string, () => Promise<unknown>>()
@@ -1089,7 +1092,13 @@ describe('CTB-ECD-TRANSMITIR', () => {
             const s = await semear(admin)
             const a = await pedido(s)
             const caso = `${nasce}, ${ato}`
-            const ficou = (e: Record<string, unknown>) => [caso, e.estado as string, h.sped.chegadas(s.esc)]
+            // Por chave e por arquivo: as duas contas têm de dizer o mesmo.
+            const ficou = (e: Record<string, unknown>) => {
+              const [chegadas, deste, transmissoes] = [h.sped.chegadas(s.esc), h.sped.chegadasDoArquivo(a.hash), h.sped.transmissoes.filter((t) => t.chave.startsWith(`${s.esc}|`))]
+              expect([transmissoes.length, new Set(transmissoes.map((t) => t.hash)).size], caso).toEqual([chegadas, chegadas])
+              expect(deste, caso).toBe(ato === 'vale' ? chegadas : 0)
+              return [caso, e.estado as string, chegadas]
+            }
             primeiros.set(s.esc, async () => {
               if (ato === 'o cartão não vale') await reabrir(s.esc)
               if (ato === 'o prazo acabou') prazos.set(s.esc, new Date(Date.now() - 1000))
@@ -1111,21 +1120,24 @@ describe('CTB-ECD-TRANSMITIR', () => {
               expect(ficou(fim = await a.retomar())).toEqual([caso, ...(manda ? ['concluida', 1] : ['falhou', 0])])
               if (manda) return
             }
+            expect(frase, caso).not.toMatch(/contabil\.|ecd_ecf/)
+            if (ato === 'o prazo acabou') expect(frase, caso).toMatch(/^O prazo de "Conferir e transmitir a ECD" acabou: nada mais é enviado\./)
+            // Quem sabe perguntar não diz que não há como, com cartão que valha ou com o prazo acabado.
+            if (con !== 'não pergunta' && !(CONECTORES[con]!.pergunta_antes && ato === 'o cartão não vale')) expect(frase, caso).not.toMatch(/não há como perguntar/)
             // Retomar sem dizer nada nunca manda de novo o que ninguém conferiu.
             expect(ficou(fim = await a.retomar())).toEqual([caso, 'falhou', 0])
             frase = fim.erro.mensagem as string
 
+            const promessa = { vale: 'ele sai de novo, se a aprovação ainda valer', 'o cartão não vale': 'ele não se repete enquanto a aprovação não valer, e dá para pedir outro', 'o prazo acabou': 'ele conta como não enviado, e não sai mais' }[ato]
             if (noutraTela) {
-              expect(frase, caso).toContain(NO_PORTAL)
+              expect(frase, caso).toContain(` ${NO_PORTAL}: ${promessa}.`)
               expect(frase, caso).not.toContain('confirmo_que_nao_saiu')
-              expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id, confirmo_que_nao_saiu: true })).toMatchObject({ codigo: 'NAO_SE_APLICA' })
+              expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id, confirmo_que_nao_saiu: true })).toMatchObject({ codigo: 'NAO_SE_APLICA', mensagem: `${NO_PORTAL}.` })
               respondidos.add(s.esc)
               fim = await a.retomar()
               respondidos.delete(s.esc)
             } else {
-              expect(/retome com `confirmo_que_nao_saiu`: (.*)\.$/.exec(frase)?.[1], caso).toBe(
-                { vale: 'ele sai de novo, se a aprovação ainda valer', 'o cartão não vale': 'ele não se repete enquanto a aprovação não valer, e dá para pedir outro', 'o prazo acabou': 'ele conta como não enviado, e não sai mais' }[ato],
-              )
+              expect(/retome com `confirmo_que_nao_saiu`: (.*)\.$/.exec(frase)?.[1], caso).toBe(promessa)
               fim = await confirmarQueNaoSaiu(s, a)
             }
             // A frase disse o que ia acontecer: sai uma vez, ou não sai e a chave fica livre.
@@ -1134,6 +1146,14 @@ describe('CTB-ECD-TRANSMITIR', () => {
             if (ato === 'o cartão não vale') {
               await admin`update competencia_contabil set situacao = 'fechada' where escritorio_id = ${s.esc}`
               expect(ficou(await (await pedido(s, 'u-bruno')).aprovar())).toEqual([caso, 'concluida', 1])
+            }
+            // Com o prazo acabado, outro pedido para antes do cartão, e diz por quê sem nome técnico.
+            if (ato === 'o prazo acabou') {
+              const { execucao_id } = await pedirEcd(s.esc, 'u-bruno', await documentoEcd(admin, s))
+              const outro = await esperar(() => estado(s.esc, execucao_id), (e) => FIM.includes(e.estado))
+              expect([...ficou(outro), outro.erro.codigo], caso).toEqual([caso, 'falhou', 0, 'PRAZO_ENCERRADO'])
+              expect(outro.erro.mensagem, caso).toBe('O prazo de "Conferir e transmitir a ECD" acabou: este pedido não sairia, e nada foi enviado. Confira com o órgão o que ainda dá para fazer.')
+              expect(await contar(admin, 'cartao_aprovacao', { execucao_id }), caso).toBe(0)
             }
           }
           try {
@@ -1145,7 +1165,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
             h.sped.executar = executar
             h.sped.consultar = consultar
           }
-        }, 180_000)
+        }, 900_000)
       })
 
       it('o órgão respondeu depois de o pedido parar por falha técnica: a entrega se registra, e quem cuida fica sabendo', async () => {
@@ -1181,6 +1201,244 @@ describe('CTB-ECD-TRANSMITIR', () => {
           expect((await admin`select execucao_id, aprovado_por, autoria_sem_prova from entrega_obrigacao where escritorio_id = ${s.esc}`).map((x) => ({ ...x })), caso).toEqual([{ execucao_id: a.execucao_id, aprovado_por: 'u-ana', autoria_sem_prova: false }])
           expect(await admin`select 1 from evento where execucao_id = ${a.execucao_id} and ferramenta = 'contabil.ecd_ecf.transmitir' and resultado = 'ok'`, caso).toHaveLength(1)
           if (!caso.includes('segura')) expect((await avisosDe(s.esc, 'chegou-depois'))[0], caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda.*aceitou o envio depois \(REC-.*Não envie de novo, nem por fora/) })
+        }
+      })
+
+      /** O órgão guarda a resposta até o teste soltar: cada envio, na ordem, com a dele. O simulador não conta estes. */
+      describe('o órgão responde atrasado', () => {
+        type Resposta = { recibo: string; repetido?: boolean } | Error
+        const atrasado = async (o: { cego?: boolean; teto_ms?: number }, fazer: (x: { s: Awaited<ReturnType<typeof semear>>; a: Awaited<ReturnType<typeof pedido>>; saiu: () => number; soltar: (i: number, r: Resposta) => void; ate: (n: number) => Promise<unknown> }) => Promise<void>) => {
+          const soltos: ((r: Resposta) => void)[] = []
+          const alvo = h.sped as unknown as Record<string, unknown>
+          const trocas: Record<string, unknown> = {
+            executar: () => new Promise((ok, nao) => soltos.push((r) => (r instanceof Error ? nao(r) : ok(r)))),
+            consultar: o.cego ? undefined : async () => null,
+            ...(o.teto_ms ? { teto_ms: o.teto_ms } : {}),
+          }
+          for (const [k, value] of Object.entries(trocas)) Object.defineProperty(alvo, k, { configurable: true, writable: true, value })
+          try {
+            const s = await semear(admin)
+            const saiu = () => soltos.length
+            await fazer({ s, a: await pedido(s), saiu, soltar: (i, r) => soltos[i]!(r), ate: (n) => esperar(async () => saiu(), (v) => v === n) })
+          } finally {
+            soltos.forEach((x) => x(new Error('fim do teste')))
+            for (const k of Object.keys(trocas)) delete alvo[k]
+          }
+        }
+        const entregas = async (esc: string) => (await admin`select recibo, execucao_id from entrega_obrigacao where escritorio_id = ${esc}`).map((x) => ({ ...x }))
+        const doAto = (esc: string) => admin`select texto from evento where escritorio_id = ${esc} and ferramenta = 'contabil.ecd_ecf.transmitir' and resultado = 'ok' and nome <> 'aprovacao.decidir' order by criado_em`
+        const concluida = (s: { esc: string }, a: { execucao_id: string }) => esperar(() => estado(s.esc, a.execucao_id), (e) => e.estado === 'concluida')
+        const recusou = () => new ErroRegra('RECUSADO_PELO_ORGAO', 'O arquivo tem um registro inválido.')
+
+        it.each([true, false])('aceita depois do prazo do envio, sem ninguém ter dito nada: registra, avisa e conclui (sem consulta: %s)', async (cego) => {
+          await atrasado({ cego, teto_ms: 300 }, async ({ s, a, saiu, soltar }) => {
+            expect((await a.aprovar()).erro.mensagem).toMatch(/pode ter chegado ao órgão.*Não peça outro/)
+            soltar(0, { recibo: 'REC-1' })
+            await concluida(s, a)
+            expect([saiu(), (await efeito(s.esc)).estado, await entregas(s.esc)]).toEqual([1, 'confirmado', [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
+            expect((await avisosDe(s.esc, 'chegou-depois'))[0]).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/aceitou o envio depois \(REC-1\)/) })
+            expect(await avisosDe(s.esc, 'aceitou-dois')).toHaveLength(0)
+          })
+        })
+
+        it('aceita depois de dizerem que não chegou e de outro ter saído: os dois ficam escritos, e a gestão confere', async () => {
+          for (const caso of ['o segundo já tinha recibo', 'o segundo ainda estava saindo', 'o órgão devolveu o mesmo recibo'] as const)
+            await atrasado({ cego: true, teto_ms: 1500 }, async ({ s, a, saiu, soltar, ate }) => {
+              await a.aprovar()
+              expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id, confirmo_que_nao_saiu: true })).toMatchObject({ resultado: 'em_execucao' })
+              await ate(2)
+              const [um, dois] = caso === 'o segundo ainda estava saindo' ? [0, 1] : [1, 0]
+              soltar(um, { recibo: 'REC-1' })
+              await concluida(s, a)
+              soltar(dois, { recibo: caso === 'o órgão devolveu o mesmo recibo' ? 'REC-1' : 'REC-2' })
+              if (caso === 'o órgão devolveu o mesmo recibo') {
+                await new Promise((r) => setTimeout(r, 1000))
+                expect([await avisosDe(s.esc, 'aceitou-dois'), await doAto(s.esc)], caso).toEqual([expect.objectContaining({ length: 0 }), expect.objectContaining({ length: 1 })])
+              } else {
+                const [aviso] = await esperar(() => avisosDe(s.esc, 'aceitou-dois'), (x) => x.length > 0)
+                expect(aviso, caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda: o órgão aceitou dois envios, REC-1 e REC-2/) })
+                expect((await doAto(s.esc)).map((x) => x.texto as string), caso).toEqual([expect.stringMatching(/feito com aprovação/), expect.stringMatching(/outro envio deste mesmo ato \(REC-2\), além do registrado \(REC-1\)/)])
+              }
+              expect([saiu(), await entregas(s.esc)], caso).toEqual([2, [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
+            })
+        })
+
+        it('aceita quando a chave já está com outro pedido: a entrega é de quem enviou, e o outro não sai', async () => {
+          await atrasado({ cego: true, teto_ms: 300 }, async ({ s, a, saiu, soltar }) => {
+            await a.aprovar()
+            await reabrir(s.esc)
+            expect((await confirmarQueNaoSaiu(s, a)).estado).toBe('falhou')
+            await admin`update competencia_contabil set situacao = 'fechada' where escritorio_id = ${s.esc}`
+            const b = await pedido(s, 'u-bruno')
+            soltar(0, { recibo: 'REC-1' })
+            await concluida(s, a)
+            expect(await entregas(s.esc)).toEqual([{ recibo: 'REC-1', execucao_id: a.execucao_id }])
+            await decidir(s, b, 'u-bruno')
+            await new Promise((r) => setTimeout(r, 1500))
+            expect([saiu(), (await entregas(s.esc)).length]).toEqual([1, 1])
+          })
+        })
+
+        it('aceita com o envio de outro pedido já saindo: cada recibo aparece, e a entrega é do primeiro', async () => {
+          await atrasado({ cego: true, teto_ms: 1500 }, async ({ s, a, saiu, soltar, ate }) => {
+            await a.aprovar()
+            await reabrir(s.esc)
+            expect((await confirmarQueNaoSaiu(s, a)).estado).toBe('falhou')
+            await admin`update competencia_contabil set situacao = 'fechada' where escritorio_id = ${s.esc}`
+            const b = await pedido(s, 'u-bruno')
+            await decidir(s, b, 'u-bruno')
+            await ate(2)
+            expect(await efeito(s.esc)).toMatchObject({ estado: 'reservado', execucao_id: b.execucao_id })
+            soltar(0, { recibo: 'REC-1' })
+            await concluida(s, a)
+            soltar(1, { recibo: 'REC-2' })
+            await esperar(() => avisosDe(s.esc, 'aceitou-dois'), (x) => x.length > 0)
+            expect([saiu(), await entregas(s.esc)]).toEqual([2, [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
+          })
+        })
+
+        it('diz que já tinha, depois da palavra de que não chegou: está entregue, com a autoria a confirmar', async () => {
+          await atrasado({ cego: true, teto_ms: 300 }, async ({ s, a, saiu, soltar }) => {
+            await a.aprovar()
+            await reabrir(s.esc)
+            await confirmarQueNaoSaiu(s, a)
+            soltar(0, { recibo: 'REC-1', repetido: true })
+            const ef = await esperar(() => efeito(s.esc), (x) => x.estado === 'confirmado')
+            expect(ef.resultado).toMatchObject({ recibo: 'REC-1', sem_autor: true })
+            expect([saiu(), await entregas(s.esc)]).toEqual([1, []])
+          })
+        })
+
+        it('recusa com o pedido parado: a frase passa a ser a do órgão, quem cuida é avisado, e retomar é mandar de novo', async () => {
+          for (const caso of ['falha técnica', 'prazo do envio', 'cartão caiu', 'prazo do ato'] as const) {
+            await atrasado(caso === 'falha técnica' ? {} : { teto_ms: 300 }, async ({ s, a, saiu, soltar, ate }) => {
+              const passos = [ctbEcd, ctbEcdV2].map((p) => p.passos.find((x) => x.nome === 'transmitir') as { esperar_ate?: () => Date })
+              try {
+                await decidir(s, a)
+                await ate(1)
+                if (caso === 'cartão caiu') await reabrir(s.esc)
+                if (caso === 'falha técnica') await h.motor.marcarFalhaTecnica({ escritorio_id: s.esc, execucao_id: a.execucao_id, ordem: (await estado(s.esc, a.execucao_id)).passo_atual, tentativa: 0 })
+                expect((await a.parar()).erro.mensagem, caso).toMatch(/pode ter chegado ao órgão.*Não peça outro/)
+                if (caso === 'prazo do ato') passos.forEach((p) => (p.esperar_ate = () => new Date(Date.now() - 1000)))
+                soltar(0, recusou())
+                const fim = await esperar(() => estado(s.esc, a.execucao_id), (e) => e.erro?.codigo === 'RECUSADO_PELO_ORGAO')
+                expect(fim, caso).toMatchObject({ estado: 'falhou' })
+                expect(fim.erro.mensagem, caso).toMatch({
+                  'falha técnica': /^O arquivo tem um registro inválido\. A resposta do órgão chegou atrasada: ele recusou, e não ficou com este envio\. Retomar manda de novo, com a aprovação que já tem, se ela ainda valer\.$/,
+                  'prazo do envio': /Retomar manda de novo/,
+                  'cartão caiu': /não ficou com este envio\. O cartão ficou desatualizado: .*2025-07\. Peça de novo\.$/,
+                  'prazo do ato': /não ficou com este envio\. O prazo de "Conferir e transmitir a ECD" acabou: nada mais é enviado\.$/,
+                }[caso])
+                expect(fim.erro.mensagem, caso).not.toMatch(/pode ter chegado/)
+                expect((await efeito(s.esc)).estado, caso).toBe('falhou')
+                const avisos = await avisosDe(s.esc, 'recusou-depois')
+                expect(avisos, caso).toHaveLength(1)
+                expect(avisos[0], caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda: O arquivo tem um registro inválido/) })
+                expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id })).toMatchObject({ resultado: 'em_execucao' })
+                if (caso === 'cartão caiu' || caso === 'prazo do ato') {
+                  expect([(await a.parar()).estado, saiu()], caso).toEqual(['falhou', 1])
+                  return
+                }
+                await ate(2)
+                soltar(1, { recibo: 'REC-2' })
+                await concluida(s, a)
+                expect(await entregas(s.esc), caso).toEqual([{ recibo: 'REC-2', execucao_id: a.execucao_id }])
+              } finally {
+                passos.forEach((p) => delete p.esperar_ate)
+              }
+            })
+          }
+        })
+
+        it('recusa com o pedido já retomado: ninguém manda de novo sem ter lido a recusa', async () => {
+          for (const caso of ['a tentativa nova espera o prazo do envio', 'a tentativa nova está perguntando ao órgão'] as const)
+            await atrasado({ teto_ms: 60_000 }, async ({ s, a, saiu, soltar, ate }) => {
+              await decidir(s, a)
+              await ate(1)
+              const antes = (await efeito(s.esc)).resultado.posse.id as string
+              const ex = await estado(s.esc, a.execucao_id)
+              await h.motor.marcarFalhaTecnica({ escritorio_id: s.esc, execucao_id: a.execucao_id, ordem: ex.passo_atual, tentativa: ex.tentativa_passo })
+              let responder!: (r: null) => void
+              if (caso.includes('perguntando')) (h.sped as unknown as Record<string, unknown>).consultar = () => new Promise((r) => (responder = r))
+              await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id })
+              await esperar(() => efeito(s.esc), (e) => e.resultado.posse.id !== antes)
+              if (caso.includes('perguntando')) await esperar(async () => responder, Boolean)
+              soltar(0, recusou())
+              const fim = await a.parar()
+              expect([fim.estado, fim.erro.codigo], caso).toEqual(['falhou', 'RECUSADO_PELO_ORGAO'])
+              responder?.(null)
+              await new Promise((r) => setTimeout(r, 1000))
+              expect([(await estado(s.esc, a.execucao_id)).erro.codigo, saiu()], caso).toEqual(['RECUSADO_PELO_ORGAO', 1])
+            })
+        })
+
+        it('a recusa do primeiro não diz nada do segundo: com outro já saindo, a dúvida continua', async () => {
+          await atrasado({ cego: true, teto_ms: 1500 }, async ({ s, a, soltar, ate }) => {
+            await a.aprovar()
+            await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id, confirmo_que_nao_saiu: true })
+            await ate(2)
+            soltar(0, recusou())
+            const fim = await a.parar()
+            expect(fim.erro.mensagem).toMatch(/pode ter chegado ao órgão/)
+            expect([(await efeito(s.esc)).estado, (await avisosDe(s.esc, 'recusou-depois')).length]).toEqual(['reservado', 0])
+          })
+        })
+
+        it('falha de rede que chega atrasada não é recusa: a chave continua presa', async () => {
+          for (const erro of [new ErroRegra('INDISPONIVEL', 'A conexão caiu.'), new ErroRegra('EM_DUVIDA', 'Não se sabe.'), new Error('socket')])
+            await atrasado({ teto_ms: 300 }, async ({ s, a, soltar }) => {
+              const antes = await a.aprovar()
+              soltar(0, erro)
+              await new Promise((r) => setTimeout(r, 700))
+              expect([(await estado(s.esc, a.execucao_id)).erro, (await efeito(s.esc)).estado, (await avisosDe(s.esc, 'recusou-depois')).length], erro.message).toEqual([antes.erro, 'reservado', 0])
+            })
+        })
+
+        it('recusa de quem não sabe perguntar: pode ser a do repetido, então a dúvida fica, com o que o órgão disse', async () => {
+          await atrasado({ cego: true, teto_ms: 300 }, async ({ s, a, soltar }) => {
+            await a.aprovar()
+            soltar(0, recusou())
+            const fim = await esperar(() => estado(s.esc, a.execucao_id), (e) => e.erro?.codigo === 'RECUSADO_PELO_ORGAO')
+            expect(fim.erro.mensagem).toMatch(/^O arquivo tem um registro inválido\. O envio aprovado pode ter chegado ao órgão.*confirmo_que_nao_saiu/)
+            expect([(await efeito(s.esc)).estado, (await avisosDe(s.esc, 'recusou-depois')).length]).toEqual(['reservado', 1])
+          })
+        })
+      })
+
+      it('o conector que explica a própria dúvida fala por si, menos do prazo, que ele não conhece', async () => {
+        const passos = [ctbEcd, ctbEcdV2].map((p) => p.passos.find((x) => x.nome === 'transmitir') as { esperar_ate?: () => Date })
+        const alvo = h.sped as unknown as { onde_responder?: string }
+        alvo.onde_responder = 'Responda na tela do conector que não chegou'
+        try {
+          for (const prazo of ['aberto', 'acabou'] as const) {
+            const s = await semear(admin)
+            const a = await pedido(s)
+            await naVez({ enviar: [async () => {
+              if (prazo === 'acabou') passos.forEach((p) => (p.esperar_ate = () => new Date(Date.now() - 1000)))
+              throw new ErroEnvioEmDuvida('EM_DUVIDA', 'O órgão não mostra este envio. Se a aprovação valer, ele sai de novo.')
+            }] }, async () => {
+              const { erro } = await a.aprovar()
+              if (prazo === 'aberto') expect(erro.mensagem).toBe('O órgão não mostra este envio. Se a aprovação valer, ele sai de novo.')
+              else expect(erro.mensagem).toMatch(/^O prazo de "Conferir e transmitir a ECD" acabou: nada mais é enviado\..*Responda na tela do conector que não chegou: ele conta como não enviado, e não sai mais\.$/)
+            })
+          }
+        } finally {
+          delete alvo.onde_responder
+          passos.forEach((p) => delete p.esperar_ate)
+        }
+      })
+
+      it('aprovar depois do prazo é recusado, com o cartão ainda pendente e sem nome técnico', async () => {
+        const passos = [ctbEcd, ctbEcdV2].map((p) => p.passos.find((x) => x.nome === 'transmitir') as { esperar_ate?: () => Date })
+        const s = await semear(admin)
+        const a = await pedido(s)
+        passos.forEach((p) => (p.esperar_ate = () => new Date(Date.now() - 1000)))
+        try {
+          expect(await decidir(s, a)).toMatchObject({ codigo: 'PRAZO_ENCERRADO', mensagem: expect.stringMatching(/^O prazo de "Conferir e transmitir a ECD" acabou: aprovar não adianta mais.*Recuse o cartão/) })
+          expect((await admin`select status from cartao_aprovacao where id = ${a.cartao_id}`)[0]!.status).toBe('pendente')
+          expect(h.sped.chegadas(s.esc)).toBe(0)
+        } finally {
+          passos.forEach((p) => delete p.esperar_ate)
         }
       })
 
@@ -1313,7 +1571,11 @@ describe('CTB-ECD-TRANSMITIR', () => {
           if (caso === 'outra execução') {
             await admin`update execucao set estado = 'falhou' where id = ${a.execucao_id}`
             await admin`update efeito_externo set execucao_id = 'ex-outra' where escritorio_id = ${s.esc}`
-          } else await admin`update execucao set tentativa_passo = tentativa_passo + 1 where id = ${a.execucao_id}`
+          } else {
+            // A tentativa nova já passou pela porta com o envio dela.
+            await admin`update execucao set tentativa_passo = tentativa_passo + 1 where id = ${a.execucao_id}`
+            await admin`update efeito_externo set resultado = jsonb_set(jsonb_set(resultado, '{ultima}', '"nova"'), '{posse,id}', '"nova"') where escritorio_id = ${s.esc}`
+          }
           atrasou = true
           throw new ErroRegra('RECUSADO_PELO_ORGAO', 'Tarde demais.')
         }] }, async () => {
@@ -1389,7 +1651,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       // Dois avisos da mesma execução: o do cartão que ela pediu e o da falha.
       const avisos = await admin`select resumo->>'estado' as estado from item_fila where execucao_id = ${execucao_id}`
       expect(avisos.map((a) => a.estado)).toContain('falhou')
-    }, 120_000)
+    }, 300_000)
 
     it('o órgão voltou, mas o prazo passou enquanto o passo esperava: o ato não sai, nem onde repetir é seguro', async () => {
       h.sped.repetir_e_seguro = ['transmitir_ecd']
