@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
+import { useDecisoesDaPessoa } from '@/ambiente/quem-decide'
 import { useAparencia } from '@/hooks/useAparencia'
 import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
@@ -63,8 +64,9 @@ export function CabecalhoBpo({ titulo, sub, status, integrante = 'i-bpo', childr
   const nav = useNavegacao()
   const aparencia = useAparencia()
   const loja = useLoja()
+  const decisoes = useDecisoesDaPessoa()
   const base = integrante ? integrantes.find((i) => i.id === integrante) : undefined
-  const bpo = base && integranteAoVivo(base, loja.estado.trabalhos, loja.conversasTime[base.id] ?? [], loja.estado.decisoes, loja.tarefas)
+  const bpo = base && integranteAoVivo(base, loja.estado.trabalhos, loja.conversasTime[base.id] ?? [], decisoes, loja.tarefas)
   const { usuario, permissoes } = useSessao()
   const temIntegrante = usuario.papel === 'administrador' || permissoes.setores.includes('bpo_financeiro')
   const t = bpo ? aparencia(bpo) : undefined

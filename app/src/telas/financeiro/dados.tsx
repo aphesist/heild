@@ -5,6 +5,7 @@ import { usePermissao } from '@/components/kit'
 import { fluxoCaixaDe, inicioProjecao, mesesCaixa } from '@/dados/financeiro'
 import type { Cartao } from '@/dados/tipos'
 import { duracaoEscrita } from '@/lib/escrita'
+import { esperaDecisao } from '@/ambiente/cartoes-aprovacao'
 import { banco } from '@/nucleo/banco'
 import type { CartaoAprovacao, Tabelas } from '@/nucleo/modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato } from '@/nucleo/modelo/financeiro'
@@ -102,7 +103,7 @@ export function useFin() {
     const situacao = (c: Cobranca) => situacaoDaCobranca(c, HOJE, informada(c))
     const politica = politicas[0]
     const cartoesS07 = tCartoes.filter((c) => c.extras?.s07)
-    const pendentes = cartoesS07.filter((c) => c.status === 'pendente' && (!c.extras?.visivel_apos || Number(c.extras.visivel_apos) <= Date.now()))
+    const pendentes = cartoesS07.filter((c) => esperaDecisao(c) && (!c.extras?.visivel_apos || Number(c.extras.visivel_apos) <= Date.now()))
     const comandas = ativos(tTarefas).filter((t) => t.extras?.servico_extra && t.status !== 'cancelada')
     return {
       contratado,

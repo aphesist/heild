@@ -3,6 +3,7 @@ import * as exemplo from '@/dados/exemplo'
 import type { Integrante } from '@/dados/tipos'
 import { useContadorConfirmacoes } from '@/telas/timesheet/dados'
 import { integranteAoVivo } from './integrante-vivo'
+import { useDecisoesDaPessoa } from './quem-decide'
 import { useNaoLidasInternas } from './interna'
 import { useLoja, type IdModulo } from './loja'
 import { setoresContabeis, useSessao } from './sessao'
@@ -17,14 +18,15 @@ import { setoresContabeis, useSessao } from './sessao'
 /** Os integrantes da pessoa, ao vivo (o mesmo cálculo da Plataforma, para quem está fora dela). */
 export function useMeusIntegrantes(): Integrante[] {
   const loja = useLoja()
+  const decisoes = useDecisoesDaPessoa()
   const { usuario, permissoes } = useSessao()
   const bpoPuro = loja.estado.cenario === 'bpo_puro'
   return useMemo(
     () =>
       exemplo.integrantes
         .filter((i) => i.setor === 'geral' || (permissoes.setores.includes(i.setor) && !(bpoPuro && setoresContabeis.includes(i.setor)) && (i.tipo !== 'criado_pelo_usuario' || usuario.id === 'u1')))
-        .map((i) => integranteAoVivo(i, loja.estado.trabalhos, loja.conversasTime[i.id] ?? [], loja.estado.decisoes, loja.tarefas)),
-    [permissoes, usuario.id, bpoPuro, loja.estado.trabalhos, loja.conversasTime, loja.estado.decisoes, loja.tarefas],
+        .map((i) => integranteAoVivo(i, loja.estado.trabalhos, loja.conversasTime[i.id] ?? [], decisoes, loja.tarefas)),
+    [permissoes, usuario.id, bpoPuro, loja.estado.trabalhos, loja.conversasTime, decisoes, loja.tarefas],
   )
 }
 

@@ -21,10 +21,11 @@ import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { definirPainelDaRota, hashParaDestino, useHash } from '@/nucleo/rotas'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { argumentosDaLinha, argumentosParaGuardar, clienteDaLinha, clienteDoTexto, decideOCliente, EVENTO_ABRIR_APROVACOES, expiraDaLinha, filtroDoParametro, parametroDoFiltro, podeAprovarCartao, setorDaLinha, type FiltroAprovacoes } from './cartoes-aprovacao'
+import { argumentosDaLinha, clienteDaLinha, esperaDecisao, EVENTO_ABRIR_APROVACOES, expiraDaLinha, filtroDoParametro, parametroDoFiltro, setorDaLinha, type FiltroAprovacoes } from './cartoes-aprovacao'
 import { useMeusIntegrantes } from './contadores-s01'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
+import { naoDecide } from './quem-decide'
 import { useSessao } from './sessao'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { aoClienteDo, oQueFalta } from './envios'
@@ -40,9 +41,9 @@ import { concorda, plural } from '@/lib/plural'
  *
  * As fontes são as mesmas do resto do sistema, então decidir aqui vale no chat,
  * no sino e na Visão geral, nos dois modos (local e api):
- *  - a tabela `cartao_aprovacao` (pendentes que a pessoa pode decidir);
- *  - os cartões que ainda só existem no chat dos integrantes dela (os da
- *    demonstração), que ganham a linha no banco quando decididos.
+ *  - a tabela `cartao_aprovacao` (pendentes, na validade, que a pessoa decide);
+ *  - a conversa de onde o cartão veio, para o que só ela tem (a mensagem ao
+ *    cliente). Não existe cartão sem linha: ela nasce com a mensagem (`loja.tsx`).
  * Decidir passa por `useEfeitosCartao`, o mesmo caminho do chat e do sino.
  */
 
@@ -52,8 +53,6 @@ export interface ItemAprovacao {
   cartao: CartaoChat
   setor: SetorIntegrante
   clienteId: string | null
-  /** `banco`: linha de `cartao_aprovacao`; `chat`: cartão que só existe na conversa do integrante. */
-  origem: 'banco' | 'chat'
   /** Já corrigido em algum lugar: aprovar vale como aprovado com edição. */
   corrigido: boolean
 }
@@ -78,36 +77,22 @@ export function useAprovacoesPendentes() {
   )
   const itens = useMemo(() => {
     const nomeCliente = (id: string) => clientes.find((c) => c.id === id)?.nome
-    const pode = (pode_aprovar: string[], setor: SetorIntegrante) => podeAprovarCartao({ pode_aprovar, setor }, usuario, permissoes.gere)
-    // Cartões no chat dos integrantes da pessoa (aprovação, ou aviso com decisão).
-    const doChat = new Map<string, { cartao: CartaoChat; setor: SetorIntegrante }>()
+    // Os cartões das conversas com os integrantes da pessoa.
+    const doChat = new Map<string, CartaoChat>()
+    const noChat = new Set<string>()
     for (const i of integrantes)
-      for (const m of loja.conversasTime[i.id] ?? []) {
-        if (m.pendente) continue
-        for (const c of m.cartoes ?? []) {
-          if (c.tipo === 'aprovacao') doChat.set(c.id, { cartao: c, setor: i.setor })
-          else if (c.tipo === 'aviso' && c.aviso.decisao)
-            doChat.set(c.id, {
-              setor: c.aviso.setor,
-              cartao: {
-                tipo: 'aprovacao',
-                id: c.id,
-                resumo: c.aviso.decisao.texto,
-                lote: c.aviso.decisao.lote,
-                expiraEm: c.aviso.decisao.expiraEm,
-                argumentos: [...(c.aviso.fiz ? [{ rotulo: 'Fiz', valor: c.aviso.fiz }] : []), ...(c.aviso.informacao ? [{ rotulo: 'Informação', valor: c.aviso.informacao }] : [])],
-              },
-            })
-        }
+      for (const c of (loja.conversasTime[i.id] ?? []).flatMap((m) => m.cartoes ?? [])) {
+        noChat.add(c.id)
+        if (c.tipo === 'aprovacao') doChat.set(c.id, c)
       }
     const lista: (ItemAprovacao & { quando: string })[] = []
-    const noBanco = new Set(linhas.map((l) => l.id))
     for (const l of linhas) {
-      if (l.status !== 'pendente' || l.arquivado_em || decideOCliente(l)) continue
+      if (!esperaDecisao(l) || l.arquivado_em || naoDecide(l, usuario, permissoes.gere)) continue
       if (l.extras?.visivel_apos && Number(l.extras.visivel_apos) > Date.now()) continue
-      const setor = setorDaLinha(l)
-      if (!pode(l.pode_aprovar, setor)) continue
-      const chat = doChat.get(l.id)?.cartao
+      // Nasceu na conversa de um integrante que não é da pessoa (ou que este escritório não tem): não aparece.
+      const conversa = String(l.extras?.conversa ?? '')
+      if (conversa.startsWith('time:') ? !noChat.has(l.id) : conversa && l.usuario_dono_id !== usuario.id) continue
+      const chat = doChat.get(l.id)
       const temExibidos = Array.isArray(l.extras?.argumentos_exibidos) || Array.isArray(l.extras?.argumentos_tela)
       lista.push({
         cartao: {
@@ -120,23 +105,16 @@ export function useAprovacoesPendentes() {
           aoCliente: enviosDe({ id: l.id, aoCliente: chat?.aoCliente }),
           lote: chat?.lote ?? (typeof l.extras?.lote === 'number' ? l.extras.lote : undefined),
         },
-        setor,
+        setor: setorDaLinha(l),
         clienteId: clienteDaLinha(l),
-        origem: 'banco',
         corrigido: ((l.extras?.alteracoes as unknown[] | undefined)?.length ?? 0) > 0,
         quando: l.criado_em,
       })
     }
     lista.sort((a, b) => b.quando.localeCompare(a.quando))
-    for (const [id, { cartao, setor }] of doChat) {
-      // Com linha no banco, quem manda é ela (decidido, expirado ou de outra pessoa).
-      // O Assistente (Geral) é de cada pessoa: o cartão dele é sempre dela.
-      if (noBanco.has(id) || loja.estado.decisoes[id] || (setor !== 'geral' && !pode([], setor))) continue
-      lista.push({ cartao: { ...cartao, aoCliente: enviosDe(cartao) }, setor, clienteId: clienteDoTexto(cartao, clientes), origem: 'chat', corrigido: false, quando: '' })
-    }
     return lista.map(({ quando: _q, ...item }) => item as ItemAprovacao)
     // As conversas e a base de perguntas entram na conta porque a mensagem ao cliente depende delas.
-  }, [linhas, clientes, integrantes, loja.conversasTime, loja.conversas, perguntas, loja.estado.decisoes, usuario, permissoes.gere])
+  }, [linhas, clientes, integrantes, loja.conversasTime, loja.conversas, perguntas, usuario, permissoes.gere])
   return { itens, carregando: estado === 'carregando' || estado === 'fechado', erro: estado === 'erro' ? (banco.erro ?? 'Não deu para ler os cartões.') : null }
 }
 
@@ -340,13 +318,7 @@ export function CentralAprovacoes() {
     // Cartões ligados (o aviso e o cartão do mesmo contrato) se decidem juntos: o segundo já chega decidido.
     if (repos.cartoes.obter(item.cartao.id)?.decidido_em) return
     try {
-      // O cartão que só existia no chat ganha a linha no banco antes da decisão: o evento e a lição saem com o resumo e o setor certos.
-      if (item.origem === 'chat' && !repos.cartoes.obter(item.cartao.id))
-        repos.cartoes.criar(
-          { id: item.cartao.id, ferramenta: 'aprovacao.decidir', argumentos: {}, resumo_humano: item.cartao.resumo, pedido_por_tipo: 'integrante', pode_aprovar: [], status: 'pendente', expira_em: null, extras: { setor: item.setor, cliente_id: item.clienteId, argumentos_exibidos: argumentosParaGuardar(item.cartao.argumentos ?? []), expira: item.cartao.expiraEm ?? null, lote: item.cartao.lote ?? null } },
-          { ferramenta: 'aprovacao.decidir', texto: '' },
-        )
-      efeitos(item.cartao.id, d, { comentario, setor: item.setor })
+      efeitos(item.cartao.id, d, { comentario })
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'Não deu para decidir este cartão.')
     }

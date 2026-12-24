@@ -3,12 +3,14 @@ import { OQueClienteRecebe } from './ao-cliente'
 import { CartaoRascunho } from './cartao-rascunho'
 import { ArrowsLeftRightIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
 import { useState, useEffect, useRef } from 'react'
+import { esperaDecisao } from '@/ambiente/cartoes-aprovacao'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePedirIntegrante } from '@/ambiente/pedir'
 import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
+import { naoDecide } from '@/ambiente/quem-decide'
 import { useSessao } from '@/ambiente/sessao'
 import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
@@ -60,14 +62,17 @@ function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: st
  * opcional ao aprovar ("Comentar") e oferecido ao recusar. O comentário segue
  * com a decisão e vira lição do integrante.
  */
-export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, linha: linhaDoCartao, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; /** A linha do cartão, quando ela não está no banco (o Lab). */ linha?: LinhaCartao; className?: string }) {
+export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, linha: linhaDoCartao, exigeLinha, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; /** A linha do cartão, quando ela não está no banco (o Lab). */ linha?: LinhaCartao; /** Na conversa: sem a linha no banco, o cartão não oferece decisão. */ exigeLinha?: boolean; className?: string }) {
   const loja = useLoja()
   const fluxos = useFluxos()
-  const { usuario } = useSessao()
+  const { usuario, permissoes } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
   // Com linha no banco, quem manda é ela: a decisão barrada (alçada, cartão já encerrado) não aparece como feita.
   const linha = linhaDoCartao ?? banco.obter('cartao_aprovacao', cartao.id)
-  const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? (linha ? (linha.status === 'pendente' ? null : 'recusar') : local)
+  const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? (linha ? (esperaDecisao(linha) ? null : 'recusar') : local)
+  // Quem não decide lê de quem é a decisão; e um cartão que ficou sem linha não oferece decisão nenhuma.
+  const semLinha = !linha && exigeLinha && banco.estado === 'pronto'
+  const barrado = decidido ? null : semLinha ? 'Este cartão saiu da fila de aprovações: não há o que decidir.' : linha ? naoDecide(linha, usuario, permissoes.gere) : null
   const [args, setArgs] = useState<ArgumentoCartao[]>(cartao.argumentos ?? [])
   const [alteracoes, setAlteracoes] = useState<{ rotulo: string; de: string; para: string }[]>(() => alteracoesGuardadas(cartao.id))
   // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
@@ -107,13 +112,13 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   const ficha = falta ? envios.find((e) => e.ficha)?.ficha : undefined
   const idNota = `nota-${cartao.id}`
   return (
-    <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
+    <div data-cartao-pendente={(!decidido && !barrado) || undefined} className={cn(casca, !decidido && !barrado && 'border-warning/60', className)}>
       <div className="flex items-start gap-2">
         <ShieldCheckIcon className="text-warning mt-0.5 size-4 shrink-0" />
         {/* O prazo fica à direita; onde não cabe, desce para baixo do resumo, alinhado a ele. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-0.5">
           <div className="min-w-0 grow basis-32">
-            <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
+            <div className="text-muted-foreground text-xs">{barrado ? 'Pede aprovação' : 'Pede sua aprovação'}{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
             <div className="text-sm font-medium break-words">{cartao.resumo}</div>
           </div>
           {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}
@@ -122,9 +127,10 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
       {args.length > 0 && (
         <dl className="bg-muted/60 grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
           {args.map((a, i) => (
-            <div key={a.rotulo} className="contents">
+            // Um lote para vários clientes repete o rótulo: a linha é a posição dela.
+            <div key={i} className="contents">
               <dt className="text-muted-foreground min-w-0 break-words">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido && !barrado ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
@@ -156,6 +162,8 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
       )}
       {decidido ? (
         <ResultadoDecisao decisao={decidido} linha={linha} />
+      ) : barrado ? (
+        <p className="text-muted-foreground text-xs wrap-anywhere">{barrado}</p>
       ) : comComentario && etapa === 'recusando' ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => decidir('recusar')}>
@@ -469,7 +477,7 @@ export function CartaoChat({ cartao, acoes }: { cartao: Cartao; acoes?: AcoesCar
   const leitura = nav.vitrine === 'leitura'
   switch (cartao.tipo) {
     case 'aprovacao':
-      return <CartaoAprovacao cartao={cartao} semEditar={vitrine} onDecidir={(d) => decidir(cartao.id, d)} />
+      return <CartaoAprovacao cartao={cartao} semEditar={vitrine} exigeLinha={!vitrine && !acoes?.onDecidir} onDecidir={(d) => decidir(cartao.id, d)} />
     case 'encaminhamento':
       if (leitura) return <CartaoEncaminhamento cartao={cartao} />
       return <CartaoEncaminhamento cartao={cartao} onAbrir={() => (acoes?.onAbrirIntegrante ? acoes.onAbrirIntegrante(cartao.para) : nav.irPara({ modulo: 'inicio', aba: 'time', integrante: integranteDoSetor(cartao.para) }))} />

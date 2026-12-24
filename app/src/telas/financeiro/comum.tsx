@@ -1,7 +1,9 @@
 import { ArrowsClockwiseIcon, BankIcon, DownloadSimpleIcon, GavelIcon, GearSixIcon, ListBulletsIcon, ReceiptIcon, ScalesIcon, TableIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { expiraDaLinha } from '@/ambiente/cartoes-aprovacao'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useNavegacao } from '@/ambiente/loja'
+import { naoDecide } from '@/ambiente/quem-decide'
 import { useSessao } from '@/ambiente/sessao'
 import { Carregando } from '@/components/kit'
 import { Numero as NumeroBase } from '@/components/compostos/blocos'
@@ -268,6 +270,7 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
   useRelogio(2500)
   const efeitos = useEfeitosCartao()
   const lista = fin.pendentes.filter((c) => todas || c.extras?.aba === aba)
+  const { usuario, permissoes } = useSessao()
   const [todos, setTodos] = useState(false)
   if (!lista.length) return null
   const TETO = 4
@@ -276,10 +279,10 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
       {(todos ? lista : lista.slice(0, TETO)).map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
-            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${plural(Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5)), 'dia', 'dias')}` : undefined }}
+            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: expiraDaLinha(c) }}
             onDecidir={(d) => efeitos(c.id, d)}
           />
-          <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>
+          {!naoDecide(c, usuario, permissoes.gere) && <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>}
         </div>
       ))}
       {lista.length > TETO && (

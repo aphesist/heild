@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, CalendarCheckIcon, CheckIcon, CopyIcon, FileArrowUpIcon, HandCoinsIcon, LinkIcon, MagnifyingGlassIcon, PauseIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
+import { banco } from '@/nucleo/banco'
 import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -204,6 +205,8 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const loja = useLoja()
   const efeitos = useEfeitosCartao()
   const decidido = lote.cartao_id ? loja.estado.decisoes[lote.cartao_id] : undefined
+  // O que venceu ou foi cancelado continua à vista, com o motivo no lugar dos botões.
+  const semDecisao = !decidido || !(lote.cartao_id && banco.obter('cartao_aprovacao', lote.cartao_id)?.decidido_em)
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   return (
     <Caixa>
@@ -211,13 +214,13 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">
-          {lote.situacao === 'preparado' && lote.cartao_id && !decidido && (
+          {lote.situacao === 'preparado' && lote.cartao_id && semDecisao && (
             <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
           {lote.situacao === 'preparado' && cartaoS07 && <Nota>O cartão do lote está no topo da aba e no chat do Financeiro.</Nota>}
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}
           {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : 'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</Nota>}
-          {decidido === 'recusar' && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
+          {decidido === 'recusar' && !semDecisao && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
         </div>
         <div data-pilha className="flex min-w-0 flex-col gap-4">
         <div className="flex min-w-0 flex-col gap-2 text-sm">

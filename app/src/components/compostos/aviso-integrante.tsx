@@ -9,6 +9,8 @@ import { banco } from '@/nucleo/banco'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja } from '@/ambiente/loja'
 import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
+import { naoDecide } from '@/ambiente/quem-decide'
+import { useSessao } from '@/ambiente/sessao'
 import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 
 interface Props {
@@ -35,10 +37,12 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
   const { integrante } = useTema()
   const i = integrante(aviso.setor)
   const loja = useLoja()
+  const { usuario, permissoes } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
   const linha = idDecisao ? banco.obter('cartao_aprovacao', idDecisao) : undefined
   const decidido = (idDecisao ? (loja.estado.decisoes[idDecisao] as Decisao | undefined) : undefined) ?? (linha ? undefined : local)
-  const pedeDecisao = !!aviso.decisao && !decidido
+  const barrado = linha && !decidido ? naoDecide(linha, usuario, permissoes.gere) : null
+  const pedeDecisao = !!aviso.decisao && !decidido && !barrado
 
   return (
     <article data-cartao-pendente={pedeDecisao || undefined} className={cn('bg-card flex flex-col gap-3 rounded-xl border p-4', aviso.urgente && pedeDecisao && 'border-warning', className)}>
@@ -70,6 +74,8 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
         {aviso.decisao ? (
           decidido ? (
             <ResultadoDecisao decisao={decidido} linha={linha} />
+          ) : barrado ? (
+            <p className="text-muted-foreground min-w-0 flex-1 text-xs wrap-anywhere">{barrado}</p>
           ) : onVerCartao ? (
             <Button size="sm" onClick={onVerCartao}>
               Ver e aprovar

@@ -8,6 +8,7 @@ import { CentralAprovacoes } from '@/ambiente/aprovacoes'
 import { LojaOpcional, NavegacaoProvider, useLoja, type Destino } from '@/ambiente/loja'
 import { DocumentosProvider } from '@/ambiente/documentos'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
+import { useDecisoesDaPessoa } from '@/ambiente/quem-decide'
 import { abrirSuporte, SuporteProvider } from '@/ambiente/suporte'
 import { ModoEspera, SeloTempo, useRegistroTempo } from '@/ambiente/espera'
 import { falarComIntegrante } from '@/ambiente/chat-moldura'
@@ -137,14 +138,15 @@ function PlataformaInterna(props: Props) {
   // Cada navegação por link reabre o item, mesmo que seja o mesmo de antes.
   const [nonce, setNonce] = useState(0)
 
+  const decisoes = useDecisoesDaPessoa()
   // Cada pessoa tem os próprios integrantes: o Assistente e um por setor em que trabalha.
   const integrantes = useMemo(
     () =>
       exemplo.integrantes
         .filter((i) => i.setor === 'geral' || (permissoes.setores.includes(i.setor) && !(bpoPuro && setoresContabeis.includes(i.setor)) && (i.tipo !== 'criado_pelo_usuario' || usuario.id === 'u1')))
         // Nada de "foto": estado, fila, cartões pendentes e o que está fazendo saem do que acontece na sessão.
-        .map((i) => integranteAoVivo(i, loja.estado.trabalhos, loja.conversasTime[i.id] ?? [], loja.estado.decisoes, loja.tarefas)),
-    [permissoes, usuario.id, bpoPuro, loja.estado.trabalhos, loja.conversasTime, loja.estado.decisoes, loja.tarefas],
+        .map((i) => integranteAoVivo(i, loja.estado.trabalhos, loja.conversasTime[i.id] ?? [], decisoes, loja.tarefas)),
+    [permissoes, usuario.id, bpoPuro, loja.estado.trabalhos, loja.conversasTime, decisoes, loja.tarefas],
   )
   const conversa = useHistorico(clienteId ?? 'todos', usuario.nome, exemplo.historicoAssistente, !comConversa)
   const cliente = loja.clientes.find((c) => c.id === clienteId)

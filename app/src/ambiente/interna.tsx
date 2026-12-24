@@ -6,8 +6,9 @@ import type { Contexto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
 import { agora, registrar, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
-import { rotuloSetorCurto } from '@/nucleo/permissoes'
+import { rotuloSetorCurto, setoresContabeis } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { esperaDecisao, setorDaLinha } from './cartoes-aprovacao'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
 
@@ -216,10 +217,16 @@ export function respostaDoIntegrante(setor: string, pergunta: string): string {
     return `${atrasadas.length ? `${plural(atrasadas.length, 'tarefa atrasada', 'tarefas atrasadas')}` : `Nenhuma atrasada; as próximas`} ${doSetor}: ${lista.map((t) => `${t.titulo} (${nomeCliente(t.cliente_id)})`).join('; ')}. Os detalhes estão no Painel.`
   }
   if (/cart[aã]o|aprova/.test(p)) {
-    const pendentes = repos.cartoes.listar((c) => c.status === 'pendente').length
+    const pendentes = cartoesEsperando()
     return pendentes ? `Há ${plural(pendentes, 'cartão esperando', 'cartões esperando')} aprovação. Quem decide é uma pessoa; eu só preparo.` : 'Nenhum cartão esperando aprovação agora.'
   }
   return `Vi a pergunta. Hoje ${doSetor} há ${plural(abertas.length, 'tarefa aberta', 'tarefas abertas')}, ${plural(abertas.filter((t) => t.status === 'aguardando_cliente').length, 'esperando o cliente', 'esperando o cliente')}. Se for algo para fazer, posso propor uma tarefa; para falar com o cliente, use o CRM (por aqui eu não escrevo a cliente).`
+}
+
+/** Os cartões que esperam decisão neste escritório (o que só faz BPO não tem os da contabilidade). */
+function cartoesEsperando() {
+  const soBpo = repos.escritorios.listar()[0]?.configuracao.cenario === 'bpo_puro'
+  return repos.cartoes.listar((c) => esperaDecisao(c) && !(soBpo && setoresContabeis.includes(setorDaLinha(c)))).length
 }
 
 /** Resumo da manhã do canal do setor (gatilho que o escritório liga, 11, 4 e P6). */
@@ -227,7 +234,7 @@ export function resumoDaManha(setor: string): string {
   const abertas = tarefasAbertas(setor)
   const hoje = abertas.filter((t) => t.prazo_interno === hojeIso() || t.prazo_legal === hojeIso())
   const atrasadas = abertas.filter((t) => t.extras?.atrasada)
-  const cartoes = repos.cartoes.listar((c) => c.status === 'pendente').length
+  const cartoes = cartoesEsperando()
   return [
     `Bom dia! Resumo da manhã do ${rotuloSetorCurto[setor as SetorIntegrante] ?? setor}:`,
     `• ${hoje.length ? `${plural(hoje.length, 'vencimento hoje', 'vencimentos hoje')}: ${hoje.slice(0, 3).map((t) => t.titulo).join(', ')}` : 'nenhum vencimento interno hoje'};`,

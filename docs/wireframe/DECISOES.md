@@ -1910,7 +1910,17 @@ Formato de cada registro:
 - **Problema:** um cartão cancelado ou vencido saía da central, mas continuava com "Aprovar" na conversa do integrante. O decidido por outra pessoa dizia "Aprovado por você agora". E quando a alçada barrava a decisão, o cartão também dizia que tinha sido aprovado.
 - **Decisão (da coordenação):** quem manda é a linha do cartão no banco. Encerrada, o cartão mostra uma frase no lugar dos botões: cancelado (com o motivo), passou do prazo, aprovado ou recusado por quem e quando, ou substituído por outro (com "Ver o novo"). O clique atrasado é recusado com a mesma frase, sem efeito. O aviso no sino só leva ao cartão dele, e não a outro do mesmo integrante.
 - **Fora disto:** a data de validade que passa não encerra o cartão sozinha no wireframe; só quem marca "expirado" encerra. Nenhuma tela troca um cartão por outro ainda: a frase está pronta, e o Lab mostra.
-- **Onde ver:** Lab › Cartão encerrado. **Prova:** `scripts/fatura-unica.cjs`.
+- **"Substituído por outro cartão" não tem produtor hoje:** nenhuma tela troca um cartão por outro. O estado existe só no componente e no Lab, à espera do servidor (`extras.substituido_por`). Não procure o fluxo.
+- **Validade:** o wireframe não tem relógio, então ninguém muda o estado sozinho. Ao desenhar, o cartão compara a validade com o dia da demonstração (18/11/2026): se passou, mostra "Passou do prazo sem decisão", mesmo com o estado ainda pendente, e sai da central, do sino e das contagens. Vale a data (`expira_em`) ou o texto do produtor ("expira em 2 dias"), contado do dia em que o cartão nasceu. No próprio dia da validade ele ainda se decide.
+- **Diferença em relação ao servidor:** quando a cobrança contestada volta a valer, aqui a régua não gera cartão sozinha: a pessoa pede pela fatura, e ele nasce com os valores do momento. No servidor, a régua retoma sozinha.
+- **Onde ver:** Lab › Cartão encerrado. **Prova:** `scripts/fatura-unica.cjs` e `scripts/cartao-quem-decide.cjs`.
+
+#### 2026-12-24 · WF-CRM · Todo cartão tem linha no banco, e quem não decide lê de quem é a decisão
+
+- **O que havia:** os cartões da demonstração (o lote de dezembro, a transmissão dos 14 PGDAS-D e outros) existiam só na conversa, e a alçada só era conferida no Financeiro. Nas outras conversas, quem só executa no setor via os botões e a aprovação valia; no lote, a decisão era barrada, mas a tela dizia "Aprovado".
+- **Decisão (da coordenação):** não existe cartão com decisão sem linha em `cartao_aprovacao`. A linha nasce junto com a mensagem do integrante; num banco guardado antes, nasce ao abrir. Se ainda assim faltar, a conversa não oferece decisão.
+- **Quem decide:** a regra que a central já usava (a lista do cartão ou, sem ela, o Gestor do setor e o Administrador; no Financeiro, também o limite de valor) vale agora no cartão, na conversa, no sino, no Início e no clique. Quem não decide lê "Só o Gestor do Fiscal ou o Administrador pode decidir.", sem botão, e o clique que escapar é recusado com a mesma frase. O cartão do Assistente é de quem conversou com ele. "Precisa de você" conta só o que é da pessoa.
+- **Código:** `ambiente/quem-decide.ts` e `quemDecide`, `vencido` e `linhaDoChat` em `ambiente/cartoes-aprovacao.ts`. **Prova:** `scripts/cartao-quem-decide.cjs`.
 - **Situação:** pedido da coordenação.
 
 #### 2026-12-24 · WF-CRM · O Financeiro mostra só o que o escritório contratou

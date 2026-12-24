@@ -21,6 +21,8 @@ export const dataCurta = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slic
 export const dataLonga = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—')
 export const somarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
 const formatoDiaHora = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })
+/** O dia de um instante, no fuso do escritório. */
+export const diaDoRegistro = (iso: string) => formatoDiaHora.format(new Date(iso)).slice(0, 10)
 /**
  * O registro novo guarda a hora real da máquina; na tela, ele aconteceu "hoje" (o dia da demonstração, 18/11/2026),
  * na hora do relógio. O que a semente datou até hoje fica como está.

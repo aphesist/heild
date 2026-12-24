@@ -3,9 +3,12 @@
 // Entra todo scripts/*.cjs que é prova (diz se passou): roteiro novo entra sozinho. Ficam de fora as regras,
 // que já rodam no `npm run build`, e os medidores de MEDIDORES, que pedem opções e a leitura de uma pessoa.
 //
+// Um erro no console de qualquer página conta como falha (lib/vigia-console.cjs).
+//
 // Uso: npm run suite -- [opções]
 //   --so=<regex>     só os roteiros cujo nome bate (ex.: --so='^s0|fatura')
 //   --curta          sem os dois longos (qa-desfazer e qa-edicao)
+//   --dev            tudo no servidor de desenvolvimento, onde o React avisa no console (chave repetida, por exemplo)
 //   --saida=<pasta>  onde ficam os registros e as capturas (padrão: pasta temporária)
 //   --lista          só mostra o que rodaria
 const { spawn } = require('node:child_process')
@@ -91,13 +94,14 @@ async function suite() {
   await noAr(endereco(porta), preview)
   await noAr(endereco(portaDev), dev)
 
+  const tudoNoDev = process.argv.includes('--dev')
   const falhas = []
   for (const [i, r] of roteiros.entries()) {
     const capturas = join(pasta, r)
     mkdirSync(capturas, { recursive: true })
     const registro = join(pasta, `${r}.log`)
     const inicio = Date.now()
-    const p = rodar([join(__dirname, `${r}.cjs`), ...(SEM_PASTA.includes(r) ? [] : [capturas])], registro, { URL_APP: endereco(NO_DEV.includes(r) ? portaDev : porta), URL_DEV: endereco(portaDev) })
+    const p = rodar(['--require', join(__dirname, 'lib/vigia-console.cjs'), join(__dirname, `${r}.cjs`), ...(SEM_PASTA.includes(r) ? [] : [capturas])], registro, { URL_APP: endereco(tudoNoDev || NO_DEV.includes(r) ? portaDev : porta), URL_DEV: endereco(portaDev) })
     let passou = false
     const teto = setTimeout(() => ((passou = true), encerrar(p)), (MINUTOS[r] ?? 30) * 60_000)
     const codigo = await p.fim

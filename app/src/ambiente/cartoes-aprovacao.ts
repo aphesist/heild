@@ -2,7 +2,8 @@ import { textoDoValor } from '@/components/kit/valor-editavel/tipos'
 import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { CartaoAprovacao, Cliente } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
-import { dataCurta, noDiaDoRegistro } from '@/telas/financeiro/dominio'
+import { dataCurta, diaDoRegistro, diasEntre, HOJE, noDiaDoRegistro } from '@/telas/financeiro/dominio'
+import { plural } from '@/lib/plural'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -14,7 +15,8 @@ import type { SetorIntegrante } from '@/theme/tipos'
  *   da ação (`extras.argumentos_exibidos`), sem funções nem ícones;
  * - `argumentosDaLinha`: monta as linhas do cartão a partir do banco (os
  *   exibidos, com o valor atual da ação; senão, derivados da ação, só leitura);
- * - `podeAprovarCartao`: quem decide (lista vazia = Gestor do setor e Administrador).
+ * - `linhaDoChat`: a linha do cartão que nasce numa conversa (não existe cartão sem linha);
+ * - `quemDecide`: se a pessoa decide e, se não, quem (lista vazia = Gestor do setor e Administrador).
  */
 
 type CartaoChat = Extract<Cartao, { tipo: 'aprovacao' }>
@@ -135,8 +137,8 @@ export function clienteDaLinha(c: CartaoAprovacao): string | null {
 
 const semSufixo = (n: string) => n.replace(/\s+(ME|EPP|Ltda\.?|EIRELI|S\/?A|MEI)$/i, '').trim()
 
-/** Cliente de um cartão que só existe no chat: pelo argumento "Cliente" (ou "Empresa") ou pelo nome no resumo. */
-export function clienteDoTexto(cartao: CartaoChat, clientes: Pick<Cliente, 'id' | 'nome'>[]): string | null {
+/** Cliente de um cartão que nasceu numa conversa: pelo argumento "Cliente" (ou "Empresa") ou pelo nome no resumo. */
+export function clienteDoTexto(cartao: Pick<CartaoChat, 'resumo' | 'argumentos'>, clientes: Pick<Cliente, 'id' | 'nome'>[]): string | null {
   const doArg = cartao.argumentos?.find((a) => /^(cliente|empresa)$/i.test(a.rotulo))?.valor
   const textos = [doArg, cartao.resumo].filter(Boolean) as string[]
   for (const t of textos) {
@@ -146,15 +148,46 @@ export function clienteDoTexto(cartao: CartaoChat, clientes: Pick<Cliente, 'id' 
   return null
 }
 
-/** "expira em 2 dias" a partir da data guardada (ou o texto que o produtor guardou). */
-export function expiraDaLinha(c: CartaoAprovacao, agora = Date.now()): string | undefined {
+const maisDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+
+/** O dia que o texto do produtor quer dizer ("expira em 2 dias", "48 h", "25/11/2026"), contado do dia em que o cartão nasceu. */
+function diaDoTexto(texto: string, nasceu: string): string | null {
+  const dia = nasceu.slice(0, 10)
+  const data = /\b(\d{2})\/(\d{2})(?:\/(\d{4}))?/.exec(texto)
+  if (data) {
+    const lido = `${data[3] ?? dia.slice(0, 4)}-${data[2]}-${data[1]}`
+    // Sem o ano, uma data já passada é a do ano que vem.
+    return data[3] || lido >= dia ? lido : `${Number(dia.slice(0, 4)) + 1}${lido.slice(4)}`
+  }
+  const n = Number(/(\d+)\s*(?:dia|h\b)/.exec(texto)?.[1] ?? NaN)
+  if (/\d+\s*dia/.test(texto)) return maisDias(dia, n)
+  if (/amanhã/.test(texto)) return maisDias(dia, 1)
+  if (/\d+\s*h\b/.test(texto)) return maisDias(dia, Math.floor((Number(nasceu.slice(11, 13)) + n) / 24))
+  return /hoje/.test(texto) ? dia : null
+}
+
+/** Até que dia o cartão vale: a data guardada ou a do texto do produtor. Nada, quando ele não tem validade. */
+function validade(c: CartaoAprovacao): string | null {
+  if (c.expira_em) return diaDoRegistro(c.expira_em)
+  return typeof c.extras?.expira === 'string' ? diaDoTexto(c.extras.expira, noDiaDoRegistro(c.criado_em)) : null
+}
+
+/** A validade passou? Compara com o dia da demonstração: não há relógio que mude o estado do cartão sozinho. */
+export function vencido(c: CartaoAprovacao): boolean {
+  const dia = validade(c)
+  return !!dia && dia < HOJE
+}
+
+/** Ainda espera alguém: pendente e dentro da validade. */
+export const esperaDecisao = (c: CartaoAprovacao): boolean => c.status === 'pendente' && !vencido(c)
+
+/** "expira em 2 dias": o texto que o produtor guardou ou a conta a partir da data. */
+export function expiraDaLinha(c: CartaoAprovacao): string | undefined {
   if (typeof c.extras?.expira === 'string') return c.extras.expira
-  if (!c.expira_em) return undefined
-  const ms = Date.parse(c.expira_em) - agora
-  if (Number.isNaN(ms)) return undefined
-  if (ms <= 0) return 'expira hoje'
-  const h = Math.round(ms / 36e5)
-  return h < 24 ? `expira em ${Math.max(1, h)} h` : `expira em ${Math.round(h / 24)} dia${Math.round(h / 24) === 1 ? '' : 's'}`
+  const dia = validade(c)
+  if (!dia) return undefined
+  const n = diasEntre(HOJE, dia)
+  return n <= 0 ? 'expira hoje' : `expira em ${plural(n, 'dia', 'dias')}`
 }
 
 /* ---------- Como terminou ---------- */
@@ -164,7 +197,8 @@ export function expiraDaLinha(c: CartaoAprovacao, agora = Date.now()): string | 
  * outra pessoa (quem e quando). Nada, quando ainda espera ou quando foi a própria pessoa que decidiu.
  */
 export function fimDaLinha(c: CartaoAprovacao | undefined, quem: { id: string; nome: string }): { texto: string; aprovado?: boolean; novo?: string } | null {
-  if (!c || c.status === 'pendente') return null
+  if (!c || esperaDecisao(c)) return null
+  if (c.status === 'pendente') return { texto: 'Passou do prazo sem decisão: nada foi feito' }
   const novo = c.extras?.substituido_por
   if (c.status === 'cancelado') return typeof novo === 'string' ? { texto: 'Substituído por outro cartão', novo } : { texto: `Cancelado${c.comentario ? `: ${c.comentario}` : ''}` }
   if (c.status === 'expirado') return { texto: 'Passou do prazo sem decisão: nada foi feito' }
@@ -188,6 +222,55 @@ export function podeAprovarCartao(c: Pick<CartaoAprovacao, 'pode_aprovar'> & { s
   const admin = u.papel === 'administrador'
   if (!c.pode_aprovar.length) return admin || gere.includes(c.setor)
   return c.pode_aprovar.some((p) => p === u.id || p === u.nome || (p === 'administrador' && admin) || (p.startsWith('gestor:') && (admin || gere.includes(p.slice(7)))))
+}
+
+/** O setor na frase "o Gestor …": os que não são "do". */
+const doSetor: Partial<Record<SetorIntegrante, string>> = { notas: 'das Notas', consultor: 'da Consultoria', gestao_atendimento: 'de Gestão e Atendimento', financeiro_escritorio: 'do Financeiro', bpo_financeiro: 'do BPO', bpo_pagar: 'do BPO', bpo_receber: 'do BPO', bpo_conciliacao: 'do BPO', bpo_gerencial: 'do BPO' }
+
+/** "a", "a ou b", "a, b ou c". */
+const juntaOu = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ou ${xs[xs.length - 1]}`)
+
+/**
+ * A pessoa decide este cartão? Nada, quando sim; senão, a frase que o cartão mostra no lugar dos botões.
+ * O do Assistente é de quem conversou com ele (o da demonstração, de quem estiver olhando).
+ */
+export function quemDecide(c: CartaoAprovacao, u: { id: string; nome: string; papel: string }, gere: readonly string[], nomeDaPessoa: (id: string) => string | undefined = () => undefined): string | null {
+  if (decideOCliente(c)) return 'Só o cliente pode decidir, no app.'
+  const setor = setorDaLinha(c)
+  if (c.extras?.setor === 'geral' && !c.pode_aprovar.length && (!c.usuario_dono_id || c.usuario_dono_id === u.id)) return null
+  if (podeAprovarCartao({ pode_aprovar: c.pode_aprovar, setor }, u, gere)) return null
+  const gestor = (s: string) => `o Gestor ${doSetor[s as SetorIntegrante] ?? `do ${rotuloSetorCurto[s as SetorIntegrante] ?? s}`}`
+  const quem = c.pode_aprovar.length
+    ? [...new Set(c.pode_aprovar.filter((p) => p !== 'administrador').map((p) => (p.startsWith('gestor:') ? gestor(p.slice(7)) : (nomeDaPessoa(p) ?? p)))), ...(c.pode_aprovar.some((p) => p === 'administrador' || p.startsWith('gestor:')) ? ['o Administrador'] : [])]
+    : [...(setor === 'geral' ? [] : [gestor(setor)]), 'o Administrador']
+  return `Só ${juntaOu(quem)} pode decidir.`
+}
+
+/* ---------- O cartão que nasce na conversa ---------- */
+
+/**
+ * A linha do cartão que o integrante deixou numa conversa (aprovação, ou aviso que pede decisão). Todo cartão com
+ * decisão tem linha: é ela que diz quem decide, até quando e como terminou.
+ */
+export function linhaDoChat(c: Cartao, de: { conversa: string; setor: SetorIntegrante; dono?: string | null }, clientes: Pick<Cliente, 'id' | 'nome'>[]): Omit<CartaoAprovacao, 'escritorio_id' | 'criado_em' | 'atualizado_em'> | null {
+  const doAviso = c.tipo === 'aviso' ? c.aviso : null
+  const pedido = c.tipo === 'aprovacao' ? c : doAviso?.decisao
+  if (!pedido) return null
+  const resumo = 'resumo' in pedido ? pedido.resumo : pedido.texto
+  const argumentos: ArgumentoCartao[] = c.tipo === 'aprovacao' ? (c.argumentos ?? []) : [...(doAviso?.fiz ? [{ rotulo: 'Fiz', valor: doAviso.fiz }] : []), ...(doAviso?.informacao ? [{ rotulo: 'Informação', valor: doAviso.informacao }] : [])]
+  return {
+    id: c.id,
+    ferramenta: 'aprovacao.decidir',
+    argumentos: {},
+    resumo_humano: resumo,
+    pedido_por_tipo: 'integrante',
+    pedido_por_id: de.conversa.startsWith('time:') ? de.conversa.slice(5) : null,
+    usuario_dono_id: de.dono ?? null,
+    pode_aprovar: [],
+    status: 'pendente',
+    expira_em: null,
+    extras: { conversa: de.conversa, setor: doAviso?.setor ?? de.setor, cliente_id: clienteDoTexto({ resumo, argumentos }, clientes), argumentos_exibidos: argumentosParaGuardar(argumentos), expira: pedido.expiraEm ?? null, lote: pedido.lote ?? null },
+  }
 }
 
 /* ---------- Abrir a central de qualquer lugar (e por link) ---------- */

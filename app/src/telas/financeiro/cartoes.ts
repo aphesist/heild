@@ -2,7 +2,7 @@ import { enviar, enviosDoCartao } from '@/ambiente/envios'
 import type { useLoja } from '@/ambiente/loja'
 import type { UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
-import type { Permissoes } from '@/nucleo/permissoes/telas'
+import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import type { Cobranca, LinhaCobranca } from '@/nucleo/modelo/financeiro'
 import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
@@ -16,7 +16,8 @@ import { plural } from '@/lib/plural'
  * (chamado por src/ambiente/efeitos.tsx, chaves `s07-*` e o `fik1` do lote).
  * Aprovar executa com o nome de quem aprovou; recusar não executa nada.
  * Quem pode aprovar: a alçada gravada no cartão (Gestor do Financeiro até o
- * limite da política; Administrador acima e no que é só dele).
+ * limite da política; Administrador acima e no que é só dele). Quem barra é o
+ * `efeitos.tsx`, com a mesma frase que o cartão mostra.
  */
 
 type Loja = ReturnType<typeof useLoja>
@@ -261,33 +262,23 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
   }
 }
 
+/** O valor passa do limite de quem gere o Financeiro? A frase diz quanto e de quem; nada, quando a pessoa pode. */
+export function acimaDoLimite(registro: CartaoAprovacao, usuario: Pick<UsuarioCfg, 'papel'>): string | null {
+  const acao = registro.argumentos as unknown as AcaoCartao
+  if (acao?.tipo !== 'aprovar_contas' || usuario.papel === 'administrador') return null
+  const limite = banco.ler('politica_financeira')[0]?.limite_gestor ?? 5000
+  const acima = acao.ids.map((id) => repos.contasPagar.obter(id)).filter((c) => c && c.valor > limite)
+  return acima.length ? `Só o Administrador pode decidir: acima da sua alçada (${brl(limite)}), ${acima.map((c) => c!.fornecedor).join(', ')}.` : null
+}
+
 /** Os cartões do lote de dezembro no chat do Financeiro (`fik1`, `sim-fin1`) e todos os `s07-*`. Devolve `true` se tratou. */
-export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: Loja; usuario: UsuarioCfg; permissoes: Permissoes }): boolean {
+export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: Loja; usuario: UsuarioCfg }): boolean {
   if (!cartao.startsWith('s07-') && !CARTOES_DO_LOTE.includes(cartao)) return false
-  const { loja, usuario, permissoes } = ctx
+  const { loja, usuario } = ctx
   const registro = repos.cartoes.obter(cartao)
   const acao: AcaoCartao | undefined = CARTOES_DO_LOTE.includes(cartao) ? loteDoChat() : (registro?.argumentos as unknown as AcaoCartao)
-  if (registro && registro.status !== 'pendente') {
-    loja.toastErro(registro.status === 'cancelado' ? `Cartão cancelado: ${registro.comentario}.` : `Este cartão já foi decidido por ${String(registro.extras?.decidido_por_nome ?? registro.decidido_por)}.`)
-    return true
-  }
-  const admin = usuario.papel === 'administrador'
-  const gestorFin = permissoes.gere.includes('financeiro_escritorio')
-  const alcada = String(registro?.extras?.alcada ?? 'gestor')
-  if (!admin && (alcada === 'administrador' || !gestorFin)) {
-    loja.toastErro(alcada === 'administrador' ? 'Este cartão é do Administrador: você vê, mas quem decide é ele.' : 'Só o Gestor do Financeiro ou o Administrador decide este cartão.')
-    return true
-  }
-  if (acao?.tipo === 'aprovar_contas' && !admin) {
-    const pol = banco.ler('politica_financeira')[0]
-    const acima = acao.ids.map((id) => repos.contasPagar.obter(id)).filter((c) => c && c.valor > (pol?.limite_gestor ?? 5000))
-    if (acima.length) {
-      loja.toastErro(`Acima da sua alçada (${brl(pol?.limite_gestor ?? 5000)}): ${acima.map((c) => c!.fornecedor).join(', ')}. O cartão fica para o Administrador.`)
-      return true
-    }
-  }
   // O lote de dezembro tem dois cartões no chat: decidir um decide o outro.
-  if (CARTOES_DO_LOTE.includes(cartao)) CARTOES_DO_LOTE.forEach((id) => loja.decidir(id, decisao))
+  if (CARTOES_DO_LOTE.includes(cartao)) CARTOES_DO_LOTE.filter((id) => (repos.cartoes.obter(id)?.status ?? 'pendente') === 'pendente').forEach((id) => loja.decidir(id, decisao))
   else loja.decidir(cartao, decisao)
   if (decisao === 'recusar') {
     loja.toast('Recusado. O integrante Financeiro não executa; o item continua como estava.')

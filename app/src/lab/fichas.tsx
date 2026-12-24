@@ -595,6 +595,9 @@ function FichaCartaoEncerrado({ p }: { p: ParamsLab }) {
     ['aprovado', { status: 'aprovado', decidido_por: 'lab-pessoa', decidido_em: '2026-11-18T12:40:00.000Z', extras: { decidido_por_nome: textoDe(p.texto, 1, 'rotulo') } }],
     ['recusado', { status: 'recusado', decidido_por: 'lab-pessoa', decidido_em: '2026-11-17T18:05:00.000Z', extras: { decidido_por_nome: 'Rafael Nunes' } }],
     ['substituido', { status: 'cancelado', extras: { substituido_por: 'lab-novo' } }],
+    // A validade passou e o estado ainda diz pendente; e o cartão que espera outra pessoa.
+    ['vencido', { status: 'pendente', expira_em: '2026-11-15T12:00:00.000Z' }],
+    ['de-outra-pessoa', { status: 'pendente', pode_aprovar: [textoDe(p.texto, 1, 'rotulo')] }],
   ]
   return (
     <div className="flex max-w-xl flex-col gap-4">
@@ -718,7 +721,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'linha-do-tempo', nome: 'Linha do tempo', grupo: 'Dados visuais', descricao: 'LinhaDoTempo num widget.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinhaDoTempo p={p} /> },
   { id: 'chat', nome: 'Bolha e campo de chat', grupo: 'Dados visuais', descricao: 'BolhaChat numa área que rola e o CampoChat.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaChat p={p} /> },
   { id: 'cartoes-chat', nome: 'Cartões do chat', grupo: 'Dados visuais', descricao: 'CartaoAprovacao com prazo curto e longo (o prazo desce de linha em vez de sair do cartão) e ProgressoTrabalho andando e pronto (título em até duas linhas).', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartoesChat p={p} /> },
-  { id: 'cartao-encerrado', nome: 'Cartão encerrado', grupo: 'Dados visuais', descricao: 'CartaoAprovacao que já não espera ninguém: cancelado (com o motivo), vencido, decidido por outra pessoa (quem e quando) e trocado por outro (com o caminho para o novo). Sem botões de decisão, em qualquer lugar onde apareça.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartaoEncerrado p={p} /> },
+  { id: 'cartao-encerrado', nome: 'Cartão encerrado', grupo: 'Dados visuais', descricao: 'CartaoAprovacao que já não espera ninguém: cancelado (com o motivo), vencido, decidido por outra pessoa (quem e quando) e trocado por outro (com o caminho para o novo), com a validade passada ou à espera de outra pessoa. Sem botões de decisão, em qualquer lugar onde apareça.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartaoEncerrado p={p} /> },
   { id: 'avatares', nome: 'Avatar, orb e integrantes', grupo: 'Dados visuais', descricao: 'Avatar, Orb nos tamanhos e ListaIntegrantes.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaAvatares p={p} /> },
   { id: 'rolagem', nome: 'Área de rolagem', grupo: 'Rolagem', descricao: 'AreaRolagem vertical, horizontal e tabela com cabeçalho fixo: o esmaecido aparece só do lado em que há mais conteúdo.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaRolagem p={p} /> },
   {

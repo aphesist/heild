@@ -2,6 +2,7 @@ import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, ChartBarIcon, CheckCi
 import { useMemo, useState, type ReactNode } from 'react'
 import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
+import { useDecisoesDaPessoa } from '@/ambiente/quem-decide'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -155,7 +156,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   }
 
   const efeitos = useEfeitosCartao()
-  const pendentesDecisao = avisos.filter((a) => a.decisao && !(a.cartaoChat && loja.estado.decisoes[a.cartaoChat]))
+  const decisoes = useDecisoesDaPessoa()
+  const pendentesDecisao = avisos.filter((a) => a.decisao && !(a.cartaoChat && decisoes[a.cartaoChat]))
   const linha = eventos
     .filter((e) => e.visivel_na_linha_do_tempo !== false && (!clienteId || e.cliente_id === clienteId))
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))

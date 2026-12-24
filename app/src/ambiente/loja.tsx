@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { ConversaCrm, ItemConversa, StatusConversa } from '@/dados/crm'
 import { visivelAoCliente, type Documento } from '@/dados/arquivos'
 import { emissorDe, type NotaEmitida } from '@/dados/servicos-extras'
@@ -6,6 +6,7 @@ import * as exemplo from '@/dados/exemplo'
 import type { Cartao, Cliente as ClienteTela, Mensagem, Tarefa } from '@/dados/tipos'
 import type { UsuarioCfg } from '@/dados/configuracoes'
 import { fichas, type FichaCliente } from './clientes'
+import { linhaDoChat, vencido } from './cartoes-aprovacao'
 import { type ContaBpo, lotesBpo } from '@/dados/bpo'
 import { duracaoEscrita } from '@/lib/escrita'
 import { NOME_TRIAGEM } from '@/telas/crm/numero-unico/triagem'
@@ -38,7 +39,7 @@ import {
   trabalhoParaTela,
   type Consulta,
 } from '@/nucleo/mapeadores'
-import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
+import { contextoSistema, ErroPermissao, ErroRegra, idDoAtor, type Contexto } from '@/nucleo/permissoes'
 import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
@@ -285,15 +286,36 @@ function atualizarEscritorio(patch: (e: Escritorio) => Partial<Escritorio>) {
   if (e) repos.escritorios.atualizar(e.id, patch(e))
 }
 
+/** As linhas que faltam aos cartões da mensagem: não existe cartão com decisão sem linha em `cartao_aprovacao`. */
+function linhasDaMensagem(conversa: string, msg: Mensagem, criado_em = agora(), dono = idDoAtor(contextoAtual().ator)) {
+  if (msg.pendente || !msg.cartoes?.length) return []
+  const doTime = conversa.startsWith('time:')
+  const setor = (doTime && exemplo.integrantes.find((i) => i.id === conversa.slice(5))?.setor) || (msg.autor.tipo === 'integrante' ? msg.autor.setor : 'geral')
+  return msg.cartoes.flatMap((c) => {
+    if ((c.tipo !== 'aprovacao' && c.tipo !== 'aviso') || banco.obter('cartao_aprovacao', c.id)) return []
+    // Na conversa com o Assistente, o cartão é de quem conversou.
+    const linha = linhaDoChat(c, { conversa, setor, dono: doTime ? null : dono }, banco.ler('cliente'))
+    return linha ? [linhaNova('cartao_aprovacao', { ...linha, criado_em })] : []
+  })
+}
+
 function ajustarMensagemIntegrante(sessao: string, id: string, patch: Partial<Mensagem>) {
   const r = banco.obter('mensagem_integrante', id)
   if (!r || r.sessao_chave !== sessao) return
   const msg = { ...mensagemModeloParaTela(r), ...patch }
-  banco.transacao((tx) => tx.gravar('mensagem_integrante', { ...r, corpo: msg.texto, extras: { ...r.extras, mensagem: msg }, atualizado_em: agora() }))
+  const linhas = linhasDaMensagem(sessao, msg)
+  banco.transacao((tx) => {
+    tx.gravar('mensagem_integrante', { ...r, corpo: msg.texto, extras: { ...r.extras, mensagem: msg }, atualizado_em: agora() })
+    for (const l of linhas) tx.gravar('cartao_aprovacao', l)
+  })
 }
 
 function gravarMensagemIntegrante(sessao: string, msg: Mensagem) {
-  banco.transacao((tx) => tx.gravar('mensagem_integrante', linhaNova('mensagem_integrante', mensagemTelaParaModelo(sessao, msg, maiorOrdem('mensagem_integrante')))))
+  const linhas = linhasDaMensagem(sessao, msg)
+  banco.transacao((tx) => {
+    tx.gravar('mensagem_integrante', linhaNova('mensagem_integrante', mensagemTelaParaModelo(sessao, msg, maiorOrdem('mensagem_integrante'))))
+    for (const l of linhas) tx.gravar('cartao_aprovacao', l)
+  })
 }
 
 function aplicar(a: Acao): void {
@@ -637,6 +659,13 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     }
     return porSessao
   }, [tMsgIntegrante])
+  // As conversas que já vieram prontas (a semente, o banco guardado antes, a troca do contratado) ganham a linha aqui.
+  // Com o banco no servidor, quem cria a linha é ele: a que falta pode só não ser desta pessoa.
+  useLayoutEffect(() => {
+    if (banco.estado !== 'pronto' || banco.adaptador.nome === 'supabase') return
+    const faltam = new Map(tMsgIntegrante.flatMap((m) => linhasDaMensagem(m.sessao_chave, mensagemModeloParaTela(m), m.criado_em, null)).map((l) => [l.id, l]))
+    if (faltam.size) banco.transacao((tx) => faltam.forEach((l) => tx.gravar('cartao_aprovacao', l)))
+  }, [tMsgIntegrante])
   const conversasTime = useMemo(() => {
     const r: Record<string, Mensagem[]> = {}
     for (const [k, v] of Object.entries(mensagensDeSessao)) if (k.startsWith('time:')) r[k.slice(5)] = v
@@ -657,7 +686,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
         .filter((e) => e.nome === 'atividade.registrar')
         .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
         .map((e) => ({ id: e.id, quando: horaCurta(e.criado_em), ator: e.ator_nome ?? '', texto: e.texto })),
-      decisoes: Object.fromEntries(tCartao.filter((c) => c.decidido_em || c.status !== 'pendente').map((c) => [c.id, String(c.extras?.decisao_texto ?? (c.status === 'recusado' ? 'recusar' : c.status === 'cancelado' || c.status === 'expirado' ? c.status : 'aprovar'))])),
+      decisoes: Object.fromEntries(tCartao.filter((c) => c.decidido_em || c.status !== 'pendente' || vencido(c)).map((c) => [c.id, String(c.extras?.decisao_texto ?? (c.status === 'recusado' ? 'recusar' : c.status === 'cancelado' ? 'cancelado' : c.status === 'expirado' || c.status === 'pendente' ? 'expirado' : 'aprovar'))])),
       bpoModulo: tAssinatura[0]?.modulos.includes('bpo') ?? false,
       cenario: escritorio?.configuracao.cenario ?? 'contabil_bpo',
       custoPorPacote: !!escritorio?.configuracao.custo_por_pacote,

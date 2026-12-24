@@ -5,11 +5,12 @@ import { useEfeitosS03 } from '@/telas/painel/s03/cartoes'
 import { decidirCartaoFin } from '@/telas/financeiro/cartoes'
 import { efeitoCartaoS02 } from './agente-s02'
 import { aplicarEfeitoS04, CHAVE_APRENDIZADOS, type Aprendizado } from '@/telas/tarefas/cartoes'
+import { banco } from '@/nucleo/banco'
 import { repos } from '@/nucleo/repositorios'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
-import type { SetorIntegrante } from '@/theme/tipos'
 import { efeitoS09 } from './efeitos-s09'
-import { fimDaLinha } from './cartoes-aprovacao'
+import { esperaDecisao, fimDaLinha, setorDaLinha } from './cartoes-aprovacao'
+import { naoDecide } from './quem-decide'
 import { enviarDoCartao, semDestino } from './envios'
 import './envios-fixos'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
@@ -20,8 +21,6 @@ import { efeitoCartaoCrm, envioTravado } from '@/telas/crm/numero-unico/motor'
 export interface OpcoesDecisao {
   /** Comentário opcional de quem decidiu: fica no cartão e vira lição do integrante. */
   comentario?: string
-  /** Setor do integrante que pediu, para o cartão que só existe no chat (o do banco já guarda). */
-  setor?: string
 }
 
 /**
@@ -40,11 +39,11 @@ export function useEfeitosCartao() {
   return (cartao: string, decisao: string, op: OpcoesDecisao = {}) => {
     const comentario = op.comentario?.trim() || undefined
     executar(cartao, decisao, comentario)
-    if (comentario) guardarComentario(cartao, decisao, comentario, op.setor)
+    if (comentario) guardarComentario(cartao, decisao, comentario)
   }
 
   /** Grava o comentário no cartão decidido e o transforma em lição (o S04 já guarda o da recusa e o da edição). */
-  function guardarComentario(cartao: string, decisao: string, comentario: string, setorDoChat?: string) {
+  function guardarComentario(cartao: string, decisao: string, comentario: string) {
     const c = repos.cartoes.obter(cartao)
     // A alçada pode ter barrado a decisão (Financeiro): sem decisão, não há o que comentar.
     if (!c?.decidido_em) return
@@ -54,20 +53,23 @@ export function useEfeitosCartao() {
       // O comentário é complemento: a decisão já valeu.
     }
     if (cartao.startsWith('s04-') && decisao !== 'aprovar') return
-    const setor = String(c.extras?.setor ?? setorDoChat ?? 'geral')
+    const setor = setorDaLinha(c)
     const texto = decisao === 'recusar' ? `Recusado: ${comentario}` : decisao === 'editar_e_aprovar' ? `Corrigido antes de aprovar: ${comentario}` : `Aprovado, com a observação: ${comentario}`
     const lista = (repos.telas.obter(CHAVE_APRENDIZADOS)?.valor as Aprendizado[] | undefined) ?? []
-    const licao: Aprendizado = { integrante: String(c.extras?.integrante ?? rotuloSetorCurto[setor as SetorIntegrante] ?? setor), setor, acao: String(c.extras?.acao ?? (c.argumentos as { tipo?: string })?.tipo ?? c.ferramenta), texto, quando: new Date().toISOString(), por: usuario.nome }
+    const licao: Aprendizado = { integrante: String(c.extras?.integrante ?? rotuloSetorCurto[setor]), setor, acao: String(c.extras?.acao ?? (c.argumentos as { tipo?: string })?.tipo ?? c.ferramenta), texto, quando: new Date().toISOString(), por: usuario.nome }
     repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, licao], [])
   }
 
   function executar(cartao: string, decisao: string, comentario?: string) {
     // O clique que chega depois do fim (a conversa já estava aberta) não faz nada, e diz por quê.
     const linha = repos.cartoes.obter(cartao)
-    if (linha && linha.status !== 'pendente') return loja.toastErro(`${fimDaLinha(linha, usuario)?.texto ?? 'Você já decidiu este cartão'}.`)
+    if (!linha && banco.estado === 'pronto') return loja.toastErro('Este cartão saiu da fila de aprovações: nada foi feito.')
+    if (linha && !esperaDecisao(linha)) return loja.toastErro(`${fimDaLinha(linha, usuario)?.texto ?? 'Você já decidiu este cartão'}.`)
+    const barrado = linha && naoDecide(linha, usuario, permissoes.gere)
+    if (barrado) return loja.toastErro(barrado)
     if (semDestino(loja, cartao, decisao)) return // o que vai a cliente sem endereço não passa, de onde quer que se aprove
-    // S07: cartões do Financeiro (s07-* e o lote fik1) conferem a alçada e executam pelas entidades.
-    if (decidirCartaoFin(cartao, decisao, { loja, usuario, permissoes })) return
+    // S07: cartões do Financeiro (s07-* e o lote fik1) executam pelas entidades.
+    if (decidirCartaoFin(cartao, decisao, { loja, usuario })) return
     if (envioTravado(loja, cartao, decisao)) return // CRM: remetente do e-mail por confirmar
     loja.decidir(cartao, decisao)
     if (efeitosS03(cartao, decisao)) return // S03

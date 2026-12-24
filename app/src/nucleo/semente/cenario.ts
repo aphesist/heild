@@ -245,6 +245,12 @@ function clonar<T>(item: T, k: number): T {
   if (!item || typeof item !== 'object') return item
   const c: Record<string, unknown> = { ...(item as Record<string, unknown>) }
   for (const chave of ['id', 'codigo', 'chave']) if (typeof c[chave] === 'string') c[chave] = `${c[chave]}~${k}`
+  // A mensagem guarda nela o item que a tela desenha: o do clone também ganha o número dele.
+  const extras = c.extras as Record<string, unknown> | undefined
+  for (const dentro of ['item', 'mensagem']) {
+    const x = extras?.[dentro] as { id?: unknown } | undefined
+    if (typeof x?.id === 'string') c.extras = { ...extras, [dentro]: { ...x, id: `${x.id}~${k}` } }
+  }
   return c as T
 }
 

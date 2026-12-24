@@ -1,3 +1,4 @@
+import { esperaDecisao } from '@/ambiente/cartoes-aprovacao'
 import { useMemo } from 'react'
 import { atividade, nomeCurtoAtividade } from '@/dados/atividades-s04'
 import type { Cliente as ClienteE, Id, StatusTarefa, Tarefa as TarefaE } from '@/nucleo/modelo/entidades'
@@ -56,7 +57,7 @@ export const atrasadaE = (t: TarefaE) => !['concluida', 'cancelada'].includes(t.
 export const diasEntre = (de: string, ate: string) => Math.round((new Date(`${ate.slice(0, 10)}T12:00:00`).getTime() - new Date(`${de.slice(0, 10)}T12:00:00`).getTime()) / 86400000)
 /** Dias no status atual (a semente começa no "hoje" da demonstração). */
 export const diasNoStatus = (t: TarefaE) => Math.max(0, Number(t.extras?.dias_aguardando ?? 0) || diasEntre(t.status_desde ?? HOJE_ISO, HOJE_ISO))
-export const cartaoPendenteE = (t: TarefaE) => !!t.extras?.cartao_pendente || repos.cartoes.listar((c) => c.status === 'pendente' && c.extras?.tarefa_id === t.id).length > 0
+export const cartaoPendenteE = (t: TarefaE) => !!t.extras?.cartao_pendente || repos.cartoes.listar((c) => esperaDecisao(c) && c.extras?.tarefa_id === t.id).length > 0
 
 export const rotuloOrigem: Record<TarefaE['origem'], string> = {
   obrigacao: 'obrigação',

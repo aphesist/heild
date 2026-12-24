@@ -17,6 +17,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja, useNavegacao, usePersistente, type Destino, type Toast } from './loja'
+import { useDecisoesDaPessoa } from './quem-decide'
 import { useSessao } from './sessao'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useMedia } from '@/hooks/useMedia'
@@ -277,7 +278,8 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
       setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
     })
   }
-  /** Cartão pendente no chat do integrante que publicou o aviso (o mesmo registro: decidir aqui vale lá). */
+  const decisoes = useDecisoesDaPessoa()
+  /** Cartão que a pessoa decide, no chat do integrante que publicou o aviso (o mesmo registro: decidir aqui vale lá). */
   const cartaoDe = (n: Notificacao) => {
     if (n.categoria !== 'aprovacao') return null
     const destino = n.acao as { integrante?: string } | null
@@ -285,8 +287,8 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
     const msgs = doIntegrante ? (loja.conversasTime[doIntegrante] ?? []) : []
     // O aviso de um cartão leva a ele, e não a outro do mesmo integrante: encerrado, o aviso fica sem botão.
     const dele = msgs.flatMap((m) => m.cartoes ?? []).filter((c) => c.tipo === 'aprovacao' && c.resumo === n.titulo)
-    if (dele.length && dele.every((c) => loja.estado.decisoes[c.id])) return null
-    for (const m of [...msgs].reverse()) for (const c of m.cartoes ?? []) if (c.tipo === 'aprovacao' && (!dele.length || dele.includes(c)) && !loja.estado.decisoes[c.id]) return { cartao: c, integrante: doIntegrante! }
+    if (dele.length && dele.every((c) => decisoes[c.id])) return null
+    for (const m of [...msgs].reverse()) for (const c of m.cartoes ?? []) if (c.tipo === 'aprovacao' && (!dele.length || dele.includes(c)) && !decisoes[c.id]) return { cartao: c, integrante: doIntegrante! }
     return null
   }
   const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome

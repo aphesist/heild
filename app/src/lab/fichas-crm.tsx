@@ -234,7 +234,6 @@ function FichaCentralEnvios({ p }: { p: ParamsLab }) {
     return {
       setor: i % 3 === 2 ? 'dp' : 'fiscal',
       clienteId: null,
-      origem: 'banco',
       corrigido: false,
       cartao: {
         tipo: 'aprovacao',

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArchiveIcon, CheckIcon, LockSimpleIcon, RobotIcon, TimerIcon } from '@phosphor-icons/react'
-import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
+import { abrirAprovacoes, esperaDecisao } from '@/ambiente/cartoes-aprovacao'
+import { naoDecide } from '@/ambiente/quem-decide'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -168,11 +169,10 @@ export function HistoricoPerfil({ clienteId, titulo, onFechar }: { clienteId?: s
 /** Cartões do integrante do setor ainda pendentes, no topo das ações (03, 5 E); a decisão é na central, com o cartão inteiro à vista. */
 export function CartoesPendentes({ setor, clienteId }: { setor: SetorIntegrante; clienteId?: string }) {
   const cartoes = useTabela('cartao_aprovacao')
-  const { usuario } = useSessao()
-  const pendentes = cartoes.filter((c) => c.status === 'pendente' && c.id.startsWith('s02-') && c.extras?.setor === setor && (!clienteId || !c.extras?.cliente_id || c.extras.cliente_id === clienteId))
+  const { usuario, permissoes } = useSessao()
+  const pendentes = cartoes.filter((c) => esperaDecisao(c) && c.id.startsWith('s02-') && c.extras?.setor === setor && (!clienteId || !c.extras?.cliente_id || c.extras.cliente_id === clienteId))
   if (!pendentes.length) return null
-  // Quem pode aprovar: o cartão diz (pode_aprovar); vazio = quem tem o setor (a regra fina fica na decisão).
-  const decide = (c: (typeof cartoes)[number]) => !c.pode_aprovar.length || c.pode_aprovar.includes(usuario.id)
+  const decide = (c: (typeof cartoes)[number]) => !naoDecide(c, usuario, permissoes.gere)
   return (
     <ul className="flex flex-col gap-1.5">
       {pendentes.slice(0, 3).map((c) => (

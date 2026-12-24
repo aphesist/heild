@@ -1,7 +1,8 @@
 import { CheckIcon, XIcon } from '@phosphor-icons/react'
-import { argumentosDaLinha, expiraDaLinha, podeAprovarCartao, setorDaLinha } from '@/ambiente/cartoes-aprovacao'
+import { argumentosDaLinha, esperaDecisao, expiraDaLinha, vencido } from '@/ambiente/cartoes-aprovacao'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useLoja } from '@/ambiente/loja'
+import { naoDecide } from '@/ambiente/quem-decide'
 import { useSessao } from '@/ambiente/sessao'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
@@ -16,7 +17,7 @@ import { usePerguntas } from './usePerguntas'
 /** O cartão de um envio (A.11): os valores mudam no lugar, a mensagem acompanha e aprovar manda. Peça pura. */
 export function CartaoEnvioVista({ linha, aoCliente, nomeCliente, podeDecidir, onDecidir, className }: { linha: LinhaCartao; /** O que sai; com `falta`, mostra o envio sem oferecer a aprovação. */ aoCliente?: AoCliente; nomeCliente: (id: string) => string | undefined; podeDecidir: boolean; onDecidir: (d: 'aprovar' | 'recusar' | 'editar_e_aprovar', comentario?: string) => void; className?: string }) {
   const exibidos = argumentosDaLinha(linha, nomeCliente)
-  const pendente = linha.status === 'pendente'
+  const pendente = esperaDecisao(linha)
   const travado = aoCliente?.falta
   const decide = pendente && podeDecidir && !travado
   return (
@@ -33,8 +34,8 @@ export function CartaoEnvioVista({ linha, aoCliente, nomeCliente, podeDecidir, o
             <Badge variant="outline">
               <XIcon /> recusado: nada foi enviado
             </Badge>
-          ) : linha.status === 'expirado' || linha.status === 'cancelado' ? (
-            <Badge variant="outline">{linha.status === 'expirado' ? 'passou do prazo' : 'cancelado'}: nada foi enviado</Badge>
+          ) : linha.status === 'expirado' || linha.status === 'cancelado' || vencido(linha) ? (
+            <Badge variant="outline">{linha.status === 'cancelado' ? 'cancelado' : 'passou do prazo'}: nada foi enviado</Badge>
           ) : (
             <Badge variant="sucesso">
               <CheckIcon /> aprovado e enviado
@@ -59,7 +60,7 @@ export function CartaoEnvio({ id }: { id: string }) {
       linha={linha}
       aoCliente={aoClienteDoCartao(linha)}
       nomeCliente={(k) => loja.clientes.find((c) => c.id === k)?.nome}
-      podeDecidir={podeAprovarCartao({ pode_aprovar: linha.pode_aprovar, setor: setorDaLinha(linha) }, usuario, permissoes.gere)}
+      podeDecidir={!naoDecide(linha, usuario, permissoes.gere)}
       onDecidir={(d, comentario) => {
         try {
           efeitos(id, d, { comentario })

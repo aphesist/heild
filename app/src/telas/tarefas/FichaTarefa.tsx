@@ -22,6 +22,7 @@ import {
   WarningIcon,
   WrenchIcon,
 } from '@phosphor-icons/react'
+import { esperaDecisao, vencido } from '@/ambiente/cartoes-aprovacao'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEnvioDireto } from '@/ambiente/envio-direto'
 import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
@@ -156,7 +157,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const sessoes = sessoesDia.filter((s) => s.cliente === cliente && s.atividade === t.atividade_id)
   const fatura = faturas.find(faturaAberta)
   const integranteId = repos.integrantes.listar((i) => i.setor === setor && i.tipo !== 'criado_pelo_usuario')[0]?.id ?? `i-${setor}`
-  const cartaoPendenteLegado = !!t.extras?.cartao_pendente && !cartoes.some((c) => c.status === 'pendente')
+  const cartaoPendenteLegado = !!t.extras?.cartao_pendente && !cartoes.some(esperaDecisao)
   const ir = (d: Destino) => {
     onFechar()
     nav.irPara(d)
@@ -253,7 +254,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
 
   const lista = checklistDe(t)
   // Quem espera decisão vem primeiro; os decididos ficam depois, na ordem em que nasceram.
-  const cartoesEmOrdem = [...cartoes].sort((a, b) => Number(b.status === 'pendente') - Number(a.status === 'pendente'))
+  const cartoesEmOrdem = [...cartoes].sort((a, b) => Number(esperaDecisao(b)) - Number(esperaDecisao(a)))
   const nomesChecklist = (t.extras?.checklist_nomes as Record<number, string> | undefined) ?? {}
   const tokens = Number(t.extras?.tokens ?? (t.responsavel_tipo === 'integrante' ? 3100 : 0))
 
@@ -292,7 +293,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <span className="text-muted-foreground text-xs">
             {rotuloStatusLongo[t.status]} há {diasNoStatus(t)} {diasNoStatus(t) === 1 ? 'dia' : 'dias'}
           </span>
-          {cartoes.some((c) => c.status === 'pendente') || cartaoPendenteLegado ? <Badge variant="destaque">cartão aguardando aprovação</Badge> : null}
+          {cartoes.some(esperaDecisao) || cartaoPendenteLegado ? <Badge variant="destaque">cartão aguardando aprovação</Badge> : null}
           {!!t.extras?.servico_extra && (
             <Badge variant="outline">
               <CurrencyCircleDollarIcon /> serviço extra
@@ -566,7 +567,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
               argumentos={(c.extras?.argumentos_editados as Record<string, string>) ?? (c.argumentos as Record<string, string>)}
               pedidoPor={`integrante ${String(c.extras?.integrante ?? '')}`}
               expira={String(c.extras?.expira ?? '')}
-              status={c.status}
+              status={c.status === 'pendente' && vencido(c) ? 'expirado' : c.status}
               decididoPor={c.extras?.decidido_por_nome as string | undefined}
               comentario={c.comentario}
               pode={c.pode_aprovar.includes(usuario.id) || usuario.papel === 'administrador'}
