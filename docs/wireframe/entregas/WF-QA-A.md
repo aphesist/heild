@@ -118,6 +118,8 @@ Dezesseis pontos, todos fechados, cada um com a regra ou o teste que pega a clas
 | 15 | Quando o esmaecido é cobrado | escrito, com o porquê, em [UI_LAB_QA.md](../UI_LAB_QA.md) | |
 | 16 | Tempo interno podia ser faturável | interruptor travado com o motivo; o repositório grava `false` | `s06b-lancamento-manual.cjs` |
 
+**Mais um, da coordenação (achado pela BE-E7A).** A margem de um mês já fechado mudava quando se definia um custo-hora novo. Mês fechado passa a usar o custo-hora fotografado no fechamento, e o detalhe mostra o que entrou na conta, também no BPO. `s06-timesheet.cjs` confere os dois meses, o fechado e o aberto.
+
 **Prova de que as regras pegam o defeito.** Rodadas contra o build do `c9f607e1`:
 
 - `qa-edicao.cjs` em Tarefas, Timesheet, CRM › Números e Tema: 36 de 52 casos falham (parte é o trabalho de fundo do time gravando junto, que só o código novo sabe parar). No código novo, 0.
@@ -139,15 +141,36 @@ Dezesseis pontos, todos fechados, cada um com a regra ou o teste que pega a clas
 - "(NaN%)" na margem do cliente com honorário zero (Timesheet › Rentabilidade): sem honorário, só o valor. A mesma divisão por zero saiu de Leads e Comunicados.
 - Na ficha da tarefa a 1080, o corte caía no vazio entre o formulário e o checklist: sem linha de lista por perto, a área recua até o texto mais próximo.
 - Quatro exemplos do Lab descumpriam a regra que ensinam ("célula(s)", linha de altura fixa com texto longo, coluna que levava o dado junto): 315 achados, consertados na ficha. O "célula(s)." mostrou um furo na `regra-plural.cjs`, que não olhava palavra antes do ponto final.
+- **A conversa interna abria na mensagem mais antiga.** Agora abre na última, acompanha a nova e não puxa quem subiu para reler (`hooks/useConversaNoFim.ts`). Regra nova `conversa-no-topo` e teste no `s05-crm-interna.cjs`.
+- O recuo do corte puxava para cima o que vinha embaixo da área: no Time, o campo subia 31px e o botão Chat cobria "Ver o primeiro"; o mesmo no chat interno e na legenda da matriz da Gestão. Conversa não recua mais, e nas outras áreas o rodapé fica onde estava. A regra `vao` passou a medir isso (13 casos no código anterior, 0 agora).
+- Widget sem nenhuma linha à vista: com letra grande, o título, a ação e o "Ver tudo" tomavam o cartão inteiro ("Obrigações do setor", 1px de conteúdo). A grade garante ao menos uma linha; regra nova `corpo-sem-linha` (10 casos no código anterior, 0 agora).
 - "CON-002" partido em dois no calendário da semana, com mais de cem tarefas no dia: a quantidade desce, o código fica inteiro.
 
 ## Contagem
 
 ### Rodada final, depois da leitura independente
 
-No código `facbd776`: 500 casos por variante, em 390, 768, 1024, **1080** e 1440, nas variantes demo, escuro, `cen:i0`, **`cen:i1`**, `cen:i200`, `cen:i15.tl.ve` e `cen:i50.ts:escuro`. As telas são medidas no build do `deddd65f`; depois dele só mudaram dois arquivos de fichas do Lab e o script do plural.
+No código `8a8cc9af`: 500 casos por variante, em 390, 768, 1024, **1080** e 1440, nas variantes demo, escuro, `cen:i0`, **`cen:i1`**, `cen:i200`, `cen:i15.tl.ve` e `cen:i50.ts:escuro`.
 
-**Em medição:** a contagem por módulo e a do Lab inteiro entram aqui quando a rodada terminar.
+| Módulo | Rotas | Casos | Achados |
+| --- | --- | --- | --- |
+| Início | 3 | 105 | 0 |
+| Painel | 16 | 560 | 0 |
+| Tarefas e trilhas | 4 | 140 | 0 |
+| Timesheet | 13 | 430 | 0 |
+| Comunicação interna | 4 | 140 | 0 |
+| CRM | 4 | 140 | 0 |
+| Financeiro | 7 | 245 | 0 |
+| BPO | 13 | 455 | 0 |
+| BPO entre escritórios | 18 | 540 | 0 |
+| Arquivos | 2 | 70 | 0 |
+| Configurações | 8 | 280 | 0 |
+| App do cliente | 8 | 280 | 0 |
+| **Total** | **100** | **3.385** | **0** |
+
+As 100 rotas foram medidas no `97812916`; o `8a8cc9af` só muda a grade de widgets (e o Lab), então nele se repetiram as rotas que a usam (Início e Painel, 805 casos nas mesmas larguras e variantes, 0 achados), o Lab inteiro, `qa-edicao.cjs`, `qa-grade.cjs`, `kit-comum.cjs` e sete roteiros da suíte.
+
+Com 0 itens são 385 casos: sem contratante não existe a frente "Contratantes" (90) e, sem tempo lançado, 25 passos do Timesheet também não. Lab: 4.184 casos, 0 achados. **Casos sem medir: 0.** Nenhum erro de JavaScript.
 
 ### Rodada anterior, na junção
 
@@ -190,14 +213,14 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 ## Testes
 
-No modo local, sem `.env.local`, no build do `deddd65f`:
+No modo local, sem `.env.local`, no build do `97812916` (o que o `8a8cc9af` alcança rodou de novo nele, como dito acima):
 
-- `npm run build` com as regras de rolagem, raios, plural e corte livre, e typecheck: certos (também no `facbd776`).
+- `npm run build` com as regras de rolagem, raios, plural e corte livre, e typecheck: certos.
 - Suíte completa verde, 21 de 21: `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c` (no servidor de desenvolvimento), `s09d` e `qa-financeiro-bpo`.
 - `qa-edicao.cjs`: 612 casos, 0 com falha. Passa por todos os valores editáveis do sistema: editar, desfazer, sair, voltar. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
 - `prova-de-data.cjs`: telas iguais com o relógio da máquina em 15/06/2027.
 
-Não repetido na rodada final: a frente de widgets (cada widget em todos os tamanhos e estados), medida antes da junção.
+Não repetido na rodada final: a frente de widgets (cada widget em todos os tamanhos e estados), medida antes da junção. Ela ainda não passou pelas regras novas, pela largura 1080 nem pelo último conserto da grade.
 
 ## Arquivos compartilhados tocados
 
@@ -222,6 +245,7 @@ Não repetido na rodada final: a frente de widgets (cada widget em todos os tama
 | `nucleo/semente/cenario.ts`, `nucleo/semente/cenarios/*` | cenários de volume |
 | `scripts/lib/{detector,rotas-qa}.cjs`, `ui-lab-qa.cjs`, `qa-edicao.cjs`, `qa-grade.cjs` (novo) | QA |
 | `nucleo/banco/{banco,diario}.ts`, `nucleo/repositorios/{desfazer,index,repositorio,s06-timesheet}.ts`, `ambiente/loja.tsx`, `components/kit/permissao.tsx` | Desfazer devolve a linha de antes (seção 7, itens 1, 2 e 7); tempo interno nunca faturável (item 16) |
+| `lib/esmaecer-rolagem.ts`, `components/ui/area-rolagem.tsx`, `hooks/useConversaNoFim.ts` (novo), `telas/{ModuloTela,AssistenteTela}.tsx`, `telas/crm/ConversasTela.tsx` | conversa sem recuo e rodapé no lugar (seção 7) |
 | `lib/plural.ts` (novo), `package.json`, `scripts/regra-{plural,corte-livre}.cjs` (novos) | plural e corte livre barrados no build (itens 10 e 11) |
 | `components/compostos/prazo-legal.tsx` (novo) | uma confirmação só para passar do prazo legal (item 8) |
 | `components/compostos/calendario.tsx`, `App.tsx`, `telas/TimeTela.tsx`, `telas/raio-x/RaioXTela.tsx` | o que as regras novas acharam (seção 7) |

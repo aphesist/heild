@@ -279,7 +279,7 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 **Rodada final, com todas as trilhas juntas** (código `3303e3fa`): todas as 100 rotas, quatro larguras e seis variantes, 2.308 casos, 0 achados; Lab, 3.724 casos, 0. A contagem por módulo está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md).
 
-**Depois da leitura independente** (código `facbd776`): as 100 rotas em cinco larguras, já com 1080, e sete variantes, já com um item, e o Lab inteiro: em medição. `qa-edicao.cjs`: 612 casos, 0. As regras que nasceram dela estão em [UI_LAB_QA.md](UI_LAB_QA.md).
+**Depois da leitura independente** (código `8a8cc9af`): as 100 rotas em cinco larguras, já com 1080, e sete variantes, já com um item, 3.385 casos, 0 achados; Lab, 4.184 casos, 0; `qa-edicao.cjs`, 612 casos, 0. As regras que nasceram dela estão em [UI_LAB_QA.md](UI_LAB_QA.md).
 
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
