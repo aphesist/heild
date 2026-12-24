@@ -20,6 +20,7 @@ import { REPETIR_A_SEMENTE, semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
+import { ChaveIdempotencia, encerrarPedido, EntradaEncerrarPedido } from './executor/chaves.ts'
 import { executar, traduzir } from './executor/executor.ts'
 import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from './executor/aprovacao.ts'
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
@@ -81,7 +82,6 @@ export function semChave(url: string) {
 }
 const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
 
-const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
 export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: string) => void }; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
   exigirSegredos()
@@ -296,6 +296,14 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
+  })
+
+  // A tela perdeu a resposta de uma decisão, que não se repete: pergunta pela chave se ela gravou.
+  app.post('/v1/pedidos/encerrar', async (req) => {
+    const s = await sessao(req)
+    const corpo = EntradaEncerrarPedido.safeParse(req.body)
+    if (!corpo.success) throw erroDeEntrada(corpo.error.issues)
+    return { resultado: 'ok', dados: await encerrarPedido(sql, s, corpo.data.chave) }
   })
 
   /* ---------- Ferramentas tipadas (agentes, MCP na B2, integradores) ---------- */

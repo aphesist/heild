@@ -121,3 +121,60 @@ describe('idempotência obrigatória', () => {
     expect(t.titulo).toBe('Conferir guia')
   })
 })
+
+describe('a resposta se perdeu: a chave diz se o pedido gravou', () => {
+  const encerrar = async (quem: string, k: string) => {
+    const r = await app.inject({ method: 'POST', url: '/v1/pedidos/encerrar', headers: { authorization: `Bearer ${quem}`, 'content-type': 'application/json' }, payload: JSON.stringify({ chave: k }) })
+    return { status: r.statusCode, corpo: r.json() }
+  }
+  const status = async (id: string) => (await banco()`select status from tarefa where escritorio_id = 'esc-horizonte' and id = ${id}`)[0].status
+
+  it('gravou: diz que sim, quantas vezes perguntar, e a repetição devolve a mesma resposta', async () => {
+    const id = await tarefaAberta()
+    const k = chave('gravou')
+    const a = await ferramenta(app, adm, 'tarefa.iniciar', { tarefa_id: id }, { chave: k })
+    for (let i = 0; i < 2; i++) expect(await encerrar(adm, k)).toEqual({ status: 200, corpo: { resultado: 'ok', dados: { gravado: true } } })
+    expect((await ferramenta(app, adm, 'tarefa.iniciar', { tarefa_id: id }, { chave: k })).corpo).toEqual(a.corpo)
+  })
+
+  it('não gravou: diz que não, e o pedido que chega depois com a chave é recusado, sem efeito', async () => {
+    const id = await tarefaAberta()
+    const k = chave('atrasado')
+    expect((await encerrar(adm, k)).corpo.dados).toEqual({ gravado: false })
+    const r = await ferramenta(app, adm, 'tarefa.iniciar', { tarefa_id: id }, { chave: k })
+    expect([r.status, r.corpo.codigo]).toEqual([409, 'CHAVE_REUSADA'])
+    expect(await status(id)).toBe('a_fazer')
+    expect((await encerrar(adm, k)).corpo.dados).toEqual({ gravado: false })
+  })
+
+  it('o pedido foi recusado: não gravou', async () => {
+    const k = chave('recusado')
+    expect((await ferramenta(app, adm, 'tarefa.cancelar', { tarefa_id: 'tk-nao-existe', motivo: 'duplicada' }, { chave: k })).status).toBe(422)
+    expect((await encerrar(adm, k)).corpo.dados).toEqual({ gravado: false })
+  })
+
+  it('o pedido ainda está gravando: não responde que não gravou', async () => {
+    await banco().unsafe(`create function teste_demorar_chave() returns trigger language plpgsql as $$ begin if new.titulo = 'Demora com a chave' then perform pg_sleep(4.2); end if; return new; end $$;
+      create trigger teste_demorar_chave before insert on tarefa for each row execute function teste_demorar_chave()`)
+    try {
+      const k = chave('no-meio')
+      const primeira = ferramenta(app, adm, 'tarefa.criar', { setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Demora com a chave' }, { chave: k })
+      await new Promise((r) => setTimeout(r, 300))
+      const r = await encerrar(adm, k)
+      expect([r.status, r.corpo.codigo]).toEqual([409, 'PEDIDO_EM_ANDAMENTO'])
+      expect((await primeira).status).toBe(200)
+      expect((await encerrar(adm, k)).corpo.dados).toEqual({ gravado: true })
+    } finally {
+      await banco().unsafe('drop function teste_demorar_chave() cascade')
+    }
+  }, 20_000)
+
+  it('a chave de outra pessoa não responde, e a que não serve é recusada', async () => {
+    const [outra] = await banco()`select id from usuario where escritorio_id = 'esc-horizonte' and situacao = 'ativo' and papel <> 'administrador' limit 1`
+    const quem = await entrar(app, { escritorio_id: 'esc-horizonte', usuario_id: outra.id })
+    const k = chave('alheia')
+    await ferramenta(app, adm, 'tarefa.iniciar', { tarefa_id: await tarefaAberta() }, { chave: k })
+    expect(await encerrar(quem, k)).toMatchObject({ status: 422, corpo: { codigo: 'NAO_ENCONTRADO' } })
+    expect((await encerrar(adm, 'curta')).status).toBe(400)
+  })
+})

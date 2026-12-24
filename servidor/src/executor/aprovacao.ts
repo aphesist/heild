@@ -1,4 +1,4 @@
-import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, sha256Hex, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { passouDoTeto, selarCartao } from '@heild/processos'
 import { config } from '../config.ts'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
@@ -8,6 +8,7 @@ import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { assinaturaConfere } from './assinatura.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
+import { ocuparChave } from './chaves.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
 import { aplicar, comoAContaVe, editaveisDoPedido, eventosQueLe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
@@ -66,7 +67,17 @@ export async function decidirCartaoDoExecutor(sql: Sql, s: Sessao, d: DecisaoExe
   const esc = s.claims.escritorio_id
   try {
     if (!chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
-    const r = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, (tx) => decidir(tx, s, d))
+    const r = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, async (tx) => {
+      const hash = sha256Hex(canonizar({ rotulo: 'aprovacao.decidir', entrada: d }))
+      if (!(await ocuparChave(tx, s, chave, 'aprovacao.decidir', hash))) {
+        const [antes] = await tx`select hash_argumentos from idempotencia where escritorio_id = ${esc} and chave = ${chave}`
+        if (antes.hash_argumentos !== hash) throw new ErroApi('CHAVE_REUSADA', { campo: 'Idempotency-Key' })
+      }
+      const feito = await decidir(tx, s, d)
+      // Se foi esta chave que decidiu, quem perder a resposta fica sabendo (`encerrarPedido`). A resposta fica no cartão.
+      if (feito.status === 200 && !feito.repetida) await tx`update idempotencia set status_http = 200 where escritorio_id = ${esc} and chave = ${chave}`
+      return feito
+    })
     const linhas = (r.corpo as { linhas?: Record<string, unknown> } | null)?.linhas
     if (linhas && Object.keys(linhas).some((t) => TABELAS_DO_PERFIL.has(t))) invalidarEscritorio(esc)
     return r

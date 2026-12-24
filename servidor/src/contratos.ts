@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { canonizar, catalogo, ferramentaDoCatalogo, ferramentasTipadas, PedidoOperacao, RespostaErro, RespostaOk, RespostaValidado, sha256Hex, nomeExposto, type FerramentaTipada } from '@heild/dominio'
+import { EntradaEncerrarPedido } from './executor/chaves.ts'
 import { operacoes } from './executor/operacoes.ts'
 // O Timesheet (BE-E7A) registra ferramentas tipadas e operações na carga.
 import './timesheet.ts'
@@ -173,6 +174,7 @@ export function gerarOpenApi() {
       responses: { 200: { description: 'ok' }, ...respostasErro },
     },
   })
+  paths['/v1/pedidos/encerrar'] = postJson('pedidos_encerrar', 'A resposta de um pedido se perdeu: diz, pela Idempotency-Key dele, se gravou (`dados.gravado`). Se não gravou, a chave fica encerrada e o pedido atrasado é recusado. 409 PEDIDO_EM_ANDAMENTO: pergunte de novo em alguns segundos.', EntradaEncerrarPedido)
   paths['/v1/equipe/convidar'] = postJson('equipe_convidar', 'Cria a conta (convidado) com setores, papel e carteira e dá o acesso: convite por e-mail (Supabase Auth) ou código de primeiro acesso de 48 h, devolvido uma vez só ao Administrador.', EntradaConvite)
   paths['/v1/equipe/acesso'] = postJson('equipe_acesso', 'Reenvia o convite por e-mail ou gera outro código (o anterior deixa de valer). Só antes do primeiro acesso.', EntradaAcesso)
   paths['/v1/equipe/acesso/revogar'] = postJson('equipe_acesso_revogar', 'Revoga o código de primeiro acesso ainda não usado.', EntradaRevogar)

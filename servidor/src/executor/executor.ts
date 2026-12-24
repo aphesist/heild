@@ -44,6 +44,7 @@ import { assinarCartao } from './assinatura.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
 import { conferirCliente } from './cliente.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
+import { ocuparChave } from './chaves.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
@@ -101,13 +102,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
     const hashArgumentos = sha256Hex(canonizar({ rotulo: p.rotulo, entrada: p.entradaOriginal }))
     const r = await gravarNoEscritorio(sql, claims, async (tx): Promise<Resultado> => {
       if (p.chave && !p.validarApenas) {
-        const novo = await tx`insert into idempotencia (escritorio_id, chave, ferramenta, hash_argumentos, usuario_id)
-          values (${esc}, ${p.chave}, ${p.rotulo}, ${hashArgumentos}, ${p.sessao.claims.sub}) on conflict do nothing returning chave`.catch((e: { code?: string }) => {
-          // A primeira tentativa ainda não terminou, e pode gravar: quem repete não pode ler uma recusa.
-          if (e.code === '55P03') throw new ErroApi('PEDIDO_EM_ANDAMENTO')
-          throw e
-        })
-        if (!novo.length) {
+        if (!(await ocuparChave(tx, p.sessao, p.chave, p.rotulo, hashArgumentos))) {
           // Já existe: a outra transação terminou (o insert esperou por ela). Mesmo pedido devolve a mesma resposta.
           const [antes] = await tx`select ferramenta, hash_argumentos, status_http, resposta from idempotencia where escritorio_id = ${esc} and chave = ${p.chave}`
           if (antes.hash_argumentos !== hashArgumentos) throw new ErroApi('CHAVE_REUSADA', { campo: 'Idempotency-Key', detalhes: { ferramenta_original: antes.ferramenta } })
