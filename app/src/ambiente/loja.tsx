@@ -406,7 +406,8 @@ function aplicar(a: Acao): void {
       const q = consulta()
       const existente = banco.obter('conversa', a.conversa.id)
       const pessoa = banco.ler('pessoa').find((p) => p.nome === a.conversa.pessoa.nome)
-      const linha = { ...conversaParaModelo(a.conversa, q, pessoa?.id ?? existente?.pessoa_id ?? undefined), ordem: existente?.ordem ?? menorOrdem('conversa') }
+      // O nome só serve à conversa nova: dois contatos podem ter o mesmo, e a de um passaria ao outro.
+      const linha = { ...conversaParaModelo(a.conversa, q, existente?.pessoa_id ?? pessoa?.id), ordem: existente?.ordem ?? menorOrdem('conversa') }
       banco.transacao((tx) => {
         tx.gravar('conversa', existente ? { ...existente, ...linha, atualizado_em: agora() } : linhaNova('conversa', linha))
         a.conversa.itens.forEach((item, i) => {

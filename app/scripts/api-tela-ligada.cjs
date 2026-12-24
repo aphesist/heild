@@ -745,6 +745,10 @@ let pagina = null
   const [{ nome: fernanda }] = await sql`select nome from usuario where escritorio_id = ${ESC} and id = 'u1'`
   const noFio = () => sql`select id, corpo, direcao from mensagem where escritorio_id = ${ESC} and conversa_id = ${fio} order by criado_em, id`
   const jaGravadas = await noFio()
+  // O cadastro tem outro João Batista, de outra empresa: a conversa é deste, e responder não pode passá-la ao outro.
+  const joaoDaC7 = 'pe-c7-jo-o-batista'
+  await sql`update conversa set pessoa_id = ${joaoDaC7} where escritorio_id = ${ESC} and id = ${fio}`
+  const homonimos = (await sql`select id from pessoa where escritorio_id = ${ESC} and nome = 'João Batista'`).length
 
   await p.goto(`${base}#/crm/conversas?conversa=${fio}`)
   await p.reload()
@@ -774,6 +778,8 @@ let pagina = null
   const comResposta = await ate(noFio, (l) => l.some((m) => m.corpo?.includes(resposta)))
   const repetidas = Object.values(falas).filter((f) => comResposta.filter((m) => m.corpo?.includes(f)).length !== 1)
   ok(comResposta.some((m) => m.corpo?.includes(resposta)) && !repetidas.length, `responder não grava de novo as mensagens que já estavam no servidor (${jaGravadas.length} antes, ${comResposta.length} depois)`)
+  const [{ pessoa_id: ficou }] = await sql`select pessoa_id from conversa where escritorio_id = ${ESC} and id = ${fio}`
+  ok(homonimos > 1 && ficou === joaoDaC7, `nem passa a conversa a outra pessoa de mesmo nome (${homonimos} com esse nome)`)
   // A que chega depois da resposta fica depois dela.
   const denovo = `Obrigado, recebi (${vez}).`
   await escreve(denovo, { conversa_id: fio })
