@@ -3,7 +3,7 @@ import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIc
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { BarraUso } from '@/components/compostos/blocos'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -672,7 +672,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                             {e.perfil.volume.faixa} · {plural(e.perfil.volume.contas, 'conta', 'contas')} · {plural(e.perfil.volume.conciliacoes, 'conciliação', 'conciliações')} · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
                           </span>
                           <span className="text-muted-foreground block text-xs">
-                            {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
+                            {e.contabil && loja.estado.cenario !== 'bpo_puro' ? <SemQuebra>{`Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})`}</SemQuebra> : <SemQuebra>{`Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}</SemQuebra>}
                           </span>
                           {enviadoEm && <span className="text-muted-foreground block text-xs">extrato no app desde {dataHora(enviadoEm)} · contestação até {quando(prazo)}</span>}
                         </button>
@@ -977,7 +977,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                     <span className={cn('inline-block size-2.5 shrink-0 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
                   </li>
                 ))}
-                {semanas.some((s) => s.marcos.length) && <li>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</li>}
+                {semanas.some((s) => s.marcos.length) && <li><SemQuebra>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</SemQuebra></li>}
               </ul>
               <div className="border-border/70 flex flex-col gap-2 border-t pt-3">
                 <div className="flex flex-wrap items-center gap-2">

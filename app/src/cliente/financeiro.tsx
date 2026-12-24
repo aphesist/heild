@@ -136,7 +136,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
                     <li key={l.servico} className="flex gap-2">
                       <span className="min-w-0 flex-1">
                         {l.servico}
-                        {nota && ` · NFS-e ${nota.numero}`}
+                        {nota && <SemQuebra>{` · NFS-e ${nota.numero}`}</SemQuebra>}
                         {pausada && ' · em espera'}
                       </span>
                       <span className="text-foreground tabular-nums">{brl(l.valor)}</span>

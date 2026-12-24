@@ -246,7 +246,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         ) : (
           <div className="bg-sunken/60 flex flex-col gap-2 rounded-lg p-3 text-sm">
             <p>
-              {brl(v)} para {tomador}, {sv.descricao.toLowerCase()}. {substitui ? `A NFS-e ${substitui} será cancelada e substituída por esta.` : 'Depois de emitida, só cancela ou substitui.'}
+              {brl(v)} para {tomador}, {sv.descricao.toLowerCase()}. {substitui ? <SemQuebra>{`A NFS-e ${substitui} será cancelada e substituída por esta.`}</SemQuebra> : 'Depois de emitida, só cancela ou substitui.'}
             </p>
             <div className="flex gap-2">
               <Button size="sm" className="rounded-full" disabled={enviando} onClick={emitir}>

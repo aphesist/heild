@@ -280,7 +280,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
           <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${comArtigo(c.falhas ?? 0, ['ao', 'aos'], ['contato', 'contatos'])} em que o WhatsApp falhou.`}>
-            {c.falhas === 1 ? <SemQuebra>{'Reenviar por e-mail'}</SemQuebra> : `Reenviar por e-mail aos ${c.falhas}`}
+            {c.falhas === 1 ? <SemQuebra>{'Reenviar por e-mail'}</SemQuebra> : <SemQuebra>{`Reenviar por e-mail aos ${c.falhas}`}</SemQuebra>}
           </BotaoFeito>
         )}
       </div>

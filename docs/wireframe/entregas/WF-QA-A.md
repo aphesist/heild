@@ -291,7 +291,7 @@ As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa 
 - **O que muda à vista:** o ponto do milhar que faltava; o sinal de menos da porcentagem ("−143%", antes com hífen); "49,5 h" na trilha do Societário (antes "49.5 h"); e o teto, "acima de 999%" ou "abaixo de −999%". Conferido comparando o texto das 117 rotas da régua, com a demonstração e com 200 itens, entre o `48dc32a4` e o código novo: nenhuma moeda mudou, e nenhum ano, código, CNPJ, CEP ou telefone ganhou ponto.
 - **Ficam como estavam, de propósito:** o valor dentro do código Pix (ponto decimal, que o padrão pede) e o CSV.
 
-**Sigla que vem do dado.** Com volume, "e-CAC" e "PGDAS-D" ainda partiam em títulos de tarefa e numa tabela da Equipe, porque a `regra-siglas` só lia o texto escrito no código. Agora ela pede `<SemQuebra>` também em volta de `{t.atividade_id}` e `{t.titulo}`: 54 pontos acertados.
+**Sigla que vem do dado.** Com volume, "e-CAC" e "PGDAS-D" ainda partiam em títulos de tarefa e numa tabela da Equipe, porque a `regra-siglas` só lia o texto escrito no código. Agora ela pede `<SemQuebra>` também em volta de `{t.atividade_id}` e `{t.titulo}`, e lê a sigla dentro de um texto montado (`` `… NFS-e …` ``): 60 pontos acertados.
 
 **Defeito desta trilha, achado por essa comparação.** Ao separar `parado` de `falta` (linha 2 da tabela), o lote do PGDAS-D na carteira do Fiscal continuou olhando só `falta`. Os dois clientes parados entraram no "Transmitir em lote": 3 em vez de 1. Esteve no branch do `0c8452ae` ao `08d8f3b0`, e a suíte passava. O lote voltou a deixá-los de fora, com o porquê na tabela, e o `s03-painel-b` agora confere isso (falha no código com o defeito).
 
@@ -432,7 +432,7 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
   - `botoes-decisao.tsx`, "Aprovar os N", ainda sem o ponto do milhar;
   - em `consumo.ts`, a situação `nao_conciliado` diz "já foi conciliado"; o ato gravado como texto solto (`irpf.transmitido`, `transmitidas[id]`) não é visto; e "conferido", "devolvido" e "recusado" estão fora da lista;
   - a vigia só "envia depois" em linha com `situacao`, `status` ou `etapa` em texto;
-  - a `regra-siglas` não lê texto passado por propriedade, nem dado que não seja o código da atividade ou o título (nome do serviço, observação): esses só a régua pega.
+  - a `regra-siglas` não lê texto passado por propriedade, nem dado que não seja o código da atividade ou o título (nome do serviço, observação, fala). Uma sonda nas 117 rotas achou cerca de 70 lugares assim. A régua não acusa quebra neles nas larguras e nos cenários medidos, mas podem quebrar em outros. Proposta: resolver num lugar só, com um texto do kit que já segure a sigla, em vez de 70 trocas à mão.
 - **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
 ## Como testar

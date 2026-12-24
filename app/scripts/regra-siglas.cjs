@@ -22,6 +22,7 @@ function textos(n) {
   if (n.type === 'Literal' && typeof n.value === 'string') return [{ no: n, texto: n.value }]
   // `{t.atividade_id}` é sempre um código, e o título de tarefa, aviso ou documento costuma trazer sigla: vêm do dado.
   if (n.type === 'MemberExpression' && ['atividade_id', 'titulo'].includes(n.property.name)) return [{ no: n, texto: 'FIS-000' }]
+  if (n.type === 'TemplateLiteral' && n.quasis.some((q) => CODIGO.test(q.value.cooked))) return [{ no: n, texto: n.quasis.map((q) => q.value.cooked).join('…') }]
   if (n.type === 'TemplateLiteral' && n.expressions.some((e) => e.type === 'MemberExpression' && e.property.name === 'atividade_id')) return [{ no: n, texto: 'FIS-000' }]
   return []
 }
