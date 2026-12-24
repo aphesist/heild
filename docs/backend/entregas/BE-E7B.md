@@ -237,7 +237,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
-- **Condição do piloto: o cliente contestar a cobrança pelo app.** Hoje a tela grava `fin.faturas.*`, estado de tela do Financeiro, com o acesso do escritório. Com login próprio do cliente a escrita seria recusada, e a régua não pausaria. Falta uma ferramenta do Financeiro para o cliente: só na cobrança dele, com pausa em `pausa_regua` de dono e motivo próprios ("contestada pelo cliente"), aviso a quem gere o Financeiro, teste com o token do cliente e um caso no `s10-app-cliente` do modo `api`. Entra no próximo envio.
+- **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). Falta a tela: ela ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 - **Declarados na nona leitura, para depois do piloto:**
   - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
@@ -595,6 +595,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 | Dono | Vale para | Sai quando |
 |---|---|---|
 | `marca` | todas as cobranças do cliente, inclusive as que nascerem depois | o provedor diz o que valeu (boleto pago, ou marca ou desfazer com hora mais nova); a cobrança da dúvida fica paga; uma pessoa a retira; ou 90 dias |
+| `contestada` (seção 20) | a cobrança | ela fica paga inteira; uma pessoa a retira; ou 90 dias |
 | `informado` | a cobrança | ela fica paga inteira (pagamento em parte não solta); uma pessoa a retira; ou o prazo da política |
 | `pessoa` | a cobrança | a data combinada, ou uma pessoa |
 
@@ -642,3 +643,17 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 - `decidir_retido`, a marca depois do acordo ou da perda e a correção no meio do roteiro entram por rodízio, com mínimo de vezes.
 
 **Prova.** Cada um dos três defeitos de dinheiro, posto de volta sozinho, faz o modelo falhar em 100 roteiros (semente 902): o 1 em M11, o 2 em M10 e o 3 em M7. As três travas do item 4 foram tiradas uma a uma, e em todas a regressão falha. Os números da bateria, já com o #85, estão na seção 8.
+
+## 20. Contestação pelo app do cliente
+
+`cobranca.contestar` (`cobranca_id`, `motivo`), a única ferramenta do Financeiro aberta à conta do cliente. A equipe também a usa, para registrar o que chegou por outro canal.
+
+- **Só a cobrança dele.** A de outra empresa, e a que ainda está em preparo, respondem como a que não existe.
+- **A régua para.** Pausa própria em `pausa_regua`, de dono `contestada` e motivo "contestada pelo cliente", por 90 dias ou até alguém do escritório retomar. O lembrete e o aviso formal que esperavam aprovação caem, e outros não saem enquanto isso. O valor não muda.
+- **A gestão do Financeiro é avisada**, com o motivo. Contestar de novo enquanto vale responde `JA_DECIDIDO`.
+- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico.
+- A pausa acaba sozinha se a cobrança for paga inteira. Na substituição, segue para a nova; no acordo, acaba.
+
+Em arquivos comuns: a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
+
+Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-app-cliente`.

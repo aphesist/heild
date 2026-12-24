@@ -362,7 +362,7 @@ export interface Pausa {
   id: string
   cliente_id: string
   cobranca_id: string
-  dono: 'marca' | 'informado' | 'pessoa'
+  dono: 'marca' | 'informado' | 'contestada' | 'pessoa'
   motivo: string
   ref?: string | null
   ate: unknown

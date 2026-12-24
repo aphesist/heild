@@ -44,6 +44,7 @@ export const entradas = {
   'cobranca.propor_acordo': o({ cobranca_id: Id, parcelas: z.number().int().min(1).max(36), primeiro_vencimento: Data, desconto_pct: Pct.default(0), cobrar_encargos: z.boolean().default(true) }),
   'acordo.quebrar': o({ cobranca_id: Id, vencimento: Data, motivo: Motivo }),
   'cobranca.pausar_regua': o({ cobranca_id: Id, ate: Data.nullable(), motivo: Motivo, pausa_id: Id.optional().describe('Ao retomar, qual pausa sai. Sem ela, sai a mais longa, que é a que a cobrança mostra; as outras continuam.') }),
+  'cobranca.contestar': o({ cobranca_id: Id, motivo: Motivo }),
   'cobranca.baixar_perda': o({ cobranca_id: Id, motivo: Motivo }),
   'cobranca.enviar_lembrete': o({ cobranca_id: Id, passo_id: Id, texto: z.string().trim().min(5).max(1500) }),
   'cobranca.resolver_emissao': o({ emissao_id: Id, saiu: z.boolean(), id_externo: z.string().min(1).max(100).optional(), linha_digitavel: z.string().max(80).optional() }),

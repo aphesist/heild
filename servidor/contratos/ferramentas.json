@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "fa4c46f73ea92c46",
+  "catalogo_hash": "dd5883a4bc0297ec",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -2871,6 +2871,54 @@
       "x-heild-setor": "financeiro_escritorio",
       "x-heild-modulo": "financeiro",
       "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_contestar",
+      "nome": "cobranca.contestar",
+      "description": "O cliente contesta uma cobrança dele: a régua para, o que ela já tinha pedido cai e a gestão do Financeiro é avisada. O valor não muda.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,

@@ -1,4 +1,4 @@
-import { ErroPermissao, ErroRegra } from '@heild/dominio'
+import { contextoAtual, ErroPermissao, ErroRegra } from '@heild/dominio'
 import { agora, dataCurta, deReais, dia, diasEntre, emReais, hoje, paraReais, percentual, ratear, somar, somarDias, somarDiasUteis, somarMeses, atrasadoAntesDe, type Centavos } from '../dinheiro.ts'
 import { aprovadores, autorizado, avisoDaGestao, banco, congelado, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, mesFechado, FILAS_FIN, encerrarPausa, gravar, historico, novoId, pausasDe, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import { avisoDoQueFaltou, aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, pausasQueValem, retidoDe, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
@@ -108,7 +108,7 @@ const exigirSaldoCerto = (c: Reg) => {
   const livre = creditoLivre(recebimentosDe(c))
   if (livre) recusar(`${temCredito(c, livre)}, e só então cobre.`)
 }
-/** Régua parada: o que ela já tinha pedido também não sai. A pausa combinada por uma pessoa só para a régua; as outras dizem que ele pode já ter pagado. */
+/** Régua parada: o que ela já tinha pedido também não sai. A pausa combinada por uma pessoa só para a régua; as outras dizem que ele pode já ter pagado, ou que contestou. */
 const exigirSemPausa = (c: Reg, so?: 'pode_ter_pagado') => {
   const p = pausasQueValem(pausasDe(c), c.id, hoje()).find((x) => !so || x.dono !== 'pessoa')
   if (p) recusar(`A régua de ${c.numero} está parada até ${dataCurta(dia(p.ate))} (${p.motivo}): nada sai para o cliente até lá. Se já pode sair, retome a régua antes.`)
@@ -363,6 +363,31 @@ export const cobrancas = {
     const falta = deReais(c.valor) - deReais(c.valor_pago)
     const x = exigirCartao({ ferramenta: 'cobranca.ajustar', papel: 'administrador', outraPessoa: true, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Baixar como perda ${emReais(falta)} da cobrança ${c.numero}. Motivo: ${e.motivo}` })
     gravar([['cobranca', { ...c, situacao: 'baixada_perda', motivo: e.motivo, historico: historico(c, `Baixada como perda (${emReais(falta)}): ${e.motivo}`) }], ...encerrarEmissoes(c.id), ...cancelarCartoesDaRegua(c.id, 'Cobrança baixada como perda.')], { nome: 'cobranca.baixar_perda', ferramenta: 'cobranca.ajustar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} baixou ${c.numero} como perda (${emReais(falta)}): ${e.motivo}`, dados: { perda_centavos: falta, ...x } })
+    return { id: c.id }
+  },
+
+  /** O cliente contesta pelo app, ou a equipe registra a que chegou por outro canal. O valor não muda: a régua para, e uma pessoa confere. */
+  contestar(e: E<'cobranca.contestar'>) {
+    const a = contextoAtual().ator
+    const vista = banco().obter('cobranca', e.cobranca_id)
+    // Para o cliente, a cobrança de outra empresa e a que ainda está em preparo não existem: a resposta é a mesma de um id inventado.
+    if (a.tipo === 'pessoa_cliente' && (!a.cliente_id || vista?.cliente_id !== a.cliente_id || vista.situacao === 'rascunho' || vista.situacao === 'aguardando_aprovacao')) recusar(`Não encontrei a cobrança ${e.cobranca_id}.`, 'NAO_ENCONTRADO')
+    const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
+    autorizado('cobranca.contestar', c.cliente_id)
+    exigirAberta(c)
+    if (pausasQueValem(pausasDe(c), c.id, hoje()).some((p) => p.dono === 'contestada')) recusar('Esta cobrança já foi contestada, e o escritório está conferindo.', 'JA_DECIDIDO')
+    const ate = somarDias(hoje(), 90)
+    // A de antes, já vencida, volta a valer com a data nova.
+    const velha = pausasDe(c).find((p) => p.dono === 'contestada')
+    gravar(
+      [
+        ['cobranca', { ...c, historico: historico(c, `Contestada pelo cliente: ${e.motivo}`) }],
+        ['pausa_regua', { ...(velha ?? { id: novoId('pu'), cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'contestada', ref: null, encerrada_em: null }), motivo: 'contestada pelo cliente', ate }],
+        ...cancelarCartoesDaRegua(c.id, 'O cliente contestou a cobrança.', 'expirado'),
+        avisoDaGestao({ id: `fin-contestada-${c.id}`, cliente_id: c.cliente_id, titulo: 'Cobrança contestada', corpo: `${nomeDoCliente(c)} contestou ${c.numero}: ${e.motivo}. A régua dela está parada até ${dataCurta(ate)}, ou até alguém retomar. Confira, responda ao cliente e, se ele tiver razão, substitua ou cancele a cobrança.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
+      ],
+      { nome: 'cobranca.contestar', ferramenta: 'cobranca.contestar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} contestou ${c.numero}: ${e.motivo}` },
+    )
     return { id: c.id }
   },
 

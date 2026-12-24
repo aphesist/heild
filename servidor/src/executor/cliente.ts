@@ -36,7 +36,8 @@ const SEM_CLIENTE = new Set<string>(['registro_tela'])
  */
 function podeMexer(ctx: Contexto, tabela: NomeTabela, antes: Linha): boolean {
   if (tabela === 'cartao_aprovacao') return motivoParaNaoDecidir(ctx, antes as CartaoADecidir) === null
-  return REGRAS_DE_LEITURA[tabela].cliente === 'nunca' || podeLerLinha({ ctx }, tabela, antes)
+  // A tabela que só existe no servidor não tem regra de leitura: também não vai ao app dele.
+  return (REGRAS_DE_LEITURA[tabela]?.cliente ?? 'nunca') === 'nunca' || podeLerLinha({ ctx }, tabela, antes)
 }
 /** O que muda numa tarefa quando a pessoa do cliente responde, conclui ou cancela. Prazo, setor, responsável e título são do escritório. */
 const DA_TAREFA = new Set(['status', 'status_desde', 'aguardando_detalhe', 'concluida_em', 'concluida_por_tipo', 'concluida_por_id', 'cancelada_motivo', 'conversa_id', 'extras', 'atualizado_em', 'ordem', 'versao_linha'])

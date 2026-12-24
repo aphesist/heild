@@ -241,7 +241,7 @@ create table public.pausa_regua (
   extras jsonb,
   cliente_id text not null,
   cobranca_id text not null,
-  dono text not null check (dono in ('marca','informado','pessoa')),
+  dono text not null check (dono in ('marca','informado','contestada','pessoa')),
   motivo text not null,
   -- O pagamento no provedor (marca) ou o recebimento informado.
   ref text,

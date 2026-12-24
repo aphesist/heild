@@ -46,6 +46,8 @@ export const ferramentasFinanceiro: Ferramenta[] = [
   f('cobranca.ajustar', 'executar', 'aba.financeiro.cobrancas', { irreversivel: true, exige_aprovacao: 'sempre' }),
   f('cobranca.propor_acordo', 'rascunhar', 'aba.financeiro.cobrancas'),
   f('cobranca.pausar_regua', 'executar', 'aba.financeiro.cobrancas'),
+  // O cliente contesta pelo app dele, só a cobrança da empresa dele; o escritório registra a que chegou por telefone.
+  f('cobranca.contestar', 'executar', 'aba.financeiro.cobrancas', { exposta_ao_cliente: true }),
   f('recebimento.baixar', 'executar', 'aba.financeiro.cobrancas'),
   f('recebimento.vincular', 'executar', 'aba.financeiro.cobrancas'),
   f('nfse.escritorio.emitir', 'executar', 'aba.financeiro.cobrancas', { irreversivel: true }),

@@ -2412,6 +2412,59 @@ describe('terceira leitura: um cenário por item', () => {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }
   })
+  it('o cliente contesta pelo app: só a cobrança dele, a régua para, o lembrete já pedido cai e a gestão é avisada', async () => {
+    await zerarCreditos()
+    const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
+    await adm`update politica_financeira set regua = ${adm.json([{ id: 'antes', dias: 0, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }, { id: 'depois', dias: 5, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
+    try {
+      const [dele, outro] = [await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' }), await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })]
+      const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+      const contestar = (t: string, id = c.id) => f(t, 'cobranca.contestar', { cobranca_id: id, motivo: 'O valor veio duplicado' })
+      await andarRegua(base, { escritorio_id: ESC })
+      const passos = () => adm`select cartao_id, situacao from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} order by criado_em`
+      const [{ cartao_id }] = (await passos()) as unknown as [{ cartao_id: string }]
+
+      // A de outra empresa responde como a que não existe, e nada muda.
+      const [alheia, inventada] = [await contestar(outro), await contestar(outro, 'cb-nao-existe')]
+      expect([alheia, inventada].map((x) => [x.status, x.corpo.codigo]), JSON.stringify(alheia.corpo)).toEqual([[422, 'NAO_ENCONTRADO'], [422, 'NAO_ENCONTRADO']])
+      expect(alheia.corpo.mensagem.replace(c.id, 'X')).toBe(inventada.corpo.mensagem.replace('cb-nao-existe', 'X'))
+      const pausas = () => adm`select dono, motivo, cobranca_id from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} and encerrada_em is null`
+      expect(await pausas()).toHaveLength(0)
+      // E ele não alcança as outras ferramentas da régua.
+      expect((await f(dele, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: '2026-12-20', motivo: 'Quero parar' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+
+      const r = await contestar(dele)
+      expect(ok(r)).toEqual({ id: c.id })
+      // O que a contestação mexeu por dentro não volta para ele.
+      expect(Object.keys(r.corpo.linhas)).toEqual(['cobranca'])
+      expect(r.corpo.linhas.cobranca).toEqual([expect.objectContaining({ id: c.id, historico: [] })])
+      expect(JSON.stringify(r.corpo)).not.toMatch(/regua|O valor veio duplicado/)
+      expect(await pausas()).toEqual([{ dono: 'contestada', motivo: 'contestada pelo cliente', cobranca_id: c.id }])
+      expect(await cobranca(c.id)).toMatchObject({ situacao: 'emitida', regua_pausa_motivo: 'contestada pelo cliente' })
+      const avisos = await adm`select titulo, corpo, destinatario_ids from notificacao where escritorio_id = ${ESC} and id like ${`fin-contestada-${c.id}%`}`
+      expect(avisos).toHaveLength(1)
+      expect(avisos[0]!.corpo).toContain('O valor veio duplicado')
+      expect(avisos[0]!.destinatario_ids).toContain('u-fabia')
+      const again = await contestar(dele)
+      expect([again.status, again.corpo.codigo]).toEqual([422, 'JA_DECIDIDO'])
+
+      expect((await cartaoDe(cartao_id)).status).not.toBe('pendente')
+      expect((await f(fabia, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })).status).not.toBe(200)
+      const depois = async () => {
+        await em('2026-11-30T15:00:00Z', async () => void (await andarRegua(base, { escritorio_id: ESC })))
+        return (await passos()).filter((x) => x.situacao === 'cartao').length
+      }
+      expect(await depois()).toBe(0)
+      // Também não sai aviso formal enquanto se confere.
+      expect(JSON.stringify((await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' })).corpo)).toContain('está parada até')
+      // Só uma pessoa do escritório a retoma.
+      ok(await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: null, motivo: 'Conferida: o valor está certo' }))
+      expect(await pausas()).toHaveLength(0)
+      expect(await depois()).toBe(1)
+    } finally {
+      await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
+    }
+  })
   it('duas cobranças iguais aprovadas ao mesmo tempo: uma sai, a outra pede confirmação', async () => {
     const e = { cliente_id: 'c4', competencia: '2026-12', vencimento: '2026-12-10', meio: 'boleto', linhas: [{ descricao: 'Parecer simultâneo', valor_centavos: 70_000 }] }
     const [a, b] = [await f(fabia, 'cobranca.criar', e), await f(fabia, 'cobranca.criar', e)]
