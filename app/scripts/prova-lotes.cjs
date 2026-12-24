@@ -59,6 +59,69 @@ const pecas = (p) => {
   return { p, espera, tabela, ir, ate, widget, abrirCentral, aprovar, preparar }
 }
 
+/**
+ * Cliente da semente que encerra: para cada lote, quem está nele hoje. Encerrado antes do pedido, não entra; encerrado entre o
+ * pedido e a aprovação, o cartão aprovado não o leva (`cartao`). `tocados` diz, pelo banco, quem o lote alcançou.
+ */
+const doEvento = (re) => ({ le: (t) => t('evento'), tocados: (a, d) => d.filter((e) => re.test(e.texto) && !a.some((y) => y.id === e.id)).map((e) => e.cliente_id) })
+const mudou = (antes, depois, campo) => depois.filter((d) => campo(d) !== campo(antes.find((a) => a.id === d.id) ?? {}))
+const LOTES = {
+  'DP, pedir variáveis': { sai: 'c2', rota: '#/painel/dp?cliente=todos', botao: /^Pedir variáveis em lote/, le: (t) => t('registro_tela'), tocados: (a, d) => d.filter((r) => /^s04:dp:/.test(r.id) && /pedido em lote/.test(JSON.stringify(r.valor))).map((r) => r.id.split(':')[2]) },
+  'Societário, régua de certificados': { sai: null, rota: '#/painel/societario?cliente=todos', botao: 'Régua em lote', cartao: /^Régua de renovação/, ...doEvento(/aprovou a régua de renovação/) },
+  'Societário, autorizações paradas': { sai: null, rota: '#/painel/societario?cliente=todos', botao: 'Pedir a todos', cartao: /^Pedir \d+ autoriza/, ...doEvento(/aprovou o pedido de .*\(lote\)/) },
+  'Obrigações, cobrar pré-requisitos': { sai: null, rota: '#/painel/obrigacoes?cliente=todos', botao: 'Cobrar em lote', cartao: /^Cobrar \d+ pré-requisito/, le: (t) => t('tarefa'), tocados: (a, d) => mudou(a, d, (x) => x.status).filter((x) => x.status === 'aguardando_cliente').map((x) => x.cliente_id) },
+  'Financeiro, lote de cobranças': { sai: null, rota: '#/financeiro/cobranca', acao: ({ p }) => p.locator('section').filter({ hasText: 'Lote de dez/26' }).getByRole('button', { name: 'Aprovar', exact: true }).click(), le: (t) => t('cobranca'), tocados: (a, d) => d.filter((x) => !a.some((y) => y.id === x.id)).map((x) => x.cliente_id) },
+  'Financeiro, convites do Pix Automático': { sai: null, rota: '#/financeiro/cobranca', botao: /^Convidar \d+ clientes? de boleto/, le: (t) => t('contrato_honorarios'), tocados: (a, d) => d.filter((x) => x.extras?.convite_pix_automatico).map((x) => x.cliente_id) },
+  'Financeiro, cartas de reajuste': {
+    sai: null, rota: '#/financeiro/contratos', cartao: /cartas de reajuste/, le: (t) => t('aditivo'),
+    antes: (x) => x.preparar('contrato_honorarios', (l) => l.map((c) => ({ ...c, data_base: 1, faixa_estourada: null }))),
+    acao: async ({ p, espera }) => {
+      await p.getByRole('button', { name: 'Campanha' }).click()
+      await espera(1600)
+      for (let i = 0; i < 3; i++) await p.getByRole('button', { name: 'Continuar' }).click()
+      await p.getByRole('button', { name: /Preparar o cartão/ }).click()
+    },
+    tocados: (a, d, contratos) => d.filter((x) => x.tipo === 'reajuste' && !a.some((y) => y.id === x.id)).map((x) => contratos.find((c) => c.id === x.contrato_id)?.cliente_id),
+  },
+  'BPO, sincronizar a carteira': { sai: null, rota: '#/bpo/carteira?cliente=todos', botao: /^Sincronizar a carteira/, le: (t) => t('bpo_conexao_erp'), tocados: (a, d) => mudou(a, d, (x) => x.ultima_sincronizacao).map((x) => x.cliente_id) },
+  'Notas, captura': {
+    sai: null, rota: '#/painel/notas?cliente=todos', le: async (t) => (await t('registro_tela')).flatMap((r) => [r.valor].flat()),
+    acao: async ({ p }) => {
+      const w = p.locator('article').filter({ has: p.getByRole('button', { name: /^Forçar captura em lote/ }) }).first()
+      await w.getByRole('button', { name: 'Marcar todos' }).click()
+      await w.getByRole('button', { name: /^Forçar captura em lote · / }).click()
+    },
+    tocados: (a, d) => d.filter((e) => e?.rodadas?.some?.((x) => x.origem === 'lote')).map((e) => e.id),
+  },
+  'Fiscal, PGDAS-D': {
+    sai: 'c7', rota: '#/painel/fiscal?cliente=todos', botao: /^Transmitir em lote/, cartao: /^Transmitir PGDAS-D 10\/2026 de 1 cliente/, le: (t) => t('registro_tela'),
+    tocados: (a, d) => d.filter((r) => /^s03:fiscal:c/.test(r.id) && Object.keys(r.valor?.transmitidas ?? {}).length > Object.keys(a.find((x) => x.id === r.id)?.valor?.transmitidas ?? {}).length).map((r) => r.id.split(':')[2]).filter((id) => id !== 'carteira'),
+  },
+  // Os três que se leem na tela: quem a lista oferece é quem o pedido leva.
+  'Ações da aba, versionar perfil': { sai: 'c1', rota: '#/painel/societario?cliente=todos', naTela: async ({ p, nomes }) => {
+    const n = Number((await p.locator('article[aria-label^="Ações"]').first().getByRole('button', { name: /Versionar perfil/ }).first().innerText()).match(/(\d+) clientes? da carteira/)[1])
+    // A linha diz só quantos: são os do Contábil que o escritório atende.
+    return Array.from({ length: n }, (_, i) => nomes.doContabil[i] ?? `sobra ${i}`)
+  } },
+  'Campanha de acessos': { sai: null, rota: '#/config/escritorio', naTela: async ({ p, espera, nomes }) => {
+    await p.getByRole('button', { name: 'Rever os passos' }).click()
+    await espera()
+    await p.getByRole('button', { name: /8\. Campanha de acessos/ }).click()
+    await espera(700)
+    return (await p.getByText(/ainda sem procuração RFB/).locator('xpath=following-sibling::ul[1]').locator('li').allInnerTexts()).map((t) => nomes.id(t.trim()))
+  } },
+  'Comunicado, escolher clientes': { sai: 'c1', rota: '#/crm/comunicados', naTela: async ({ p, espera, nomes }) => {
+    await p.getByRole('button', { name: 'Novo comunicado' }).click()
+    await p.getByRole('button', { name: 'Escolher clientes' }).click()
+    await espera()
+    const linhas = p.locator('li').filter({ has: p.locator('input[type=checkbox]') })
+    if (await linhas.locator('input:checked').count()) return ['já vem marcado']
+    return (await linhas.locator('span.truncate').allInnerTexts()).map((t) => nomes.id(t.trim()))
+  } },
+  'Processos, gerar agora': { sai: 'c1', rota: '#/painel/gestao', acao: ({ p }) => p.locator('li').filter({ has: p.getByRole('button', { name: 'Gerar agora' }) }).filter({ hasText: 'Relatório gerencial do mês' }).first().getByRole('button', { name: 'Gerar agora' }).click(), le: (t) => t('tarefa'), tocados: (a, d) => d.filter((x) => x.extras?.processo_id === 'pr1' && !a.some((y) => y.id === x.id)).map((x) => x.cliente_id) },
+}
+const encerrar = (x, id) => x.preparar('cliente', (ls, quem) => ls.map((c) => (c.id === quem ? { ...c, estado_ciclo: 'encerrado' } : c)), id)
+
 const casos = {
   async fiscal({ p, espera, ir, widget, ate, tabela }) {
     const cart = widget('Visão do integrante')
@@ -707,6 +770,54 @@ const casos = {
     ok(await ate(async () => /já foi importada no core/.test(await p.evaluate(() => document.body.innerText)), 5000), 'DP: o segundo cartão da mesma folha não importa de novo')
   },
 
+  async encerrados({ p, novo }) {
+    void p
+    /** Uma passada do lote numa demonstração nova: encerra `sai` antes ou depois do pedido e diz quem o lote alcançou. */
+    const passar = async (l, sai, quando) => {
+      const [x, pronto] = await novo()
+      try {
+        await pronto
+        await l.antes?.(x)
+        if (quando === 'antes') await encerrar(x, sai)
+        await x.ir(l.rota)
+        if (l.naTela) {
+          const clientes = await x.tabela('cliente')
+          const nomes = { id: (n) => clientes.find((c) => c.nome === n || c.razao_social === n)?.id ?? n, doContabil: clientes.filter((c) => c.servicos_contratados.includes('contabil') && !c.arquivado_em && c.estado_ciclo !== 'encerrado').map((c) => c.id) }
+          return [...new Set(await l.naTela({ ...x, nomes }))]
+        }
+        const era = await l.le(x.tabela)
+        const botao = l.botao && x.p.getByRole('button', { name: l.botao }).first()
+        // Sem ninguém no lote, o botão some ou fica desligado.
+        if (botao && (!(await botao.isVisible().catch(() => false)) || (await botao.isDisabled()))) return []
+        if (botao) await botao.click()
+        else await l.acao(x)
+        if (l.cartao) {
+          await x.ate(async () => (await x.tabela('cartao_aprovacao')).some((c) => c.status === 'pendente' && l.cartao.test(c.resumo_humano ?? '')), 25000)
+          if (quando === 'depois') await encerrar(x, sai)
+          await x.aprovar(l.cartao)
+        }
+        const contratos = await x.tabela('contrato_honorarios')
+        const tocados = async () => [...new Set(l.tocados(era, await l.le(x.tabela), contratos))]
+        await x.ate(async () => (await tocados()).length > 0, sai ? 15000 : 40000)
+        await x.espera(sai ? 4000 : 6000)
+        return await tocados()
+      } finally {
+        await x.p.context().close()
+      }
+    }
+    for (const [nome, l] of Object.entries(LOTES)) {
+      if (process.env.LOTE && !nome.includes(process.env.LOTE)) continue
+      const todos = await passar(l, null, null)
+      const sai = l.sai ?? todos.find((id) => id !== 'c-encerrado')
+      const resto = todos.filter((id) => id !== sai)
+      const antes = await passar(l, sai, 'antes')
+      ok(todos.includes(sai) && iguais(antes, resto), `${nome}: leva ${todos.join(', ')}; encerrado o ${sai}, leva ${antes.join(', ') || 'ninguém'}`)
+      if (!l.cartao) continue
+      const depois = await passar(l, sai, 'depois')
+      ok(iguais(depois, resto), `${nome}: encerrado o ${sai} entre o pedido e a aprovação, o cartão leva ${depois.join(', ') || 'ninguém'}`)
+    }
+  },
+
   async revogar({ p, ir, tabela, espera }) {
     const contas = await tabela('bpo_conta_bancaria')
     const erps = await tabela('bpo_conexao_erp')
@@ -745,22 +856,25 @@ const casos = {
 
 ;(async () => {
   const b = await chromium.launch()
+  /** Uma demonstração nova. Toda carteira tem quem já saiu: em todos os casos há um cliente encerrado, com CNPJ e serviço contábil, e nenhum lote o leva. */
+  const abrir = async (nome) => {
+    const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage()
+    p.on('pageerror', (e) => ok(false, `${nome}: erro de página ${e.message}`))
+    const x = { ...pecas(p), novo: () => abrir(nome) }
+    const pronto = entrar(p, base, { demonstracao: nome === 'aprovacoes' }).then(() => x.preparar('cliente', (ls) => (ls.some((c) => c.id === 'c-encerrado') ? ls : [...ls, { ...ls.find((c) => c.id === 'c3'), id: 'c-encerrado', codigo: '999', nome: 'Já Saiu Comércio Ltda', documento: '45.997.418/0001-53', estado_ciclo: 'encerrado' }])))
+    return [x, pronto]
+  }
   for (const [nome, caso] of Object.entries(casos)) {
     if (so.length && !so.includes(nome)) continue
-    const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 } })
-    const p = await ctx.newPage()
-    p.on('pageerror', (e) => ok(false, `${nome}: erro de página ${e.message}`))
+    const [x, pronto] = await abrir(nome)
     try {
-      await entrar(p, base, { demonstracao: nome === 'aprovacoes' })
-      const x = pecas(p)
-      // Toda carteira tem quem já saiu. Em todos os casos há um cliente encerrado, com CNPJ e serviço contábil: nenhum lote o leva.
-      await x.preparar('cliente', (ls) => (ls.some((c) => c.id === 'c-encerrado') ? ls : [...ls, { ...ls.find((c) => c.id === 'c3'), id: 'c-encerrado', codigo: '999', nome: 'Já Saiu Comércio Ltda', documento: '45.997.418/0001-53', estado_ciclo: 'encerrado' }]))
+      await pronto
       await caso(x)
     } catch (e) {
       ok(false, `${nome}: ${e.message.split('\n')[0]}`)
-      if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/lotes-${nome}.png` })
+      if (process.env.CAPTURAS) await x.p.screenshot({ path: `${process.env.CAPTURAS}/lotes-${nome}.png` })
     }
-    await ctx.close()
+    await x.p.context().close()
   }
   await b.close()
   console.log(falhas ? `${falhas} ${falhas === 1 ? 'falha' : 'falhas'}` : 'tudo certo')

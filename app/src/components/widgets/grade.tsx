@@ -277,6 +277,8 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   const assinatura = JSON.stringify([itens, colunas, mpc, [...alturas], [...minimos], [...colunasMinimas]])
   // oxlint-disable-next-line react-hooks/exhaustive-deps
   const posicoes = useMemo(() => arranjar(itens.map((i) => ({ ...i, def: defDe(i.id) })), colunas, { alturas, minimos, colunasMinimas, modulosPorCelula: mpc }), [assinatura])
+  // O que a pessoa arrumou (ordem e tamanhos), separado do que o conteúdo empurrou.
+  const arranjo = itens.map((i) => `${i.id}:${i.tamanho}`).join('|')
   const ocultos = catalogo.filter((d) => !itens.some((i) => i.id === d.id))
 
   const ordemDe = (xs: ItemGrade[]) => xs.map((x) => x.id).join('|')
@@ -294,7 +296,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
     }
   }
 
-  // Troca de lugar ao vivo enquanto arrasta; a grade reflui e o motion anima.
+  // Troca de lugar ao vivo enquanto arrasta; a grade reflui, e quem mudou de lugar esmaece para dentro.
   const aoPassar = (e: DragOverEvent) => {
     const { active, over } = e
     if (!over || active.id === over.id) return
@@ -426,6 +428,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
                 onMover={(passo) => moverUm(item.id, passo)}
                 onGaleria={() => setGaleria(true)}
                 animar={!reduzir}
+                arranjo={arranjo}
                 medida={{ colunas, celula, mpc }}
                 onRemover={() => esconder(item.id)}
                 onTamanho={(t, avisar) => mudarTamanho(item, t, avisar)}
@@ -518,6 +521,7 @@ function ItemSortavel({
   ultimo,
   escondidos,
   animar,
+  arranjo,
   medida,
   onMover,
   onGaleria,
@@ -538,19 +542,30 @@ function ItemSortavel({
   /** Quantos widgets há na galeria. */
   escondidos: number
   animar: boolean
+  /** Muda quando a pessoa reordena, redimensiona, esconde ou adiciona; o conteúdo que cresce não muda. */
+  arranjo: string
   medida: MedidaGrade
   onMover: (passo: 1 | -1) => void
   onGaleria: () => void
   onRemover: () => void
   onTamanho: (t: TamanhoWidget, avisar: boolean) => void
 }) {
-  const { setNodeRef, setActivatorNodeRef, attributes, listeners } = useSortable({
+  const { node, setNodeRef, setActivatorNodeRef, attributes, listeners } = useSortable({
     id: item.id,
     // No Organizar, o artigo inteiro recebe estes atributos e tem botões dentro: é um grupo, não um botão.
     attributes: { roleDescription: 'widget arrastável', role: editando ? 'group' : 'button' },
   })
   const [redimensionando, setRedimensionando] = useState(false)
   const v = posicao
+  // Ninguém desliza: o widget que cresce e o de baixo mudam no mesmo quadro, e nenhum passa por cima do outro. Quem a pessoa
+  // fez mudar de lugar aparece já no lugar novo, esmaecendo para dentro.
+  const lugar = `${v.coluna},${v.linha}`
+  const visto = useRef({ arranjo, lugar })
+  useLayoutEffect(() => {
+    const antes = visto.current
+    visto.current = { arranjo, lugar }
+    if (animar && antes.arranjo !== arranjo && antes.lugar !== lugar) node.current?.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
+  }, [animar, arranjo, lugar, node])
   // Fora do modo Organizar: o toque longo vale no widget inteiro; mouse e teclado, só na alça.
   const toque = !editando && !estreita && movivel && listeners?.onTouchStart ? { onTouchStart: listeners.onTouchStart } : undefined
   const menu = (
@@ -620,10 +635,8 @@ function ItemSortavel({
     </>
   )
   return (
-    <motion.div
+    <div
       ref={setNodeRef}
-      layout={animar ? 'position' : false}
-      transition={{ type: 'spring', stiffness: 520, damping: 42 }}
       // O vão de baixo é respiro do item (a grade não tem vão entre linhas de 4px).
       className="min-w-0 pb-4"
       data-item-grade={item.id}
@@ -644,7 +657,7 @@ function ItemSortavel({
         alcas={alcas}
         alcasVisiveis={(levantado || redimensionando) && !arrastando}
       />
-    </motion.div>
+    </div>
   )
 }
 

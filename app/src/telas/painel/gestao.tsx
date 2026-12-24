@@ -497,7 +497,7 @@ function Catalogo() {
                 <input type="checkbox" aria-label={`${a.id} ativa`} className="accent-primary" disabled={!admin} checked={c?.ativa !== false} onChange={(e) => mudar(a.id, { ativa: e.target.checked })} />
               </td>
               <td className="py-1 pr-2 text-right">
-                <CampoNumero tipo="horas" max={744} aria-label={`Horas de ${a.id}`} disabled={!admin} className="ml-auto h-7 w-16 px-1.5 text-right text-xs" valor={c?.horas ?? Math.max(0.1, +(a.horas / 100).toFixed(1))} onMudar={(v) => v !== null && mudar(a.id, { horas: v })} />
+                <CampoNumero tipo="horas" max={744} aria-label={`Horas de ${a.id}`} disabled={!admin} className="ml-auto h-7 w-16 px-1.5 text-right text-xs" valor={c?.horas ?? Math.max(0.1, +(a.horas / 100).toFixed(1))} onGravar={(v) => mudar(a.id, { horas: v })} />
               </td>
               <td className="py-1 text-xs">
                 {admin ? <input aria-label={`Equivalente de ${a.id}`} className="bg-background w-full rounded border px-1" placeholder="sem equivalente" value={c?.equivalente ?? ''} onChange={(e) => mudar(a.id, { equivalente: e.target.value })} /> : (c?.equivalente ?? '—')}
@@ -527,7 +527,9 @@ function Processos() {
   const [itens, setItens] = useState('Conferir\nEnviar ao cliente')
   // O dia sai do texto da regra; sem um dia do mês escrito, pergunta em vez de assumir um.
   const dias = (regra.match(/\d+/g) ?? []).map(Number)
-  const dia = dias.length === 1 && dias[0] >= 1 && dias[0] <= 31 ? dias[0] : null
+  // "A cada 15 dias" é intervalo, e não o dia 15.
+  const intervalo = /(?<!\p{L})cada(?!\p{L})|\d\s*(?:dias|semanas|quinzenas|meses|horas)(?!\p{L})/iu.test(regra)
+  const dia = !intervalo && dias.length === 1 && dias[0] >= 1 && dias[0] <= 31 ? dias[0] : null
   const [molde, setMolde] = useState<IdMolde | ''>('')
   const gerar = (p: Processo) => {
     // Só cliente ativo recebe, e clicar de novo não repete: quem já tem a tarefa deste processo no mês, aberta ou concluída, fica como está. Só a cancelada volta.
@@ -576,7 +578,7 @@ function Processos() {
                   disabled={!admin}
                   className="h-7 w-14 px-1.5 text-right text-xs"
                   valor={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
-                  onMudar={(v) => v !== null && gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: v }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
+                  onGravar={(v) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: v }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
                 />
                 <span className="text-muted-foreground">dias</span>
               </li>
@@ -631,7 +633,7 @@ function Processos() {
             </div>
             {dia === null && (
               <p id="regra-sem-dia" className="text-destructive-text">
-                Diga o dia do mês na regra (ex.: “todo dia 10”).
+                {intervalo ? 'O processo se repete num dia do mês, e não por intervalo: escreva o dia (ex.: “todo dia 10”).' : 'Diga o dia do mês na regra (ex.: “todo dia 10”).'}
               </p>
             )}
             <textarea aria-label="Checklist padrão" rows={2} className="bg-background rounded-md border px-2 py-1" value={itens} onChange={(e) => setItens(e.target.value)} />

@@ -370,7 +370,7 @@ function FichaCampos({ p }: { p: ParamsLab }) {
 }
 
 /** O valor guardado e o que está escrito: o erro só aparece no que a pessoa escreveu, então a ficha escreve por ela. */
-function Digitado({ texto, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'valor' | 'onMudar'> & { texto?: string; inicial: number | null }) {
+function Digitado({ texto, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'valor' | 'onMudar' | 'onGravar'> & { texto?: string; inicial: number | null }) {
   const { inicial, ...campo } = x
   const [v, setV] = useState(inicial)
   const caixa = useRef<HTMLDivElement>(null)

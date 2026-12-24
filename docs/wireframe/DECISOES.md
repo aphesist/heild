@@ -2012,3 +2012,39 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`; regras `sem-centavos` e `resumo-com-acao` na régua; `regra-resumo.mjs` no build.
 - **Situação:** proposta desta trilha, aprovada pela coordenação como regra.
+
+#### 2026-12-24 · WF-QA-A · O número se grava ao confirmar, e ao centavo
+
+- **Decisão:** campo de número grava ao sair ou no Enter, e só se o texto inteiro vale; enquanto não vale, nada muda e nenhum botão o aceita. O valor em reais que se grava é o que a tela mostrou, ao centavo; no rateio, o último leva a diferença.
+- **Por quê:** digitar 9999 num campo de até 744 deixava 99 gravado, a antecipação de lucros criava a conta arredondada e o cenário do Caixa salvava zero com o campo inválido.
+- **Telas e ações:** 50 campos em 25 arquivos; Financeiro › Resultado e Caixa; custo-hora; crédito de SLA.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/ui/formulario.tsx`, `lib/numeros.ts`; `regra-numeros.mjs` e `regra-resumo.mjs` no build.
+- **Situação:** pedido da coordenação. Quem leva a diferença do rateio é escolha desta trilha: proposta.
+
+#### 2026-12-24 · WF-QA-A · Nenhum lote leva cliente encerrado
+
+- **Decisão:** todo lote parte dos clientes que o escritório atende, sem lista fixa, e o cartão confere de novo na aprovação.
+- **Por quê:** sete lotes ainda alcançavam quem já tinha saído, entre eles o faturamento e o reajuste.
+- **Telas e ações:** Painel, Financeiro, BPO, CRM › Comunicados.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/carteira.ts`.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-QA-A · "A cada 15 dias" pede o dia do mês
+
+- **Decisão:** a regra de um processo escrita como intervalo não vira dia do mês. A tela diz que o processo se repete num dia do mês e pede esse dia.
+- **Por quê:** "a cada 15 dias" era lido como dia 15, que é outra coisa.
+- **Telas e ações:** Painel › Gestão, processos.
+- **Impacto no plano:** repetir por intervalo, se o dono quiser, é função nova.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · A grade de widgets muda de uma vez, sem deslizar
+
+- **Decisão:** quando um widget cresce, encolhe, some ou muda de lugar, todos vão para a posição nova no mesmo quadro. O que a pessoa moveu esmaece para dentro no lugar novo.
+- **Por quê:** no deslizamento, um widget passava por cima do outro por cerca de um quarto de segundo. Ao trocar dois de lugar, qualquer deslizamento os faz cruzar.
+- **Telas e ações:** toda grade de widgets.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/widgets/grade.tsx`.
+- **Situação:** o conserto é pedido da coordenação; trocar o deslizamento pelo esmaecido é proposta.

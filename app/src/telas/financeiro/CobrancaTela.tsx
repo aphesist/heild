@@ -52,7 +52,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
   const preparando = integrante.fazendo('lote')
 
   const prepararLote = () => {
-    const clientes = fin.contratos.filter((c) => c.situacao === 'ativo')
+    const clientes = fin.vigentes
     let total = 0
     let decimos = 0
     for (const c of clientes) {
@@ -800,7 +800,7 @@ function Provedor({ fin }: { fin: Fin }) {
   const [estado, setEstado] = useState<{ s: 'nao' | 'indo' | 'ok' | 'erro'; n?: number; fonte?: string; erro?: string; faltam?: string[] }>({ s: 'nao' })
   const p = fin.politica?.provedor
   if (!p) return null
-  const semPixAuto = fin.contratos.filter((c) => c.meio_pagamento === 'boleto' && c.situacao === 'ativo')
+  const semPixAuto = fin.vigentes.filter((c) => c.meio_pagamento === 'boleto')
   // O convite feito fica no contrato: quem já foi convidado não entra de novo no lote; reenviar é um pedido explícito, um a um.
   const conviteDe = (c: (typeof semPixAuto)[number]) => (typeof c.extras?.convite_pix_automatico === 'string' ? c.extras.convite_pix_automatico : null)
   const aConvidar = semPixAuto.filter((c) => !conviteDe(c))

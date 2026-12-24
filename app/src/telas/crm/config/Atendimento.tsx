@@ -24,6 +24,7 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
   const [horarios, setHorarios] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
   const [feriados, setFeriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
   const [novoFeriado, setNovoFeriado] = useState<{ data: string; nome: string } | null>(null)
+  const repetido = novoFeriado && feriados.find((f) => f.data === novoFeriado.data)
   const semHorario = (Object.keys(rotuloSetor) as SetorIntegrante[]).filter((s) => !horarios.some((h) => h.setor === s))
   const mudar = (setor: SetorIntegrante, p: Partial<HorarioSetor>) => setHorarios((xs) => xs.map((x) => (x.setor === setor ? { ...x, ...p } : x)))
 
@@ -135,10 +136,10 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
           }
         />
         <ul className="flex flex-wrap gap-2">
-          {feriados.map((f) => (
-            <li key={f.data} className="bg-sunken flex items-center gap-2 rounded-full py-1 pr-1 pl-3 text-sm">
+          {feriados.map((f, i) => (
+            <li key={f.id ?? `${i}-${f.data}`} className="bg-sunken flex items-center gap-2 rounded-full py-1 pr-1 pl-3 text-sm">
               <span className="tabular-nums">{f.data}</span> {f.nome}
-              <Button size="icon-sm" variant="ghost" className="size-6 rounded-full" aria-label={`Tirar ${f.nome}`} onClick={() => setFeriados((xs) => xs.filter((x) => x.data !== f.data))}>
+              <Button size="icon-sm" variant="ghost" className="size-6 rounded-full" aria-label={`Tirar ${f.nome}`} onClick={() => setFeriados((xs) => xs.filter((_, k) => k !== i))}>
                 <TrashIcon className="size-3.5" />
               </Button>
             </li>
@@ -153,13 +154,13 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
           titulo="Novo feriado"
           descricao="Vale para todos os setores. Feriados nacionais já vêm do calendário do escritório."
           acao="Adicionar"
-          acaoDesabilitada={!/^\d{2}\/\d{2}$/.test(novoFeriado.data) || !novoFeriado.nome.trim()}
+          acaoDesabilitada={!diaDoAno(novoFeriado.data) || !!repetido || !novoFeriado.nome.trim()}
           onAcao={() => {
-            setFeriados((xs) => [...xs, novoFeriado].sort((a, b) => a.data.split('/').reverse().join().localeCompare(b.data.split('/').reverse().join())))
+            setFeriados((xs) => [...xs, { ...novoFeriado, id: `fe${Date.now()}` }].sort((a, b) => a.data.split('/').reverse().join().localeCompare(b.data.split('/').reverse().join())))
             setNovoFeriado(null)
           }}
         >
-          <Campo rotulo="Data" ajuda="dd/mm">
+          <Campo rotulo="Data" ajuda="dd/mm" erro={repetido ? `${repetido.data} já está na lista: ${repetido.nome}.` : novoFeriado.data.length === 5 && !diaDoAno(novoFeriado.data) ? 'Esse dia não existe.' : undefined}>
             {(id) => <CampoTexto id={id} valor={novoFeriado.data} onMudar={(v) => setNovoFeriado({ ...novoFeriado, data: v.replace(/[^\d/]/g, '').slice(0, 5) })} placeholder="15/11" />}
           </Campo>
           <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={novoFeriado.nome} onMudar={(v) => setNovoFeriado({ ...novoFeriado, nome: v })} placeholder="Aniversário da cidade" />}</Campo>
@@ -167,6 +168,12 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
       )}
     </div>
   )
+}
+
+/** "15/11" é um dia que existe (29/02 também: a lista vale todo ano). */
+const diaDoAno = (t: string) => {
+  const [d, m] = /^\d{2}\/\d{2}$/.test(t) ? t.split('/').map(Number) : [0, 0]
+  return m >= 1 && m <= 12 && d >= 1 && d <= new Date(2024, m, 0).getDate()
 }
 
 const fmtMin = (m: number) => (m < 60 ? `${comMilhar(m)} min` : `${comMilhar(m / 60)} h`)
@@ -179,7 +186,7 @@ export function Sla() {
   const [horario] = useHorarioEscritorio()
   const loja = useLoja()
   const [regras, setRegras] = usePersistente('crm.cfg.atend.regras', regrasSla)
-  const [ed, setEd] = useState<RegraSla | null>(null)
+  const [ed, setEd] = useState<(Omit<RegraSla, 'respostaMin' | 'resolucaoDias'> & { respostaMin: number | null; resolucaoDias: number | null }) | null>(null)
   const mudar = (id: string, p: Partial<RegraSla>) => setRegras((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)))
   const apagar = (r: RegraSla) => loja.fazerComDesfazer('crm/sla/apagar', `Regra apagada: ${r.onde}`, () => setRegras((xs) => xs.filter((x) => x.id !== r.id)))
   return (
@@ -233,21 +240,21 @@ export function Sla() {
           titulo="Nova regra por etiqueta"
           descricao="Etiqueta com prazo próprio vence o do setor quando for mais curta."
           acao="Salvar"
-          acaoDesabilitada={ed.respostaMin < 5 || ed.onde.trim().length < 11}
+          acaoDesabilitada={ed.respostaMin === null || ed.resolucaoDias === null || ed.onde.trim().length < 11}
           onAcao={() => {
-            setRegras((xs) => [...xs, { ...ed, id: `s${Date.now()}` }])
+            const { respostaMin, resolucaoDias } = ed
+            if (respostaMin === null || resolucaoDias === null) return
+            setRegras((xs) => [...xs, { ...ed, respostaMin, resolucaoDias, id: `s${Date.now()}` }])
             setEd(null)
           }}
         >
           {ed.tipo === 'etiqueta' && <Campo rotulo="Etiqueta">{(id) => <CampoTexto id={id} valor={ed.onde} onMudar={(v) => setEd({ ...ed, onde: v.startsWith('Etiqueta #') ? v : 'Etiqueta #' })} />}</Campo>}
           <Campo rotulo="Primeira resposta humana" ajuda="Em minutos úteis. A resposta do integrante não conta.">
-            {(id) => <CampoNumero id={id} tipo="minutos" min={5} nome="Primeira resposta" valor={ed.respostaMin} onMudar={(v) => v !== null && setEd({ ...ed, respostaMin: v })} />}
+            {(id) => <CampoNumero id={id} tipo="minutos" min={5} nome="Primeira resposta" valor={ed.respostaMin} onMudar={(v) => setEd({ ...ed, respostaMin: v })} />}
           </Campo>
-          {ed.resolucaoDias != null && (
-            <Campo rotulo="Resolução" ajuda="Em dias úteis, descontando o tempo aguardando o cliente.">
-              {(id) => <CampoNumero id={id} tipo="dias" min={1} max={365} nome="Resolução" valor={ed.resolucaoDias!} onMudar={(v) => v !== null && setEd({ ...ed, resolucaoDias: v })} />}
-            </Campo>
-          )}
+          <Campo rotulo="Resolução" ajuda="Em dias úteis, descontando o tempo aguardando o cliente.">
+            {(id) => <CampoNumero id={id} tipo="dias" min={1} max={365} nome="Resolução" valor={ed.resolucaoDias} onMudar={(v) => setEd({ ...ed, resolucaoDias: v })} />}
+          </Campo>
         </GavetaFormulario>
       )}
     </div>
@@ -261,14 +268,14 @@ export function Sla() {
  */
 export function MensagensAutomaticas() {
   const [lista, setLista] = usePersistente('crm.cfg.atend.lista', mensagensAutomaticas)
-  const [espera, setEspera] = useState(2)
+  const [espera, setEspera] = usePersistente('crm.cfg.atend.espera', 2)
   const [ed, setEd] = useState<MensagemAutomatica | null>(null)
   return (
     <div className="flex flex-col gap-3">
       <CabecalhoSecao titulo="Mensagens automáticas" descricao="O que sai sem ninguém escrever. Nunca contam como primeira resposta. E-mail não recebe mensagem automática." />
       <div className="bg-sunken flex flex-wrap items-center gap-3 rounded-md px-3 py-2.5 text-sm">
         <span>Espera antes do “já vamos atender”:</span>
-        <CampoNumero solto aria-label="Espera, em minutos" tipo="minutos" max={1440} valor={espera} onMudar={(v) => v !== null && setEspera(v)} className="h-8 w-20" />
+        <CampoNumero solto aria-label="Espera, em minutos" tipo="minutos" max={1440} valor={espera} onGravar={setEspera} className="h-8 w-20" />
         <span className="text-muted-foreground text-xs">minutos · 0 = na hora (se alguém responder antes, não sai)</span>
       </div>
       <ul className="divide-border/70 flex flex-col divide-y">

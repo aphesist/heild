@@ -10,7 +10,9 @@
 //      código cortado por posição, o grupo de uma expressão, a medida de CSS e o `<input type="range">`;
 //   4. o número com casas que vira texto sem `paraCampo` (`String(v)`, `v.toString()`, `${v}` sozinho entre crases), quando o nome
 //      diz que é valor, preço, custo, honorário, juros, multa, margem ou percentual. Com outro nome, ela não vê;
-//   5. campo com `type="number"` ou `tipo="number"`: o do kit é o `CampoNumero`.
+//   5. campo com `type="number"` ou `tipo="number"`: o do kit é o `CampoNumero`;
+//   6. `CampoNumero` cujo `onMudar` joga fora o "não vale" (`v !== null && set(v)`, `if (v === null) return`, `v ?? 0`): fica guardado um
+//      pedaço do que a pessoa escreveu, ou zero. O formulário guarda o `null` e trava o botão; sem botão, use `onGravar`.
 // Exceção é por linha, com o porquê: `// numero: <motivo>` (em JSX, `{/* numero: … */}`), na linha ou na de cima.
 //
 // Uso: node scripts/regra-numeros.mjs           (roda também em `npm run build`, com a prova junto)
@@ -173,6 +175,10 @@ function ler(p) {
       if (nome === 'toFixed' && !/^(?:\+|Number\()/.test(trecho(n.parent.parent))) acusar(n.parent, 'toFixed que vira texto')
     }
     if (is.isJsxAttribute(n) && /^(?:type|tipo)=(?:\{?['"])number['"]\}?$/.test(trecho(n))) acusar(n, 'campo de número que não é o do kit')
+    if (is.isJsxAttribute(n) && n.name.getText(sf) === 'onMudar' && n.parent.parent.tagName.getText(sf) === 'CampoNumero') {
+      const [, v, corpo] = trecho(n).match(/^onMudar=\{\(?(\w+)[^)]*?\)?\s*=>([\s\S]*)\}$/) ?? []
+      if (v && new RegExp(`(?<![\\w.])${v}\\s*(?:[!=]==?\\s*null|\\?\\?|\\|\\||&&)|(?:null\\s*[!=]==?\\s*|if\\s*\\(!?)${v}(?!\\w)`).test(corpo)) acusar(n, 'o campo guarda um pedaço do número (ou zero) quando o texto não vale')
+    }
     const lido = lidoAMao(n)
     if (lido) acusar(n, `texto lido como número à mão (${lido})`)
     const posto = postoAMao(n)
@@ -197,7 +203,7 @@ const errados = fs
     provados++
     return apontadas.has(i + 1) === (deve === 'acusa') ? [] : [`  casos.tsx:${i + 1}: devia ser "${deve}": ${l.trim()}`]
   })
-if (errados.length || provados < 30) {
+if (errados.length || provados < 108) {
   console.error(`Regra dos números: a prova não passou (${provados} casos):\n${errados.join('\n')}`)
   process.exit(1)
 }

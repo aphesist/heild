@@ -1,3 +1,4 @@
+import { encerrou } from '@/lib/carteira'
 import { useMemo } from 'react'
 import type { FichaCliente } from '@/ambiente/clientes'
 import { fichas } from '@/ambiente/clientes'
@@ -246,8 +247,12 @@ function montarBpo(tPerfil: Tabela<'bpo_perfil'>, tErp: Tabela<'bpo_conexao_erp'
     }
     empresas.push({ ...base, audit: calcularAudit(base, cfg) })
   }
-  const ativas = empresas.filter((e) => e.perfil.situacao !== 'encerrado')
-  return { empresas: ativas, encerradas: empresas.filter((e) => e.perfil.situacao === 'encerrado'), config: cfg }
+  // Quem encerrou com o escritório saiu do BPO junto: não entra em fila, lote nem sincronização.
+  const saiu = (e: EmpresaVista) => {
+    const c = clientes.get(e.clienteId)
+    return e.perfil.situacao === 'encerrado' || (!!c && encerrou(c))
+  }
+  return { empresas: empresas.filter((e) => !saiu(e)), encerradas: empresas.filter(saiu), config: cfg }
 }
 
 /** A última montagem, dividida entre os componentes: as tabelas são imutáveis, então as mesmas entradas dão a mesma carteira. */

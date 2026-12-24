@@ -37,8 +37,9 @@ export function CaixaTela() {
   const [livre, setLivre] = useState<{ e: number | null; s: number | null }>({ e: 0, s: 0 })
   const [nome, setNome] = useState('')
   const p = presets.find((x) => x.valor === preset)!
-  const aj = preset === 'livre' ? { e: livre.e ?? 0, s: livre.s ?? 0 } : { e: p.e, s: p.s }
-  const d = projecaoCaixa(fin, aj.e, aj.s)
+  // Com um campo vazio ou inválido não há cenário: a projeção volta à base, a tela diz por quê e nada se salva.
+  const aj = preset !== 'livre' ? { e: p.e, s: p.s } : livre.e !== null && livre.s !== null ? { e: livre.e, s: livre.s } : null
+  const d = projecaoCaixa(fin, aj?.e ?? 0, aj?.s ?? 0)
   // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
   const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)
   const sobra = d.entradas.reduce((s, v, i) => s + (i >= d.inicio ? v - d.saidas[i] : 0), 0)
@@ -83,12 +84,18 @@ export function CaixaTela() {
         <Segmentado rotulo="Cenário" valor={preset} onMudar={setPreset} opcoes={presets.map((x) => ({ valor: x.valor, rotulo: x.rotulo }))} />
         {preset === 'livre' && (
           <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-            <Campo rotulo="Entradas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-999_999} max={999_999} nome="Entradas" valor={livre.e} onMudar={(v) => setLivre({ ...livre, e: v })} />}</Campo>
-            <Campo rotulo="Saídas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-999_999} max={999_999} nome="Saídas" valor={livre.s} onMudar={(v) => setLivre({ ...livre, s: v })} />}</Campo>
+            <Campo rotulo="Entradas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" emMil min={-999_999} max={999_999} nome="Entradas" valor={livre.e} onMudar={(v) => setLivre({ ...livre, e: v })} />}</Campo>
+            <Campo rotulo="Saídas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" emMil min={-999_999} max={999_999} nome="Saídas" valor={livre.s} onMudar={(v) => setLivre({ ...livre, s: v })} />}</Campo>
           </div>
         )}
         <p data-resumo className="text-muted-foreground text-sm">
-          {p.texto} Sobra projetada nos meses à frente: <strong className="text-foreground font-medium">{brl(sobra * 1000, false)}</strong>.
+          {aj ? (
+            <>
+              {p.texto} Sobra projetada nos meses à frente: <strong className="text-foreground font-medium">{brl(sobra * 1000, false)}</strong>.
+            </>
+          ) : (
+            'Escreva as entradas e as saídas do cenário para ver a sobra; até lá, a projeção acima é a base.'
+          )}
         </p>
         {pode && preset !== 'base' && (
           <span className="flex flex-wrap items-end gap-2">
@@ -99,7 +106,9 @@ export function CaixaTela() {
               size="sm"
               variant="outline"
               className="rounded-full"
+              disabled={!aj}
               onClick={() => {
+                if (!aj) return
                 if (executar(() => repos.cenariosCaixa.criar({ nome: (nome || p.rotulo).trim(), ajuste_entradas: aj.e, ajuste_saidas: aj.s, premissas: p.texto, autor: usuario.nome }), { sucesso: 'Cenário salvo: aparece no Resultado como comparação.' })) setNome('')
               }}
             >

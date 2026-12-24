@@ -128,6 +128,10 @@ Também foram corrigidos no kit, durante a conversão:
 - o "Aplicar" de um seletor dentro de gaveta não fecha mais a gaveta: o submit subia pela árvore do React a partir do portal;
 - o "Desfazer" usa o `onMudar` mais recente, para não desfazer outros campos com estado velho.
 
+## Campo de número sem botão de salvar
+
+O campo que vale na hora usa `onGravar`, do `CampoNumero`: grava ao sair ou no Enter, só se o texto inteiro vale. No meio da digitação nada se grava, e com erro fica o valor de antes. Em gaveta e modal o campo usa `onMudar`, que devolve `null` enquanto não vale, e o botão fica travado.
+
 ## Em aberto
 
 - **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), da trilha WF-QA-B.

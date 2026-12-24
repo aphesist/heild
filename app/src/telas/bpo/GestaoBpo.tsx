@@ -1,3 +1,4 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { comMilhar, concorda, semPlural } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
@@ -24,7 +25,6 @@ import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useC
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
 import { COMPETENCIA_FECHAR, RelatorioEmpresa, resumoPadraoEmpresa, rotuloCompetencia } from './RelatorioBpo'
-import { porcento } from '@/lib/numeros'
 
 const PRECO_EXCEDENTE = 2.5
 export const glosaDe = (v?: BpoVolume, unidade = 'lançamentos') => (v?.contestacoes ?? []).filter((c) => c.situacao === 'aceita' && c.unidade === unidade).reduce((s, c) => s + c.quantidade, 0)
@@ -35,7 +35,7 @@ export const excedenteDe = (e: EmpresaVista) => Math.max(0, e.perfil.volume.lanc
 /** Crédito de SLA do contrato: 1% do honorário do BPO por ponto abaixo da meta, até 10%, só com desvio do BPO (desvio do cliente não gera crédito). */
 export function creditoSla(honorario: number, mes: number, meta: number, desviosBpo: number) {
   if (mes >= meta || desviosBpo === 0) return 0
-  return Math.round(honorario * Math.min(0.1, (meta - mes) / 100))
+  return centavos(honorario * Math.min(0.1, (meta - mes) / 100))
 }
 
 /** Prazo de contestação do extrato: três dias úteis depois do envio (no "hoje" do BPO, 18/11 → 23/11). */
@@ -69,7 +69,7 @@ export function margemPorDepto(c: ContratanteVista) {
     // O custo segue metade pela carteira do departamento e metade pela fila dele (a fila do mês é pequena para pesar sozinha).
     const peso = 0.5 * (empresas[i] / somaE) + 0.5 * (fila[i] / somaF)
     const cst = custo * peso
-    return { depto: d, honorario: Math.round(hon), horas: Math.round(c.horas_mes * peso), margem: hon > 0 ? Math.round(((hon - cst) / hon) * 100) : 0 }
+    return { depto: d, honorario: centavos(hon), horas: Math.round(c.horas_mes * peso), margem: hon > 0 ? Math.round(((hon - cst) / hon) * 100) : 0 }
   })
 }
 

@@ -62,7 +62,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
   const estouradas = fin.contratos.filter((c) => c.faixa_estourada)
   const comunicados = fin.aditivos.filter((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')
   // Carta sem percentual legível não é reajuste de 0%: fica de fora de "Aplicar".
-  const comPercentual = comunicados.filter((a) => percentualDoComunicado(a.resumo) !== null)
+  const comPercentual = comunicados.filter((a) => percentualDoComunicado(a.resumo) !== null && fin.vigentes.some((c) => c.id === a.contrato_id))
   const lista = fin.contratos
     .filter((c) => (filtro === 'todos' ? true : filtro === 'atencao' ? !!c.faixa_estourada || c.situacao !== 'ativo' : false))
     .filter((c) => !busca || c.cliente.toLowerCase().includes(busca.toLowerCase()))
@@ -1004,7 +1004,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
     void consultar(indice)
   }, [indice])
   const jaComunicado = (id: string) => fin.aditivos.some((a) => a.contrato_id === id && a.tipo === 'reajuste' && a.situacao === 'comunicado' && a.vigente_de === competencia)
-  const daData = fin.contratos.filter((c) => c.data_base === mes && c.situacao === 'ativo' && !jaComunicado(c.id))
+  const daData = fin.vigentes.filter((c) => c.data_base === mes && !jaComunicado(c.id))
   const alvo = daData.map((c) => {
     const m = margemDe(c.cliente)
     const deficit = acima && m !== undefined && m < 5

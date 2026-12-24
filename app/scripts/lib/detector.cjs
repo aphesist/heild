@@ -640,12 +640,17 @@ function detectar(opcoes) {
 
   // O resumo pode arredondar porque não decide nem paga: nada de ação, campo ou linha de conta dentro dele. O próprio
   // botão pode ser o resumo (o indicador que filtra), desde que não aprove, pague nem envie.
+  // "3 a pagar", "5 para aprovar" é o que falta, e não a ordem.
+  const DECIDE = /(?<!\p{L})(?<!(?:^|\P{L})(?:a|para|por) )(?:aprovar|pagar|enviar|mandar|cobrar|faturar|transmitir|emitir|assinar|liberar|agendar|gerar|confirmar)(?!\p{L})/iu
   for (const el of document.querySelectorAll('[data-resumo]')) {
     if (!visivel(el)) continue
     const acao = [...el.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [contenteditable=true], [role=button], [role=checkbox], [role=switch], [role=combobox], [data-cartao-pendente], [data-cartao-envio]')].find(visivel)
     if (acao) add('resumo-com-acao', `ação ou campo dentro de resumo: ${desc(acao)}`, acao)
-    const eAcao = el.matches('button, a, [role=button]') && /(?<!\p{L})(?:aprovar|pagar|enviar|mandar|cobrar|faturar|transmitir|emitir|assinar|liberar|agendar|gerar|confirmar)(?!\p{L})/iu.test(`${el.textContent} ${el.getAttribute('aria-label') ?? ''}`)
+    const eAcao = el.matches('button, a, [role=button]') && DECIDE.test(`${el.textContent} ${el.getAttribute('aria-label') ?? ''}`)
     if (eAcao) add('resumo-com-acao', `botão que decide marcado como resumo: ${desc(el)}`, el)
+    // O indicador dentro de um botão que decide ("Aprovar R$ 50 mil") é a mesma coisa vista por fora.
+    const acima = el.parentElement?.closest('button, a[href], [role=button]')
+    if (acima && DECIDE.test(`${acima.textContent} ${acima.getAttribute('aria-label') ?? ''}`)) add('resumo-com-acao', `resumo dentro de botão que decide: ${desc(acima)}`, acima)
     const conta = [...(el.matches('li, tr') ? [el] : []), ...el.querySelectorAll('li, tr')].find((l) => visivel(l) && /R\$/.test(l.textContent) && /(?<!\p{L})(?:[Vv]ence|[Vv]enceu|[Vv]encimento|[Vv]encid[ao]|[Ff]atura|[Bb]oleto|[Cc]obrança|[Gg]uia|DAS|DARF|Pix|PIX)(?!\p{L})/u.test(l.textContent))
     if (conta) add('resumo-com-acao', `linha de conta dentro de resumo: ${desc(conta)}`, conta)
   }

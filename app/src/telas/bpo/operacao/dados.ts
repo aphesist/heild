@@ -1,3 +1,4 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { useMemo } from 'react'
 import { banco } from '@/nucleo/banco'
 import type { BpoDocumento, BpoItemFila, BpoTransacao, Evento } from '@/nucleo/modelo/entidades'
@@ -5,7 +6,6 @@ import { useTabela } from '@/nucleo/react'
 import type { RascunhoGerencial } from '@/nucleo/repositorios/s08b-operacao'
 import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, hora, type EmpresaVista } from '../dados'
 import { comMilhar, plural } from '@/lib/plural'
-import { porcento } from '@/lib/numeros'
 
 /**
  * S08b · Leitura da operação do BPO para a Fila e as Rotinas: há quanto tempo
@@ -138,7 +138,7 @@ export function proximoExtrato(e: EmpresaVista, todas: BpoTransacao[]): Omit<Bpo
 
 /* ---------- O rascunho do relatório gerencial (o integrante Gerencial escreve; o Gestor revisa) ---------- */
 
-const repartir = (total: number, partes: [string, number][]) => partes.map(([rotulo, p]) => ({ rotulo, valor: Math.round((total * p) / 100) * 10 }))
+const repartir = (total: number, partes: [string, number][]) => partes.map(([rotulo, p]) => ({ rotulo, valor: centavos((total * p) / 10) }))
 
 /** Escrito a partir do espelho do ERP e do extrato da competência (aqui, do fluxo da empresa e do que está no banco). */
 export function montarRascunho(clienteId: string, competencia: string, autor: string): RascunhoGerencial {

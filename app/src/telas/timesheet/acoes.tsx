@@ -444,6 +444,7 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
 export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => void }) {
   const loja = useLoja()
   const [margem, setMargem] = useState<number | null>(25)
+  // resumo: honorário redondo, múltiplo de R$ 50 de propósito; é o mesmo número na tela, no cartão e na carta
   const sugerido = Math.round(r.custo / (1 - (margem ?? 0) / 100) / 50) * 50
   const atual = r.honorario ?? 0
   const pedir = () => {

@@ -505,12 +505,63 @@ Quantos apareceram na primeira passada com o console ligado (117 rotas a 1440, e
 - **Na origem.** As funções de dinheiro do BPO, do Financeiro, do Timesheet, do Painel e do histórico do BPO arredondavam por padrão. Agora o padrão é com centavos, e o resumo pede o contrário.
 - **O resumo se declara.** `data-resumo` marca o indicador do kit, as barras, as tabelas de rentabilidade e resultado, o orçamento e a projeção de caixa.
 - **A régua cobra.** A regra `sem-centavos` acusa valor em reais sem centavos fora de `data-resumo`; "R$ 5 mil" e "R$ 78 milhões" passam. Na demonstração a 1440 ela acusava 332 valores.
-- **Resumo não decide.** `resumo-com-acao`, na régua, acusa botão, campo, cartão ou linha de conta dentro de um bloco marcado, e o botão marcado que aprova, paga ou envia. `regra-resumo.mjs`, no build, acusa o mesmo no código e também o valor arredondado fora de um resumo, inclusive o que vai dentro de um `onClick` (36 casos de prova). A regra de build não vê o componente que esconde um botão com outro nome, nem o valor arredondado por outra conta.
+- **Resumo não decide.** `resumo-com-acao`, na régua, acusa botão, campo, cartão ou linha de conta dentro de um bloco marcado, e o botão marcado que aprova, paga ou envia. `regra-resumo.mjs`, no build, acusa o mesmo no código e também o valor arredondado fora de um resumo, inclusive o que vai dentro de um `onClick` (na seção 17, 59 casos de prova). A regra de build não vê o componente que esconde um botão com outro nome, nem o valor arredondado por outra conta.
 - **O que a conferência achou.** Os estudos da Consultoria levavam o valor arredondado ao cartão que se aprova; também ficaram ao centavo o honorário na ficha do contrato, o custo-hora e o saldo da conciliação.
 - **App do cliente:** o lote no Início, a alçada das pessoas e a parte de BPO inteira: a proposta de alçada que o sócio aceita mostrava os limites arredondados. As faturas do app são da WF-CRM.
 - **A semente subiu para a versão 3**, com 21 textos que traziam o valor arredondado.
 
 **O valor da comanda sumia.** O valor dito para a comanda em Contratos ficava só na tela: ao sair, perdia-se. Agora vai para a tarefa e desfaz como os outros. Quem achou foi o roteiro de edição, que passou a alcançar também o WhatsApp do lead.
+
+### 17. Releitura do `ff71ed67`: o que se grava é o que se mostrou
+
+Três regressões das próprias trocas desta trilha e um lote. O documento dizia que nenhum lote levava cliente encerrado, e não era verdade: a frase valia para os seis lugares conferidos, e não para os outros.
+
+**O campo de número grava ao confirmar.** O campo que gravava a cada tecla guardava o começo do número: quem digitava 9999 num campo de até 744 deixava 99 gravado, e a tela mostrava o erro. Agora o `CampoNumero` tem dois modos, e só um deles se usa por vez:
+
+- `onMudar`, no formulário: diz o número ou "não vale" (`null`), e o botão que salva trava enquanto não valer.
+- `onGravar`, no campo sem botão: grava ao sair ou no Enter, só se o texto inteiro vale. Senão, fica o que estava.
+
+A `regra-numeros` recusa o `onMudar` que joga fora o "não vale" (`v !== null && …`, `v ?? 0`, `if (v)`), com 9 casos novos. A `prova-numeros` digita "99999999999999" tecla a tecla em todo `CampoNumero` do código e confere que nada foi gravado, que o erro aparece e que nenhum botão aceita.
+
+**Dinheiro que se grava vai ao centavo.** A antecipação de lucros mostrava centavos e criava a conta arredondada. Agora a conta é a que está na tela, e o último sócio leva a diferença do rateio, para a soma fechar. A mesma conta (`centavos`, em `lib/numeros.ts`) entrou no custo-hora, no custo por cargo, no honorário e nas variáveis do Timesheet, no crédito de SLA e no rateio do BPO e no custo proposto do Financeiro. A `regra-resumo` passou a acusar `Math.round`, `floor`, `ceil`, `trunc`, `toFixed(0)`, `| 0` e `~~` sobre dinheiro.
+
+**O cenário do Caixa não salva zero.** Campo vazio ou inválido trava "Salvar cenário", e a tela diz que a projeção à vista é a base. "R$ mil" aceita três casas: 1,234 é R$ 1.234,00.
+
+**Cliente encerrado fica fora de todos os lotes.** Além dos dois apontados, outros cinco não olhavam a situação: régua de certificados, pré-requisitos das Obrigações, faturamento e Pix Automático, reajuste e BPO. Os cartões conferem de novo ao aprovar, porque o cliente pode sair entre o pedido e o "sim". A lista fixa de ids saiu do DP e do comunicado. O caso `encerrados`, da `prova-lotes`, roda cada lote, encerra um cliente da semente que estava nele e roda outra vez; onde há cartão, encerra também entre o pedido e a aprovação.
+
+| Lote | Encerrado antes do pedido | Encerrado antes do "sim" |
+| --- | --- | --- |
+| DP, pedir variáveis | sai | não há cartão |
+| Societário, régua de certificados e autorizações paradas | sai | sai |
+| Obrigações, cobrar pré-requisitos | sai | sai |
+| Financeiro, cartas de reajuste | sai | sai |
+| Financeiro, lote de cobranças e convites do Pix Automático | sai | sem cartão neste caminho |
+| BPO, sincronizar a carteira | sai | não há cartão |
+| Fiscal, PGDAS-D em lote | sai | sai |
+| Notas, captura | sai | não há cartão |
+| Processos, "Gerar agora" | sai | não há cartão |
+| Ações da aba, campanha de acessos e comunicado | sai da lista | não se aplica |
+
+**Os pequenos.**
+
+- **Valor no texto livre.** Se há espaço dentro do número, ou se depois dele vem "mi", "mil", "a", "ou", "/", "menos", "%", "x" ou outro número, o app pergunta. A sugestão do chat usa a mesma leitura.
+- **Feriados.** Nem o calendário do atendimento nem o do escritório aceitam data repetida, e a frase diz qual já está lá. A chave da lista é o id.
+- **Espera do atendimento** ("já vamos atender") fica gravada. Antes, perdia-se ao sair da tela.
+- **"Conciliação até o dia" e "Relatório até o dia"** vão até 28.
+- **"A cada 15 dias"** era lido como dia 15. Não é o que a pessoa disse: agora a tela explica que o processo se repete num dia do mês e pede o dia.
+
+**A régua mede a tela parada.** Ela só esperava as transições de CSS e os avisos do canto. Um widget que entrava por animação, ou a grade que o acomodava depois de medir, saía como `sobreposicao`; e duas linhas de mesmo texto na linha do tempo, uma que chega e outra que sai, saíam como `pisca`. Agora ela espera as peças ficarem no lugar e, se algo mudou enquanto media, mede de novo. Nada é descartado por ter aparecido uma vez só. A `prova-regua` (nova) monta sete páginas mínimas: a régua antiga errava três delas.
+
+**Um widget não passa por cima do outro.** Quando um widget crescia, o de baixo deslizava até o lugar novo com atraso, e por cerca de um quarto de segundo os dois se cobriam (a WF-CRM mediu quadro a quadro). O mesmo acontecia ao mover, redimensionar, desfazer e arrastar. Agora ninguém desliza: todos mudam no mesmo quadro, e quem a pessoa fez mudar de lugar aparece já na posição final, com um esmaecido curto (sem ele, no movimento reduzido). A `prova-movimento` (nova) amostra cada quadro dessas ações no Início e no Fiscal, em quatro larguras, com e sem movimento reduzido, e acusa qualquer sobreposição. Na grade antiga ela acusa quase todas as cenas.
+
+**O que as regras pegam, e o que passa.**
+
+| Forma | Quem pega |
+| --- | --- |
+| `div role="button"` dentro de resumo | a régua |
+| botão marcado `data-resumo` que aprova, paga ou envia | a régua pela palavra, a `regra-resumo` pelo `onClick` |
+| indicador clicável que aprova | a `regra-resumo`, pelo `onClick`; a régua, só se a palavra estiver na tela |
+| texto de cartão montado em repositório (`resumo_humano`) | a `regra-resumo`, que lê `src` inteiro menos o Lab; a régua, quando o cartão está à vista |
 
 ## Contagem
 
@@ -653,6 +704,10 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `nucleo/semente/versao.ts` (novo), `nucleo/banco/{adaptador,banco,navegador}.ts`, `nucleo/semente/cenario.ts`, `scripts/nucleo-desfazer.cjs`, `scripts/lib/digital-semente.json` (novo) | versão da semente (seção 15) |
 | `ambiente/efeitos-s09.ts`, `telas/bpo/*`, `telas/financeiro/*`, `telas/timesheet/*`, `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/assinatura-s09.tsx`, `cliente/{servicos,bpo}.tsx` | campo de número, importações e centavos no lote (seção 15) |
 | `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`, `components/compostos/painel-aba.tsx`, `telas/{bpo,financeiro,timesheet,painel}/*`, `telas/{ClientesTela,crm/LeadsTela,config/AssinaturaTela,config/IntegrantesTela}.tsx`, `cliente/{inicio,empresa,bpo}.tsx`, `nucleo/repositorios/{bpo,s08b-operacao,index}.ts`, `nucleo/semente/*`, `dados/*`, `scripts/lib/detector.cjs` | centavos (seção 16) |
+| `lib/{numeros,suposicoes,carteira}.ts`, `components/ui/formulario.tsx`, `lab/fichas.tsx`, `nucleo/mapeadores/index.ts`, `dados/{painel,crm}.ts`, `servicos/s03.ts` | gravar ao confirmar, `centavos`, extrator e situação do cliente numa fonte só (seção 17) |
+| `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/{assinatura-s09,escritorio-s09}.tsx`, `telas/bpo/{ConfigBpo,GestaoBpo,dados,operacao/dados}`, `telas/financeiro/{CaixaTela,CobrancaTela,ContratosTela,ResultadoTela,cartoes,dados}` | campo que trava, centavos, feriado repetido e lote sem encerrado (seção 17) |
+| `components/widgets/grade.tsx`, `scripts/prova-movimento.cjs` (novo) | ninguém desliza na grade (seção 17) |
+| `scripts/lib/medir-parado.cjs`, `scripts/prova-regua.cjs` (novos), `scripts/ui-lab-qa.cjs`, `scripts/lib/detector.cjs`, `scripts/regra-{numeros,resumo}.mjs` | medir com a tela parada e as formas novas das regras (seção 17) |
 | comentário `// numero:` em cerca de 15 arquivos, entre eles `telas/crm/{s05/ConfigS05.tsx,numero-unico/fluxo.ts}` | exceção com o motivo, para a regra (seção 15) |
 
 ## O que falta
@@ -664,6 +719,11 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 - **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
 - **CRM, "Combinado" de um cliente nas réguas** (`s05/comunicados.tsx`): o cliente é escolhido pelo nome, então dois homônimos se confundem, como na gaveta das pastas. É da WF-CRM; avisada.
 - **CRM, "Reenviar por e-mail aos N"** (comunicados): responde "feito" sem gravar. É da WF-CRM, que já corrigiu no branch dela, com prova; entra no PR dela.
+- **Registrado na releitura do `ff71ed67`, para depois** (contado pela coordenação):
+  - a `regra-numeros` pega 14 de 22 formas de ler campo. Passam `valueAsNumber`, `Number(t.replace(/\D/g, ''))`, a troca em duas linhas, `String(v)`, crases e `toString`;
+  - a `regra-chaves` pega 3 de 15. Passam `apelido`, `razao_social`, `email`, data, `String(c.nome)`, `c['nome']`, variável local e `join`;
+  - a `regra-resumo` pegava 5 de 15. Passaram a ser pegos o indicador e o botão marcado que agem ao clicar; continuam passando o valor arredondado entregue a um cartão dentro de resumo e o `brl(v, centavos)` com `false` em variável;
+  - "Todos os clientes", no comunicado, mostra números fixos da demonstração (142 clientes, 168 pessoas), e não os da carteira.
 - **Registrado na releitura do `f9c448fe`, para depois:** as formas que as quatro regras ainda deixam passar (fim da seção 13).
 - **Registrado na releitura do `31c7fc60`, para depois:**
   - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");
@@ -689,6 +749,8 @@ node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|paine
 node scripts/nucleo-desfazer.cjs
 node scripts/prova-numeros.cjs
 node scripts/prova-lotes.cjs
+node scripts/prova-regua.cjs
+node scripts/prova-movimento.cjs
 # todo "Desfazer" em dois passos; o s09c pede o servidor de desenvolvimento (npx vite --port 6310)
 URL_DEV=http://localhost:6310/ node scripts/qa-desfazer.cjs
 node scripts/qa-edicao.cjs

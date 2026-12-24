@@ -5,16 +5,21 @@
 //
 // Uso: node scripts/prova-numeros.cjs                                 (só a conta)
 //      URL_APP=http://localhost:6100/ node scripts/prova-numeros.cjs  (a conta e a tela)
-//      PARTE=digitados VER=1 … só uma parte, dizendo o que viu
+//      PARTE=digitados VER=1 … (partes: tela, campos, comanda, digitados, gravado) só uma parte, dizendo o que viu
 // Na tela também abre, um a um, os campos de número e de dinheiro que se editam no lugar: o foco cai no campo, e Enter
 // sem mexer não muda o texto nem o banco. E digita “2.300”, “2,5”, “1.234,5” e “1,234.56” em cada `CampoNumero` do código: ou ele
-// lê o que se vê, ou recusa dizendo por quê.
+// lê o que se vê, ou recusa dizendo por quê; e digita acima do máximo, tecla a tecla: nada se grava e nenhum botão aceita.
 const path = require('path')
 
 let falhas = 0
 const ok = (r, m) => {
   if (!r) falhas++
   console.log(`${r ? 'ok   ' : 'FALHA'} ${m}`)
+}
+
+const confere0 = (nome, pares) => {
+  const ruins = pares.filter(([a, b]) => a !== b)
+  ok(!ruins.length, `${nome} (${pares.length} casos)${ruins.length ? `: ${JSON.stringify(ruins)}` : ''}`)
 }
 
 async function conta() {
@@ -37,6 +42,15 @@ async function conta() {
   const noTexto = { 'R$ 1.500.': 1500, 'R$ 1.500,00.': 1500, '360,00 -': 360, 'R$ 360,-': 360, 'aprox. R$ 360': 360, '360 reais': 360, 'R$ 360 ref. 10/2026': 360, 'R$360 (2 vias)': 360, '360': 360, 'R$ 360,00': 360, 'ref. 360': null, '2x R$ 180': null, 'R$ 180 + R$ 180': null, 'mil e quinhentos': null, 'R$ 1,5 mil': null, '-360': null, '100 200': null, '10%': null, '': null, 'a combinar': null }
   const trocados = Object.entries(noTexto).filter(([x, v]) => n.valorNoTexto(x) !== v)
   ok(!trocados.length, `valorNoTexto: ${Object.keys(noTexto).length} textos, um valor ou nenhum${trocados.length ? `: ${trocados.map(([x]) => `"${x}" deu ${n.valorNoTexto(x)}`).join(', ')}` : ''}`)
+  const mudam = ['R$ 1 500,00', 'R$ 1,5 mi', 'R$ 1,5 milhão', 'R$ 2 mil', 'R$ 1.500 a 2.000', 'R$ 1.500 a R$ 2.000', 'R$ 1.500 ou 2000', 'R$ 1.500 até 2.000', 'R$ 1.500-2.000', 'R$ 1.500 – 2.000', 'R$ 180/h', 'R$ 180 / hora', 'R$ 180 por hora', 'R$ 180 cada', 'R$ 360 menos 10%', 'R$ 360 mais taxa', 'R$ 360 + 20', 'R$ 360 x 3', '3 x R$ 360', '2x R$ 180', '10% de R$ 360', 'R$ 360 em 3 parcelas', 'de R$ 300 até 360', '1 500 reais', '1 500,00', '1.500 mil reais']
+  const lidosErrado = mudam.filter((x) => n.valorNoTexto(x) !== null)
+  ok(!lidosErrado.length, `valorNoTexto pergunta quando há mais do que um valor escrito (${mudam.length} textos)${lidosErrado.length ? `: ${lidosErrado.map((x) => `"${x}" deu ${n.valorNoTexto(x)}`).join(', ')}` : ''}`)
+  const s = await vite.ssrLoadModule('/src/lib/suposicoes.ts')
+  const doChat = (x) => s.suporDoTexto(x, { clientes: [], setores: [] }).find((y) => y.campo === 'valor')?.valor ?? null
+  const chat = [['Cobrar R$ 1.500,00 do cliente', 1500], ['Cobrar R$ 1 500,00 do cliente', null], ['Cobrar R$ 1,5 mi', null], ['Cobrar 360 reais', 360], ['Pedir 12 notas', null]].filter(([x, v]) => doChat(x) !== v)
+  ok(!chat.length, `a sugestão do chat lê o valor pela mesma conta${chat.length ? `: ${chat.map(([x]) => `"${x}" deu ${doChat(x)}`).join(', ')}` : ''}`)
+  confere0('centavos', [[n.centavos(15622.749999), 15622.75], [n.centavos(1.005), 1.01], [n.centavos(0.1 + 0.2), 0.3], [n.centavos(-2.345), -2.34], [n.centavos(100), 100]])
+  confere0('R$ mil com três casas', [['1,234', 1.234], ['-1,5', -1.5], ['1.234,5', 1234.5], ['1,2345', null]].map(([x, v]) => [n.conferirNumero(x, { tipo: 'dinheiro', emMil: true, min: -999999, max: 999999 }).valor, v]))
   const conferidos = [
     ['2.125', { tipo: 'porcento' }, null, /Use a vírgula para as casas: 2,125/], ['2,125', { tipo: 'porcento' }, 2.125], ['150', { tipo: 'porcento' }, null, /./], ['1,5', { tipo: 'quantidade' }, null, /./],
     ['45+45', { tipo: 'dias' }, null, /./], ['2.300', { tipo: 'dinheiro' }, 2300], ['-5', { tipo: 'dinheiro' }, null, /./], ['1,234', { tipo: 'dinheiro' }, null, /./], ['1.234,5', { tipo: 'dinheiro' }, 1234.5], ['-5', { tipo: 'dias', min: -10 }, -5],
@@ -325,6 +339,61 @@ const DIGITADOS = [
   ['telas/financeiro/CobrancaTela.tsx', 1, '#/financeiro/cobranca?fatura=cb-c3-11', 'Ações da fatura', 'Substituir'],
   ['telas/tarefas/FichaTarefa.tsx', 1, '#/painel/fiscal?cliente=todos&tarefa=t1', 'Serviço extra'],
 ]
+/** Acima do máximo de qualquer campo. As primeiras teclas ainda valem: é o pedaço que não pode ficar guardado. */
+const ACIMA = '99999999999999'
+/** O banco e o que a tela guarda, sem o que a demonstração muda sozinha. */
+const guardado = (p) => p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => !/:(?:evento|mensagem|mensagem_\w+|conversa|notificacao|item_fila|registro_uso|sessao\w*|aviso\w*|trabalho\w*)$/.test(k)).sort().map((k) => {
+  const texto = localStorage.getItem(k)
+  if (!k.endsWith(':registro_tela')) return [k, texto]
+  // Abrir a ficha dispara a regra do certificado, e o integrante grava a renovação segundos depois: não é o campo.
+  return [k, JSON.stringify(JSON.parse(texto || '[]').filter((x) => !['s02:gatilho-certificado', 's02:credenciais'].includes(x.id)))]
+})))
+/** Os botões que levam o que está no campo: o da gaveta, ou os do bloco em volta dele. */
+const LEVAM = '^(?:Salvar|Propor|Atualizar a proposta|Programar|Gravar|Incluir|Conferir e emitir|Mandar|Gerar|Criar|Enviar|Registrar|Lançar|Adicionar|Receber|Adotar|Pedir|Aplicar|Continuar|Marcar|Faturar|Ver o que muda|Substituir|Começar)'
+/** Digita acima do máximo, tecla a tecla, e sai do campo: nada se grava, o erro aparece e nenhum botão aceita. */
+async function acimaDoMaximo(p, campo) {
+  const ruins = []
+  const valor = () => campo.getAttribute('data-valor')
+  const grava = (await campo.getAttribute('data-grava')) !== null
+  const era = await valor()
+  const antes = await guardado(p)
+  await campo.fill('')
+  for (const tecla of ACIMA) {
+    await campo.press(tecla)
+    if (grava && (await valor()) !== era) {
+      ruins.push(`gravou ${await valor()} no meio da digitação de "${ACIMA}" (era ${era})`)
+      break
+    }
+  }
+  await campo.press('Tab')
+  await p.waitForTimeout(200)
+  if ((await valor()) !== (grava ? era : '')) ruins.push(`acima do máximo ficou com ${await valor()}`)
+  if ((await campo.getAttribute('aria-invalid')) !== 'true') ruins.push('acima do máximo sem erro')
+  const depois = JSON.parse(await guardado(p))
+  const era1 = new Map(JSON.parse(antes))
+  const mudadas = [...new Set([...depois.filter(([k, v]) => era1.get(k) !== v).map(([k]) => k), ...[...era1.keys()].filter((k) => !depois.some(([d]) => d === k))])]
+  if (mudadas.length) ruins.push(`acima do máximo mudou o que estava guardado (${mudadas.map((k) => {
+    const linhas = (t) => { try { const v = JSON.parse(t); return Array.isArray(v) ? v : [v] } catch { return [t] } }
+    const de = new Set(linhas(era1.get(k) ?? '[]').map((x) => JSON.stringify(x)))
+    return `${k}: ${linhas(depois.find(([d]) => d === k)?.[1] ?? '[]').map((x) => JSON.stringify(x)).filter((x) => !de.has(x)).join(' ; ').slice(0, 260)}`
+  }).join(', ')})`)
+  const botoes = await campo.evaluate((x, fonte) => {
+    const re = new RegExp(fonte)
+    const nome = (b) => (b.getAttribute('aria-label') ?? b.innerText).trim()
+    const gaveta = x.closest('[role=dialog]')
+    const envia = [...(gaveta?.querySelectorAll('button[type=submit]') ?? [])]
+    if (envia.length) return envia.map((b) => [nome(b), b.disabled])
+    for (let y = x.parentElement, i = 0; y && i < 7; y = y.parentElement, i++) {
+      const achados = [...y.querySelectorAll('button')].filter((b) => re.test(nome(b)))
+      if (achados.length) return achados.map((b) => [nome(b), b.disabled])
+    }
+    return []
+  }, LEVAM)
+  const aceitam = botoes.filter(([, parado]) => !parado).map(([n]) => n)
+  if (!grava && !botoes.length) ruins.push('sem botão que o leve: quem grava?')
+  if (!grava && aceitam.length) ruins.push(`com o campo inválido, “${aceitam.join('”, “')}” aceita`)
+  return { ruins, grava }
+}
 /** O que uma pessoa lê em cada escrita; e uma que não é número nenhum. */
 const ESCRITAS = [['2.300', 2300], ['2,5', 2.5], ['1.234,5', 1234.5], ['1,234.56', null]]
 
@@ -352,6 +421,7 @@ async function digitados(base) {
   const b = await chromium.launch()
   let vistos = 0
   let recusas = 0
+  let diretos = 0
   for (const [arquivo, quantos, rota, ...cliques] of DIGITADOS) {
     if (process.env.SO && !`${arquivo} ${rota} ${cliques.join(' ')}`.includes(process.env.SO)) continue
     const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -398,8 +468,11 @@ async function digitados(base) {
           if (recusou) recusas++
           if (r.texto !== texto || !(leu || recusou)) ruins.push(`"${texto}" ficou "${r.texto}", valor ${r.valor || 'nenhum'}${r.invalido ? ', com erro sem frase' : ', sem erro'}`)
         }
+        const acima = await acimaDoMaximo(p, campo).catch((e) => ({ ruins: [`acima do máximo: ${e.message.split('\n')[0]}`] }))
+        ruins.push(...acima.ruins)
+        if (acima.grava) diretos++
         vistos++
-        if (process.env.VER) console.log(`      ${arquivo} · ${nome}`)
+        if (process.env.VER) console.log(`      ${arquivo} · ${nome}${acima.grava ? ' (grava ao confirmar)' : ''}`)
         if (ruins.length) ok(false, `digitar: ${onde} · ${nome}: ${ruins.join('; ')}`)
       }
     } catch (e) {
@@ -409,12 +482,94 @@ async function digitados(base) {
     await ctx.close()
   }
   ok(vistos >= (process.env.SO ? 1 : 49), `digitar: ${ESCRITAS.map(([x]) => `“${x}”`).join(', ')} em ${vistos} campos: cada um lê o número que se vê ou recusa com a frase (${recusas} recusas)`)
+  ok(process.env.SO || diretos >= 3, `digitar: “${ACIMA}” tecla a tecla nos mesmos campos (${diretos} gravam ao confirmar): nada se grava, e nenhum botão aceita campo inválido`)
+  await b.close()
+}
+
+/** O que se grava é o que se mostrou, ao centavo; campo inválido não salva; a mesma data não entra duas vezes. */
+async function gravado(base) {
+  const { chromium } = require('./lib/navegador.cjs')
+  const { entrar } = require('./lib/entrar.cjs')
+  const b = await chromium.launch()
+  const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage()
+  p.setDefaultTimeout(9000)
+  const espera = (ms = 600) => p.waitForTimeout(ms)
+  const tabela = (nome) => p.evaluate((n) => JSON.parse(localStorage.getItem(`heild:banco:esc-andrade:${n}`) || '[]'), nome)
+  const emReais = (t) => Number(t.replace(/[^\d,]/g, '').replace(',', '.'))
+  await entrar(p, base)
+  const ir = async (rota) => {
+    await p.goto(base + rota)
+    await p.reload()
+    await espera(1500)
+  }
+  for (const [reserva, regra] of [[5, 'Resultado da carteira'], [5, 'Participação no capital'], [35, 'Resultado da carteira']]) {
+    await ir('#/financeiro/resultado')
+    await p.getByRole('button', { name: /^Antecipar lucros|^Distribuir|Antecipação/ }).first().click()
+    const g = p.getByRole('dialog').last()
+    const fatia = g.getByRole('slider').first()
+    await fatia.focus()
+    await fatia.press('Home')
+    for (let i = 0; i < reserva / 5; i++) await fatia.press('ArrowRight')
+    await g.getByRole('radio', { name: regra }).or(g.getByRole('button', { name: regra })).first().click()
+    await espera()
+    const linhas = (await g.locator('li').allInnerTexts()).map((t) => emReais(t.match(/R\$\s*[\d.]+,\d{2}\s*$/)[0]))
+    const antes = new Set((await tabela('conta_pagar')).map((c) => c.id))
+    await g.getByRole('button', { name: 'Gerar antecipação' }).click()
+    await espera(900)
+    const contas = (await tabela('conta_pagar')).filter((c) => !antes.has(c.id)).map((c) => c.valor)
+    const soma = Math.round(contas.reduce((s, v) => s + v, 0) * 100) / 100
+    ok(contas.length === 2 && JSON.stringify([...contas].sort()) === JSON.stringify(linhas.slice(1).sort()) && soma === linhas[0], `gravado: antecipação com reserva de ${reserva}%, ${regra.toLowerCase()}: a tela mostra ${linhas.slice(1).join(' e ')}, as contas são ${contas.join(' e ')}, a soma é ${soma}`)
+  }
+  await ir('#/financeiro/caixa')
+  await p.getByRole('radio', { name: /Do meu jeito/ }).or(p.getByRole('button', { name: /Do meu jeito/ })).first().click()
+  const salvar = p.getByRole('button', { name: 'Salvar cenário' })
+  const cenarios = async () => (await tabela('cenario_caixa')).length
+  const eram = await cenarios()
+  for (const texto of ['1,2345', 'abc', '']) {
+    await p.getByLabel(/^Entradas \(R\$ mil/).fill(texto)
+    ok((await salvar.isDisabled()) && /projeção acima é a base/.test(await p.evaluate(() => document.body.innerText)), `gravado: cenário do Caixa com ${texto ? `“${texto}”` : 'o campo vazio'} não salva, e a tela diz por quê`)
+  }
+  await p.getByLabel(/^Entradas \(R\$ mil/).fill('1,234')
+  await p.getByLabel(/^Saídas \(R\$ mil/).fill('-2,5')
+  await salvar.click()
+  await espera()
+  const novo = (await tabela('cenario_caixa')).at(-1)
+  ok((await cenarios()) === eram + 1 && novo.ajuste_entradas === 1.234 && novo.ajuste_saidas === -2.5, `gravado: cenário do Caixa com “1,234” e “-2,5” em R$ mil guarda ${novo?.ajuste_entradas} e ${novo?.ajuste_saidas}`)
+  // Os campos que gravam sozinhos: só ao sair ou no Enter, e o que ficou é o que se escreveu.
+  await ir('#/crm/numeros')
+  await p.getByRole('tab', { name: /^Mensagens automáticas/ }).or(p.getByRole('button', { name: /^Mensagens automáticas/ })).or(p.getByRole('radio', { name: /^Mensagens automáticas/ })).filter({ visible: true }).first().click()
+  const minutos = p.getByLabel('Espera, em minutos')
+  await minutos.fill('45')
+  await minutos.press('Enter')
+  await espera(300)
+  await ir('#/financeiro/caixa')
+  await ir('#/crm/numeros')
+  await p.getByRole('tab', { name: /^Mensagens automáticas/ }).or(p.getByRole('button', { name: /^Mensagens automáticas/ })).or(p.getByRole('radio', { name: /^Mensagens automáticas/ })).filter({ visible: true }).first().click()
+  ok((await minutos.inputValue()) === '45', 'gravado: a espera do atendimento continua 45 depois de sair da tela e voltar')
+  // A mesma data não entra duas vezes no calendário: nem no do atendimento, nem no do escritório.
+  for (const [rota, abrir, data] of [
+    ['#/crm/numeros', async () => p.getByRole('tab', { name: /^Horário/ }).or(p.getByRole('button', { name: /^Horário/ })).or(p.getByRole('radio', { name: /^Horário/ })).filter({ visible: true }).first().click().then(() => espera()).then(() => p.getByRole('switch', { name: /Atender só dentro do horário/ }).or(p.getByRole('checkbox', { name: /Atender só dentro do horário/ })).first().click()), '25/12'],
+    ['#/config/escritorio', async () => {}, '25/12/2026'],
+  ]) {
+    await ir(rota)
+    await abrir()
+    await p.getByRole('button', { name: /^(?:Novo )?[Ff]eriado$/ }).first().click()
+    const g = p.getByRole('dialog').last()
+    await g.getByLabel('Nome').fill('Prova')
+    const diz = []
+    for (const d of [data, data.replace('25/12', '26/12')]) {
+      await g.getByLabel('Data').fill(d)
+      await espera(200)
+      diz.push([await g.getByRole('button', { name: 'Adicionar' }).isDisabled(), /já está na lista/.test(await g.innerText())])
+    }
+    ok(JSON.stringify(diz) === '[[true,true],[false,false]]', `gravado: ${rota} recusa o feriado repetido (${data}) e aceita o dia seguinte`)
+  }
   await b.close()
 }
 
 ;(async () => {
   await conta()
-  const partes = { tela, campos, comanda, digitados }
+  const partes = { tela, campos, comanda, digitados, gravado }
   for (const f of process.env.URL_APP ? (process.env.PARTE ? [partes[process.env.PARTE]] : Object.values(partes)) : []) await f(process.env.URL_APP).catch((e) => ok(false, `parou: ${e.message.split('\n')[0]}`))
   console.log(falhas ? `${falhas} ${falhas === 1 ? 'falha' : 'falhas'}` : 'tudo certo')
   process.exit(falhas ? 1 : 0)

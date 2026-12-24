@@ -139,13 +139,15 @@ export function CampoTexto({
 
 /**
  * O campo de número do sistema (nada de `type="number"`, que lê "2.300" como 2,3): texto com teclado decimal, lido por
- * `conferirNumero`. Entrega o número lido, ou `null` quando está vazio ou não vale; nunca zero nem o valor de antes no lugar.
+ * `conferirNumero`. Num formulário entrega (`onMudar`) o número lido, ou `null` quando está vazio ou não vale; nunca zero nem o valor
+ * de antes no lugar. Onde o próprio campo grava (`onGravar`), espera a pessoa confirmar: nunca grava um pedaço do que ela digita.
  * Cada campo diz o que é (`tipo`) e, quando a faixa do tipo é larga demais, `min` e `max`.
  */
 export function CampoNumero({
   id,
   valor,
   onMudar,
+  onGravar,
   nome,
   className,
   placeholder,
@@ -157,8 +159,6 @@ export function CampoNumero({
 }: FaixaNumero & {
   id?: string
   valor: number | null
-  /** O segundo argumento é o porquê, quando o que está escrito não vale. */
-  onMudar: (v: number | null, erro?: string) => void
   /** Como a frase do erro chama o campo ("Juros"). */
   nome?: string
   className?: string
@@ -169,7 +169,18 @@ export function CampoNumero({
   /** Dentro de uma linha estreita (grade ou flex que quebra): a frase do erro ocupa a linha inteira de baixo. */
   solto?: boolean
   'aria-label'?: string
-}) {
+} & (
+    | {
+        /** Num formulário com botão de salvar: a cada tecla, o número lido ou `null`. O segundo argumento é o porquê do `null`. */
+        onMudar: (v: number | null, erro?: string) => void
+        onGravar?: never
+      }
+    | {
+        /** Sem botão de salvar: só ao sair do campo ou no Enter, e só se o texto inteiro vale. Enquanto não vale, fica o que estava gravado. */
+        onGravar: (v: number) => void
+        onMudar?: never
+      }
+  )) {
   const proprio = useId()
   const [texto, setTexto] = useState(() => paraCampo(valor))
   const [saiu, setSaiu] = useState(false)
@@ -194,6 +205,12 @@ export function CampoNumero({
     registrar?.(proprio, !!erro)
     return () => registrar?.(proprio, false)
   }, [registrar, proprio, erro])
+  const confirmar = () => {
+    setSaiu(true)
+    if (!onGravar || lido.valor === null || lido.valor === valor || texto === paraCampo(valor)) return
+    entregue.current = lido.valor
+    onGravar(lido.valor)
+  }
   return (
     <span className={solto ? 'contents' : 'flex min-w-0 flex-col gap-1'}>
       <input
@@ -203,18 +220,25 @@ export function CampoNumero({
         autoComplete="off"
         data-numero={faixa.tipo}
         data-valor={valor ?? ''}
+        data-grava={onGravar ? '' : undefined}
         aria-label={rotulo}
         aria-invalid={mostrar ? true : undefined}
         aria-describedby={mostrar ? `${proprio}-erro` : undefined}
         value={texto}
         placeholder={placeholder}
         disabled={disabled}
-        onBlur={() => setSaiu(true)}
+        onBlur={confirmar}
+        onKeyDown={(e) => {
+          if (!onGravar || e.key !== 'Enter') return
+          e.preventDefault()
+          confirmar()
+        }}
         onChange={(e) => {
           const t = e.target.value
           setTexto(t)
           setSaiu(false)
           setMexeu(true)
+          if (!onMudar) return
           const novo = conferirNumero(t, faixa)
           entregue.current = novo.valor
           onMudar(novo.valor, novo.erro)

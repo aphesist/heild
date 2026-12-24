@@ -30,7 +30,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `texto-cortado` | texto cortado pela própria caixa ou por uma de fora sem reticências; ou com reticências e sem `title` |
 | `casas-demais` | porcentagem com mais de três casas ("33,333333%"): resultado de conta que ninguém arredondou |
 | `sem-centavos` | valor em reais sem os centavos fora de resumo. Indicador, gráfico, análise e projeção se declaram com `data-resumo`; "R$ 5 mil" passa |
-| `resumo-com-acao` | botão, campo, cartão de aprovação ou linha de conta dentro de `data-resumo`, ou botão marcado como resumo que aprova, paga ou envia |
+| `resumo-com-acao` | botão, campo, cartão de aprovação ou linha de conta dentro de `data-resumo`, ou botão marcado como resumo que aprova, paga ou envia, inclusive `role="button"` e o resumo dentro de um botão que decide |
 | `sobreposicao` | dois irmãos que se cobrem; a caixa de cada um soma o que vaza dele (como a tag "aguard. cliente" sobre "manual · 2 d"), sem os absolutos de propósito |
 | `rolagem-sem-esmaecido` | área que rola sem a máscara de esmaecer, ou com conteúdo abaixo (ou à direita) e o esmaecido parado em zero |
 | `rolagem-lateral` | a página rola de lado; ou o conteúdo é mais largo que a área que só rola para baixo, e o que passa some |
@@ -89,7 +89,8 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | `conversa-no-topo` | detector | Conversa (`data-conversa`) que abre na mensagem mais antiga, com mais embaixo |
 | `vao`, embaixo da área que rola | detector | O rodapé, o campo de escrever ou a legenda que sobe quando a área acima recua o corte e deixa um vão no fim da coluna |
 | `corpo-sem-linha` | detector | Widget que rola sem mostrar nem uma linha: título, ação e "Ver tudo" tomaram o lugar do conteúdo |
-| `pisca` | `ui-lab-qa.cjs`, todas as frentes | A mesma peça que entra e sai, ou muda de tamanho, sozinha com a tela parada (lista ao vivo que troca a linha antiga pela nova não conta), medida em doze quadros e, em um caso de cada widget e largura, por um segundo inteiro. Uma foto só pega isso quando cai na metade ruim |
+| `pisca` | `ui-lab-qa.cjs`, todas as frentes | A mesma peça que entra e sai, ou muda de tamanho, sozinha com a tela parada (lista ao vivo que troca a linha antiga pela nova não conta, mesmo com o mesmo texto), medida em doze quadros e, em um caso de cada widget e largura, por um segundo inteiro. Uma foto só pega isso quando cai na metade ruim |
+| `prova-movimento.cjs` | roteiro próprio | Um widget por cima do outro em algum quadro enquanto a grade muda: item que entra e sai, mover, redimensionar, esconder, desfazer e arrastar, com e sem movimento reduzido |
 | App do cliente | `ui-lab-qa.cjs` | Cada aba só conta com o menu do app à vista. Sem ele (não entrou, ou a sessão caiu), o caso **não conta como certo**: sai na lista "FALHA", no "Casos sem medir" do resumo, e o script termina com erro |
 
 **Esmaecido: o que a regra cobra, e por quê.** `rolagem-sem-esmaecido` vale em repouso (antes de a pessoa rolar) e com 16px ou mais escondidos.

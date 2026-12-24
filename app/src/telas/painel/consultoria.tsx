@@ -1,3 +1,4 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { BinocularsIcon, BookBookmarkIcon, ChatsCircleIcon, ChatTeardropTextIcon, CheckIcon, CoinsIcon, DoorOpenIcon, FlaskIcon, ScalesIcon, ScrollIcon, SparkleIcon, UsersThreeIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
@@ -20,7 +21,6 @@ import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { plural } from '@/lib/plural'
-import { porcento } from '@/lib/numeros'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -482,7 +482,7 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       .finally(() => setCarregando(false))
   }
   const linha = cen.find((c) => c.ano === ano)!
-  const novoSo = linha ? Math.round(perfil.receitaMensal * 12 * (linha.cbs + linha.ibs)) : 0
+  const novoSo = linha ? centavos(perfil.receitaMensal * 12 * (linha.cbs + linha.ibs)) : 0
   const pend = estado.pendentes['estudo:reforma']
   return (
     <div className="flex flex-col gap-2">

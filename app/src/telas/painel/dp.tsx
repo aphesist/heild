@@ -1,3 +1,4 @@
+import { atendido, doContabil } from '@/lib/carteira'
 import {
   AirplaneTiltIcon,
   BroadcastIcon,
@@ -32,7 +33,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoNumero } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { dpDe } from '@/dados/painel'
+import { dpDe, temFolhaNoEscritorio } from '@/dados/painel'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
@@ -1009,13 +1010,13 @@ const carteira: DefWidget = {
   tamanhos: ['XL'],
   conteudo: () => <Carteira />,
 }
-/** Os clientes com folha que este escritório tem (a semente do DP é da demonstração). */
-const clientesComFolha = () => ['c1', 'c2', 'c3', 'c5', 'c7'].filter((id) => repos.clientes.obter(id))
+/** Os clientes atendidos com folha: a lista sai do cadastro, e quem encerra sai dela na hora. */
+const useClientesComFolha = () => useLoja().clientes.filter((c) => doContabil(c) && temFolhaNoEscritorio(c)).map((c) => c.id)
 
 function Carteira() {
   useTabela('registro_tela')
   const integrante = useIntegranteDP()
-  const ids = clientesComFolha()
+  const ids = useClientesComFolha()
   const linhas = ids.map((id) => ({ id, nome: nomeCliente(id), e: lerDP(id), empregados: dpDe(id).quadro.ativos }))
   const faltando = linhas.filter((l) => l.e.variaveis.some((v) => !v.recebido))
   if (!linhas.length) return <EstadoVazio compacto titulo="Nenhum cliente com folha" descricao="A folha aparece aqui quando um cliente contrata o DP e tem empregados." />
@@ -1047,7 +1048,7 @@ function Carteira() {
               inicio: `Vou pedir as variáveis de novembro a ${plural(faltando.length, 'cliente', 'clientes')}.`,
               etapas: faltando.map((l) => `Enviando o formulário a ${l.nome}`),
               fim: `Pedi as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
-              depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => (v.recebido || v.esperado.endsWith(' · pedido em lote') ? v : { ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
+              depois: () => faltando.filter((l) => atendido(repos.clientes.obter(l.id))).forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => (v.recebido || v.esperado.endsWith(' · pedido em lote') ? v : { ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
             })
           }
         >
@@ -1068,7 +1069,7 @@ const carteiraRescisao: DefWidget = {
 }
 function CarteiraRescisao() {
   useTabela('registro_tela')
-  const ids = clientesComFolha()
+  const ids = useClientesComFolha()
   const itens = ids.flatMap((id) => {
     const e = lerDP(id)
     return [...e.rescisoes.filter((r) => !r.desligamento).map((r) => ({ k: r.id + id, t: `${r.nome} · ${nomeCliente(id)}`, d: `rescisão · pagamento até ${diaMes(r.prazo)}`, dias: dias(r.prazo) })), ...e.simulados.filter((s) => s.status !== 'respondido').map((s) => ({ k: s.id + id, t: `${s.nome} · ${nomeCliente(id)}`, d: `simulado ${s.status}`, dias: 99 }))]

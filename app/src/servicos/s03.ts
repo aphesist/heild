@@ -1,4 +1,5 @@
 // S03: serviços externos do Fiscal e do Contábil que ainda não tinham interface (demonstração).
+import { centavos } from '@/lib/numeros'
 import { brl, ficticio, simular } from './simular'
 import type { Resultado } from './tipos'
 import { plural } from '@/lib/plural'
@@ -61,7 +62,7 @@ export const calculadoraReformaDemonstracao: ServicoCalculadoraReforma = {
     simular('Calculadora de Tributos RFB', () => {
       const cbs = c.ano <= 2026 ? 0.009 : 0.088
       const ibs = c.ano < 2029 ? 0.001 : c.ano >= 2033 ? 0.177 : 0.177 * ((c.ano - 2028) / 10)
-      return { cbs: Math.round(c.receitaAnual * cbs), ibs: Math.round(c.receitaAnual * ibs), is: 0, total: Math.round(c.receitaAnual * (cbs + ibs)) }
+      return { cbs: centavos(c.receitaAnual * cbs), ibs: centavos(c.receitaAnual * ibs), is: 0, total: centavos(c.receitaAnual * (cbs + ibs)) }
     }),
 }
 

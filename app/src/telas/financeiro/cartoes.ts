@@ -1,3 +1,4 @@
+import { atendido } from '@/lib/carteira'
 import type { useLoja } from '@/ambiente/loja'
 import type { UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
@@ -103,6 +104,9 @@ function notasDa(cbId: string, situacao: 'cancelada' | 'substituida', motivo: st
   for (const p of banco.ler('parcela').filter((x) => x.cobranca_id === cbId && x.situacao === 'aberta')) repos.parcelas.atualizar(p.id, { situacao: 'cancelada' }, { texto: `Parcela ${p.numero} cancelada com a cobrança` })
 }
 
+/** Entre o pedido e a aprovação o cliente pode ter encerrado: o lote aprovado não o leva. */
+const atende = (clienteId?: string | null) => atendido(clienteId ? repos.clientes.obter(clienteId) : undefined)
+
 type Saida = { texto: string; destino?: Parameters<Loja['toast']>[1]; rotulo?: string }
 
 function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
@@ -111,7 +115,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const lote = repos.lotesFaturamento.obter(a.lote_id)
       if (!lote) return { texto: 'Lote não encontrado.' }
       const fora = new Set(lote.excecoes.map((e) => e.cliente_id))
-      const contratos = banco.ler('contrato_honorarios').filter((c) => c.situacao === 'ativo' && !fora.has(c.cliente_id))
+      const contratos = banco.ler('contrato_honorarios').filter((c) => c.situacao === 'ativo' && !fora.has(c.cliente_id) && atende(c.cliente_id))
       let n = 0
       let total = 0
       for (const c of contratos) {
@@ -221,17 +225,19 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       return { texto: 'Aditivo enviado para assinatura eletrônica. Quando o cliente assinar, a versão nova vale a partir da competência.' }
     }
     case 'reajuste': {
-      for (const x of a.contratos) {
+      const vao = a.contratos.filter((x) => atende(repos.contratosHonorarios.obter(x.id)?.cliente_id))
+      for (const x of vao) {
         const c = repos.contratosHonorarios.obter(x.id)
         if (!c || banco.ler('aditivo').some((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado' && d.vigente_de === a.competencia)) continue
         const itens = banco.ler('item_contrato').filter((i) => i.contrato_id === c.id && !i.vigente_ate)
         const antes = itens.reduce((s, i) => s + i.valor, 0)
         repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${porcento(x.percentual)}): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
       }
-      return { texto: `Cartas de reajuste enviadas a ${plural(a.contratos.length, 'cliente', 'clientes')}. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
+      return { texto: `Cartas de reajuste enviadas a ${plural(vao.length, 'cliente', 'clientes')}. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
     }
     case 'aplicar_reajuste': {
-      for (const x of a.contratos) {
+      const vao = a.contratos.filter((x) => atende(repos.contratosHonorarios.obter(x.id)?.cliente_id))
+      for (const x of vao) {
         const c = repos.contratosHonorarios.obter(x.id)
         if (!c) continue
         const itens = banco.ler('item_contrato').filter((i) => i.contrato_id === c.id && !i.vigente_ate)
@@ -245,7 +251,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         })
         for (const ad of banco.ler('aditivo').filter((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado')) repos.aditivos.atualizar(ad.id, { situacao: 'vigente' }, { texto: 'Reajuste comunicado passou a valer' })
       }
-      return { texto: `Reajuste aplicado a ${plural(a.contratos.length, 'contrato', 'contratos')} a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
+      return { texto: `Reajuste aplicado a ${plural(vao.length, 'contrato', 'contratos')} a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
     }
     case 'propor_avulso': {
       const av = repos.servicosAvulsos.atualizar(a.avulso_id, { extras: { proposta_enviada_em: quando() } }, { texto: `${quem} aprovou o envio da proposta do avulso ao cliente` })

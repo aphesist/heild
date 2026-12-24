@@ -1,3 +1,4 @@
+import { centavos, porcento, variacao } from '@/lib/numeros'
 import { comMilhar, concorda } from '@/lib/plural'
 import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
@@ -15,7 +16,6 @@ import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, Pag
 import { projecaoCaixa, useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { porcento, variacao } from '@/lib/numeros'
 
 // resumo: só a margem do mês, a tabela de resultado e a projeção usam, todas marcadas
 const sinal = (v: number) => (v < 0 ? `−${brl(-v, false)}` : brl(v, false))
@@ -43,7 +43,7 @@ export function ResultadoTela() {
   const fechamentos = [...fin.fechamentos].sort((a, b) => b.competencia.localeCompare(a.competencia))
   const ultimoFechado = fechamentos.find((f) => f.situacao === 'fechado')
   const atual = fechamentos.find((f) => f.competencia === COMPETENCIA_ATUAL)
-  const custoProposto = Math.round(custoHora.gastos.reduce((s, g) => s + g.valor, 0) / custoHora.horasProdutivas)
+  const custoProposto = centavos(custoHora.gastos.reduce((s, g) => s + g.valor, 0) / custoHora.horasProdutivas)
 
   // Escritório com o mês fechado e nenhum contrato: o que vem dos dados é zero; contas, sócios e custo-hora são estrutura e ficam.
   const semContratos = !fin.contratos.length
@@ -375,8 +375,10 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
   const executar = useAcao()
   const [reserva, setReserva] = useState(20)
   const [regra, setRegra] = useState<'participacao' | 'carteira'>('participacao')
-  const distribuivel = Math.max(0, resultado * (1 - reserva / 100))
+  const distribuivel = centavos(Math.max(0, resultado * (1 - reserva / 100)))
   const parte = (s: (typeof socios)[number]) => (regra === 'participacao' ? s.participacao / 100 : s.nome.startsWith('Fernanda') ? 0.55 : 0.45)
+  // A conta de cada sócio é o que a tela mostra, ao centavo; o último leva a diferença do arredondamento, e a soma fecha.
+  const contas = socios.reduce<number[]>((xs, s, i) => [...xs, i < socios.length - 1 ? centavos(distribuivel * parte(s)) : centavos(distribuivel - xs.reduce((a, b) => a + b, 0))], [])
   return (
     <GavetaFormulario
       aberta
@@ -385,7 +387,7 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
       descricao="Gera a memória de cálculo e uma conta a pagar por sócio, que segue a alçada como qualquer conta. Fase 4: montado na v1."
       acao="Gerar antecipação"
       onAcao={() => {
-        for (const s of socios) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: Math.round(distribuivel * parte(s)), vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${porcento(reserva)} × ${porcento(Math.round(parte(s) * 100))}` } }))
+        for (const [i, s] of socios.entries()) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: contas[i], vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${porcento(reserva)} × ${porcento(Math.round(parte(s) * 100))}` } }))
         executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
         onFechar()
       }}
@@ -417,7 +419,7 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
             <span>
               {s.nome} ({porcento(Math.round(parte(s) * 100))})
             </span>
-            <span className="tabular-nums">{brl(distribuivel * parte(s))}</span>
+            <span className="tabular-nums">{brl(contas[i])}</span>
           </li>
         ))}
       </ul>

@@ -1,3 +1,4 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { ArrowsClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, FileArrowUpIcon, GoogleChromeLogoIcon, KeyIcon, PlusIcon, PuzzlePieceIcon, SpinnerIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -18,7 +19,6 @@ import { cn } from '@/lib/utils'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../painel/ajustes'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
 import { comMilhar, plural } from '@/lib/plural'
-import { porcento } from '@/lib/numeros'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
 function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
@@ -721,7 +721,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   const [porCargo, setPorCargo] = useState(base?.por_cargo ?? false)
   const [valorBpo, setValorBpo] = useState<number | null>(base?.valor_bpo ?? 85)
   const total = gastos.reduce((s, g) => s + (g.quanto ?? 0), 0)
-  const calculado = horas ? Math.round(total / horas) : 0
+  const calculado = horas ? centavos(total / horas) : 0
   const valor = modo === 'gastos' ? calculado : (direto ?? 0)
   const competencia = somarMeses(competenciaDe(HOJE_TS), -1)
   const salvar = () => {
@@ -798,7 +798,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             <div key={c as string} className="bg-sunken rounded-md px-3 py-2 text-sm">
               {/* plural: é o nome do cargo; o valor embaixo é em reais */}
               <div className="text-muted-foreground text-xs">{c as string}</div>
-              <div className="font-medium tabular-nums">{brl(Math.round(valor * (f as number)))}/h</div>
+              <div className="font-medium tabular-nums">{brl(centavos(valor * (f as number)))}/h</div>
             </div>
           ))}
         </div>

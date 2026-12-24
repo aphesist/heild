@@ -183,10 +183,10 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
                   enviado até <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_antes_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ lote_antes_h: n }, `lote enviado até ${comMilhar(n)} h antes do vencimento`)} /> antes do vencimento
                 </Propriedade>
                 <Propriedade rotulo="Conciliação">
-                  até o dia <ValorEditavel rotulo="Conciliação até o dia útil" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ conciliacao_dia: n }, `conciliação até o dia ${n} útil`)} /> útil do mês seguinte
+                  até o dia <ValorEditavel rotulo="Conciliação até o dia útil" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ conciliacao_dia: n }, `conciliação até o dia ${n} útil`)} /> útil do mês seguinte
                 </Propriedade>
                 <Propriedade rotulo="Relatório">
-                  até o dia <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ relatorio_dia: n }, `relatório até o dia ${n}`)} /> do mês seguinte
+                  até o dia <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ relatorio_dia: n }, `relatório até o dia ${n}`)} /> do mês seguinte
                 </Propriedade>
               </dl>
             </Caixa>

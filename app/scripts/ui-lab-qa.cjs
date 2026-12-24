@@ -36,9 +36,8 @@ const { chromium, vigiar, avisosDoReact, semResumo } = require('./lib/navegador.
 semResumo()
 const fs = require('fs')
 const path = require('path')
-const { detectar, regras } = require('./lib/detector.cjs')
-const SINGULARES = require('./lib/singulares.cjs').singulares()
-const siglas = require('../src/lib/siglas.json')
+const { regras } = require('./lib/detector.cjs')
+const { assentar, medirParado } = require('./lib/medir-parado.cjs')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
 const { rotas, rotasApp, rotasContratantes, rotasDetalhe } = require('./lib/rotas-qa.cjs')
 
@@ -59,38 +58,6 @@ const larguras = opcao('larguras', '390,768,1024,1080,1440,1920').split(',').map
 const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro,cen:i0,cen:i1,cen:i2,cen:i15').split(',')
 const escreverDoc = process.argv.includes('--doc')
 const temas = ['fabrica', 'horizonte', 'verde-campo', 'condesp', 'requinte']
-
-/** Espera as transições e animações finitas da página acabarem (troca de tema anima as cores): mede o estado final, nunca o meio. */
-async function assentar(p) {
-  await p
-    .evaluate(() =>
-      Promise.race([
-        Promise.all(
-          document
-            .getAnimations()
-            // Só as transições de CSS (a troca de tema anima as cores); as animações longas de enfeite (orbe) não seguram o QA.
-            .filter((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition)
-            .map((a) => a.finished.catch(() => {})),
-        ),
-        new Promise((r) => setTimeout(r, 800)),
-      ]),
-    )
-    .catch(() => {})
-  // Os avisos flutuantes entram por mola (não é transição de CSS): espera cada um parar, opaco e no lugar, por até 2 s.
-  await p
-    .evaluate(async () => {
-      const quadro = () => new Promise((r) => requestAnimationFrame(() => r()))
-      const foto = () => [...document.querySelectorAll('[aria-live] > div')].map((e) => `${getComputedStyle(e).opacity}|${JSON.stringify(e.getBoundingClientRect())}`).join()
-      const fim = performance.now() + 2000
-      for (let antes = '', iguais = 0; iguais < 4 && performance.now() < fim; ) {
-        await quadro()
-        const agora = foto()
-        iguais = agora === antes ? iguais + 1 : 0
-        antes = agora
-      }
-    })
-    .catch(() => {})
-}
 
 /* ---------- Amostragem por pares (determinística) ---------- */
 
@@ -206,73 +173,6 @@ async function novoContexto(navegador, largura, extra = {}) {
   p.setDefaultTimeout(10000)
   p.setDefaultNavigationTimeout(90000)
   return { ctx, p }
-}
-
-/**
- * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros (um segundo inteiro, sessenta, em um
- * caso de cada widget e largura, para a alternância lenta), quantas vezes a MESMA peça (o mesmo elemento, ou outro
- * com o mesmo nome) entrou e saiu do mesmo lugar: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver
- * tudo" que entra, encolhe o corpo, faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa. Lista ao
- * vivo que ganha uma linha nova e perde a mais antiga não pisca: são peças diferentes.
- */
-async function pisca(quadros) {
-  const contas = new Map()
-  const mo = new MutationObserver((l) => {
-    for (const { target, addedNodes, removedNodes } of l) {
-      const pecas = contas.get(target) ?? new Map()
-      contas.set(target, pecas)
-      const contar = (nos, qual) => {
-        for (const n of nos) {
-          if (n.nodeType !== 1) continue
-          // A conta é uma só para o elemento e para o nome dele: o React pode pôr de volta outro elemento igual.
-          const assinatura = `${n.tagName} ${n.getAttribute('aria-label') ?? ''} ${(n.textContent ?? '').trim()}`
-          const c = pecas.get(n) ?? pecas.get(assinatura) ?? { pos: 0, tirou: 0, peca: n }
-          c[qual]++
-          pecas.set(n, c)
-          pecas.set(assinatura, c)
-        }
-      }
-      contar(removedNodes, 'tirou')
-      contar(addedNodes, 'pos')
-    }
-  })
-  mo.observe(document.body, { childList: true, subtree: true })
-  // A medida que depende do que ela mesma mostra também vai e volta: a altura da área que recua, da lista com
-  // rodapé, do card, e a letra do número que encolhe. Guarda o tamanho de cada uma a cada quadro.
-  const medidos = [...document.querySelectorAll('[data-area-rolagem], article, [data-conta-lista], [style*="font-size"], [style*="height"]')].slice(0, 1500)
-  const tamanhos = medidos.map(() => [])
-  for (let i = 0; i < quadros; i++) {
-    await new Promise((r) => requestAnimationFrame(() => r()))
-    medidos.forEach((el, k) => tamanhos[k].push(`${el.offsetWidth}x${el.offsetHeight}`))
-  }
-  mo.disconnect()
-  /** Voltou a um tamanho que já tinha deixado, duas vezes ou mais: não é animação que chega ao fim. */
-  const vaiEVolta = (xs) => xs.filter((x, i) => i > 1 && x !== xs[i - 1] && xs.slice(0, i - 1).includes(x)).length >= 2
-  const nome = (e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 50)}"`
-  const caixaDe = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) }
-  // Só o de dentro: quem está em volta muda junto.
-  const tremendo = medidos.filter((_, k) => vaiEVolta(tamanhos[k]))
-  const medidas = tremendo.filter((el) => !tremendo.some((o) => o !== el && el.contains(o))).map((el) => ({ regra: 'pisca', detalhe: `${nome(el)} muda de tamanho sem parar (${[...new Set(tamanhos[medidos.indexOf(el)])].join(' e ')} em 12 quadros)`, caixa: caixaDe(el) }))
-  return medidas.concat([...contas].flatMap(([alvo, pecas]) => [...new Set(pecas.values())].filter((c) => c.pos >= 2 && c.tirou >= 2).slice(0, 1).map((c) => [alvo, c])).map(([alvo, c]) => {
-    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em ${quadros} quadros)`, caixa: caixaDe(alvo) }
-  }))
-}
-
-/**
- * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
- * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
- */
-async function medirParado(p, extras) {
-  const opcoes = { ...extras, singulares: SINGULARES, siglas }
-  const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
-  const piscando = await p.evaluate(pisca, extras.quadros ?? 12)
-  let achados = await p.evaluate(detectar, opcoes)
-  for (let i = 0; i < 2 && achados.some(avisos); i++) {
-    await espera(p, 300)
-    await assentar(p)
-    achados = await p.evaluate(detectar, opcoes)
-  }
-  return [...achados, ...piscando]
 }
 
 /**

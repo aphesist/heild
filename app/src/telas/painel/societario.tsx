@@ -1,3 +1,4 @@
+import { atendido } from '@/lib/carteira'
 import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
@@ -21,6 +22,7 @@ import { resumoEntrega, usePreferenciaEntrega } from '@/dados/s02/ficha'
 import { cn } from '@/lib/utils'
 import type { Cliente, EstadoCiclo } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
+import { repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { legendaEstado, rotuloEstado, useClienteEntidade } from './anatomia'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
@@ -932,10 +934,18 @@ function CertificadosCarteira() {
   )
 }
 
+/** Dos registros por cliente, os de quem o escritório atende hoje. */
+function useDosAtendidos<T extends { cliente_id: string }>(lista: T[]) {
+  const clientes = useTabela('cliente')
+  return lista.filter((x) => atendido(clientes.find((c) => c.id === x.cliente_id)))
+}
+/** O mesmo no cartão aprovado: entre o pedido e a aprovação o cliente pode ter encerrado. */
+const aindaAtendido = (clienteId?: string) => atendido(clienteId ? repos.clientes.obter(clienteId) : undefined)
+
 function ReguaCertificados() {
   const { gestor } = useAbaSoc()
   const trabalhar = useAgenteS02()
-  const lista = useColecao<Credencial>('credenciais', credenciaisSemente, (c) => c.situacao === 'valido' && !c.sem_arquivo && dias(c.validade) <= 60)
+  const lista = useDosAtendidos(useColecao<Credencial>('credenciais', credenciaisSemente, (c) => c.situacao === 'valido' && !c.sem_arquivo && dias(c.validade) <= 60))
   if (!gestor || !lista.length) return null
   return (
     <Button
@@ -959,7 +969,8 @@ function ReguaCertificados() {
 }
 
 registrarExecutor('societario.regua_certificados', (acao, { loja, quem }) => {
-  const ids = acao.ids as string[]
+  const ids = (acao.ids as string[]).filter((id) => aindaAtendido(colCredenciais.obter(id)?.cliente_id))
+  if (!ids.length) return loja.toast('Nenhum pedido enviado: estes clientes não são mais atendidos.')
   ids.forEach((id) => colCredenciais.atualizar(id, { situacao: 'pedido_ao_cliente' }, { texto: `${quem} aprovou a régua de renovação do certificado` }))
   loja.toast(`Régua ligada para ${plural(ids.length, 'certificado', 'certificados')}: cada cliente recebe o pedido no app.`)
 })
@@ -1034,7 +1045,7 @@ const estadosCarteira: DefWidget = {
 }
 
 function AcessosCarteira() {
-  const lista = useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada')
+  const lista = useDosAtendidos(useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada'))
   const clientes = useTabela('cliente')
   const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   if (!lista.length) return <EstadoVazio compacto titulo="Nenhum acesso pendente" descricao="Todas as procurações e senhas da carteira estão confirmadas." />
@@ -1059,7 +1070,7 @@ function AcessosCarteira() {
 function LotePedirAcessos() {
   const { gestor } = useAbaSoc()
   const trabalhar = useAgenteS02()
-  const lista = useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada')
+  const lista = useDosAtendidos(useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada'))
   if (!gestor || !lista.length) return null
   return (
     <Button
@@ -1083,7 +1094,8 @@ function LotePedirAcessos() {
 }
 
 registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem }) => {
-  const ids = acao.ids as string[]
+  const ids = (acao.ids as string[]).filter((id) => aindaAtendido(colAcessos.obter(id)?.cliente_id))
+  if (!ids.length) return loja.toast('Nenhum pedido enviado: estes clientes não são mais atendidos.')
   ids.forEach((id) => {
     const a = colAcessos.obter(id)
     if (a) colAcessos.atualizar(id, { situacao: 'pedida', pedida_em: a.pedida_em ?? HOJE_DEMO, cobrancas: (a.cobrancas ?? 0) + 1 }, { texto: `${quem} aprovou o pedido de ${a.servico} (lote)` })

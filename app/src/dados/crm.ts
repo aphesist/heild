@@ -908,7 +908,7 @@ export const horarios: HorarioSetor[] = [
   { setor: 'contabil', dias: ['seg', 'ter', 'qua', 'qui', 'sex'], inicio: '09:00', fim: '18:00' },
 ]
 
-export const feriados = [
+export const feriados: { id?: string; data: string; nome: string }[] = [
   { data: '20/11', nome: 'Consciência Negra' },
   { data: '24/12', nome: 'Véspera de Natal (meio período)' },
   { data: '25/12', nome: 'Natal' },

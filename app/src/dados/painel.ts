@@ -551,6 +551,8 @@ const etapasAdm = (dados: boolean, docs: boolean, aso: boolean) => [
 ]
 
 /** DP por cliente: as admissões, a folha e o eSocial de cada um (o resto vem vazio, não da Metalúrgica). */
+/** `dpDetalhe` é o quadro deste cliente; os outros mudam por cima dele. */
+const CLIENTE_DO_DETALHE = 'c1'
 const dpPorCliente: Record<string, Partial<DetalheDP>> = {
   c2: {
     quadro: { ativos: 8, estabelecimentos: [{ nome: 'Loja · São Paulo', ativos: 8 }], cotaPcd: { exigida: 0, tem: 0 }, aprendizes: { exigida: 0, tem: 0 }, ponto: 'cartão · fechamento dia 30' },
@@ -632,6 +634,9 @@ const dpPorCliente: Record<string, Partial<DetalheDP>> = {
 function dpDeBase(clienteId?: string): DetalheDP {
   return { ...dpDetalhe, ...(clienteId ? dpPorCliente[clienteId] : {}) }
 }
+
+/** O escritório fecha a folha deste cliente? Tem o quadro lido e alguém nele; quem ainda está sendo implantado não tem competência a fechar. */
+export const temFolhaNoEscritorio = (c: { id: string; situacao?: string }) => (c.id === CLIENTE_DO_DETALHE || c.id in dpPorCliente) && c.situacao !== 'implantacao' && dpDe(c.id).quadro.ativos > 0
 
 /** Contábil por cliente: o fechamento de cada um, ligado às conversas e tarefas. */
 const contabilPorCliente: Record<string, Partial<DetalheContabil>> = {

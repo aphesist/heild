@@ -1,3 +1,4 @@
+import { atendido } from '@/lib/carteira'
 import { SemQuebra } from '@/lib/siglas'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
@@ -1016,10 +1017,10 @@ function SemanaCarteira() {
 
 /** Cobrar em lote os pré-requisitos que faltam na carteira. */
 function AcoesCarteira() {
-  const { itens } = useOcorrencias()
+  const { itens, clientes } = useOcorrencias()
   const { escolheTodos } = useQuemOlha()
   const trabalhar = useAgenteS02()
-  const faltando = itens.filter((i) => aberta(i) && i.falta)
+  const faltando = itens.filter((i) => aberta(i) && i.falta && atendido(clientes.find((c) => c.id === i.clienteId)))
   if (!escolheTodos || !faltando.length) return <BotaoGerar />
   return (
     <span className="flex flex-wrap items-center justify-end gap-1">
@@ -1059,7 +1060,9 @@ const semanaCarteira: DefWidget = {
 /* ---------- Executores dos cartões desta aba ---------- */
 
 registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem }) => {
-  const itens = acao.itens as { id: string; cliente: string; setor: SetorIntegrante; falta: string }[]
+  // Entre o pedido e a aprovação o cliente pode ter encerrado.
+  const itens = (acao.itens as { id: string; cliente: string; setor: SetorIntegrante; falta: string }[]).filter((i) => atendido(repos.clientes.obter(repos.tarefas.obter(i.id)?.cliente_id ?? '')))
+  if (!itens.length) return loja.toast('Nenhuma cobrança enviada: estes clientes não são mais atendidos.')
   itens.forEach((i) => {
     const t = repos.tarefas.obter(i.id)
     if (t && t.status !== 'aguardando_cliente' && t.status !== 'concluida' && t.status !== 'cancelada') repos.tarefas.mudarStatus(i.id, 'aguardando_cliente')

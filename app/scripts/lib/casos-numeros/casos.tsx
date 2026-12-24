@@ -4,6 +4,8 @@ import { dinheiro, duracao, horas, lerNumero, paraCampo, porcento, variacao } fr
 import { comMilhar } from '@/lib/plural'
 
 declare const n: number
+declare const CampoNumero: (x: { tipo: string; valor: number; onMudar?: (v: number | null, erro?: string) => void; onGravar?: (v: number) => void }) => null
+declare const gravar: (x: unknown) => void
 declare const talvez: number | undefined
 declare const nome: string
 declare const dados: { pct: number; horas: number }
@@ -120,4 +122,13 @@ export const passa = [
   Number(n.toFixed(2)), // passa
   dia.toLocaleString('pt-BR'), // passa
   `${n}%`, // numero: o motivo escrito na linha // passa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => v !== null && gravar(v)} />, // acusa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => { if (v === null) return; gravar(v) }} />, // acusa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => { if (v) gravar(v) }} />, // acusa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => gravar(v ?? 0)} />, // acusa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => gravar(v || 0)} />, // acusa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v) => gravar({ ...item, valor: v })} />, // passa
+  <CampoNumero tipo="horas" valor={n} onMudar={gravar} />, // passa
+  <CampoNumero tipo="horas" valor={n} onGravar={(v) => gravar({ horas: v })} />, // passa
+  <CampoNumero tipo="horas" valor={n} onMudar={(v, erro) => (gravar(v), gravar(!!erro))} />, // passa
 ]

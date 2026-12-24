@@ -75,22 +75,32 @@ export const lerNumero = (texto: string) => {
   return antes || depois ? -v : v
 }
 
+/** Dinheiro que se grava ou se paga: ao centavo, nunca ao real. É o mesmo arredondamento de `dinheiro`, que o mostra. */
+export const centavos = (v: number) => Math.round(+(v * 100).toFixed(4)) / 100
+
+/** Logo depois do valor, o que muda o valor: outro número, "mil", "a 2.000", "ou", "/h", "por mês", "menos 10%", "x 3". */
+const MUDA_DEPOIS = /^\s*(?:\d|[.,]\d|[/%+*×]|[-–−]\s*(?:R\$|\d)|(?:k|mil|mi|milh\p{L}+|bi|bilh\p{L}+|a|ou|x|por|cada|vezes|menos|mais)(?!\p{L})|(?:e|até)\s+(?:R\$|\d[\d.,]*(?![\d/])))/iu
+/** E logo antes: "2x", "de 300 a", "menos". */
+const MUDA_ANTES = /(?:[-−+*×/]|(?<!\p{L})(?:x|menos|mais|ou|vezes)|\d\s*(?:a|e|até))\s*$/iu
+
 /**
- * O valor em reais dentro de um texto livre ("aprox. R$ 360", "R$ 1.500.", "360,00 -"). Só responde quando há um só e ele está
- * dito: com "R$" ou "reais", ou sozinho, sem palavra em volta. Nenhum, mais de um ou uma conta ("2x R$ 180"): null, e quem chama pergunta.
+ * O valor em reais dentro de um texto livre ("aprox. R$ 360", "R$ 1.500.", "360,00 -"), e onde ele está. Só responde quando há um
+ * só e ele está dito: com "R$" ou "reais", ou (sem `dito`) sozinho, sem palavra em volta. Nenhum, mais de um, uma conta ("2x R$ 180"),
+ * uma faixa ("R$ 1.500 a 2.000") ou um preço por algo ("R$ 180/h"): null, e quem chama pergunta.
  */
-export const valorNoTexto = (texto: string): number | null => {
+export const acharValor = (texto: string, dito = false): { valor: number; ini: number; fim: number } | null => {
   const N = '\\d[\\d.]*(?:,\\d+)?'
-  const ditos = [...texto.matchAll(new RegExp(`R\\$\\s*(${N})|(${N})\\s*(?:reais|real)(?!\\p{L})`, 'giu'))]
-  const sozinho = !ditos.length && !/[\p{L}%/]/u.test(texto) ? [...texto.matchAll(new RegExp(`(${N})`, 'g'))] : []
-  const achados = [...ditos, ...sozinho]
-  const resto = achados.reduce((s, m) => s.replace(m[0], ' '), texto)
-  if (achados.length !== 1 || /\d\s*(?:x|×|vezes|parcelas?|por|mil)(?!\p{L})|(?<!\p{L})[x×](?!\p{L})|[+*]|(?<!\p{L})mil/iu.test(resto)) return null
-  // Sinal colado antes do valor ("-360") muda o que ele diz: pergunta. O travessão no fim ("360,-") é só o jeito de escrever.
-  if (/[-−]\s*(?:R\$\s*)?$/.test(texto.slice(0, achados[0].index)) || /^,\d|^\.\d/.test(texto.slice(achados[0].index + achados[0][0].length))) return null
-  const v = lerNumero((achados[0][1] ?? achados[0][2]).replace(/\.+$/, ''))
-  return Number.isNaN(v) ? null : v
+  const ditos = [...texto.matchAll(new RegExp(`R\\$\\s*(${N})(?:\\s*(?:reais|real)(?!\\p{L}))?|(?<![\\d.,])(${N})\\s*(?:reais|real)(?!\\p{L})`, 'giu'))]
+  const achados = ditos.length || dito || /[\p{L}%/]/u.test(texto) ? ditos : [...texto.matchAll(new RegExp(`(${N})`, 'g'))]
+  if (achados.length !== 1) return null
+  const [m] = achados
+  const antes = texto.slice(0, m.index)
+  const depois = texto.slice(m.index + m[0].length)
+  if (MUDA_DEPOIS.test(depois) || MUDA_ANTES.test(antes) || /\d\s*(?:%|(?:[x×]|vezes|parcelas?|mil)(?!\p{L}))/iu.test(`${antes} ${depois}`) || /\d\s*$/.test(antes)) return null
+  const valor = lerNumero((m[1] ?? m[2]).replace(/\.+$/, ''))
+  return Number.isNaN(valor) ? null : { valor, ini: m.index, fim: m.index + m[0].length }
 }
+export const valorNoTexto = (texto: string): number | null => acharValor(texto)?.valor ?? null
 
 /** O que um campo de número aceita. Sem `min` e `max`, valem os do tipo. */
 export interface FaixaNumero {
@@ -99,6 +109,8 @@ export interface FaixaNumero {
   max?: number
   /** Aceita casas; dinheiro, porcentagem e horas já aceitam. */
   fracao?: boolean
+  /** Dinheiro escrito em milhares de reais ("R$ mil"): três casas ainda são reais inteiros. */
+  emMil?: boolean
 }
 const PLAUSIVEL: Record<FaixaNumero['tipo'], [number, number]> = { dinheiro: [0, 99_999_999_999.99], porcento: [0, 100], horas: [0, 9_999], minutos: [0, 99_999], dias: [0, 3_650], quantidade: [0, 9_999_999] }
 const noTipo = (v: number, tipo: FaixaNumero['tipo']) =>
@@ -115,12 +127,14 @@ export const conferirNumero = (texto: string, faixa: FaixaNumero, nome = 'Isto')
   if (Number.isNaN(v)) return { valor: null, erro: `Não dá para ler “${texto.trim()}” como um número. Escreva só o valor, como ${faixa.tipo === 'dinheiro' ? '1.234,50' : casas ? '12,5' : '12'}.` }
   const min = faixa.min ?? PLAUSIVEL[faixa.tipo][0]
   const max = faixa.max ?? PLAUSIVEL[faixa.tipo][1]
+  const dito = (x: number) => (faixa.emMil ? `R$ ${escrever(x, 0, 3)} mil` : noTipo(x, faixa.tipo))
   if (v > max || v < min) {
     const comVirgula = Number(texto.replace(/[^\d.]/g, ''))
-    if (v > max && /^\D*\d{1,3}\.\d{3}\D*$/.test(texto) && comVirgula >= min && comVirgula <= max) return { valor: null, fora: 'max', erro: `${nome}: ${noTipo(v, faixa.tipo)}? Use a vírgula para as casas: ${paraCampo(comVirgula)}.` }
-    return { valor: null, fora: v > max ? 'max' : 'min', erro: v > max ? `O máximo é ${noTipo(max, faixa.tipo)}.` : `O mínimo é ${noTipo(min, faixa.tipo)}.` }
+    if (v > max && /^\D*\d{1,3}\.\d{3}\D*$/.test(texto) && comVirgula >= min && comVirgula <= max) return { valor: null, fora: 'max', erro: `${nome}: ${dito(v)}? Use a vírgula para as casas: ${paraCampo(comVirgula)}.` }
+    return { valor: null, fora: v > max ? 'max' : 'min', erro: v > max ? `O máximo é ${dito(max)}.` : `O mínimo é ${dito(min)}.` }
   }
-  if (faixa.tipo === 'dinheiro' && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return { valor: null, erro: 'Dinheiro vai até os centavos: duas casas depois da vírgula.' }
+  const partes = faixa.emMil ? 1000 : 100
+  if (faixa.tipo === 'dinheiro' && Math.abs(v * partes - Math.round(v * partes)) > 1e-6) return { valor: null, erro: faixa.emMil ? 'Em milhares de reais, até três casas depois da vírgula: 1,234 é R$ 1.234,00.' : 'Dinheiro vai até os centavos: duas casas depois da vírgula.' }
   if (!Number.isInteger(v) && !casas) return { valor: null, erro: 'Só número inteiro, sem casas depois da vírgula.' }
   return { valor: v }
 }

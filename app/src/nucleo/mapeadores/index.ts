@@ -1,3 +1,4 @@
+import { SITUACAO_NA_TELA } from '@/lib/carteira'
 import type { AvisoSistema, Trabalho } from '@/ambiente/loja'
 import type { FichaCliente } from '@/ambiente/clientes'
 import type { Documento as DocumentoTela } from '@/dados/arquivos'
@@ -76,19 +77,6 @@ export function clienteParaModelo(c: ClienteTela, ficha?: FichaCliente): SemRegi
     servicos_contratados: c.servicos ?? ['contabil'],
     extras: { ficha, servicos_definidos: !!c.servicos },
   }
-}
-
-const SITUACAO_NA_TELA: Partial<Record<Cliente['estado_ciclo'], ClienteTela['situacao']>> = {
-  prospect: 'proposta',
-  proposta: 'proposta',
-  aceito: 'proposta',
-  em_implantacao: 'implantacao',
-  em_saida: 'saida',
-  em_baixa: 'saida',
-  inativo: 'encerrado',
-  encerrado: 'encerrado',
-  arquivado: 'encerrado',
-  eliminado: 'encerrado',
 }
 
 export function clienteParaTela(c: Cliente): ClienteTela {

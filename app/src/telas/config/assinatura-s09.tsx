@@ -127,6 +127,7 @@ function ConfiguradorJuridico({ inicial, onFechar, onSalvar }: { inicial: { cont
   const [proc, setProc] = useState<number | null>(inicial?.processos ?? 300)
   const a = adv ?? 0
   const p = proc ?? 0
+  // resumo: arredonda as faixas de 100 processos, e não o preço
   const preco = 490 + a * 89 + Math.ceil(p / 100) * 60
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Configurador do Jurídico" descricao="Base + por advogado + por faixa de 100 processos monitorados. Valores de demonstração; a equação final é a do JU-12." acao="Adicionar à assinatura" acaoDesabilitada={a < 1} onAcao={() => onSalvar({ contratado: true, advogados: a, processos: p })}>

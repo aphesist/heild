@@ -1,3 +1,5 @@
+import { emAtendimento } from '@/lib/carteira'
+import type { Cliente } from '@/dados/tipos'
 import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
@@ -23,7 +25,7 @@ import { porcento } from '@/lib/numeros'
  * limite do número e envio com aprovação; e as réguas de cobrança que o
  * integrante de Atendimento executa.
  */
-export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: string; regime: string }[] }) {
+export function ComunicadosTela({ clientes }: { clientes: Pick<Cliente, 'id' | 'nome' | 'regime' | 'situacao'>[] }) {
   const [lista, setLista] = usePersistente('crm.lista', iniciais)
   const [novo, setNovo] = useState(false)
   const [reguas, setReguas] = usePersistente('crm.reguas', reguasIniciais)
@@ -168,13 +170,13 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
 
 const gatilhosRegua = ['dia 1 e tarefa aguardando cliente', 'guia registrada', 'vence em 30 dias', 'tarefa com prazo legal', 'último contato', 'documento pedido pelo integrante']
 
-type EtapaEd = { dia: number; descricao: string; modelo: string; para: string }
+type EtapaEd = { dia: number | null; descricao: string; modelo: string; para: string }
 
 const lerEtapa = (e: string): EtapaEd => {
   const m = e.match(/^D([+-]?\d+)\s*(.*)$/)
   return { dia: m ? Number(m[1]) : 0, descricao: m ? m[2] : e, modelo: 'documento_faltando', para: /sócio/.test(e) ? 'sócio' : /Gestor/.test(e) ? 'Gestor do setor' : 'pessoa com o assunto' }
 }
-const escreverEtapa = (e: EtapaEd) => `D${e.dia > 0 ? '+' : ''}${e.dia === 0 ? '0' : e.dia} ${e.descricao}`.trim()
+const escreverEtapa = ({ dia: d, descricao }: EtapaEd) => `D${(d ?? 0) > 0 ? '+' : ''}${/* plural: "D+3" é o código da etapa */ d ?? 0} ${descricao}`.trim()
 
 /** Editor de régua (04, 7.2): gatilho, etapas com dia relativo, modelo e destinatário, parada e escalonamento. */
 function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar: () => void; onSalvar: (r: Regua) => void }) {
@@ -185,7 +187,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
   const [horario, setHorario] = useState('09:00')
   const [escalar, setEscalar] = useState(true)
   const set = (i: number, p: Partial<EtapaEd>) => setEtapas((xs) => xs.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const ordenadas = [...etapas].sort((a, b) => a.dia - b.dia)
+  const ordenadas = [...etapas].sort((a, b) => (a.dia ?? 0) - (b.dia ?? 0))
   return (
     <GavetaFormulario
       aberta
@@ -194,7 +196,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
       titulo={inicial.id ? inicial.nome : 'Nova régua'}
       descricao="Cada envio é uma mensagem na conversa da pessoa, pelo canal dela; fora da janela de 24 h, pelo modelo aprovado."
       acao="Salvar"
-      acaoDesabilitada={!nome.trim() || !etapas.length || etapas.some((e) => !e.descricao.trim())}
+      acaoDesabilitada={!nome.trim() || !etapas.length || etapas.some((e) => e.dia === null || !e.descricao.trim())}
       onAcao={() => onSalvar({ ...inicial, nome: nome.trim(), dispara, paraQuando, etapas: ordenadas.map(escreverEtapa) })}
     >
       <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} placeholder="ex.: Ponto do mês" />}</Campo>
@@ -204,7 +206,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
         <p className="text-muted-foreground -mt-1 text-xs">Dia relativo ao gatilho (negativo = antes do vencimento).</p>
         {etapas.map((e, i) => (
           <div key={i} className="bg-sunken/60 grid grid-cols-[4.5rem_1fr_auto] items-start gap-2 rounded-md p-2.5 sm:grid-cols-[4.5rem_1fr_1fr_auto]">
-            <CampoNumero solto aria-label={`Dia da etapa ${i + 1}`} tipo="dias" min={-365} max={365} valor={e.dia} onMudar={(v) => v !== null && set(i, { dia: v })} />
+            <CampoNumero solto aria-label={`Dia da etapa ${i + 1}`} tipo="dias" min={-365} max={365} valor={e.dia} onMudar={(v) => set(i, { dia: v })} />
             <CampoTexto valor={e.descricao} onMudar={(v) => set(i, { descricao: v })} placeholder="o que diz" />
             <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-1 sm:col-start-3">
               <CampoEscolha valor={e.para} onMudar={(v) => set(i, { para: v })} opcoes={['pessoa com o assunto', 'sócio', 'Gestor do setor', 'responsável do cliente'].map((p) => ({ valor: p, rotulo: p }))} />
@@ -293,13 +295,13 @@ const pessoasPorCliente: Record<string, [number, number]> = { c1: [4, 3], c2: [2
 
 type Alcance = 'todos' | 'segmento' | 'clientes'
 
-function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: string; nome: string; regime: string }[]; onFechar: () => void; onEnviar: (c: Comunicado) => void }) {
+function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: Pick<Cliente, 'id' | 'nome' | 'regime' | 'situacao'>[]; onFechar: () => void; onEnviar: (c: Comunicado) => void }) {
   const { usuario } = useSessao()
   const loja = useLoja()
   // 04, 10.1: o Colaborador rascunha; quem envia é o Gestor (ou o Administrador).
   const precisaAprovacao = usuario.papel === 'colaborador'
   const [alcance, setAlcance] = useState<Alcance>('segmento')
-  const [escolhidos, setEscolhidos] = useState<string[]>(['c1', 'c5'])
+  const [escolhidos, setEscolhidos] = useState<string[]>([])
   const [emailSemOptIn, setEmailSemOptIn] = useState(true)
   const [quando, setQuando] = useState<'agora' | 'agendar'>('agendar')
   const [exemplos, setExemplos] = useState(false)
@@ -368,7 +370,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
         {alcance === 'segmento' && segTexto && <p className="text-xs">Segmento escolhido: <span className="font-medium">{segTexto.descricao}</span></p>}
         {alcance === 'clientes' && (
           <ul className="grid max-w-2xl gap-1 sm:grid-cols-2">
-            {clientes.map((c) => (
+            {clientes.filter(emAtendimento).map((c) => (
               <li key={c.id}>
                 <label className="hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                   <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.id)} onChange={(e) => setEscolhidos((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))} />

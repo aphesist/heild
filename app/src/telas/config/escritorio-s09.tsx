@@ -60,7 +60,8 @@ export function CalendarioEscritorio() {
   const [feriados, setFeriados] = usePersistente<Feriado[]>('s09:escritorio:feriados', feriadosIniciais)
   const [plantao, setPlantao] = usePersistente('s09:escritorio:plantao', { ligado: true, quem: 'Bruno Costa', horario: 'sábados, 9h às 12h' })
   const [novo, setNovo] = useState<Feriado | null>(null)
-  const valido = novo && /^\d{2}\/\d{2}\/\d{4}$/.test(novo.data) && novo.nome.trim()
+  const repetido = novo && feriados.find((f) => f.data === novo.data)
+  const valido = novo && !repetido && /^\d{2}\/\d{2}\/\d{4}$/.test(novo.data) && novo.nome.trim()
   return (
     <Caixa>
       <TituloBloco
@@ -118,7 +119,7 @@ export function CalendarioEscritorio() {
             setNovo(null)
           }}
         >
-          <Campo rotulo="Data" ajuda="dd/mm/aaaa" erro={novo.data && !/^\d{2}\/\d{2}\/\d{4}$/.test(novo.data) ? 'Use dd/mm/aaaa.' : undefined}>
+          <Campo rotulo="Data" ajuda="dd/mm/aaaa" erro={repetido ? `${repetido.data} já está na lista: ${repetido.nome}.` : novo.data && !/^\d{2}\/\d{2}\/\d{4}$/.test(novo.data) ? 'Use dd/mm/aaaa.' : undefined}>
             {(id) => <CampoTexto id={id} valor={novo.data} onMudar={(v) => setNovo({ ...novo, data: v })} placeholder="02/02/2027" />}
           </Campo>
           <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={novo.nome} onMudar={(v) => setNovo({ ...novo, nome: v })} />}</Campo>

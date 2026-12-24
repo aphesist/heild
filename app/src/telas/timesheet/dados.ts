@@ -1,4 +1,5 @@
 // S06 · Leitura do Timesheet: as telas leem as entidades por aqui (sessões, itens, extensão, custo-hora...).
+import { centavos, dinheiro, porcento } from '@/lib/numeros'
 import { useMemo } from 'react'
 import { useSessao } from '@/ambiente/sessao'
 import { atividadeTs, duracaoCatalogoMin, ehInterna, rotuloAtividade } from '@/dados/timesheet-catalogo'
@@ -12,7 +13,6 @@ import { agora } from '@/nucleo/repositorios/repositorio'
 import { ID_ANDRADE } from '@/nucleo/semente'
 import { sementeS06 } from '@/nucleo/semente/s06'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { dinheiro, porcento } from '@/lib/numeros'
 
 export type PapelTs = 'colaborador' | 'gestor' | 'admin'
 export type PacoteFiltro = 'todos' | PacoteTimesheet
@@ -272,9 +272,9 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
     const pacotes: PacoteTimesheet[] = pacote === 'todos' ? ['contabil', 'bpo'] : [pacote]
     const fs = pacotes.map((p) => ultimoFechado(cid, p)).filter((f): f is FechamentoTimesheet => !!f)
     const temHon = fs.some((f) => f.honorario != null)
-    const honorario = temHon ? Math.round(fs.reduce((t, f) => t + (f.honorario ?? 0), 0) * fator) : null
-    const centavos = ss.filter((s) => s.cliente_id === cid && s.ator_tipo === 'integrante').reduce((t, s) => t + (s.custo?.centavos ?? 0), 0)
-    const variaveis = Math.round(centavos / 100 + fs.reduce((t, f) => t + f.variaveis, 0) * fator)
+    const honorario = temHon ? centavos(fs.reduce((t, f) => t + (f.honorario ?? 0), 0) * fator) : null
+    const dosAgentes = ss.filter((s) => s.cliente_id === cid && s.ator_tipo === 'integrante').reduce((t, s) => t + (s.custo?.centavos ?? 0), 0)
+    const variaveis = centavos(dosAgentes / 100 + fs.reduce((t, f) => t + f.variaveis, 0) * fator)
     const custo = ((min - minBpo) / 60) * custoHora + (minBpo / 60) * custoBpo + variaveis
     const margem = honorario != null ? honorario - custo : undefined
     return {
