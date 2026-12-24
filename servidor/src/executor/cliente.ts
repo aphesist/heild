@@ -47,6 +47,10 @@ const DA_TAREFA = new Set(['status', 'status_desde', 'aguardando_detalhe', 'conc
  */
 const esperaPorEla = (t: Linha) => t.status === 'aguardando_cliente'
 
+/** A única linha da conversa que a tela do cliente grava sem ser fala: o separador do dia em que ela nasce, e só com este texto. */
+const ehSeparador = (m: Linha) =>
+  m.direcao === 'saida' && m.canal === 'sistema' && m.autor_tipo === 'sistema' && m.corpo === 'Hoje' && canonizar(m.extras ?? null) === canonizar({ item: { tipo: 'dia', texto: 'Hoje' } })
+
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[]): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
   const meu = ctx.ator.cliente_id
@@ -87,8 +91,9 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     // Quem fala é a pessoa do login, e o nome dela sai do cadastro: ninguém escreve por outro, nem como o escritório.
     if (tabela === 'mensagem' && linha && !antes) {
       const m = linha as Linha
-      if (m.direcao !== 'entrada' || m.autor_tipo !== 'pessoa') throw new ErroApi('NEGADO', { campo: 'mensagem.autor_tipo', mensagem: 'Pelo app, a mensagem é de quem entrou nele.' })
-      m.autor_id = ctx.ator.pessoa_id ?? null
+      const separador = ehSeparador(m)
+      if (!separador && (m.direcao !== 'entrada' || m.autor_tipo !== 'pessoa')) throw new ErroApi('NEGADO', { campo: 'mensagem.autor_tipo', mensagem: 'Pelo app, a mensagem é de quem entrou nele.' })
+      m.autor_id = separador ? null : (ctx.ator.pessoa_id ?? null)
     }
     if (tabela === 'tarefa' && antes?.arquivado_em) throw new ErroApi('NEGADO', { campo: 'tarefa.arquivado_em', mensagem: 'Esta tarefa foi arquivada pelo escritório: escreva na conversa.' })
     if (tabela === 'tarefa' && linha && antes) {

@@ -399,7 +399,12 @@ describe('com a leva 3 da fundação', () => {
       const n = await gravar({ id: 'zz-quem-2', ...l })
       expect([n.status, n.corpo.codigo], JSON.stringify(l)).toEqual([403, 'NEGADO'])
     }
+    // A conversa que nasce na tela dele traz o separador do dia: só ele, e só com este texto.
+    const dia = (texto: string, item = texto) => gravar({ id: 'zz-quem-2', direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', autor_id: 'u1', corpo: texto, extras: { item: { tipo: 'dia', texto: item } } })
+    for (const r of [await dia('Guia aprovada pelo escritório'), await dia('Hoje', 'Guia aprovada pelo escritório')]) expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
     expect(await adm`select 1 from mensagem where escritorio_id = ${ESC} and id = 'zz-quem-2'`).toHaveLength(0)
+    expect((await dia('Hoje')).status).toBe(200)
+    expect((await adm`select autor_id, autor_nome from mensagem where escritorio_id = ${ESC} and id = 'zz-quem-2'`)[0]).toEqual({ autor_id: null, autor_nome: null })
   })
 
   it('pela conversa transferida, a mensagem do app vai para a que continua dela, e a resposta diz isso', async () => {
