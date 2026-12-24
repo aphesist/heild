@@ -199,6 +199,10 @@ O critério de **busca abaixo de 10 s** depende da rede do escritório: um arqui
 precisa de uns 40 Mbps de envio. Medir no piloto, junto com a primeira varredura (arquivos
 grandes de verdade e disco do escritório são mais lentos que os do teste).
 
+O teste registra esses tempos e não reprova por eles: máquina carregada não é defeito. O que ele
+espera é o acontecimento (o evento na trilha, a varredura seguinte, o agente dizer que parou), e
+o aviso de revogação empurrado pelo canal é provado em `rotas.test.ts`.
+
 ## Desvios do desenho e decisões (propostas)
 
 - **Contrato da BE-E2:** este branch traz o `contrato.ts` de `be-e2-arquivos` (commit `615c162`,
