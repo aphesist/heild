@@ -862,6 +862,86 @@ describe('decisão de cartão não vai depois', () => {
     expect(pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito-servico'))).toEqual([])
   })
 
+  describe('a decisão valeu, e um efeito dela ainda espera um serviço', () => {
+    const naFila = (casa: string) => Object.keys(local).find((k) => k.startsWith('heild:fila-api:') && local[k].includes(casa))
+    const PARCELA = /a linha digitável e o Pix da cobrança FAT-\S+\. A decisão valeu, mas a página ou a sua sessão acabou antes desta parte/
+    const parcelas = () => pedidos.filter((p) => JSON.stringify(p.corpo).includes('parcelas.criar')).map((p) => p.quem)
+    /** Aprova a cobrança avulsa: ela é criada já, e a parcela só quando o provedor responde. */
+    const aprovarCobranca = async () => {
+      const { decidirCartaoFin } = (await import(/* @vite-ignore */ path.resolve(import.meta.dirname, '../../app/src/telas/financeiro/cartoes.ts'))) as { decidirCartaoFin: (id: string, d: 'aprovar', ctx: never) => void }
+      doServidor = {
+        contrato_honorarios: [linha('ch-1', { cliente_id: 'c1', numero: 'CT-1', versao: 1, situacao: 'ativo' })],
+        servico_avulso: [linha('av-1', { cliente_id: 'c1', descricao: 'Certidão', valor: 100, situacao: 'a_faturar', origem: 'pedido' })],
+        cartao_aprovacao: [cartao('s07-em', { argumentos: { tipo: 'emitir_avulsa', cliente_id: 'c1', avulsos: ['av-1'], despesas: [], vencimento: '2026-12-10' } })],
+      }
+      banco.aplicarDoServidor(Object.entries(doServidor).flatMap(([tabela, ls]) => ls.map((l) => ({ tabela, linha: l }))) as never)
+      const loja = { decidir: (id: string) => repos.cartoes.decidir(id, 'aprovado'), toast: () => {}, toastErro: (m: string) => { throw new Error(m) } }
+      decidirCartaoFin('s07-em', 'aprovar', { loja, usuario: { nome: 'u1', papel: 'administrador' }, permissoes: { gere: [] } } as never)
+      expect(api.faltaDoCartao('s07-em')).toBe(true)
+      expect(await ate(() => pedidos.some((p) => JSON.stringify(p.corpo).includes('cobrancas.criar')) && !guardado().includes('aprovacao.decidir'), 3000)).toBe(true)
+      expect(naFila('"espera":true'), 'o provedor ainda não respondeu').toBeTruthy()
+    }
+
+    it('com ela na tela, a parcela vai, e o cartão deixa de dizer que falta', async () => {
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      await aprovarCobranca()
+      expect(await ate(() => parcelas().length > 0, 9000)).toBe(true)
+      expect(await ate(() => !api.faltaDoCartao('s07-em'))).toBe(true)
+      expect(naFila('espera')).toBeUndefined()
+      expect(avisos).not.toHaveBeenCalled()
+    }, 20_000)
+
+    it('ela toca em "Sair": a saída espera a resposta, e a parcela vai antes', async () => {
+      await aprovarCobranca()
+      expect(api.faltaEnviar()).toBeGreaterThan(0)
+      await api.escoar()
+      expect(parcelas()).toEqual(['u1'])
+      expect(api.faltaEnviar()).toBe(0)
+    }, 20_000)
+
+    it('a sessão acaba sem esperar: nada vai pela outra, e na volta ela lê o que faltou', async () => {
+      await aprovarCobranca()
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      passar('u2')
+      await pausa(3000)
+      expect(avisos.mock.calls.flat().join(' ')).not.toMatch(/linha digitável/)
+      passar('u1')
+      expect(await ate(() => PARCELA.test(avisos.mock.calls.flat().join(' ')), 9000)).toBe(true)
+      expect(parcelas()).toEqual([])
+    }, 25_000)
+
+    it('a página fecha: a próxima diz o que faltou', async () => {
+      await aprovarCobranca()
+      const chave = naFila('"espera":true')!
+      const fila = (JSON.parse(local.getItem(chave)!) as { espera?: boolean }[]).filter((x) => x.espera)
+      local.setItem('heild:fila-api:esc-1:fechada', JSON.stringify(fila.map((x) => ({ ...x, chave: 'k-da-fechada', sessao: 'fechada 1', decidida: 'fechada 1' }))))
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      repos.telas.lembrar('outra', 1)
+      expect(await ate(() => PARCELA.test(avisos.mock.calls.flat().join(' ')), 9000)).toBe(true)
+    }, 20_000)
+
+    it('a decisão foi recusada: não sobra aviso de que faltou uma parte', async () => {
+      const voltar = recusando((corpo) => corpo.includes('s07-em'))
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      try {
+        const { faltaDaDecisao } = await import('../../app/src/nucleo/continuar')
+        banco.aplicarDoServidor([{ tabela: 'cartao_aprovacao', linha: cartao('s07-em') as never }])
+        repos.cartoes.decidir('s07-em', 'aprovado')
+        faltaDaDecisao('a linha digitável')
+        expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+        passar('u2')
+        await pausa(500)
+        expect(guardado()).not.toContain('linha digitável')
+      } finally {
+        voltar()
+      }
+    }, 20_000)
+  })
+
   it('a que a página anterior deixou não vai com a nova', async () => {
     const outra = 'heild:fila-api:esc-1:fechada'
     local.setItem(outra, JSON.stringify([{ escritorio: ESC, chave: 'k-1', ator: { tipo: 'pessoa', usuario_id: 'u1' }, sessao: 'fechada 3', feita_em: Date.now(), oque: 'o cartão “Enviar o DAS à Padaria”', comando: { tipo: 'ferramenta', ferramenta: 'aprovacao.decidir', entrada: { cartao_id: 'ct-1', decisao: 'aprovado' }, ids: [] } }]))

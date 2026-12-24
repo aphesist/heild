@@ -1,5 +1,8 @@
 import { CheckIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { adaptadorDaApi } from '@/ambiente/cartoes-servidor'
 import { Button } from '@/components/ui/button'
+import { adiar } from '@/nucleo/continuar'
 
 /** Decisões do cartão de aprovação (Fundações 6.4: aprovado, recusado, editado_e_aprovado). */
 export type Decisao = 'aprovar' | 'recusar' | 'editar_e_aprovar'
@@ -47,7 +50,22 @@ export function BotoesDecisao({
   )
 }
 
-export function ResultadoDecisao({ decisao }: { decisao: Decisao }) {
+const semFila = () => () => {}
+/** Ainda há o que enviar desta decisão? Só depois de um segundo: na ida normal, a frase piscaria. */
+function useFaltaEnviar(cartao?: string): boolean {
+  const api = adaptadorDaApi()
+  const falta = useSyncExternalStore(api?.aoMudarFila ?? semFila, () => !!cartao && !!api?.faltaDoCartao(cartao))
+  const [demorou, setDemorou] = useState(false)
+  useEffect(() => {
+    if (!falta) return setDemorou(false)
+    const id = adiar(() => setDemorou(true), 1000)
+    return () => window.clearTimeout(id)
+  }, [falta])
+  return falta && demorou
+}
+
+export function ResultadoDecisao({ decisao, cartao }: { decisao: Decisao; /** O cartão decidido: diz também se falta enviar algo da decisão. */ cartao?: string }) {
+  const falta = useFaltaEnviar(cartao)
   const textos: Record<Decisao, string> = {
     aprovar: 'Aprovado por você agora',
     recusar: 'Recusado por você agora',
@@ -57,7 +75,10 @@ export function ResultadoDecisao({ decisao }: { decisao: Decisao }) {
     // Ocupa a mesma altura da linha de botões que substitui e entra com um esmaecer: o cartão não pula.
     <div className="surgir text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
       {decisao === 'aprovar' || decisao === 'editar_e_aprovar' ? <CheckIcon className="text-success size-3.5" /> : decisao === 'recusar' ? <XIcon className="size-3.5" /> : <PencilSimpleIcon className="size-3.5" />}
-      {textos[decisao]}
+      <span role={falta ? 'status' : undefined}>
+        {textos[decisao]}
+        {falta && '. Ainda falta enviar uma parte: ela vai assim que o servidor responder.'}
+      </span>
     </div>
   )
 }

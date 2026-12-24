@@ -65,7 +65,7 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {aviso.decisao ? (
           decidido ? (
-            <ResultadoDecisao decisao={decidido} />
+            <ResultadoDecisao decisao={decidido} cartao={idDecisao} />
           ) : (
             <BotoesDecisao
               lote={aviso.decisao.lote}

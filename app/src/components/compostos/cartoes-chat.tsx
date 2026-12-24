@@ -182,7 +182,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
       )}
       {decidido ? (
-        <ResultadoDecisao decisao={decidido} />
+        <ResultadoDecisao decisao={decidido} cartao={cartao.id} />
       ) : servidor?.enviando ? (
         <p role="status" className="text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
           <CircleNotchIcon className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Enviando a sua decisão…

@@ -4,10 +4,10 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { FOTO_POR_LER, fotografiaVazia } from './navegador'
-import { comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type DuvidaDaDecisao } from '../continuar'
+import { aoEsperarEfeito, comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type DuvidaDaDecisao } from '../continuar'
 import { concluirSaida, contaGuardada } from '../sessao-guardada'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoParada, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
+import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoParada, desistiu, faltouDaDecisao, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -92,6 +92,10 @@ interface ItemFila {
   decorre?: string
   /** A decisão de que decorre foi ao servidor e a resposta se perdeu: não vai, nem se perde, até se ler o cartão. */
   duvida?: DuvidaDaDecisao
+  /** O cartão de cuja decisão isto decorre. */
+  doCartao?: string
+  /** Não é escrita: é o efeito que ainda espera um serviço responder. Se a página ou a sessão acabar antes, vira aviso. */
+  espera?: boolean
   /** Decisão ou correção de cartão: a sessão da tela em que foi feita. Só vai nela. */
   decidida?: string
   /** Correção de cartão: como ele estava antes. Se ela para, a tela volta a mostrar o que vale. */
@@ -171,6 +175,7 @@ const abaAberta: Promise<void> = travas ? new Promise((pronta) => void travas.re
  */
 const semArmazenamento = new Map<Id, ItemFila[]>()
 let aoEncher: () => void = () => {}
+const ouvintesDaFila = new Set<() => void>()
 function guardada(chave: string): ItemFila[] {
   try {
     return JSON.parse(window.localStorage.getItem(chave) ?? 'null') ?? []
@@ -189,6 +194,7 @@ function guardarFila(escritorioId: Id, fila: ItemFila[]) {
     semArmazenamento.set(escritorioId, fila)
     if (primeira) aoEncher()
   }
+  ouvintesDaFila.forEach((o) => o())
 }
 /** As filas do escritório que não são desta aba (a sem aba no nome é de antes desta versão). */
 function filasDeOutras(escritorioId: Id): { chave: string; aba: string | null }[] {
@@ -368,6 +374,10 @@ export interface AdaptadorApi extends Adaptador {
   escoar(): Promise<void>
   /** Quantas coisas da pessoa da tela ainda não foram respondidas. */
   faltaEnviar(): number
+  /** A decisão deste cartão, ou algo que ela faz, ainda não foi confirmado: está na fila, ou espera um serviço. */
+  faltaDoCartao(cartao: Id): boolean
+  /** Avisa quando a fila desta aba muda. */
+  aoMudarFila(ouvinte: () => void): () => void
   /** O que está guardado neste navegador à espera de quem fez: escritas por enviar e avisos não lidos. */
   guardadasNoNavegador(): Promise<Guardadas>
   /** Apaga o que `guardadasNoNavegador` conta: não vai mais. Para cada dona fica só o aviso de que foi apagado, sem o conteúdo. */
@@ -450,12 +460,26 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     // A leitura que desfaz pode demorar (sem rede), e quem decidisse agora aprovaria o que a tela mostra, e não o que vale.
     if (eram.size && naTela(escritorio)) banco!.aplicarDoServidor([...eram.values()])
   }
+  /** O efeito que esperava um serviço em outra sessão, ou em outra página, não tem mais quem o faça: a pessoa lê. */
+  const desistirDasEsperas = (escritorio: Id, todas = false) => {
+    for (const x of lerFila(escritorio)) if (x.espera && !x.recusa && !x.duvida && (todas || x.decidida !== nomeDaSessao())) guardarAviso(x, 'a página ou a sessão acabou antes do efeito', { pessoa: faltouDaDecisao(x.oque) })
+  }
+  aoEsperarEfeito((d, oque) => {
+    const escritorio = banco?.escritorioId
+    if (!escritorio || d.parou) return () => {}
+    const item: ItemFila = { escritorio, chave: novaChave(), comando: { tipo: 'linhas', gravar: [], remover: [] }, ator: autorDe(escritorio, atorLeitor()), feita_em: Date.now(), sessao: nomeDaSessao(), decidida: nomeDaSessao(), espera: true, decorre: d.chave, oque, ...(d.cartao ? { doCartao: d.cartao } : {}), ...(d.duvida ? { duvida: d.duvida } : {}) }
+    guardarFila(escritorio, [...lerFila(escritorio), item])
+    const de = sessao
+    return () => {
+      if (de === sessao) tirarDaFila(escritorio, [item.chave])
+    }
+  })
   /**
    * A decisão foi ao servidor e a resposta se perdeu. Ela não vai de novo; os efeitos esperam aqui até se ler o cartão:
    * se ele está decidido por esta pessoa, como ela pediu, vão; senão, saem. Lança se não deu para ler (a fila tenta de novo).
    */
   const conferirDuvidas = async (de: number, escritorio: Id) => {
-    const emDuvida = esperamOCartao(escritorio)
+    const emDuvida = esperamAntes(escritorio).filter((x) => x.duvida)
     if (!emDuvida.length) return
     const r = await pedirComo(de, escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2', undefined, {}, prazoDeLeitura())
     if (de !== sessao) return
@@ -482,6 +506,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (valeu) tirarDaFila(escritorio, [chave])
       else guardarAviso(aviso, 'o servidor não gravou a decisão', { pessoa: decisaoParada(aviso.oque) })
     }
+    desistirDasEsperas(escritorio)
     if (naTela(escritorio)) mostrarPendentes(escritorio)
   }
   const DE_OUTRA_HORA = 'a decisão é de uma sessão que já acabou'
@@ -626,12 +651,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const adotavel = (x: ItemFila) => daMao(x) || recusaDoApp(x)
   const adotar = async (escritorio: Id) => {
     const trouxe = await adotarFilas(escritorio, adotavel)
-    if (trouxe) pararDecisoes(escritorio, (x) => x.decidida !== nomeDaSessao(), DE_OUTRA_HORA)
+    if (trouxe) {
+      pararDecisoes(escritorio, (x) => x.decidida !== nomeDaSessao(), DE_OUTRA_HORA)
+      desistirDasEsperas(escritorio)
+    }
     return trouxe
   }
   /** O que ainda falta mandar por esta aba (a recusada só espera o aviso, e a de outra conta espera por ela). */
-  const porMandar = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && !x.duvida && podeSair(x))
-  const esperamOCartao = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && !!x.duvida && podeSair(x))
+  const porMandar = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && !x.duvida && !x.espera && podeSair(x))
+  const esperamAntes = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && (!!x.duvida || !!x.espera) && podeSair(x))
   /** Outra conta entrou: o que a anterior deixou sai da fila desta aba, e fica guardado até ela voltar, nesta ou em outra. */
   const separarAsAlheias = (escritorio: Id) => {
     if (banco?.escritorioId !== escritorio || semArmazenamento.has(escritorio)) return
@@ -1327,6 +1355,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** A memória e tudo que se sabia da leitura são de quem saiu: vão embora agora, e não quando a leitura da próxima chegar. */
   const encerrarSessao = (escritorio: Id) => {
     pararDecisoes(escritorio, () => true, DE_OUTRA_HORA)
+    desistirDasEsperas(escritorio, true)
     sessao++
     // A credencial dela não fica: nem guardada, nem nos pedidos que ainda não voltaram.
     tokens.clear()
@@ -1576,9 +1605,25 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     async escoar() {
       const escritorio = banco?.escritorioId
       if (!escritorio) return
-      await Promise.race([emSerie(() => enviarFila(escritorio)).catch(() => undefined), new Promise((r) => setTimeout(r, PRAZO_DE_ESCOAR_MS))])
+      const de = sessao
+      const mandar = async () => {
+        await emSerie(() => enviarFila(escritorio))
+        // O efeito que espera um serviço ainda pode ficar pronto a tempo: aí vai também.
+        const espera = () => de === sessao && lerFila(escritorio).some((x) => x.espera && !x.recusa && podeSair(x))
+        if (!espera()) return
+        const ate = Date.now() + PRAZO_DE_ESCOAR_MS
+        while (espera() && Date.now() < ate) await new Promise((r) => setTimeout(r, 100))
+        if (de === sessao) await emSerie(() => enviarFila(escritorio))
+      }
+      await Promise.race([mandar().catch(() => undefined), new Promise((r) => setTimeout(r, PRAZO_DE_ESCOAR_MS))])
     },
-    faltaEnviar: () => (banco?.escritorioId ? [...porMandar(banco.escritorioId), ...esperamOCartao(banco.escritorioId)].filter((x) => !x.silenciosa).length : 0) + chamadasAndando,
+    faltaEnviar: () => (banco?.escritorioId ? [...porMandar(banco.escritorioId), ...esperamAntes(banco.escritorioId)].filter((x) => !x.silenciosa).length : 0) + chamadasAndando,
+
+    faltaDoCartao: (cartao) => !!banco?.escritorioId && lerFila(banco.escritorioId).some((x) => x.doCartao === cartao && !x.recusa && !x.silenciosa && podeSair(x)),
+    aoMudarFila(ouvinte) {
+      ouvintesDaFila.add(ouvinte)
+      return () => ouvintesDaFila.delete(ouvinte)
+    },
 
     simulacao: () => simulacao,
 
@@ -1600,7 +1645,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (naoEspera(item) && (daMao(item) || (item.ator.aberto_por && item.ator.aberto_por === pessoaGuardada(escritorio)))) item.decidida = nomeDaSessao()
       // O que a tela faz em seguida, no mesmo passo ou no que ela adiou, é efeito da decisão. Num lote, cada efeito segue a sua.
       if (ehDecisao(item)) {
-        const d: DecisaoEmCurso = { chave: item.chave, parou: false }
+        const cartao = decisaoDe(item)?.cartao
+        if (cartao) item.doCartao = cartao
+        const d: DecisaoEmCurso = { chave: item.chave, parou: false, ...(cartao ? { cartao } : {}) }
         emAndamento.set(item.chave, d)
         comecarDecisao(d)
       } else {
@@ -1612,6 +1659,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           return pedirDelta(escritorio)
         }
         if (d) item.decorre = d.chave
+        if (d?.cartao) item.doCartao = d.cartao
         if (d?.duvida) item.duvida = d.duvida
       }
       // A sessão da tela só responde pelo que é de quem está nela. O que chega em nome de outra conta (algo que ela
@@ -1721,8 +1769,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
     async guardadasNoNavegador() {
       const itens = (await filasSemAba().catch(() => [])).flatMap(guardada).filter((x) => apagavel(x) && contaDe(x.ator))
-      const avisos = itens.filter((x) => x.recusa).length
-      const semResposta = itens.filter((x) => !x.recusa && (x.enviado || x.semResposta)).length
+      // O efeito que esperava um serviço não vai mais: vira aviso quando ela voltar.
+      const avisos = itens.filter((x) => x.recusa || (x.espera && !x.duvida)).length
+      const semResposta = itens.filter((x) => !x.recusa && !x.espera && (x.enviado || x.semResposta)).length
       return { porEnviar: itens.length - avisos - semResposta, semResposta, avisos, pessoas: new Set(itens.map((x) => `${x.escritorio}|${donaDoItem(x)}`)).size }
     },
     async apagarGuardadas() {

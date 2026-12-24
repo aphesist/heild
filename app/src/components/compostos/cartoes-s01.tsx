@@ -87,7 +87,7 @@ export function CartaoRegra({ cartao }: { cartao: Por<'regra'> }) {
       {cartao.compilavel &&
         (decidido ? (
           <div className="flex items-center gap-2">
-            <ResultadoDecisao decisao={decidido} />
+            <ResultadoDecisao decisao={decidido} cartao={cartao.id} />
             {decidido !== 'recusar' && !nav.vitrine && (
               <Button size="sm" variant="link" className="h-auto px-0" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time' })}>
                 ver no Time
@@ -172,7 +172,7 @@ export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'
       {decidido ? (
         <>
           <p className="bg-sunken rounded-lg p-3 text-sm whitespace-pre-wrap">{texto}</p>
-          <ResultadoDecisao decisao={decidido} />
+          <ResultadoDecisao decisao={decidido} cartao={cartao.id} />
         </>
       ) : (
         <>

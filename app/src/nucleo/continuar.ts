@@ -37,6 +37,8 @@ export interface DecisaoEmCurso {
   parou: boolean
   /** Foi ao servidor e a resposta não chegou: o que ela faz espera a leitura do cartão dizer se valeu. */
   duvida?: DuvidaDaDecisao
+  /** O cartão decidido: a tela diz nele o que ainda falta ir. */
+  cartao?: string
 }
 /** O que se pediu, para reconhecer no cartão que o servidor devolver. */
 export interface DuvidaDaDecisao {
@@ -72,6 +74,15 @@ export function efeitoDaDecisao<A extends unknown[]>(f: (...a: A) => void): (...
   const de = sessao
   return d ? (...a) => void (d.parou || de !== sessao || comDecisao(d, () => f(...a))) : f
 }
+
+let guardarEspera: (d: DecisaoEmCurso, oque: string) => () => void = () => () => {}
+/** Quem guarda no navegador que falta um efeito: o adaptador da API. */
+export const aoEsperarEfeito = (f: typeof guardarEspera) => void (guardarEspera = f)
+/**
+ * A decisão de agora ainda vai gravar `oque`, quando um serviço responder. Se a página fechar ou a pessoa sair antes,
+ * ela lê que faltou: a decisão valeu, e ninguém mais tem como completar. Chame o que volta quando ele tiver respondido.
+ */
+export const faltaDaDecisao = (oque: string): (() => void) => (emCurso ? guardarEspera(emCurso, oque) : () => {})
 
 /** `setTimeout` da sessão. O id serve para `clearTimeout`. O que `f` escreve continua sendo da decisão que a adiou. */
 export function adiar(f: () => void, ms = 0): number {

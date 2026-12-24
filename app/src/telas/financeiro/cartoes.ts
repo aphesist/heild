@@ -7,7 +7,7 @@ import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
-import { adiar, efeitoDaDecisao } from '@/nucleo/continuar'
+import { adiar, efeitoDaDecisao, faltaDaDecisao } from '@/nucleo/continuar'
 
 /*
  * S07 · O que cada cartão do Financeiro faz quando uma pessoa decide
@@ -59,10 +59,17 @@ function criarCobranca(dados: { cliente_id: string; competencia: string; origem:
   })
   emitirNotas(cb)
   // A chamada ao provedor (simulada) só preenche a linha digitável e o Pix; a cobrança já existe.
+  const respondeu = faltaDaDecisao(`a linha digitável e o Pix da cobrança ${cb.numero}`)
   void servicos.cobranca
     .emitir({ pagador: dados.cliente_id, documento: '', valor, vencimento: dados.vencimento, meio: cb.meio, provedor: pol?.provedor.nome ?? 'banco' })
-    .then(efeitoDaDecisao((r) => void repos.parcelas.criar({ cobranca_id: cb.id, numero: 1, vencimento: dados.vencimento, valor, situacao: 'aberta', linha_digitavel: r.dados.linha_digitavel, pix_copia_cola: r.dados.pix_copia_cola }, { semAutorizar: true, texto: `Parcela única da ${cb.numero}` })))
-    .catch(efeitoDaDecisao(() => void repos.cobrancas.anotar(cb.id, 'O provedor não respondeu: o integrante tenta de novo em 10 minutos (falha simulada)', {}, { semAutorizar: true })))
+    .then(efeitoDaDecisao((r) => {
+      repos.parcelas.criar({ cobranca_id: cb.id, numero: 1, vencimento: dados.vencimento, valor, situacao: 'aberta', linha_digitavel: r.dados.linha_digitavel, pix_copia_cola: r.dados.pix_copia_cola }, { semAutorizar: true, texto: `Parcela única da ${cb.numero}` })
+      respondeu()
+    }))
+    .catch(efeitoDaDecisao(() => {
+      repos.cobrancas.anotar(cb.id, 'O provedor não respondeu: o integrante tenta de novo em 10 minutos (falha simulada)', {}, { semAutorizar: true })
+      respondeu()
+    }))
   return cb
 }
 
