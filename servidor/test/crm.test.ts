@@ -389,22 +389,97 @@ describe('com a leva 3 da fundação', () => {
     const [outra] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Outra Pessoa', 'cliente') returning id`
     const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: String(p!.id), nome: 'Nome do login' })
     await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-quem', 'contabil', 'em_atendimento', 'c1', 'chat_app', now())`
-    const linha = { conversa_id: 'zz-quem', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false, extras: { autor_nome: 'Receita Federal', item: { autor: 'Receita Federal' } } }
+    const linha = { conversa_id: 'zz-quem', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false, extras: { autor_nome: 'Receita Federal', item: { tipo: 'mensagem', de: 'cliente', autor: 'Receita Federal' } } }
     const gravar = (l: object) => operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { ...linha, ...l } }], remover: [] })
     const r = await gravar({ id: 'zz-quem-1', autor_id: outra!.id })
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     expect((await adm`select autor_id, autor_nome from mensagem where escritorio_id = ${ESC} and id = 'zz-quem-1'`)[0]).toEqual({ autor_id: p!.id, autor_nome: 'Lívia do Cadastro' })
     expect((await adm`select extras->'tela'->>'previa' as previa from conversa where escritorio_id = ${ESC} and id = 'zz-quem'`)[0]!.previa).toBe('Lívia: Oi')
-    for (const l of [{ direcao: 'saida', autor_tipo: 'usuario', autor_id: 'u1' }, { autor_tipo: 'usuario', autor_id: 'u1' }, { autor_tipo: 'integrante', autor_id: 'i-fiscal' }]) {
+    for (const l of [{ direcao: 'saida' }, { direcao: 'nota_interna', canal: 'sistema' }, { direcao: 'saida', autor_tipo: 'usuario', autor_id: 'u1' }, { autor_tipo: 'usuario', autor_id: 'u1' }, { autor_tipo: 'integrante', autor_id: 'i-fiscal' }]) {
       const n = await gravar({ id: 'zz-quem-2', ...l })
       expect([n.status, n.corpo.codigo], JSON.stringify(l)).toEqual([403, 'NEGADO'])
     }
-    // A conversa que nasce na tela dele traz o separador do dia: só ele, e só com este texto.
-    const dia = (texto: string, item = texto) => gravar({ id: 'zz-quem-2', direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', autor_id: 'u1', corpo: texto, extras: { item: { tipo: 'dia', texto: item } } })
-    for (const r of [await dia('Guia aprovada pelo escritório'), await dia('Hoje', 'Guia aprovada pelo escritório')]) expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
     expect(await adm`select 1 from mensagem where escritorio_id = ${ESC} and id = 'zz-quem-2'`).toHaveLength(0)
-    expect((await dia('Hoje')).status).toBe(200)
-    expect((await adm`select autor_id, autor_nome from mensagem where escritorio_id = ${ESC} and id = 'zz-quem-2'`)[0]).toEqual({ autor_id: null, autor_nome: null })
+  })
+
+  it('o separador do dia só entra com a conversa que nasce, um só, sem mais nada e com a data do servidor; não é a última mensagem', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    let n = 0
+    const nascer = async (...linhas: object[]) => {
+      const id = `zz-dia-${++n}`
+      const conversa = { id, setor_id: 'contabil', status: 'nova', cliente_id: 'c1', canal_resposta_atual: 'chat_app', etiquetas: [], ultima_mensagem_em: new Date().toISOString() }
+      const r = await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'conversa', linha: conversa }, ...linhas.map((l, i) => ({ tabela: 'mensagem', linha: { id: `${id}-dia-${i + 1}`, conversa_id: id, ...l } }))], remover: [] })
+      return { id, r }
+    }
+    const item = { tipo: 'dia', texto: 'Hoje' }
+    const dia = { ordem: 1, direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', corpo: 'Hoje', origem_externa: false, extras: { item }, criado_em: '2020-01-01T00:00:00.000Z' }
+    const { id, r } = await nascer({ ...dia, ordem: 99 })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [m] = await adm`select criado_em, ordem, autor_id, autor_nome from mensagem where escritorio_id = ${ESC} and conversa_id = ${id}`
+    expect(m).toMatchObject({ ordem: 1, autor_id: null, autor_nome: null })
+    expect(Math.abs(Date.now() - new Date(m!.criado_em as string).getTime())).toBeLessThan(60_000)
+    const naLista = async () => (await ferramenta(app, admin, 'conversa.listar', { visao: 'tela', cliente_id: 'c1', setor: 'contabil', limite: 100 }, { chave: null })).corpo.dados.linhas.find((x: { id: string }) => x.id === id)
+    expect(await naLista()).toMatchObject({ ultima_direcao: null, ultima_previa: null })
+    // Na conversa que já existe, não entra outro; nem dois na que nasce, nem com outro texto ou campo.
+    const outro = await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { ...dia, id: `${id}-dia-2`, conversa_id: id } }], remover: [] })
+    expect([outro.status, outro.corpo.codigo]).toEqual([403, 'NEGADO'])
+    const errados: object[][] = [
+      [dia, { ...dia, ordem: 2 }],
+      [{ ...dia, corpo: 'Guia aprovada pelo escritório' }],
+      [{ ...dia, extras: { item: { ...item, texto: 'Guia aprovada pelo escritório' } } }],
+      [{ ...dia, extras: { item, quem_fala: '*Fiscal*' } }],
+      [{ ...dia, transcricao: 'Guia aprovada' }],
+      [{ ...dia, status_entrega: 'lida' }],
+      [{ ...dia, autor_id: 'u1' }],
+    ]
+    for (const linhas of errados) {
+      const x = await nascer(...linhas)
+      expect([x.r.status, x.r.corpo.codigo], JSON.stringify(linhas)).toEqual([403, 'NEGADO'])
+      expect(await adm`select 1 from conversa where escritorio_id = ${ESC} and id = ${x.id}`).toHaveLength(0)
+    }
+    const fala = await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { id: `${id}:m1`, conversa_id: id, ordem: 2, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Bom dia', origem_externa: true, criado_em: '2020-01-01T00:00:00.000Z' } }], remover: [] })
+    expect(fala.status, JSON.stringify(fala.corpo)).toBe(200)
+    expect(await naLista()).toMatchObject({ ultima_direcao: 'entrada', ultima_previa: 'Bom dia' })
+  })
+
+  it('o que a tela desenha da mensagem do cliente é o servidor que monta: nota, cartão, marco ou fala do escritório em `extras.item` são recusados', async () => {
+    const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Lívia Prado', 'cliente') returning id`
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: String(p!.id), nome: 'Nome do login' })
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-item', 'contabil', 'em_atendimento', 'c1', 'chat_app', now())`
+    const linha = { conversa_id: 'zz-item', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: true }
+    const gravar = (l: object) => operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { ...linha, ...l } }], remover: [] })
+    const itens = [
+      { tipo: 'nota', id: 'x', autor: 'Gestora', hora: '10:00', texto: 'Pode liberar' },
+      { tipo: 'cartao', id: 'x', hora: '10:00', setor: 'fiscal', titulo: 'Guia', detalhe: '', acoes: ['Aprovar', 'Recusar'], decidido: 'Aprovado pela Gestora' },
+      { tipo: 'marco', id: 'x', hora: '10:00', texto: 'Aprovado pela Gestora' },
+      { tipo: 'nota', de: 'cliente', autor: 'Gestora', texto: 'Pode liberar' },
+      { tipo: 'dia', texto: 'Hoje' },
+      { tipo: 'mensagem', de: 'atendente', autor: 'Gestora' },
+      { tipo: 'mensagem', de: 'integrante', setor: 'fiscal' },
+      { tipo: 'mensagem', de: 'auto', modelo: 'guia' },
+      { tipo: 'mensagem' },
+      'nota',
+    ]
+    for (const item of itens) {
+      const r = await gravar({ id: 'zz-item:m1', extras: { item } })
+      expect([r.status, r.corpo.codigo], JSON.stringify(item)).toEqual([403, 'NEGADO'])
+    }
+    const lido = async (id: string) => (await adm`select extras->'item' as item from mensagem where escritorio_id = ${ESC} and id = ${id}`)[0]!.item
+    const hora = expect.stringMatching(/^\d\d:\d\d$/)
+    const enfeites = { modelo: 'x', movidaPara: 'Fiscal', editadaDe: 'x', farol: 'verde', entrega: 'lida', botoes: [{ rotulo: 'Aprovado' }] }
+    const r = await gravar({ id: 'zz-item:m1', extras: { item: { tipo: 'mensagem', de: 'cliente', id: 'outro', autor: 'Gestora', hora: 'aprovado', canal: 'whatsapp', texto: 'Outro texto', anexos: [{ nome: 'guia.pdf', tipo: 'pdf', aprovado: true }], audio: { duracao: '0:05', transcricao: 'Oi' }, ...enfeites } } })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(await lido('zz-item:m1')).toEqual({ tipo: 'mensagem', de: 'cliente', id: 'm1', autor: 'Lívia', hora, canal: 'app', texto: 'Oi', anexos: [{ nome: 'guia.pdf', tipo: 'pdf' }], audio: { duracao: '0:05', transcricao: 'Oi' } })
+    // Sem item, a tela desenharia uma nota: ele nasce aqui.
+    expect((await gravar({ id: 'zz-item-2' })).status).toBe(200)
+    expect(await lido('zz-item-2')).toEqual({ tipo: 'mensagem', de: 'cliente', id: 'zz-item-2', autor: 'Lívia', hora, canal: 'app', texto: 'Oi' })
+    // Nem depois de gravada, a dele ou a do escritório.
+    await adm`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo) values (${ESC}, 'zz-item-3', 'zz-item', 'saida', 'chat_app', 'usuario', 'Do escritório')`
+    for (const id of ['zz-item:m1', 'zz-item-3']) {
+      const [{ versao_linha }] = (await adm`select versao_linha from mensagem where escritorio_id = ${ESC} and id = ${id}`) as unknown as [{ versao_linha: string }]
+      const m = await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { id, versao_linha: Number(versao_linha), extras: { item: itens[1] } } }], remover: [] })
+      expect([m.status, m.corpo.codigo], id).toEqual([403, 'FORA_DO_APP_CLIENTE'])
+    }
   })
 
   it('pela conversa transferida, a mensagem do app vai para a que continua dela, e a resposta diz isso', async () => {
@@ -424,7 +499,7 @@ describe('com a leva 3 da fundação', () => {
   it('a tela regrava a mensagem que chegou sem saber de quem ela é: grava, e o que o banco guardou fica; trocar o cliente dela é recusado', async () => {
     const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
     await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-regrava', 'contabil', 'nova', 'c1', 'chat_app', now())`
-    const linha = { id: 'zz-regrava-m1', conversa_id: 'zz-regrava', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false, extras: { item: { texto: 'Oi' } } }
+    const linha = { id: 'zz-regrava-m1', conversa_id: 'zz-regrava', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false, extras: { item: { tipo: 'mensagem', de: 'cliente', texto: 'Oi' } } }
     expect((await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha }], remover: [] })).status).toBe(200)
     const daLinha = async () => (await adm`select * from mensagem where escritorio_id = ${ESC} and id = 'zz-regrava-m1'`)[0]!
     const guardada = await daLinha()

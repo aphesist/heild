@@ -211,11 +211,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const cur = lerCursor(e.cursor)
         const eu = idDoAtor(ctx.ator)
         const busca = e.busca ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
+        // A marca da tela (o separador do dia, um marco) é linha de `sistema`: não é a última mensagem de ninguém.
         const l = await tx`
           select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
             c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega, case when c.canal_resposta_atual = 'email' then ${remetenteAConfirmar(tx, tx`c.id`)} else false end as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar` : tx``}
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id
-            ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
+            ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' and m.canal <> 'sistema' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
           where c.arquivado_em is null and c.no_fluxo = ${e.no_fluxo} and ${visivel(tx, v)}
             ${e.setor ? tx`and c.setor_id = ${e.setor}` : tx``} ${e.status ? tx`and c.status = any(${e.status})` : tx``} ${e.canal_id ? tx`and c.canal_id = ${e.canal_id}` : tx``} ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``}
             ${e.lead_id ? tx`and c.lead_id = ${e.lead_id}` : tx``} ${e.pessoa_id ? tx`and c.pessoa_id = ${e.pessoa_id}` : tx``} ${e.etiqueta ? tx`and ${e.etiqueta} = any(c.etiquetas)` : tx``}

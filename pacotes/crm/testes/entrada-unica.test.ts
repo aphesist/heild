@@ -220,8 +220,8 @@ describe('a conversa religada', () => {
 })
 
 describe('o interesse em serviço extra', () => {
-  const doApp = (c: C, cliente_id: string | null, nome: string, e: Record<string, unknown> = {}) =>
-    m.registro.chamar({ escritorio_id: c.esc, origem: 'tela', ator: { tipo: 'pessoa_cliente', nome: 'Marina Souza', cliente_id, pessoa_id: 'p-1' } } as never, `servico_extra.${nome}`, e) as Promise<any>
+  const doApp = (c: C, cliente_id: string | null, nome: string, e: Record<string, unknown> = {}, quem: object = {}) =>
+    m.registro.chamar({ escritorio_id: c.esc, origem: 'tela', ator: { tipo: 'pessoa_cliente', nome: 'Marina Souza', cliente_id, pessoa_id: 'p-1', ...quem } } as never, `servico_extra.${nome}`, e) as Promise<any>
   it('fica um registro por serviço, com um aviso ao comercial; o app lê que está aberto; não é lead', async () => {
     const c = await cenario()
     const r = await doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'certidoes' })
@@ -229,9 +229,29 @@ describe('o interesse em serviço extra', () => {
     const juntos = await Promise.all([1, 2, 3].map(() => doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'certidoes' })))
     for (const x of juntos) expect(x.dados).toMatchObject({ ja_aberto: true, interesse: { id: r.dados.interesse.id } })
     expect(await avisos(c)).toEqual([expect.objectContaining({ titulo: `Padaria Exemplo Ltda quer ${r.dados.interesse.servico}`.replace('Padaria Exemplo Ltda', (await sql`select nome from cliente where escritorio_id = ${c.esc} and id = 'c-1'`)[0]!.nome), setor_id: 'gestao_atendimento', cliente_id: 'c-1', destinatario_ids: expect.arrayContaining(['u-gestora', 'u-admin']) })])
-    expect((await doApp(c, 'c-1', 'meus_interesses')).dados.interesses).toMatchObject([{ servico_id: 'certidoes', pessoa_nome: 'Marina Souza' }])
+    expect((await doApp(c, 'c-1', 'meus_interesses')).dados.interesses).toMatchObject([{ servico_id: 'certidoes' }])
     expect((await doApp(c, 'c-2', 'meus_interesses')).dados.interesses).toEqual([])
     expect(await sql`select 1 from lead where escritorio_id = ${c.esc}`).toHaveLength(0)
+  })
+  it('cada pessoa do cliente lê só o que ela pediu, e o nome de quem pediu não vai a nenhuma; o sócio lê todos; a equipe continua vendo quem foi', async () => {
+    const c = await cenario()
+    const [outra, semPessoa, homonima] = [{ pessoa_id: 'p-2', nome: 'Bruno Lima' }, { pessoa_id: undefined, nome: 'Carla Dias' }, { pessoa_id: undefined }]
+    await doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'certidoes' })
+    await doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'nfse' }, outra)
+    await doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'licitacao' }, semPessoa)
+    const lidos = async (quem: object) => (await doApp(c, 'c-1', 'meus_interesses', {}, quem)).dados.interesses as Record<string, unknown>[]
+    const servicos = async (quem: object) => (await lidos(quem)).map((i) => i.servico_id)
+    expect(await servicos({})).toEqual(['certidoes'])
+    expect(await servicos(outra)).toEqual(['nfse'])
+    expect(await servicos(semPessoa)).toEqual(['licitacao'])
+    expect(await servicos(homonima)).toEqual([])
+    expect(await servicos({ papeis: ['financeiro'] })).toEqual(['certidoes'])
+    expect(await servicos({ papeis: ['socio'] })).toEqual(['certidoes', 'nfse', 'licitacao'])
+    // Pedir o que a colega já pediu diz que está aberto, e não por quem.
+    const repetido = await doApp(c, 'c-1', 'registrar_interesse', { servico_id: 'certidoes' }, outra)
+    expect(repetido.dados).toMatchObject({ ja_aberto: true, interesse: { servico_id: 'certidoes' } })
+    for (const visto of [repetido.dados, await lidos({}), await lidos({ papeis: ['socio'] })]) expect(JSON.stringify(visto)).not.toMatch(/pessoa_nome|Marina|Bruno|Carla/)
+    expect((await ok(m, c.esc, 'u-ana', 'servico_extra.interesses')).interesses.map((i: { pessoa_nome: string }) => i.pessoa_nome)).toEqual(['Marina Souza', 'Bruno Lima', 'Carla Dias'])
   })
   it('só entra serviço da lista, sem texto livre, e que esteja disponível para a empresa', async () => {
     const c = await cenario()

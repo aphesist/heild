@@ -734,10 +734,10 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 | Aviso na reabertura pelo app | "O cliente voltou a escrever numa conversa encerrada", a quem atende. Sem responsável, avisa quem gere o setor, porque no app não há triagem. Do cliente arquivado também avisa. A tela do cliente deixou de mandar o próprio aviso quando fala com a API: seriam dois. |
 | Conversa transferida | O que o cliente ainda escreve por ela vai para a que continua dela, no setor de agora, e a antiga segue encerrada. Vale no app e na resposta no fio do e-mail, também quando a conversa mudou de caixa. Pelo app, a mensagem é gravada já na nova, e a resposta do servidor leva as duas conversas. No WhatsApp nunca reabriu a antiga; quem escreve ao número de setor de onde saiu abre conversa nova lá, como antes. |
 | Conversa arquivada | Com mensagem nova do cliente pelo app, volta a aparecer, como a encerrada. Quem já não atende o setor não fica como responsável, e o aviso vai a quem o gere. |
-| Quem fala | `conversa.pessoa_nome` acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, sem a marcação do WhatsApp, e não muda. O banco grava as duas; o que vier de fora é ignorado. Pelo app, quem fala é a pessoa do login: ela não escreve por outra nem como o escritório (a única linha de sistema que a tela dela grava é o separador do dia, "Hoje", quando a conversa nasce). O que o cliente recebe disso está em "O nome do contato que o cliente lê". |
+| Quem fala | `conversa.pessoa_nome` acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, sem a marcação do WhatsApp, e não muda. O banco grava as duas; o que vier de fora é ignorado. Pelo app, quem fala é a pessoa do login: ela não escreve por outra nem como o escritório (a única linha de sistema que a tela dela grava é o separador do dia, "Hoje", junto com a conversa que nasce: um só, sem mais nenhum campo e com a data do servidor; ele não conta como última mensagem na lista). O que a tela desenha (`extras.item`) o servidor monta: nota, cartão, marco ou fala do escritório são recusados, e nome, hora e texto não são de quem chama. O que o cliente recebe disso está em "O nome do contato que o cliente lê". |
 | De quem é a mensagem que chega | A entrada nova guarda `extras.cliente_id` e `extras.cliente_certo`, como a saída já fazia. **Nulo quer dizer que a conversa não tinha cliente quando ela chegou**, também na mensagem que trouxe o CNPJ. Nas de antes desta migração, a chave falta. A tela regrava a mensagem sem conhecer estas chaves: o banco as mantém, e recusa só quem as muda. |
 | Conversa religada | `conversa.religada` é coluna própria, e não chave de `extras`. O gatilho a marca na mesma gravação que troca o cliente, venha de onde vier, e nada a desmarca. Fundir dois cadastros da mesma empresa não conta. |
-| Interesse em serviço extra | Registro próprio (`interesse_servico`), que não é lead. O cliente pede com `servico_extra.registrar_interesse {servico_id}`, de lista fechada e sem texto livre, e lê os abertos com `servico_extra.meus_interesses`. Repetir devolve o mesmo, com `ja_aberto: true`. Serviço ativo ou oculto na ficha é recusado. A equipe de Gestão e Atendimento vê com `servico_extra.interesses` e encerra com `servico_extra.encerrar_interesse {interesse_id, desfecho}` (`contratado` ou `sem_interesse`). Encerrar é de pessoa: o integrante só propõe, por cartão. |
+| Interesse em serviço extra | Registro próprio (`interesse_servico`), que não é lead. O cliente pede com `servico_extra.registrar_interesse {servico_id}`, de lista fechada e sem texto livre, e lê com `servico_extra.meus_interesses` os abertos que ela mesma pediu (o sócio, os da empresa toda). O nome de quem pediu não vai ao cliente, só à equipe. Repetir, também o que um colega pediu, devolve o mesmo, com `ja_aberto: true`. Serviço ativo ou oculto na ficha é recusado. A equipe de Gestão e Atendimento vê com `servico_extra.interesses` e encerra com `servico_extra.encerrar_interesse {interesse_id, desfecho}` (`contratado` ou `sem_interesse`). Encerrar é de pessoa: o integrante só propõe, por cartão. |
 | Base de perguntas | A aprovação guarda o hash da pergunta com a resposta (e, nas outras redações, da pergunta com a redação). Mudou o texto, por qualquer porta, volta a rascunho e a resposta não sai; voltou ao texto exato, vale a aprovação que ele tinha. |
 | Anexo indistinguível | Havendo outro documento do cliente igual em nome, tipo, competência e tamanho, o cartão mostra também a data e a hora do registro, com segundos. |
 
@@ -775,6 +775,14 @@ O aviso é refeito do registro de eventos. Isso protege contra o cartão adulter
 | 10. Testes que faltavam | As mesmas sete situações, com o mesmo resultado esperado, rodam no WhatsApp, no e-mail e no app: status, responsável e quem é avisado. |
 | 11. `temBasePropria` | Só conta a aprovação cujo hash é o do texto que está lá. |
 | Da releitura do #68: o histórico da transferida sumia quando a antiga reabria | A cadeia dependia de `motivo_resolucao`, que a reabertura zera. Agora o elo é a coluna `conversa.transferida_de`, na que nasceu da transferência: o banco a calcula, e ela não muda. O histórico, a mensagem que segue para a sucessora, o aviso do integrante e a sincronização usam o elo. A antiga continua encerrada como `transferida`. A migração refaz o elo das de antes, também o que já tinha se rompido, pelo evento da transferência. |
+
+**Da releitura do `d74b9c48` (aprovado, com três acertos antes de integrar):**
+
+| Achado | O que foi feito |
+| --- | --- |
+| `meus_interesses` mostrava ao colega o nome de quem pediu | Cada login lê só o que ele pediu, sem nome. O acesso que ainda não diz a pessoa se reconhece pelo nome com que pediu. |
+| O separador "Hoje" se repetia e aceitava campos livres | Só entra no pedido em que a conversa nasce, um por conversa, igual ao da tela e sem mais nenhum campo. A data é a do servidor. A lista da equipe não o mostra como última mensagem. |
+| O cliente conseguia gravar o que a equipe veria como nota de colega ou cartão aprovado | O servidor recusa qualquer `extras.item` que não seja mensagem do cliente e monta ele mesmo o que vai à tela. Do que veio, só valem o anexo e o áudio. Sem `item`, em que a tela desenharia uma nota, ele nasce aqui. Vale também na demonstração. |
 
 ### O nome do contato que o cliente lê
 
@@ -838,13 +846,18 @@ O trabalho `crm` caiu uma vez, em "cada campo do pedido ao provedor tem origem d
 | Tela, modo `api` | 22 de 22 roteiros, 1160 checagens |
 | Tela, modo `local` | 17 de 17 roteiros, 817 checagens |
 
-Cada correção foi retirada, uma por vez (84 retiradas: 35 antes da leitura do #91 e 49 depois), e o teste dela caiu.
+Cada correção foi retirada, uma por vez (97 retiradas: 35 antes da leitura do #91 e 62 depois), e o teste dela caiu.
 
 ### O que ficou para depois
 
 - **Abrir o anexo antes de aprovar** (condição antes do piloto, pela coordenação): o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
 - **O botão do interesse** na tela de Serviços do cliente é da BE-SYNC.
 - **Responder pelo app e marcar como lida: condição do piloto, no PR seguinte desta trilha.** Hoje, com a porta genérica fechada (fora da demonstração), a equipe recebe a mensagem que o cliente escreve pelo app e não consegue responder por ele: `conversa.responder` recusa com `CANAL_DESLIGADO`. Também não há ferramenta que zere `naoLidas`. O PR seguinte traz: `conversa.responder` na conversa do app, que grava a mensagem do escritório com as mesmas regras das outras (do integrante, cartão e selo; cliente arquivado e endereço, as mesmas recusas), e uma ferramenta para marcar como lida. Ficou fora deste PR porque é ferramenta nova, com cartão e selo, e pede leitura própria.
+- **Para o mesmo PR seguinte, da releitura:**
+  - cadeia de transferência rompida antes da migração ganha o elo, mas a conversa antiga segue aberta e recebe o que escreverem nela;
+  - no WhatsApp com troca de número, quem escreve no número antigo abre conversa nova no setor antigo, sem sino;
+  - a tela ainda lista como aprovador o responsável bloqueado ou sem setor (`decisao.ts`, da BE-SYNC); o servidor recusa a decisão dele;
+  - o "+41 …" digitado querendo dizer o DDD 41 não é reconhecido quando a pessoa escreve do número certo, que entra como lead novo. Mostrar o país antes de gravar já está com a BE-SYNC.
 
 ## Decisões da coordenação já aplicadas
 

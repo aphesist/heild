@@ -11,6 +11,12 @@ const ServicoId = z.enum(catalogoServicos.map((s) => s.id) as [string, ...string
 
 const publico = (i: Record<string, unknown>) => ({ id: i.id, servico_id: i.servico_id, servico: SERVICOS.get(String(i.servico_id)) ?? String(i.servico_id), pessoa_nome: i.pessoa_nome, criado_em: i.criado_em })
 
+/** Para o app do cliente, sem dizer quem pediu: pode ter sido um colega. */
+const paraOCliente = (i: Record<string, unknown>) => {
+  const { pessoa_nome: _, ...resto } = publico(i)
+  return resto
+}
+
 /** O serviço na ficha do cliente: ativo e oculto não se pedem. Fora da ficha, está disponível, como no app. */
 async function lerCliente(tx: Tx, cliente_id: string, servico_id: string) {
   const [c] = await tx`select nome, extras->'ficha'->'servicos'->>${servico_id} as estado from cliente where id = ${cliente_id} and arquivado_em is null`
@@ -42,24 +48,29 @@ export function ferramentasDeServico(d: DepsCrm): FerramentaCrm[] {
           on conflict (escritorio_id, cliente_id, servico_id) where desfecho is null do nothing returning *`
         if (!novo) {
           const [ja] = await tx`select * from interesse_servico where cliente_id = ${quem.cliente_id} and servico_id = ${e.servico_id} and desfecho is null`
-          return { interesse: publico(ja!), ja_aberto: true }
+          return { interesse: paraOCliente(ja!), ja_aberto: true }
         }
         await avisar(tx, ctx.escritorio_id, await gestores(tx, [GA]), {
           categoria: 'cliente', prioridade: 'normal', titulo: `${cliente} quer ${servico}`, corpo: `${quem.nome} pediu pelo app. Pedir não contrata: ative na ficha do cliente depois de confirmar.`,
           cliente_id: quem.cliente_id, setor_id: GA, acao: { tela: 'cliente.ficha', cliente_id: quem.cliente_id, interesse_id: novo.id },
         })
         await evento({ nome: 'servico_extra.registrar_interesse', texto: `${quem.nome} pediu o serviço ${servico} pelo app`, resultado_ref: String(novo.id), argumentos_resumo: { servico_id: e.servico_id } })
-        return { interesse: publico(novo), ja_aberto: false }
+        return { interesse: paraOCliente(novo), ja_aberto: false }
       },
     }),
     ferramentaCrm(d, {
       nome: 'servico_extra.meus_interesses',
-      descricao: 'Os serviços extras que a empresa do cliente pediu e ainda esperam o escritório.',
+      descricao: 'Os serviços extras que esta pessoa do cliente pediu e ainda esperam o escritório; o sócio vê os da empresa toda. Não diz quem pediu.',
       meta: { nivel: 'ler', setor: GA, exposta_ao_cliente: true },
       do_cliente: true,
       entrada: z.object({}),
       carregar: async (_tx, _e, ctx) => ({ alvo: { setor_id: GA, cliente_id: ctx.ator.tipo === 'pessoa_cliente' ? ctx.ator.cliente_id : null }, s: null }),
-      executar: async ({ tx, ctx }) => ({ interesses: (await tx`select * from interesse_servico where cliente_id = ${(ctx.ator as { cliente_id: string }).cliente_id} and desfecho is null order by criado_em, id`).map(publico) }),
+      executar: async ({ tx, ctx }) => {
+        const eu = ctx.ator as { nome: string; cliente_id: string; pessoa_id?: string | null; papeis?: string[] }
+        // O acesso que ainda não diz a pessoa se reconhece pelo nome com que pediu.
+        const meus = eu.papeis?.includes('socio') ? tx`` : eu.pessoa_id ? tx`and pessoa_id = ${eu.pessoa_id}` : tx`and pessoa_id is null and pessoa_nome = ${eu.nome}`
+        return { interesses: (await tx`select * from interesse_servico where cliente_id = ${eu.cliente_id} and desfecho is null ${meus} order by criado_em, id`).map(paraOCliente) }
+      },
     }),
     ferramentaCrm(d, {
       nome: 'servico_extra.interesses',

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "514595c884bfa36d",
+  "catalogo_hash": "4dd9bcc310ef8082",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -13103,7 +13103,7 @@
     {
       "name": "servico_extra_meus_interesses",
       "nome": "servico_extra.meus_interesses",
-      "description": "Os serviços extras que a empresa do cliente pediu e ainda esperam o escritório.",
+      "description": "Os serviços extras que esta pessoa do cliente pediu e ainda esperam o escritório; o sócio vê os da empresa toda. Não diz quem pediu.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

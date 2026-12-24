@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "514595c884bfa36d",
+    "version": "4dd9bcc310ef8082",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -156969,7 +156969,7 @@
     "/v1/ferramentas/servico_extra.meus_interesses": {
       "post": {
         "operationId": "servico_extra_meus_interesses",
-        "summary": "Os serviços extras que a empresa do cliente pediu e ainda esperam o escritório.",
+        "summary": "Os serviços extras que esta pessoa do cliente pediu e ainda esperam o escritório; o sócio vê os da empresa toda. Não diz quem pediu.",
         "tags": [
           "crm"
         ],
