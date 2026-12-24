@@ -17,10 +17,12 @@ import { consumir, LIMITES } from '../limites.ts'
  */
 const b64 = (max: number) => z.base64().min(4).max(max)
 const id = z.string().min(1).max(80)
+/** O que o fornecedor emite para a conta: o arquivo único (Efí, quase sempre sem senha) ou o par de textos (Inter). */
+const CertificadoDoFornecedor = z.union([z.object({ pfx_b64: b64(60_000), senha: z.string().max(200) }).strict(), z.object({ certificado_b64: b64(56_000), chave_b64: b64(56_000) }).strict()])
 const EntradaDeposito = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('a1_cliente'), cliente_id: id.optional(), pfx_b64: b64(120_000), senha: z.string().max(200) }).strict(),
   z.object({ tipo: z.literal('ecnpj_escritorio'), pfx_b64: b64(120_000), senha: z.string().max(200) }).strict(),
-  z.object({ tipo: z.enum(['token_api', 'oauth', 'chave_nuvem']), destino: z.string().min(1).max(40), campos: z.record(z.string().max(40), z.string().min(1).max(20_000)), valido_ate: z.iso.datetime({ offset: true }).optional() }).strict(),
+  z.object({ tipo: z.enum(['token_api', 'oauth', 'chave_nuvem']), destino: z.string().min(1).max(40), campos: z.record(z.string().max(40), z.string().min(1).max(20_000)), valido_ate: z.iso.datetime({ offset: true }).optional(), certificado: CertificadoDoFornecedor.optional() }).strict(),
 ])
 
 /** `true` (padrão) escreve na saída do processo; os testes passam um destino para ler tudo o que sairia. */
@@ -67,13 +69,22 @@ export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: Logs }): F
     if (!v.success) throw erroDeEntrada(v.error.issues)
     const ctx: ContextoExec = { escritorio_id: claims.escritorio_id, ator: s.ctx.ator, origem: 'tela' }
     const e = v.data
-    const pfx = 'pfx_b64' in e ? Buffer.from(e.pfx_b64, 'base64') : null
+    const abertos: Buffer[] = []
+    const ler = (x: string) => {
+      const b = Buffer.from(x, 'base64')
+      abertos.push(b)
+      return b
+    }
+    const doFornecedor = (c: z.output<typeof CertificadoDoFornecedor>) => ('pfx_b64' in c ? { pfx: ler(c.pfx_b64), senha: c.senha } : { certificado: ler(c.certificado_b64), chave: ler(c.chave_b64) })
     try {
-      const deposito: Deposito = 'pfx_b64' in e ? { tipo: e.tipo, ...('cliente_id' in e ? { cliente_id: e.cliente_id } : {}), pfx: pfx!, senha: e.senha } : { ...e, valido_ate: e.valido_ate ? new Date(e.valido_ate) : null }
+      const deposito: Deposito =
+        'pfx_b64' in e
+          ? { tipo: e.tipo, ...('cliente_id' in e ? { cliente_id: e.cliente_id } : {}), pfx: ler(e.pfx_b64), senha: e.senha }
+          : { tipo: e.tipo, destino: e.destino, campos: e.campos, valido_ate: e.valido_ate ? new Date(e.valido_ate) : null, ...(e.certificado ? { certificado: doFornecedor(e.certificado) } : {}) }
       // 201: guardada e ainda sem uso. Só vale depois do termo (`credencial.vincular`, na API).
       return rep.code(201).send({ resultado: 'ok', dados: await o.cofre.depositar(ctx, deposito) })
     } finally {
-      pfx?.fill(0)
+      for (const b of abertos) b.fill(0)
     }
   })
   return app

@@ -36,8 +36,11 @@ export type OutroSistema = z.infer<typeof OutroSistema>
 
 /** Como o segredo entra no pedido. Os nomes em `campo` são os campos guardados na credencial. */
 export type Autenticacao =
-  /** Certificado da credencial (A1) na conexão TLS. */
-  | { forma: 'mtls' }
+  /**
+   * Certificado na conexão TLS. Padrão (`icp`): a credencial É o certificado (A1, e-CNPJ). `fornecedor`: o que
+   * o próprio fornecedor emite para a conta (Efí Pix, Inter), guardado junto dos campos da mesma credencial.
+   */
+  | { forma: 'mtls'; emissor?: 'icp' | 'fornecedor' }
   /** `Authorization: Bearer <campo>` (padrão: `token`). */
   | { forma: 'bearer'; campo?: string }
   /** Cabeçalho próprio: `X-Api-Key: <campo>`. */
@@ -47,9 +50,15 @@ export type Autenticacao =
   /** Parâmetro na consulta ou no corpo de formulário (fornecedores que pedem o token assim). */
   | { forma: 'parametro'; onde: 'query' | 'formulario'; nome: string; campo?: string }
   /** OAuth 2.0 client credentials: o cofre troca, guarda o token em memória e usa. `client_id` e `client_secret`. */
-  | { forma: 'oauth2_cliente'; url_token: string; escopo?: string }
+  | { forma: 'oauth2_cliente'; url_token: string; escopo?: string; pedido_do_token?: PedidoDoToken }
   /** OAuth 2.0 refresh token: o cofre renova dentro dele (`client_id`, `client_secret`, `refresh_token`). */
   | { forma: 'oauth2_renovacao'; url_token: string }
+
+/**
+ * Como o fornecedor quer o pedido do token: `basic` (padrão da norma: id e segredo no cabeçalho, o resto em
+ * formulário), `basic_json` (o resto em JSON: Efí) ou `formulario` (id e segredo também no corpo: Inter).
+ */
+export type PedidoDoToken = 'basic' | 'basic_json' | 'formulario'
 
 export interface PedidoHttps {
   metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -147,7 +156,7 @@ export interface PoliticaConector {
 export interface Chamador {
   nome: 'api' | 'worker'
   usos: UsoCofre['tipo'][]
-  /** Se pode usar certificado (A1, e-CNPJ). A API não assina nem se identifica como o cliente. */
+  /** Se pode usar certificado (A1, e-CNPJ ou o do fornecedor). A API não assina nem se identifica por ninguém. */
   certificado: boolean
 }
 export const CHAMADORES: Record<Chamador['nome'], Chamador> = {

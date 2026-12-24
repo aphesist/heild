@@ -89,8 +89,13 @@ describe('cursor', () => {
   it('duas rodadas ao mesmo tempo: uma chama, a outra sai', async () => {
     await comA1(a, s, admin)
     const k = await alvoDe(a.sql, s)
-    m.estado.responder = (p) => ({ ...fila(1)(p), atraso_ms: 300 })
-    const r = await Promise.all([a.c.capturar(k), a.c.capturar(k), a.c.capturar(k)])
+    // O órgão só responde à que chamou depois que as outras duas saírem.
+    let sairam = 0
+    let responder!: () => void
+    const segurar = new Promise<void>((ok) => (responder = ok))
+    m.estado.responder = (p) => ({ ...fila(1)(p), segurar })
+    const rodada = () => a.c.capturar(k).finally(() => ++sairam === 2 && responder())
+    const r = await Promise.all([rodada(), rodada(), rodada()])
     expect(r.map((x) => x.situacao).sort()).toEqual(['ocupada', 'ocupada', 'ok'])
     expect(m.pedidos()).toHaveLength(1)
   })
@@ -98,10 +103,9 @@ describe('cursor', () => {
   it('quem perdeu a posse não grava o que leu', async () => {
     await comA1(a, s, admin)
     const k = await alvoDe(a.sql, s)
-    m.estado.responder = (p) => ({ ...fila(1)(p), atraso_ms: 400 })
+    // Com o pedido já no órgão, e antes de ele responder, outro fica com a posse.
+    m.estado.responder = (p) => ({ ...fila(1)(p), segurar: a.sql`update conexao_cursor set execucao_id = 'outra' where escritorio_id = ${s.esc}`.execute() })
     const lenta = a.c.capturar(k)
-    await new Promise((r) => setTimeout(r, 200))
-    await a.sql`update conexao_cursor set execucao_id = 'outra' where escritorio_id = ${s.esc}`
     expect((await lenta).situacao).toBe('ocupada')
     expect(await itens()).toHaveLength(0)
     expect((await cursor(a.sql, k)).execucao_id).toBe('outra')
