@@ -1,4 +1,4 @@
-import { centavos, competenciaDe, dataHora, documentoDe, foraDoFormato, lerXml, texto, type No } from './xml.ts'
+import { centavos, competenciaDe, dataHora, digestDe, documentoDe, foraDoFormato, lerXml, texto, type No } from './xml.ts'
 
 /**
  * Do XML oficial ao dado da plataforma. Um leitor por leiaute; o que falta no leiaute mínimo (chave,
@@ -42,6 +42,9 @@ export interface EventoLido {
   protocolo: string | null
   situacao: 'cancelada' | 'substituida' | null
   manifestacao: Manifestacao | null
+  /** Só no evento inteiro: o digest da assinatura, que diz qual envio é este, e a justificativa. */
+  marca: string | null
+  justificativa: string | null
 }
 
 interface Parte {
@@ -120,7 +123,7 @@ function notaCTe(raiz: No): NotaLida {
   }
 }
 
-function eventoDFe(modelo: 'nfe' | 'cte', inf: No | undefined, ret: No | undefined): EventoLido {
+function eventoDFe(modelo: 'nfe' | 'cte', inf: No | undefined, ret: No | undefined, assinado?: No): EventoLido {
   const chave = texto(inf?.chNFe ?? inf?.chCTe)
   const tipo = texto(inf?.tpEvento)
   if (!chave || !CHAVE_DFE.test(chave) || !tipo) throw foraDoFormato('O evento')
@@ -129,6 +132,7 @@ function eventoDFe(modelo: 'nfe' | 'cte', inf: No | undefined, ret: No | undefin
     descricao: texto(inf!.xEvento) ?? texto(ret?.xEvento) ?? texto(inf!.detEvento?.descEvento) ?? texto((Object.values((inf!.detEvento ?? {}) as No).find((v) => typeof v === 'object') as No | undefined)?.descEvento),
     registrado_em: dataHora(ret?.dhRegEvento ?? inf!.dhRecbto ?? inf!.dhEvento), protocolo: texto(ret?.nProt ?? inf!.nProt),
     situacao: CANCELA_DFE.has(tipo) ? 'cancelada' : null, manifestacao: modelo === 'nfe' ? (EVENTOS_MANIFESTACAO[tipo] ?? null) : null,
+    marca: digestDe(assinado), justificativa: texto(inf!.detEvento?.xJust),
   }
 }
 
@@ -170,7 +174,7 @@ function eventoNFSe(e: No): EventoLido {
   const nome = Object.keys(ped ?? {}).find((k) => /^e\d{6}$/.test(k))
   if (!chave || !CHAVE_NFSE.test(chave) || !nome) throw foraDoFormato('O evento da NFS-e')
   const tipo = nome.slice(1)
-  return { oque: 'evento', modelo: 'nfse', chave, tipo, sequencia: Number(inf!.nSeqEvento ?? 1), descricao: texto(ped![nome]?.xDesc), registrado_em: dataHora(inf!.dhProc ?? ped!.dhEvento), protocolo: texto(inf!.nDFSe), situacao: EVENTO_NFSE[tipo] ?? null, manifestacao: null }
+  return { oque: 'evento', modelo: 'nfse', chave, tipo, sequencia: Number(inf!.nSeqEvento ?? 1), descricao: texto(ped![nome]?.xDesc), registrado_em: dataHora(inf!.dhProc ?? ped!.dhEvento), protocolo: texto(inf!.nDFSe), situacao: EVENTO_NFSE[tipo] ?? null, manifestacao: null, marca: null, justificativa: null }
 }
 
 /** Lê pelo rótulo do leiaute que o órgão mandou junto. `null`: leiaute conhecido que não nos interessa. */
@@ -180,7 +184,7 @@ export function lerDocumento(tipo: string, xml: string): NotaLida | EventoLido |
     case 'resNFe': return resumoNFe(x.resNFe ?? {})
     case 'procNFe': return notaNFe(x.nfeProc ?? {})
     case 'resEvento': return eventoDFe('nfe', x.resEvento, undefined)
-    case 'procEventoNFe': return eventoDFe('nfe', x.procEventoNFe?.evento?.infEvento, retornoDe(x.procEventoNFe?.retEvento))
+    case 'procEventoNFe': return eventoDFe('nfe', x.procEventoNFe?.evento?.infEvento, retornoDe(x.procEventoNFe?.retEvento), x.procEventoNFe?.evento)
     case 'procCTe': return notaCTe(x.cteProc ?? {})
     case 'procCTeOS': return notaCTe(x.cteOSProc ?? {})
     case 'procCTeSimp': return notaCTe(x.cteSimpProc ?? {})

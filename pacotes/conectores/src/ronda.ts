@@ -1,6 +1,7 @@
 import { avisar, avisarNaCarencia, avisarRevogacoesEmSerie } from '@heild/cofre'
+import { ultimaSaida } from './avisos.ts'
 import { comEscritorio, facilidades, mais, type Dependencias, type Linha } from './base.ts'
-import { pedirNaFila } from './chamada.ts'
+import { pedirNaFila, pedirPerguntas } from './chamada.ts'
 
 const DIA_MS = 86_400_000
 /** Quanto uma dúvida pode esperar pela resposta do órgão antes de uma pessoa ser chamada. */
@@ -37,16 +38,17 @@ export async function rondaDoEscritorio(d: Dependencias, escritorio_id: string):
         corpo: sobra >= 0 ? `${def.nome}: o órgão guarda ${cap.guarda_dias} dias. Se a captura não voltar em ${sobra} dias, começa a faltar documento.` : `${def.nome}: o órgão guarda ${cap.guarda_dias} dias, e já pode faltar documento do período sem consulta.`,
       })
     }
-    // Envio em dúvida: se o próprio órgão não respondeu até aqui, alguém confere no portal dele.
+    // Envio em dúvida: pergunta de novo todo dia. Se o órgão não respondeu até aqui, alguém confere no portal dele.
+    await pedirPerguntas(d, tx, { escritorio_id })
     const duvidas = await tx`
-      select e.id, e.conector_id, e.capacidade, e.cliente_id, c.nome from conexao_execucao e left join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id
-      where e.tipo = 'envio' and e.pode_ter_saido and coalesce(e.terminado_em, e.criado_em) < ${mais(agora, -DUVIDA_AVISA_APOS_HORAS * 3600)} order by e.criado_em limit 200`
+      select e.id, e.saiu_em, e.conector_id, e.capacidade, e.cliente_id, e.erro_codigo, e.erro_texto, c.nome from (select *, ${ultimaSaida(tx)} as saiu_em from conexao_execucao where tipo = 'envio' and pode_ter_saido) e left join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id
+      where e.saiu_em < ${mais(agora, -DUVIDA_AVISA_APOS_HORAS * 3600)} order by e.criado_em limit 200`
     for (const l of duvidas) {
       const def = d.conectores.get(l.conector_id as string)
       await avisar(tx, {
-        chave: `em-duvida:${l.id}`, prioridade: 'alta', categoria: 'conectores', cliente_id: l.cliente_id as string | null, setor_id: null,
+        chave: `em-duvida:${l.id}:${new Date(l.saiu_em as string).toISOString()}`, prioridade: 'alta', categoria: 'conectores', cliente_id: l.cliente_id as string | null, setor_id: null,
         titulo: `Envio sem confirmação há mais de um dia${l.nome ? `: ${l.nome as string}` : ''}`,
-        corpo: `${def?.capacidades[l.capacidade as string]?.descricao ?? 'O envio'} pode ter chegado ao órgão, e ele ainda não confirmou. Confira no portal e diga em Configurações, Conectores, se entrou (com o protocolo) ou não.`,
+        corpo: `${def?.capacidades[l.capacidade as string]?.descricao ?? 'O envio'} ${l.erro_codigo === 'RECUSADO' ? `pode ter chegado ao órgão, que respondeu outra coisa: ${l.erro_texto as string}` : 'pode ter chegado ao órgão, e ele ainda não confirmou.'} A Heild pergunta de novo todo dia. Confira no portal e diga em Configurações, Conectores, se entrou (com o protocolo) ou não.`,
       })
     }
   })

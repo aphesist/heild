@@ -11,7 +11,7 @@ import { assinarEventoNfe } from './evento-nfe.ts'
 import type { GuardaCifrado } from './guarda.ts'
 import type { Kms } from './kms.ts'
 import { abrirPfx, soDocumento, type CertificadoAberto } from './pfx.ts'
-import { acharPedido, eCertificado, errosDaPolitica } from './politica.ts'
+import { acharPedido, assuntoDaPergunta, eCertificado, errosDaPolitica } from './politica.ts'
 import { pedirHttps, type OpcoesRede } from './rede.ts'
 
 /** O que fica dentro do envelope. Só este arquivo e a memória de uma chamada enxergam isto. */
@@ -213,7 +213,8 @@ export class Cofre {
       const [x] = await tx`select conector_id, ambiente, situacao from conexao where id = ${p.conexao_id}`
       if (!x || x.conector_id !== p.conector || CONEXAO_PARADA.has(x.situacao)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A conexão deste pedido não existe, é de outro conector ou está parada.')
       const ambiente = x.ambiente as Ambiente
-      const autenticacao = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente).autenticacao : []
+      const pedido = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente) : null
+      const autenticacao = pedido?.autenticacao ?? []
       const alvo = p.uso.tipo === 'https' ? { host: new URL(p.uso.pedido.url).hostname, metodo: p.uso.pedido.metodo } : null
       const [l] = await tx`select id, tipo, titular_tipo, cliente_id, destino, situacao, servicos_autorizados, valido_ate, cofre_ref, versao from credencial where id = ${p.credencial_id}`
       if (!l) throw new ErroCofre('CREDENCIAL_INEXISTENTE', 'Credencial não encontrada.')
@@ -226,7 +227,10 @@ export class Cofre {
       // O certificado de um cliente só fala por ele.
       if (l.titular_tipo === 'cliente' && l.cliente_id !== p.cliente_id) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A credencial é de outro cliente.')
       if (!(l.servicos_autorizados as string[]).includes(cap.servico)) throw new ErroCofre('SERVICO_NAO_AUTORIZADO', 'O termo desta credencial não autoriza este serviço.')
-      if (cap.cartao && !(await this.cartaoServe(tx, p, cap.cartao))) throw new ErroCofre('SEM_CARTAO', 'Este ato só sai com o cartão aprovado por uma pessoa, com estes mesmos dados.')
+      // Perguntar não muda nada no órgão, e é o que resolve o envio em dúvida cuja aprovação não vale mais.
+      if (cap.cartao && pedido?.so_pergunta) {
+        if (!(await this.perguntaServe(tx, p, cap.cartao, pedido.so_pergunta))) throw new ErroCofre('SEM_CARTAO', 'Sem cartão, só se pergunta sobre um envio deste cliente que está registrado e pode ter saído.')
+      } else if (cap.cartao && !(await this.cartaoServe(tx, p, cap.cartao))) throw new ErroCofre('SEM_CARTAO', 'Este ato só sai com o cartão aprovado por uma pessoa, com estes mesmos dados.')
       const [c] = p.uso.tipo === 'assinar_evento_nfe' ? await tx`select documento from cliente where id = ${p.cliente_id ?? ''}` : []
       if (p.uso.tipo === 'assinar_evento_nfe' && !c) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'O evento precisa do cliente que manifesta.')
       const [u] = await tx`
@@ -242,6 +246,22 @@ export class Cofre {
     if (p.uso.tipo !== 'assinar_evento_nfe') return true
     const { evento } = p.uso
     return p.entrada!.chave === evento.chave && p.entrada!.evento === evento.nome && (p.entrada!.justificativa ?? null) === evento.justificativa
+  }
+
+  /**
+   * A pergunta é sobre um envio que esta conexão registrou para este cliente e que pode ter saído (o que vai
+   * sair agora já está marcado assim). O cartão citado fica gasto se a resposta for boa: tem de ser o daquele
+   * envio, deste ato, deste cliente e deste mesmo documento.
+   */
+  private async perguntaServe(tx: Tx, p: PedidoUso, cartao: { ferramenta: string }, q: { elemento: string; campo: string }): Promise<boolean> {
+    const assunto = p.uso.tipo === 'https' ? assuntoDaPergunta(p.uso.pedido.corpo, q.elemento) : null
+    if (!assunto || !p.cliente_id) return false
+    const [envio] = await tx`
+      select 1 from conexao_execucao where conexao_id = ${p.conexao_id} and capacidade = ${p.capacidade} and tipo = 'envio' and pode_ter_saido and cliente_id = ${p.cliente_id} and entrada ->> ${q.campo} = ${assunto}
+        and (${p.cartao_id ?? null}::text is null or cartao_id = ${p.cartao_id ?? null}) limit 1`
+    if (!envio || !p.cartao_id) return Boolean(envio)
+    const [c] = await tx`select 1 from cartao_aprovacao where id = ${p.cartao_id} and ferramenta = ${cartao.ferramenta} and argumentos ->> 'cliente_id' = ${p.cliente_id} and argumentos ->> ${q.campo} = ${assunto}`
+    return Boolean(c)
   }
 
   async #abrir(p: PedidoUso, ref: string): Promise<Segredo> {
