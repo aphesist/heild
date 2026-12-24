@@ -63,8 +63,26 @@ function documentoDoTitular(cert: forge.pki.Certificate): string | null {
 
 interface ConteudoDoPfx {
   chave: forge.pki.rsa.PrivateKey
-  titular: forge.pki.Certificate
-  cadeia: forge.pki.Certificate[]
+  /** Como o node-forge leu o do titular; `null` quando ele não conhece a assinatura (ECDSA, por exemplo). */
+  titular: forge.pki.Certificate | null
+  /** O do titular primeiro, depois a cadeia, byte a byte como vieram. */
+  ders: Buffer[]
+}
+
+/**
+ * Os bytes do certificado como quem emitiu os assinou. Remontar pelo node-forge reescreve os parâmetros da
+ * assinatura e estraga a RSA-PSS: aqui eles saem de dentro da parte assinada, onde estão repetidos.
+ */
+function derDoSaco(b: forge.pkcs12.Bag): Buffer | null {
+  const { asn1 } = forge
+  let raiz = b.asn1 as forge.asn1.Asn1 | undefined
+  if (b.cert) {
+    const { tbsCertificate: tbs, signature } = b.cert as forge.pki.Certificate & { tbsCertificate: forge.asn1.Asn1 }
+    const partes = tbs.value as forge.asn1.Asn1[]
+    const algoritmo = partes[partes[0]!.tagClass === asn1.Class.CONTEXT_SPECIFIC ? 2 : 1]!
+    raiz = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [tbs, algoritmo, asn1.create(asn1.Class.UNIVERSAL, asn1.Type.BITSTRING, false, `\0${signature as string}`)])
+  }
+  return raiz ? Buffer.from(asn1.toDer(raiz).getBytes(), 'binary') : null
 }
 
 /**
@@ -92,22 +110,33 @@ function desembrulhar(pfx: Buffer, senha: string | null): ConteudoDoPfx {
   }
   const sacos = (oid: string) => p12.getBags({ bagType: oid })[oid] ?? []
   const chave = [...sacos(forge.pki.oids.pkcs8ShroudedKeyBag!), ...sacos(forge.pki.oids.keyBag!)].find((b) => b.key)?.key as forge.pki.rsa.PrivateKey | undefined
-  const certs = sacos(forge.pki.oids.certBag!).flatMap((b) => (b.cert ? [b.cert] : []))
+  const certs = sacos(forge.pki.oids.certBag!).flatMap((b) => {
+    const der = derDoSaco(b)
+    return der ? [{ cert: b.cert ?? null, der }] : []
+  })
   // O titular é o certificado cuja chave pública casa com a privada; os outros são a cadeia.
-  const titular = chave && certs.find((c) => (c.publicKey as forge.pki.rsa.PublicKey).n.equals(chave.n))
+  const titular = chave && certs.find((c) => (c.cert ? (c.cert.publicKey as forge.pki.rsa.PublicKey).n.equals(chave.n) : casa(c.der, chave)))
   if (!chave || !titular) throw new RecusaPfx('PFX_INVALIDO', 'O arquivo não traz a chave privada. Exporte o A1 de novo marcando "exportar a chave privada".')
-  return { chave, titular, cadeia: certs.filter((c) => c !== titular) }
+  return { chave, titular: titular.cert, ders: [titular, ...certs.filter((c) => c !== titular)].map((c) => c.der) }
 }
 
-const paraPem = ({ chave, titular, cadeia }: ConteudoDoPfx): CertificadoAberto => ({ chave_pem: forge.pki.privateKeyToPem(chave), certificados_pem: [titular, ...cadeia].map((c) => forge.pki.certificateToPem(c)) })
+function casa(der: Buffer, chave: forge.pki.rsa.PrivateKey): boolean {
+  try {
+    return new X509Certificate(der).checkPrivateKey(createPrivateKey(forge.pki.privateKeyToPem(chave)))
+  } catch {
+    return false
+  }
+}
+
+const pem = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/(.{64})(?=.)/g, '$1\n')}\n-----END CERTIFICATE-----\n`
+const paraPem = ({ chave, ders }: ConteudoDoPfx): CertificadoAberto => ({ chave_pem: forge.pki.privateKeyToPem(chave), certificados_pem: ders.map(pem) })
 
 /** O A1 da ICP-Brasil, com o CNPJ ou o CPF do titular. */
 export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; dados: DadosDoCertificado } {
   const conteudo = desembrulhar(pfx, senha)
   const { titular } = conteudo
-  const documento = documentoDoTitular(titular)
-  if (!documento) throw new RecusaPfx('CERTIFICADO_NAO_E_ICP', 'O certificado não identifica um CNPJ ou CPF como a ICP-Brasil exige.')
-  const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(titular)).getBytes(), 'binary')
+  const documento = titular && documentoDoTitular(titular)
+  if (!titular || !documento) throw new RecusaPfx('CERTIFICADO_NAO_E_ICP', 'O certificado não identifica um CNPJ ou CPF como a ICP-Brasil exige.')
   return {
     aberto: paraPem(conteudo),
     dados: {
@@ -116,7 +145,7 @@ export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; 
       emissor: String(titular.issuer.getField('CN')?.value ?? titular.issuer.getField('O')?.value ?? ''),
       valido_de: titular.validity.notBefore,
       valido_ate: titular.validity.notAfter,
-      impressao: createHash('sha256').update(der).digest('hex'),
+      impressao: createHash('sha256').update(conteudo.ders[0]!).digest('hex'),
     },
   }
 }
@@ -128,6 +157,10 @@ export type DadosDoFornecedor = Pick<DadosDoCertificado, 'emissor' | 'valido_de'
 const BLOCO = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g
 /** O começo de todo código de titular da ICP-Brasil (2.16.76.1.3.x), como ele aparece dentro do certificado. */
 const TITULAR_ICP = Buffer.from([0x06, 0x05, 0x60, 0x4c, 0x01, 0x03])
+/** E o nome que todo certificado dela traz, em quem emitiu e no titular. */
+const NOME_ICP = /^O=ICP-Brasil$/im
+/** Para que serve: apresentar-se numa conexão, ou qualquer uso. */
+const USOS_DE_CLIENTE = new Set(['1.3.6.1.5.5.7.3.2', '2.5.29.37.0'])
 const MAX_PEM = 40_000
 
 function doPar(certificado: Uint8Array, chave: Uint8Array): CertificadoAberto {
@@ -173,7 +206,11 @@ export function abrirDoFornecedor(a: ArquivoDoFornecedor): { aberto: Certificado
   const { asymmetricKeyType: tipo, asymmetricKeyDetails: detalhes } = c.publicKey
   const bits = detalhes?.modulusLength ?? 0
   if (tipo !== 'rsa' || bits < 2048 || bits > 4096) throw new RecusaPfx('PFX_INVALIDO', 'A chave deste certificado não é de um tipo aceito (RSA de 2048 a 4096 bits).')
-  if (c.raw.includes(TITULAR_ICP)) throw new RecusaPfx('PFX_INVALIDO', 'Este é um certificado da ICP-Brasil. Aqui vai o que o próprio fornecedor emitiu para a sua conta.')
+  if (c.raw.includes(TITULAR_ICP) || NOME_ICP.test(c.issuer) || NOME_ICP.test(c.subject)) throw new RecusaPfx('PFX_INVALIDO', 'Este é um certificado da ICP-Brasil. Aqui vai o que o próprio fornecedor emitiu para a sua conta.')
+  if (c.ca) throw new RecusaPfx('PFX_INVALIDO', 'Este é o certificado de quem emite, e não o da sua conta. Envie o que o fornecedor gerou para ela.')
+  // `keyUsage` do Node é a lista de usos estendidos; sem ela, o certificado serve para tudo.
+  const usos = c.keyUsage as string[] | undefined
+  if (usos?.length && !usos.some((u) => USOS_DE_CLIENTE.has(u))) throw new RecusaPfx('PFX_INVALIDO', 'Este certificado não serve para se apresentar ao fornecedor. Envie o que ele gerou para acesso à API.')
   const emissor = new Map(c.issuer.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)] as const))
   return { aberto, dados: { emissor: (emissor.get('CN') ?? emissor.get('O') ?? '').slice(0, 200), valido_de: new Date(c.validFrom), valido_ate: new Date(c.validTo), impressao: createHash('sha256').update(c.raw).digest('hex') } }
 }

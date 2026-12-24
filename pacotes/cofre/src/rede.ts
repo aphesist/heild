@@ -41,6 +41,8 @@ export function pedirHttps(p: PedidoHttps, material: { chave_pem: string; certif
         headers: { ...p.cabecalhos, host: url.host, ...(corpo ? { 'content-length': String(corpo.length) } : {}) },
         // Conexão nova por uso: nenhuma sessão autenticada sobra para outro escritório.
         agent: false,
+        // Dito aqui para que nenhuma variável do ambiente (NODE_TLS_REJECT_UNAUTHORIZED) o desligue.
+        rejectUnauthorized: true,
         minVersion: 'TLSv1.2',
         ...(material ? { key: material.chave_pem, cert: material.certificados_pem.join('\n') } : {}),
         ...(o.ca?.length ? { ca: [...tls.rootCertificates, ...o.ca] } : {}),
