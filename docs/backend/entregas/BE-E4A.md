@@ -473,13 +473,27 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 
 **Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor; e quem tomasse a API, onde não há certificado (Asaas e boleto da Efí). Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:
 
-1. Emitir e cancelar levam o cliente e a cobrança na chamada.
-2. O cofre confere no banco que a cobrança existe, com aquele cliente, valor e vencimento, e que nasceu de uma decisão selada: lote, contrato ou cartão avulso. Cancelar também exige decisão.
-3. A decisão de um lote ou de um contrato vale só para as cobranças que descreve: os ids do lote, ou o cliente, o valor, a periodicidade e a vigência do contrato.
-4. O corpo que sai para o banco é conferido pelo cofre contra a decisão: valor, vencimento e quem paga. Hoje o cartão não prende o corpo.
-5. O cartão é gasto no começo do uso. Hoje só é gasto na confirmação, e até lá serve de novo.
-6. O cancelamento que o sistema faz sozinho tem só dois motivos, e o cofre confere cada um no banco: outra via da mesma parcela foi paga; ou há duas vias vivas com a mesma referência externa, e aí cancela a que não é a registrada. A referência é uma por via, e o cofre a refaz a partir do escritório, da parcela e da via, sem aceitar a que o worker disser. Baixa manual é decisão de uma pessoa. Se a cobrança fosse ficar em aberto sem via pagável, o cofre recusa. Há teto por conexão, e o Financeiro lista o que o sistema cancelou.
-7. O teste fica na posição de quem tomou o worker e na de quem tomou a API: cobrança inexistente, outro cliente, outro valor, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
+Desenho aceito pela coordenação em 24/12/2026. Nada disto está no código ainda.
+
+1. **Só a API assina**, com a mesma chave Ed25519 do cartão. Worker e cofre têm só a pública, e a chave de cartão do sistema não serve.
+2. **A decisão que prova a cobrança:**
+   - Lote: o cartão. O `congelado` leva o resumo da lista de itens em ordem (id, cliente, total em centavos, vencimento), e o cofre relê os itens e o recalcula. Contrato só emite por lote.
+   - Avulsa: o cartão de `cobranca.criar`.
+   - 2ª via e baixa manual: o pedido da pessoa, selado pela API (escritório, emissão, cobrança, cliente, valor, vencimento, quem e quando).
+3. **A chamada leva só o cliente e o id da emissão.** O cofre acha a decisão no banco, confere o selo e recalcula a referência externa a partir do escritório, da parcela e da via. Vale igual para o worker e para a API, e vem antes de pedir o token ao banco.
+4. **O cofre confere o corpo que vai sair.** Cada pedido do conector declara onde ficam valor, vencimento, pagador e referência, e os quatro têm de ser iguais aos da decisão. Pedido sem essa declaração não sai.
+5. **O vencimento não tem tolerância.** Se a emissão pode atrasar e o banco exige data futura, a regra da data nova faz parte do que foi selado e a pessoa a leu no cartão (por exemplo: "vence em D; se faltarem menos de 5 dias quando ela sair, vence 5 dias depois da saída", que é o que `comPrazo` do Financeiro já faz, hoje sem dizer no cartão). O cofre recalcula por ela e exige igualdade. Sem regra selada, a data que não bate não sai e volta para uma pessoa.
+6. **O cartão é gasto no começo do uso.** Hoje só é gasto na confirmação, e até lá serve de novo.
+7. **Cancelar exige decisão selada.** Sozinho, o sistema só cancela em quatro casos, e o cofre lê a cobrança no provedor para conferir cada um:
+   - outra via da mesma parcela foi paga;
+   - há duas vias vivas com a mesma referência, e cai a que não é a registrada;
+   - a cobrança foi cancelada por uma pessoa enquanto saía;
+   - uma 2ª via selada tomou o lugar da anterior.
+
+   Se a cobrança fosse ficar em aberto sem via pagável, o cofre recusa. Há teto por conexão por hora, e o Financeiro lista o que o sistema cancelou.
+8. **Os testes** ficam na posição de quem tomou o worker e na de quem tomou a API: cobrança inexistente, outro cliente, outro valor, outro vencimento, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
+
+**Divisão.** Desta trilha: assinar e conferir, a declaração de cada pedido e a conferência no cofre. Do Financeiro (BE-E7B): colunas e migração, a regra da data no cartão, o selo da baixa manual e a lista dos cancelados pelo sistema.
 
 **Condições do piloto com banco**
 
