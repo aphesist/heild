@@ -61,7 +61,7 @@ const SEGREDO = randomBytes(32).toString('hex')
 /** O programa de verdade, só com as variáveis dadas: o que ele diz ao não subir. */
 function recusa(extra: Record<string, string>) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(HEILD_|NODE_ENV$|VITEST|ANTHROPIC)/.test(k)))
-  const r = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/worker.ts'], { cwd: raiz, env: { ...env, HEILD_PG_URL_WORKER: LOGIN, HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: SEGREDO, ...extra }, encoding: 'utf8', timeout: 60_000 })
+  const r = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/worker.ts'], { cwd: raiz, env: { ...env, HEILD_PG_URL_WORKER: LOGIN, HEILD_DEMONSTRACAO: '0', ...extra }, encoding: 'utf8', timeout: 60_000 })
   expect(r.stdout).not.toContain('Worker no ar')
   expect(r.status).toBe(1)
   return r.stderr

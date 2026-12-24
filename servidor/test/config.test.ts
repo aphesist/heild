@@ -62,7 +62,6 @@ describe('segredo do token de demonstração', () => {
 
 describe('segredo dos cartões, na partida', () => {
   const bom = 'x'.repeat(40)
-  const doSistema = 'y'.repeat(40)
   const chave = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
   /** A configuração lida de novo com este ambiente, como na partida. Sempre em demonstração. */
   const comAmbiente = (e: Record<string, string | undefined>) => {
@@ -81,14 +80,15 @@ describe('segredo dos cartões, na partida', () => {
   })
 
   it('demonstração com banco remoto ou API aberta à rede não sobe com o do repositório nem com um curto', async () => {
-    for (const e of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
+    const dele = 's'.repeat(40)
+    for (const local of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
+      const e = { ...local, HEILD_SEGREDO_CARTAO_SISTEMA: dele }
+      await expect(subir({ ...local, HEILD_SEGREDO_CARTAO: bom, HEILD_CARTAO_CHAVE_PRIVADA: chave })).rejects.toThrow(/HEILD_SEGREDO_CARTAO_SISTEMA/)
       for (const s of [undefined, '', 'curto', SEGREDO_LOCAL, 'segredo-local-dos-cartoes-nao-usar-fora-daqui', 'segredo-local-do-mcp-aberto-so-para-demonstracao', ' '.repeat(32)]) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: s }), JSON.stringify([e, s])).rejects.toThrow(/HEILD_SEGREDO_CARTAO/)
-      // O que o worker recebe é outro: igual ao dos demais cartões, também não sobe.
-      for (const s of [undefined, 'curto', 'segredo-local-dos-cartoes-do-sistema-nao-usar-fora-daqui', bom]) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_SEGREDO_CARTAO_SISTEMA: s }), JSON.stringify([e, s])).rejects.toThrow(/Defina HEILD_SEGREDO_CARTAO_SISTEMA/)
-      await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_SEGREDO_CARTAO_SISTEMA: doSistema }), JSON.stringify(e)).rejects.toThrow(/Defina HEILD_CARTAO_CHAVE_PRIVADA/)
+      await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom }), JSON.stringify(e)).rejects.toThrow(/Defina HEILD_CARTAO_CHAVE_PRIVADA/)
       // Torta, nem a configuração carrega, e a mensagem não repete o valor.
-      await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_SEGREDO_CARTAO_SISTEMA: doSistema, HEILD_CARTAO_CHAVE_PRIVADA: 'torta' })).rejects.toThrow(/^HEILD_CARTAO_CHAVE_PRIVADA não pôde ser lida(?!.*torta)/)
-      await subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_SEGREDO_CARTAO_SISTEMA: doSistema, HEILD_CARTAO_CHAVE_PRIVADA: chave })
+      await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_CARTAO_CHAVE_PRIVADA: 'torta' })).rejects.toThrow(/^HEILD_CARTAO_CHAVE_PRIVADA não pôde ser lida(?!.*torta)/)
+      await subir({ ...e, HEILD_SEGREDO_CARTAO: bom, HEILD_CARTAO_CHAVE_PRIVADA: chave })
     }
   })
   it('na máquina de quem desenvolve, sobe sem ele', async () => {

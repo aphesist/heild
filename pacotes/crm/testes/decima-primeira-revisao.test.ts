@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio } from '@heild/processos'
@@ -148,11 +149,39 @@ describe('1. o endereço que um integrante cadastrou', () => {
     expect(await erros(c)).toEqual(['ENDERECO_A_CONFIRMAR'])
     const [k] = await pendentes(c)
     // Quem pede é o sistema, com a chave que só serve para isso, em nome do integrante que escreveu.
-    expect(k).toMatchObject({ ferramenta: 'mensagem.enviar_modelo', pedido_por_tipo: 'sistema', pedido_por_id: null, argumentos_hash: expect.stringMatching(/^sistema:/) })
-    expect(k.resumo_humano).toContain('ENDEREÇO NOVO')
+    expect(k).toMatchObject({ ferramenta: 'mensagem.enviar_modelo', pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, argumentos: { em_nome_de: expect.any(String) } })
+    expect(k.resumo_humano).toMatch(/^Pedido pelo sistema, em nome de .+ENDEREÇO NOVO/)
     expect((await aprovar(c, k.id)).resultado).toBe('ok')
     expect(await sair(c)).toHaveLength(1)
     expect((await mensagensDe(sql, c.esc, v.cv.id)).at(-1)).toMatchObject({ autor_tipo: 'integrante' })
+  })
+  it('o integrante que o cartão do sistema cita não é prova: de outro setor, pausado ou inexistente, não roda', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const e = await doRegistro(c)
+    expect((await integrante(c, 'mensagem.enviar_modelo', { conversa_id: v.cv.id, ...e })).resultado).toBe('ok')
+    await registra(c, 'integrante', 'identidade.atualizar', v.identidade_id, { ativa: true })
+    await sair(c)
+    const [k] = await pendentes(c)
+    // O que a pessoa lê também é assinado.
+    await porFora((t) => t`update cartao_aprovacao set resumo_humano = 'Só um lembrete' where id = ${k.id}`)
+    await expect(aprovar(c, k.id)).rejects.toThrow('não confere com a assinatura')
+    await porFora((t) => t`update cartao_aprovacao set resumo_humano = ${k.resumo_humano} where id = ${k.id}`)
+    // Quem tomou o worker tem a chave do sistema: assina o cartão que quiser, das operações da lista.
+    const plantar = async (em_nome_de: string) => {
+      const { criado_em: _c, atualizado_em: _a, selo_decisao: _s, ...x } = { ...k, id: randomUUID(), argumentos: { ...k.argumentos, em_nome_de }, expira_em: new Date(k.expira_em).toISOString() }
+      const argumentos_hash = m.d.assinatura.assinar(c.esc, x)
+      await porFora((t) => t`insert into cartao_aprovacao select (jsonb_populate_record(a, ${t.json({ id: x.id, argumentos: x.argumentos, argumentos_hash })})).* from cartao_aprovacao a where a.id = ${k.id}`)
+      return x.id
+    }
+    const integrantes = (await sql`select id, setor from integrante where escritorio_id = ${c.esc} and situacao = 'ativo'`) as unknown as { id: string; setor: string }[]
+    const deOutro = integrantes.find((i) => i.setor === 'fiscal')!.id
+    for (const quem of [deOutro, 'nenhum']) await expect(aprovar(c, await plantar(quem)), quem).rejects.toThrow('não atende esta conversa')
+    await sql`update integrante set situacao = 'pausado' where escritorio_id = ${c.esc} and id = ${k.argumentos.em_nome_de}`
+    await expect(aprovar(c, k.id)).rejects.toThrow('pausado')
+    expect(await sair(c)).toEqual([])
+    await sql`update integrante set situacao = 'ativo' where escritorio_id = ${c.esc} and id = ${k.argumentos.em_nome_de}`
+    expect((await aprovar(c, k.id)).resultado).toBe('ok')
   })
   it('na fila: trocado o endereço, não vai para o novo, nem a escrita por uma pessoa', async () => {
     const c = await cenario()

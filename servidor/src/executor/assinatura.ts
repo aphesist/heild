@@ -4,12 +4,28 @@ import { config } from '../config.ts'
 
 type Linha = Record<string, unknown>
 
+/** O que o sistema pode pedir por cartão, e mais nada: a mensagem automática que perdeu a certeza e espera uma pessoa (BE-E6). */
+export const OPERACOES_DO_SISTEMA: ReadonlySet<string> = new Set(['crm.conversa.responder', 'crm.mensagem.enviar_modelo'])
+const doSistema = (c: Linha) => c.pedido_por_tipo === 'sistema'
+/** O que o cartão roda: a operação do executor ou, com `crm.` na frente, a ferramenta do CRM. Com as duas, nenhuma. */
+function operacaoDe(c: Linha): string | null {
+  const a = c.argumentos as { comando?: { tipo?: unknown; operacao?: unknown }; crm?: unknown } | null
+  if (a?.crm !== undefined) return a.comando === undefined && a.crm === c.ferramenta ? `crm.${String(a.crm)}` : null
+  return a?.comando?.tipo === 'operacao' ? String(a.comando.operacao) : null
+}
+/** Cartão do sistema: sem pessoa, integrante nem assistente por trás, e de uma operação da lista. */
+function cabeAoSistema(c: Linha): boolean {
+  const operacao = operacaoDe(c)
+  return !c.pedido_por_id && !c.usuario_dono_id && !(c.extras as { mcp_aberto?: unknown } | null | undefined)?.mcp_aberto && operacao !== null && OPERACOES_DO_SISTEMA.has(operacao)
+}
+
 /**
+ * Duas chaves: a do sistema, que vai ao worker, só assina e só confere cartão do sistema da lista; todo o resto, a da API.
  * A assinatura (coluna `argumentos_hash`): HMAC-SHA256 de tudo que decide o que roda, em nome de quem e
  * quem aprova, com a conexão do assistente se veio de um, preso ao escritório e ao id. Copiar a de um cartão verdadeiro para outro não serve.
  */
-const textoDoPedido = (escritorio_id: string, c: Linha) =>
-  canonizar({
+export function assinarCartao(escritorio_id: string, c: Linha): string {
+  const texto = canonizar({
     versao: 1,
     escritorio_id,
     id: c.id,
@@ -21,25 +37,15 @@ const textoDoPedido = (escritorio_id: string, c: Linha) =>
     pode_aprovar: c.pode_aprovar,
     conexao_mcp: ((c.extras as { mcp_aberto?: { conexao_id?: unknown } } | null | undefined)?.mcp_aberto?.conexao_id ?? null) as string | null,
     expira_em: c.expira_em ? new Date(String(c.expira_em)).toISOString() : null,
+    // No do sistema não há pessoa que conheça o pedido: o que quem decide lê é só o resumo, e ele não muda depois de assinado.
+    ...(doSistema(c) ? { resumo_humano: c.resumo_humano } : {}),
   })
-export const assinarCartao = (escritorio_id: string, c: Linha): string => createHmac('sha256', config.segredoCartao).update(textoDoPedido(escritorio_id, c)).digest('hex')
-
-/**
- * O cartão que o próprio sistema pede num worker (a mensagem automática que perdeu a certeza e espera uma
- * pessoa) tem chave separada: o worker não recebe a dos outros cartões. Com ela só se pede, como `sistema`,
- * o que está nesta lista. Quem precisar de outra operação a acrescenta aqui.
- */
-export const OPERACOES_DO_SISTEMA: readonly string[] = ['conversa.responder', 'mensagem.enviar_modelo']
-const DO_SISTEMA = 'sistema:'
-const doSistema = (c: Linha) => c.pedido_por_tipo === 'sistema' && OPERACOES_DO_SISTEMA.includes(String(c.ferramenta))
-export function assinarCartaoDoSistema(escritorio_id: string, c: Linha): string {
-  if (!doSistema(c)) throw new Error('Esta chave só assina o que o sistema pede, e só as operações da lista.')
-  return DO_SISTEMA + createHmac('sha256', config.segredoCartaoSistema).update(`heild.cartao.sistema.v1\n${textoDoPedido(escritorio_id, c)}`).digest('hex')
+  if (doSistema(c) && !cabeAoSistema(c)) throw new Error(`O sistema não pede cartão desta operação: ${operacaoDe(c) ?? String(c.ferramenta)}.`)
+  return createHmac('sha256', doSistema(c) ? config.segredoCartaoSistema : config.segredoCartao).update(texto).digest('hex')
 }
 
 export function assinaturaConfere(escritorio_id: string, c: Linha): boolean {
-  const assinatura = String(c.argumentos_hash ?? '')
-  if (assinatura.startsWith(DO_SISTEMA) && !doSistema(c)) return false
-  const [certa, veio] = [Buffer.from((assinatura.startsWith(DO_SISTEMA) ? assinarCartaoDoSistema : assinarCartao)(escritorio_id, c)), Buffer.from(assinatura)]
+  if (doSistema(c) && !cabeAoSistema(c)) return false
+  const [certa, veio] = [Buffer.from(assinarCartao(escritorio_id, c)), Buffer.from(String(c.argumentos_hash ?? ''))]
   return certa.length === veio.length && timingSafeEqual(certa, veio)
 }

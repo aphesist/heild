@@ -272,6 +272,14 @@ describe('leads', () => {
     expect(await chamar(m, c.esc, 'u-gestora', 'lead.fechar_contrato', { lead_id: id, perfil_inicial: perfil })).toMatchObject({ codigo: 'LEAD_JA_CLIENTE' })
     await escreve(m, c.sessao, { de, texto: 'fechado!' })
     expect((await conversasDe(sql, c.esc)).at(-1).cliente_id).toBe(f.cliente_id)
+    // O documento é um só no cadastro, mesmo o do cliente arquivado ou fundido: a recusa diz o que fazer.
+    const outro = (await ok(m, c.esc, 'u-gestora', 'lead.criar', { nome: 'Outro contato', telefone: '+5541977776655' })).id
+    const fechar = () => chamar(m, c.esc, 'u-gestora', 'lead.fechar_contrato', { lead_id: outro, perfil_inicial: perfil })
+    expect(await fechar()).toMatchObject({ codigo: 'CLIENTE_JA_EXISTE', mensagem: expect.stringContaining('já é cliente') })
+    await sql`update cliente set arquivado_em = now() where id = ${f.cliente_id}`
+    expect(await fechar()).toMatchObject({ codigo: 'CLIENTE_JA_EXISTE', mensagem: expect.stringContaining('está arquivado') })
+    await sql`update cliente set fundido_em = 'c-1' where id = ${f.cliente_id}`
+    expect(await fechar()).toMatchObject({ codigo: 'CLIENTE_JA_EXISTE', mensagem: expect.stringContaining('foi fundido em') })
   })
   it('dois cadastros ao mesmo tempo dão um lead; perder guarda o motivo e reabre; só Gestão e Atendimento vê', async () => {
     const c = await cenario()

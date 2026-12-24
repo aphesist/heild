@@ -172,7 +172,10 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
         if (!documento) throw new ErroRegra('DOCUMENTO_INVALIDO', 'O CPF ou CNPJ não confere.', 'perfil_inicial.documento')
         // O código é sequencial por escritório: a trava evita dois iguais.
         await tx`select pg_advisory_xact_lock(hashtextextended(${`cliente_codigo:${ctx.escritorio_id}`}, 0))`
-        const [ja] = await tx`select id, nome from cliente where ${documentoLimpo(tx)} = ${documento} and arquivado_em is null and fundido_em is null limit 1`
+        const [ja] = await tx`select c.nome, c.arquivado_em, d.nome as fundido_em from cliente c left join cliente d on d.id = c.fundido_em where ${documentoLimpo(tx, 'c.documento')} = ${documento} limit 1`
+        // O documento é único no cadastro, e o arquivado conta (BE-SYNC): não dá para criar outro.
+        if (ja?.fundido_em) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} tem esse documento e foi fundido em ${ja.fundido_em}. Junte o lead a ${ja.fundido_em}.`, 'perfil_inicial.documento', 'Use lead.fundir_com_cliente.')
+        if (ja?.arquivado_em) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} tem esse documento e está arquivado. Desarquive o cliente e junte o lead a ele.`, 'perfil_inicial.documento')
         if (ja) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} já é cliente com esse documento. Junte o lead a ele.`, 'perfil_inicial.documento', 'Use lead.fundir_com_cliente.')
         const [n] = await tx`select coalesce(max(codigo::bigint), 0) + 1 as codigo from cliente where codigo ~ '^[0-9]{1,9}$'`
         const de = p.vigente_de ?? d.agora().toISOString().slice(0, 10)

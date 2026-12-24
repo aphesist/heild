@@ -4,7 +4,7 @@ import path from 'node:path'
 import { comEscritorio, contextoDeIntegrante, criarProcessos, integranteDoSetor, selarCartao, type ContextoExec, type Envelope, type Sql } from '@heild/processos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { documento, esperar, fornecedorSimulado, pessoa, semear, sqlAdmin, URL_BANCO, type Semente } from '../../integrantes/testes/ambiente.ts'
-import { assinarCartao, assinarCartaoDoSistema, assinaturaConfere } from '../../../servidor/src/executor/assinatura.ts'
+import { assinarCartao, assinaturaConfere } from '../../../servidor/src/executor/assinatura.ts'
 import { adaptadorEmailLocal } from '../src/adaptadores/local.ts'
 import { armazemLocal } from '../src/armazem.ts'
 import { processarEntradas, receberWebhook } from '../src/entrada.ts'
@@ -28,7 +28,7 @@ export async function montar(o: { workers?: boolean; /** Com os workers no ar, a
   const relogio = { agora: null as Date | null }
   const segredos: Record<string, string> = { ...SEGREDOS }
   const crm = extensaoCrm({
-    assinatura: { assinar: assinarCartao, assinarDoSistema: assinarCartaoDoSistema, confere: assinaturaConfere, selar: (tx, id) => selarCartao(tx, id, PAR.privateKey) },
+    assinatura: { assinar: assinarCartao, confere: assinaturaConfere, selar: (tx, id) => selarCartao(tx, id, PAR.privateKey) },
     adaptadores: [...adaptadoresPadrao({ NODE_ENV: 'development' }).filter((a) => a.conector !== 'email_local'), adaptadorEmailLocal(path.join(raiz, 'email'))],
     segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, hosts_internos: ['wa-gateway:3000'], resolver: async () => ['172.20.0.5'], transcrever: o.transcrever,
     agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: o.saida_parada ? 3_600_000 : 50, tempos_ms: 300, canais_ms: 300 },

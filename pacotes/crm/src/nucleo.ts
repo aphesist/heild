@@ -7,7 +7,7 @@ import type { ChavesDoSelo } from '@heild/processos'
 import {
   autorizarFerramenta,
   campoNaoEditavel,
-  comEscritorio,
+  comEscritorio, comEscritorioNoPrazo,
   contextoDeIntegrante,
   definirFerramenta,
   ErroEntrada,
@@ -85,9 +85,8 @@ export const CONFIG_PADRAO: ConfigCrm = {
  * aqui porque o pacote não lê a configuração da API; quem assina e quem decide têm de usar a mesma.
  */
 export interface AssinaturaDeCartao {
+  /** A chave sai de quem pede: o cartão do sistema tem a dele, a única que o worker recebe, e só para as operações da lista da API. */
   assinar: (escritorio_id: string, cartao: Record<string, unknown>) => string
-  /** O cartão que o próprio sistema pede, com a chave que o worker tem: só serve para as operações da lista da API. */
-  assinarDoSistema: (escritorio_id: string, cartao: Record<string, unknown>) => string
   confere: (escritorio_id: string, cartao: Record<string, unknown>) => boolean
   /** O selo da decisão (`selarCartao`), com a chave privada, que só a API tem. É a última escrita da decisão. */
   selar: (tx: Tx, cartao_id: string) => Promise<void>
@@ -282,7 +281,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     try {
       let r = null as R
       if (o.fora) {
-        const s = await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+        const s = await comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
           if (chave && !validar_apenas) {
             const [ja] = await tx`select ferramenta, hash_argumentos, resposta from idempotencia where chave = ${chave}`
             if (ja?.resposta && ja.hash_argumentos === hash) throw new Respondida(ja.resposta as Envelope)
@@ -294,7 +293,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
         if (validar_apenas) return { resultado: 'ok', dados: { validado: true } }
         r = await o.fora(e, ctx, s)
       }
-      return await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+      // O registro do que já saiu para fora não é cortado pelo prazo do pedido; a escrita comum, sim.
+      return await (o.fora ? comEscritorio : comEscritorioNoPrazo)(d.sql, ctx.escritorio_id, async (tx) => {
         await reservar(tx)
         const lido = await carregar(tx, e, ctx)
         const { alvo, s } = lido
@@ -361,6 +361,8 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
+  // Quem decide sabe que ninguém pediu isto agora: foi o sistema.
+  const resumo = p.do_sistema ? `Pedido pelo sistema, em nome de ${nomeDoAtor(ctx.ator)}. ${p.resumo}` : p.resumo
   // De que setor e cliente é o cartão decide quem o lê, e fica dentro da assinatura.
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   // Pedido pelo sistema, o cartão diz em nome de que integrante: é como ele que a ação roda, aprovada.
@@ -370,12 +372,24 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   const edicao = { editaveis: EDITAVEIS.filter((k) => (p.entrada as Record<string, unknown>)[k] !== undefined) }
   const [v] = await tx`select now() + make_interval(hours => ${HORAS_CARTAO}) as expira_em`
   // A assinatura cobre o id e o prazo: os dois são escolhidos antes de gravar.
-  const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, pedido_por_tipo: p.do_sistema ? 'sistema' : 'integrante', pedido_por_id: p.do_sistema ? null : idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
+  const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, resumo_humano: resumo, pedido_por_tipo: p.do_sistema ? 'sistema' : 'integrante', pedido_por_id: p.do_sistema ? null : idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
   await tx`
     insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
-    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${(p.do_sistema ? d.assinatura.assinarDoSistema : d.assinatura.assinar)(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id, edicao })})`
-  await d.eventos.gravar(tx, p.do_sistema ? ctxSistema(ctx.escritorio_id) : ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
-  return { resultado: 'aguardando_aprovacao', cartao_id: c.id, resumo_humano: p.resumo, expira_em: c.expira_em }
+    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${d.assinatura.assinar(ctx.escritorio_id, c)}, ${resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id, edicao })})`
+  await d.eventos.gravar(tx, p.do_sistema ? ctxSistema(ctx.escritorio_id) : ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
+  return { resultado: 'aguardando_aprovacao', cartao_id: c.id, resumo_humano: resumo, expira_em: c.expira_em }
+}
+
+/**
+ * O integrante por quem o sistema pede. Quem tomar o worker escreve ali o nome que quiser, e a assinatura confere:
+ * ao pedir e de novo ao executar, ele precisa existir, estar ativo e ser do setor da conversa.
+ */
+export async function emNomeDe(tx: Tx, escritorio_id: string, integrante_id: unknown, conversa_id: unknown, origem: ContextoExec['origem']): Promise<ContextoExec> {
+  const [x] = await tx`
+    select 1 from integrante i join conversa c on c.setor_id = case when i.setor like 'bpo\\_%' then 'bpo_financeiro' else i.setor end
+    where i.id = ${String(integrante_id ?? '')} and c.id = ${String(conversa_id ?? '')}`
+  if (!x) throw new ErroPermissao('aprovacao.decidir', 'O integrante deste pedido não atende esta conversa. Recuse e responda por ela.')
+  return contextoDeIntegrante(tx, escritorio_id, String(integrante_id), origem)
 }
 
 /** O cartão é do CRM? (a rota `aprovacao.decidir` pergunta antes de escolher quem decide) */
@@ -401,7 +415,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
   // A correção nunca se perde em silêncio: editar pede o que mudou, e o que mudou pede editar.
   const editou = Object.keys(p.argumentos_editados ?? {}).length > 0
   if (editou !== (p.decisao === 'editar')) throw new ErroEntrada([{ campo: 'argumentos_editados', mensagem: editou ? 'A correção só vale com a decisão de editar e aprovar.' : 'Editar e aprovar exige o que mudou.' }])
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const [c] = await tx`select * from cartao_aprovacao where id = ${p.cartao_id} for update`
     if (!c || !cartaoDoCrm(c)) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
     const motivo = motivoParaNaoDecidir({ ...ctx, origem: 'tela' }, c as CartaoADecidir)
@@ -434,7 +448,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     const f = ferramentas.get(args.crm)
     if (p.decisao !== 'recusar') {
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
-      const como = await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_tipo === 'sistema' ? String(args.em_nome_de ?? '') : c.pedido_por_id, 'tela', c.usuario_dono_id)
+      const como = c.pedido_por_tipo === 'sistema' ? await emNomeDe(tx, ctx.escritorio_id, args.em_nome_de, args.entrada.conversa_id, 'tela') : await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)
       resposta = await f.aprovada(tx, como, entrada, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }

@@ -1,4 +1,4 @@
-import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, motivoDaPessoa, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import { PrecisaCarregar, type BancoServidor } from './banco-servidor.ts'
 import { conferirObrigatorias } from './colunas.ts'
 import { ErroApi } from './erro.ts'
@@ -65,6 +65,8 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       const ferramenta = antes ? r.ferramentas.atualizar : r.ferramentas.criar
       autorizarCom(ferramenta, linha, r.alvo?.(linha as never) ?? {})
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
+      const dePessoa = antes ? motivoDaPessoa(r, ctx, antes as never, linha as never) : null
+      if (dePessoa) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: g.tabela, mensagem: `${dePessoa.motivo} Use ${ferramenta}, que abre o cartão.` })
       let erro: string | null | undefined
       try {
         erro = r.validar?.(linha as never)

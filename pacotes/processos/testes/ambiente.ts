@@ -23,11 +23,13 @@ export class ConectorSpedSimulado implements Conector {
   falharAntesDeEnviar = 0
   falharDepoisDeEnviar = 0
   recusar: string | null = null
+  foraDoAr = false
   atraso_ms = 0
 
   async executar(_metodo: string, argumentos: Record<string, unknown>, o: { chave: string; escritorio_id: string }) {
     const chave = `${o.escritorio_id}|${o.chave}`
     if (this.atraso_ms) await new Promise((r) => setTimeout(r, this.atraso_ms))
+    if (this.foraDoAr) throw Object.assign(new Error('O serviço do órgão está fora do ar.'), { codigo: 'INDISPONIVEL' })
     if (this.recusar) throw new ErroRegra('RECUSADO_PELO_ORGAO', this.recusar)
     if (this.falharAntesDeEnviar > 0) {
       this.falharAntesDeEnviar--

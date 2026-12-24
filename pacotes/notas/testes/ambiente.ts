@@ -3,7 +3,7 @@ import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { comEscritorio, conectar, contextoDeIntegrante, criarProcessos, FornecedorDemonstracao, type ContextoExec, type OpcoesFila } from '@heild/processos'
 import { pessoa, semear, type Semente } from '../../processos/testes/ambiente.ts'
 import { AC_TESTE_PEM, gerarA1 } from '../../cofre/testes/a1.ts'
-import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas, type DepositarOriginal, type DependenciasNotas } from '../src/index.ts'
+import { conectoresDeNotas, extensaoNotas, procedimentosDeNotasCom, type DepositarOriginal, type DependenciasNotas } from '../src/index.ts'
 import type { Simulador } from './simulador.ts'
 
 export const URL_BANCO = process.env.DATABASE_URL!
@@ -33,7 +33,7 @@ export async function montar(m: Simulador, o: { workers?: boolean | 'retomando';
   const registros: Record<string, unknown>[] = []
   let cofre: Cofre | null = null
   const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, registrar: (d) => void registros.push(d), cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
-  const p = await criarProcessos({ url: URL_BANCO, sql, filas: o.filas, supervisaoSegundos: o.supervisaoSegundos, fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDeNotas, extensoes: [ext, extensaoNotas({ conectores: () => ext.conectores, fonte_aberta: o.fonte_aberta })], conectores: ext.paraOMotor })
+  const p = await criarProcessos({ url: URL_BANCO, sql, filas: o.filas, supervisaoSegundos: o.supervisaoSegundos, fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDeNotasCom(() => ext.conectores), extensoes: [ext, extensaoNotas({ conectores: () => ext.conectores, fonte_aberta: o.fonte_aberta })], conectores: ext.paraOMotor })
   cofre = new Cofre({ sql, eventos: p.eventos, kms: o.kms ?? new KmsLocal(), guarda: o.guarda ?? new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', agora: relogio.agora, rede: m.rede })
   if (o.workers) {
     // `retomando`: pega o que outro worker deixou pela metade.

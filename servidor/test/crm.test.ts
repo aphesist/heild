@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { criarProcessos, FornecedorDemonstracao, type Processos, colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { extensaoIntegrantes, instalarIntegrantes, nomeAConfirmar, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar } from '@heild/crm'
-import { assinarCartao, assinarCartaoDoSistema, assinaturaConfere } from '../src/executor/assinatura.ts'
+import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { noEscritorio, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
@@ -40,7 +40,7 @@ const mensagem = (sessao: string, id: string) =>
 beforeAll(async () => {
   Object.assign(process.env, { HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: HMAC, HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET: APP_SECRET, HEILD_SEGREDO_WHATSAPP_CLOUD_VERIFY_TOKEN: VERIFICACAO })
   // Instala o esquema da fila (é do worker); aqui ele não roda job nenhum.
-  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, assinarDoSistema: assinarCartaoDoSistema, confere: assinaturaConfere, selar: async () => {} } })] })
+  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, confere: assinaturaConfere, selar: async () => {} } })] })
   proc = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, relogios: false, processos: proc })
   await instalarIntegrantes(adm as never, ESC, {})
@@ -292,6 +292,66 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
       await adm`update escritorio set configuracao = ${configuracao_antes!.configuracao === null ? null : adm.json(configuracao_antes!.configuracao)} where id = ${ESC}`
     }
   })
+})
+
+describe('com a leva 3 da fundação', () => {
+  const cenario = async (n: string, cliente_id: string) => {
+    const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, ${`Contato ${n}`}, 'cliente') returning id`
+    await adm`insert into identidade (escritorio_id, id, pessoa_id, tipo, valor) values (${ESC}, ${`ident-${n}`}, ${p!.id}, 'telefone', ${`5541999000${n}`})`
+    await adm`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${ESC}, ${p!.id}, ${cliente_id})`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, ${`zz-cv-${n}`}, 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Teste', ${`ident-${n}`}, ${p!.id}, ${cliente_id}, 'whatsapp', now())`
+    await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', ${`ident-${n}`}, ${`5541999000${n}@c.us`}, now())`
+    await aceitarRisco()
+    return `zz-cv-${n}`
+  }
+  const responder = (conversa_id: string, texto: string) => ferramenta(app, admin, 'conversa.responder', { conversa_id, texto })
+  const fila = (conversa_id: string) => adm`select estado, erro_codigo from entrega_mensagem where escritorio_id = ${ESC} and conversa_id = ${conversa_id}`
+
+  it.each([['cliente.arquivar', '101'], ['cliente.fundir', '102']])('%s pedido por integrante espera o cartão; aprovado, cancela o que estava na fila', async (nome, n) => {
+    const [cl, destino] = await adm`select id, nome from cliente where escritorio_id = ${ESC} and arquivado_em is null and fundido_em is null order by id desc offset ${n === '101' ? 0 : 1} limit 2`
+    const cv = await cenario(n, String(cl!.id))
+    expect((await responder(cv, 'Bom dia.')).status).toBe(200)
+    const r = await ferramenta(app, admin, nome, nome === 'cliente.fundir' ? { cliente_id: cl!.id, destino_id: destino!.id } : { cliente_id: cl!.id, motivo: 'Encerrou.' }, { integrante: 'i-atendimento' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+    expect(r.corpo.resumo_humano).toContain(nome === 'cliente.fundir' ? `fundir o cliente ${cl!.nome}` : `arquivar o cliente ${cl!.nome}`)
+    // Só pedido: nada muda no atendimento.
+    expect(await fila(cv)).toMatchObject([{ estado: 'na_fila' }])
+    const d = await ferramenta(app, admin, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })
+    expect(d.status, JSON.stringify(d.corpo)).toBe(200)
+    expect(await fila(cv)).toMatchObject([{ estado: 'falhou', erro_codigo: nome === 'cliente.fundir' ? 'CLIENTE_FUNDIDO' : 'CLIENTE_ARQUIVADO' }])
+    const [{ cliente_id }] = (await adm`select cliente_id from conversa where escritorio_id = ${ESC} and id = ${cv}`) as unknown as [{ cliente_id: string }]
+    expect(cliente_id).toBe(nome === 'cliente.fundir' ? destino!.id : cl!.id)
+  })
+
+  it('a escrita e a decisão que passam do prazo do pedido respondem 503 e não gravam depois; a mesma chave repete', async () => {
+    const [cl] = await adm`select id from cliente where escritorio_id = ${ESC} and arquivado_em is null and fundido_em is null order by id limit 1`
+    const cv = await cenario('103', String(cl!.id))
+    const pedido = await ferramenta(app, admin, 'conversa.responder', { conversa_id: cv, texto: 'Do integrante.' }, { integrante: 'i-atendimento' })
+    expect(pedido.status, JSON.stringify(pedido.corpo)).toBe(202)
+    const saidas = async () => (await adm`select 1 from mensagem where escritorio_id = ${ESC} and conversa_id = ${cv} and direcao = 'saida'`).length
+    const k = chave('prazo')
+    const rotas = [
+      () => ferramenta(app, admin, 'conversa.responder', { conversa_id: cv, texto: 'Da pessoa.' }, { chave: k }),
+      () => ferramenta(app, admin, 'aprovacao.decidir', { cartao_id: pedido.corpo.cartao_id, decisao: 'aprovado' }),
+    ]
+    const era = { tempoPedidoMs: config.tempoPedidoMs, pgTempoConsultaMs: config.pgTempoConsultaMs }
+    await adm.unsafe(`create function teste_dormir_crm() returns trigger language plpgsql as $$ begin perform pg_sleep(1.3); return new; end $$; create trigger teste_lento_crm before insert on mensagem for each row execute function teste_dormir_crm()`)
+    Object.assign(config, { tempoPedidoMs: 2_000, pgTempoConsultaMs: 500 })
+    try {
+      for (const rota of rotas) {
+        const r = await rota()
+        expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([503, 'SERVICO_INDISPONIVEL'])
+        expect(r.corpo.mensagem).toMatch(/nada foi gravado/)
+      }
+      await new Promise((r) => setTimeout(r, 1_500))
+      expect(await saidas()).toBe(0)
+    } finally {
+      Object.assign(config, era)
+      await adm.unsafe('drop function teste_dormir_crm() cascade')
+    }
+    for (const rota of rotas) expect((await rota()).status).toBe(200)
+    expect(await saidas()).toBe(2)
+  }, 30_000)
 })
 
 describe('sigilo: o que cada conta recebe do CRM', () => {

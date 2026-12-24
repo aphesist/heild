@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { autorizarFerramenta, comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, ErroPermissao, ErroRegra, integranteDoSetor, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type ExtensaoProcessos, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, comEscritorioNoPrazo, contextoDeIntegrante, definirFerramenta, ErroHeild, ErroPermissao, ErroRegra, integranteDoSetor, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type ExtensaoProcessos, type Tx } from '@heild/processos'
 import { Assistente, FILA_ROTEAR } from './assistente.ts'
 import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
@@ -159,7 +159,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           exposta_mcp: false,
           recorte: 'geral',
           executar: async (e, ctx) => {
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const r = await definirPilotos(tx, e.cliente_ids)
               await b.eventos.gravar(tx, ctx, { nome: 'envio_cliente.definir_pilotos', ferramenta: 'envio_cliente.definir_pilotos', nivel: 'executar', resultado: 'ok', texto: r.definida ? `Clientes-piloto do envio automático: ${r.clientes.length}` : 'Lista de clientes-piloto esvaziada', argumentos_resumo: { cliente_ids: e.cliente_ids } })
               return r
@@ -177,7 +177,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             const texto = `Envio ao cliente: categoria ${CATEGORIAS_DE_ENVIO[e.categoria].nome} em ${e.modo === 'cartao' ? 'aprovação no cartão' : e.modo === 'automatico' ? 'envio automático' : 'desligado'}`
-            const modos = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const modos = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const m = await configurarEnvio(tx, e.categoria, e.modo)
               await b.eventos.gravar(tx, ctx, { nome: 'envio_cliente.configurar', ferramenta: 'envio_cliente.configurar', nivel: 'executar', resultado: 'ok', texto, argumentos_resumo: { categoria: e.categoria, modo: e.modo } })
               return m
@@ -205,7 +205,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             soPessoa(ctx, 'base_perguntas.salvar')
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const r = await salvarPergunta(tx, e)
               await daBase(tx, ctx, 'base_perguntas.salvar', `${e.id ? 'Mudou' : 'Escreveu'} a pergunta frequente "${r.pergunta.pergunta}"${r.voltou ? `. ${VOLTOU_AO_CARTAO}` : ''}`, r.pergunta.id)
               return { ...paraTela(r.pergunta), envio_voltou_ao_cartao: r.voltou }
@@ -223,7 +223,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             const quem = soPessoa(ctx, 'base_perguntas.aprovar')
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const p = await aprovarPergunta(tx, { id: quem.usuario_id, nome: quem.nome }, e)
               await daBase(tx, ctx, 'base_perguntas.aprovar', `Aprovou a pergunta frequente "${p.pergunta}"`, p.id)
               return paraTela(p)
@@ -242,7 +242,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           executar: async (e, ctx) => {
             const quem = soPessoa(ctx, 'base_perguntas.guardar_variante')
             const aprova = autorizarFerramenta(ctx, meta('base_perguntas.aprovar'), { setor_id: 'gestao_atendimento' }).permitido
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               // Só a mensagem que chegou ao cartão da pergunta frequente: por aqui não se lê a conversa de outro setor.
               const [doc] = e.documento_id ? await tx`select btrim(metadados->>'texto_extraido') as texto from documento where id = ${e.documento_id} and tipo = 'mensagem' and exists (select 1 from execucao x where x.procedimento_id = 'GES-FAQ-RESPONDER' and x.entrada->>'documento_id' = documento.id)` : []
               const texto = e.texto ?? (doc?.texto as string | null | undefined)
@@ -264,7 +264,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             soPessoa(ctx, 'base_perguntas.tirar_variante')
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const p = await tirarVariante(tx, e)
               await daBase(tx, ctx, 'base_perguntas.tirar_variante', `Tirou uma redação da pergunta frequente "${p.pergunta}"`, p.id)
               return paraTela(p)
@@ -282,7 +282,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             soPessoa(ctx, 'base_perguntas.tirar')
-            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const dados = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const r = await tirarPergunta(tx, e.id)
               await daBase(tx, ctx, 'base_perguntas.tirar', `Tirou da base a pergunta frequente "${r.pergunta.pergunta}"${r.voltou ? `. ${VOLTOU_AO_CARTAO}` : ''}`, r.pergunta.id)
               return { id: r.pergunta.id, envio_voltou_ao_cartao: r.voltou }

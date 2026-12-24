@@ -70,7 +70,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     get conectores() {
       return estrutura()
     },
-    paraOMotor: Object.fromEntries(o.conectores.map((c) => [c.id, { executar: (...a) => estrutura().paraOMotor(c.id).executar(...a) } satisfies ConectorDoMotor])),
+    paraOMotor: Object.fromEntries(o.conectores.map((c) => [c.id, { executar: (...a) => estrutura().paraOMotor(c.id).executar(...a), consultar: (...a) => estrutura().paraOMotor(c.id).consultar!(...a) } satisfies ConectorDoMotor])),
     ferramentas: (b) => {
       // `definicoesDoMotor` da API monta só as definições, sem banco.
       if ((b.sql as unknown) !== null) montar(b)

@@ -1,5 +1,5 @@
 import type { Sql } from './banco.ts'
-import { comEscritorio, hashDe } from './banco.ts'
+import { comEscritorioNoPrazo, hashDe } from './banco.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { ErroEntrada, ErroPermissao, ErroRegra, carregarPerfil, type ContextoExec } from './contexto.ts'
 import { autorizarPerfil, type Ferramenta } from './dominio.ts'
@@ -23,7 +23,7 @@ function recusarChaveTipada(setor: string, chave: string) {
 
 export async function proporMemoria(sql: Sql, eventos: PortaEventos, ctx: ContextoExec, e: { setor: string; chave: string; valor: unknown; motivo: string }) {
   recusarChaveTipada(e.setor, e.chave)
-  return comEscritorio(sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(sql, ctx.escritorio_id, async (tx) => {
     const candidatos = await tx`
       select distinct u.id from usuario u
       left join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.modo = 'gestao' and v.arquivado_em is null
@@ -52,7 +52,7 @@ export async function decidirMemoria(sql: Sql, eventos: PortaEventos, ctx: Conte
   const pessoa = ctx.ator.perfil
   // A mudança na memória é aprovada como está escrita: outro texto é outra proposta.
   if (d.decisao !== 'aprovar' && d.decisao !== 'recusar') throw new ErroEntrada([{ campo: 'decisao', mensagem: 'A proposta de memória se aprova ou se recusa: para mudar o texto, recuse e proponha de novo.' }])
-  return comEscritorio(sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(sql, ctx.escritorio_id, async (tx) => {
     const [c] = await tx`select * from cartao_aprovacao where id = ${d.cartao_id} for update`
     if (!c || c.tipo !== 'memoria') throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
     if (c.status !== 'pendente') throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)

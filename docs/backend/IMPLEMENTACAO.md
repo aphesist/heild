@@ -561,7 +561,7 @@ Para rodar tudo junto localmente:
 
 ```bash
 npm run preparar -w @heild/servidor      # banco heild com a semente (B1)
-npm run worker -w @heild/processos       # worker da B2: filas, passos, operários, despachante
+HEILD_WORKER_LOCAL=1 npm run worker -w @heild/processos   # worker da B2: filas, passos, operários, despachante
 npm run dev                              # API da B1 com a fila ligada (sem worker, sobe sem as operações de processo)
 ```
 

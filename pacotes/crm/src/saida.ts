@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { comEscritorio, contextoDeIntegrante, ErroHeild, type Tx } from '@heild/processos'
+import { comEscritorio, ErroHeild, type Tx } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, type Destinatario, dentroDoHorario, modoDeEnvioPara, respondeComDado, proximaAbertura, proximoDia, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
@@ -10,7 +10,7 @@ import { ehAutomatica, TIPOS_AUTOMATICOS } from './atendimento.ts'
 import { destinatarioDe, DESTINO_MUDOU, mesmoEndereco } from './destino.ts'
 import { avisarFalha, confirmarEntrega, quemEscreveu } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
-import { clienteMudou, semEscritorio, type DepsCrm } from './nucleo.ts'
+import { clienteMudou, emNomeDe, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { oQueMudou, pedePessoa, type DoRegistro } from './registro.ts'
 import { assuntoDe, nomeComoTexto, problemaDoAssunto, problemaDoTexto } from './texto.ts'
 
@@ -400,7 +400,7 @@ async function virarCartao(d: DepsCrm, tx: Tx, escritorio_id: string, m: { autor
       const t = sp as unknown as Tx
       const f = d.ferramentas?.get(ferramenta as string)
       if (!f || !m.autor_id) return false
-      await f.pedir(t, await contextoDeIntegrante(t, escritorio_id, m.autor_id, 'evento'), entrada, true)
+      await f.pedir(t, await emNomeDe(t, escritorio_id, m.autor_id, m.conversa_id, 'evento'), entrada, true)
       return true
     })
   } catch (e) {

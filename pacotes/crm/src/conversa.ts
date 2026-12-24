@@ -271,7 +271,7 @@ export async function clienteDaPessoa(tx: Tx, pessoa_id: string): Promise<{ clie
 }
 
 /** O documento do cadastro sem pontuação e em maiúsculas, com as letras do CNPJ. */
-export const documentoLimpo = (tx: Tx, coluna: 'documento' | 'cl.documento' = 'documento') => tx`regexp_replace(upper(${tx(coluna)}), '[^0-9A-Z]', '', 'g')`
+export const documentoLimpo = (tx: Tx, coluna: 'documento' | 'cl.documento' | 'c.documento' = 'documento') => tx`regexp_replace(upper(${tx(coluna)}), '[^0-9A-Z]', '', 'g')`
 
 /**
  * O cliente cujo CNPJ aparece no texto. Quem já fala por esse cliente tem a conversa ligada a ele.

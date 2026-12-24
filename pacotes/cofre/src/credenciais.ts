@@ -1,4 +1,4 @@
-import { comEscritorio, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, comEscritorioNoPrazo, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import type { CredencialPublica, OutroSistema, ServicoAutorizado, TipoCredencial } from './contrato.ts'
 
 type Linha = Record<string, any>
@@ -134,7 +134,7 @@ export class Credenciais {
   async vincular(ctx: ContextoExec, e: { credencial_id: string; servicos_autorizados: ServicoAutorizado[]; termo_versao: string; compartilhada_com?: string[]; outro_sistema?: OutroSistema; aceites?: string[]; ferramenta?: string }): Promise<CredencialPublica> {
     const ferramenta = e.ferramenta ?? 'credencial.vincular'
     exigirPessoa(ctx, ferramenta)
-    return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       const outro_sistema = e.outro_sistema ?? l.outro_sistema ?? null
       const daEquipe = ctx.ator.tipo !== 'pessoa_cliente'
@@ -189,7 +189,7 @@ export class Credenciais {
   async revogar(ctx: ContextoExec, e: { credencial_id: string; motivo: string; ferramenta?: string }): Promise<CredencialPublica & { tambem_revogadas: { credencial_id: string; situacao_anterior: string }[] }> {
     const ferramenta = e.ferramenta ?? 'credencial.revogar'
     exigirPessoa(ctx, ferramenta)
-    return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
+    return comEscritorioNoPrazo(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       const doCliente = ctx.ator.tipo === 'pessoa_cliente'
       const jaRevogada = l.situacao === 'revogada'
@@ -233,7 +233,7 @@ export class Credenciais {
     exigirPessoa(ctx, ferramenta)
     const doCliente = ctx.ator.tipo === 'pessoa_cliente'
     if (ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel !== 'administrador') throw new ErroPermissao(ferramenta, 'Só um Administrador desfaz a revogação de uma credencial.')
-    const r = await comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
+    const r = await comEscritorioNoPrazo(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       if (l.situacao === 'ativa') return publica(l)
       const agora = this.agora()
@@ -391,12 +391,12 @@ export async function avisarRevogacoesEmSerie(tx: Tx, agora: Date) {
   })
 }
 
-/** Notificação ao Administrador, uma vez por chave. */
-export async function avisar(tx: Tx, n: { chave: string; prioridade: 'urgente' | 'alta' | 'normal'; categoria: string; titulo: string; corpo: string; cliente_id: string | null; setor_id: string | null }) {
+/** Notificação ao Administrador, e a quem mais for do assunto (`para`), uma vez por chave. */
+export async function avisar(tx: Tx, n: { chave: string; prioridade: 'urgente' | 'alta' | 'normal'; categoria: string; titulo: string; corpo: string; cliente_id: string | null; setor_id: string | null; para?: string[] }) {
   const admins = await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null`
   await tx`
     insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-    values (escritorio_atual(), ${n.chave}, 'usuario', ${admins.map((a) => a.id as string)}, ${n.cliente_id}, ${n.setor_id}, ${n.categoria}, ${n.prioridade}, ${n.titulo}, ${n.corpo}, 'sistema', ${new Date().toISOString()})
+    values (escritorio_atual(), ${n.chave}, 'usuario', ${[...new Set([...admins.map((a) => a.id as string), ...(n.para ?? [])])]}, ${n.cliente_id}, ${n.setor_id}, ${n.categoria}, ${n.prioridade}, ${n.titulo}, ${n.corpo}, 'sistema', ${new Date().toISOString()})
     on conflict (escritorio_id, id) do nothing`
 }
 
