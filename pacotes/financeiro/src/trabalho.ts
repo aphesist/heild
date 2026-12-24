@@ -4,7 +4,7 @@ import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { cobrirLacunas, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
+import { cobrirLacunas, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -455,15 +455,16 @@ async function derrubar(tx: Tx, r: L, politica: { juros_mes: number; multa: numb
   for (const p of caidas) await mudar(tx, 'recebimento', p.id, { arquivado_em: agora().toISOString(), motivo })
   for (const p of caidas) {
     const dela = p.cobranca_id ? await travar(tx, p.cobranca_id) : null
-    if (dela && !(await reabrirSemEle(tx, dela, p, politica, oque))) outras.push(dela.numero)
-    if (dela && oque === 'desfeito') await anotarLacuna(tx, dela, p, r.id_externo)
+    if (dela && !(await reabrirSemEle(tx, dela, p, politica, oque))) outras.push(`${dela.numero} (${emReais(deReais(p.valor))})`)
+    // A parte que só cobria o que faltava deixa a falta de novo, também quando o pagamento foi devolvido.
+    if (dela && (oque === 'desfeito' || p.extras?.cobriu_antes)) await anotarLacuna(tx, dela, p, r.id_externo)
   }
   return { alvo, coberta, outras, devolvido: somar(partes.filter((x) => x.situacao === 'estornado').map((x) => deReais(x.valor))) }
 }
 
 /** A cobrança que não se refaz continua com o que este recebimento pagava, e ele não vale mais: fica anotado, para o próximo aviso do mesmo pagamento não virar crédito em cima disso. */
 async function anotarLacuna(tx: Tx, c: L, r: L, id_pagamento: string | null) {
-  if (refazBaixa(c as never) || !id_pagamento) return
+  if (refazBaixa(c as never) || !id_pagamento || !(somar(alocacaoDe(r).map((a) => a.centavos)) + Number(r.extras?.encargos_centavos ?? 0))) return
   await tx`update recebimento set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ ficou_pago: { id: id_pagamento, alocacao: alocacaoDe(r), encargos: Number(r.extras?.encargos_centavos ?? 0) } } as never)} where id = ${r.id}`
 }
 /** O que este pagamento, quando era marca em dinheiro, deixou como pago em cobrança que não se refaz. */
@@ -575,13 +576,16 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
     const motivo = `Recebimento em dinheiro desfeito no provedor (${o.detalhe})`
     await mudar(tx, 'recebimento', antes.id, f?.fechado ? { ...SEM_PROVEDOR, situacao: 'estornado', estornado_em: hoje(), motivo, extras } : { arquivado_em: agora().toISOString(), motivo })
     const { alvo, coberta, outras } = await derrubar(tx, antes, encargosDe((await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`)[0]), motivo, 'desfeito')
-    corpo = `${nome}: desmarcaram no painel do provedor o recebimento em dinheiro de ${valor}, e ele deixou de contar${f?.fechado ? ', neste mês, porque o dele já fechou' : ''}. ${!alvo ? '' : coberta ? 'Outro pagamento da cobrança ficou no lugar.' : refazBaixa(alvo as never) ? 'A cobrança está em aberto de novo.' : `${alvo.numero} já saiu do contas a receber: decida como cobrar.`}${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira.` : ''}`.trim()
+    corpo = `${nome}: desmarcaram no painel do provedor o recebimento em dinheiro de ${valor}, e ele deixou de contar${f?.fechado ? ', neste mês, porque o dele já fechou' : ''}. ${!alvo ? '' : coberta ? 'Outro pagamento da cobrança ficou no lugar.' : refazBaixa(alvo as never) ? 'A cobrança está em aberto de novo.' : `${alvo.numero} já saiu do contas a receber.`}${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira.` : ''}`.trim()
   }
   if (m) await reviver(b, tx, esc, m.id)
   const { voltou } = volta
   if (o.por === 'outra_marca') corpo = `${nome}: no painel do provedor trocaram o recebimento em dinheiro de ${valor} por outro, de ${emReais(o.novo ?? 0)}. ${fica ? 'O que já estava registrado continua, sem a ligação com o provedor, e a marca nova espera resposta.' : 'O de antes saiu, e vale o último.'}`
   else if (o.por) corpo = `${nome}: havia aqui um recebimento em dinheiro de ${valor}, marcado no painel do provedor, e o provedor avisou que o boleto foi ${o.por === 'boleto_pago' ? 'pago' : 'pago e devolvido'}. ${fica ? 'O que já estava registrado continua, sem a ligação com o provedor.' : 'A marca saiu, e vale o boleto.'}`
-  if (!voltou) corpo += ' O valor da baixa tinha mudado com a marca, e não deu para voltar ao de antes: o mês fechou, a cobrança já tem outra no lugar, ou o crédito dela já foi usado. Nada mudou. Se o valor está errado, estorne a baixa e lance de novo.'
+  // Sem outro aviso a caminho, o que uma cobrança já fora do contas a receber tem como pago ficou sem dinheiro: a gestão lê quanto.
+  const faltam = o.por === 'boleto_pago' || o.por === 'outra_marca' ? [] : await lacunasDe(tx, antes.cliente_id ?? m?.cliente_id, antes.id_externo)
+  if (faltam.length) corpo += ` Sobre ${[...new Set(faltam.map((x) => x.numero))].join(' e ')}:${textoDaFalta(somar(faltam.map((x) => somar(x.alocacao.map((a) => a.centavos)) + x.encargos)))}`
+  if (!voltou) corpo += ` O valor da baixa tinha mudado com a marca, e não deu para voltar ao de antes: o mês fechou, a cobrança já tem outra no lugar, ou o crédito dela já foi usado. ${faltam.length ? 'Fora isso, nada' : 'Nada'} mudou. Se o valor está errado, estorne a baixa e lance de novo.`
   if (volta.retido) corpo += ` ${emReais(volta.retido)} de crédito só existiam pela marca: ficam retidos, e não abatem cobrança nem voltam ao cliente até a gestão dizer se entraram.`
   if (volta.usado) corpo += ` Atenção: ${emReais(volta.usado)} que só existiam pela marca já pagaram cobrança ou voltaram ao cliente. Confira se entraram: se não, decida como acertar.`
   await avisar(tx, esc, { id: `fin-${o.por === 'outra_marca' ? 'outra-marca' : o.por ? 'marca' : 'desfeito'}-${antes.id}${voltou && o.por !== 'outra_marca' ? '' : `-${o.evento_id}`}`, cliente_id: antes.cliente_id ?? m?.cliente_id ?? null, titulo: o.por === 'outra_marca' ? 'Recebimento em dinheiro marcado de novo no provedor' : o.por ? 'O boleto marcado em dinheiro foi pago' : 'Recebimento em dinheiro desfeito no provedor', corpo, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
@@ -590,23 +594,34 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
 }
 /** `retido`: o crédito que só a marca tinha criado e ainda está livre; `usado`: o que dele já pagou cobrança ou voltou ao cliente. */
 type Volta = { voltou: boolean; retido?: Centavos; usado?: Centavos }
-/** Do que só a marca somou a esta baixa, o que ainda está livre fica à espera da gestão. */
+/** O retido desta baixa e dos créditos separados dela passa a ser `total`, no que ainda está livre. Devolve o que já não estava. */
+async function acertarRetido(tx: Tx, id: string, total: Centavos): Promise<Centavos> {
+  const rs = await tx`select * from recebimento where (id = ${id} or (parte_de = ${id} and situacao = 'nao_localizado')) and arquivado_em is null order by parte_de nulls first, criado_em, id for update`
+  const { retido, resta } = repartirRetido(total, rs)
+  for (const x of retido) if (deReais(rs.find((r) => r.id === x.id)!.credito_retido) !== x.centavos) await mudar(tx, 'recebimento', x.id, { credito_retido: paraReais(x.centavos) })
+  return resta
+}
+/** O que só a marca somou a esta baixa, e ainda está livre, fica à espera da gestão. */
 async function reter(tx: Tx, r: L, so_da_marca: Centavos): Promise<Volta> {
-  if (so_da_marca <= 0) return { voltou: false }
-  const partes = await tx`select * from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao = 'nao_localizado' order by criado_em, id for update`
-  let resta = so_da_marca
-  for (const x of [r, ...partes]) {
-    const livre = creditoLivre([{ ...x, cliente_id: x.cliente_id ?? '-', talvez_igual_a: null }])
-    const daqui = Math.min(livre, resta)
-    if (daqui > 0) await mudar(tx, 'recebimento', x.id, { credito_retido: paraReais(retidoDe({ ...x, cliente_id: x.cliente_id ?? '-' }) + daqui) })
-    resta -= Math.max(0, daqui)
+  const total = Math.max(0, so_da_marca)
+  const usado = await acertarRetido(tx, r.id, total)
+  return total ? { voltou: false, retido: total - usado, usado } : { voltou: false }
+}
+/** Com a marca sai o que ela cobria em cobrança já fora do contas a receber, e a falta volta a ficar anotada. Devolve a baixa sem isso; o valor se grava uma vez só, ao soltá-la. */
+async function semOQueCobriu(tx: Tx, r: L): Promise<L> {
+  const partes = await tx`select * from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao = 'confirmado' and extras ? 'cobriu_antes' order by criado_em, id for update`
+  if (!partes.length) return r
+  for (const p of partes) {
+    await mudar(tx, 'recebimento', p.id, { arquivado_em: agora().toISOString(), motivo: 'A marca em dinheiro foi desfeita no provedor' })
+    await anotarLacuna(tx, (await travar(tx, p.cobranca_id))!, p, r.id_externo)
   }
-  return { voltou: false, retido: so_da_marca - resta, usado: resta }
+  return { ...r, valor: paraReais(deReais(r.valor) - somar(partes.map((p) => deReais(p.valor)))) }
 }
 /** A baixa que uma pessoa juntou à marca volta ao valor e à origem que ela tinha escrito, se o mês e o que sobrou dela ainda deixam. */
-async function voltarAoQueEra(b: Base, tx: Tx, esc: string, r: L, extras: L): Promise<Volta> {
+async function voltarAoQueEra(b: Base, tx: Tx, esc: string, ligada: L, extras: L): Promise<Volta> {
+  const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${ligada.competencia_caixa}) as fechado`
+  const r = f?.fechado ? ligada : await semOQueCobriu(tx, ligada)
   const era: L = comoEra<L>({ ...r, extras })
-  const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${r.competencia_caixa}) as fechado`
   // Renegociada, substituída ou dada por perdida, a cobrança não se refaz: solta, a baixa viraria crédito e contaria duas vezes.
   const [dela] = r.cobranca_id ? await tx`select situacao, sucessora_id from cobranca where id = ${r.cobranca_id} for update` : []
   const refazer = (!r.cobranca_id || (!!dela && refazBaixa(dela as never))) && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && deReais(era.valor) !== deReais(r.valor) && !f?.fechado && !(await tx`select 1 from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao <> 'nao_localizado' limit 1`).length
@@ -618,17 +633,18 @@ async function voltarAoQueEra(b: Base, tx: Tx, esc: string, r: L, extras: L): Pr
     const excedente = mudou && r.situacao === 'confirmado' && era.situacao === 'confirmado' && !f?.fechado ? await sobraDeAntes(tx, r, era) : null
     if (mudou && !devolvida && excedente === null) {
       // Não dá para voltar: valor, sobra, o que ela paga e a resposta ficam como estão. Sai só a ligação com o provedor, e a origem que a marca tinha dito.
-      await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras })
+      await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, valor: r.valor, entrou_por: era.entrou_por, extras })
       return reter(tx, r, deReais(r.valor) - deReais(era.valor))
     }
     // No mesmo valor, o que ela paga é o de agora: outro pagamento pode ter caído depois da resposta.
     const paga = mudou ? {} : { alocacao: r.extras?.alocacao, encargos_centavos: r.extras?.encargos_centavos }
-    await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: { ...era.extras, ...paga }, ...(devolvida ? { valor: era.valor, tarifa: era.tarifa, valor_estornado: era.valor_estornado } : excedente !== null ? { valor: era.valor, tarifa: era.tarifa, excedente: paraReais(excedente) } : {}) })
+    await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: { ...era.extras, ...paga }, ...(devolvida ? { valor: era.valor, tarifa: era.tarifa, valor_estornado: era.valor_estornado } : excedente !== null ? { valor: era.valor, tarifa: era.tarifa, excedente: paraReais(excedente) } : { valor: r.valor }) })
+    await acertarRetido(tx, r.id, deReais(era.credito_retido))
     return { voltou: true }
   }
   const [pol] = await tx`select juros_mes, multa, nfse from politica_financeira where arquivado_em is null limit 1`
   const { alvo } = await derrubar(tx, r, encargosDe(pol), 'A marca em dinheiro foi desfeita no provedor', 'refeito')
-  const solto = { ...SEM_PROVEDOR, valor: era.valor, tarifa: era.tarifa, entrou_por: era.entrou_por, situacao: 'nao_localizado', cobranca_id: null, sugestao_cobranca_id: alvo?.id ?? era.sugestao_cobranca_id ?? r.sugestao_cobranca_id ?? null, excedente: 0, parcela_id: null, extras: { ...era.extras, alocacao: undefined, encargos_centavos: undefined } }
+  const solto = { ...SEM_PROVEDOR, valor: era.valor, tarifa: era.tarifa, entrou_por: era.entrou_por, situacao: 'nao_localizado', cobranca_id: null, sugestao_cobranca_id: alvo?.id ?? era.sugestao_cobranca_id ?? r.sugestao_cobranca_id ?? null, excedente: 0, credito_retido: era.credito_retido ?? 0, parcela_id: null, extras: { ...era.extras, alocacao: undefined, encargos_centavos: undefined } }
   await mudar(tx, 'recebimento', r.id, solto)
   const c = alvo ? await travar(tx, alvo.id) : null
   const plano = c && aceitaPagamento(c as { situacao: string }) ? planejarBaixa({ parcelas: c.parcelas, parcela_id: era.parcela_id, acordo: c.acordo, valor: deReais(era.valor), pago_em: dia(r.pago_em), politica: encargosDe(pol), encargos_da_via: 0 }) : null
@@ -734,17 +750,18 @@ async function receber(b: Base, tx: Tx, esc: string, o: { /** O recebimento que 
   const [k] = manuais.some((r) => !r.entrou_por && r.no_extrato) ? await tx`select nome, documento from cliente where id = ${c!.cliente_id}` : []
   const titular = k ? { cliente_nome: String(k.nome), documento: normalizarDocumento(k.documento) } : null
   const e = o.perguntar ? { e: 'perguntar' as const, id: o.perguntar } : via ? deQuemEOAviso({ manuais: manuais.map((r) => paraManual(r, titular)), cobranca_id: via.cobranca_id, parcela_id: via.parcela_id, valor: antigas.resto, liquido: antigas.resto - deReais(o.recebimento.tarifa), pago_em: dia(o.recebimento.pago_em), em_dinheiro: o.em_dinheiro }) : { e: 'novo' as const }
-  if (antigas.cobre.length) return cobrirAntes(b, tx, esc, { ...o, c: c!, plano: e.e === 'novo' ? plano : null, antigas, parecida: e.e === 'novo' || !antigas.resto ? null : manuais.find((r) => r.id === e.id)!, nfse: pol?.nfse })
+  // Se o que passa disso pode ser uma baixa já feita, uma pessoa responde antes, e o que falta se cobre com a resposta: o dinheiro do provedor conta inteiro, ou espera inteiro.
+  if (antigas.cobre.length && (e.e === 'novo' || !antigas.resto)) return cobrirAntes(b, tx, esc, { ...o, c: c!, plano: e.e === 'novo' ? plano : null, antigas, nfse: pol?.nfse })
   if (e.e !== 'novo') {
     const manual = manuais.find((r) => r.id === e.id)!
     const devolvida = manual.situacao === 'estornado'
     const dela = o.fila.find((x) => x.id === (manual.cobranca_id ?? manual.sugestao_cobranca_id)) ?? c!
-    const impede = e.e === 'mesmo' ? await confirmarManual(b, tx, esc, { manual, cobranca: dela, via: via!, recebimento: o.recebimento, valor: o.valor, pol }) : null
-    if (e.e === 'mesmo' && !impede) return `${dela.numero}: é a baixa manual`
+    const impede = e.e === 'mesmo' && !antigas.cobre.length ? await confirmarManual(b, tx, esc, { manual, cobranca: dela, via: via!, recebimento: o.recebimento, valor: o.valor, pol }) : null
+    if (e.e === 'mesmo' && !antigas.cobre.length && !impede) return `${dela.numero}: é a baixa manual`
     await inserir(tx, esc, 'recebimento', [{ ...o.recebimento, cobranca_id: null, situacao: 'nao_localizado', sugestao_cobranca_id: c!.id, talvez_igual_a: manual.id, extras: { ...marca, duvida_desde: hoje() } }])
     // O que a régua já tinha pedido espera a resposta; o passo volta depois, se ainda houver o que cobrar.
     await cancelarCartoes(b, tx, esc, c!.id, 'Entrou um pagamento que espera resposta.', 'expirado')
-    await avisar(tx, esc, { id: `fin-duvida-${o.recebimento.id}`, cliente_id: c!.cliente_id, titulo: devolvida ? 'É o pagamento que já foi devolvido?' : 'É o mesmo pagamento ou são dois?', corpo: impede ?? (devolvida ? perguntaDoDevolvido(c!.numero, o.valor, dia(o.recebimento.pago_em), manual) : `${c!.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(dia(o.recebimento.pago_em))}, e há uma baixa manual de ${emReais(deReais(manual.valor))} de ${dataCurta(dia(manual.pago_em))}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`), acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
+    await avisar(tx, esc, { id: `fin-duvida-${o.recebimento.id}`, cliente_id: c!.cliente_id, titulo: devolvida ? 'É o pagamento que já foi devolvido?' : 'É o mesmo pagamento ou são dois?', corpo: impede ?? (devolvida ? perguntaDoDevolvido(c!.numero, o.valor, dia(o.recebimento.pago_em), manual) : `${c!.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(dia(o.recebimento.pago_em))}, e há uma baixa manual de ${emReais(deReais(manual.valor))} de ${dataCurta(dia(manual.pago_em))}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.${antigas.cobre.length ? ` Dele, ${emReais(o.valor - antigas.resto)} são o que ${[...new Set(antigas.cobre.map((x) => x.numero))].join(' e ')} já tinha como pago, com qualquer resposta.` : ''}`), acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
     await evento(b, tx, esc, { nome: 'recebimento.em_duvida', ferramenta: 'recebimento.baixar', cliente_id: c!.cliente_id, resultado_ref: o.recebimento.id, texto: `${c!.numero}: o provedor avisou ${emReais(o.valor)}, que pode ser ${devolvida ? 'o pagamento já devolvido ao cliente' : 'a baixa manual já feita'}: uma pessoa responde`, argumentos_resumo: { valor_centavos: o.valor, baixa_manual: manual.id } })
     return 'pode ser a baixa manual: foi para uma pessoa'
   }
@@ -771,25 +788,24 @@ async function receber(b: Base, tx: Tx, esc: string, o: { /** O recebimento que 
 
 /**
  * O pagamento cobre o que cobranças já fora do contas a receber tinham como pago, sem mexer nelas, e o resto segue o caminho de
- * sempre. O dinheiro é um só: o que paga mais de uma cobrança se divide em partes dele. O resto que pode ser uma baixa já feita fica retido.
+ * sempre. O dinheiro é um só: o que paga mais de uma cobrança se divide em partes dele.
  */
-async function cobrirAntes(b: Base, tx: Tx, esc: string, o: { recebimento: L; em_dinheiro: boolean; valor: Centavos; c: L; plano: PlanoBaixa | null; antigas: ReturnType<typeof cobrirLacunas>; parecida: L | null; nfse?: { envio?: string } | null }): Promise<string> {
-  const { c, plano, recebimento: r, antigas, parecida } = o
+async function cobrirAntes(b: Base, tx: Tx, esc: string, o: { recebimento: L; em_dinheiro: boolean; valor: Centavos; c: L; plano: PlanoBaixa | null; antigas: ReturnType<typeof cobrirLacunas>; nfse?: { envio?: string } | null }): Promise<string> {
+  const { c, plano, recebimento: r, antigas } = o
   const cobertas = antigas.cobre.filter((x) => x.centavos > 0)
   const [primeira, ...outras] = plano ? [null, ...cobertas] : cobertas
   const livre = plano ? plano.excedente : antigas.resto
-  await inserir(tx, esc, 'recebimento', [{ ...r, situacao: 'confirmado', cobranca_id: primeira?.cobranca_id ?? c.id, parcela_id: (primeira ?? plano)!.alocacao[0]?.parcela_id ?? null, excedente: paraReais(livre), credito_retido: paraReais(parecida ? livre : 0), extras: { ...(o.em_dinheiro ? { em_dinheiro: true } : {}), alocacao: (primeira ?? plano)!.alocacao, encargos_centavos: (primeira ?? plano)!.encargos } }])
+  await inserir(tx, esc, 'recebimento', [{ ...r, situacao: 'confirmado', cobranca_id: primeira?.cobranca_id ?? c.id, parcela_id: (primeira ?? plano)!.alocacao[0]?.parcela_id ?? null, excedente: paraReais(livre), extras: { ...(o.em_dinheiro ? { em_dinheiro: true } : {}), alocacao: (primeira ?? plano)!.alocacao, encargos_centavos: (primeira ?? plano)!.encargos } }])
   if (outras.length) await inserir(tx, esc, 'recebimento', outras.map((x) => ({ id: novoId('rc'), parte_de: r.id, cobranca_id: x!.cobranca_id, cliente_id: r.cliente_id, valor: paraReais(x!.centavos), moeda: 'BRL', pago_em: r.pago_em, meio: r.meio, tarifa: 0, pagador: r.pagador, origem: r.origem, entrou_por: r.entrou_por, situacao: 'confirmado', parcela_id: x!.alocacao[0]?.parcela_id ?? null, excedente: 0, extras: { alocacao: x!.alocacao, encargos_centavos: x!.encargos } })))
   for (const x of antigas.cobre) {
     await tx`update recebimento set extras = (extras - 'ficou_pago') || ${tx.json((x.falta ? { ficou_pago: { id: r.id_externo, ...x.falta } } : {}) as never)} where id = ${x.id}`
     await tx`update cobranca set historico = historico || ${historico(tx, `${emReais(x.centavos)} do que ela já tinha como pago são do pagamento de ${emReais(o.valor)} que o provedor avisou`)} where id = ${x.cobranca_id}`
   }
   if (plano) await aplicarNaCobranca(b, tx, esc, c, plano, { pago_em: r.pago_em, texto: `Recebido ${emReais(antigas.resto)} (${r.meio}), a diferença do pagamento de ${emReais(o.valor)}`, nfse: o.nfse })
-  if (parecida) await cancelarCartoes(b, tx, esc, c.id, 'Entrou um pagamento que espera resposta.', 'expirado')
-  else if (livre > 0) await nasceuCredito(b, tx, esc, c.cliente_id)
+  if (livre > 0) await nasceuCredito(b, tx, esc, c.cliente_id)
   const numeros = [...new Set(antigas.cobre.map((x) => x.numero))].join(' e ')
-  const resto = !antigas.resto ? '' : parecida ? ` Os outros ${emReais(antigas.resto)} podem ser a baixa de ${emReais(deReais(parecida.valor))} de ${dataCurta(dia(parecida.pago_em))}: ficam retidos, e a gestão diz se é outro dinheiro que entrou.` : plano ? ` Os outros ${emReais(antigas.resto)} foram para ${c.numero}${livre ? `, e sobraram ${emReais(livre)}: devolva ou abata` : ''}.` : ` Os outros ${emReais(antigas.resto)} são crédito do cliente: devolva ou abata.`
-  await avisar(tx, esc, { id: `fin-cobriu-${r.id}`, cliente_id: c.cliente_id, titulo: 'Pagamento de uma cobrança que já saiu do contas a receber', corpo: `${numeros}: o provedor avisou ${emReais(o.valor)}, e ${emReais(somar(cobertas.map((x) => x.centavos)))} são o que ela já tinha como pago.${resto}${antigas.falta ? ` Faltam ${emReais(antigas.falta)}: ela tem como pago mais do que entrou, e não se refaz sozinha. Decida como cobrar.` : ''}`, acao: { modulo: 'financeiro', recebimento_id: r.id } })
+  const resto = !antigas.resto ? '' : plano ? ` Os outros ${emReais(antigas.resto)} foram para ${c.numero}${livre ? `, e sobraram ${emReais(livre)}: devolva ou abata` : ''}.` : ` Os outros ${emReais(antigas.resto)} são crédito do cliente: devolva ou abata.`
+  await avisar(tx, esc, { id: `fin-cobriu-${r.id}`, cliente_id: c.cliente_id, titulo: 'Pagamento de uma cobrança que já saiu do contas a receber', corpo: `${numeros}: o provedor avisou ${emReais(o.valor)}, e ${emReais(somar(cobertas.map((x) => x.centavos)))} são o que ela já tinha como pago.${resto}${textoDaFalta(antigas.falta)}`, acao: { modulo: 'financeiro', recebimento_id: r.id } })
   await evento(b, tx, esc, { nome: 'recebimento.confirmar', ferramenta: 'recebimento.baixar', cliente_id: c.cliente_id, resultado_ref: r.id, texto: `${numeros}: o pagamento de ${emReais(o.valor)} cobre o que já constava como pago${plano ? `, e o resto foi para ${c.numero}` : ''}`, argumentos_resumo: { valor_centavos: o.valor, ja_constava_centavos: o.valor - antigas.resto, falta_centavos: antigas.falta, excedente_centavos: livre } })
   return `${numeros}: cobre o que já constava como pago`
 }

@@ -353,6 +353,20 @@ const creditoDe = (r: any): Centavos => (r.situacao === 'confirmado' ? deReais(r
 /** Do crédito deste recebimento, o que só existia pela marca em dinheiro desfeita e espera a gestão. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const retidoDe = (r: any): Centavos => Math.min(deReais(r.credito_retido ?? 0), creditoDe(r))
+/**
+ * Quanto de `total` fica retido em cada recebimento: na sobra dele e, depois, nos créditos separados dela. É sempre a conta
+ * inteira, e nunca uma soma sobre o que já estava retido.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function repartirRetido(total: Centavos, rs: readonly any[]): { retido: { id: string; centavos: Centavos }[]; resta: Centavos } {
+  let resta = Math.max(0, total)
+  const retido = rs.map((r) => {
+    const centavos = Math.min(resta, creditoDe({ ...r, cliente_id: r.cliente_id ?? '-' }))
+    resta -= centavos
+    return { id: r.id as string, centavos }
+  })
+  return { retido, resta }
+}
 /** O crédito que o cliente tem: o que sobrou de um pagamento e o que entrou sem ter o que pagar. O que espera resposta e o que está retido não contam. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const creditoLivre = (rs: readonly any[]): Centavos => somar(rs.filter((r) => !r.arquivado_em && !r.talvez_igual_a).map((r) => creditoDe(r) - retidoDe(r)))
@@ -445,9 +459,9 @@ export function planejarMesmo(o: {
 }
 
 /** A cobrança já saiu do contas a receber com mais pago do que entrou: ninguém a refaz sozinho, e a gestão decide. */
-export const avisoDoQueFaltou = (o: { id: string; numero: string; valor: Centavos; faltou: Centavos; cliente_id: string; recebimento_id: string }) => ({
-  id: `fin-faltou-${o.id}-${o.valor}`, cliente_id: o.cliente_id, titulo: 'Entrou menos do que a cobrança tem como pago',
-  corpo: `${o.numero}: o provedor avisou ${emReais(o.valor)}, e a baixa pagava ${emReais(o.valor + o.faltou)} desta cobrança. Ela já saiu do contas a receber (perda, acordo ou outra no lugar) e não se refaz sozinha. Faltam ${emReais(o.faltou)}: decida como cobrar.`,
+export const avisoDoQueFaltou = (o: { id: string; numero: string; valor: Centavos; /** O que do aviso cobriu cobranças antigas. */ cobriu?: Centavos; faltou: Centavos; cliente_id: string; recebimento_id: string }) => ({
+  id: `fin-faltou-${o.id}-${o.valor + (o.cobriu ?? 0)}`, cliente_id: o.cliente_id, titulo: 'Entrou menos do que a cobrança tem como pago',
+  corpo: `${o.numero}: o provedor avisou ${emReais(o.valor + (o.cobriu ?? 0))}, ${o.cobriu ? `${emReais(o.cobriu)} cobriram o que já constava como pago, ` : ''}e a baixa pagava ${emReais(o.valor + o.faltou)} desta cobrança. Ela já saiu do contas a receber (perda, acordo ou outra no lugar) e não se refaz sozinha. Faltam ${emReais(o.faltou)}: decida como cobrar.`,
   acao: { modulo: 'financeiro', recebimento_id: o.recebimento_id },
 })
 /** O que uma cobrança que já saiu do contas a receber tem como pago, e cuja marca em dinheiro caiu: ela não reabre, e o próximo aviso do mesmo pagamento cobre isto antes de tudo. */
@@ -475,6 +489,8 @@ export function cobrirLacunas(valor: Centavos, lacunas: readonly Lacuna[]): { co
   })
   return { cobre, resto, falta: somar(cobre.map((x) => (x.falta ? somar(x.falta.alocacao.map((a) => a.centavos)) + x.falta.encargos : 0))) }
 }
+/** O que estas lacunas somam, por escrito, para quem decide. */
+export const textoDaFalta = (falta: Centavos) => (falta ? ` Faltam ${emReais(falta)}: ela tem como pago mais do que entrou, e não se refaz sozinha. Decida como cobrar.` : '')
 export const perguntaDaBaixa = (o: { numero: string; valor: Centavos; pago_em: string; baixa: Centavos; baixada_em: string; conciliada: boolean }) =>
   `${o.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(o.pago_em)}, e há ${o.conciliada ? 'um crédito do extrato' : 'uma baixa manual'} de ${emReais(o.baixa)} de ${dataCurta(o.baixada_em)}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`
 export const perguntaDeDevolvido = (o: { numero: string; valor: Centavos; pago_em: string; devolvido: Centavos; entrou_em: string; saiu_em: string }) =>

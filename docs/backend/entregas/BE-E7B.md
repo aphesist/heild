@@ -245,6 +245,8 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
   - Passados os 90 dias da dúvida da marca, ou o prazo do pagamento informado, a régua volta sem ninguém ter respondido. Falta avisar a gestão antes.
   - A chave dos cartões do sistema é uma para todos os escritórios. O cartão só é decidido por quem está em `pode_aprovar`.
   - O lembrete não confere o selo Ed25519 antes de sair: ele sai dentro da própria decisão.
+  - "Nunca entrou" não se desfaz: se o dinheiro aparecer depois, é baixa nova.
+  - Marcada em dinheiro e desmarcada, a cobrança que o cliente tinha contestado, ou dito que pagou, ficou paga por um momento, e isso encerra o que ele disse. Se não dá para saber a ordem dos avisos, a dúvida da marca segura a régua do cliente inteiro e a gestão é avisada; se dá, a régua volta a andar.
   - O caso da cobrança substituída (e não de acordo nem perda) segue a mesma regra do item 1 da seção 19, mas nenhuma leitura de fora o executou.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
@@ -604,7 +606,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 - Na substituição da cobrança, as pausas seguem para a nova. No acordo, só a da marca: o que se combinou sobre a dívida antiga acaba com ele.
 - A pausa que estava só na cobrança (de antes desta entrega, ou gravada pela tela da demonstração) conta como da pessoa.
 
-**O modelo.** `roteiroDaMarca` confere, além do que já conferia: M7, a resposta guardada é sobre o aviso ligado à baixa; M8, a régua não cobra quem pagou, informou que pagou, tem crédito, dúvida ou pausa; M9, vale o valor da última marca. "Idêntico" compara também a resposta, a origem, a ligação com o provedor e o lançamento. As exceções são as do desvio aceito na sétima leitura: sai a ligação com o provedor, a origem volta à que a pessoa disse, e o crédito que só a marca criou fica retido. Os quatro roteiros fixos correm com o sorteio de quando foram achados, sem os passos novos. Quatro dessas correções, desfeitas uma a uma (resposta que ficava, segunda marca ignorada, pausas soltas juntas, cartão que ficava esperando), fazem o modelo falhar em 150 roteiros. Volume nesta rodada: no código final, 800 roteiros inteiros (sementes 312, 341, 343 e 344, 200 cada) e 3.200 da marca em dinheiro (as mesmas, 200 cada, e 321 a 324 e 331 a 334, 300 cada), sem falha. A 312 falhava antes da correção que está na tabela da seção 18.
+**O modelo.** `roteiroDaMarca` confere, além do que já conferia: M7, a resposta guardada é sobre o aviso ligado à baixa; M8, a régua não cobra quem pagou, informou que pagou, tem crédito, dúvida ou pausa; M9, vale o valor da última marca. "Idêntico" compara também a resposta, a origem, a ligação com o provedor e o lançamento. As exceções são as do desvio aceito na sétima leitura: sai a ligação com o provedor, a origem volta à que a pessoa disse, e o crédito que só a marca criou fica retido. Os quatro roteiros fixos correm com o sorteio de quando foram achados, sem os passos novos. Quatro dessas correções, desfeitas uma a uma (resposta que ficava, segunda marca ignorada, pausas soltas juntas, cartão que ficava esperando), fazem o modelo falhar em 150 roteiros. Volume nesta rodada: no código final, 800 roteiros inteiros (sementes 312, 341, 343 e 344, 200 cada) e 1.600 da marca em dinheiro (as mesmas, 100 cada, e 321 a 324 e 331 a 334, 150 cada), sem falha. A 312 falhava antes da correção que está na tabela da seção 18.
 
 **Para saber:**
 
@@ -618,11 +620,11 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 | Item | O que foi feito |
 |---|---|
 | 1. Marca corrigida em cobrança com acordo ou perda criava crédito falso | Entra só a diferença. A cobrança que já saiu do contas a receber não se refaz: quando a marca dela cai, o recebimento guarda o que ela continua tendo como pago (`extras.ficou_pago`). O próximo aviso do mesmo pagamento cobre isso primeiro, sem mexer nela, e só o resto vai para a cobrança que recebe ou vira crédito. Se o novo valor é menor, a gestão lê quanto falta. A regra é uma só para a marca corrigida, para a desfeita e refeita e para o **boleto pago depois da marca**, que tinha o mesmo defeito e a leitura não citava |
-| 1, quando o resto pode ser uma baixa já feita | O resto fica retido, e a gestão diz se é outro dinheiro (`recebimento.decidir_retido`) |
+| 1, quando o resto pode ser uma baixa já feita | O resto ficava retido, e a gestão dizia se era outro dinheiro. **Trocado na décima leitura (seção 21):** o pagamento inteiro espera a pergunta |
 | 2. "Nunca entrou" era lido depois como devolvido | Deixou de ser parte estornada. O valor sai do recebimento para `recebimento.nao_entrou`, e o que saiu do caixa no dia da resposta tem registro próprio (`nao_entrou_em`), arquivado, fora de toda conta de estornado e de devolvido. `resultado.apurar` ganhou `nao_entrou_centavos`, separado de `estornado_centavos`. O mês em que o dinheiro contou não muda |
 | 3. A segunda resposta "mesmo" guardava o valor inflado como o de antes | O de antes é sempre o que a pessoa escreveu, também quando a marca anterior não deu para voltar. Muda só se o banco conciliou ou alguém devolveu depois. Se a gestão diz que o retido entrou, ele passa a fazer parte da baixa |
 | 4. O rótulo do cartão escolhia outra operação | A edição só executa a operação que o cartão guarda: rótulo de outra é recusa |
-| 4. O resumo do cartão do sistema não era conferido | Ele entrou no que a chave do sistema assina. E, antes de executar, a API refaz o resumo pela regra da operação, sem gravar, e recusa se for outro: nem quem tem a chave do sistema mostra um texto e manda outro. Só os valores em reais podem ter mudado desde o pedido, porque um pagamento em parte muda o saldo |
+| 4. O resumo do cartão do sistema não era conferido | Ele entrou no que a chave do sistema assina. E, antes de executar, a API refaz o resumo pela regra da operação, sem gravar, e recusa se for outro: o que se escreveu aqui, que nem quem tem a chave do sistema mostrava um texto e mandava outro, **não era verdade**: os valores em reais e a entrada que a tela mostra ficavam de fora. Fechado na décima leitura (seção 21) |
 
 **Exemplos do item 1**, cobrança de R$ 1.000,00 com marca de R$ 600,00:
 
@@ -657,3 +659,39 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 Em arquivos comuns: `contestacao` em `CAMPOS_DO_CLIENTE` (`leitura.ts`) e no tipo `Cobranca`; a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
 
 Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-app-cliente`.
+
+## 21. Décima leitura: item → o que foi feito
+
+Os três defeitos de dinheiro eram a falta das mesmas três regras. O código passou a cumpri-las num lugar só cada uma, e o modelo as confere contra o dinheiro do roteiro. As regressões estão em `financeiro.test.ts` ("10ª"): as quinze falham no código anterior (`aa56a374`).
+
+| Regra | Como se cumpre |
+|---|---|
+| **I.** O que o provedor confirmou (boleto, Pix) entra inteiro, e nunca é retido nem reduzido por decisão sobre marca | Nenhum pagamento retém mais nada ao entrar. Se ele cobre o que uma cobrança já fora do contas a receber tinha como pago, e o resto pode ser uma baixa já feita, o pagamento **inteiro** espera a pergunta que já existe (é o mesmo ou são dois?). Com qualquer resposta, cobre primeiro o que faltava (`cobrirNaResposta`). Só uma marca que caiu deixa crédito retido |
+| **II.** O retido é calculado, e não acumulado | `repartirRetido`, em `regras.ts`: é sempre a conta inteira (o que a marca disse, menos o que a pessoa digitou), limitada ao que ainda está livre. Desfeita a marca com volta, o retido volta ao de antes. Com outra marca já ligada à baixa, `decidir_retido` recusa "nunca entrou": é o que o provedor diz agora, e a saída é desfazer a marca no painel dele |
+| **III.** Restaurar um estado anterior não cria de novo o que já se usou | Trocar "mesmo" por "outro" sem mudança de valor deixa a sobra onde está (livre, separada, abatida ou devolvida), e o evento diz quanto já tinha sido usado. Com mudança de valor, passa por `partesLivres`, que recusa se alguma parte já foi usada |
+
+| Item | O que foi feito |
+|---|---|
+| O próximo aviso nunca chega | O aviso de marca desfeita, e o de boleto pago e devolvido, dizem quanto a cobrança com acordo ou perda tem como pago sem dinheiro, e não só "decida como cobrar" |
+| `decidir_retido` com o retido igual ao recebimento inteiro (`valor` 0) | Não se alcança: a baixa digitada vale mais que zero, e o retido é só o que passa dela. Há uma recusa explícita, para nunca chegar ao banco e virar erro 500 |
+| 4. O cartão do sistema mostrava uma coisa e mandava outra | Antes de aprovar, com ou sem edição, a API refaz o cartão a partir do comando assinado, sem gravar nada (`conferirCartaoDoSistema`). O comando não pode ter nada além da operação e de um argumento; a `entrada`, que a tela mostra e a edição usa, tem de ser idêntica a esse argumento; o cliente e o setor têm de ser os dele; e o resumo é comparado inteiro, **com os valores**. Diferente, recusa. Se só o valor mudou desde o pedido, o cartão é cancelado e nasce outro, com o valor de agora (`VERSAO_DESATUALIZADA`, com o id do novo em `detalhes.cartao_novo`), e o passo da régua passa a esperar o novo |
+
+**Exemplo da regra I.** Cobrança de R$ 1.000,00, baixa de R$ 500,00, marca de R$ 300,00 respondida "outro", perda do resto, e o boleto de R$ 1.000,00 pago:
+
+| Resposta | Cobrança tem como pago | Crédito | Caixa |
+|---|---|---|---|
+| ainda sem resposta | R$ 800,00 | 0 | R$ 500,00, e o mês não fecha |
+| "mesmo": a baixa era parte do boleto | R$ 800,00 | R$ 200,00 | R$ 1.000,00 |
+| "outro": são dois pagamentos | R$ 800,00 | R$ 700,00 | R$ 1.500,00 |
+
+**O que a chave do sistema ainda permite.** Quem a tiver pode pedir um cartão verdadeiro, com o texto que quiser, para uma cobrança que existe. A pessoa lê exatamente esse texto, o valor e o cliente antes de aprovar. E o `app_worker`, que envia mensagens, continua podendo gravar uma mensagem sem cartão: isso é permissão do banco, não do cartão.
+
+**O modelo escondia dois defeitos.** Dois ajustes meus da rodada anterior mudavam o valor esperado para o que o sistema tinha. No código anterior, com o modelo de antes deles, os seis roteiros apontados (58004/128, 58005/77, 58005/175, 58009/143, 912/56 e 916/144) falham em M10; com os ajustes, cinco dos seis passavam. Os ajustes saíram. No código de agora, os seis passam nas três versões do modelo (antes dos ajustes, no meio e com eles).
+
+- O esperado de cada baixa é o que a pessoa escreveu ou o que o provedor disse no roteiro, e não o que o sistema guardou.
+- M13: nenhuma baixa some, e o que o provedor diz da primeira cobrança está num recebimento só.
+- M14: o retido de cada baixa é o que a marca somou ao que a pessoa escreveu, até o que está livre; e zero em tudo o mais.
+- M12: a contestação que o cliente vê é a que ele fez.
+- Passos novos: trocar a resposta (nos dois sentidos), baixa no acordo, contestar, substituir a cobrança, e o dia do pagamento sorteado, perto ou longe da baixa.
+
+NUMEROS_AQUI

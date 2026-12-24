@@ -170,6 +170,11 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     )
   }
 
+  if (aprovar && c.pedido_por_tipo === 'sistema') {
+    const novo = await conferirCartaoDoSistema(tx, s, c, a)
+    if (novo) return novo
+  }
+
   // Edição antes de aprovar: só o que a ferramenta (tipada ou do catálogo) declara em `editaveis`, conferido antes de tudo.
   // Pedido de ferramenta tipada: a entrada nova passa pelo esquema dela. Pedido de operação: só os campos que
   // já existem no objeto principal do comando (o que o cartão mostra), e a operação limpa e valida os
@@ -208,7 +213,6 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const alvo = alvoDaAcao(bs, String(c.ferramenta), e as ErroAprovacao | null)
     if (canonizar(soAlvo(alvo)) !== canonizar(soAlvo(a.alvo))) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: 'argumentos_editados', mensagem: 'A correção levaria o pedido para outro setor ou cliente: recuse e peça de novo.' })
   }
-  if (aprovar && c.pedido_por_tipo === 'sistema') await exigirResumoDaRegra(tx, s, c, a)
   const statusFinal = !aprovar ? 'recusado' : diferenca ? 'editado_e_aprovado' : 'aprovado'
 
   // 1. Aprovar: executa o comando guardado como o integrante, com a ferramenta do cartão liberada.
@@ -243,19 +247,41 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
 }
 
 /**
- * O cartão do sistema mostra o que vai sair? O resumo é o que a regra da operação escreve, nunca o que quem pediu quis dizer: a
- * operação para de novo na alçada, sem gravar nada, e o texto tem de ser o mesmo. Só os valores podem ter mudado desde o pedido.
+ * O cartão do sistema mostra o que vai sair? Tudo o que ele guarda se refaz a partir da operação assinada: a operação para de novo
+ * na alçada, sem gravar nada, e o comando, a entrada que a tela mostra e se edita, o cliente e o resumo têm de ser os mesmos. Se só
+ * o valor mudou desde o pedido, este cartão é cancelado e nasce outro, com o resumo de agora: ninguém aprova um valor que não leu.
  */
-async function exigirResumoDaRegra(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, a: ArgumentosDoCartao) {
-  const semValores = (x: unknown) => String(x).replace(/R\$\s?[\d.,]*\d/g, 'R$')
-  const p = a.comando.tipo === 'operacao' ? pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, a.comando.argumentos[0], 'Financeiro') : null
-  const e = p && (await rodar(tx, new BancoServidor(s.claims.escritorio_id), p).then(() => null, (x: unknown) => x))
+async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, a: ArgumentosDoCartao): Promise<Resultado | null> {
+  const outro = (oque: string) => {
+    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_COM_OUTRO_RESUMO', oque, escritorio_id: s.claims.escritorio_id, cartao_id: c.id }))
+    return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O resumo deste cartão não é o do que ele faria agora: não executo. Recuse, e siga pela própria cobrança.' })
+  }
+  if (a.comando.tipo !== 'operacao') throw outro('comando')
+  const p = pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, a.comando.argumentos[0], 'Financeiro')
+  if (canonizar(a.comando) !== canonizar(p.comando) || a.rotulo !== p.rotulo) throw outro('comando')
+  if (canonizar(a.entrada) !== canonizar(a.comando.argumentos[0])) throw outro('entrada')
+  const bs = new BancoServidor(s.claims.escritorio_id)
+  const e = await rodar(tx, bs, p).then(() => null, (x: unknown) => x)
   // Recusada pela regra (paga, em pausa): a decisão diz o porquê, como sempre.
   if (e && !(e instanceof ErroAprovacao)) throw e
-  if (!(e instanceof ErroAlcada) || semValores(e.resumo) !== semValores(c.resumo_humano)) {
-    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_COM_OUTRO_RESUMO', escritorio_id: s.claims.escritorio_id, cartao_id: c.id }))
-    throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O resumo deste cartão não é o do que ele faria agora: não executo. Recuse, e siga pela própria cobrança.' })
-  }
+  if (!(e instanceof ErroAlcada) || e.ferramenta !== c.ferramenta) throw outro('operacao')
+  if (canonizar(soAlvo(alvoDaAcao(bs, e.ferramenta, e))) !== canonizar(soAlvo(a.alvo))) throw outro('alvo')
+  if (e.resumo === c.resumo_humano) return null
+  const semValores = (x: unknown) => String(x).replace(/R\$\s?[\d.,]*\d/g, 'R$')
+  if (semValores(e.resumo) !== semValores(c.resumo_humano)) throw outro('resumo')
+  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = 'Cancelado ao aprovar: o valor mudou desde o pedido.' where id = ${c.id}`)
+  const r = await pedirAprovacao(tx, p, e)
+  const novo = (r.corpo as { cartao_id: string }).cartao_id
+  // O passo da régua que esperava este cartão espera o novo.
+  await tx`update passo_regua set cartao_id = ${novo} where cartao_id = ${c.id} and situacao = 'cartao'`
+  return erroComCommit(
+    new ErroApi('VERSAO_DESATUALIZADA', {
+      campo: 'cartao_id',
+      mensagem: 'O valor mudou desde o pedido. Este cartão foi cancelado, e nasceu outro com o valor de agora: leia e decida o novo.',
+      acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada: { cartao_id: novo, decisao: 'aprovado' } },
+      detalhes: { cartao_novo: novo },
+    }),
+  )
 }
 
 /** A resposta da decisão: quem decide vê o mesmo que veria na tela, e é o que fica guardado para o segundo clique. */
