@@ -7,6 +7,7 @@
  * a captura ao vivo grava no dia da demonstração com a hora do relógio.
  */
 
+import { comMilhar } from '@/lib/plural'
 export const HOJE_TS = '2026-11-18'
 export const FUSO = 'America/Sao_Paulo'
 const OFFSET = '-03:00'
@@ -51,7 +52,7 @@ export const somaMin = (xs: { inicio: string; fim?: string | null }[]) => xs.red
 export const fmtH = (m: number) => {
   const h = Math.floor(m / 60)
   const r = Math.round(m % 60)
-  return h ? `${h}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
+  return h ? `${comMilhar(h)}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
 }
 /** Horas com uma casa ("31,5 h"); de mil em diante, inteiras ("19.997 h"). */
 export const fmtHoras = (m: number) => `${(m / 60).toLocaleString('pt-BR', { maximumFractionDigits: m >= 60_000 ? 0 : 1 })} h`

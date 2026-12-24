@@ -1,4 +1,4 @@
-import { concorda, plural } from '@/lib/plural'
+import { comMilhar, concorda, plural } from '@/lib/plural'
 import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 // S06b · Lançamento manual de tempo, ao lado da captura automática: formulário, cronômetro,
@@ -101,7 +101,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
     executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
   }
   const opcoesAtividade = [
-    ...tempos.map((t) => ({ valor: `tp:${t.id}`, rotulo: `${t.nome} · ${t.minutos} min (padrão do escritório)` })),
+    ...tempos.map((t) => ({ valor: `tp:${t.id}`, rotulo: `${t.nome} · ${comMilhar(t.minutos)} min (padrão do escritório)` })),
     ...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` })),
     ...atividadesInternas.map((a) => ({ valor: a.id, rotulo: `${a.rotulo} (interno)` })),
   ]
@@ -153,7 +153,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
             {(id) => <CampoTexto id={id} tipo="time" valor={fim} onMudar={setFim} />}
           </Campo>
         ) : (
-          <Campo rotulo="Duração (min)" ajuda={tp ? `Padrão do escritório: ${tp.minutos} min.` : undefined}>
+          <Campo rotulo="Duração (min)" ajuda={tp ? `Padrão do escritório: ${comMilhar(tp.minutos)} min.` : undefined}>
             {(id) => <CampoTexto id={id} tipo="number" valor={duracao} onMudar={setDuracao} className="tabular-nums" />}
           </Campo>
         )}

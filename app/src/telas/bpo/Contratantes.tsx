@@ -23,7 +23,7 @@ import { BlocoAssinatura, margemPorDepto, nomeUnidade, qtdUnidade } from './Gest
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { concorda, faltam, semPlural } from '@/lib/plural'
+import { comMilhar, concorda, faltam, semPlural } from '@/lib/plural'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 const rotuloModoContato: Record<Subinquilino['modo_contato'], string> = { invisivel: 'invisível (o cliente final não vê o BPO)', marca: 'com a marca do contratante', direto: 'direto (o BPO fala em nome próprio)' }
@@ -1034,7 +1034,7 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate font-medium" title={c.nome}>{c.nome}</span>
                   <span className="text-muted-foreground text-xs tabular-nums">
-                    {c.horas_mes} h · {brl(c.honorario_mes)}
+                    {comMilhar(c.horas_mes)} h · {brl(c.honorario_mes)}
                   </span>
                   <span className={cn('w-12 text-right tabular-nums', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>{margemTexto(c)}</span>
                 </span>

@@ -20,7 +20,7 @@ import { Entrada, GavetaLarga, Secao } from '@/telas/tarefas/pecas'
 import { bloqueio, bloqueiosDaMudanca, gerarTrilha, gravarTrilha, lerTrilha, moldes, moldeSugerido, mudarEstado, nomeSetor, rotuloCiclo, useTrilha, type EstadoTrilha, type IdMolde } from './modelo'
 import { EscolhaCurta } from '../ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * Trilha de implantação (S04-T07) e de saída e baixa (S04-T08), por cima do
@@ -373,7 +373,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
       <div className="grid gap-5 md:grid-cols-2">
         <Secao titulo="Custo da entrada">
           <p className="text-sm">
-            <span className="tabular-nums">{horasFeitas.toFixed(1)} h</span> registradas · <span className="tabular-nums">{m.horas} h</span> previstas (molde) · agente <span className="tabular-nums">{agente.toFixed(1)} h</span>
+            <span className="tabular-nums">{comMilhar(Math.round(horasFeitas * 10) / 10)} h</span> registradas · <span className="tabular-nums">{comMilhar(m.horas)} h</span> previstas (molde) · agente <span className="tabular-nums">{comMilhar(Math.round(agente * 10) / 10)} h</span>
           </p>
         </Secao>
         <Secao titulo="Captura retroativa e pasta antiga">

@@ -4,7 +4,7 @@ import type { BpoDocumento, BpoItemFila, BpoTransacao, Evento } from '@/nucleo/m
 import { useTabela } from '@/nucleo/react'
 import type { RascunhoGerencial } from '@/nucleo/repositorios/s08b-operacao'
 import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, hora, type EmpresaVista } from '../dados'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * S08b · Leitura da operação do BPO para a Fila e as Rotinas: há quanto tempo
@@ -23,7 +23,7 @@ export const rotuloCanal: Record<string, string> = { whatsapp: 'WhatsApp', app: 
 const MS_H = 36e5
 /** Horas entre duas datas da demonstração (o "agora" é 18/11 com a hora do relógio). */
 export const horasDesde = (iso?: string | null) => (iso ? Math.max(0, (Date.parse(agoraBpo()) - Date.parse(iso)) / MS_H) : 0)
-export const textoHoras = (h: number) => (h < 1 ? 'menos de 1 h' : h < 48 ? `${Math.round(h)} h` : `${plural(Math.round(h / 24), 'dia', 'dias')}`)
+export const textoHoras = (h: number) => (h < 1 ? 'menos de 1 h' : h < 48 ? `${comMilhar(Math.round(h))} h` : `${plural(Math.round(h / 24), 'dia', 'dias')}`)
 
 /** O último "passar a bola" de cada item, montado uma vez por lista de eventos (a Fila pergunta por item, várias vezes). */
 const passagens = new WeakMap<Evento[], Map<string, Evento>>()

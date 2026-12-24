@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, TextoFixo } from '@/components/ui/formulario'
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -145,7 +145,7 @@ function CartaoLead({ lead: l, onClick, className }: { lead: Lead; onClick?: () 
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.nome}</span>
         {l.prazoMin != null && (
           <span className={cn('shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums', l.prazoMin < 0 ? 'bg-destructive/12 text-foreground' : 'bg-warning/15')}>
-            {l.prazoMin < 0 ? `−${-l.prazoMin} min` : `${l.prazoMin} min`}
+            {l.prazoMin < 0 ? `−${comMilhar(-l.prazoMin)} min` : `${comMilhar(l.prazoMin)} min`}
           </span>
         )}
       </span>

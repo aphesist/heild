@@ -785,7 +785,7 @@ function detectar(opcoes) {
 
   // Inteiro de quatro algarismos ou mais sem o ponto do milhar: "2466 lançamentos". Fica de fora o que é nome, e não
   // quantidade: ano, documento, código, telefone, CEP (lista fechada, pela palavra antes ou pela letra de código).
-  const SEM_PONTO = /(?<![\d.,/\-–:#+()\p{L}*•]|[+#] |\d )\d{4,}(?![\d./\-–:\p{L}*•]|,\d| \d)/gu
+  const SEM_PONTO = /(?<![\d.,/\-–:#+()_\p{L}*•]|[+#] |\d )\d{4,}(?![\d./\-–:_\p{L}*•]|,\d| \d)/gu
   const NUMERO_E_NOME = /(?:nº|n\.º|no|nf|nfs?-e|nfc-e|ct-e|mdf-e|nota|notas|protocolo|série|cep|cnae|cnpj|cpf|crc|oab|cst|csosn|cfop|ncm|cbo|rubrica|darf|receita|código|códigos|cod|ramal|conta|agência|ag|cc|recibo|chave|lote|pedido|final|porta|inscrição|matrícula|norma|lei|decreto|portaria|instrução|in|convênio|artigo|tabela|evento|s|r|id|nsu|nire|intimação|notificação|ofício|auto|versão|registro|boleto|fatura|documento|processo|tarefa|banco|em|de|desde|até|ano|e|janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s*$/iu
   const doc = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   while (doc.nextNode()) {

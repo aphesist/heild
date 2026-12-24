@@ -21,6 +21,7 @@ import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './
 import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtensao } from './configuracao'
 import { agrupar, confiancaDaLinha, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
 import { Amostra, Barras, ColunasEmpilhadas, Legenda, LinhaDoDia, Pergunta } from './graficos'
+import { comMilhar } from '@/lib/plural'
 
 /** O dia é a lista principal da tela: cabe um dia cheio; além disso, "Ver todos". */
 const TETO_DIA = 24
@@ -437,7 +438,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                           <TextoLinha className="flex-1">
                             {p.portal} <span className="text-muted-foreground">· {p.cliente_id ? ts.nomeCliente(p.cliente_id) : 'sem cliente'}</span>
                           </TextoLinha>
-                          <span className="shrink-0 text-xs tabular-nums">{p.minutos} min</span>
+                          <span className="shrink-0 text-xs tabular-nums">{comMilhar(p.minutos)} min</span>
                         </div>
                       )}
                     />

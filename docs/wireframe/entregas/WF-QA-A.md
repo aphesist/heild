@@ -272,6 +272,8 @@ Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deix
 
 **Tamanho de arquivo.** Com 15 itens apareceu "1308 KB" em Arquivos. Havia seis contas de tamanho, cada uma de um jeito (a do chat escrevia "1.5 MB", com ponto). Agora é uma só, `src/lib/tamanho.ts`: a partir de 1.000 KB vira MB, com vírgula.
 
+**Horas, minutos e porcentagem.** Com 200 itens e com valores extremos apareciam "1408 de 20224 h", "1440 min" e "−32787%" no Timesheet, no BPO, no Início e no CRM. Horas e minutos passam por `comMilhar`; a porcentagem do Timesheet acima de mil diz "acima de 999%", como já fazia no Financeiro. O detector deixou de ler como número a chave de um texto sem espaço ("…_352611…").
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -393,6 +395,7 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | cerca de 90 telas de todos os módulos | só a frase ao lado de um número e o `<SemQuebra>` em volta do texto; nada de estrutura (seção 11) |
 | `package.json`, `scripts/regra-{concordancia.mjs,siglas.cjs}`, `scripts/lib/{concordancia-tipos.mjs,casos-concordancia/}` (novos) | as duas regras novas no build (seção 11) |
 | `lib/tamanho.ts` (novo), `components/compostos/campo-chat.tsx`, `ambiente/interna.tsx`, `servicos/documentos.ts`, `dados/{arquivos,interna,painel-s03}.ts`, `nucleo/{mapeadores/index,semente/cenarios/arquivos,repositorios/bpo}.ts` | uma conta só para o tamanho de arquivo; `parado` separado de `falta`; "faltam" no histórico (seção 12) |
+| `dados/{timesheet,timesheet-tempo}.ts`, `nucleo/repositorios/{index,s06-timesheet}.ts`, `cliente/mais.tsx`, `telas/crm/{ConversasTela,LeadsTela}.tsx`, `telas/bpo/operacao/dados.ts`, `telas/painel/{societario,trilha/index}.tsx` | horas e minutos com o ponto do milhar; "NFS-e" sem partir (seção 12) |
 | `telas/bpo/{Contratantes,GestaoBpo,PortalConvidado,VisaoBpo,operacao/fila}.tsx`, `telas/financeiro/{CobrancaTela,comum}.tsx`, `telas/crm/numero-unico/ConstrutorFluxo.tsx`, `telas/PainelTela.tsx` | só a frase (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |

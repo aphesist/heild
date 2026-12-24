@@ -63,7 +63,7 @@ import { AvisoForaDoAr, ConversaAnterior, FaixaNumero, GavetaTransferir, rotuloN
 import { nomeDeQuemFala } from './numero-unico/triagem'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { agoraCrm, hojeCrm, horaDoCrm } from './numero-unico/relogio'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas' | 'fluxo'
 
@@ -97,11 +97,11 @@ function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
     texto = c.prazoTexto ?? 'pausado'
     icone = <HourglassIcon className="size-3" />
   } else if (c.prazoMin < 0) {
-    texto = compacto ? `−${-c.prazoMin} min` : `estourou há ${-c.prazoMin} min`
+    texto = compacto ? `−${comMilhar(-c.prazoMin)} min` : `estourou há ${comMilhar(-c.prazoMin)} min`
     classe = 'bg-destructive/12 text-foreground'
     icone = <WarningIcon weight="fill" className="size-3" />
   } else {
-    texto = c.prazoMin < 60 ? `${c.prazoMin} min` : `${Math.floor(c.prazoMin / 60)} h`
+    texto = c.prazoMin < 60 ? `${comMilhar(c.prazoMin)} min` : `${comMilhar(Math.floor(c.prazoMin / 60))} h`
     if (c.prazoMin <= 15) classe = 'bg-warning/15 text-foreground'
   }
   return (

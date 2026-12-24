@@ -8,7 +8,7 @@ import { bibliotecaPassos } from './dados'
 import { useAssinaturas, usePedidosExtra } from './estado'
 import { Bloco, Chip, Chips, TituloTela } from './pecas'
 import { useServicos } from './servicos'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** "Mais" do menu inferior: o resto do app, só o que o papel vê. */
 export function Mais({ ctx, onSair }: { ctx: Ctx; onSair: () => void }) {
@@ -71,7 +71,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
       <div className="flex flex-col gap-3">
         <TituloTela voltar={() => ctx.ir('passos')}>{aberto.titulo}</TituloTela>
         <p className="text-muted-foreground text-xs">
-          {aberto.assunto} · {aberto.minutos} min · publicado pelo escritório em {aberto.publicadoEm}
+          {aberto.assunto} · {comMilhar(aberto.minutos)} min · publicado pelo escritório em {aberto.publicadoEm}
         </p>
         {aberto.video && (
           <div className="bg-sunken flex items-center gap-2 rounded-lg px-3 py-3 text-sm">
@@ -117,7 +117,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
             <span className="min-w-0 flex-1">
               <span className="block">{p.titulo}</span>
               <span className="text-muted-foreground block text-xs">
-                {p.assunto} · {p.minutos} min{p.video ? ' · com vídeo' : ''}
+                {p.assunto} · {comMilhar(p.minutos)} min{p.video ? ' · com vídeo' : ''}
               </span>
             </span>
             <CaretRightIcon className="text-muted-foreground size-4" />

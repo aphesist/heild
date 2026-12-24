@@ -27,7 +27,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { comArtigo, plural, semPlural } from '@/lib/plural'
+import { comArtigo, comMilhar, plural, semPlural } from '@/lib/plural'
 
 const ordemPrazo = (p?: string) => {
   const m = p?.match(/^(\d{2})\/(\d{2})/)
@@ -197,7 +197,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
     ind('ind-hoje', 'Vencem hoje', CalendarBlankIcon, String(hoje.length), hoje.map((t) => t.codigo).join(', ') || 'nada vence hoje', undefined, () => irObrigacoes()),
     ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
     ind('ind-conversas', 'Conversas sem resposta', PaperPlaneTiltIcon, String(semResposta.length), semResposta[0] ? `a mais antiga: ${semResposta[0].pessoa.nome}` : 'tudo respondido', semResposta.length ? 'atencao' : 'bom', () => nav.irPara({ modulo: 'crm', aba: 'conversas' })),
-    ind('ind-horas', 'Horas da semana', TimerIcon, `${Math.round(horasSemana)}h`, `${Math.round(horasEstimadas)}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
+    ind('ind-horas', 'Horas da semana', TimerIcon, `${comMilhar(Math.round(horasSemana))}h`, `${Math.round(horasEstimadas)}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
     {
       id: 'medidor',
       titulo: 'Obrigações do mês',
@@ -399,7 +399,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                       {c.cliente ?? 'lead'} · {rotuloSetorCurto[c.setor]} · {c.responsavel ?? 'sem responsável'}
                     </TextoLinha>
                   </span>
-                  <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive-text' : 'text-warning-text')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${-c.prazoMin} min` : `${c.prazoMin} min`}</span>
+                  <span className={cn('shrink-0 text-xs font-medium', c.prazoMin !== null && c.prazoMin < 0 ? 'text-destructive-text' : 'text-warning-text')}>{c.prazoMin === null ? 'pausado' : c.prazoMin < 0 ? `estourou ${comMilhar(-c.prazoMin)} min` : `${comMilhar(c.prazoMin)} min`}</span>
                 </button>
               </li>
             ))}

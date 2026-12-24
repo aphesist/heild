@@ -6,6 +6,7 @@ import { fmtH, hm, minDoDia } from '@/dados/timesheet-tempo'
 import { confiancaDaLinha, rotuloConfianca, type ConfiancaVisual, type LinhaDia } from './dados'
 
 import { cn } from '@/lib/utils'
+import { comMilhar } from '@/lib/plural'
 
 type Confianca = ConfiancaVisual
 
@@ -128,7 +129,7 @@ export function LinhaDoDia({ linhas, agente, onAbrir, rotulo }: { linhas: LinhaD
       {agente && agente.length > 0 && (
         <div className="relative h-3 overflow-hidden rounded-full" aria-label="Trabalho dos integrantes (série separada)">
           {agente.map((a, i) => (
-            <Tooltip key={`${a.inicio}-${i}`} conteudo={`agente · ${hm(a.inicio)} · ${a.texto} · ${a.minutos} min de máquina`}>
+            <Tooltip key={`${a.inicio}-${i}`} conteudo={`agente · ${hm(a.inicio)} · ${a.texto} · ${comMilhar(a.minutos)} min de máquina`}>
               <span className="absolute inset-y-0 rounded-full" style={{ left: `${pos(minDoDia(a.inicio))}%`, width: `max(6px, ${(a.minutos / total) * 100}%)`, background: a.cor }} />
             </Tooltip>
           ))}
@@ -150,7 +151,7 @@ type Pilha = { rotulo: string; partes: { c: Confianca; v: number }[] }
 /** Barras verticais empilhadas por confiança (ex.: horas por dia). */
 export function ColunasEmpilhadas({ dados, unidade = 'min', altura = 150, onClicar }: { dados: Pilha[]; unidade?: 'min' | 'h' | '%'; altura?: number; onClicar?: (rotulo: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => d.partes.reduce((s, p) => s + p.v, 0)))
-  const fmt = (v: number) => (unidade === 'min' ? fmtH(v) : unidade === '%' ? `${Math.round(v)}%` : `${Math.round(v)} h`)
+  const fmt = (v: number) => (unidade === 'min' ? fmtH(v) : unidade === '%' ? `${Math.round(v)}%` : `${comMilhar(Math.round(v))} h`)
   return (
     <div className="flex items-end gap-3" style={{ height: altura + 36 }}>
       {dados.map((d) => {
@@ -352,8 +353,8 @@ export function Capacidade({ dados }: { dados: { id?: string; nome: string; usad
             </span>
             <span className="text-right text-xs tabular-nums">
               <span className={cn('font-medium', acima && 'text-warning-text')}>{pct}%</span>
-              <span className="text-muted-foreground"> · {d.usadas}/{d.disponivel} h</span>
-              {d.ausencia > 0 && <span className="text-muted-foreground block">−{d.ausencia} h de ausência</span>}
+              <span className="text-muted-foreground"> · {d.usadas}/{comMilhar(d.disponivel)} h</span>
+              {d.ausencia > 0 && <span className="text-muted-foreground block">−{comMilhar(d.ausencia)} h de ausência</span>}
             </span>
           </div>
         )

@@ -11,6 +11,7 @@ import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './
 import { CustoHora } from './configuracao'
 import { brl, pctTxt, rentabilidadeDe, serieMargem, useTimesheet } from './dados'
 import { Barras, Divergente, Linha12, Pergunta } from './graficos'
+import { comMilhar } from '@/lib/plural'
 
 /**
  * Timesheet › Rentabilidade (05, 8.4; Administrador e Gestor com Gestão ou
@@ -118,7 +119,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Caixa>
                   <Pergunta acao={<span className="text-muted-foreground text-xs">clique num cliente para ver o detalhe</span>}>Quais clientes dão prejuízo?</Pergunta>
                   <Divergente
-                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
+                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${comMilhar(l.horas)} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}
                   />
@@ -127,7 +128,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                       Sem contrato estruturado (honorário não informado, margem em branco):{' '}
                       {semContrato
                         .slice(0, 5)
-                        .map((l) => `${l.nome}, ${String(l.horas).replace('.', ',')} h`)
+                        .map((l) => `${l.nome}, ${comMilhar(l.horas)} h`)
                         .join('; ')}
                       {semContrato.length > 5 && ` e mais ${semContrato.length - 5}`}.
                     </p>
@@ -160,7 +161,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         <div className="grid grid-cols-3 gap-3 border-t pt-3">
                           <Numero valor={pctTxt(pontos.reduce((s, p) => s + p.pct!, 0) / pontos.length)} rotulo="margem média em 12 meses" />
                           <Numero valor={pctTxt(Math.min(...pontos.map((p) => p.pct!)))} rotulo={`pior mês (${mesesPt[Number(pontos.find((p) => p.pct === Math.min(...pontos.map((x) => x.pct!)))!.competencia.slice(5)) - 1].slice(0, 3)})`} />
-                          <Numero valor={`${String(escolhido.horas).replace('.', ',')} h`} rotulo={`horas em ${mesesPt[Number(competencia.slice(5)) - 1]}`} />
+                          <Numero valor={`${comMilhar(escolhido.horas)} h`} rotulo={`horas em ${mesesPt[Number(competencia.slice(5)) - 1]}`} />
                         </div>
                       )}
                     </Caixa>
@@ -178,7 +179,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         </Pergunta>
                         <dl className="grid grid-cols-2 gap-2 text-sm lg:max-xl:grid-cols-4">
                           {[
-                            ['Horas × custo-hora', admin && escolhido.custoHora ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(escolhido.custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
+                            ['Horas × custo-hora', admin && escolhido.custoHora ? `${comMilhar(escolhido.horas)} h × ${brl(escolhido.custoHora)}` : `${comMilhar(escolhido.horas)} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],
                             ['Custo do período', brl(escolhido.custo)],
                             ['Honorário', escolhido.honorario != null ? brl(escolhido.honorario) : 'não informado'],
@@ -189,8 +190,8 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                             </div>
                           ))}
                         </dl>
-                        {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{String(escolhido.horasExtra).replace('.', ',')} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
-                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
+                        {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{comMilhar(escolhido.horasExtra)} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
+                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {comMilhar(escolhido.horasEstimadas)} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
                       </Caixa>
                       <Caixa>
                         <Pergunta>Em que setores foram as horas?</Pergunta>

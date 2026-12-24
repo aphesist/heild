@@ -6,7 +6,7 @@ import { ErroRegra } from '../permissoes/autorizar'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita } from './repositorio'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** Configuração do módulo (05, ad. 16), guardada em `escritorio.configuracao.timesheet`. */
 export interface ConfigTimesheet {
@@ -436,7 +436,7 @@ export function itemNaoEraEsta(s: SessaoTrabalho): Omit<ItemConfirmacao, 'id' | 
     fim: s.fim,
     tipo: 'nao_era_esta',
     texto: `"Não era esta": ${s.atividade_id ?? ''} ${s.rotulo} aberta por engano`,
-    pista: `${duracaoMin(s)} min na tarefa errada`,
+    pista: `${comMilhar(duracaoMin(s))} min na tarefa errada`,
     sugestao: null,
     sessao_ref_id: s.id,
     situacao: 'pendente',

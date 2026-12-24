@@ -1,4 +1,4 @@
-import { concorda, semPlural } from '@/lib/plural'
+import { comMilhar, concorda, semPlural } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
@@ -955,12 +955,12 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               </Caixa>
             )}
             <Caixa>
-              <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${Math.round(capSemanal)} h).`}>Carga por semana</TituloBloco>
-              <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${s.total} h`).join('; ')}; capacidade ${Math.round(capSemanal)} h`}>
+              <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${comMilhar(Math.round(capSemanal))} h).`}>Carga por semana</TituloBloco>
+              <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${comMilhar(s.total)} h`).join('; ')}; capacidade ${comMilhar(Math.round(capSemanal))} h`}>
                 <span className="border-destructive/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${(capSemanal / maxSemana) * 100 * 0.78 + 18}px` }} aria-hidden />
                 {semanas.map((s) => (
                   <div key={s.rotulo} className="flex flex-1 flex-col items-center gap-1">
-                    <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{s.total} h</span>
+                    <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{comMilhar(s.total)} h</span>
                     <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
                       {pessoas.map((p, i) => (
                         <span key={p} title={`${p}: ${Math.round(s.porPessoa[p])} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
@@ -1069,7 +1069,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                         <li key={c.id} className="flex flex-col gap-1 py-2.5">
                           <span className="flex items-center gap-2">
                             <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                            <span className="text-muted-foreground text-xs tabular-nums">{c.horas_mes} h</span>
+                            <span className="text-muted-foreground text-xs tabular-nums">{comMilhar(c.horas_mes)} h</span>
                             <span className={cn('min-w-12 whitespace-nowrap text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{pct(c.margem)}</span>
                           </span>
                           <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">

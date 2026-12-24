@@ -124,7 +124,8 @@ export interface LinhaRent {
 }
 
 export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
-export const pctTxt = (v: number) => `${Math.round(v)}%`.replace('-', '−')
+/** Porcentagem inteira; acima de mil, só a ordem de grandeza, como no Financeiro. */
+export const pctTxt = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${Math.round(v)}%`.replace('-', '−'))
 
 /* ---------- Hook principal ---------- */
 

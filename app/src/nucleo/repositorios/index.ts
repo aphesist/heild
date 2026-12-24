@@ -9,6 +9,7 @@ import { reposFinanceiro } from './financeiro'
 import { regraDaConta, RepositorioContas } from './regras-conta'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
+import { comMilhar } from '@/lib/plural'
 
 export * from './contexto'
 export { anotando, desfazerAgora, devolverPreferencia, devolverTodas, exigirVolta, type Devolver, type OpcoesDesfazer } from './desfazer'
@@ -205,7 +206,7 @@ export const repos = {
   ausencias: new Repositorio(b, regras({ tabela: 'ausencia', prefixo: 'au', artigo: 'a ausência de', ferramentas: { criar: 'ausencia.registrar', atualizar: 'ausencia.registrar', arquivar: 'ausencia.registrar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Ausência registrada não se apaga: cancele (fica no histórico).', rotulo: (r) => String(r.extras?.pessoa_nome ?? r.usuario_id), validar: (r) => (!r.inicio || !r.fim ? 'Informe o início e o fim.' : r.fim < r.inicio ? 'O fim é antes do início.' : null) })),
   custosHora: new Repositorio(b, regras({ tabela: 'custo_hora', prefixo: 'ch', artigo: 'o custo-hora', ferramentas: { criar: 'custo_hora.definir', atualizar: 'custo_hora.definir' }, exclusao: 'proibida', motivoExclusaoProibida: 'Custo-hora é versionado: defina um novo.', rotulo: (r) => `${r.competencia} · R$ ${r.valor}/h`, validar: (r) => (r.valor > 0 ? null : 'O custo-hora precisa ser maior que zero.') })),
   vinculosExtensao: new Repositorio(b, regras({ tabela: 'vinculo_extensao', prefixo: 've', artigo: 'a extensão de', ferramentas: { criar: 'extensao.vincular', atualizar: 'extensao.vincular' }, exclusao: 'proibida', rotulo: (r) => r.usuario_id, linhaDoTempo: false })),
-  pulsos: new Repositorio(b, regras({ tabela: 'pulso_portal', prefixo: 'pp', artigo: 'os pulsos', ferramentas: { criar: 'extensao.pulso', atualizar: 'extensao.pulso' }, exclusao: 'proibida', rotulo: (r) => `${r.portal} · ${r.minutos} min`, semEvento: true })),
+  pulsos: new Repositorio(b, regras({ tabela: 'pulso_portal', prefixo: 'pp', artigo: 'os pulsos', ferramentas: { criar: 'extensao.pulso', atualizar: 'extensao.pulso' }, exclusao: 'proibida', rotulo: (r) => `${r.portal} · ${comMilhar(r.minutos)} min`, semEvento: true })),
   portaisExtensao: new Repositorio(b, regras({ tabela: 'portal_extensao', prefixo: 'px', artigo: 'o portal', ferramentas: { criar: 'extensao.portal.pedir', atualizar: 'extensao.portal.configurar' }, exclusao: 'proibida', rotulo: (r) => r.portal, validar: (r) => (!r.portal.trim() ? 'Informe o portal.' : !/\./.test(r.dominio) ? 'Domínio inválido.' : null) })),
   conectoresCore: new Repositorio(b, regras({ tabela: 'conector_core', prefixo: 'cn', artigo: 'o conector', ferramentas: { criar: 'core.conectar', atualizar: 'core.conectar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conector não se apaga: desconecte.', rotulo: (r) => r.core })),
   equivalencias: new Repositorio(b, regras({ tabela: 'equivalencia_core', prefixo: 'eq', artigo: 'a equivalência', ferramentas: { criar: 'core.equivalencia', atualizar: 'core.equivalencia' }, exclusao: 'proibida', rotulo: (r) => `"${r.core_tipo_tarefa}"` })),

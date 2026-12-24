@@ -22,7 +22,7 @@ import { Caixa, CabecalhoTs, Numero, TimesheetVazio, usePacote } from './comum'
 import { ConectarCore, MapasCore } from './configuracao'
 import { agrupar, cargaPrevista, diasAusente, doPacote, HORAS_DIA, humana, linhaDoDia, nomeSetor, registrada, resumoDe, rotuloConfianca, rotuloOrigem, useTimesheet, vale, type Ts } from './dados'
 import { Amostra, Barras, Capacidade, ColunasEmpilhadas, Legenda, LinhasEmpilhadas, Pergunta } from './graficos'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Periodo = 'semana' | 'mes' | 'anterior'
 /** Quantas linhas cada bloco mostra antes do "Ver todos". */
@@ -240,7 +240,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
             <Numero valor={minTotal + semMin ? `${Math.round((minAuto / (minTotal + semMin)) * 100)}%` : '—'} rotulo="cobertura automática" detalhe={`meta do escritório: ${ts.cfg.meta_cobertura}%`} />
             <Numero valor={itensPeriodo.length ? `${Math.round((confirmados / itensPeriodo.length) * 100)}%` : '—'} rotulo="itens confirmados" />
             <Numero valor={minTotal + semMin ? `${Math.round((semMin / (minTotal + semMin)) * 100)}%` : '—'} rotulo="sem classificação" />
-            <Numero valor={disponivel ? `${Math.round((minTotal / 60 / disponivel) * 100)}%` : '—'} rotulo="da capacidade" detalhe={`${Math.round(minTotal / 60)} de ${disponivel} h · agentes ${fmtH(agentes.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina`} />
+            <Numero valor={disponivel ? `${Math.round((minTotal / 60 / disponivel) * 100)}%` : '—'} rotulo="da capacidade" detalhe={`${comMilhar(Math.round(minTotal / 60))} de ${comMilhar(disponivel)} h · agentes ${fmtH(agentes.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina`} />
           </div>
         </Caixa>
 
@@ -642,12 +642,12 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                           <td className="py-2 pr-2">
                             {c.atividade_id} · {c.rotulo}
                           </td>
-                          <td className="py-2 pr-2 text-right tabular-nums">{c.catalogo_min} min</td>
-                          <td className={cn('py-2 pr-2 text-right tabular-nums', Math.abs(c.mediana_min - c.catalogo_min) / c.catalogo_min > 0.3 && 'font-medium')}>{c.mediana_min} min</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">{comMilhar(c.catalogo_min)} min</td>
+                          <td className={cn('py-2 pr-2 text-right tabular-nums', Math.abs(c.mediana_min - c.catalogo_min) / c.catalogo_min > 0.3 && 'font-medium')}>{comMilhar(c.mediana_min)} min</td>
                           <td className="text-muted-foreground py-2 pr-2 text-right tabular-nums">{c.n}</td>
                           <td className="py-2 text-right">
                             {c.adotada_min ? (
-                              <Badge variant="sucesso">{c.adotada_min} min adotados</Badge>
+                              <Badge variant="sucesso">{comMilhar(c.adotada_min)} min adotados</Badge>
                             ) : admin ? (
                               <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setCalibrando(c)}>
                                 Adotar

@@ -325,7 +325,7 @@ function Acessos({ t }: { t: TamanhoWidget }) {
               <IconeSituacao s={situacaoAcesso[a.situacao]} />
             </td>
             <td className="py-1.5 pr-2">{a.orgao}</td>
-            <td className="text-muted-foreground py-1.5 pr-2">{a.servico}</td>
+            <td className="text-muted-foreground py-1.5 pr-2"><SemQuebra>{a.servico}</SemQuebra></td>
             <td className="py-1.5 pr-2 tabular-nums">{a.validade}</td>
             <td className="py-1.5 text-xs">{a.situacao === 'pedida' ? `pedida · ${plural(a.cobrancas ?? 0, 'cobrança', 'cobranças')}` : a.situacao}</td>
           </tr>

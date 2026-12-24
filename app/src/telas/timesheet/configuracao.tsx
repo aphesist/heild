@@ -17,7 +17,7 @@ import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../painel/ajustes'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
 function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
@@ -762,11 +762,11 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
               <span className="text-right tabular-nums">{brl(total)}</span>
             </div>
           </div>
-          <Campo rotulo="Horas produtivas registradas no mês" ajuda={`Vem do Timesheet (humanas, sem as de agente${horasMedidas ? `; medidas em ${rotuloCompetencia(competencia)}: ${horasMedidas} h` : ''}). Ajuste se faltar alguém.`}>
+          <Campo rotulo="Horas produtivas registradas no mês" ajuda={`Vem do Timesheet (humanas, sem as de agente${horasMedidas ? `; medidas em ${rotuloCompetencia(competencia)}: ${comMilhar(horasMedidas)} h` : ''}). Ajuste se faltar alguém.`}>
             {(id) => <CampoTexto id={id} tipo="number" valor={horas} onMudar={setHoras} className="w-32 tabular-nums" />}
           </Campo>
           <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
-            {brl(total)} ÷ {horas} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
+            {brl(total)} ÷ {comMilhar(horas)} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
           </p>
         </>
       ) : (
