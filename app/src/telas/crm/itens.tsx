@@ -1,5 +1,6 @@
 import { CheckIcon, ChecksIcon, ClockIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { negritoWhatsApp, OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -101,6 +102,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
           <div className="text-sm font-medium">{item.titulo}</div>
           <p className="text-muted-foreground text-xs">{item.detalhe}</p>
         </div>
+        {item.ao_cliente && !item.decidido && <OQueClienteRecebe envio={item.ao_cliente} />}
         {item.decidido ? (
           <Badge variant={item.decidido === item.acoes[0] ? 'sucesso' : 'outline'}>
             {item.decidido === item.acoes[0] && <CheckIcon />} {item.decidido}
@@ -260,9 +262,4 @@ function Farol({ item, onReenviar }: { item: Extract<ItemConversa, { tipo: 'mens
       )}
     </span>
   )
-}
-
-/** *texto* do WhatsApp em negrito (o nome de quem atende sai assim, C2-07). */
-function negritoWhatsApp(texto: string) {
-  return texto.split(/(\*[^*\n]+\*)/g).map((p, i) => (/^\*[^*\n]+\*$/.test(p) ? <strong key={i} className="font-semibold">{p.slice(1, -1)}</strong> : p))
 }

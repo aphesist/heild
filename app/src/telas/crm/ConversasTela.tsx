@@ -39,12 +39,12 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip } from '@/components/ui/tooltip'
 import { equipeCrm, lateralCliente, modelosForaDaJanela, respostasRapidas, rotuloCanal, rotuloSetor, rotuloStatus, type CanalCrm, type ConversaCrm, type ItemConversa } from '@/dados/crm'
-import type { Tarefa } from '@/dados/tipos'
+import type { AoCliente, Tarefa } from '@/dados/tipos'
 import { useMedia } from '@/hooks/useMedia'
 import { TextoFixo } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { IconeCanal, ItemHistorico } from './itens'
+import { IconeCanal, ItemHistorico, textoAtual } from './itens'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePersistente, useLoja, useNavegacao } from '@/ambiente/loja'
 import { useDocumentos } from '@/ambiente/documentos'
@@ -845,13 +845,25 @@ function Conversa({
               key={'id' in i ? i.id : `d${k}`}
               item={i}
               onAbrirAnexo={(nome) => docsConv.abrir(nome, { clienteNome: c.cliente, setor: c.setor, origem: 'conversa', por: `${c.pessoa.nome} (${c.lead ? 'lead' : 'cliente'})` })}
-              onReenviar={remetentePendente ? undefined : (id) =>
-                onAtualizar((x) => {
-                  const m = x.itens.find((i) => i.tipo === 'mensagem' && i.id === id) as Extract<ItemConversa, { tipo: 'mensagem' }> | undefined
-                  const outro = m?.canal === 'email' ? 'WhatsApp' : 'e-mail'
-                  return { ...x, itens: [...x.itens, { tipo: 'cartao', id: `reenv-${id}-${Date.now()}`, hora: hora(), setor: 'gestao_atendimento', titulo: `Reenviar por ${outro}`, detalhe: `${m?.anexos?.map((a) => a.nome).join(', ') || m?.texto?.slice(0, 60) || 'a mensagem'} · para ${x.pessoa.nome}. Nada sai sem você aprovar.`, acoes: ['Reenviar', 'Agora não'] }] }
-                })
-              }
+              onReenviar={remetentePendente ? undefined : (id) => {
+                const m = c.itens.find((i) => i.tipo === 'mensagem' && i.id === id) as Extract<ItemConversa, { tipo: 'mensagem' }> | undefined
+                if (!m) return
+                const canalNovo = m.canal === 'email' ? 'whatsapp' : 'email'
+                const outro = canalNovo === 'whatsapp' ? 'WhatsApp' : 'e-mail'
+                const contato = lojaConv.fichaDe(c.clienteId)?.contatos.find((k) => k.nome === c.pessoa.nome)
+                const endereco = canalNovo === 'email' ? contato?.email : contato?.whatsapp
+                if (!endereco) return lojaConv.toastErro(`${c.pessoa.nome} não tem ${outro} na ficha. Complete e peça de novo.`)
+                const texto = textoAtual(m)
+                // O cartão guarda a mensagem inteira: aprovar manda exatamente o que ele mostra.
+                const ao_cliente: AoCliente = {
+                  para: [c.pessoa.nome, c.cliente].filter(Boolean).join(', '),
+                  canal: canalNovo,
+                  endereco,
+                  texto: `Reenviando ${m.anexos?.length ? 'o documento' : 'a mensagem'} por aqui, ${c.pessoa.nome.split(' ')[0]}.${texto ? `\n\n${texto}` : ''}`,
+                  anexos: m.anexos,
+                }
+                onAtualizar((x) => ({ ...x, itens: [...x.itens, { tipo: 'cartao', id: `reenv-${id}-${Date.now()}`, hora: hora(), setor: 'gestao_atendimento', titulo: `Reenviar por ${outro}`, detalhe: 'Nada sai sem você aprovar.', ao_cliente, acoes: ['Reenviar', 'Agora não'] }] }))
+              }}
               onDecidir={(id, acao) => {
                 let texto = ''
                 if (remetentePendente && (acao === 'Reenviar' || acao === 'Ligar à empresa')) return recusarSemConfirmar()
@@ -872,9 +884,9 @@ function Conversa({
                   }
                 }
                 if (id.startsWith('reenv-') && acao === 'Reenviar') {
-                  const orig = c.itens.find((i) => i.tipo === 'mensagem' && id.startsWith(`reenv-${i.id}-`)) as Extract<ItemConversa, { tipo: 'mensagem' }> | undefined
-                  const canalNovo = orig?.canal === 'email' ? 'whatsapp' : 'email'
-                  onAtualizar((x) => ({ ...x, itens: [...x.itens.map((it) => (it.tipo === 'cartao' && it.id === id ? { ...it, decidido: acao } : it)), { tipo: 'mensagem', id: `rv${Date.now()}`, de: 'atendente', autor: eu, hora: hora(), canal: canalNovo, texto: `Reenviando ${orig?.anexos?.length ? 'o documento' : 'a mensagem'} por aqui, ${x.pessoa.nome.split(' ')[0]}.`, anexos: orig?.anexos, entrega: 'enviada' }] }))
+                  const sai = cartao?.tipo === 'cartao' ? cartao.ao_cliente : undefined
+                  if (!sai) return lojaConv.toastErro('Não saiu: cartão antigo, sem a mensagem. Peça o reenvio de novo.')
+                  onAtualizar((x) => ({ ...x, itens: [...x.itens.map((it) => (it.tipo === 'cartao' && it.id === id ? { ...it, decidido: acao } : it)), { tipo: 'mensagem', id: `rv${Date.now()}`, de: 'atendente', autor: eu, hora: hora(), canal: sai.canal, texto: sai.texto, anexos: sai.anexos, entrega: 'enviada' }] }))
                   return
                 }
                 if (acao.startsWith('Criar') && c.cliente) {

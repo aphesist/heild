@@ -144,7 +144,7 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
       <EnvelopeSimpleIcon key="e" />,
       'E-mail ao cliente voltou (CRM)',
       () => {
-        const c = conversa('cv3')
+        const c = conversa('cv1')
         if (!c) return
         loja.salvarConversa({ ...c, itens: [...c.itens, { tipo: 'mensagem', id: `dv${Date.now()}`, de: 'atendente', autor: eu.nome, hora: hora(), canal: 'email', assunto: 'Guia do ICMS 10/2026', texto: 'Segue a guia do ICMS de outubro.', anexos: [{ nome: 'Guia ICMS 10-2026.pdf', tipo: 'pdf' }], entrega: 'falhou', devolvido: 'caixa do destinatário cheia (o servidor devolveu)' }] })
         loja.toast('O e-mail voltou: a entrega ficou como falha.', { modulo: 'crm', aba: 'conversas', conversa: c.id }, 'Ver')

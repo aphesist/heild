@@ -1912,3 +1912,14 @@ Formato de cada registro:
 - **Impacto no plano:** o servidor deve seguir a mesma regra. Substitui a parte "se foi no mesmo ponto, o Desfazer recusa" da decisão de 23/12.
 - **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`, `hooks/usePreferencia.ts`, `components/widgets/grade.tsx`.
 - **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-CRM · O que chega ao cliente aparece inteiro antes do botão de aprovar
+
+- **Decisão:** todo cartão que manda algo a um cliente mostra, antes dos botões, para quem vai (nome, canal, número ou e-mail), o assunto, a mensagem inteira e cada anexo com nome, tipo e competência. O cartão cresce com o texto: não corta nem rola por dentro. Corrigir um valor muda a mensagem na hora. O que ainda não pode sair (remetente a confirmar, resposta fora da base) aparece sem o "Aprovar", e fica fora do "Aprovar os N".
+- **Por quê:** na conversa a mensagem já aparecia; na central de aprovações, o mesmo cartão só mostrava os valores, e "Aprovar os N" confirmava só com os títulos.
+- **Telas e ações:** central de aprovações (cartão e lote), CRM › Conversas (envio do integrante, reenvio por outro canal), Leads (enviar proposta), Comunicados (rascunho do boletim).
+- **Também mudou:** o reenvio repete a mensagem original, em vez de só avisar que está reenviando; sem o número ou o e-mail na ficha, a tela diz o que falta e não oferece enviar (antes, dizia que tinha enviado). O número digitado no lead novo passa a ser guardado. Lead sem número: proposta, contrato e retomada não saem até completar o WhatsApp, que agora se edita na ficha do lead.
+- **Impacto no plano:** nenhum. Regra da coordenação, igual no servidor.
+- **Arquivos compartilhados:** `dados/tipos.ts` (campo opcional `aoCliente` no cartão), `components/compostos/cartoes-chat.tsx` (mostra o campo e o que falta), `components/compostos/ao-cliente.tsx` (novo) e `ambiente/aprovacoes.tsx` (preenche o campo e o lote).
+- **Outros módulos:** basta preencher `aoCliente` no cartão. A lista dos que ainda não preenchem está em `entregas/WF-CRM.md`.
+- **Situação:** proposta.

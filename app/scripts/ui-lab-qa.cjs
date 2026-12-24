@@ -17,6 +17,7 @@
 //   URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs <pasta-fora-do-git> [opções]
 //     --frente=lab|telas|widgets|ambas|tudo   (padrão: ambas = lab e telas; tudo = as três)
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
+//     --casos=<arquivo.json>     (Lab: só estes casos, [{ ficha, estado, itens, texto, variante, tema, densidade, largura }])
 //     --larguras=390,1440        (padrão: 390,768,1024,1080,1440,1920)
 //     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
 //     --itens=i0,i1,i2           (widgets; padrão: 0, 1, 2, 3, 15, 50 e 200 itens)
@@ -320,12 +321,11 @@ async function frenteLab(navegador) {
     fatores.push({ nome: 'largura', valores: larguras.map(String) })
     for (const c of porPares(fatores, f.id.length * 31 + 7)) porLargura[c.largura].push({ ficha: f.id, ...c })
   }
-  // Um segundo inteiro de observação em um caso por widget e largura: o de 15 itens, onde "Ver tudo" e o recuo da lista brigam.
-  for (const l of Object.values(porLargura))
-    for (const chave of new Set(l.map((c) => c.w.chave))) {
-      const dele = l.filter((c) => c.w.chave === chave)
-      ;(dele.find((c) => c.itens === 'i15' && c.estado === 'padrao') ?? dele[0]).umSegundo = true
-    }
+  // Os casos que outra medição acusou, um a um: a amostra por pares pode não sortear a mesma combinação.
+  if (opcao('casos', '')) {
+    for (const l of larguras) porLargura[l] = []
+    for (const c of JSON.parse(fs.readFileSync(opcao('casos', ''), 'utf8'))) porLargura[c.largura].push(c)
+  }
   const total = Object.values(porLargura).reduce((s, l) => s + l.length, 0)
   console.log(`Lab: ${fichas.length} fichas, ${total} casos (por pares) em ${larguras.length} larguras`)
   let feitos = 0

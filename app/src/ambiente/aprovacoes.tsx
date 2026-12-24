@@ -27,6 +27,9 @@ import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
 import { comArtigo, concorda, plural } from '@/lib/plural'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
+import { aoClienteDoCartao } from '@/telas/crm/numero-unico/motor'
+import { usePerguntas } from '@/telas/crm/numero-unico/usePerguntas'
 
 /*
  * Central de aprovações (fase 6; decisão em docs/wireframe/DECISOES.md, UI Lab
@@ -58,6 +61,7 @@ export interface ItemAprovacao {
 /** Os cartões que esperam a pessoa (e o estado do banco: carregando ou erro). */
 export function useAprovacoesPendentes() {
   const linhas = useTabela('cartao_aprovacao')
+  const { perguntas } = usePerguntas()
   const clientes = useTabela('cliente')
   const loja = useLoja()
   const { usuario, permissoes } = useSessao()
@@ -107,6 +111,7 @@ export function useAprovacoesPendentes() {
           // Linha antiga, sem os argumentos de exibição: os do chat (se houver) ou os derivados da ação.
           argumentos: !temExibidos && chat?.argumentos?.length ? chat.argumentos : argumentosDaLinha(l, nomeCliente),
           expiraEm: expiraDaLinha(l) ?? chat?.expiraEm,
+          aoCliente: aoClienteDoCartao(l) ?? chat?.aoCliente,
           lote: chat?.lote ?? (typeof l.extras?.lote === 'number' ? l.extras.lote : undefined),
         },
         setor,
@@ -124,7 +129,8 @@ export function useAprovacoesPendentes() {
       lista.push({ cartao, setor, clienteId: clienteDoTexto(cartao, clientes), origem: 'chat', corrigido: false, quando: '' })
     }
     return lista.map(({ quando: _q, ...item }) => item as ItemAprovacao)
-  }, [linhas, clientes, integrantes, loja.conversasTime, loja.estado.decisoes, usuario, permissoes.gere])
+    // As conversas e a base de perguntas entram na conta porque a mensagem ao cliente depende delas.
+  }, [linhas, clientes, integrantes, loja.conversasTime, loja.conversas, perguntas, loja.estado.decisoes, usuario, permissoes.gere])
   return { itens, carregando: estado === 'carregando' || estado === 'fechado', erro: estado === 'erro' ? (banco.erro ?? 'Não deu para ler os cartões.') : null }
 }
 
@@ -142,6 +148,20 @@ export interface PropsPainelAprovacoes {
   /** Nome do cliente pelo id (para o filtro). */
   nomeCliente: (id: string) => string | undefined
   className?: string
+}
+
+/** O que o lote aprova, um por um; o que vai a cliente aparece inteiro, antes do botão. */
+function ResumoDoLote({ itens }: { itens: ItemAprovacao[] }) {
+  return (
+    <span className="flex flex-col gap-3">
+      {itens.map((i) => (
+        <span key={i.cartao.id} className="flex min-w-0 flex-col gap-1.5">
+          <span className="min-w-0 wrap-anywhere">• {i.cartao.resumo}</span>
+          {i.cartao.aoCliente && <OQueClienteRecebe envio={i.cartao.aoCliente} className="pl-3" />}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 /** Lista da central: filtro por cliente (valor editável) e por setor, grupos por setor com "Aprovar os N". */
@@ -172,7 +192,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar ${comArtigo(lista.length, ['o', 'os'], ['cartão', 'cartões'])} do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar ${comArtigo(lista.length, ['o', 'os'], ['cartão', 'cartões'])} do ${rotuloSetorCurto[setor]}?`, descricao: <ResumoDoLote itens={lista} />, acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
     if (!ok) return
     lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
     setUltima(`${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]} ${concorda(lista.length, 'aprovado', 'aprovados')}.`)
@@ -231,6 +251,8 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
         ) : (
           grupos.map((g) => {
             const t = aparencia({ setor: g.setor })
+            // O que ainda espera outra coisa (confirmar o remetente) não entra no lote.
+            const lote = g.itens.filter((i) => !i.cartao.aoCliente?.falta)
             return (
               <section key={g.setor} aria-labelledby={`grupo-aprovacao-${g.setor}`} className="flex flex-col gap-2.5">
                 <header className="flex items-center gap-2">
@@ -238,9 +260,9 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
                   <h3 id={`grupo-aprovacao-${g.setor}`} className="min-w-0 flex-1 truncate text-sm font-medium">
                     {rotuloSetorCurto[g.setor]} <span className="text-muted-foreground font-normal tabular-nums">· {g.itens.length}</span>
                   </h3>
-                  {g.itens.length > 1 && (
-                    <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-full" onClick={() => void aprovarLote(g.setor, g.itens)}>
-                      <CheckIcon weight="bold" /> Aprovar os {g.itens.length}
+                  {lote.length > 1 && (
+                    <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-full" onClick={() => void aprovarLote(g.setor, lote)}>
+                      <CheckIcon weight="bold" /> Aprovar os {lote.length}
                     </Button>
                   )}
                 </header>
@@ -251,7 +273,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
                       {(() => {
                         // O cliente só aparece embaixo quando o cartão não diz qual é.
                         const nome = i.clienteId && !filtro.cliente ? nomeCliente(i.clienteId) : undefined
-                        const jaDiz = nome && [i.cartao.resumo, ...(i.cartao.argumentos ?? []).map((a) => a.valor)].some((t) => t.includes(nome))
+                        const jaDiz = nome && [i.cartao.resumo, ...(i.cartao.argumentos ?? []).map((a) => a.valor), i.cartao.aoCliente?.para ?? ''].some((t) => t.includes(nome))
                         return nome && !jaDiz ? <p className="text-muted-foreground mt-1 px-1 text-xs">{nome}</p> : null
                       })()}
                     </li>

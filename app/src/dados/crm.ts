@@ -1,5 +1,6 @@
 import { fichas } from '@/ambiente/clientes'
 import type { SetorIntegrante } from '@/theme/tipos'
+import type { AoCliente } from './tipos'
 
 /**
  * Dados do CRM (subplano 04). Fictícios, coerentes com o resto do lab:
@@ -94,6 +95,8 @@ export type ItemConversa =
       aprovacao?: string
       /** Cartão "Parece ser do X. Transferir?" (A.10): o setor sugerido. */
       transferir_para?: SetorIntegrante
+      /** Aprovar manda isto ao cliente (reenvio por outro canal): é o que aparece e o que sai. */
+      ao_cliente?: AoCliente
     }
 
 export interface ConversaCrm {
@@ -528,6 +531,8 @@ export interface Lead {
   id: string
   nome: string
   contato: string
+  /** O WhatsApp informado ao criar o lead; quem chegou por conversa usa o número dela. */
+  telefone?: string
   origem: 'whatsapp' | 'site' | 'indicação' | 'instagram'
   etapa: EtapaLead
   responsavel?: string

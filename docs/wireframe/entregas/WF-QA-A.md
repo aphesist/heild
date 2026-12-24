@@ -1,6 +1,6 @@
 # Entrega WF-QA-A · Interface certa em todos os estados (Início, Painel, Tarefas, Timesheet e comunicação interna)
 
-Branch `wf-qa-a`, criado de `origin/wireframe`, com o `wireframe` de 23/12 já trazido por inteiro (`bfb64924`: PRs 63, 70, 71, 72, 74, 76, 79, 80 e 82). Sem migração e nada em nuvem.
+Branch `wf-qa-a`, criado de `origin/wireframe`, com o `wireframe` de 23/12 já trazido por inteiro (`bfb64924`: PRs 63, 70, 71, 72, 74, 76, 79, 80 e 82) e o de 24/12 (`0c6eb31c`: PR 89). Sem migração e nada em nuvem.
 
 ## O que foi feito
 
@@ -232,6 +232,8 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 **A prova do detector.** Rodado no build do `0dcd8137` (117 rotas, 1080, demo e 0, 1 e 2 itens), ele acusa 107 vezes, em 35 frases: "1 divergências", "1 recibos guardados", "1 lotes com o cliente", "1 sugestões para confirmar", "2 trava", "PGDAS-D" partido. Cinco dessas frases ("1,4 dia" e parecidas) eram engano do detector, já corrigido. Na frente de widgets apareceu mais um ("1 aceitos"). O que nenhuma rota mostra ("2 rejeitado", "o 1 cartão") está em `prova-plural.cjs` ou é recusado pela regra do build.
 
 **O que a prova mais rígida achou, além do pedido:** contagens fora da lista ("1 vencidas" e "1 pagas" no Fiscal, "2 ativo" na carteira, "1 atrasadas" em Obrigações, "1 vencem hoje" na fila do BPO); chaves vazias que sobravam nos conectores e nas configurações do escritório e do BPO ao desfazer; a lista "Provedor e saúde" do CRM sem teto com 200 itens; "1 aceitos" no eSocial e mais oito números grandes desenhados à mão no Painel, que agora saem de `Contagem` (a regra do build recusa o desenho solto); o número de empregados partido em duas linhas ao lado de um nome comprido; os prazos do SLA que ficavam gravados ao desfazer a mudança na ficha do BPO.
+
+**Junção do `0c6eb31c` (PR 89, WF-CRM).** No lote da central valem as duas mudanças: o `ResumoDoLote` dela e o título com um só cartão ("Aprovar o cartão do Fiscal?"). Em `CartaoEnvio.tsx`, a peça `OQueClienteRecebe` substitui a prévia antiga. Os cinco casos de `rolagem-sem-esmaecido` da ficha `crm-central` (e os da `central-aprovacoes`) não se repetem com o recuo do corte deste branch: 512 casos em volta deles, 0 achados. `#/interna/conversas` com 50 e 200 itens: 20 casos, 0.
 
 ## Contagem
 
