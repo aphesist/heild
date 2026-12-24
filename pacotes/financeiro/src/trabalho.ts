@@ -1,10 +1,10 @@
 import { ErroConector } from '@heild/conectores'
-import { comEscritorio, enfileirar, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
+import { comEscritorio, enfileirar, modoDeEnvioPara, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { cobrirLacunas, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
+import { cobrirLacunas, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CANAL_DO_CRM, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -1051,8 +1051,7 @@ export async function andarRegua(b: Base, j: { escritorio_id: string }) {
   if (!diaUtil(hoje())) return 0
   const cfg = await comEscritorio(b.sql, esc, async (tx) => {
     const [p] = await tx`select regua, regua_aprovada_em from politica_financeira where arquivado_em is null limit 1`
-    const [e] = await tx`select configuracao->'envio_ao_cliente'->>${CATEGORIA_COBRANCA} as modo from escritorio where id = ${esc}`
-    return p?.regua_aprovada_em ? { regua: p.regua as PassoRegua[], modo: ['automatico', 'desligado'].includes(e?.modo) ? (e!.modo as string) : 'cartao', aprovadores: await aprovadoresSql(tx) } : null
+    return p?.regua_aprovada_em ? { regua: p.regua as PassoRegua[], aprovadores: await aprovadoresSql(tx) } : null
   })
   if (!cfg) return 0
   if (!b.cartoes) throw new Error('A régua precisa do executor para pedir cartão (extensaoFinanceiro com `cartoes`).')
@@ -1191,7 +1190,7 @@ async function passoRecusado(b: Base, esc: string, cobranca_id: string, d: strin
   return 0
 }
 
-async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: string, cfg: { regua: PassoRegua[]; modo: string; aprovadores: { id: string; papel: string }[] }): Promise<number> {
+async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: string, cfg: { regua: PassoRegua[]; aprovadores: { id: string; papel: string }[] }): Promise<number> {
   const [c] = await tx`select c.*, k.nome as cliente_nome from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where c.id = ${cobranca_id} for update of c`
   // Pagou, pausou ou virou acordo entre a lista e agora.
   if (!c || (c.situacao !== 'emitida' && c.situacao !== 'paga_parcial') || (c.regua_pausada_ate && dia(c.regua_pausada_ate) >= d) || ehAcordo(c as never)) return 0
@@ -1244,12 +1243,14 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
     await registrar('aviso à gestão')
     return 1
   }
-  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc, id limit 1`
+  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id, canal_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc, id limit 1`
   const [pc] = await tx`select case when e.id is not null then e.linha_digitavel when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.linha_digitavel end as linha_digitavel, case when e.id is not null then e.pix_copia_cola when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.pix_copia_cola end as pix_copia_cola, e.url from parcela p left join emissao_cobranca e on e.escritorio_id = p.escritorio_id and e.parcela_id = p.id and e.situacao = 'emitida' where p.cobranca_id = ${c.id} and p.situacao = 'aberta' order by p.numero limit 1`
-  const modo = p.quem === 'gestor' ? (cfg.modo === 'desligado' ? 'desligado' : 'cartao') : cfg.modo
-  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
+  // Sozinha, só para os clientes-piloto: para os outros, vale o cartão.
+  const daCategoria = await modoDeEnvioPara(tx, CATEGORIA_COBRANCA, c.cliente_id)
+  const modo = p.quem === 'gestor' && daCategoria === 'automatico' ? 'cartao' : daCategoria
+  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : cv.canal_id || !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
   if (parado) {
-    const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : 'ainda não há boleto nem Pix emitido'
+    const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : cv!.canal_id ? `a conversa dele é por ${CANAL_DO_CRM.replace(/\.$/, '')}` : 'ainda não há boleto nem Pix emitido'
     await contar(parado)
     await aviso(`Lembrete de cobrança não enviado a ${c.cliente_nome}`, `${c.numero}: ${porque}.`)
     await registrar(`sem envio: ${porque}`)

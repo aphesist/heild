@@ -1,0 +1,19 @@
+# A preparação comum dos trabalhos do `backend.yml`: o Node 24 com cache e as dependências do servidor,
+# dos pacotes e do app. O trabalho faz o checkout antes de chamar. O que só um trabalho usa fica nele.
+name: Preparar
+description: Node 24 e dependências (raiz e app)
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          app/package-lock.json
+    - name: Dependências
+      shell: bash
+      run: |
+        npm ci
+        (cd app && npm ci)

@@ -4,13 +4,19 @@ import { config } from '../config.ts'
 
 type Linha = Record<string, unknown>
 
-/** O que o sistema pode pedir por cartão, e mais nada: os dois passos da régua que esperam uma pessoa (BE-E7B). */
-export const OPERACOES_DO_SISTEMA: ReadonlySet<string> = new Set(['financeiro.cobranca.enviar_lembrete', 'financeiro.suspensao.aplicar'])
+/** O que o sistema pode pedir por cartão, e mais nada: a mensagem automática que perdeu a certeza e espera uma pessoa (BE-E6), e os dois passos da régua que esperam uma (BE-E7B). */
+export const OPERACOES_DO_SISTEMA: ReadonlySet<string> = new Set(['crm.conversa.responder', 'crm.mensagem.enviar_modelo', 'financeiro.cobranca.enviar_lembrete', 'financeiro.suspensao.aplicar'])
 const doSistema = (c: Linha) => c.pedido_por_tipo === 'sistema'
+/** O que o cartão roda: a operação do executor ou, com `crm.` na frente, a ferramenta do CRM. Com as duas, nenhuma. */
+function operacaoDe(c: Linha): string | null {
+  const a = c.argumentos as { comando?: { tipo?: unknown; operacao?: unknown }; crm?: unknown } | null
+  if (a?.crm !== undefined) return a.comando === undefined && a.crm === c.ferramenta ? `crm.${String(a.crm)}` : null
+  return a?.comando?.tipo === 'operacao' ? String(a.comando.operacao) : null
+}
 /** Cartão do sistema: sem pessoa, integrante nem assistente por trás, e de uma operação da lista. */
 function cabeAoSistema(c: Linha): boolean {
-  const comando = (c.argumentos as { comando?: { tipo?: unknown; operacao?: unknown } } | null)?.comando
-  return !c.pedido_por_id && !c.usuario_dono_id && !(c.extras as { mcp_aberto?: unknown } | null | undefined)?.mcp_aberto && comando?.tipo === 'operacao' && OPERACOES_DO_SISTEMA.has(String(comando.operacao))
+  const operacao = operacaoDe(c)
+  return !c.pedido_por_id && !c.usuario_dono_id && !(c.extras as { mcp_aberto?: unknown } | null | undefined)?.mcp_aberto && operacao !== null && OPERACOES_DO_SISTEMA.has(operacao)
 }
 
 /**
@@ -34,7 +40,7 @@ export function assinarCartao(escritorio_id: string, c: Linha): string {
     // No do sistema não há pessoa que conheça o pedido: o que quem decide lê é só o resumo, e ele não muda depois de assinado.
     ...(doSistema(c) ? { resumo_humano: c.resumo_humano } : {}),
   })
-  if (doSistema(c) && !cabeAoSistema(c)) throw new Error(`O sistema não pede cartão desta operação: ${String((c.argumentos as { rotulo?: unknown } | null)?.rotulo)}.`)
+  if (doSistema(c) && !cabeAoSistema(c)) throw new Error(`O sistema não pede cartão desta operação: ${operacaoDe(c) ?? String(c.ferramenta)}.`)
   return createHmac('sha256', doSistema(c) ? config.segredoCartaoSistema : config.segredoCartao).update(texto).digest('hex')
 }
 

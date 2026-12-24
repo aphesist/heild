@@ -30,9 +30,32 @@ export const HORARIO_PADRAO: HorarioAtendimento = { dias: [1, 2, 3, 4, 5], inici
 export function horarioDe(configuracao: unknown): HorarioAtendimento | null {
   const cfg = (configuracao as { horario_atendimento?: { ligado?: unknown } & Record<string, unknown> } | null)?.horario_atendimento
   if (!cfg || cfg.ligado !== true) return null
-  const { ligado: _, ...resto } = cfg
+  const { ligado: _, mensagem: _m, ...resto } = cfg
   const h = HorarioAtendimento.safeParse(resto)
   return h.success ? h.data : HORARIO_PADRAO
+}
+
+/** Troca {nome}, {escritorio} e {horario} no texto que vai ao cliente; sem nome, some a vírgula de antes. */
+export function preencherTexto(texto: string, v: { nome: string | null; escritorio: string; horario: string | null }): string {
+  return texto
+    .replace(/,?\s*\{nome\}/gi, (achado) => (v.nome ? achado.replace(/\{nome\}/i, () => v.nome!) : ''))
+    .replace(/\{escrit[oó]rio\}/gi, () => v.escritorio)
+    .replace(/\{hor[aá]rio\}/gi, () => v.horario ?? 'a qualquer hora')
+}
+
+/** O texto ainda diz algo quando quem escreve não tem nome e o resto falta? "{nome}" sozinho chegaria vazio. */
+export const semVariaveis = (texto: string) => preencherTexto(texto, { nome: null, escritorio: '', horario: '' })
+
+/** O texto próprio do escritório para fora do horário (`horario_atendimento.mensagem`), ou null: vale o fixo de cada fluxo. */
+export function mensagemForaDoHorario(configuracao: unknown): string | null {
+  const m = (configuracao as { horario_atendimento?: { mensagem?: unknown } } | null)?.horario_atendimento?.mensagem
+  return typeof m === 'string' && m.trim() ? m.trim() : null
+}
+
+/** O primeiro nome, se for nome de gente (contato sem nome fica com o telefone e não é chamado por ele). */
+export const primeiroNome = (nome: string | null | undefined) => {
+  const n = nome?.trim().split(/\s+/)[0] ?? ''
+  return /^\p{L}{2,30}$/u.test(n) && n !== 'Contato' ? n : null
 }
 
 interface Local {
@@ -82,6 +105,14 @@ export function proximaAbertura(agora: Date, h: HorarioAtendimento, fuso: string
     return new Date(base - deslocamento(palpite, fuso) * 60_000)
   }
   return agora
+}
+
+/** O começo do dia seguinte no fuso: quando zera o que se conta por dia. */
+export function proximoDia(agora: Date, fuso: string): Date {
+  const l = local(agora, fuso)
+  const base = Date.UTC(l.ano, l.mes - 1, l.data + 1)
+  const palpite = new Date(base - deslocamento(new Date(base), fuso) * 60_000)
+  return new Date(base - deslocamento(palpite, fuso) * 60_000)
 }
 
 const NOME_DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']

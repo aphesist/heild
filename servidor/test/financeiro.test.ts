@@ -610,6 +610,57 @@ describe('régua', () => {
     expect(m!.corpo).toContain('Boleto: 00190')
     expect((await um(adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)).n).toBe(antes.n + 1)
   })
+  it('com o CRM: sozinha, só para o cliente-piloto; na conversa de WhatsApp ou e-mail ela não envia nem pede cartão, e a gestão é avisada', async () => {
+    const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
+    const { configuracao } = await um(adm`select configuracao from escritorio where id = ${ESC}`)
+    const modo = (pilotos: string[]) => adm`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${adm.json({ envio_ao_cliente: { cobranca_honorarios: 'automatico' }, envio_pilotos: pilotos })} where id = ${ESC}`
+    await zerarCreditos()
+    await adm`update politica_financeira set regua = ${adm.json([{ id: 'crm', dias: 0, canal: 'whatsapp', tom: 'cordial', texto: 'Oi, {{contato}}', quem: 'automatico', ativo: true }])} where escritorio_id = ${ESC}`
+    const passo = async (cobranca_id: string) => (await adm`select situacao, cartao_id, mensagem_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${cobranca_id}`)[0]
+    const aviso_ = (numero: string) => adm`select corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-regua-%' and corpo like ${`${numero}:%`}`
+    const [cv] = await adm`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c2' and arquivado_em is null order by ultima_mensagem_em desc, id limit 1`
+    try {
+      // Automático no escritório, e o cliente fora da lista: vale o cartão.
+      await modo(['c1'])
+      const a = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+      await andarRegua(base, { escritorio_id: ESC })
+      expect(await passo(a.id)).toMatchObject({ situacao: 'cartao', mensagem_id: null })
+      // Na lista, sai sozinha.
+      await modo(['c2'])
+      const b = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+      await andarRegua(base, { escritorio_id: ESC })
+      expect(await passo(b.id)).toMatchObject({ situacao: 'enviado', cartao_id: null, mensagem_id: expect.any(String) })
+
+      // A conversa passa a ser por um canal de verdade: o cartão que já existia não envia, e a régua não quebra nem diz que enviou.
+      await adm`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setores_atendidos, conectado_em) values (${ESC}, 'canal-fin', 'whatsapp_web', 'Financeiro', '554133330077', 'sessao-fin', 'conectado', '{gestao_atendimento}', now())`
+      await adm`update conversa set canal_id = 'canal-fin' where escritorio_id = ${ESC} and id = ${cv!.id}`
+      const antes = (await um(adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)).n
+      const r = await f(fabia, 'aprovacao.decidir', { cartao_id: (await passo(a.id))!.cartao_id, decisao: 'aprovado' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(422)
+      expect(r.corpo.mensagem).toContain('escreva ao cliente pela conversa')
+      const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+      for (const pilotos of [['c2'], ['c1']]) {
+        await modo(pilotos)
+        await andarRegua(base, { escritorio_id: ESC })
+      }
+      expect(await passo(c.id)).toMatchObject({ situacao: 'avisado', cartao_id: null, mensagem_id: null })
+      expect((await aviso_(c.numero)).map((x) => x.corpo).join()).toContain('escreva ao cliente pela conversa')
+      // O aviso formal continua valendo: quem o aprova sabe que tem de entregá-lo, e nada entra na conversa.
+      await adm`update cobranca set vencimento = '2026-10-05' where escritorio_id = ${ESC} and id = ${c.id}`
+      const formal = await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' })
+      expect(formal.status, JSON.stringify(formal.corpo)).toBe(202)
+      expect((await um(adm`select resumo_humano from cartao_aprovacao where escritorio_id = ${ESC} and id = ${formal.corpo.cartao_id}`)).resumo_humano).toContain('quem aprova entrega pela conversa')
+      ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: formal.corpo.cartao_id, decisao: 'aprovado' }))
+      expect((await um(adm`select aviso_formal_em from cobranca where escritorio_id = ${ESC} and id = ${c.id}`)).aviso_formal_em).not.toBeNull()
+      expect((await um(adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)).n).toBe(antes)
+    } finally {
+      await adm`update conversa set canal_id = null where escritorio_id = ${ESC} and id = ${cv!.id}`
+      await adm`delete from canal where escritorio_id = ${ESC} and id = 'canal-fin'`
+      await adm`update escritorio set configuracao = ${configuracao ? adm.json(configuracao) : null} where id = ${ESC}`
+      await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
+      await adm`update cobranca set situacao = 'cancelada', motivo = 'Fim do teste' where escritorio_id = ${ESC} and id in (select cobranca_id from passo_regua where escritorio_id = ${ESC} and passo = 'crm')`
+    }
+  })
   it('pagou: o cartão da régua cai sozinho', async () => {
     const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
     await andarRegua(base, { escritorio_id: ESC })
@@ -942,7 +993,7 @@ describe('extrato, fechamento e gestão', () => {
     await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and id like 'rc-marca-%'`
     await expect(tentar('delete from emissao_cobranca')).rejects.toMatchObject({ code: '42501' })
     // Nem na migração: a troca automática no fim de `migrar` não é o que protege.
-    expect(readFileSync(new URL('../../app/supabase/migrations/20261223210000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
+    expect(readFileSync(new URL('../../app/supabase/migrations/20261223230000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
   })
   it('as leituras de gestão respondem, e o orçado diz por que ainda não liga', async () => {
     const cx = ok(await f(fabia, 'caixa.projetar', {}))

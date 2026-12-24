@@ -13,7 +13,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
 | Portas para fora (conectores e notas) | `src/portas.ts` |
-| Banco | `app/supabase/migrations/20261223210000_e7b_financeiro.sql` |
+| Banco | `app/supabase/migrations/20261223230000_e7b_financeiro.sql` |
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
@@ -179,6 +179,7 @@ O certificado que o banco emite (Pix da Efí e Inter) já tem onde ficar, desde 
 - `servidor/test/e4a-ponta-a-ponta.test.ts`: a lista das tabelas do cofre sai pelo começo do nome (`cone…`), e `conexao_cobranca` é daqui: entra na exceção que já existia para `conector_core`.
 - `servidor/src/config.ts` e `servidor/src/executor/assinatura.ts`: `HEILD_SEGREDO_CARTAO_SISTEMA`, a chave dos cartões que o sistema pede (seção 18). `segredoToken` passou a ser lido quando se usa: o worker carrega a configuração e não precisa dele. `cartao-assinatura.test.ts`, `config.test.ts` e o ponta a ponta do MCP acompanham; `backend-nuvem.yml` sorteia o segredo novo. Nos documentos, as linhas dos segredos de `BE-E4A.md` e `BE-MCP.md`.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
+- Na junção com o CRM (#67), `servidor/src/executor/assinatura.ts` ficou com uma lista só de operações do sistema (as duas do CRM e as duas da régua) e uma regra só (seção 22). A categoria `cobranca_honorarios` entrou nas tabelas por categoria: `pacotes/crm/src/registro.ts`, `pacotes/crm/src/ferramentas/mensagens.ts` e `pacotes/integrantes/src/envio.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as dez tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
 - `servidor/vitest.config.ts`, `test/preparar.ts` e `test/banco-por-arquivo.ts`: iguais aos do #68 (BE-E2), menos o pacote dela.
@@ -733,3 +734,13 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - 71008: numa baixa que ainda não pagou nada, o valor inteiro está livre, e pode ficar retido.
 
 **O que a bateria achou no cartão.** Com duas conversas do mesmo cliente a menos de um segundo uma da outra, a fila e a API escolhiam conversas diferentes: o cartão do lembrete caducava ao ser aprovado, sem nada ter mudado. As duas agora escolhem a mais recente, com desempate pelo `id`.
+
+## 22. Junção com o CRM (#67)
+
+- **Migração:** passou a se chamar `20261223230000_e7b_financeiro.sql`, depois da do CRM. O conteúdo é o mesmo.
+- **Cartão do sistema:** `OPERACOES_DO_SISTEMA` tem as quatro operações, `crm.conversa.responder`, `crm.mensagem.enviar_modelo`, `financeiro.cobranca.enviar_lembrete` e `financeiro.suspensao.aplicar`. A regra é a mesma para todas: pedido pelo sistema, sem dono, e o CRM ou o executor, nunca os dois no mesmo cartão. Regressão em `cartao-assinatura.test.ts`.
+- **Clientes-piloto (D-31):** a régua lia só o modo da categoria. No automático, mandaria a cliente fora da lista `envio_pilotos`. Agora usa `modoDeEnvioPara`, a regra comum: fora da lista, vale o cartão.
+- **Conversa por WhatsApp ou e-mail:** com canal ligado, o banco só aceita mensagem gravada pelas ferramentas do CRM. O lembrete daria erro no banco. **A régua ainda não envia por esses canais:** ela não pede cartão, marca o passo como `avisado` e avisa a gestão, para uma pessoa escrever pela conversa. Aprovar um lembrete pedido antes de o canal ser ligado é recusado com a mesma orientação. O aviso formal continua a ser aprovado e registrado, e o cartão diz que quem aprova o entrega. Na conversa do chat do app, tudo segue como antes.
+- **Proposta à coordenação:** ligar a régua à fila de saída do CRM em PR próprio, junto da prova de decisão. A saída do CRM só aceita mensagem aprovada com cartão do CRM e o selo dele (`pacotes/crm/src/aprovado.ts`), e o cartão da régua é do executor.
+
+Regressão: "com o CRM: sozinha, só para o cliente-piloto", em `financeiro.test.ts`.

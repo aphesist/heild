@@ -1,7 +1,7 @@
 import { contextoAtual, ErroPermissao, ErroRegra } from '@heild/dominio'
 import { agora, dataCurta, deReais, dia, diasEntre, emReais, hoje, paraReais, percentual, ratear, somar, somarDias, somarDiasUteis, somarMeses, atrasadoAntesDe, type Centavos } from '../dinheiro.ts'
 import { aprovadores, autorizado, avisoDaGestao, banco, congelado, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, mesFechado, FILAS_FIN, encerrarPausa, gravar, historico, novoId, pausasDe, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
-import { cobrirLacunas, repartirRetido, textoDaFalta, avisoDoQueFaltou, aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, esperaDaGestao, pausasQueValem, retidoDe, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Lacuna, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
+import { cobrirLacunas, repartirRetido, textoDaFalta, avisoDoQueFaltou, aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, CANAL_DO_CRM, esperaDaGestao, pausasQueValem, retidoDe, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Lacuna, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
 import type { E } from '../entradas.ts'
 
 /* ---------- Peças ---------- */
@@ -754,6 +754,7 @@ export const cobrancas = {
     exigirSemPausa(c)
     exigirSaldoCerto(c)
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
+    if (cv.canal_id) recusar(`A conversa de ${nomeDoCliente(c)} é por ${CANAL_DO_CRM}`)
     const via = viaQueVale(c.id)
     if (!via) recusar('A cobrança está sem boleto nem Pix valendo agora (uma 2ª via pode estar saindo): aprove de novo em instantes.')
     // O cartão mostra a mensagem inteira, com o boleto e o Pix, e para quem vai: é isso que sai.
@@ -774,12 +775,13 @@ export const cobrancas = {
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
-    // O aviso formal vai na conversa do cliente; sem conversa, quem aprovou entrega por outro meio.
-    const cv = pausa ? undefined : conversaDe(c.cliente_id)
+    // O aviso formal vai na conversa do cliente; sem conversa, ou com ela num canal do CRM, quem aprovou entrega por outro meio.
+    const achada = pausa ? undefined : conversaDe(c.cliente_id)
+    const cv = achada?.canal_id ? undefined : achada
     // O prazo conta do dia em que o cartão foi escrito: o que a pessoa leu é o que sai.
     const aviso = congelado<{ aviso?: string }>('suspensao.aplicar')?.aviso ?? avisoFormal({ numero: c.numero, competencia: c.competencia, falta: deReais(c.valor) - deReais(c.valor_pago), vencimento: dia(c.vencimento), ate: somarDias(hoje(), 10) })
     const envio = envioLido(cv, aviso)
-    const x = exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', outraPessoa: pausa, congelado: pausa ? undefined : { ...envio, aviso }, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}, ${cv ? destinoDe(cv) : 'sem conversa no CRM (quem aprova entrega por outro meio)'}: ${aviso}`}` })
+    const x = exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', outraPessoa: pausa, congelado: pausa ? undefined : { ...envio, aviso }, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}, ${cv ? destinoDe(cv) : achada ? 'conversa por WhatsApp ou e-mail, de onde ele ainda não sai sozinho (quem aprova entrega pela conversa)' : 'sem conversa no CRM (quem aprova entrega por outro meio)'}: ${aviso}`}` })
     if (!pausa) exigirOLido('suspensao.aplicar', envio)
     const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
     const m = cv ? mensagemAoCliente(cv, c, aviso) : null

@@ -1,3 +1,4 @@
+import { exemplosAprovados } from '../src/base-perguntas.ts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, type Sql } from '@heild/processos'
 import { documento, esperar, lerExecucao, montar, pessoa, RESPOSTAS_SIMULADAS, semear, sqlAdmin } from './ambiente.ts'
@@ -142,22 +143,23 @@ describe('DP, Societário e Atendimento', () => {
 
   it('GES-FAQ-RESPONDER: a resposta que vai ao cliente é o texto aprovado da base, com cartão sempre', async () => {
     const s = await semear(admin, { executa_sozinho: ['GES-FAQ-RESPONDER'] })
+    await comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados() as never)})`)
     const doc = await documento(admin, s, 'mensagem', { texto_extraido: 'Pode me mandar a segunda via do boleto?' })
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     expect(ex.estado).toBe('aguardando_cartao')
     const [c] = await admin`select argumentos, ferramenta, extras from cartao_aprovacao where id = ${ex.cartao_id}`
     expect(c!.ferramenta).toBe('conversa.responder')
     expect(c!.argumentos.faq_id).toBe('segunda_via_boleto')
-    expect(c!.argumentos.extras.resposta).toContain('Financeiro › Boletos')
+    expect(c!.argumentos.texto).toContain('Financeiro › Boletos')
   })
 
   it('GES-FAQ-RESPONDER: a base vem da memória do setor quando há uma aprovada', async () => {
     const s = await semear(admin)
     const faq = [{ id: 'pix', pergunta: 'Aceitam Pix?', palavras: ['pix'], resposta: 'Sim, a chave Pix está no boleto.' }]
-    await comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(faq as never)}, 1)`)
+    await comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados(faq) as never)}, 1)`)
     const doc = await documento(admin, s, 'mensagem', { texto_extraido: 'Vocês aceitam Pix?' })
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
-    expect(c!.argumentos).toMatchObject({ faq_id: 'pix', extras: { resposta: 'Sim, a chave Pix está no boleto.' } })
+    expect(c!.argumentos).toMatchObject({ faq_id: 'pix', texto: 'Sim, a chave Pix está no boleto.' })
   })
 })

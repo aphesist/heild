@@ -34,6 +34,7 @@ import {
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { clienteEscreveuPeloApp } from '@heild/crm'
 import { ErroDePrazo, passouDoTeto } from '@heild/processos'
 import { alvoDaAcao } from './alvo.ts'
 import { config } from '../config.ts'
@@ -439,6 +440,31 @@ async function exigirAdministrador(tx: Tx, escritorioId: string) {
   if (!um) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: SEM_ADMINISTRADOR })
 }
 
+/**
+ * O status da conversa é efeito da mensagem que chega do cliente (BE-E6): vale para a que o app grava por aqui
+ * como para a do WhatsApp e a do e-mail. A conversa que nasce ou que o próprio pedido encerra fica como veio.
+ */
+async function aoChegarDoCliente(tx: Tx, bs: BancoServidor, p: Pedido, finais: Escrita[], r: Aplicado, eventos: Registro[]) {
+  type C = { status: string } | undefined
+  const chegaram = finais.map((e) => (e.tabela === 'mensagem' && !bs.antes('mensagem', e.id) ? (e.linha as unknown as { conversa_id: string; direcao: string; autor_tipo: string } | null) : null)).filter((m) => m?.direcao === 'entrada' && m.autor_tipo === 'pessoa')
+  for (const id of new Set(chegaram.map((m) => m!.conversa_id))) {
+    const escrita = finais.find((e) => e.tabela === 'conversa' && e.id === id)
+    const antes = bs.antes('conversa', id) as unknown as C
+    if (escrita && !antes) continue
+    const [era] = antes ? [antes] : await tx`select status from conversa where id = ${id}`
+    const nova = (escrita?.linha as unknown as C)?.status
+    if (!era || (nova && nova !== era.status && nova !== 'nova' && nova !== 'em_atendimento')) continue
+    const x = await clienteEscreveuPeloApp(tx, id, era.status)
+    if (!x) continue
+    const l = paraJson(x.conversa)
+    r.linhas.conversa = [...(r.linhas.conversa ?? []).filter((c) => c.id !== id), l]
+    r.versao = Math.max(r.versao ?? 0, Number(l.versao_linha))
+    if (!x.reaberta) continue
+    bs.transacao((t) => registrarEvento(t, p.sessao.ctx, { nome: 'conversa.reabrir', ferramenta: 'conversa.reabrir', texto: 'Conversa reaberta por mensagem nova', setor_id: x.conversa.setor_id as string, cliente_id: (x.conversa.cliente_id as string | null) ?? null, resultado_ref: id, visivel_na_linha_do_tempo: false }))
+    eventos.push(bs.escritas.at(-1)!.linha!)
+  }
+}
+
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const finais = escritasFinais(bs)
@@ -486,6 +512,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   }
   if (comCartao) await tx`select set_config('heild.cartao', '', true)`
   for (const c of bs.cancelamentos) for (const l of await cancelarCartoesDoSistema(tx, esc, c.cartao_ids, c.motivo)) anotar('cartao_aprovacao', l)
+  await aoChegarDoCliente(tx, bs, p, finais, r, eventos)
   if (finais.some((e) => e.tabela === 'usuario' && bs.antes('usuario', e.id))) await exigirAdministrador(tx, esc)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
@@ -717,6 +744,9 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '23505') return new ErroApi(pg.constraint_name?.endsWith('_pkey') ? 'ID_EM_USO' : 'RESTRICAO_DO_BANCO', { campo: onde, mensagem: `Já existe um registro com esse valor (${pg.constraint_name}).` })
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
+    if (pg.code === '23001' && pg.constraint_name) return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
+    // Sem restrição nomeada, quem recusou foi um gatilho, de propósito, com o motivo escrito para a pessoa.
+    if (pg.code === '23001') return new ErroApi('REGRA_DE_NEGOCIO', { campo: onde, mensagem: pg.message ?? 'O banco recusou a mudança.' })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
     // Impasse ou trava que não veio a tempo: passa sozinho. É 503, e não 409, para a fila da tela repetir em vez de descartar.
     if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })

@@ -29,13 +29,15 @@ import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
 import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
-import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
+import { contextoDaSessao, crmDe, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
+import { cartaoDoCrm, comRequisicao } from '@heild/crm'
+import { decidirNoCrm, recusarForaDoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
 import { receberWebhook, TETO_CORPO } from '@heild/financeiro'
 import type { Conectores } from '@heild/conectores'
 import { rotasDeWebhook } from './webhooks.ts'
 import { Fluxo } from './fluxo.ts'
-import { RegistroLeituras } from './leituras.ts'
+import { RegistroLeituras, type Leitura } from './leituras.ts'
 import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
 import { iniciarRelogioDoTimesheet, registrarRotasDoTimesheet } from './timesheet.ts'
 import { ferramentasDiretas } from '@heild/timesheet'
@@ -61,8 +63,24 @@ declare module 'fastify' {
   }
 }
 
-/** A chave do webhook vai no endereço e vale como segredo: o log guarda só de que conector é. */
-const semChave = (url: string) => url.replace(/^(\/v1\/webhooks\/[^/?]+\/).*/, '$1[chave]')
+/** A decisão como a tela a grava no cartão → como o motor a pede. */
+function decisaoDoMotor(c: Record<string, unknown>) {
+  const editou = !!c.argumentos_editados && Object.keys(c.argumentos_editados).length > 0
+  if (c.decisao === 'aprovado' && editou) return 'editar'
+  return ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(c.decisao)] ?? c.decisao
+}
+/**
+ * A chave do webhook vai no endereço e vale como segredo: o log guarda só de que conector é. A consulta de
+ * qualquer caminho sai mascarada: o desafio da Meta traz nela o token, e o endereço pode vir com outra caixa,
+ * barra dobrada ou escapado, que a rota recusa e o log gravaria.
+ */
+export function semChave(url: string) {
+  const [caminho, ...consulta] = url.split('?')
+  let limpo = caminho!
+  try { limpo = decodeURIComponent(limpo) } catch { /* torto como veio */ }
+  const x = /^\/+v1\/+webhooks(\/+[^/]*)?/i.exec(limpo)
+  return `${x && x[0].length < limpo.length ? `${x[0]}/[chave]` : caminho}${consulta.length ? '?[consulta]' : ''}`
+}
 const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
@@ -72,6 +90,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
+  const crm = crmDe(b2)
   const fluxo = new Fluxo(sql)
   const leituras = new RegistroLeituras(sql)
   // Os testes chamam o passo do fluxo e o descarregar à mão (sem relógio, sem intermitência).
@@ -266,6 +285,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     }
     // Operação que só o servidor chama (as do Financeiro do escritório): entra pela ferramenta tipada, que tem alçada e cartão.
     if (comando.tipo === 'operacao' && operacoes.get(comando.operacao)?.interna) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${comando.operacao} só roda pela ferramenta tipada dela.` })
+    await recusarForaDoCrm(sql, s, comando)
     if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
     // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
     // é ela que confere quem pode aprovar e executa o que foi guardado.
@@ -315,20 +335,26 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
-    // O cartão de execução ou de memória só o motor decide: sem ele, aprovar gravaria a decisão e não faria nada.
-    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria') && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
+    // O cartão de execução ou de memória só o motor decide, e o do CRM, a extensão dele: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria' || cartaoDoCrm(cartao)) && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
+        if (c && crm && cartaoDoCrm(c)) {
+          const { heild_tela: _tela, ...resto } = corpo
+          return responder(rep, envelopeParaHttp(await decidirNoCrm(b2, crm, ctxB2, { ...resto, decisao: decisaoDoMotor(corpo) })))
+        }
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const editou = !!corpo.argumentos_editados && Object.keys(corpo.argumentos_editados).length > 0
-          const decisao = corpo.decisao === 'aprovado' && editou ? 'editar' : (({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao)
-          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
+          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao: decisaoDoMotor(corpo) })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {
-        return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, nome, req.body ?? {})))
+        // O CRM precisa do que é da porta: a chave de idempotência, o IP e o navegador do aceite, quem leu o quê.
+        const porta = { ip: req.ip, agente: req.headers['user-agent'] ?? null, chave: chaveDe(req), leu: (l: Leitura) => leituras.registrar(s, l) }
+        const pedido = req.body as { validar_apenas?: unknown; chave_idempotencia?: unknown } | null
+        if (crm?.exigeChave(nome) && !porta.chave && !pedido?.chave_idempotencia && pedido?.validar_apenas !== true) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA')
+        return responder(rep, envelopeParaHttp(await comRequisicao(porta, () => b2.registro.chamar(ctxB2, nome, req.body ?? {}))))
       }
     }
     const f = ferramentaTipada(nome)
@@ -383,6 +409,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
       return rep.code(r.status).send(r.corpo)
     })
   })
+  rotasDoCrm(app, crm)
   /* ---------- Webhooks dos conectores (E4A) ---------- */
 
   app.register(rotasDeWebhook(b2?.conectores ?? null))

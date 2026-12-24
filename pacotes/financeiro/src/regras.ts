@@ -687,6 +687,8 @@ export function passoDeHoje(regua: PassoRegua[], vencimento: string, hoje: strin
 }
 
 /** A categoria do envio ao cliente (cartão por padrão; o Administrador escolhe). */
+/** Pelo canal de verdade só sai o que o CRM põe na fila dele, com prova da decisão. A régua ainda não tem essa ligação: ela avisa, e uma pessoa escreve. */
+export const CANAL_DO_CRM = 'WhatsApp ou e-mail, e a régua ainda não envia por ali: escreva ao cliente pela conversa.'
 export const CATEGORIA_COBRANCA = 'cobranca_honorarios'
 export const canalDe = (c: string | null | undefined) => (['whatsapp', 'email', 'chat_app'].includes(c ?? '') ? c! : 'whatsapp')
 
