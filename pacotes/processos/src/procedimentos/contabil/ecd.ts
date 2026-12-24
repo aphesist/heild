@@ -5,7 +5,7 @@ import { ErroRegra } from '../../contexto.ts'
 import { metadadosDoCatalogo } from '../../dominio.ts'
 import { concluirTarefas, entregueSemAutor, type CandidatoDaEntrega } from '../../entregas.ts'
 import { definirProcedimento } from '../../motor/definicao.ts'
-import type { OrigemDoEnvio } from '../../motor/envio-externo.ts'
+import type { DesteEnvio, OrigemDoEnvio } from '../../motor/envio-externo.ts'
 import { definirContrato } from '../../operarios/contrato.ts'
 import { Conta } from '../../validadores/contabil.ts'
 import { contratoRevisar, linhaDaRevisao } from '../revisor.ts'
@@ -154,6 +154,32 @@ async function avisarQueFalta(tx: Tx, e: { escritorio_id: string; cliente_id: st
   })
 }
 
+const recibo = (numero: string | null | undefined) => (numero ? `o recibo ${numero}` : 'um recibo que não se conseguiu ler')
+
+/** Este pedido também enviou, e o recibo registrado é de outro envio: o que o órgão fez com o dele, e o que fazer. */
+function doOutroEnvio(t: { recibo: string }, r: { este_envio?: DesteEnvio | null; outro_arquivo?: boolean | null; ja_entregue_por: string | null; enviou?: string | null }): { titulo: string; aviso: string; texto: string } | null {
+  const este = r.este_envio
+  const de = r.enviou ? `do pedido de ${r.enviou}` : r.ja_entregue_por ? 'de outro pedido' : 'de um envio que a Heild não sabe de quem é'
+  const troca = ' Para trocar o que foi entregue, é preciso retificar.'
+  if (este?.situacao === 'aceito') {
+    const meus = r.enviou === undefined
+    return {
+      titulo: 'O órgão ficou com dois envios da ECD', aviso: 'O órgão aceitou dois envios',
+      texto: meus
+        ? `Os dois são deste pedido, com o mesmo arquivo: ${recibo(t.recibo)}, que ficou registrado, e ${recibo(este.recibo)}. Confira no órgão qual vale.`
+        : `O recibo ${t.recibo} é ${de}, e é o que ficou registrado. O envio deste pedido também foi aceito, com ${recibo(este.recibo)}${r.outro_arquivo ? ' e outro arquivo' : r.outro_arquivo === false ? ' e o mesmo arquivo' : ''}. Confira no órgão qual vale. Se não for o arquivo certo, é preciso retificar.`,
+    }
+  }
+  if (este?.situacao === 'sem_resposta') return { titulo: 'ECD já estava transmitida, e falta conferir o envio deste pedido', aviso: 'Um envio ficou sem resposta', texto: `O recibo ${t.recibo} é ${r.enviou === undefined ? 'de outro envio deste pedido' : de}. Este também saiu${r.outro_arquivo ? ', com outro arquivo' : ''}, e o órgão não respondeu: confira lá se ele tem os dois e qual vale.` }
+  if (r.enviou === undefined) return null
+  if (este?.situacao === 'recusado') return { titulo: 'ECD já estava transmitida', aviso: 'O órgão recusou este envio', texto: `Ele já tinha uma ECD deste exercício: o recibo ${t.recibo} é ${de}. Ao envio deste pedido, respondeu: ${este.resposta ?? 'recusado.'}${r.outro_arquivo ? ` O arquivo deste pedido é outro, e não ficou lá.${troca}` : ''}` }
+  if (!r.outro_arquivo) return null
+  if (este) return { titulo: 'ECD já estava transmitida, com outro arquivo', aviso: 'O órgão respondeu com o recibo de outro envio', texto: `O recibo ${t.recibo} é ${de}, com outro arquivo, e o órgão devolveu o mesmo ao envio deste pedido. Confira lá qual arquivo ele tem.${troca}` }
+  return { titulo: 'ECD já estava transmitida, com outro arquivo', aviso: 'Este arquivo não foi enviado', texto: `O recibo é ${de}, com outro arquivo.${troca}` }
+}
+
+const emFrase = (o: { aviso: string; texto: string }) => `${o.aviso}. ${o.texto.replace(/\.$/, '')}`
+
 const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento({
   id: 'CTB-ECD-TRANSMITIR',
   versao,
@@ -282,12 +308,13 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       ferramenta: 'obrigacao.anexar_recibo',
       registra: 'transmitir',
       executar: async (s, { tx }) => {
-        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string | null; candidatos?: OrigemDoEnvio[]; hash_do_orgao?: string | null; autoria_sem_prova?: boolean }
+        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string | null; candidatos?: OrigemDoEnvio[]; hash_do_orgao?: string | null; autoria_sem_prova?: boolean; este_envio?: DesteEnvio | null }
         const ap = s.saidas.aprovar_transmissao as { cartao_id: string; decidido_por: string; argumentos: { hash_arquivo: string } }
         const sem_prova = t.autoria_sem_prova === true
+        const este_envio = t.este_envio ?? null
         if (t.ja_feito) {
           const onde = { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo }
-          // Nada deste pedido chegou ao órgão: o recibo é do outro, e o arquivo dele pode não ser este.
+          // O recibo é do outro, e o arquivo dele pode não ser este. O que houve com o envio deste pedido, se houve, é `este_envio`.
           const envio = t.por_execucao ? await envioAprovado(tx, t.por_execucao, `ECD:${s.entrada.cliente_id}:${s.entrada.exercicio}`) : undefined
           const outro_arquivo = envio ? envio.hash_arquivo !== ap.argumentos.hash_arquivo : null
           // O órgão tem a escrituração: a entrega fica registrada já, em nome de quem a enviou, mesmo que aquele pedido tenha parado.
@@ -305,31 +332,40 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
           if (falta_registrar && t.por_execucao) await avisarQueFalta(tx, { ...onde, execucao_id: t.por_execucao, pediu: s.execucao.id })
           // Uma pessoa já confirmou que a entrega é deste pedido.
           if (entrega?.execucao_id === s.execucao.id) return { dados: { entrega_id: entrega.id, ja_entregue_por: null }, texto_evento: `A ECD ${s.entrada.exercicio} deste pedido já estava registrada (recibo ${t.recibo})` }
+          const [enviou] = t.por_execucao ? await tx`select u.nome from execucao e join usuario u on u.escritorio_id = e.escritorio_id and u.id = e.solicitante_id where e.id = ${t.por_execucao}` : []
+          const dados = { entrega_id: null, ja_entregue_por: t.por_execucao, outro_arquivo, falta_registrar, este_envio, enviou: (enviou?.nome as string) ?? null }
+          const outro = este_envio || outro_arquivo ? doOutroEnvio(t, dados) : null
           return {
-            dados: { entrega_id: null, ja_entregue_por: t.por_execucao, outro_arquivo, falta_registrar },
-            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro_arquivo ? ', com outro arquivo: o deste pedido não foi enviado' : ''}${registrou ? `. A entrega ficou registrada em nome do pedido que enviou${sem_prova ? SEM_PROVA : ''}` : falta_registrar ? '. A obrigação conta como entregue, e falta uma pessoa confirmar de quem é o envio' : ''}`,
+            dados,
+            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro ? `. ${emFrase(outro)}` : ''}${registrou ? `. A entrega ficou registrada em nome do pedido que enviou${sem_prova ? SEM_PROVA : ''}` : falta_registrar ? '. A obrigação conta como entregue, e falta uma pessoa confirmar de quem é o envio' : ''}`,
           }
         }
         // Outro pedido pode ter descoberto este envio antes, e a entrega já está registrada em nome deste.
         const e = await registrarEntrega(tx, { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo, hash_arquivo: ap.argumentos.hash_arquivo, execucao_id: s.execucao.id, cartao_id: ap.cartao_id, aprovado_por: ap.decidido_por, sem_prova })
         if (e.execucao_id !== s.execucao.id) throw new ErroRegra('JA_ENTREGUE', `A ECD ${s.entrada.exercicio} já tem uma entrega registrada, de outro pedido.`)
         await concluirTarefas(tx, [s.execucao.id])
-        return { dados: { entrega_id: e.id, ja_entregue_por: null }, texto_evento: `Recibo da ECD ${s.entrada.exercicio} anexado (${t.recibo})${sem_prova ? SEM_PROVA : ''}` }
+        const dados = { entrega_id: e.id, ja_entregue_por: null, este_envio }
+        const outro = doOutroEnvio(t, dados)
+        return { dados, texto_evento: `Recibo da ECD ${s.entrada.exercicio} anexado (${t.recibo})${sem_prova ? SEM_PROVA : ''}${outro ? `. ${emFrase(outro)}` : ''}` }
       },
     },
     {
       tipo: 'concluir',
       nome: 'concluir',
       saida: (s) => ({ recibo: s.saidas.transmitir.recibo, entrega_id: s.saidas.registrar_entrega.entrega_id, ja_entregue_por: s.saidas.registrar_entrega.ja_entregue_por }),
-      acordar: (s) => ({
-        titulo: s.saidas.registrar_entrega.falta_registrar ? 'ECD já está no órgão, e falta confirmar de quem é o envio' : s.saidas.registrar_entrega.outro_arquivo ? 'ECD já estava transmitida, com outro arquivo' : s.saidas.registrar_entrega.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
-        cartoes: [
-          { tipo: 'aviso', titulo: 'Recibo', texto: s.saidas.transmitir.recibo },
-          ...(s.saidas.registrar_entrega.falta_registrar ? [{ tipo: 'aviso' as const, titulo: 'Falta confirmar de quem é o envio', texto: 'O órgão tem uma ECD deste exercício, e não dá para saber de qual pedido. A obrigação conta como entregue: confira lá qual arquivo está e diga de quem é, ou que foi feito por fora.' }] : []),
-          ...(s.saidas.registrar_entrega.outro_arquivo ? [{ tipo: 'aviso' as const, titulo: 'Este arquivo não foi enviado', texto: 'O recibo é de outro pedido, com outro arquivo. Para trocar o que foi entregue, é preciso retificar.' }] : []),
-        ],
-        dados: { recibo: s.saidas.transmitir.recibo },
-      }),
+      acordar: (s) => {
+        const [t, r] = [s.saidas.transmitir, s.saidas.registrar_entrega]
+        const outro = doOutroEnvio(t, r)
+        return {
+          titulo: r.falta_registrar ? 'ECD já está no órgão, e falta confirmar de quem é o envio' : outro ? outro.titulo : r.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
+          cartoes: [
+            { tipo: 'aviso', titulo: 'Recibo', texto: t.recibo },
+            ...(r.falta_registrar ? [{ tipo: 'aviso' as const, titulo: 'Falta confirmar de quem é o envio', texto: 'O órgão tem uma ECD deste exercício, e não dá para saber de qual pedido. A obrigação conta como entregue: confira lá qual arquivo está e diga de quem é, ou que foi feito por fora.' }] : []),
+            ...(outro ? [{ tipo: 'aviso' as const, titulo: outro.aviso, texto: outro.texto }] : []),
+          ],
+          dados: { recibo: t.recibo },
+        }
+      },
     },
   ],
 })

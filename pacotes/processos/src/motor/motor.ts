@@ -32,7 +32,7 @@ import { avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
 import { rodarValidadores, validador, type ResultadoNomeado } from '../validadores/registro.ts'
 import type { CartaoVisual, Estado, InfoExecucao, Passo, Procedimento, ResumoParaIntegrante } from './definicao.ts'
 import { modoDeEnvioPara } from './envio.ts'
-import { candidatosDe, comEnvio, controleDe, donoDoQueChegou, ErroAindaSaindo, ErroEnvioEmDuvida, ErroForaDaVez, mesmoEnvio, naoSaiu, provaQueNaoSaiu, semEnvio, semOsDoMotor, type ControleDoEnvio, type DADO_COMO_NAO_SAIDO, type NAO_SAIU, type OrigemDoEnvio } from './envio-externo.ts'
+import { candidatosDe, comEnvio, controleDe, donoDoQueChegou, ErroAindaSaindo, ErroEnvioEmDuvida, ErroForaDaVez, mesmoEnvio, naoSaiu, provaQueNaoSaiu, semEnvio, semOsDoMotor, type ControleDoEnvio, type DesteEnvio, type DADO_COMO_NAO_SAIDO, type NAO_SAIU, type OrigemDoEnvio } from './envio-externo.ts'
 
 export type EstadoExecucao = 'pendente' | 'executando' | 'aguardando_operario' | 'aguardando_externo' | 'aguardando_cartao' | 'parcial' | 'concluida' | 'falhou' | 'cancelada'
 const TERMINAIS: EstadoExecucao[] = ['concluida', 'falhou', 'cancelada']
@@ -269,7 +269,7 @@ const sabePerguntar = (con: Conector | undefined) => Boolean(con?.consultar || c
  *  - sem `motivo`, ele ainda vale: se a pessoa diz que não chegou, ele sai de novo.
  * `frases da dúvida`, em ecd.test.ts, confere cada uma contra o que o motor faz em seguida.
  */
-function emDuvida(o: { motivo: ErroRegra | null; erro?: ErroRegra; con: Conector | undefined; metodo: string; perguntado?: Date | null; achado?: boolean }): ErroRegra {
+function emDuvida(o: { motivo: ErroRegra | null; erro?: ErroRegra; con: Conector | undefined; metodo: string; perguntado?: Date | null; achado?: boolean; /** `erro` é a recusa do órgão: quem lê precisa dela, também quando o ato já não vale. */ recusou?: boolean }): ErroRegra {
   const { motivo, con } = o
   const encerrado = motivo?.codigo === 'PRAZO_ENCERRADO'
   // Quem só pergunta dentro do `executar` não roda sem cartão que valha; o prazo só fecha a porta, e ele pergunta antes dela.
@@ -290,7 +290,8 @@ function emDuvida(o: { motivo: ErroRegra | null; erro?: ErroRegra; con: Conector
   else if (pergunta && !o.perguntado) saida = `Retome para a Heild perguntar: ${repete ? 'se ele não aparecer e a aprovação ainda valer, ela manda de novo, porque este órgão não aceita o mesmo envio duas vezes' : 'ela não manda de novo sozinha'}.`
   else saida = `${o.perguntado ? 'Retome para perguntar de novo: se ele aparecer, a Heild o registra. ' : 'Se ele chegou, guarde o recibo e não retome: daqui não há como registrar. '}Se você conferiu no órgão que ele não chegou, retome com \`confirmo_que_nao_saiu\`: ${naoChegou}.`
   const por_que = motivo ?? o.erro
-  return new ErroDuvidaExplicada(por_que?.codigo ?? 'ENVIO_EM_DUVIDA', `${por_que ? `${semPedirDeNovo(por_que.message)} ` : ''}O envio aprovado pode ter chegado ao órgão, ${orgao}. Não peça outro. ${saida}`)
+  const disse = o.recusou && motivo && o.erro ? `O órgão respondeu: ${semPedirDeNovo(o.erro.message)} ` : ''
+  return new ErroDuvidaExplicada(por_que?.codigo ?? 'ENVIO_EM_DUVIDA', `${disse}${por_que ? `${semPedirDeNovo(por_que.message)} ` : ''}O envio aprovado pode ter chegado ao órgão, ${orgao}. Não peça outro. ${saida}`)
 }
 
 /** O ato não sai mais depois deste prazo (`esperar_ate`), nem com o cartão valendo. */
@@ -305,6 +306,17 @@ const mesmoRecibo = (antes: Record<string, unknown>, agora: Record<string, unkno
 /** A pessoa disse que não chegou, e o cartão não vale mais: a chave se solta, e o ato pede aprovação nova. */
 const dadoComoNaoSaido = (motivo: ErroRegra, con: Conector | undefined, perguntado: Date | null) =>
   new ErroRegra(motivo.codigo, `${semPedirDeNovo(motivo.message)} O envio anterior conta como não enviado, pela palavra de quem retomou${perguntado && con ? `; o órgão, perguntado em ${quando(perguntado)}, também não o mostrou` : ''}. Peça de novo.`)
+
+/**
+ * O que se sabe deste pedido quando a chave já está confirmada: se um envio dele, além do registrado, também foi aceito,
+ * foi recusado, ou ficou sem resposta. Nulo, nada mais deste pedido saiu. O aceito vale mais: o órgão ficou com os dois.
+ */
+const desteEnvio = (ex: LinhaExecucao, meu = false): DesteEnvio | null => {
+  const todos = Object.values((ex.contexto?.envios_deste ?? {}) as Record<string, DesteEnvio>)
+  // Achado por consulta, não se sabe qual dos envios dele é o registrado: só o segundo aceite conta.
+  if (meu && !todos.some((x) => x.situacao === 'registrado')) return todos.findLast((x) => x.situacao === 'aceito') ?? null
+  return (['aceito', 'sem_resposta', 'mesmo_recibo', 'recusado'] as const).map((s) => todos.findLast((x) => x.situacao === s)).find(Boolean) ?? null
+}
 
 /** O que `executarPasso` preparou para o envio, depois de reservar o efeito. */
 interface EnvioPronto {
@@ -737,10 +749,11 @@ export class Motor {
             const jaFeito = async () => {
               // Já saiu (por esta execução antes da queda, ou por outra): não sai de novo.
               const meu = !ef!.resultado?.sem_autor && mesmoEnvio(ef as unknown as OrigemDoEnvio, eu)
-              await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, { ...ef!.resultado, ja_feito: !meu, por_execucao: ef!.resultado?.sem_autor ? null : ef!.execucao_id })
+              await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, { ...ef!.resultado, ja_feito: !meu, por_execucao: ef!.resultado?.sem_autor ? null : ef!.execucao_id, este_envio: desteEnvio(ex, meu) })
             }
-            // O ato deste pedido já está no órgão: registrar não depende de o cartão ainda valer.
-            if (ef?.estado === 'confirmado' && ef.execucao_id === ex.id) return jaFeito()
+            // O ato já está no órgão, por este pedido ou por outro enquanto o deste saía: ler o que ficou não depende
+            // de o cartão ainda valer.
+            if (ef?.estado === 'confirmado' && (ef.execucao_id === ex.id || desteEnvio(ex))) return jaFeito()
             // Envio desta execução, com este cartão e estes argumentos: passou pela porta e pode ter chegado, também
             // quando ficou `falhou` (a resposta lida como recusa pode ter sido outra coisa).
             const podeTerSaido = controle.envios.some((x) => mesmoEnvio(x, eu))
@@ -872,20 +885,21 @@ export class Motor {
 
   /**
    * Quem aprovou conta com o que aprovou: fica sabendo que parou, e por quê. Se já não alcança o assunto (saiu do
-   * escritório, do setor, da carteira), quem gere o setor fica.
+   * escritório, do setor, da carteira), quem gere o setor fica; sem gestão, quem pediu.
    */
   private async avisarQuemAprovou(tx: Tx, ex: LinhaExecucao, p: Procedimento, mensagem: string) {
     const [c] = await tx`
       select ferramenta, decidido_por from cartao_aprovacao
       where execucao_id = ${ex.id} and tipo = 'aprovacao' and status in ('aprovado', 'editado_e_aprovado') and decidido_por is not null order by decidido_em desc limit 1`
     if (!c) return
-    const aprovou = await quemAindaAlcanca(tx, [c.decidido_por as string], this.ferramenta(c.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
-    const para = aprovou.length ? aprovou : await gestaoDoSetor(tx, ex.setor)
-    if (!para.length) return
-    await tx`
-      insert into notificacao (escritorio_id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
-      values (${ex.escritorio_id}, 'usuario', ${para}, ${ex.cliente_id}, (select id from setor where codigo = ${ex.setor} limit 1), 'aprovacao', 'alta', ${`${p.nome} parou depois ${aprovou.length ? 'da sua aprovação' : 'de aprovado'}`}, ${mensagem},
-              ${tx.json({ tela: 'execucao', execucao_id: ex.id })}, 'sistema', ${new Date().toISOString()})`
+    const alcanca = (ids: (string | null)[]) => quemAindaAlcanca(tx, ids, this.ferramenta(c.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
+    const aprovou = await alcanca([c.decidido_por as string])
+    const gestao = aprovou.length ? [] : await alcanca(await gestaoDoSetor(tx, ex.setor))
+    const para = aprovou.length ? aprovou : gestao.length ? gestao : await alcanca([ex.solicitante_id])
+    await avisarPessoas(tx, {
+      escritorio_id: ex.escritorio_id, id: `parou:${randomUUID()}`, para, cliente_id: ex.cliente_id, setor: ex.setor, categoria: 'aprovacao',
+      titulo: `${p.nome} parou depois ${aprovou.length ? 'da sua aprovação' : 'de aprovado'}`, corpo: mensagem, acao: { tela: 'execucao', execucao_id: ex.id },
+    })
   }
 
   /**
@@ -1144,7 +1158,10 @@ export class Motor {
     const argumentos = (s.saidas[c.passo] as { argumentos?: Record<string, unknown>; cartao_id?: string } | undefined)
     if (argumentos?.cartao_id !== o.cartao_id || !argumentos.argumentos) return negar()
     await this.conferirAprovacao(tx, ex, s, c.passo, this.ferramenta(c.ferramenta), argumentos.argumentos)
-    if (o.revalidar) await this.revalidarAntesDoAto(tx, ex, p, c.passo, s)
+    if (!o.revalidar) return
+    await this.revalidarAntesDoAto(tx, ex, p, c.passo, s)
+    // Quem envia por fora dos passos também não manda depois de o prazo acabar: a frase diz que nada mais sai.
+    if (!this.jaSaiu(p, ex, c.passo, s)) this.exigirPrazo(p, c.passo, s, argumentos.argumentos, 'nada mais é enviado.')
   }
 
   /** Um cartão novo não se pede nem se aprova para um envio que está preso a outro pedido, que parou com ele. */
@@ -1430,9 +1447,46 @@ export class Motor {
       await this.revalidarAntesDoAto(tx, ex, e.p, e.passo.aprovacao, s)
       const guarda: ControleDoEnvio = { envios: comEnvio(limpar ? [] : c.envios, e.eu), desistidos: c.desistidos, posse: { id: e.posse, ate: teto_ms === null ? null : new Date(agora + teto_ms).toISOString() }, ultima: e.posse }
       await tx`update efeito_externo set resultado = ${tx.json(guarda as never)} where chave = ${e.chave}`
+      await this.anotarEnvio(tx, ex.id, e.posse, { situacao: 'sem_resposta' }, limpar)
       // A palavra da pessoa era sobre o envio de antes, e não sobre este.
       if (e.confirmou) await tx`update execucao set contexto = contexto - 'nao_saiu' where id = ${ex.id}`
     })
+  }
+
+  /** O que se sabe de cada envio deste pedido que passou pela porta. `limpar`: há prova de que os de antes não saíram. */
+  private anotarEnvio(tx: Tx, execucao_id: string, posse: string, o: DesteEnvio | null, limpar = false) {
+    const novo = tx.json((o ? { [posse]: o } : {}) as never)
+    return tx`update execucao set contexto = coalesce(contexto, '{}') || jsonb_build_object('envios_deste', ${limpar ? tx`'{}'::jsonb` : tx`coalesce(contexto -> 'envios_deste', '{}'::jsonb)`} || ${novo}::jsonb) where id = ${execucao_id}`
+  }
+
+  /** O envio desta chave está no órgão: o pedido relê o que ficou registrado, também se já tinha parado neste passo. */
+  private async relerConfirmado(tx: Tx, ex: LinhaExecucao, job: JobPasso) {
+    if (!['falhou', 'parcial'].includes(ex.estado)) return this.reentrar(tx, job)
+    if (ex.passo_atual !== job.ordem) return
+    await tx`update execucao set erro = null, concluida_em = null where id = ${ex.id}`
+    await this.irPara(tx, ex, job.ordem)
+  }
+
+  /**
+   * Antes de uma tentativa parar: a chave já está confirmada? O órgão aceitou outro envio deste ato, e o que veio
+   * depois foi recusado, ou ficou sem resposta. Nada falhou para quem lê: o ato está lá. Falso se não está.
+   */
+  private async jaConfirmado(tx: Tx, ex: LinhaExecucao | null, job: JobPasso, e: EnvioPronto, recusa: ErroRegra | null): Promise<boolean> {
+    const [ef] = await tx`select * from efeito_externo where chave = ${e.chave} and estado = 'confirmado'`
+    if (!ex || !ef) return false
+    if (recusa) {
+      const [numero, de] = [numeroDe(ef.resultado) ?? 'sem número', ef.execucao_id === ex.id ? '' : await this.pedidoDe(tx, ef.execucao_id as string)]
+      const texto = `o órgão recusou outro envio deste mesmo ato: ${recusa.message} Ele já tinha um, com o recibo ${numero}${de && `, ${de}`}`
+      await this.registrarAto(tx, ex, e, { texto: `${e.passo.ferramenta}: ${texto}`, resultado: 'recusado' })
+      await this.avisarQuemCuida(tx, ex, e, `recusou-outro:${ex.id}:${e.posse}`, 'O envio está no órgão, e um segundo foi recusado', (nome) => `${nome}: ${texto}, e a Heild o registra. Não envie de novo, nem por fora.`)
+    }
+    await this.relerConfirmado(tx, ex, job)
+    return true
+  }
+
+  private async pedidoDe(tx: Tx, execucao_id: string) {
+    const [x] = await tx`select u.nome from execucao e left join usuario u on u.escritorio_id = e.escritorio_id and u.id = e.solicitante_id where e.id = ${execucao_id}`
+    return `do pedido de ${(x?.nome as string | undefined) ?? 'um integrante da Heild'}`
   }
 
   /** O mesmo passo outra vez, já ou depois de `ate`, se a execução ainda está nele. */
@@ -1548,6 +1602,8 @@ export class Motor {
         const parada = !ex || TERMINAIS.includes(ex.estado)
         const naoDisse = naoDisseSeChegou(erro)
         const noutra = !parada && (ex.estado !== 'aguardando_externo' || ex.passo_atual !== job.ordem || ex.tentativa_passo !== job.tentativa)
+        if (ex && (saiu || prova)) await this.anotarEnvio(tx, ex.id, e.posse, !saiu ? null : naoDisse ? { situacao: 'sem_resposta' } : { situacao: 'recusado', resposta: erro.message }, prova && !saiu)
+        if (await this.jaConfirmado(tx, ex, job, e, saiu && !naoDisse ? erro : null)) return
         // O órgão recusou, e o pedido já tinha parado ou sido retomado: quem lê a tela precisa saber.
         if (saiu && !naoDisse && (parada || noutra)) return this.registrarRecusaTardia(tx, ex, job, e, erro)
         // Outra falha atrasada: a tentativa que veio depois cuida do efeito.
@@ -1567,7 +1623,7 @@ export class Motor {
         const motivo = !duvida || erro instanceof ErroDuvidaExplicada ? null : daPorta ? erro : ex ? await this.porQueNaoSaiMais(tx, ex, e.p, e.passo) : null
         // Quem tem onde responder já explica a própria dúvida, menos o prazo do passo, que ele não conhece.
         const explicada = erro instanceof ErroDuvidaExplicada || (!daPorta && conector?.onde_responder && erro instanceof ErroEnvioEmDuvida && motivo?.codigo !== 'PRAZO_ENCERRADO')
-        const final = !duvida || explicada ? erro : emDuvida({ motivo, erro, con: conector, metodo: e.passo.metodo, perguntado: saiu ? null : perguntado, achado })
+        const final = !duvida || explicada ? erro : emDuvida({ motivo, erro, con: conector, metodo: e.passo.metodo, perguntado: saiu ? null : perguntado, achado, recusou: saiu && !naoDisse })
         if (ef && duvida) await tx`update efeito_externo set resultado = ${tx.json({ ...c, posse: null } as never)} where chave = ${e.chave}`
         else if (ef) await this.soltarEfeito(tx, e.chave, final, prova ? { ...c, envios: [] } : c)
         if (parada) return
@@ -1579,6 +1635,7 @@ export class Motor {
 
   /** O órgão tem o envio. O que ele respondeu se guarda mesmo que a execução tenha parado enquanto isso. */
   private async confirmarEnvio(job: JobPasso, e: EnvioPronto, r: { resultado: Record<string, unknown>; resposta: Record<string, unknown>; achado: boolean }) {
+    let estava: string | null = null
     await comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
       const ex = await this.travar(tx, job.execucao_id)
       const [ef] = await tx`select * from efeito_externo where chave = ${e.chave} for update`
@@ -1589,31 +1646,56 @@ export class Motor {
       // O aceite que o órgão deu a este envio vale mesmo que a chave já esteja com outro pedido.
       const espera = ['reservado', 'falhou'].includes(ef?.estado as string) && ((!r.achado && candidato) || (ef!.execucao_id === job.execucao_id && (ef!.estado === 'reservado' || candidato)))
       if (!ex || !ef || !espera) {
-        if (ex && ef?.estado === 'confirmado' && !r.achado && !mesmoRecibo(ef.resultado, r.resultado)) await this.registrarOutroAceite(tx, ex, e, ef.resultado, r.resultado)
-        return this.reentrar(tx, job)
+        if (!ex || ef?.estado !== 'confirmado') return this.reentrar(tx, job)
+        if (!r.achado) {
+          const outro = !mesmoRecibo(ef.resultado, r.resultado)
+          await this.anotarEnvio(tx, ex.id, e.posse, { situacao: outro ? 'aceito' : 'mesmo_recibo', recibo: numeroDe(r.resultado) })
+          if (outro) await this.registrarOutroAceite(tx, ex, e, ef as unknown as { execucao_id: string; resultado: Record<string, unknown> }, r.resultado)
+        }
+        return this.relerConfirmado(tx, ex, job)
       }
       const quem = r.achado ? await donoDoQueChegou(tx, { resposta: r.resposta, controle: c, eu: e.eu, marca: e.passo.marca }) : { dono: e.eu }
       // O que chegou fica registrado como de quem enviou, e ninguém ganha recibo do que não enviou.
       const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null }
       const { execucao_id, cartao_id, argumentos_hash } = quem.dono ?? e.eu
       await tx`update efeito_externo set estado = 'confirmado', resultado = ${tx.json(guardado as never)}, execucao_id = ${execucao_id}, cartao_id = ${cartao_id}, argumentos_hash = ${argumentos_hash} where chave = ${e.chave}`
+      if (ef!.execucao_id !== ex.id) estava = ef!.execucao_id as string
       if (!quem.dono) await this.avisarSemAutor(tx, ex, e, c, r)
       const meu = quem.dono !== null && mesmoEnvio(quem.dono, e.eu)
       // O ato foi feito: o evento dele se grava mesmo que o pedido tenha parado.
       const evento_id = meu ? await this.registrarAto(tx, ex, e) : null
+      if (meu && !r.achado) await this.anotarEnvio(tx, ex.id, e.posse, { situacao: 'registrado', recibo: numeroDe(r.resultado) })
       // O órgão respondeu depois de o pedido parar: ele volta sozinho, relê o envio confirmado e registra a entrega.
       if (['falhou', 'parcial'].includes(ex.estado) && ex.passo_atual === job.ordem) {
-        await tx`update execucao set erro = null, concluida_em = null where id = ${ex.id}`
-        await this.irPara(tx, ex, job.ordem)
+        await this.relerConfirmado(tx, ex, job)
         if (meu) await this.avisarQueChegouDepois(tx, ex, e, r.resultado)
         return
       }
+      // Alguém afirmou que este envio não tinha chegado, e o pedido já andava de novo por essa palavra.
+      const palavra = ex.contexto?.palavra
+      if (meu && palavra && (r.achado || palavra.posse === e.posse)) await this.avisarPalavraDesmentida(tx, ex, e, r.resultado)
+      // Com outro envio deste pedido ainda saindo, quem conclui é ele, que relê este e conta os dois. O que tomou a vez
+      // e espera na porta (o mesmo job entregue de novo) não conta: não saiu, e não sai mais.
+      if (c.posse && c.posse.id !== e.posse && ex.contexto?.envios_deste?.[c.posse.id]) return
       if (!['aguardando_externo', 'executando'].includes(ex.estado) || ex.passo_atual !== job.ordem || ex.tentativa_passo !== job.tentativa) return
       if (!meu) {
-        await this.concluirPasso(tx, ex, job.ordem, job.tentativa, e.passo, { ...guardado, ja_feito: true, por_execucao: quem.dono?.execucao_id ?? null })
+        await this.concluirPasso(tx, ex, job.ordem, job.tentativa, e.passo, { ...guardado, ja_feito: true, por_execucao: quem.dono?.execucao_id ?? null, este_envio: desteEnvio(ex) })
         return
       }
       await this.concluirPasso(tx, ex, job.ordem, job.tentativa, e.passo, { ...guardado, ja_feito: false }, { evento_id })
+    })
+    if (estava) await this.relerQuemParou(job, estava, e)
+  }
+
+  /** A chave estava com outro pedido, que parou nela: a frase em que ele parou deixou de valer, e ele relê o que ficou lá. */
+  private async relerQuemParou(job: JobPasso, execucao_id: string, e: EnvioPronto) {
+    await comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
+      const ex = await this.travar(tx, execucao_id)
+      if (!ex || !['falhou', 'parcial'].includes(ex.estado) || !desteEnvio(ex)) return
+      const p = this.versao(ex.procedimento_id, ex.versao)
+      const passo = p.passos[ex.passo_atual]
+      if (passo?.tipo !== 'externo' || passo.chave(await this.estado(tx, ex, p)) !== e.chave) return
+      await this.relerConfirmado(tx, ex, { escritorio_id: job.escritorio_id, execucao_id, ordem: ex.passo_atual, tentativa: ex.tentativa_passo })
     })
   }
 
@@ -1635,6 +1717,8 @@ export class Motor {
    * Se outro envio saiu depois deste, a recusa não é dele, e nada muda.
    */
   private async registrarRecusaTardia(tx: Tx, ex: LinhaExecucao | null, job: JobPasso, e: EnvioPronto, erro: ErroRegra) {
+    if (ex) await this.anotarEnvio(tx, ex.id, e.posse, { situacao: 'recusado', resposta: erro.message })
+    if (await this.jaConfirmado(tx, ex, job, e, erro)) return
     const [ef] = await tx`select * from efeito_externo where chave = ${e.chave} and estado = 'reservado' and execucao_id = ${job.execucao_id} for update`
     const c = controleDe(ef as never)
     if (!ex || !ef || c.ultima !== e.posse) return
@@ -1643,7 +1727,7 @@ export class Motor {
     // Sem ter como perguntar, a recusa pode ser a de um repetido: continua com uma pessoa, como na hora.
     const cego = !sabePerguntar(con)
     const final = cego
-      ? emDuvida({ motivo, erro, con, metodo: e.passo.metodo })
+      ? emDuvida({ motivo, erro, con, metodo: e.passo.metodo, recusou: true })
       : new ErroRegra(erro.codigo, `${erro.message} A resposta do órgão chegou atrasada: ele recusou, e não ficou com este envio. ${motivo?.message ?? 'Retomar manda de novo, com a aprovação que já tem, se ela ainda valer.'}`)
     if (cego) await tx`update efeito_externo set resultado = ${tx.json({ ...c, posse: null } as never)} where chave = ${e.chave}`
     else await this.soltarEfeito(tx, e.chave, final, c)
@@ -1654,26 +1738,27 @@ export class Motor {
   }
 
   /** O órgão aceitou dois envios desta chave, com números diferentes: o segundo também fica escrito, e alguém confere. */
-  private async registrarOutroAceite(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, antes: Record<string, unknown>, agora: Record<string, unknown>) {
-    const [um, outro] = [numeroDe(antes) ?? 'sem número', numeroDe(agora) ?? 'sem número']
-    await this.registrarAto(tx, ex, e, `${e.passo.ferramenta}: o órgão aceitou outro envio deste mesmo ato (${outro}), além do registrado (${um})`)
-    await this.avisarQuemCuida(tx, ex, e, `aceitou-dois:${hashDe([e.chave, outro])}`, 'O órgão recebeu o mesmo envio duas vezes', (nome) => `${nome}: o órgão aceitou dois envios, ${um} e ${outro}. A Heild registrou o primeiro. Confira no órgão qual vale e se o outro precisa ser cancelado.`)
+  private async registrarOutroAceite(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, antes: { execucao_id: string; resultado: Record<string, unknown> }, agora: Record<string, unknown>) {
+    const [um, outro] = [numeroDe(antes.resultado) ?? 'sem número', numeroDe(agora) ?? 'sem número']
+    const [deUm, deOutro] = [await this.pedidoDe(tx, antes.execucao_id), await this.pedidoDe(tx, ex.id)]
+    await this.registrarAto(tx, ex, e, { texto: `${e.passo.ferramenta}: o órgão aceitou outro envio deste mesmo ato (${outro}), além do registrado (${um})` })
+    await this.avisarQuemCuida(tx, ex, e, `aceitou-dois:${hashDe([e.chave, outro])}`, 'O órgão recebeu o mesmo envio duas vezes', (nome) => `${nome}: o órgão aceitou dois envios, ${um} (${deUm}) e ${outro} (${antes.execucao_id === ex.id ? 'do mesmo pedido' : deOutro}). A Heild registrou ${um}. Confira no órgão qual vale, e se é preciso cancelar ou retificar.`)
   }
 
-  private async registrarAto(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, texto = `${e.passo.ferramenta} feito com aprovação`): Promise<string> {
+  private async registrarAto(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, { texto = `${e.passo.ferramenta} feito com aprovação`, resultado = 'ok' }: { texto?: string; resultado?: 'ok' | 'recusado' } = {}): Promise<string> {
     const ctx = await this.contextoDoRegistro(tx, ex)
     const f = this.ferramenta(e.passo.ferramenta)
     return this.d.eventos.gravar(tx, ctx, {
-      nome: e.passo.ferramenta, ferramenta: e.passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto,
+      nome: e.passo.ferramenta, ferramenta: e.passo.ferramenta, nivel: f.nivel, resultado, texto,
       cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, aprovacao_id: e.eu.cartao_id, causado_por_evento_id: ex.causado_por_evento_id,
       argumentos_resumo: { chave: e.chave, argumentos_hash: hashDe(e.argumentos) },
     })
   }
 
-  /** Quem pediu, quem aprovou e a gestão do setor, com o nome do procedimento e do cliente. */
+  /** Quem pediu, quem aprovou, quem afirmou que não tinha chegado e a gestão do setor, com o nome do procedimento e do cliente. */
   private async avisarQuemCuida(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, id: string, titulo: string, corpo: (nome: string) => string) {
     const [c] = e.eu.cartao_id ? await tx`select decidido_por from cartao_aprovacao where id = ${e.eu.cartao_id}` : []
-    const para = await quemAindaAlcanca(tx, [ex.solicitante_id, c?.decidido_por as string | null, ...(await gestaoDoSetor(tx, ex.setor))], this.ferramenta(e.passo.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
+    const para = await quemAindaAlcanca(tx, [ex.solicitante_id, c?.decidido_por as string | null, ex.contexto?.palavra?.por, ...(await gestaoDoSetor(tx, ex.setor))], this.ferramenta(e.passo.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
     const [cli] = ex.cliente_id ? await tx`select nome from cliente where id = ${ex.cliente_id}` : []
     await avisarPessoas(tx, { escritorio_id: ex.escritorio_id, id, para, cliente_id: ex.cliente_id, setor: ex.setor, titulo, corpo: corpo(`${e.p.nome}${cli ? `, de ${cli.nome as string}` : ''}`) })
   }
@@ -1682,6 +1767,12 @@ export class Motor {
   private async avisarQueChegouDepois(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, resultado: Record<string, unknown>) {
     const numero = numeroDe(resultado)
     await this.avisarQuemCuida(tx, ex, e, `chegou-depois:${ex.id}:${ex.passo_atual}`, 'Um envio que parecia ter falhado chegou ao órgão', (nome) => `${nome}: o pedido tinha parado, e o órgão aceitou o envio depois${numero ? ` (${numero})` : ''}. A Heild termina o pedido sozinha. Não envie de novo, nem por fora.`)
+  }
+
+  /** Quem afirmou, e quem foi avisado dessa palavra, soube que não tinha chegado: chegou. */
+  private async avisarPalavraDesmentida(tx: Tx, ex: LinhaExecucao, e: EnvioPronto, resultado: Record<string, unknown>) {
+    const numero = numeroDe(resultado)
+    await this.avisarQuemCuida(tx, ex, e, `palavra-desmentida:${ex.id}:${e.posse}`, 'O envio que disseram que não chegou está no órgão', (nome) => `${nome}: afirmaram que o envio não tinha chegado, e o órgão o aceitou${numero ? ` (${numero})` : ''}. A Heild o registra. Não envie de novo, nem por fora; se alguém já enviou, confira no órgão se há dois.`)
   }
 
   /**
@@ -1874,9 +1965,12 @@ export class Motor {
       if (ex.cartao_id) await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado' where id = ${ex.cartao_id} and status = 'pendente'`)
       await tx`update execucao set cartao_id = null, concluida_em = null where id = ${ex.id}`
       await this.d.eventos.gravar(tx, ctx, { nome: 'execucao.retomar', ferramenta: 'execucao.retomar', nivel: 'executar', resultado: 'ok', texto: `Retomou do passo ${ex.passo_atual}${passo ? ', e afirmou que o envio anterior não chegou ao órgão' : ''}`, ...(passo ? { argumentos_resumo: { confirmo_que_nao_saiu: true, leu: (ex as unknown as { erro: { mensagem?: string } | null }).erro?.mensagem ?? null } } : {}), execucao_id: ex.id, cliente_id: ex.cliente_id, setor: ex.setor })
+      // De qual envio a pessoa está falando: o último que saiu.
+      const [sobre] = passo ? await tx`select * from efeito_externo where execucao_id = ${ex.id} and ferramenta = ${passo.tipo === 'externo' ? passo.ferramenta : ''} order by criado_em desc limit 1` : []
+      const palavraSobre = controleDe(sobre as never).ultima
       const tentativa = await this.irPara(tx, ex, ex.passo_atual)
       if (passo?.tipo === 'externo') await this.avisarDaPalavra(tx, ctx, ex, passo, tentativa)
-      if (passo) await tx`update execucao set contexto = coalesce(contexto, '{}') || ${tx.json({ nao_saiu: { tentativa, por: idDoAtor(ctx.ator) } } as never)} where id = ${ex.id}`
+      if (passo) await tx`update execucao set contexto = coalesce(contexto, '{}') || ${tx.json({ nao_saiu: { tentativa, por: idDoAtor(ctx.ator) }, palavra: { por: idDoAtor(ctx.ator), posse: palavraSobre } } as never)} where id = ${ex.id}`
       return { estado: 'executando' as const }
     })
   }
@@ -1889,7 +1983,7 @@ export class Motor {
     const para = await quemAindaAlcanca(tx, cartoes.map((c) => c.decidido_por as string), this.ferramenta(passo.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
     const [cli] = ex.cliente_id ? await tx`select nome from cliente where id = ${ex.cliente_id}` : []
     await avisarPessoas(tx, {
-      escritorio_id: ex.escritorio_id, id: `nao-chegou:${ex.id}:${ex.passo_atual}:${tentativa}`, para, cliente_id: ex.cliente_id, setor: ex.setor,
+      escritorio_id: ex.escritorio_id, id: `nao-chegou:${ex.id}:${ex.passo_atual}:${tentativa}`, para, so_se_houver: true, cliente_id: ex.cliente_id, setor: ex.setor,
       titulo: 'Disseram que o que você aprovou não chegou ao órgão',
       corpo: `${nomeDoAtor(ctx.ator)} conferiu no órgão e afirmou que o envio de ${this.versao(ex.procedimento_id, ex.versao).nome}${cli ? `, de ${cli.nome as string}` : ''}, não chegou. ${this.d.conectores?.[passo.conector]?.consultar ? 'A Heild pergunta outra vez antes de fazer qualquer coisa.' : 'Daqui não há como perguntar, e vale essa palavra.'} Se você sabe que chegou, fale com essa pessoa.`,
     })

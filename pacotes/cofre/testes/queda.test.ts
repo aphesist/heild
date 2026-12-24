@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { colunasDaDecisao, comEscritorio, comPapel, naDecisaoDoCartao, PAPEL_COFRE, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, type DecisaoDoCartao, type Tx } from '@heild/processos'
+import { autorizarPerfil, carregarPerfil, colunasDaDecisao, comEscritorio, comPapel, naDecisaoDoCartao, PAPEL_COFRE, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, type DecisaoDoCartao, type Tx } from '@heild/processos'
 import { type PedidoUso } from '../src/index.ts'
 import { gerarA1, servidorHttps } from './a1.ts'
 import { adulterarCartao, cartao, conectarTeste, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
@@ -76,6 +76,9 @@ describe('a perda de acesso derruba a aprovação que ainda não saiu', () => {
     { nome: 'gestão vira execução', antes: [(tx) => tx`update vinculo_setor set modo = 'gestao' ${doFiscal(tx)}`], muda: (tx) => tx`update vinculo_setor set modo = 'execucao' ${doFiscal(tx)}`, motivo: /setor/ },
     { nome: 'setor passa a outra pessoa', muda: (tx) => tx`update vinculo_setor set usuario_id = 'u-ana' ${doFiscal(tx)}`, motivo: /setor/ },
     { nome: 'cliente fora da carteira', antes: [carteira('c-1'), ligarCarteira], muda: (tx) => tx`update carteira_cliente set arquivado_em = now() ${doFiscal(tx)}`, motivo: /carteira/ },
+    { nome: 'cliente fora da carteira, com a liberação acabando antes da decisão', antes: [carteira('c-1'), ligarCarteira, excecao({ ate: daqui(3) })], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}`, motivo: /carteira/ },
+    { nome: 'cliente fora da carteira, com a liberação de outro setor', antes: [carteira('c-1'), ligarCarteira, excecao({ tela: 'aba.contabil' })], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}`, motivo: /carteira/ },
+    { nome: 'cliente fora da carteira, com a liberação só para ver', antes: [carteira('c-1'), ligarCarteira, excecao({ nivel: 'ler' })], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}`, motivo: /carteira/ },
     { nome: 'cliente apagado da carteira', antes: [carteira('c-1'), ligarCarteira], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}`, motivo: /carteira/ },
     { nome: 'escritório passa a limitar por carteira', antes: [carteira('c-2')], muda: ligarCarteira, motivo: /limitar por carteira/ },
     { nome: 'liberação retirada', antes: [excecao({})], muda: (tx) => tx`update excecao_tela set arquivado_em = now() ${doFiscal(tx)}`, motivo: /liberação/ },
@@ -104,6 +107,8 @@ describe('a perda de acesso derruba a aprovação que ainda não saiu', () => {
     { nome: 'cliente novo na carteira', antes: [carteira('c-1'), ligarCarteira], muda: carteira('c-2') },
     { nome: 'outro cliente sai da carteira', antes: [carteira('c-1'), carteira('c-2'), ligarCarteira], muda: (tx) => tx`delete from carteira_cliente where cliente_id = 'c-2'` },
     { nome: 'carteira desligada: sair dela não tira nada', antes: [carteira('c-1')], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}` },
+    { nome: 'cliente fora da carteira, com a liberação', antes: [carteira('c-1'), ligarCarteira, excecao({})], muda: (tx) => tx`delete from carteira_cliente ${doFiscal(tx)}` },
+    { nome: 'limita por carteira, com a liberação', antes: [carteira('c-2'), excecao({})], muda: ligarCarteira },
     { nome: 'limita por carteira, e o cliente está nela', antes: [carteira('c-1')], muda: ligarCarteira },
     { nome: 'módulo novo', modulo: 'arquivos', muda: (tx) => tx`update assinatura set modulos = array_append(modulos, 'crm')` },
     { nome: 'outro módulo sai', modulo: 'arquivos', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'painel')` },
@@ -156,6 +161,12 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
       await tx`select set_config('app.escritorio_id', ${s.esc}, true)`
       await fazer(tx as unknown as Tx)
     })
+  /** A regra do motor (`autorizarPerfil`, com o perfil de agora) para este ato e este cliente. */
+  const motorDeixa = (quem = 'u-fiscal') =>
+    comEscritorio(sql, s.esc, async (tx) => {
+      const perfil = await carregarPerfil(tx, quem)
+      return perfil !== null && autorizarPerfil(perfil, { nome: ferramenta, modulo: 'painel', nivel: 'executar', setor: 'alvo' }, { setor_id: 'fiscal', cliente_id: s.cliente }).permitido
+    })
   const deU = (tx: Tx) => tx`where escritorio_id = ${s.esc} and usuario_id = 'u-fiscal'`
   it.each<Caso>([
     { nome: 'conta bloqueada', muda: (tx) => tx`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-fiscal'`, motivo: /conta/ },
@@ -166,7 +177,12 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
     { nome: 'nada mudou', muda: async () => {} },
     { nome: 'sem o vínculo, com a liberação', muda: async (tx) => (await tx`delete from vinculo_setor ${deU(tx)}`, excecao({})(tx)) },
     { nome: 'bloqueio de outro setor', muda: excecao({ efeito: 'bloquear', tela: 'aba.contabil' }) },
-    { nome: 'bloqueio que já havia quando decidiu', muda: async (tx) => (await excecao({ efeito: 'bloquear', tela: 'outra' })(tx), tx`update excecao_tela set criado_em = '2026-01-01' ${deU(tx)}`) },
+    { nome: 'bloqueio que já havia quando decidiu', muda: async (tx) => (await excecao({ efeito: 'bloquear' })(tx), tx`update excecao_tela set criado_em = '2026-01-01' ${deU(tx)}`), motivo: /bloqueio/ },
+    { nome: 'bloqueio de uma tela que não é a do setor', muda: excecao({ efeito: 'bloquear', tela: 'outra' }) },
+    { nome: 'liberação de uma tela que não é a do setor, sem o vínculo', muda: async (tx) => (await tx`delete from vinculo_setor ${deU(tx)}`, excecao({ tela: 'fiscal.notas' })(tx)), motivo: /setor/ },
+    { nome: 'liberação e bloqueio do mesmo setor', muda: async (tx) => (await excecao({})(tx), excecao({ efeito: 'bloquear' })(tx)), motivo: /bloqueio/ },
+    { nome: 'liberação só para ver', muda: excecao({ nivel: 'ler' }), motivo: /bloqueio/ },
+    { nome: 'fora da carteira, com a liberação de outro setor', muda: async (tx) => (await excecao({ tela: 'aba.contabil' })(tx), ligarCarteira(tx)), motivo: /carteira/ },
     { nome: 'o Administrador, sem vínculo', quem: 'u-admin', muda: async () => {} },
     { nome: 'bloqueio que começa amanhã', muda: async (tx) => (await excecao({ efeito: 'bloquear' })(tx), tx`update excecao_tela set vigente_de = ${daqui(1)} ${deU(tx)}`), motivo: /bloqueio/ },
     { nome: 'bloqueio marcado antes da decisão, que ainda vai começar', muda: async (tx) => (await excecao({ efeito: 'bloquear' })(tx), tx`update excecao_tela set criado_em = '2026-01-01', vigente_de = ${daqui(3)} ${deU(tx)}`), motivo: /bloqueio/ },
@@ -181,7 +197,7 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
     { nome: 'módulo retirado, até para o Administrador', quem: 'u-admin', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'painel') where escritorio_id = ${s.esc}`, motivo: /módulo/ },
     { nome: 'assinatura que acabou', muda: (tx) => tx`update assinatura set vigente_ate = '2026-02-01' where escritorio_id = ${s.esc}`, motivo: /módulo/ },
     { nome: 'outro módulo retirado', muda: (tx) => tx`update assinatura set modulos = array_remove(modulos, 'arquivos') where escritorio_id = ${s.esc}` },
-  ])('$nome', async ({ muda, motivo, quem }) => {
+  ])('$nome', async ({ nome, muda, motivo, quem }) => {
     const pedir = await cofre()
     const [id, feito] = [await aprovado(quem), await aprovado(quem, { estado: 'concluida' })]
     await antesDela(muda)
@@ -189,7 +205,25 @@ describe('ao entrar, a migração marca uma vez as decisões de quem já tinha p
     await sql.unsafe(passada())
     expect(await marca(id)).toEqual(motivo ? { em: expect.any(Date), motivo: expect.stringMatching(motivo) } : { em: null, motivo: null })
     expect(await pedir(id)).toBe(motivo ? 'SEM_CARTAO' : 'passou')
+    // A mesma resposta que o motor dá antes do ato, sobre a mesma linha. O que ele deixa hoje e a passada marca é só o
+    // que já tem data para começar.
+    expect(await motorDeixa(quem)).toBe(!motivo || /^bloqueio.* começa/.test(nome))
     expect(await marca(feito)).toEqual({ em: null, motivo: null })
+  })
+
+  it('a ferramenta que serve a todos os setores não depende de vínculo, e a carteira continua valendo', async () => {
+    const geral = { nome: 'documento.atualizar', modulo: 'arquivos', nivel: 'executar', setor: 'geral' } as const
+    const motor = () => comEscritorio(sql, s.esc, async (tx) => autorizarPerfil((await carregarPerfil(tx, 'u-fiscal'))!, geral, { setor_id: 'fiscal', cliente_id: s.cliente }).permitido)
+    for (const [nome, muda, cai] of [
+      ['sem o vínculo', (tx: Tx) => tx`delete from vinculo_setor ${deU(tx)}`, false],
+      ['fora da carteira, com a liberação do setor', async (tx: Tx) => (await excecao({})(tx), ligarCarteira(tx)), true],
+    ] as const) {
+      const id = await aprovado()
+      await adulterarCartao(sql, s.esc, id, { ferramenta: geral.nome })
+      await antesDela(muda)
+      await sql.unsafe(passada())
+      expect([(await marca(id)).em !== null, await motor()], nome).toEqual([cai, !cai])
+    }
   })
 
   it('quem não vê tudo não a aplica calado: com RLS por cima, ou com a marca que não pegou, ela para', async () => {

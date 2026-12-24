@@ -51,7 +51,9 @@ async function lerAcesso(tx: Tx, usuario_id: string): Promise<Acesso | null> {
     where v.usuario_id = ${usuario_id} and v.arquivado_em is null and (v.vigente_ate is null or v.vigente_ate >= current_date)`
   const excecoes = await tx`
     select tela_ou_ferramenta as tela, efeito, nivel_max, motivo, ${datas} from excecao_tela
-    where usuario_id = ${usuario_id} and arquivado_em is null and (vigente_ate is null or vigente_ate >= current_date)`
+    where usuario_id = ${usuario_id} and arquivado_em is null and (vigente_ate is null or vigente_ate >= current_date)
+    -- Duas para a mesma tela: vale a que restringe mais.
+    order by efeito = 'liberar', array_position(array['ler', 'rascunhar', 'executar'], coalesce(nivel_max, 'executar')), id`
   const carteira = await tx`select cliente_id from carteira_cliente where usuario_id = ${usuario_id} and arquivado_em is null`
   const assin = await tx`select modulos, ${datas} from assinatura where dono_tipo = 'escritorio' and arquivado_em is null and (vigente_ate is null or vigente_ate >= current_date)`
   const v = <T>(l: Record<string, unknown>, o: T): Vigencia<T> => ({ de: l.de as string, ate: l.ate as string | null, depois: l.depois as string | null, o })

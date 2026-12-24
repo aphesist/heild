@@ -366,6 +366,30 @@ describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     await admin`update documento set visivel_ao_cliente = true where id = ${id}`
     return id
   }
+  it('a guia que vai ao cliente: o cartão trocado no banco, com outro texto, não se aprova, e nada sai', async () => {
+    const s = await semear(admin)
+    const guia = { texto_extraido: 'DAS do Simples Nacional. Período de apuração: 10/2026.', valor_centavos: 123456, apuracao: { DAS: { '2026-10': 123456 } } }
+    const { conversa_id, mensagem_id } = await comEscritorio(admin, s.esc, async (tx) => {
+      const [c] = await tx`insert into conversa (escritorio_id, cliente_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${s.esc}, 'c-1', 'fiscal', 'nova', 'whatsapp', now()) returning id`
+      const [m] = await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, corpo) values (${s.esc}, ${c!.id}, 'entrada', 'whatsapp', 'pessoa', 'Pode mandar a guia?') returning id`
+      return { conversa_id: c!.id as string, mensagem_id: m!.id as string }
+    })
+    const doc = await liberada(s, guia)
+    await admin`update documento set mensagem_id = ${mensagem_id} where id = ${doc}`
+    const ex = await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', doc)
+    const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
+    expect(c).toMatchObject({ status: 'pendente', tipo: 'aprovacao' })
+    // Sem os gatilhos: a conferência da API não depende das regras do banco. Mesmos argumentos, mesmo hash.
+    await admin.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`
+      await tx`update cartao_aprovacao set resumo_humano = 'Só arquivar a guia, sem mandar nada.', extras = ${tx.json({ ...c!.extras, cartoes: [] })} where id = ${ex.cartao_id}`
+    })
+    const decidir = async (mais: object) => h.registro.chamar(await pessoa(admin, s.esc, 'u-fiscal'), 'aprovacao.decidir', { cartao_id: ex.cartao_id, ...mais })
+    for (const mais of [{ decisao: 'aprovar' }, { decisao: 'editar', argumentos_editados: c!.argumentos }]) expect(await decidir(mais)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+    expect(await decidir({ decisao: 'recusar' })).toMatchObject({ resultado: 'ok' })
+    expect((await lerExecucao(admin, s.esc, ex.id)).estado).toBe('cancelada')
+    expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
+  })
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])

@@ -28,6 +28,15 @@ export interface ControleDoEnvio {
   ultima: string | null
 }
 
+/** O que aconteceu com um envio deste pedido que passou pela porta. */
+export interface DesteEnvio {
+  /** `registrado` é o que ficou como o ato; `aceito`, o que o órgão aceitou além dele. */
+  situacao: 'registrado' | 'sem_resposta' | 'aceito' | 'recusado' | 'mesmo_recibo'
+  recibo?: string | null
+  /** O que o órgão disse ao recusar. */
+  resposta?: string
+}
+
 export const mesmoEnvio = (a: OrigemDoEnvio, b: OrigemDoEnvio) => a.execucao_id === b.execucao_id && a.cartao_id === b.cartao_id && a.argumentos_hash === b.argumentos_hash
 const origem = (o: OrigemDoEnvio): OrigemDoEnvio => ({ execucao_id: o.execucao_id, cartao_id: o.cartao_id, argumentos_hash: o.argumentos_hash })
 export const comEnvio = (lista: OrigemDoEnvio[], o: OrigemDoEnvio) => (lista.some((x) => mesmoEnvio(x, o)) ? lista : [...lista, origem(o)])

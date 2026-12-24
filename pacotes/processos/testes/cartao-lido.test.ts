@@ -124,6 +124,29 @@ describe('o cartão que se lê é o que se aprova', () => {
     expect(h.sped.envios).toBe(envios)
   })
 
+  it('os campos que se corrigem mudaram depois de o cartão nascer: não se aprova nem se edita o que a tela mostrou, e recusar vale', async () => {
+    const x = await comCartao()
+    const envios = h.sped.envios
+    const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'aprovar_transmissao') as { editaveis?: string[] }
+    const antes = passo.editaveis
+    try {
+      passo.editaveis = ['exercicio']
+      const { argumentos } = await cartao(x.cartao_id)
+      for (const mais of [{ decisao: 'aprovar' }, { decisao: 'editar', argumentos_editados: { ...argumentos, exercicio: '2024' } }]) {
+        const r = await x.decidir(x.cartao_id, mais)
+        expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+        expect(JSON.stringify(r)).toMatch(/O cartão mudou.*peça de novo/)
+      }
+      expect((await cartao(x.cartao_id)).status).toBe('pendente')
+      expect((await x.decidir(x.cartao_id, { decisao: 'recusar' })).resultado).toBe('ok')
+      expect((await estado(x.esc, x.execucao_id)).estado).toBe('cancelada')
+      expect(h.sped.envios).toBe(envios)
+    } finally {
+      if (antes === undefined) delete passo.editaveis
+      else passo.editaveis = antes
+    }
+  })
+
   it('o cartão que já esperava com o texto de antes é refeito quando o worker sobe: mesmo pedido, mesmo prazo, texto de agora', async () => {
     const [velho, igual, trocado] = [await comCartao(), await comCartao(), await comCartao()]
     const antes = await cartao(velho.cartao_id)

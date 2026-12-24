@@ -38,6 +38,22 @@ end $$;
 create trigger decisao_que_cai before insert or update of decisao_revogada_em, decisao_revogada_motivo, decisao_vale_ate on public.cartao_aprovacao
   for each row execute function public.cartao_decisao_que_cai();
 
+-- Liberado fora da carteira alcança: a liberação em vigor para o setor dispensa vínculo e carteira, como em
+-- `autorizarPerfil`, que o motor chama antes do ato. Até quando ela vale (`infinity`, sem fim); nulo, não há, ou
+-- outra exceção do mesmo setor restringe. Só `aba.<setor>` decide: nenhuma ferramenta com cartão tem tela própria.
+create or replace function public.liberado_no_setor_ate(p_escritorio text, p_usuario text, p_setor text) returns date
+language sql stable security definer set search_path = public, pg_temp as $$
+  select case when pg_catalog.bool_and(x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar') then pg_catalog.max(coalesce(x.vigente_ate, 'infinity')) end
+  from public.excecao_tela x
+  where x.escritorio_id = p_escritorio and x.usuario_id = p_usuario and x.tela_ou_ferramenta = 'aba.' || p_setor and x.arquivado_em is null
+    and x.vigente_de <= current_date and coalesce(x.vigente_ate, 'infinity') >= current_date
+$$;
+revoke execute on function public.liberado_no_setor_ate(text, text, text) from public, anon, authenticated, service_role;
+
+-- O setor que a ferramenta do cartão exige de quem aprova: o da execução, menos nas que servem a todos os setores.
+create or replace function public.setor_do_ato(p_ferramenta text, p_setor text) returns text
+language sql immutable as $$ select case when p_ferramenta = 'documento.atualizar' then null else p_setor end $$;
+
 -- Marca as decisões do escritório cujo ato ainda não saiu. Nulo não limita. Quem decide segura a trava
 -- compartilhada (`travarAcesso`, no motor): ou a perda vê a decisão gravada, ou a decisão vê a perda.
 create or replace function public.derrubar_decisoes(p_escritorio text, p_usuario text, p_motivo text, p_setor text default null, p_cliente text default null, p_modulos text[] default null, p_fora_da_carteira boolean default false)
@@ -54,6 +70,9 @@ begin
     and (p_modulos is null or coalesce(c.extras ->> 'modulo', p_modulos[1]) = any(p_modulos))
     and (not p_fora_da_carteira or (not public.e_administrador(c.escritorio_id, c.decidido_por) and e.cliente_id is not null and not exists (
       select 1 from public.carteira_cliente k where k.escritorio_id = c.escritorio_id and k.usuario_id = c.decidido_por and k.cliente_id = e.cliente_id and k.arquivado_em is null)))
+    -- A carteira não tira nada de quem a liberação cobre pelo tempo todo da decisão.
+    and (not (p_fora_da_carteira or p_cliente is not null)
+         or coalesce(public.liberado_no_setor_ate(c.escritorio_id, c.decidido_por, public.setor_do_ato(c.ferramenta, e.setor)) + 1, '-infinity') < coalesce(c.decisao_vale_ate, 'infinity'))
     and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado');
 end $$;
 -- Ninguém a chama de fora: os gatilhos rodam como o dono.
@@ -171,15 +190,16 @@ end $$;
 create trigger decisao_cai_com_o_modulo after update or delete on public.assinatura for each row execute function public.modulo_saiu_da_assinatura();
 
 -- Os gatilhos só veem a perda de agora em diante. Uma vez, ao entrar, a mesma marca vai nas decisões por cumprir de
--- quem já perdeu: a conta não está ativa; o módulo saiu da assinatura; veio um bloqueio depois da decisão, em vigor ou
--- marcado para começar (o cartão de antes não tem `decisao_vale_ate`); não há mais vínculo nem liberação em vigor para
--- o setor; ou o cliente está fora da carteira, com ela ligada.
+-- quem já perdeu. A regra é a do motor antes do ato (`autorizarPerfil`), na mesma ordem: a conta não está ativa; o
+-- módulo saiu da assinatura; há um bloqueio no setor; sem liberação, não há vínculo com o setor, ou o cliente está fora
+-- da carteira, com ela ligada. Quem tem a liberação alcança também fora da carteira. A mais, só o bloqueio marcado
+-- para começar: o cartão de antes não tem `decisao_vale_ate`. `queda.test.ts` compara as duas, caso a caso.
 -- Papel: quem aplica é o dono das tabelas e ignora RLS (na nuvem, `postgres`). Com RLS por cima, a leitura e a
 -- escrita viriam vazias, e a passada terminaria calada sem marcar ninguém: por isso ela confere antes e depois.
 -- passada única: início
 create function pg_temp.decisoes_perdidas() returns table (escritorio_id text, id text, motivo text) language sql stable as $$
   with por_cumprir as (
-    select c.escritorio_id, c.id, c.decidido_por, c.decidido_em, e.setor, e.cliente_id, u.situacao, u.arquivado_em, u.papel,
+    select c.escritorio_id, c.id, c.decidido_por, public.setor_do_ato(c.ferramenta, e.setor) as setor, e.cliente_id, u.situacao, u.arquivado_em, u.papel,
       -- O cartão só guarda o módulo daqui em diante: o de antes, pela ferramenta.
       coalesce(c.extras ->> 'modulo', case when c.ferramenta like 'conversa.%' then 'crm' when c.ferramenta = 'documento.atualizar' then 'arquivos' else 'painel' end) as modulo
     from public.cartao_aprovacao c
@@ -187,19 +207,17 @@ create function pg_temp.decisoes_perdidas() returns table (escritorio_id text, i
     left join public.usuario u on u.escritorio_id = c.escritorio_id and u.id = c.decidido_por
     where c.status in ('aprovado', 'editado_e_aprovado') and c.tipo = 'aprovacao' and c.decidido_por is not null and c.decisao_revogada_em is null
       and not exists (select 1 from public.efeito_externo f where f.escritorio_id = c.escritorio_id and f.cartao_id = c.id and f.estado = 'confirmado')
-  ), excecao as (
-    select x.*, x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar' as libera, x.vigente_de <= current_date as em_vigor, pg_catalog.substring(x.tela_ou_ferramenta, '^aba\.(.+)$') as setor
-    from public.excecao_tela x where x.arquivado_em is null and coalesce(x.vigente_ate, 'infinity') >= current_date
   ), perdida as (
     select p.escritorio_id, p.id, case
       when p.situacao is distinct from 'ativo' or p.arquivado_em is not null then 'A conta de quem aprovou não está mais ativa.'
       when not exists (select 1 from public.assinatura a where a.escritorio_id = p.escritorio_id and a.dono_tipo = 'escritorio' and a.arquivado_em is null and p.modulo = any(a.modulos)
                        and a.vigente_de <= current_date and coalesce(a.vigente_ate, 'infinity') >= current_date) then 'O módulo não está mais na assinatura do escritório.'
       when p.papel = 'administrador' then null
-      when exists (select 1 from excecao x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and not x.libera and coalesce(x.setor, p.setor) = p.setor
-                   and (x.criado_em > p.decidido_em or x.vigente_de > p.decidido_em::date)) then 'Quem aprovou ganhou um bloqueio.'
-      when exists (select 1 from excecao x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and x.libera and x.em_vigor and coalesce(x.setor, p.setor) = p.setor) then null
-      when not exists (select 1 from public.vinculo_setor v join public.setor t on t.escritorio_id = v.escritorio_id and t.id = v.setor_id
+      when exists (select 1 from public.excecao_tela x where x.escritorio_id = p.escritorio_id and x.usuario_id = p.decidido_por and x.tela_ou_ferramenta = 'aba.' || p.setor
+                   and x.arquivado_em is null and coalesce(x.vigente_ate, 'infinity') >= current_date
+                   and not (x.efeito = 'liberar' and coalesce(x.nivel_max, 'executar') = 'executar')) then 'Quem aprovou ganhou um bloqueio.'
+      when public.liberado_no_setor_ate(p.escritorio_id, p.decidido_por, p.setor) is not null then null
+      when p.setor is not null and not exists (select 1 from public.vinculo_setor v join public.setor t on t.escritorio_id = v.escritorio_id and t.id = v.setor_id
                        where v.escritorio_id = p.escritorio_id and v.usuario_id = p.decidido_por and t.codigo = p.setor and v.arquivado_em is null
                          and v.vigente_de <= current_date and coalesce(v.vigente_ate, 'infinity') >= current_date) then 'Quem aprovou não tem mais o setor.'
       when p.cliente_id is not null and exists (select 1 from public.escritorio o where o.id = p.escritorio_id and o.carteira_ligada)
@@ -326,3 +344,28 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function heild_interno.cartoes_de_ato_pendentes(text, text, integer) from public;
 grant execute on function heild_interno.cartoes_de_ato_pendentes(text, text, integer) to worker_executor;
+
+-- O aviso que ninguém podia receber ---------------------------------------------------------------------
+-- Sem ninguém que alcance o assunto, o aviso do motor fica sem destinatário (`avisarPessoas`). Quando uma conta de
+-- gestão passa a alcançá-lo, ele é dela: o Administrador, ou quem gere o setor e tem o cliente na carteira.
+create index notificacao_sem_dono on public.notificacao (escritorio_id) where destinatario_tipo = 'usuario' and destinatario_ids = '{}';
+create or replace function public.entregar_avisos_sem_dono() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  quem text := coalesce(pg_catalog.to_jsonb(new) ->> 'usuario_id', pg_catalog.to_jsonb(new) ->> 'id');
+begin
+  update public.notificacao n set destinatario_ids = array[quem]
+  from public.usuario u
+  where n.escritorio_id = new.escritorio_id and n.destinatario_tipo = 'usuario' and n.destinatario_ids = '{}' and n.arquivado_em is null
+    and u.escritorio_id = n.escritorio_id and u.id = quem and u.situacao = 'ativo' and u.arquivado_em is null
+    and (u.papel = 'administrador' or (
+      exists (select 1 from public.vinculo_setor v
+              where v.escritorio_id = n.escritorio_id and v.usuario_id = u.id and v.setor_id = n.setor_id and v.modo = 'gestao' and v.arquivado_em is null
+                and v.vigente_de <= current_date and coalesce(v.vigente_ate, 'infinity') >= current_date)
+      and (n.cliente_id is null or not exists (select 1 from public.escritorio e where e.id = n.escritorio_id and e.carteira_ligada)
+           or exists (select 1 from public.carteira_cliente k where k.escritorio_id = n.escritorio_id and k.usuario_id = u.id and k.cliente_id = n.cliente_id and k.arquivado_em is null))));
+  return null;
+end $$;
+create trigger avisos_sem_dono after insert or update of situacao, papel, arquivado_em on public.usuario for each row execute function public.entregar_avisos_sem_dono();
+create trigger avisos_sem_dono after insert or update on public.vinculo_setor for each row execute function public.entregar_avisos_sem_dono();
+create trigger avisos_sem_dono after insert or update on public.carteira_cliente for each row execute function public.entregar_avisos_sem_dono();

@@ -22,10 +22,16 @@ export async function gestaoDoSetor(tx: Tx, setor: string): Promise<string[]> {
   return linhas.map((l) => l.id as string)
 }
 
-export async function avisarPessoas(tx: Tx, a: { escritorio_id: string; id: string; para: string[]; cliente_id: string | null; setor: string; titulo: string; corpo: string }) {
-  if (!a.para.length) return
+/**
+ * Nenhum aviso se perde calado: sem ninguém que alcance o assunto hoje, ele fica guardado sem destinatário, e a
+ * primeira conta de gestão que o alcançar o recebe ao entrar (`entregar_avisos_sem_dono`, no banco).
+ * `so_se_houver`: o aviso só interessa àquela pessoa, e sem ela não há o que guardar.
+ * `setor` é o código, como na execução; o aviso guarda o identificador, como a tela o lê.
+ */
+export async function avisarPessoas(tx: Tx, a: { escritorio_id: string; id: string; para: string[]; so_se_houver?: boolean; cliente_id: string | null; setor: string; titulo: string; corpo: string; categoria?: string; acao?: Record<string, unknown> }) {
+  if (!a.para.length && a.so_se_houver) return
   await tx`
-    insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-    values (${a.escritorio_id}, ${a.id}, 'usuario', ${a.para}, ${a.cliente_id}, ${a.setor}, 'sistema', 'alta', ${a.titulo}, ${a.corpo}, 'sistema', ${new Date().toISOString()})
+    insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
+    values (${a.escritorio_id}, ${a.id}, 'usuario', ${a.para}, ${a.cliente_id}, (select id from setor where codigo = ${a.setor} limit 1), ${a.categoria ?? 'sistema'}, 'alta', ${a.titulo}, ${a.corpo}, ${a.acao ? tx.json(a.acao as never) : null}, 'sistema', ${new Date().toISOString()})
     on conflict (escritorio_id, id) do nothing`
 }
