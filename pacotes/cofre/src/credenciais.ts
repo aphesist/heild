@@ -173,6 +173,14 @@ export class Credenciais {
         resultado_ref: l.id,
         argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, valido_ate: iso(l.valido_ate), servicos: e.servicos_autorizados, outro_sistema, termo: e.termo_versao, substitui: anterior?.id ?? null, ...(e.aceites?.length ? { aceites: e.aceites } : {}) },
       })
+      // Guardar sem o certificado é permitido (na Efí, o boleto não precisa dele). Trocar uma que tinha por uma que não tem costuma ser esquecimento.
+      if (anterior?.impressao && !l.impressao) {
+        const [k] = await tx`select nome from conector where id = ${l.destino}`
+        await avisar(tx, {
+          chave: `credencial-sem-certificado:${l.id}`, prioridade: 'alta', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null,
+          titulo: `Credencial trocada por uma sem certificado: ${k?.nome ?? l.destino}`, corpo: 'A anterior tinha o certificado que o fornecedor emite, e a nova não tem: o que precisa dele parou (no banco, o Pix). Envie a credencial de novo, com o certificado, ou volte para a anterior em até sete dias.',
+        })
+      }
       return publica(n!)
     })
   }
@@ -259,7 +267,7 @@ export class Credenciais {
       const [outra] = await tx`select 1 from credencial where situacao = 'ativa' and tipo = ${l.tipo} and coalesce(cliente_id, '') = ${l.cliente_id ?? ''} and coalesce(usuario_id, '') = ${l.usuario_id ?? ''} and coalesce(destino, '') = ${l.destino ?? ''}`
       if (outra) throw new ErroRegra('CREDENCIAL_INATIVA', 'Já há outra credencial ativa no lugar desta.', 'credencial_id')
       const aceite = l.revogada_por === 'pessoa_cliente' && doApp ? { por: 'pessoa_cliente', em: agora } : { por: l.termo_aceito_por, em: l.termo_aceito_em }
-      const [n] = await tx`update credencial set situacao = 'ativa', revogada_em = null, revogada_motivo = null, revogada_por = null, termo_aceito_por = ${aceite.por}, termo_aceito_em = ${aceite.em} where id = ${l.id} returning *`
+      const [n] = await tx`update credencial set situacao = 'ativa', revogada_em = null, revogada_motivo = null, revogada_por = null, versao = versao + 1, termo_aceito_por = ${aceite.por}, termo_aceito_em = ${aceite.em} where id = ${l.id} returning *`
       await this.eventos.gravar(tx, ctx, {
         nome: 'credencial.desfazer_revogacao', ferramenta, nivel: 'executar', resultado: 'ok', cliente_id: l.cliente_id, resultado_ref: l.id,
         texto: `${nomeDoAtor(ctx.ator)} desfez a revogação de ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
@@ -281,7 +289,7 @@ export class Credenciais {
     const ctx: ContextoExec = { escritorio_id, origem: 'job', ator: { tipo: 'sistema', nome: 'Cofre' } }
     return comEscritorio(this.sql, escritorio_id, async (tx) => {
       const limite = new Date(agora.getTime() + REGUA_VENCIMENTO[0] * 86_400_000)
-      const linhas = await tx`select * from credencial where situacao = 'ativa' and valido_ate <= ${limite} order by valido_ate limit 500 for update`
+      const linhas = await tx`select c.*, (select nome from conector where id = c.destino) as conector_nome from credencial c where situacao = 'ativa' and valido_ate <= ${limite} order by valido_ate limit 500 for update of c`
       let vencidas = 0
       let avisos = 0
       for (const l of linhas) {
@@ -328,7 +336,7 @@ function textosDoVencimento(l: Linha) {
     const nome = (l.titular_nome as string | null) ?? NOME_DO_TIPO[l.tipo as TipoCredencial]
     return { nome, oque: 'Certificado', venceu: `Venceu o certificado de ${nome}`, vencida: `Certificado vencido: ${nome}`, parou: 'A captura deste cliente parou até chegar o certificado novo.', antes: 'Peça o certificado novo antes da data para a captura não parar.' }
   }
-  const nome = l.destino as string
+  const nome = (l.conector_nome ?? l.destino) as string
   const comCertificado = Boolean(l.impressao)
   const renovar = comCertificado ? 'Gere outro certificado no painel do fornecedor e envie a credencial de novo, com ele' : 'Gere outra credencial no painel do fornecedor e envie'
   return { nome, oque: comCertificado ? 'Certificado do fornecedor' : 'Credencial', venceu: `Venceu ${comCertificado ? 'o certificado do fornecedor' : 'a credencial'} (${nome})`, vencida: `${comCertificado ? 'Certificado do fornecedor vencido' : 'Credencial vencida'}: ${nome}`, parou: `Tudo o que usa esta conexão parou. ${renovar}.`, antes: `${renovar}, antes da data, para esta conexão não parar.` }

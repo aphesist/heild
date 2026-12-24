@@ -84,6 +84,18 @@ export class Objetos {
   private servidor!: Server
   url = ''
   readonly dados = new Map<string, Buffer>()
+  private presos = new Map<string, () => Promise<void>>()
+
+  /** Segura o download de uma chave: `pedido` avisa que ele começou; só termina com `soltar()`. */
+  segurar(chave: string) {
+    let avisar!: () => void
+    let soltar!: () => void
+    const pedido = new Promise<void>((r) => (avisar = r))
+    const solto = new Promise<void>((r) => (soltar = r))
+    this.presos.set(`/${chave}`, () => (avisar(), solto))
+    return { pedido, soltar: () => (this.presos.delete(`/${chave}`), soltar()) }
+  }
+
   /** Quantos PUTs ainda serão cortados no meio (queda de conexão durante o envio). */
   cortarPuts = 0
   cortados = 0
@@ -107,9 +119,11 @@ export class Objetos {
         })
         req.on('error', () => {})
       } else {
-        const d = this.dados.get(chave)
-        if (!d) return void res.writeHead(404).end()
-        res.writeHead(200, { 'content-length': d.length }).end(d)
+        void Promise.resolve(this.presos.get(chave)?.()).then(() => {
+          const d = this.dados.get(chave)
+          if (!d) return void res.writeHead(404).end()
+          res.writeHead(200, { 'content-length': d.length }).end(d)
+        })
       }
     })
     await new Promise<void>((r) => this.servidor.listen(0, '127.0.0.1', r))
