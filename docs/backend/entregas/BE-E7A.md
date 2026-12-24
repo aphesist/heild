@@ -532,7 +532,7 @@ Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mu
 
 ## Descartar só a pergunta aberta
 
-`timesheet.descartar` aceitava item já confirmado (ou vencido): o item passava a "não era trabalho" com a sessão confirmada ainda contando. Agora só `pendente` e `marcado` se descartam, e a recusa diz o estado (`exigirAberto`, no repositório, que a confirmação também usa). Recusa também quando o tempo já foi confirmado direto na sessão do item. Quando a sessão do item foi trocada por lançamento ou recálculo, o descarte continua valendo: é o que o aplicativo manda fazer com esse item.
+`timesheet.descartar` aceitava item já confirmado (ou vencido): o item passava a "não era trabalho" com a sessão confirmada ainda contando. Agora só `pendente` e `marcado` se descartam, e a recusa diz o estado (`exigirItemAberto`, ao lado do repositório, que a confirmação também usa). Recusa também quando o tempo já foi confirmado direto na sessão do item. Quando a sessão do item foi trocada por lançamento ou recálculo, o descarte continua valendo: é o que o aplicativo manda fazer com esse item.
 
 **Estado misto já gravado.** A semente não cria nenhum (só o uso cria). A migração devolve a `confirmado` o item `descartado` que guarda sessão confirmada e não descartada; nenhuma hora muda. No HEILD-BACKEND não consultei; para contar antes de aplicar:
 
@@ -551,7 +551,8 @@ O item descartado depois de a **sessão** ser confirmada (sem passar pelo item) 
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirAberto`: confirmar e descartar só a pergunta aberta (decisão da coordenação) |
+| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta (decisão da coordenação) |
+| `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto` |
 | `app/src/telas/timesheet/ConfirmacoesTela.tsx` | o aviso de item que venceu com a aba aberta (decisão da coordenação) |
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | `veCustoHora`; evento de tempo, de ausência e de vínculo da extensão como dado da pessoa; recorte do custo em `projetarLinha`; `ausencia` na janela; o Colaborador busca só o próprio; o delta do cliente sem ids; a ausência de colega como `ausente` |
 | `app/src/nucleo/permissoes/regras-leitura.ts` | bloco do Timesheet em `TABELAS_DO_SERVIDOR` |

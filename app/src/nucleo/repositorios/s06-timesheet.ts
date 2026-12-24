@@ -328,6 +328,17 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
   }
 }
 
+/** Só a pergunta aberta se responde; a recusa diz o que já valeu. Fora da classe: não é operação do repositório. */
+export function exigirItemAberto(i: ItemConfirmacao) {
+  if (i.situacao === 'pendente' || i.situacao === 'marcado') return
+  const valeu: Partial<Record<ItemConfirmacao['situacao'], string>> = {
+    expirado: 'Este item venceu: passaram os 7 dias.',
+    confirmado: 'Este item já foi confirmado: o tempo segue contando.',
+    descartado: 'Este item já saiu como “não era trabalho”.',
+  }
+  throw new ErroRegra(valeu[i.situacao] ?? 'Este item não está aberto.')
+}
+
 export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'> {
   /** Marcar para o lote é clique de tela: sem evento. */
   marcar(id: Id, marcado: boolean) {
@@ -337,23 +348,12 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
     bancoAtual().transacao((tx) => tx.gravar('item_confirmacao', { ...i, situacao: marcado ? 'marcado' : 'pendente', atualizado_em: agora() }))
   }
 
-  /** Só a pergunta aberta se responde; a recusa diz o que já valeu. */
-  exigirAberto(i: ItemConfirmacao) {
-    if (i.situacao === 'pendente' || i.situacao === 'marcado') return
-    const valeu: Partial<Record<ItemConfirmacao['situacao'], string>> = {
-      expirado: 'Este item venceu: passaram os 7 dias.',
-      confirmado: 'Este item já foi confirmado: o tempo segue contando.',
-      descartado: 'Este item já saiu como “não era trabalho”.',
-    }
-    throw new ErroRegra(valeu[i.situacao] ?? 'Este item não está aberto.')
-  }
-
   /** Confirma com a sugestão, com a alternativa ou com as partes corrigidas; cria as sessões confirmadas. */
   confirmar(id: Id, escolha: 'sugestao' | 'alternativa' | Parte[], op: OpcoesEscrita & { lote?: boolean } = {}): ItemConfirmacao {
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'confirmar o próprio tempo')
-    this.exigirAberto(i)
+    exigirItemAberto(i)
     const ref = i.sessao_ref_id ? bancoAtual().obter('sessao_trabalho', i.sessao_ref_id) : undefined
     const fim = i.fim ?? new Date(Date.parse(i.inicio) + (i.sugestao?.minutos ?? 15) * 60000).toISOString()
     const base = { inicio: ref?.inicio ?? i.inicio, fim: ref?.fim ?? fim, setor_id: i.setor_id ?? ref?.setor_id ?? 'gestao_atendimento', tarefa_id: i.sugestao?.tarefa_id ?? null }
@@ -412,7 +412,7 @@ export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'>
     const i = this.exigir(id)
     const ctx = op.ctx ?? contextoAtual()
     exigirDono(i.usuario_id, ctx, 'descartar o próprio tempo')
-    this.exigirAberto(i)
+    exigirItemAberto(i)
     if (i.sessao_ref_id) {
       const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
       // O tempo que a pessoa já confirmou na própria sessão não sai por aqui. Trocado por lançamento ou

@@ -15,6 +15,7 @@ import {
   type Parte,
   type Registro,
   type SessaoTrabalho,
+  exigirItemAberto,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
 import { agoraDoTimesheet, comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
@@ -233,7 +234,7 @@ function conferirEscolhas(ctx: Contexto, partes: Parte[], x: Conferencia, atual:
 function conferirItem(id: string, escolha: 'sugestao' | 'alternativa', partes: Parte[] | undefined, x: Conferencia, sobreposicao?: Escolha) {
   const item = repos.itensConfirmacao.obter(id)
   if (!item) return { partes, cruzam: [] as SessaoTrabalho[], ref: undefined }
-  if (item.usuario_id === pessoaDoCtx(contextoAtual())) repos.itensConfirmacao.exigirAberto(item)
+  if (item.usuario_id === pessoaDoCtx(contextoAtual())) exigirItemAberto(item)
   const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
   if (ref?.substituida_por) throw new ErroRegra('O tempo deste item já foi resolvido na sessão (confirmada, corrigida ou descartada).')
   if (ref) {
@@ -666,7 +667,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (a.item_id) {
         const item = repos.itensConfirmacao.obter(a.item_id)
         const ref = item?.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
-        if (item && item.usuario_id === pessoaDoCtx(contextoAtual())) repos.itensConfirmacao.exigirAberto(item)
+        if (item && item.usuario_id === pessoaDoCtx(contextoAtual())) exigirItemAberto(item)
         if (ref && item?.usuario_id === pessoaDoCtx(contextoAtual())) {
           semContestacaoPendente(ref)
           semRecusa(ref)
