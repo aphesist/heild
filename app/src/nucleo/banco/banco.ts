@@ -23,6 +23,12 @@ export interface Transacao {
   obter<T extends NomeTabela>(tabela: T, id: Id): Tabelas[T] | undefined
 }
 
+/**
+ * `fica`: algo que a pessoa fez não entrou, e o aviso espera ela fechar. `mostrado`: quem mostra chama quando a
+ * pessoa teve tempo de ler (`LEITURA_MS` à vista, ou fechou). Até lá, o adaptador guarda o aviso.
+ */
+type OuvinteErro = (mensagem: string, fica: boolean, mostrado?: () => void) => void
+export const LEITURA_MS = 2000
 type Ouvinte = (tabelas: ReadonlySet<NomeTabela>) => void
 
 /** Uma escrita de uma transação: linha gravada ou id removido. */
@@ -40,8 +46,8 @@ export class Banco {
   private foto: Fotografia = fotografiaVazia()
   private indices = new Map<NomeTabela, Map<Id, Registro>>()
   private ouvintes = new Set<Ouvinte>()
-  private ouvintesErro = new Set<(mensagem: string) => void>()
-  private semOuvinte: string[] = []
+  private ouvintesErro = new Set<OuvinteErro>()
+  private semOuvinte: { mensagem: string; fica: boolean; mostrado?: () => void }[] = []
   private pendentes = new Map<NomeTabela, { gravar: Map<Id, Registro>; remover: Set<Id> }>()
   private relogio: ReturnType<typeof setTimeout> | null = null
   /** Muda a cada escrita: serve de versão para `useSyncExternalStore`. */
@@ -206,10 +212,10 @@ export class Banco {
   }
 
   /** A gravação falhou ou foi recusada: o que dizer à pessoa (a loja mostra). */
-  aoErro(ouvinte: (mensagem: string) => void): () => void {
+  aoErro(ouvinte: OuvinteErro): () => void {
     this.ouvintesErro.add(ouvinte)
     // O que aconteceu enquanto o escritório abria, antes de haver tela.
-    for (const x of this.semOuvinte.splice(0)) ouvinte(x)
+    for (const x of this.semOuvinte.splice(0)) ouvinte(x.mensagem, x.fica, x.mostrado)
     this.aoTerOuvinte?.()
     return () => this.ouvintesErro.delete(ouvinte)
   }
@@ -218,13 +224,13 @@ export class Banco {
   get temOuvinte(): boolean {
     return this.ouvintesErro.size > 0
   }
-  /** A tela que mostra os avisos acabou de aparecer. */
+  /** A tela que mostra os avisos acabou de aparecer, vazia (ou esvaziou, porque a pessoa mudou). */
   aoTerOuvinte: (() => void) | null = null
 
   /** Diz à pessoa o que não deu certo fora de uma gravação dela (a fila que saiu ao abrir, por exemplo). */
-  avisarErro(mensagem: string): void {
-    if (this.ouvintesErro.size) this.ouvintesErro.forEach((o) => o(mensagem))
-    else this.semOuvinte.push(mensagem)
+  avisarErro(mensagem: string, fica = false, mostrado?: () => void): void {
+    if (this.ouvintesErro.size) this.ouvintesErro.forEach((o) => o(mensagem, fica, mostrado))
+    else if (!this.semOuvinte.some((x) => x.mensagem === mensagem)) this.semOuvinte.push({ mensagem, fica, mostrado })
   }
 
   /** Grava agora o que está pendente (ao sair da página, ao trocar de escritório). */
@@ -240,7 +246,8 @@ export class Banco {
       const mensagem = e instanceof Error ? e.message : String(e)
       console.error('[heild] falha ao gravar:', mensagem)
       const aviso = e instanceof ErroAdaptador ? (e.paraPessoa ?? mensagem) : mensagem
-      this.avisarErro(aviso)
+      if (e instanceof ErroAdaptador && e.guardado && !this.temOuvinte) return
+      this.avisarErro(aviso, e instanceof ErroAdaptador && e.fica, e instanceof ErroAdaptador ? e.mostrado : undefined)
     }
   }
 

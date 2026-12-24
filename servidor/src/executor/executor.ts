@@ -630,11 +630,43 @@ function contarPorTabela(bs: BancoServidor): Record<string, number> {
   return r
 }
 
+const RETORNO_MAX = 2000
+const PULADOS_MAX = 100
+
+/**
+ * O que o lote pulou, do jeito que a tela precisa para avisar: cada item com o código do motivo, e o texto de cada
+ * motivo uma vez. Passando do teto, `recusados_a_mais` diz quantos ficaram fora da lista: nunca some calado.
+ */
+function pulados(v: unknown): { recusados?: { item_id: string; codigo: string; encerrado?: true }[]; motivos?: Record<string, string>; recusados_a_mais?: number } {
+  const lista = (v as { recusados?: unknown }).recusados
+  if (!Array.isArray(lista)) return {}
+  const itens = lista as { item_id?: unknown; motivo?: unknown; encerrado?: boolean }[]
+  // Os que só se encerraram não pedem nada da pessoa: se algum fica fora da lista, são eles.
+  const abertos = itens.filter((x) => !x.encerrado)
+  const naLista = itens.length <= PULADOS_MAX ? itens : [...abertos, ...itens.filter((x) => x.encerrado)].slice(0, PULADOS_MAX)
+  const codigos = new Map<string, string>()
+  const recusados = naLista.map((x) => {
+    const texto = String(x.motivo ?? 'O servidor não aceitou este item.').slice(0, 500)
+    const codigo = codigos.get(texto) ?? `m${codigos.size + 1}`
+    codigos.set(texto, codigo)
+    return { item_id: String(x.item_id), codigo, ...(x.encerrado ? { encerrado: true as const } : {}) }
+  })
+  const aMais = abertos.length - PULADOS_MAX
+  return { recusados, motivos: Object.fromEntries([...codigos].map(([texto, codigo]) => [codigo, texto])), ...(aMais > 0 ? { recusados_a_mais: aMais } : {}) }
+}
+
+/**
+ * O retorno da operação na resposta. O grande não vai inteiro (as linhas já vão em `linhas`), mas a resposta diz
+ * que foi cortado, e o que o lote pulou vai sempre: é por ali que a pessoa fica sabendo.
+ */
 export function resumirRetorno(v: unknown): unknown {
   if (v === undefined || v === null) return null
-  if (typeof v === 'object' && !Array.isArray(v) && 'id' in (v as object)) return { id: (v as { id: unknown }).id }
-  const texto = JSON.stringify(v)
-  return texto && texto.length <= 2000 ? v : null
+  const objeto = typeof v === 'object' && !Array.isArray(v)
+  const fora = objeto ? pulados(v) : {}
+  if (objeto && 'id' in (v as object)) return { id: (v as { id: unknown }).id, ...fora }
+  const texto = JSON.stringify(objeto ? { ...v, recusados: undefined } : v)
+  if (texto && texto.length <= RETORNO_MAX) return objeto ? { ...v, ...fora } : v
+  return { cortado: true, ...fora }
 }
 
 /** Tudo vira ErroApi com código estável. */

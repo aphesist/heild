@@ -5,7 +5,7 @@ import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, recusaParaPessoa, SEM_RESPOSTA, sessaoCaiu } from './recusa'
+import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -82,10 +82,21 @@ interface ItemFila {
    * O servidor recusou (ou só fez uma parte), e a pessoa ainda não leu: não se manda mais, mas fica guardada na
    * fila até o aviso aparecer. Recarregar ou fechar a aba no meio não pode calar uma recusa.
    */
-  recusa?: { tecnica: string; pessoa: string }
+  recusa?: { tecnica: string; pessoa: string; talvez?: boolean; /** Lote: o motivo e o nome de cada item que ficou de fora. */ itens?: RecusaDita[] }
+  /** Saiu, e a resposta ainda não chegou. Continua marcado se a página fecha ou a rede cai no meio. */
+  enviado?: boolean
+  /** Já foi mandado alguma vez sem que a resposta chegasse: pode ter sido gravado. */
+  semResposta?: boolean
+  /** Como ficaram as linhas que ele muda: quem recarrega antes da resposta vê de novo o que fez. */
+  linhas?: { tabela: NomeTabela; linha: Registro }[]
+  saem?: { tabela: NomeTabela; id: Id }[]
 }
 
 const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
+/** Acima disto (caracteres), a escrita não guarda a cópia das linhas: o armazenamento é da fila, e não da tela. */
+const COPIA_MAX = 20_000
+const naTelaDoItem = (x: ItemFila) =>
+  x.comando.tipo === 'linhas' ? { linhas: x.comando.gravar.filter((l) => l.tabela !== 'evento'), saem: x.comando.remover } : { linhas: x.linhas ?? [], saem: x.saem ?? [] }
 
 /**
  * A fila é de cada aba: a resposta (e a recusa) tem de voltar a quem fez. Ela fica no localStorage para não
@@ -213,7 +224,7 @@ const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tip
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
 export interface AdaptadorApi extends Adaptador {
   nome: 'api'
-  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'oque' | 'criou' | 'silenciosa' | 'reler' | 'vence'>): void
+  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'linhas' | 'saem' | 'oque' | 'criou' | 'silenciosa' | 'reler' | 'vence'>): void
   /**
    * Chama uma ferramenta e espera a resposta, como a pessoa da tela: para o que não é otimista
    * (decidir um cartão do servidor, falar com o Assistente). Recusa não é exceção: volta em
@@ -229,6 +240,8 @@ export interface AdaptadorApi extends Adaptador {
   /** A conta de quem está na tela deixou de valer: os dados já saíram, falta a sessão sair. */
   aoPerderConta(ouvinte: () => void): () => void
   /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
+  /** Como se chama uma linha para a pessoa ("o item Conferir a folha"). */
+  definirNomes(nome: (tabela: NomeTabela, id: Id) => string | undefined): void
   definirLeitor(quem: () => AtorComando): void
   /**
    * Demonstração: aceitar o convite (tocar na conta convidada é abrir o link do e-mail). O servidor
@@ -252,15 +265,17 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const aReler = new Set<Id>()
   /** As linhas que uma escrita recusada mexeu: a releitura não as aproveita do cache. */
   const desfeitas = new Set<string>()
+  let nomeDe: (tabela: NomeTabela, id: Id) => string | undefined = () => undefined
+  const trocarNaFila = (item: ItemFila) => guardarFila(item.escritorio, lerFila(item.escritorio).map((x) => (x.chave === item.chave ? item : x)))
   const tirarDaFila = (escritorio: Id, chaves: string[]) => guardarFila(escritorio, lerFila(escritorio).filter((x) => !chaves.includes(x.chave)))
   /** O comando não vai mais, e a pessoa tem de saber. O que ele levava sai: guardar o aviso não pode ocupar mais que a escrita. */
-  const guardarAviso = (item: ItemFila, tecnica: string, pessoa: string) => {
-    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa } }
-    guardarFila(item.escritorio, lerFila(item.escritorio).map((x) => (x.chave === item.chave ? aviso : x)))
+  const guardarAviso = (item: ItemFila, tecnica: string, dita: RecusaDita, itens?: RecusaDita[]) => {
+    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(itens ? { itens } : {}) } }
+    trocarNaFila(aviso)
   }
-  const recusar = (item: ItemFila, tecnica: string, pessoa: string) => {
+  const recusar = (item: ItemFila, tecnica: string, dita: RecusaDita) => {
     item.toca?.forEach((k) => desfeitas.add(k))
-    if (!item.silenciosa) return guardarAviso(item, tecnica, pessoa)
+    if (!item.silenciosa) return guardarAviso(item, tecnica, dita)
     // O sinal automático não vira aviso na tela, mas não some: fica no console.
     console.warn('[heild] o servidor recusou um sinal automático:', `${rotuloDe(item.comando)}: ${tecnica}`)
     tirarDaFila(item.escritorio, [item.chave])
@@ -283,7 +298,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const ouvintesConsulta = new Set<(tabela: NomeTabela) => void>()
   let leitor: (() => AtorComando) | null = null
   let fluxo: { chave: string; parar: () => void } | null = null
-  aoEncher = () => banco?.avisarErro(ARMAZENAMENTO_CHEIO)
+  aoEncher = () => banco?.avisarErro(ARMAZENAMENTO_CHEIO, true)
 
   const chamar = async (metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, cabecalhos: Record<string, string> = {}, sinal?: AbortSignal) => {
     const r = await fetch(`${base}${caminho}`, { method: metodo, headers: { ...(corpo !== undefined ? { 'content-type': 'application/json' } : {}), ...cabecalhos }, body: corpo !== undefined ? JSON.stringify(corpo) : undefined, keepalive: metodo === 'POST' && !sinal && JSON.stringify(corpo ?? '').length < 60_000, signal: sinal })
@@ -500,6 +515,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     try {
       await esvaziarFila(escritorio)
       filaParada = 0
+      naoSaiu = null
+      jaDisse = false
     } catch (e) {
       const espera = ESPERAS_DA_FILA[Math.min(filaParada++, ESPERAS_DA_FILA.length - 1)]
       if (filaDeNovo) clearTimeout(filaDeNovo)
@@ -525,13 +542,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const minha = geracao.get(escritorio) ?? 0
     await adotarFilas(escritorio)
     for (;;) {
-      const item = porMandar(escritorio)[0]
-      if (!item || (geracao.get(escritorio) ?? 0) !== minha) return
+      const proximo = porMandar(escritorio)[0]
+      if (!proximo || (geracao.get(escritorio) ?? 0) !== minha) return
       // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
-      if (item.vence && Date.now() > item.vence) {
-        tirarDaFila(escritorio, [item.chave])
+      if (proximo.vence && Date.now() > proximo.vence) {
+        tirarDaFila(escritorio, [proximo.chave])
         continue
       }
+      const item: ItemFila = { ...proximo, enviado: true, ...(proximo.enviado || proximo.semResposta ? { semResposta: true } : {}) }
+      trocarNaFila(item)
       let r: { status: number; json: Record<string, unknown> }
       const c = item.comando
       try {
@@ -549,14 +568,17 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           continue
         }
         if (codigo && status && status >= 400 && status < 500) {
-          recusar(item, e instanceof Error ? e.message : String(e), sessaoCaiu(item.oque))
+          recusar(item, e instanceof Error ? e.message : String(e), semSessao(item.oque, !!item.semResposta))
           continue
         }
         // Rede: fica na fila (mesma chave) para a próxima tentativa.
         throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`, SEM_RESPOSTA)
       }
+      // Uma resposta do servidor da Heild diz que esta tentativa acabou; o caminho até ele e o "em andamento" não dizem.
+      if (!semCodigo(r) && r.json?.codigo !== 'PEDIDO_EM_ANDAMENTO') item.enviado = false
       // Limite de taxa não é recusa: a escrita fica na fila e vai de novo, com a mesma chave.
       if (r.status === 429) {
+        trocarNaFila(item)
         await esperarNaFila(escritorio, minha, esperaDoLimite(r.json))
         continue
       }
@@ -565,38 +587,44 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (r.status >= 500 || (semCodigo(r) && !NAO_CABE.includes(r.status))) {
         const falhou = new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`, SEM_RESPOSTA)
         // Sem código, quem respondeu foi o caminho até o servidor (reinício, proxy, endereço fora do ar): a escrita espera o quanto for.
-        if (!r.json?.codigo || Date.now() < (item.conta_em ?? 0)) throw falhou
+        if (!r.json?.codigo) throw falhou
+        if (Date.now() < (item.conta_em ?? 0)) {
+          trocarNaFila(item)
+          throw falhou
+        }
         const falhas = (item.falhas ?? 0) + 1
         const anotado = { ...item, falhas, conta_em: Date.now() + (ESPERAS_DA_FILA[falhas - 1] ?? 60) * 1000 }
-        guardarFila(escritorio, lerFila(escritorio).map((x) => (x.chave === item.chave ? anotado : x)))
+        trocarNaFila(anotado)
         if (falhas < MAX_FALHAS || !(await servidorResponde(escritorio, item.ator))) throw falhou
-        recusar(item, `desisti depois de ${falhas} respostas ${r.status} · ${String(r.json.mensagem ?? '')}`, desistiu(item.oque))
+        recusar(item, `desisti depois de ${falhas} respostas ${r.status} · ${String(r.json.mensagem ?? '')}`, { pessoa: desistiu(item.oque) })
         continue
       }
       if (r.status === 200 || r.status === 202) {
         // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
         // estava resolvido) não é erro.
-        const pulados = (r.json.dados as { recusados?: { motivo?: string; encerrado?: boolean }[] } | undefined)?.recusados?.filter((x) => !x.encerrado)
-        if (pulados?.length) {
-          const motivos = [...new Set(pulados.map((x) => String(x.motivo ?? '')))].join(' · ')
-          guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, `${pulados.length === 1 ? '1 item do lote' : `${pulados.length} itens do lote`} · ${motivos}`)
+        const pulados = puladosDoLote(r.json.dados)
+        if (pulados.length) {
+          const motivos = [...new Set(pulados.map((x) => x.motivo))].join(' · ')
+          guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: x.motivo, oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
         } else tirarDaFila(escritorio, [item.chave])
         const { linhas, removidas } = linhasDaResposta(r.json)
         if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)])
         if (item.reler) aReler.add(escritorio)
       } else {
-        recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, recusaParaPessoa(r.json, item.oque))
+        recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, recusaParaPessoa(r.json, item.oque, !!item.semResposta))
       }
     }
   }
 
   /** Avisos que já estão sendo levados à tela: dois caminhos não mostram o mesmo. */
   const mostrando = new Set<string>()
-  const NA_TELA_MS = 2000
+  /** Muda quando a tela dos avisos recomeça: o que estava a caminho da anterior, sem ter sido lido, volta para a fila. */
+  let telaDosAvisos = 0
   /** O aviso é de quem escreveu: outra pessoa no mesmo navegador (ou a tela de entrada) não o lê, e ele a espera voltar. */
   const deOutraPessoa = (x: ItemFila) => {
     const quem = atorLeitor()
-    const conta = (a: AtorComando) => (a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.cliente_id}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
+    // No app, a mesma pessoa pode ter várias empresas, e nem toda escrita diz de qual é: quem a identifica é o nome da ficha.
+    const conta = (a: AtorComando) => (a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.nome}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
     const daTela = quem.tipo === 'sistema' ? pessoaGuardada(x.escritorio) : conta(quem)
     return !!conta(x.ator) && conta(x.ator) !== daTela
   }
@@ -604,12 +632,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * A verdade é a do servidor: relê o escritório, desfaz o otimista recusado e devolve o que dizer à pessoa.
    * `lido`: quem chama já vai trocar, ou acabou de trocar, a tela inteira.
    */
-  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ pessoas: { pessoa: string; oque?: string }[]; tecnica: string } | null> => {
+  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; tecnica: string; mostrado: () => void; aTempo: () => boolean } | null> => {
+    const tela = telaDosAvisos
     const reler = aReler.delete(escritorio)
-    const lista = lerFila(escritorio).filter((x) => x.recusa && !mostrando.has(x.chave) && !deOutraPessoa(x))
-    const chaves = lista.map((x) => x.chave)
-    chaves.forEach((k) => mostrando.add(k))
-    if (!lido && (reler || lista.length)) {
+    const achadas = lerFila(escritorio).filter((x) => x.recusa && !mostrando.has(x.chave) && !deOutraPessoa(x))
+    achadas.forEach((x) => mostrando.add(x.chave))
+    if (!lido && (reler || achadas.length)) {
       const foto = await sincronizar(escritorio).catch(() => null)
       if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
       else if (!foto && banco?.escritorioId === escritorio) {
@@ -618,32 +646,102 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         pedirDelta(escritorio)
       }
     }
+    // A tela recomeçou durante a leitura: ela já pediu o que faltava ler.
+    if (tela !== telaDosAvisos) return null
+    // A pessoa pode ter trocado durante a leitura: a recusa da outra volta a esperar por ela.
+    const lista = achadas.filter((x) => !deOutraPessoa(x))
+    achadas.filter((x) => !lista.includes(x)).forEach((x) => mostrando.delete(x.chave))
     if (!lista.length) return null
-    // Só sai depois de um tempo na tela: a página que está recarregando chega até aqui (a leitura dela é abortada), e
-    // o aviso dela ninguém vê.
-    const tirar = () => {
-      // Quem gravou já sabe, mas não há tela para a pessoa ler: continua guardada até haver.
-      if (!banco?.temOuvinte) return void setTimeout(tirar, NA_TELA_MS)
-      tirarDaFila(escritorio, chaves)
-      chaves.forEach((k) => mostrando.delete(k))
-    }
-    setTimeout(tirar, NA_TELA_MS)
+    const chaves = lista.map((x) => x.chave)
     return {
-      pessoas: lista.map((x) => ({ pessoa: x.recusa!.pessoa, oque: x.oque })),
+      ditas: lista.flatMap((x) => x.recusa!.itens ?? [{ pessoa: x.recusa!.pessoa, talvez: x.recusa!.talvez, oque: x.oque }]),
       tecnica: `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.recusa!.tecnica).join(' | ')}`,
+      // Só sai do navegador depois de mostrado: a página que está recarregando também chega até aqui, e o aviso que
+      // espera atrás de outro ninguém leu.
+      mostrado: () => {
+        tirarDaFila(escritorio, chaves)
+        chaves.forEach((k) => mostrando.delete(k))
+      },
+      aTempo: () => tela === telaDosAvisos,
     }
   }
-  /**
-   * O mesmo, para a fila que saiu sem ninguém esperando por ela (ao abrir, ao reler, na nova tentativa). A pessoa
-   * pode já estar em outra coisa: o aviso diz também qual era a escrita.
-   */
+  /** O mesmo, para a fila que saiu sem ninguém esperando por ela (ao abrir, ao reler, na nova tentativa). */
   const resolverRecusas = async (escritorio: Id, lido = false) => {
-    // Sem tela para mostrar (ainda abrindo, ou abriu em erro), fica guardada: `aoTerOuvinte` volta aqui.
+    // Sem tela para mostrar (ainda abrindo, abriu em erro, ou na entrada, sem ninguém), fica guardada: `aoTerOuvinte` volta aqui.
     if (!banco?.temOuvinte) return
     const r = await colherRecusas(escritorio, lido)
-    if (!r) return
+    if (!r?.aTempo()) return
     console.error('[heild]', r.tecnica)
-    banco?.avisarErro(avisoDeRecusa(r.pessoas.map(({ pessoa, oque }) => (oque && !pessoa.includes(oque) ? `${pessoa} Era ${oque}.` : pessoa))))
+    banco?.avisarErro(avisoDeRecusa(r.ditas), true, r.mostrado)
+  }
+
+  /**
+   * Quem recarrega com a escrita ainda no servidor abria a tela sem o que fez, e sem aviso: podia fazer de novo.
+   * O que a fila guardou volta para a tela, menos onde o servidor já tem versão mais nova.
+   */
+  const mostrarPendentes = (escritorio: Id): boolean => {
+    if (banco?.escritorioId !== escritorio) return false
+    const meus = porMandar(escritorio).filter((x) => !x.silenciosa && !deOutraPessoa(x))
+    const cabe = ({ tabela, linha }: { tabela: NomeTabela; linha: Registro }) => {
+      const atual = banco!.obter(tabela, linha.id) as Registro | undefined
+      return atual ? versaoDa(atual) <= versaoDa(linha) : !versaoDa(linha)
+    }
+    for (const { linhas, saem } of meus.map(naTelaDoItem)) banco.aplicarDoServidor(linhas.filter(cabe), saem)
+    return meus.length > 0
+  }
+  /** Por que a fila não saiu, até haver quem leia. Dito uma vez: as novas tentativas não repetem, até ela sair. */
+  let naoSaiu: string | null = null
+  let jaDisse = false
+  const dizerQueNaoSaiu = (escritorio: Id) => {
+    // Na tela de entrada não há de quem seja o que está na fila.
+    if (!banco?.temOuvinte || !mostrarPendentes(escritorio) || !naoSaiu) return
+    banco.avisarErro(naoSaiu)
+    naoSaiu = null
+    jaDisse = true
+  }
+  const anotarQueNaoSaiu = (e: unknown) => {
+    if (!jaDisse) naoSaiu = (e instanceof ErroAdaptador && e.paraPessoa) || SEM_RESPOSTA
+  }
+  /** A fila de quem acabou de abrir a tela (a dela e a da página anterior): aparece, e só então vai. */
+  const enviarAoAbrir = async (escritorio: Id) => {
+    await adotarFilas(escritorio)
+    mostrarPendentes(escritorio)
+    try {
+      await enviarFila(escritorio)
+    } catch (e) {
+      anotarQueNaoSaiu(e)
+      dizerQueNaoSaiu(escritorio)
+      throw e
+    }
+  }
+
+  /**
+   * A fila que está no navegador e não é desta aba: de uma que fechou, e quem abriu agora é quem precisa saber do que
+   * não entrou. Ao recarregar, a trava da página anterior pode demorar a soltar: tenta logo, e depois em passo fixo,
+   * enquanto houver fila guardada (a de outra aba aberta fica com ela).
+   */
+  const ESPERAS_PELAS_OUTRAS = [500, 500, 1000, 2000]
+  let esperandoOutras: ReturnType<typeof setTimeout> | null = null
+  const esperarAsOutras = (escritorio: Id, vez = 0) => {
+    if (esperandoOutras) clearTimeout(esperandoOutras)
+    esperandoOutras = null
+    if (!filasDeOutras(escritorio).length) return
+    const relogio = setTimeout(() => {
+      // Outro escritório abriu, e a espera agora é dele.
+      if (banco?.escritorioId !== escritorio) return
+      emSerie(async () => {
+        const tinha = lerFila(escritorio).length
+        await adotarFilas(escritorio)
+        // Nada veio: a desta aba já tem a própria nova tentativa.
+        if (lerFila(escritorio).length > tinha) await enviarAoAbrir(escritorio)
+      })
+        .catch(() => undefined)
+        .then(() => resolverRecusas(escritorio))
+        .finally(() => {
+          if (esperandoOutras === relogio) esperarAsOutras(escritorio, vez + 1)
+        })
+    }, ESPERAS_PELAS_OUTRAS[vez] ?? 3000)
+    esperandoOutras = relogio
   }
 
   const emSerie = (f: () => Promise<void>): Promise<void> => {
@@ -852,10 +950,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const chave = chaveDoLeitor()
     if (chave === leitorSincronizado) return
     relendoPara = chave
-    void emSerie(() => enviarFila(esc))
+    void emSerie(() => enviarAoAbrir(esc))
       .then(() => sincronizar(esc, true))
       .then(async (foto) => {
         if (foto && banco?.escritorioId === esc) banco.recarregarDe(foto)
+        dizerQueNaoSaiu(esc)
         await resolverRecusas(esc, !!foto)
       })
       .catch(async (e) => {
@@ -930,17 +1029,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     descricao: `API do backend (${base})`,
 
     async carregar(escritorioId) {
-      await emSerie(() => enviarFila(escritorioId)).catch((e) => console.error('[heild] fila da API não saiu:', e))
+      naoSaiu = null
+      jaDisse = false
+      await emSerie(() => enviarFila(escritorioId)).catch((e) => {
+        console.error('[heild] fila da API não saiu:', e)
+        anotarQueNaoSaiu(e)
+      })
       const foto = await sincronizar(escritorioId)
-      // A fila era de uma aba que fechou, e quem abriu agora é quem precisa saber do que não entrou: sai quando a tela aparecer.
-      // Ao recarregar, a trava da página anterior ainda pode estar presa por um instante, e a fila dela fica para já já.
-      if (filasDeOutras(escritorioId).length)
-        setTimeout(() => {
-          if (banco?.escritorioId !== escritorioId) return
-          emSerie(() => enviarFila(escritorioId))
-            .catch(() => undefined)
-            .then(() => resolverRecusas(escritorioId))
-        }, 3000)
+      esperarAsOutras(escritorioId)
       return foto
     },
 
@@ -948,22 +1044,28 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       // As escritas já foram como comandos (enfileirar); aqui só esperamos a fila sair.
       const presa = await emSerie(() => enviarFila(escritorioId)).then(() => null, (e: unknown) => e ?? new Error('A fila não saiu.'))
       const r = await colherRecusas(escritorioId)
+      if (presa && banco?.temOuvinte) jaDisse = true
+      else if (presa) anotarQueNaoSaiu(presa)
       // Uma foi recusada e as de trás ficaram: "está guardado" sozinho seria falso para a recusada.
-      if (r) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.pessoas.map((x) => x.pessoa))}${presa ? ` ${O_RESTO_ESPERA}` : ''}`)
-      if (presa) throw presa
+      if (r?.aTempo()) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.ditas)}${presa ? ` ${O_RESTO_ESPERA}` : ''}`, { fica: true, guardado: true, mostrado: r.mostrado })
+      if (presa) throw presa instanceof ErroAdaptador ? new ErroAdaptador('api', presa.message, presa.paraPessoa, { guardado: true }) : presa
     },
 
     async substituir(escritorioId) {
       // Restaurar a demonstração: o servidor semeia com o mesmo código da semente e devolve o escritório.
       geracao.set(escritorioId, (geracao.get(escritorioId) ?? 0) + 1)
-      esquecerFilas(escritorioId)
-      esquecerPendencias()
-      // A escrita que já estava a caminho termina antes (a fila para depois dela, pela geração):
-      // senão ela corre junto com a restauração e espera a trava do escritório (com a API longe
-      // do banco, passa do teto de trava e volta 500).
-      await emSerie(async () => {})
-      const r = await pedirComo(escritorioId, { tipo: 'sistema' }, 'POST', '/v1/demonstracao/restaurar', {})
+      // A escrita que já estava a caminho termina antes (a fila para depois dela, pela geração), e nenhuma sai
+      // durante: ela esperaria a trava do escritório. O que ainda não foi só se esquece quando a restauração
+      // dá certo: recusada, nada mudou, e o que a pessoa fez continua valendo.
+      let r: { status: number; json: Record<string, unknown> } | null = null
+      await emSerie(async () => {
+        r = await pedirComo(escritorioId, { tipo: 'sistema' }, 'POST', '/v1/demonstracao/restaurar', {})
+        if (r.status === 200) esquecerFilas(escritorioId)
+      })
+      r = r! as { status: number; json: Record<string, unknown> }
+      if (r.status !== 200) void emSerie(() => enviarFila(escritorioId)).catch(() => undefined)
       if (r.status !== 200) throw new ErroAdaptador('api', `Não restaurou o escritório ${escritorioId} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
+      esquecerPendencias()
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
       anotarLeitura(escritorioId, r.json)
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
@@ -1043,12 +1145,22 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     definirLeitor(quem) {
       leitor = quem
     },
+
+    definirNomes(nome) {
+      nomeDe = nome
+    },
   }
 
   /** O banco liga o adaptador a si (para reconciliar). */
   ;(adaptador as AdaptadorApi & { ligar(b: Banco): void }).ligar = (b: Banco) => {
     banco = b
-    b.aoTerOuvinte = () => void (b.escritorioId && resolverRecusas(b.escritorioId, true))
+    b.aoTerOuvinte = () => {
+      if (!b.escritorioId) return
+      telaDosAvisos++
+      mostrando.clear()
+      dizerQueNaoSaiu(b.escritorioId)
+      void resolverRecusas(b.escritorioId, true)
+    }
   }
   return adaptador
 }
@@ -1118,24 +1230,35 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
     )
   }
 
+  /** A cópia das linhas que mudaram, se for pequena. O evento fica de fora: o servidor grava o dele. */
+  const copia = (marcas: MarcaEscrita[]): Pick<ItemFila, 'linhas' | 'saem'> => {
+    const linhas = [...new Map(marcas.filter((m) => m.linha && m.tabela !== 'evento').map((m) => [chaveLinha(m.tabela, m.linha!.id), { tabela: m.tabela, linha: m.linha! }])).values()]
+    const saem = marcas.filter((m) => m.removido).map((m) => ({ tabela: m.tabela, id: m.removido! }))
+    return JSON.stringify([linhas, saem]).length <= COPIA_MAX ? { ...(linhas.length ? { linhas } : {}), ...(saem.length ? { saem } : {}) } : {}
+  }
   const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.map((m) => chaveLinha(m.tabela, m.linha?.id ?? m.removido!)))]
 
   /** A primeira linha que tem nome para a pessoa ("a tarefa Fechar a folha"). */
   type ComRegras = { regras?: { tabela: string; artigo: string; semEvento?: boolean; rotulo: (r: Registro) => string } }
   const porTabela = new Map((Object.values(d.repos) as ComRegras[]).flatMap((r) => (r?.regras?.tabela ? [[r.regras.tabela, r.regras] as const] : [])))
+  const nome = (tabela: NomeTabela, linha: Registro | null | undefined): string | undefined => {
+    const r = porTabela.get(tabela)
+    if (!r || r.semEvento || !linha || tabela === 'evento') return undefined
+    try {
+      const rotulo = r.rotulo(linha)
+      return rotulo && rotulo !== linha.id ? `${r.artigo} ${rotulo}` : r.artigo
+    } catch {
+      return undefined
+    }
+  }
   const descrever = (marcas: MarcaEscrita[]): string | undefined => {
     for (const m of marcas) {
-      const r = porTabela.get(m.tabela)
-      if (!r || r.semEvento || !m.linha || m.tabela === 'evento') continue
-      try {
-        const rotulo = r.rotulo(m.linha)
-        return rotulo && rotulo !== m.linha.id ? `${r.artigo} ${rotulo}` : r.artigo
-      } catch {
-        continue
-      }
+      const n = nome(m.tabela, m.linha)
+      if (n) return n
     }
     return undefined
   }
+  adaptador.definirNomes((tabela, id) => nome(tabela, d.banco.obter(tabela, id) as Registro | undefined))
 
   const embrulhar = (repo: Record<string, unknown>, caminho: string, proprios = false) => {
     const metodos = new Set<string>()
@@ -1180,6 +1303,8 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
             traducoes.forEach((t, i) =>
               adaptador.enfileirar(esc, { tipo: 'ferramenta', ferramenta: t.ferramenta, entrada: t.entrada, ids: i === 0 ? ids : [], ...(t.texto !== undefined ? { texto: t.texto } : {}) }, ator, tocadas(atual.marcas), {
                 ...nomeado,
+                ...(t.oque ? { oque: t.oque } : {}),
+                ...(i === 0 && !t.silenciosa ? copia(atual.marcas) : {}),
                 // Em várias chamadas, o que foi criado se confere na última.
                 ...(t.provisorias && i === traducoes!.length - 1 && criadas.length ? { criou: criadas } : {}),
                 ...(t.silenciosa ? { silenciosa: true } : {}),
@@ -1188,7 +1313,7 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
               }),
             )
             if (!traducoes.length && operacaoDoModulo(operacao)?.semLinha) d.banco.aplicarDoServidor([], criadas.map((c) => ({ ...c, versao: 0 })))
-          } else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator, tocadas(atual.marcas), nomeado)
+          } else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator, tocadas(atual.marcas), { ...nomeado, ...copia(atual.marcas) })
         }
         try {
           const r = original.apply(repo, args)
