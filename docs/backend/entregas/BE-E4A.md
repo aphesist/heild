@@ -453,7 +453,7 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 3. A decisão de um lote ou de um contrato vale só para as cobranças que descreve: os ids do lote, ou o cliente, o valor, a periodicidade e a vigência do contrato.
 4. O corpo que sai para o banco é conferido pelo cofre contra a decisão: valor, vencimento e quem paga. Hoje o cartão não prende o corpo.
 5. O cartão é gasto no começo do uso. Hoje só é gasto na confirmação, e até lá serve de novo.
-6. O cancelamento que o sistema faz sozinho tem só dois motivos, e o cofre confere cada um no banco: a cobrança foi paga por outro caminho, com a mesma referência externa; ou há duas vias vivas da mesma cobrança. Baixa manual é decisão de uma pessoa. Se a cobrança fosse ficar em aberto sem via pagável, o cofre recusa. Há teto por conexão, e o Financeiro lista o que o sistema cancelou.
+6. O cancelamento que o sistema faz sozinho tem só dois motivos, e o cofre confere cada um no banco: outra via da mesma parcela foi paga; ou há duas vias vivas com a mesma referência externa, e aí cancela a que não é a registrada. A referência é uma por via, e o cofre a refaz a partir do escritório, da parcela e da via, sem aceitar a que o worker disser. Baixa manual é decisão de uma pessoa. Se a cobrança fosse ficar em aberto sem via pagável, o cofre recusa. Há teto por conexão, e o Financeiro lista o que o sistema cancelou.
 7. O teste fica na posição de quem tomou o worker e na de quem tomou a API: cobrança inexistente, outro cliente, outro valor, lote não aprovado, contrato encerrado e cancelamento sem decisão são recusados sem pedir token ao banco.
 
 **Condições do piloto com banco**
@@ -461,6 +461,7 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 - Ensaiar cada banco no ambiente de teste dele antes de ligar a conta de verdade. Até lá o conector fica com `a_confirmar`.
 - **Inter, a confirmar no ensaio com o banco:** o par `.crt` e `.key`, o token em formulário, os nomes dos escopos e a validade do certificado.
 - Efí: a validade do certificado, e o token em JSON na API Cobranças.
+- **Cancelamento automático desligado no Inter e no boleto da Efí:** não está confirmado que eles deixam consultar pela referência externa, e sem isso o cofre não tem como conferir. Quem decide é uma pessoa. Confirmar essa consulta é um passo do ensaio com cada banco, e é o que liga o automático.
 - Criar no banco uma aplicação só para a Heild, sem permissão de enviar Pix nem de pagar. O cofre não pede escopo à Efí: **conferir no painel os escopos da aplicação** faz parte do ensaio e, se a API do banco deixar, pedir só os de cobrança.
 
 **Fontes.** Efí: [credenciais da API Pix](https://dev.efipay.com.br/docs/api-pix/credenciais) e [da API Cobranças](https://dev.efipay.com.br/docs/api-cobrancas/credenciais/), lidas em 24/12/2026. O certificado é um `.p12` sem senha, da conta e de um ambiente só, exigido em toda a API Pix, inclusive no token; o token se pede em JSON nas duas. A validade não está escrita lá. Inter: a documentação oficial não abre sem navegador, e o par de arquivos e o formulário vêm de bibliotecas de terceiros. **Nenhum banco foi chamado:** os testes usam um servidor local que só aceita quem mostra certificado, e o `.p12` sem senha foi conferido também com arquivos feitos pelo OpenSSL, nos formatos antigo e novo.
