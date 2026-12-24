@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -544,7 +544,11 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
-        if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
+        if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) {
+          // O que não existe e o de outra pessoa têm a mesma frase: a resposta não conta qual dos dois é.
+          recusados.push({ item_id: id, motivo: item ? 'Este item não tem sugestão de cliente nem de atividade: confirme-o sozinho, escolhendo.' : 'Este item não está mais à espera de confirmação: confira no dia.' })
+          continue
+        }
         // Um item de mês fechado não derruba os outros.
         if (x.e.fechadas.has(item.dia.slice(0, 7))) {
           recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
@@ -1270,7 +1274,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ ausencia_id: string }>(p)
       const linhas = await p.tx`select * from ausencia where id = ${a.ausencia_id} and arquivado_em is null for update`
-      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id)) : []
+      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and ${vinculoVigente(p.tx)}`).map((v) => String(v.setor_id)) : []
       preparado.set(a, { setores })
       p.bs.carregarTabela('ausencia', linhas as unknown as Registro[])
     },
@@ -1291,7 +1295,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
       const a = arg<{ usuario_id: string; substituto_id?: string }>(p)
       const [u] = await p.tx`select id from usuario where id = ${a.usuario_id}`
       const [s] = a.substituto_id ? await p.tx`select id from usuario where id = ${a.substituto_id}` : [{ id: null }]
-      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id))
+      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and ${vinculoVigente(p.tx)}`).map((v) => String(v.setor_id))
       preparado.set(a, { existe: !!u, substituto: !!s, setores })
       p.bs.carregarTabela('ausencia', (await p.tx`select * from ausencia where usuario_id = ${a.usuario_id}`) as unknown as Registro[])
     },

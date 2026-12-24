@@ -109,6 +109,8 @@ export interface Ctx {
   /** Item aberto dentro da tela atual (documento, pedido, seção, serviço), também no endereço. */
   item: string | null
   avisarApp: (t: string) => void
+  /** O que a pessoa fez e não entrou; `fica` até ela fechar. */
+  avisarErro: (t: string, fica?: boolean) => void
   ir: (t: Tela, item?: string | null) => void
   abrirConversa: (setor: SetorIntegrante) => void
   abrirServico: (id: string) => void
