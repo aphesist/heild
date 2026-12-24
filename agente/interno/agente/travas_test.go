@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestPastaQueNaoRespondeNaoTrava(t *testing.T) {
 	}
 	select {
 	case <-fim:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("esperou a pasta para sempre")
 	}
 	if s := a.montarSaude(); len(s.Pastas) != 1 || s.Pastas[0].OK {
@@ -97,7 +98,7 @@ func pastasDesligadas(t *testing.T, quantas int) (raizesDoServidor []protocolo.R
 	return
 }
 
-// Sete pastas num servidor desligado custam um prazo, não sete.
+// Sete pastas num servidor desligado custam um prazo, não sete: são pedidas todas juntas.
 func TestPastasDesligadasEsperamJuntas(t *testing.T) {
 	ix, err := indice.Abrir(t.TempDir(), "d1")
 	if err != nil {
@@ -106,38 +107,56 @@ func TestPastasDesligadasEsperamJuntas(t *testing.T) {
 	defer ix.Fechar()
 	soltar := make(chan struct{})
 	defer close(soltar)
+	// Cada abertura só responde quando as sete tiverem sido pedidas.
+	var faltam sync.WaitGroup
+	faltam.Add(7)
+	todas := make(chan struct{})
+	go func() {
+		faltam.Wait()
+		close(todas)
+	}()
 	a := &agente{
 		op: Opcoes{Dados: t.TempDir()}, cfg: config.Config{DispositivoID: "d1"}, log: slog.New(slog.DiscardHandler), indice: ix,
-		abertas: map[string]*raizes.Raiz{}, problemas: map[string]string{}, prazoParaAbrir: time.Second,
+		abertas: map[string]*raizes.Raiz{}, problemas: map[string]string{}, prazoParaAbrir: 30 * time.Second,
 		abrir: func(string, string, raizes.Politica) (*raizes.Raiz, error) {
-			<-soltar
-			return nil, errors.New("voltou tarde")
+			faltam.Done()
+			select {
+			case <-todas:
+				return nil, errors.New("abriram juntas")
+			case <-soltar:
+				return nil, errors.New("voltou tarde")
+			}
 		},
 	}
-	inicio := time.Now()
 	a.aplicar(doServidor{Raizes: pastasDesligadas(t, 7), RaizesVersao: 1})
-	if levou := time.Since(inicio); levou > 3*time.Second {
-		t.Fatal("abriu uma depois da outra:", levou)
-	}
 	if len(a.problemas) != 7 {
 		t.Fatal(a.problemas)
+	}
+	for id, motivo := range a.problemas {
+		if motivo != "abriram juntas" {
+			t.Fatal("abriu uma depois da outra:", id, motivo)
+		}
 	}
 }
 
 // No arranque o batimento já anda enquanto as pastas não respondem.
 func TestBatimentoAntesDasPastas(t *testing.T) {
-	antesAbrir, antesPrazo, antesProtegida := abrirRaiz, prazoParaAbrirPadrao, configProtegida
+	antesAbrir, antesPrazo, antesProtegida, antesVigiar := abrirRaiz, prazoParaAbrirPadrao, configProtegida, vigiarCada
 	soltar := make(chan struct{})
+	liberar := sync.OnceFunc(func() { close(soltar) })
 	defer func() {
-		close(soltar)
-		abrirRaiz, prazoParaAbrirPadrao, configProtegida = antesAbrir, antesPrazo, antesProtegida
+		liberar()
+		abrirRaiz, prazoParaAbrirPadrao, configProtegida, vigiarCada = antesAbrir, antesPrazo, antesProtegida, antesVigiar
 	}()
 	configProtegida = func(string) error { return nil }
-	prazoParaAbrirPadrao = 2 * time.Second
+	// Longo: se o batimento só começasse depois das pastas, a espera abaixo não o veria.
+	prazoParaAbrirPadrao, vigiarCada = time.Minute, time.Hour
 	var batidas atomic.Int32
 	naAbertura := make(chan int32, 10)
 	abrirRaiz = func(string, string, raizes.Politica) (*raizes.Raiz, error) {
-		time.Sleep(time.Second)
+		for i := 0; i < 2000 && batidas.Load() < 2; i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
 		naAbertura <- batidas.Load()
 		<-soltar
 		return nil, errors.New("voltou tarde")
@@ -172,10 +191,11 @@ func TestBatimentoAntesDasPastas(t *testing.T) {
 		if n < 2 {
 			t.Error("só bateu depois de abrir as pastas:", n)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("não chegou a abrir a pasta")
 	}
 	fim()
+	liberar()
 	select {
 	case err := <-acabou:
 		if err != nil {

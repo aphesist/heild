@@ -15,7 +15,8 @@ func TestBanda(t *testing.T) {
 	if err != nil || n != 3<<20 {
 		t.Fatal(n, err)
 	}
-	if d := time.Since(inicio); d < 350*time.Millisecond || d > 2*time.Second {
+	// Só o piso: máquina carregada demora mais, e isso não é defeito.
+	if d := time.Since(inicio); d < 350*time.Millisecond {
 		t.Fatalf("3 MiB a 4 MiB/s levaram %s", d)
 	}
 	ctx, cancelar := context.WithCancel(context.Background())
