@@ -1,3 +1,4 @@
+import { setMaxListeners } from 'node:events'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdaptadorApi } from '../../app/src/nucleo/banco/api'
 import type { Banco } from '../../app/src/nucleo/banco/banco'
@@ -30,6 +31,9 @@ const armazem = () =>
       for (const k of Object.keys(this)) delete this[k]
     },
   }) as Storage
+const janela = new EventTarget()
+setMaxListeners(0, janela)
+const documento = new EventTarget()
 const local = armazem()
 const daAba = armazem()
 
@@ -101,12 +105,14 @@ beforeAll(() => {
     location: { hash: '' },
     localStorage: local,
     sessionStorage: daAba,
-    addEventListener: () => {},
+    addEventListener: janela.addEventListener.bind(janela),
+    removeEventListener: janela.removeEventListener.bind(janela),
     setInterval: () => 0,
     clearInterval: () => {},
     setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
     clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
   })
+  vi.stubGlobal('document', documento)
   vi.stubGlobal('fetch', fetchSurdo)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -360,6 +366,406 @@ describe('a resposta de quem saiu chega apesar do cancelamento', () => {
     await entregarDepoisDaTroca()
     nadaDeQuemSaiu()
   }, 15_000)
+})
+
+/** Outra aba deste navegador, em que a mesma pessoa clica em "Sair". */
+const sairEmOutraAba = (id = 'u1') => local.setItem('heild:saiu', JSON.stringify({ [`${ESC}|${id}`]: { em: Date.now() + 1000 } }))
+/** A credencial de agora venceu: o próximo pedido leva 401, e a nova demora mais do que a pessoa fica na tela. */
+function credencialVencida(caminho: RegExp) {
+  const original = globalThis.fetch
+  let venceu = false
+  segurar = (p) => (p.caminho === '/v1/auth/demonstracao' && p.quem === 'u1' ? { json: { token: 'credencial-u1-tarde' } } : null)
+  vi.stubGlobal('fetch', (url: string, o: never) => (!venceu && caminho.test(url) ? ((venceu = true), Promise.resolve(new Response(JSON.stringify({ codigo: 'SEM_SESSAO' }), { status: 401 }))) : original(url, o)))
+  return () => vi.stubGlobal('fetch', original)
+}
+
+describe('nada sai com a credencial de quem saiu, espere o pedido o que esperar', () => {
+  const enviar = () => {
+    api.enfileirar(ESC, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { corpo: 'na frente' }, ids: [] }, naTela)
+    void api.persistir(ESC, [], banco.exportar()).catch(() => undefined)
+  }
+  const portas: [string, RegExp, () => unknown][] = [
+    ['delta', /sincronizar/, () => api.chamarFerramenta('tarefa.obter', {}, { escreve: true })],
+    ['consulta', /evento\.listar/, () => api.consultar('evento.listar', {})],
+    ['ferramenta que lê', /tarefa\.obter/, () => api.chamarFerramenta('tarefa.obter', {})],
+    ['ferramenta que lê, com a pessoa dita', /extensao\.configuracao/, () => api.chamarFerramenta('extensao.configuracao', {}, { usuarioId: 'u1' })],
+    ['ferramenta que escreve', /assistente\.pedir/, () => api.chamarFerramenta('assistente.pedir', {}, { escreve: true })],
+    ['vincular a extensão', /extensao\.vincular/, () => api.chamarFerramenta('extensao.vincular', {}, { escreve: true, usuarioId: 'u1' })],
+    ['revogar a extensão', /extensao\.revogar/, () => api.chamarFerramenta('extensao.revogar', {}, { escreve: true, foraDaFila: true, usuarioId: 'u1' })],
+    ['escrita da fila', /mensagem_interna\.enviar/, enviar],
+  ]
+  it.each(portas)('renovação da credencial: %s', async (_nome, caminho, chamar) => {
+    const desfazer = credencialVencida(caminho)
+    try {
+      const voltou = vi.fn()
+      void Promise.resolve(chamar()).then(voltou, () => undefined)
+      await entregarDepoisDaTroca()
+      nadaDeQuemSaiu()
+      expect(pedidos.filter((p) => caminho.test(p.caminho) && p.quem !== 'u2')).toEqual([])
+    } finally {
+      desfazer()
+    }
+  }, 15_000)
+
+  it.each(portas.filter(([, , f]) => f !== enviar).slice(4, 6))('a fila presa na frente: %s', async (_nome, caminho, chamar) => {
+    segurar = (p) => (p.caminho.endsWith('mensagem_interna.enviar') ? { json: { resultado: 'ok', dados: {} } } : null)
+    enviar()
+    const voltou = vi.fn()
+    void Promise.resolve(chamar()).then(voltou, voltou)
+    const todos: Pedido[] = pedidos
+    await entregarDepoisDaTroca()
+    nadaDeQuemSaiu()
+    expect([...todos, ...pedidos].filter((p) => caminho.test(p.caminho))).toEqual([])
+    // O código do vínculo não chega a quem o entregaria à extensão.
+    expect(voltou).not.toHaveBeenCalled()
+  }, 15_000)
+
+  it('vincular a extensão que nasce depois da troca, em nome de quem saiu', async () => {
+    entrar('u2')
+    await ate(() => ids('tarefa').includes('tarefa-de-u2') && !banco.trocando)
+    pedidos = []
+    await expect(api.chamarFerramenta('extensao.vincular', {}, { escreve: true, usuarioId: 'u1' })).rejects.toThrow('acabou')
+    await pausa(100)
+    expect(pedidos.filter((p) => p.quem === 'u1' || p.caminho.includes('extensao'))).toEqual([])
+  })
+
+  it('a resposta do vínculo que chega depois da troca não entrega o código', async () => {
+    segurar = (p) => (p.caminho.endsWith('extensao.vincular') ? { json: { resultado: 'ok', dados: { codigo: 'c-1' } } } : null)
+    const voltou = vi.fn()
+    api.chamarFerramenta('extensao.vincular', {}, { escreve: true, usuarioId: 'u1' }).then(voltou, voltou)
+    await entregarDepoisDaTroca()
+    nadaDeQuemSaiu()
+    expect(voltou).not.toHaveBeenCalled()
+  }, 15_000)
+
+  it('cinco falhas do servidor: a pergunta se ele está de pé não vai com a credencial de quem saiu', async () => {
+    api.enfileirar(ESC, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { corpo: 'x' }, ids: [] }, naTela)
+    const chave = Object.keys(local).find((k) => k.startsWith('heild:fila-api:'))!
+    local.setItem(chave, JSON.stringify((JSON.parse(local.getItem(chave)!) as object[]).map((x) => ({ ...x, falhas: 4 }))))
+    segurar = (p) => (p.caminho.endsWith('mensagem_interna.enviar') ? { status: 503, json: { codigo: 'ERRO_INTERNO', mensagem: 'Falhou.' } } : null)
+    void api.persistir(ESC, [], banco.exportar()).catch(() => undefined)
+    await entregarDepoisDaTroca()
+    nadaDeQuemSaiu()
+  }, 15_000)
+
+  it('restaurar a demonstração: a sessão acaba enquanto o histórico vem', async () => {
+    segurar = (p) => (p.caminho.endsWith('evento.listar') && p.quem === 'u1' ? { json: { dados: { linhas: [linha('so-de-u1')] } } } : null)
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, o: never) => (url.endsWith('/demonstracao/restaurar') ? Promise.resolve(new Response(JSON.stringify(escritorioDe('u1')))) : original(url, o)))
+    // Restaurando, a tela sai: quem age é o sistema, com a conta guardada.
+    naTela = { tipo: 'sistema' }
+    try {
+      const feito = banco.restaurar(() => ({}) as never)
+      expect(await ate(() => presos.length > 0)).toBe(true)
+      sairEmOutraAba()
+      pedidos = []
+      segurar = null
+      presos.splice(0).forEach((f) => f())
+      await feito
+      await pausa(300)
+      expect(banco.estado).toBe('pronto')
+      expect(pedidos.filter((p) => p.quem === 'u1')).toEqual([])
+      expect(JSON.stringify(banco.exportar())).not.toMatch(/de-u1/)
+      expect(daAba.getItem('heild:sessao')).toBeNull()
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+  }, 15_000)
+
+  it('aceitar o convite: a credencial que chega depois da troca não fica com ninguém', async () => {
+    segurar = (p) => (p.caminho.endsWith('/primeiro-acesso') ? { json: { token: 'credencial-u1-convite' } } : null)
+    const voltou = vi.fn()
+    const falhou = vi.fn()
+    api.primeiroAcessoDemonstracao(ESC, 'u9', 'Nova').then(voltou, falhou)
+    await entregarDepoisDaTroca()
+    expect(voltou).not.toHaveBeenCalled()
+    expect(falhou).toHaveBeenCalled()
+  }, 15_000)
+})
+
+describe('a pessoa saiu por outra aba', () => {
+  /** A aba recarregou: outro banco, com a conta guardada, e ainda sem tela. */
+  const recarregada = async () => {
+    vi.resetModules()
+    const { Banco } = await import('../../app/src/nucleo/banco/banco')
+    const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
+    api = adaptadorApi({ url: 'https://api.heild.test' })
+    banco = new Banco(api)
+    ;(api as AdaptadorApi & { ligar(b: Banco): void }).ligar(banco)
+    naTela = { tipo: 'sistema' }
+    api.definirLeitor(() => naTela)
+    pedidos = []
+  }
+  const semSemente = () => {
+    throw new Error('sem semente')
+  }
+
+  it('com esta em erro: "Tentar de novo" abre a entrada, e não lê nada como quem saiu', async () => {
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('sem rede')))
+    try {
+      await recarregada()
+      await banco.abrir(ESC, semSemente)
+      expect(banco.estado).toBe('erro')
+      sairEmOutraAba()
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+    await banco.abrir(ESC, semSemente)
+    expect(banco.estado).toBe('pronto')
+    expect(api.naEntrada()).toBe(true)
+    expect(pedidos.filter((p) => p.quem === 'u1')).toEqual([])
+    expect(ids('tarefa')).toEqual([])
+    const { contaGuardada } = await import('../../app/src/nucleo/sessao-guardada')
+    expect(contaGuardada()).toBeNull()
+  })
+
+  it.each(['a leitura', 'o histórico', 'a credencial'])('com esta ainda abrindo, esperando %s: nada mais vai, e abre a entrada', async (oque) => {
+    await recarregada()
+    const caminho = { 'a leitura': '/v1/sincronizar', 'o histórico': 'evento.listar', 'a credencial': '/v1/auth/demonstracao' }[oque]!
+    segurar = (p) => (p.quem === 'u1' && p.caminho.endsWith(caminho) ? (oque === 'a credencial' ? { json: { token: 'credencial-u1-tarde' } } : responder(p)) : null)
+    const aberto = banco.abrir(ESC, semSemente)
+    expect(await ate(() => presos.length > 0)).toBe(true)
+    sairEmOutraAba()
+    pedidos = []
+    segurar = null
+    presos.splice(0).forEach((f) => f())
+    await aberto
+    // Na última resposta, quem encerra é a tela ao montar: ela confere antes de saber quem é.
+    const { concluirSaida, contaGuardada } = await import('../../app/src/nucleo/sessao-guardada')
+    concluirSaida()
+    api.quemEstaNaTela()
+    await ate(() => !banco.trocando)
+    expect(contaGuardada()).toBeNull()
+    expect(pedidos.filter((p) => p.quem === 'u1')).toEqual([])
+    expect(ids('tarefa').filter((id) => id.includes('u1'))).toEqual([])
+    expect(api.naEntrada()).toBe(true)
+  })
+
+  it('ao abrir: a saída feita com esta fechada, e a que ela mesma deixou no meio', async () => {
+    const abrir = async () => {
+      vi.resetModules()
+      return import('../../app/src/nucleo/sessao-guardada')
+    }
+    daAba.setItem('heild:sessao-desde', '1000')
+    expect((await abrir()).contaGuardada()?.conta).toBe('u1')
+    local.setItem('heild:saiu', JSON.stringify({ [`${ESC}|u1`]: { em: 2000, motivo: 'Caiu.' }, [`${ESC}|u2`]: { em: 9e15 } }))
+    const m = await abrir()
+    expect(m.contaGuardada()).toBeNull()
+    expect(m.motivoAoAbrir).toBe('Caiu.')
+    // Quem entra de novo está dentro; e a troca pedida antes de recarregar se completa.
+    m.guardarConta('u1', ESC)
+    expect((await abrir()).contaGuardada()?.conta).toBe('u1')
+    ;(await abrir()).pedirSaida('u3', ESC)
+    expect((await abrir()).contaGuardada()?.conta).toBe('u3')
+  })
+
+  it('o ouvinte: confere já, no aviso e ao voltar; o aviso de outra chave não conta', async () => {
+    const { ouvirSaida, saiuPorOutraAba } = await import('../../app/src/nucleo/sessao-guardada')
+    const viu = vi.fn()
+    const parar = ouvirSaida(() => viu(!!saiuPorOutraAba()))
+    expect(viu.mock.calls).toEqual([[false]])
+    const aviso = (key: string) => janela.dispatchEvent(Object.assign(new Event('storage'), { key }))
+    aviso('outra')
+    expect(viu).toHaveBeenCalledTimes(1)
+    sairEmOutraAba()
+    aviso('heild:saiu')
+    janela.dispatchEvent(new Event('pageshow'))
+    documento.dispatchEvent(new Event('visibilitychange'))
+    expect(viu.mock.calls).toEqual([[false], [true], [true], [true]])
+    parar()
+    aviso('heild:saiu')
+    expect(viu).toHaveBeenCalledTimes(4)
+    // Quem monta depois do aviso não o recebe: a conferida na chegada é que o vê.
+    const depois = vi.fn()
+    ouvirSaida(() => depois(!!saiuPorOutraAba()))()
+    expect(depois.mock.calls).toEqual([[true]])
+  })
+})
+
+describe('decisão de cartão não vai depois', () => {
+  const cartao = (id: string, mais: Record<string, unknown> = {}) => linha(id, { ferramenta: 'das.enviar', argumentos: {}, resumo_humano: 'Enviar o DAS à Padaria', pedido_por_tipo: 'integrante', pode_aprovar: [], status: 'pendente', ...mais })
+  /** Os repositórios de verdade sobre o adaptador de verdade, como na tela. */
+  let repos: typeof import('../../app/src/nucleo/repositorios').repos
+  let definirContexto: typeof import('../../app/src/nucleo/repositorios').definirContexto
+  const pessoa = (id: string) => definirContexto({ ator: { tipo: 'pessoa', perfil: { usuario_id: id, nome: id, escritorio_id: ESC, papel: 'administrador', situacao: 'ativo', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel', 'agentes', 'crm'] } }, origem: 'tela' } as never)
+  const decisoes = () => pedidos.filter((p) => p.caminho.endsWith('aprovacao.decidir') || (p.caminho === '/v1/operacoes' && JSON.stringify(p.corpo).includes('cartoes.decidir')))
+  const escritas = () => pedidos.filter((p) => p.caminho === '/v1/operacoes' || /tela\.lembrar|aprovacao\.decidir/.test(p.caminho))
+  const passar = (id: string) => {
+    daAba.setItem('heild:sessao', id)
+    pessoa(id)
+    api.quemEstaNaTela()
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv('VITE_HEILD_BANCO', 'api')
+    vi.stubEnv('VITE_HEILD_API_URL', 'https://api.heild.test')
+    vi.resetModules()
+    ;({ banco } = await import('../../app/src/nucleo/banco'))
+    api = banco.adaptador as AdaptadorApi
+    ;({ repos, definirContexto } = await import('../../app/src/nucleo/repositorios'))
+    pessoa('u1')
+    await banco.abrir(ESC, () => {
+      throw new Error('sem semente')
+    })
+    banco.aplicarDoServidor([{ tabela: 'cartao_aprovacao', linha: cartao('ct-1') as never }])
+    await pausa(250)
+    pedidos = []
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  /** O cartão que o servidor conhece e o que só a tela simula: os dois caminhos da fila. E o que a tela faz por causa da decisão. */
+  const decidir = () => {
+    repos.cartoes.decidir('ct-1', 'aprovado')
+    repos.telas.lembrar('efeito', 'feito')
+    repos.cartoes.decidir('k-9', 'recusado', { criarSeFaltar: { resumo_humano: 'Cobrar a Oficina' } })
+  }
+
+  it('com o servidor de pé, vai na hora, com o efeito atrás', async () => {
+    decidir()
+    expect(await ate(() => decisoes().length === 2)).toBe(true)
+    expect(escritas()).toHaveLength(3)
+    await ate(() => !guardado().includes('aprovacao.decidir'))
+    expect(guardado()).not.toContain('não foi enviada')
+  })
+
+  it('presa atrás de outra escrita, a pessoa sai: vira aviso para ela, e não vai nem quando ela volta', async () => {
+    segurar = (p) => (p.caminho.endsWith('tela.lembrar') ? { json: { resultado: 'ok', dados: {} } } : null)
+    repos.telas.lembrar('na-frente', 1)
+    decidir()
+    expect(await ate(() => presos.length > 0)).toBe(true)
+    passar('u2')
+    segurar = null
+    presos.splice(0).forEach((f) => f())
+    await ate(() => ids('tarefa').includes('tarefa-de-u2') && !banco.trocando, 9000)
+    const avisos = vi.fn()
+    banco.aoErro(avisos)
+    await pausa(300)
+    expect(decisoes()).toEqual([])
+    expect(guardado()).toContain('a sua decisão sobre o cartão “Enviar o DAS à Padaria” não foi enviada')
+    expect(avisos.mock.calls.flat().join(' ')).not.toContain('decisão')
+    pedidos = []
+    passar('u1')
+    expect(await ate(() => avisos.mock.calls.flat().join(' ').includes('Veja o cartão e decida de novo'), 9000), 'quem decidiu lê').toBe(true)
+    expect(avisos.mock.calls.flat().join(' ')).toMatch(/Padaria.*Oficina/)
+    await pausa(300)
+    expect(decisoes()).toEqual([])
+    expect(pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito'))).toEqual([])
+  }, 25_000)
+
+  it('sem resposta do servidor: a pessoa lê que pode ter ido, e ela não é repetida', async () => {
+    const original = globalThis.fetch
+    const tentou = vi.fn()
+    vi.stubGlobal('fetch', (url: string, o: never) => (/aprovacao\.decidir|operacoes/.test(url) ? (tentou(url), Promise.reject(new TypeError('caiu'))) : original(url, o)))
+    const avisos = vi.fn()
+    banco.aoErro(avisos)
+    try {
+      decidir()
+      expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+      const dito = avisos.mock.calls.flat().join(' ')
+      expect(dito).toMatch(/Não foi gravado: a sua decisão sobre o cartão “Cobrar a Oficina” não foi enviada/)
+      expect(dito).toMatch(/Pode ter sido gravado ou não: a resposta sobre a sua decisão não chegou \(o cartão “Enviar o DAS à Padaria”\)/)
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+    expect(tentou).toHaveBeenCalledTimes(1)
+    // A próxima tentativa da fila leva o resto, e nenhuma decisão.
+    await pausa(2500)
+    expect(escritas()).toEqual([])
+  }, 15_000)
+
+  it('a que a página anterior deixou não vai com a nova', async () => {
+    const outra = 'heild:fila-api:esc-1:fechada'
+    local.setItem(outra, JSON.stringify([{ escritorio: ESC, chave: 'k-1', ator: { tipo: 'pessoa', usuario_id: 'u1' }, sessao: 'fechada 3', feita_em: Date.now(), oque: 'o cartão “Enviar o DAS à Padaria”', comando: { tipo: 'ferramenta', ferramenta: 'aprovacao.decidir', entrada: { cartao_id: 'ct-1', decisao: 'aprovado' }, ids: [] } }]))
+    repos.telas.lembrar('outra', 1)
+    expect(await ate(() => local.getItem(outra) === null && guardado().includes('não foi enviada'))).toBe(true)
+    await pausa(200)
+    expect(decisoes()).toEqual([])
+  })
+
+  it('o aviso da mensagem que não entrou diz com quem é a conversa, e não o id dela', async () => {
+    banco.aplicarDoServidor([{ tabela: 'conversa', linha: linha('cv-7f3a', { setor: 'dp', extras: { pessoa_nome: 'Marta Reis' } }) as never }])
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, o: { method?: string }) => (o.method === 'POST' && /operacoes|ferramentas|linhas/.test(url) ? Promise.resolve(new Response(JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: 'Não pode.' }), { status: 403 })) : original(url, o as never)))
+    const avisos = vi.fn()
+    banco.aoErro(avisos)
+    try {
+      repos.mensagens.criar({ conversa_id: 'cv-7f3a', autor_tipo: 'usuario', corpo: 'oi' } as never)
+      expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+    expect(avisos.mock.calls.flat().join(' ')).toContain('na conversa com Marta Reis')
+    expect(avisos.mock.calls.flat().join(' ')).not.toContain('cv-7f3a')
+  })
+})
+
+describe('duas abas num navegador sem Web Locks', () => {
+  it('a fila que uma adota da outra ainda aberta vai com a mesma chave: o servidor grava uma vez só', async () => {
+    const chaves: string[] = []
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', (url: string, o: { headers?: Record<string, string> }) => (url.endsWith('mensagem_interna.enviar') && chaves.push(o.headers!['idempotency-key']!), original(url, o as never)))
+    try {
+      segurar = (p) => (p.caminho.endsWith('mensagem_interna.enviar') ? { json: { resultado: 'ok', dados: {} } } : null)
+      api.enfileirar(ESC, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { corpo: 'uma vez' }, ids: [] }, naTela)
+      const primeira = api.persistir(ESC, [], banco.exportar()).catch(() => undefined)
+      expect(await ate(() => presos.length === 1)).toBe(true)
+      vi.resetModules()
+      const { Banco } = await import('../../app/src/nucleo/banco/banco')
+      const { adaptadorApi } = await import('../../app/src/nucleo/banco/api')
+      const outra = adaptadorApi({ url: 'https://api.heild.test' })
+      const b = new Banco(outra)
+      ;(outra as AdaptadorApi & { ligar(b: Banco): void }).ligar(b)
+      outra.definirLeitor(() => naTela)
+      const aberta = b.abrir(ESC, () => {
+        throw new Error('sem semente')
+      })
+      expect(await ate(() => presos.length === 2)).toBe(true)
+      segurar = null
+      presos.splice(0).forEach((f) => f())
+      await Promise.all([primeira, aberta])
+      await pausa(300)
+      expect(chaves).toHaveLength(2)
+      expect(new Set(chaves).size).toBe(1)
+      expect(guardado()).not.toContain('uma vez')
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+  }, 15_000)
+})
+
+describe('pedido ao Assistente', () => {
+  const comAdaptador = async (adaptador: Record<string, unknown>) => {
+    const assistente = await import('../../app/src/ambiente/assistente-servidor')
+    const { banco: daTela } = await import('../../app/src/nucleo/banco')
+    daTela.adaptador = { nome: 'api', ...adaptador } as never
+    return assistente
+  }
+
+  it('leva a chave na entrada, a mesma do cabeçalho, e uma por pedido', async () => {
+    const chamadas: { chave: unknown; daEntrada: unknown }[] = []
+    const { pedirAoAssistente } = await comAdaptador({ chamarFerramenta: async (_f: string, e: Record<string, unknown>, o: { chave?: string }) => (chamadas.push({ chave: o.chave, daEntrada: e.chave_idempotencia }), { status: 200, dados: { pedido_id: 'p' }, mensagem: null }) })
+    await pedirAoAssistente('Feche a folha', {})
+    await pedirAoAssistente('Feche a folha', {})
+    expect(chamadas.every((c) => typeof c.chave === 'string' && c.chave === c.daEntrada)).toBe(true)
+    expect(new Set(chamadas.map((c) => c.chave)).size).toBe(2)
+  })
+
+  it('o mesmo texto pedido em outra conversa não é tomado por este', async () => {
+    const { createHash } = await import('node:crypto')
+    const em = Date.now()
+    const marca = createHash('sha256').update('Feche a folha').digest('hex')
+    let chegaram: [string, number][] = []
+    const { procurarPedido } = await comAdaptador({ consultar: async () => ({ linhas: chegaram.map(([ref, quando]) => ({ ator_id: 'u1', argumentos_resumo: { texto_hash: marca }, resultado_ref: ref, criado_em: new Date(quando).toISOString() })), haMais: false }) })
+    const procurar = (quando: number, iguais: number[], usados = new Set<string>()) => procurarPedido('Feche a folha', quando, 'u1', usados, iguais)
+    chegaram = [['p-1', em]]
+    expect(await procurar(em, [])).toEqual({ pedidoId: 'p-1' })
+    expect(await procurar(em, [em + 60_000]), 'chegou um de dois').toBe('nao_sei')
+    expect(await procurar(em, [], new Set(['p-1'])), 'o que chegou é o da outra').toBe('nao_chegou')
+    chegaram = [['p-2', em + 60_000], ['p-1', em]]
+    expect(await procurar(em, [em + 60_000])).toEqual({ pedidoId: 'p-1' })
+    expect(await procurar(em + 60_000, [em])).toEqual({ pedidoId: 'p-2' })
+  })
 })
 
 describe('o que a tela deixou para depois', () => {

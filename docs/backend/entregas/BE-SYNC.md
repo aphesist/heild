@@ -686,9 +686,50 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 - **Um embrulho só,** `app/src/nucleo/continuar.ts`: `adiar`, `repetir`, `esperar` e `daSessao` no lugar de `setTimeout`, `setInterval` e `new Promise`. Tudo que passa por ele é cancelado quando a memória esvazia. 66 arquivos trocados.
 - **Uma regra no build,** `app/scripts/regra-continuacao.mjs`: relógio, promessa feita à mão, resposta do navegador, `fetch` e `import()` fora do embrulho param o build em `ambiente/`, `telas/`, `cliente/` e nos componentes. A exceção é escrita na linha, com o motivo ("não é da sessão: …"). Trilha que cria tela nova usa o embrulho.
-- **E, se algo escapar,** a escrita em nome de quem não está na tela não leva o número da sessão: fica guardada para a dona e não sai com credencial nenhuma.
+- **A saída é uma só.** A regra acima não vê toda espera (`await` do texto de um arquivo, apelido de `setTimeout`, observador). Por isso o que garante não é ela, e sim a porta por onde tudo sai. Ver "A saída única", logo abaixo.
 
-**O pedido ao Assistente que ficou sem resposta.** Quem voltava lia "a página foi recarregada, pode perguntar de novo?", com o pedido já feito no servidor. Agora a conversa diz "Este pedido pode ter sido feito. Veja a resposta antes de pedir de novo.", procura o pedido no servidor e mostra a resposta. Se em 30 segundos ele não aparece, diz que não chegou e que pode pedir de novo. A busca é pela linha do tempo da própria pessoa: o evento `assistente.pedir` tem o id do pedido e o resumo (hash) do texto. O pedido passou a levar a chave também na entrada, que é de onde `assistente.pedir` a lê: o mesmo pedido repetido pela rede abria dois.
+**A saída única** (releitura do `4d080acc`). Um pedido nasce numa sessão, espera alguma coisa e só depois escolhe a credencial. Se a pessoa saísse nessa espera, ele ainda ia como ela: "Vincular a extensão", preso atrás de outra escrita, saía depois do "Sair" e ligava a extensão a quem já tinha ido embora.
+
+- **Todo pedido do app passa por `irAoServidor`,** em `app/src/nucleo/banco/api.ts`. Ela recebe a sessão em que a chamada nasceu, anotada antes de qualquer espera, e a confere antes de pegar a credencial e de novo antes de mandar. Se mudou, nada sai (`SessaoAcabou`), com ou sem a pessoa dita, pela fila ou não.
+- **Antes de o escritório abrir,** ela confere também se a pessoa saiu por outra aba.
+- **O build para se aparecer outra saída.** `saidasParaARede`, em `regra-continuacao.mjs`, só aceita um `fetch` em `app/src`, e recusa `sendBeacon`, `EventSource`, `WebSocket` e `XMLHttpRequest`. Na última contagem há um, o de `irAoServidor`.
+
+| Quem pede ao servidor | Função em `api.ts` | O que pode esperar antes de sair |
+| --- | --- | --- |
+| Entrar, entrada da demonstração, segundo fator, renovar a credencial | `token` | nada |
+| Aceitar o convite na demonstração | `primeiroAcessoDemonstracao` | nada; a resposta que chega depois da troca é descartada |
+| Leitura inteira e delta | `sincronizar`, `reler` | a fila e a credencial |
+| Histórico, página a página | `aquecer`, `pagina` | a página anterior |
+| Fluxo de eventos | `garantirFluxo` | a credencial |
+| Consulta | `consultar` | a credencial |
+| Ferramenta que lê ou escreve, vínculo da extensão | `chamarFerramenta` | a fila e a credencial |
+| Escrita da fila | `esvaziarFila` | a da frente e a credencial |
+| Pergunta se o servidor está de pé, depois de cinco 503 | `servidorResponde` | as cinco respostas |
+| Restaurar a demonstração | `substituir` | o histórico |
+
+O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala com a rede pelo pacote dele e fica fora desta conta.
+
+- **Só o "Sair" que desliga a extensão** pede algo em nome de quem está saindo. Ele nasce e sai antes de a sessão acabar, e é cortado junto com ela.
+- **O vínculo não entrega o código** se a sessão mudou: quem pediu não recebe a resposta, e por isso a tela não o passa à extensão.
+
+**A escrita na loja, do mesmo jeito.** Duas defesas, além do autor que cada escrita leva:
+
+- **A loja pertence à sessão de quem a recebeu.** Depois da troca, chamar uma função dela não faz nada.
+- **A espera da tela morre com a sessão** (proposta, para a coordenação confirmar). Na compilação, o Vite embrulha cada `await`, `then`, `catch` e `finally` das telas (264 na última contagem). Se a sessão mudou enquanto esperava, o código depois da espera não roda. Não muda como se escreve tela, e quem precisa seguir depois do "Sair" diz por quê na linha ("não é da sessão: …").
+
+**O que a regra e o embrulho pegam, e o que não pegam**
+
+| Forma de adiar | Regra do build | Embrulho na compilação |
+| --- | --- | --- |
+| `setTimeout`, `setInterval`, `new Promise`, `import()` soltos | Para o build | Sim, na espera |
+| `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria) | Não vê | Morre com a sessão |
+| `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores, apelido de `setTimeout` | Não vê | Não pega |
+
+Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída única), a loja não escreve, e a escrita feita direto no repositório leva a autora e fica guardada para ela. Uma alternativa mata a classe inteira: recarregar a página ao encerrar a sessão. Não fiz, porque troca a passagem de uma conta a outra por uma tela em branco. Fica para a coordenação.
+
+**A aba que ainda não tem tela.** Quem saía por outra aba deixava logada a que estava em erro ou ainda abrindo: ela não ouvia o aviso. João saía numa aba, a Ana tocava em "Tentar de novo" na outra, e o escritório abria como João. Agora a aba confere ao montar, ao começar cada leitura e antes de cada pedido enquanto o escritório não abriu. Vale também para "Tentar de novo".
+
+**O pedido ao Assistente que ficou sem resposta.** Quem voltava lia "a página foi recarregada, pode perguntar de novo?", com o pedido já feito no servidor. Agora a conversa diz "Este pedido pode ter sido feito. Veja a resposta antes de pedir de novo.", procura o pedido no servidor e mostra a resposta. Se em 30 segundos ele não aparece, diz que não chegou e que pode pedir de novo. A busca é pela linha do tempo da própria pessoa: o evento `assistente.pedir` tem o id do pedido e o resumo (hash) do texto. O registro não diz de qual conversa o pedido veio. Se a mesma pessoa pediu o mesmo texto em outra conversa, há menos de 5 minutos, a tela confere as duas: se os dois chegaram, cada um é o da sua vez; se falta um, ela diz que não sabe qual, e não mostra a resposta da outra. O pedido passou a levar a chave também na entrada, que é de onde `assistente.pedir` a lê: o mesmo pedido repetido pela rede abria dois.
 
 **Sair envia o que falta e depois encerra.** Vale para "Sair", trocar de conta e trocar de escritório, no modo `api`. A página fecha, a tela mostra "Enviando o que falta (N)" e espera até 5 segundos, ou até a pessoa tocar em "Sair agora". Enviado ou não, a sessão acaba: o token é esquecido, os pedidos sem resposta são cortados, e nada mais sai com a credencial dela. O que não foi espera ela voltar. Com a conta desativada não há espera, porque a credencial já não vale.
 
@@ -714,7 +755,9 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 - **Por enviar ou já enviado.** A entrada separa o que nunca saiu do que foi mandado e ficou sem resposta: "pode já ter sido gravada; ao entrar, a Heild confere".
 - **Recusa do que foi feito no app do cliente:** quem estava com ele aberto a lê no sistema. Antes ninguém lia.
 - **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar. O caso 24 do `fila-da-tela` monta essa ordem.
-- **Decisão de cartão, pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou não vão depois. A pessoa lê quais não foram (o cartão, o começo do pedido) e refaz: a decisão pode já não ser a mesma. Se já tinham ido, ela lê que podem ter sido gravados.
+- **Decisão de cartão não vai depois, por nenhum caminho.** Vale para o cartão do servidor, para o que só a tela tem e para o lote de pagamento. Dias depois, o cartão pode ser outro. Se a sessão acaba, a rede cai, a página fecha ou a decisão espera em outra aba, ela sai da fila e vira aviso: "a sua decisão sobre o cartão … não foi enviada. Veja o cartão e decida de novo." Se já tinha sido mandada e a resposta não veio, o aviso diz isso. O que a tela fez por causa da decisão, no mesmo toque, sai junto. Antes, a decisão feita na tela ficava guardada e ia dias depois. Sem rede, o cartão continua aparecendo como decidido até a conexão voltar; aí ele pede a decisão de novo, sem recarregar.
+- **Pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou também não vão depois. A pessoa lê quais não foram (o começo do pedido) e refaz. Se já tinham ido, ela lê que podem ter sido gravados.
+- **Navegador sem `navigator.locks`:** uma aba pode adotar a fila de outra que ainda está aberta. As duas mandam a mesma chave, e o servidor grava uma vez só.
 - **Extensão do navegador e agente local** não passam por esta fila. Cada um tem fila e credencial próprias, do dispositivo, que não mudam com a conta aberta no app: a extensão fica com quem a vinculou, e o agente assina cada pedido como o dispositivo do escritório.
 - **Desligar a extensão ao sair** agora cabe nos mesmos 5 segundos. Se não deu, o app só tenta de novo quando a pessoa entrar outra vez, porque sem ela não há credencial. Antes, tentava a cada 30 segundos mesmo com outra conta aberta. **Consequência:** quem sai sem rede deixa a extensão ligada até voltar. A tela de entrada avisa.
 - **Portas provadas, esperando juntas:** fila tipada, operação, "sistema", integrante sem dono, decisão, pedido e lacuna. O app não envia arquivo à parte (manda o nome, na linha ou no pedido) e não usa `validar_apenas`.
@@ -728,6 +771,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
   1. **Parada local, sem rede.** Ao sair, trocar de conta ou perder a conta, o app avisa a extensão no próprio navegador, pelo canal que o vínculo já usa. Ela para de registrar na hora e guarda o que tinha até a dona voltar e confirmar.
   2. **Desligar no servidor.** O vínculo entrega um código que só serve para desligar aquele dispositivo. Ele pode ficar guardado depois do "Sair", porque não lê nem grava nada.
 - **Encerrar a sessão no servidor.** O "Sair" esquece o token no navegador. Na demonstração não há rota que o anule no servidor, e ele vale até 12 horas para quem o tiver copiado antes. Com o login de verdade, o "Sair" tem de encerrar a sessão no Supabase Auth.
+- **A escrita guardada não tem proteção contra adulteração.** Quem abre as ferramentas de desenvolvedor do navegador consegue mudar a dona de uma escrita guardada, e ela sairia com a credencial de quem entrar depois. O servidor só vê a credencial. Um selo por conta fecha isso, e é barato: o servidor entrega no login uma chave da conta, que fica só na memória da página; cada escrita guardada leva a assinatura feita com ela (HMAC, pela Web Crypto), e a fila não manda o que não confere. Proposta para um PR seguinte. Não protege de quem já controla a página com a pessoa dentro. Pendência do dono, junto de encerrar a sessão no servidor ao sair.
 - **Armazenamento do navegador cheio.** Só nesse caso, a escrita pendente fica na memória da página até ela fechar, mesmo com outra conta na tela. Não aparece nem sai. A pessoa já leu que o armazenamento encheu.
 - **Escrita pendente em claro.** A escrita pendente fica no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
 
@@ -749,7 +793,7 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Resposta: não vi acontecer na tela, mas os dados estavam na memória dela (a do navegador). Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas, sair sem rede e a tela de erro. E confere:
+O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas (inclusive a que está em erro e a que está abrindo), sair sem rede, a tela de erro, o vínculo da extensão preso na fila e a decisão de cartão sem rede. E confere:
 
 - cada mudança da memória do app: nenhuma linha que a pessoa da vez não leia, inclusive as que chegam depois da troca;
 - a memória inteira da página, depois da coleta de lixo: nem o texto privado que a anterior leu, nem o que escreveu, nem o token dela;
@@ -758,7 +802,7 @@ O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e 
 
 No código anterior a esta correção (`29cab568`), falham sete checagens dos caminhos de troca, as duas da rede que volta e as duas do app do cliente. Na primeira versão da correção (`ca990627`), a escrita pendente da Fernanda saía com a Ana na tela, e a mensagem privada entrava na memória dela. O roteiro pega esse caso também. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
-No navegador, o pedido cancelado não entrega resposta: o roteiro prova o cancelamento, e não as guardas de número de sessão. Quem as prova é `servidor/test/sessao-tela.test.ts`, com um `fetch` que ignora o cancelamento e entrega a resposta de quem saiu em cada porta: leitura inteira, delta, consulta, ferramenta que lê, que escreve e que é recusada, fila aceita e recusada, credencial que chega tarde, conta e sessão recusadas, e fluxo de eventos. Tirei as guardas de cada porta, e o caso dela falha. O teste achou uma porta sem guarda própria: o fluxo de eventos ligaria com a credencial de quem saiu se ela chegasse tarde. Fechada.
+No navegador, o pedido cancelado não entrega resposta: o roteiro prova o cancelamento, e não as guardas de número de sessão. Quem as prova é `servidor/test/sessao-tela.test.ts`, com um `fetch` que ignora o cancelamento e entrega a resposta de quem saiu em cada porta: leitura inteira, delta, consulta, ferramenta que lê, que escreve e que é recusada, fila aceita e recusada, credencial que chega tarde, conta e sessão recusadas, e fluxo de eventos. Prova ainda, para cada saída da tabela acima, que nada vai quando a sessão muda na espera; a saída por outra aba, com esta em erro, abrindo ou fechada; e a decisão de cartão com os repositórios de verdade. Tirei as guardas de cada porta, e o caso dela falha. O teste achou uma porta sem guarda própria: o fluxo de eventos ligaria com a credencial de quem saiu se ela chegasse tarde. Fechada.
 
 **A tela de entrada só lê o escritório na demonstração,** com a conta de administrador dele, para mostrar as contas de exemplo. Esse acesso só existe com `HEILD_DEMONSTRACAO=1`. Sem ela, o servidor recusa essa entrada (`DEMONSTRACAO_DESLIGADA`) e qualquer leitura sem credencial, e nada do escritório chega antes do login. O app ainda não tem o login de verdade; quando tiver, a entrada não pode pedir leitura antes dele.
 

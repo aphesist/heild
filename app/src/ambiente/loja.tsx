@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { ConversaCrm, ItemConversa, StatusConversa } from '@/dados/crm'
 import { visivelAoCliente, type Documento } from '@/dados/arquivos'
 import { emissorDe, type NotaEmitida } from '@/dados/servicos-extras'
@@ -40,7 +40,7 @@ import {
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
-import { adiar, aoEncerrarContinuacoes, repetir } from '@/nucleo/continuar'
+import { adiar, aoEncerrarContinuacoes, repetir, sessaoDaTela } from '@/nucleo/continuar'
 
 /**
  * Loja do escritório de demonstração: o que as ações mudam e que outros
@@ -602,6 +602,12 @@ export function LojaProvider({ children, semRotinas }: { children: ReactNode; se
   )
 }
 
+/** A mesma loja, que não faz nada depois que a sessão de quem a pediu acaba: nem escrita, nem aviso. */
+function presaASessao(loja: Loja, de: number): Loja {
+  const presa = ([nome, f]: [string, unknown]) => [nome, typeof f === 'function' ? (...args: unknown[]) => (de === sessaoDaTela() ? (f as (...a: unknown[]) => unknown)(...args) : void console.warn(`[heild] ${nome}: a sessão de quem pediu acabou, e nada foi feito.`)) : f]
+  return Object.fromEntries(Object.entries(loja).map(presa)) as unknown as Loja
+}
+
 function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas?: boolean }) {
   const [volatil, despacharVolatil] = useReducer(reduzirVolatil, { toasts: [], digitando: {} })
   const { restaurar } = useBanco()
@@ -907,9 +913,11 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   }, [chaveRodando, concluirTrabalho])
 
 
+  // Quem pegou a loja numa sessão não escreve nela na seguinte.
+  const nascida = useSyncExternalStore(aoEncerrarContinuacoes, sessaoDaTela)
   const valor = useMemo<Loja>(() => {
     const fichaDe = (id?: string) => (id ? ((tCliente.find((c) => c.id === id)?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[id] : undefined)) : undefined)
-    return {
+    const loja: Loja = {
       estado,
       clientes,
       conversas,
@@ -1009,8 +1017,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       ajustarContaBpo: (id, patch) => despachar({ t: 'bpoConta', id, patch }),
       reiniciar: () => void restaurar(),
     }
+    return presaASessao(loja, nascida)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [estado, clientes, conversas, tarefas, conversasTime, documentos, tNota, tCliente, toast, despachar, restaurar])
+  }, [estado, clientes, conversas, tarefas, conversasTime, documentos, tNota, tCliente, toast, despachar, restaurar, nascida])
 
   tarefasRef.current = valor.tarefas
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>

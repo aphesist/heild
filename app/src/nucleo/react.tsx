@@ -92,7 +92,7 @@ export function EnviandoOQueFalta({ outro = 'Abrindo o escritório', agora, onAg
       <Button variant="outline" className="rounded-full" onClick={onAgora}>
         {agora}
       </Button>
-      {falta > 0 && <p className="text-muted-foreground mt-3 max-w-sm px-4 text-center text-sm text-pretty">O que não der tempo de enviar fica guardado neste navegador e vai quando você entrar de novo.</p>}
+      {falta > 0 && <p className="text-muted-foreground mt-3 max-w-sm px-4 text-center text-sm text-pretty">O que não der tempo de enviar fica guardado neste navegador e vai quando você entrar de novo. Decisão de cartão não fica para depois: você decide de novo.</p>}
     </div>
   )
 }

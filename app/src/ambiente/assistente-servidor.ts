@@ -89,25 +89,29 @@ banco.aoTrocarSessao(() => (leituras = {}))
 const resumido = (texto: string) => (texto.length > 60 ? `${texto.slice(0, 57).trimEnd()}…` : texto)
 
 /** O que vai ao servidor, e do que ele guarda a marca. */
-const textoDoPedido = (texto: string) => texto.slice(0, 4000).trim()
+export const textoDoPedido = (texto: string) => texto.slice(0, 4000).trim()
 
+/** O relógio do navegador pode estar adiantado em relação ao do servidor. */
+export const FOLGA_DO_RELOGIO_MS = 5 * 60_000
 /**
  * Este pedido chegou ao servidor? Procura no registro do que a pessoa pediu, pela marca do texto, a partir de quando ela
- * pediu. `nao_sei`: sem conexão, sem permissão, ou pedidos demais de lá para cá.
+ * pediu. O registro não diz de que conversa o pedido veio: `iguais` são as horas em que ela pediu o mesmo texto em
+ * outra mensagem ainda sem resposta. Se todos chegaram, cada um é o da sua vez; se falta algum, não se sabe qual.
+ * `nao_sei`: isso, sem conexão, sem permissão, ou pedidos demais de lá para cá.
  */
-export async function procurarPedido(texto: string, em: number, usuarioId: string, usados: Set<string>): Promise<{ pedidoId: string } | 'nao_chegou' | 'nao_sei'> {
+export async function procurarPedido(texto: string, em: number, usuarioId: string, usados: Set<string>, iguais: number[] = []): Promise<{ pedidoId: string } | 'nao_chegou' | 'nao_sei'> {
   const api = adaptadorDaApi()
   if (!api || !crypto.subtle) return 'nao_sei'
   try {
     const resumo = await daSessao(crypto.subtle.digest('SHA-256', new TextEncoder().encode(textoDoPedido(texto))))
     const marca = [...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join('')
     const { linhas, haMais } = await api.consultar('evento.listar', { nome: 'assistente.pedir', so_linha_do_tempo: false, visao: 'tela', limite: 100 })
-    // O relógio do navegador pode estar adiantado em relação ao do servidor.
-    const desde = em - 5 * 60_000
-    const achado = (linhas as Evento[])
+    const desde = em - FOLGA_DO_RELOGIO_MS
+    const achados = (linhas as Evento[])
       .filter((e) => e.ator_id === usuarioId && e.argumentos_resumo?.texto_hash === marca && e.resultado_ref && !usados.has(e.resultado_ref) && Date.parse(e.criado_em) >= desde)
-      .sort((a, b) => Math.abs(Date.parse(a.criado_em) - em) - Math.abs(Date.parse(b.criado_em) - em))[0]
-    if (achado) return { pedidoId: achado.resultado_ref! }
+      .sort((a, b) => Date.parse(a.criado_em) - Date.parse(b.criado_em))
+    if (achados.length > iguais.length) return { pedidoId: (iguais.length ? achados[iguais.filter((x) => x < em).length] : achados.reduce((a, b) => (Math.abs(Date.parse(b.criado_em) - em) < Math.abs(Date.parse(a.criado_em) - em) ? b : a))).resultado_ref! }
+    if (achados.length) return 'nao_sei'
     return haMais && linhas.every((e) => Date.parse(e.criado_em) >= desde) ? 'nao_sei' : 'nao_chegou'
   } catch {
     return 'nao_sei'

@@ -87,19 +87,46 @@ export function saiuPorOutraAba(): Saida | null {
   return saida && saida.em > Number(ler('sessionStorage', DESDE) ?? Infinity) ? saida : null
 }
 
+/**
+ * Chama `conferir` já, e sempre que a saída por outra aba puder ter acontecido: o aviso na hora, e a volta de uma aba
+ * que estava suspensa ou guardada pelo navegador. Devolve quem deixa de ouvir.
+ */
+export function ouvirSaida(conferir: () => void): () => void {
+  const noAviso = (e: StorageEvent) => e.key === SAIU && conferir()
+  window.addEventListener('storage', noAviso)
+  window.addEventListener('pageshow', conferir)
+  document.addEventListener('visibilitychange', conferir)
+  // A saída que aconteceu antes de haver quem ouvisse.
+  conferir()
+  return () => {
+    window.removeEventListener('storage', noAviso)
+    window.removeEventListener('pageshow', conferir)
+    document.removeEventListener('visibilitychange', conferir)
+  }
+}
+
 /** Por que ninguém está dentro, quando a página abre e a conta tinha caído em outra aba. */
 export let motivoAoAbrir: string | null = null
 
-/** Antes de qualquer leitura: a saída que a página anterior deixou no meio, e a que outra aba fez. */
-function concluirAoAbrir() {
+/**
+ * Antes de ler ou pedir qualquer coisa com a conta guardada, enquanto não há tela para ouvir a saída: completa a que a
+ * página anterior deixou no meio e a que outra aba fez. `true`: quem estava guardado já não é quem está aqui.
+ */
+export function concluirSaida(): boolean {
   const c = contaGuardada()
   const saindo = deJson<{ para: string | null; escritorio: string }>(ler('sessionStorage', SAINDO))
-  if (saindo) return guardarConta(saindo.para, saindo.escritorio)
-  if (!c) return
+  if (saindo) {
+    guardarConta(saindo.para, saindo.escritorio)
+    return saindo.para !== c?.conta || saindo.escritorio !== c?.escritorio
+  }
+  if (!c) return false
   const saida = saiuPorOutraAba()
   if (saida) {
     motivoAoAbrir = saida.motivo ?? null
     guardarConta(null)
-  } else if (!ler('sessionStorage', DESDE)) carimbar(c)
+    return true
+  }
+  if (!ler('sessionStorage', DESDE)) carimbar(c)
+  return false
 }
-if (typeof window !== 'undefined') concluirAoAbrir()
+if (typeof window !== 'undefined') concluirSaida()

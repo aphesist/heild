@@ -114,7 +114,8 @@ async function prepararFaixa(i) {
   await descartarSeForDeOutroBranch(`heild_tela_${i}`, urlBanco)
   tsx(['src/banco/migrar.ts'], env)
   await subir('app/scripts/api-tela-apoio.ts', path.join(saida, `worker-${i}.log`), { ...env, DATABASE_URL: urlBanco }, (log) => log.includes('no ar'))
-  construir(pasta, { VITE_HEILD_BANCO: 'api', VITE_HEILD_API_URL: api })
+  // O id é de uma extensão que não existe: a tela de vínculo só entrega o código a quem está na lista.
+  construir(pasta, { VITE_HEILD_BANCO: 'api', VITE_HEILD_API_URL: api, VITE_HEILD_EXTENSAO_IDS: 'a'.repeat(32) })
   await servir(pasta, porta)
   await subir('servidor/src/servidor.ts', path.join(saida, `api-${i}.log`), env, () => fetch(`${api}/v1/saude`).then((r) => r.ok, () => false))
   return { i, env: { URL_APP: url, PORTA_APP_DEV: String(porta + 50), URL_API: api, URL_BANCO: urlBanco }, antes: async (script) => (tsx(['src/banco/semear.ts'], env), SO_API.includes(script) && tsx([path.join(__dirname, 'api-tela-apoio.ts'), 'preparar'], { ...env, DATABASE_URL: urlBanco })) }

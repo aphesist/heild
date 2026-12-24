@@ -41,6 +41,7 @@ export async function revogarExtensao(api: ApiDaSaida, usuarioId: string, prazo 
   const sinal = AbortSignal.timeout(prazo)
   try {
     // A corrida cobre o que o sinal não alcança: o pedido do token.
+    // não é da sessão: quem pede é o "Sair", e a falha dele tem de ficar anotada
     const r = await Promise.race([
       api.chamarFerramenta!('extensao.revogar', {}, { escreve: true, foraDaFila: true, usuarioId, sinal }),
       // não é da sessão: o desligamento continua depois do "Sair"

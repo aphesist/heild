@@ -3,7 +3,8 @@
 // Chromium, sem porta nova no app), o armazenamento e o texto da tela.
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
 // PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, convite,
-// confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa).
+// confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa,
+// vinculo, decisao).
 // Nenhuma resposta volta por relógio: o roteiro solta as que segurou quando quem pediu não está mais na tela. Que o app
 // larga a resposta que chega apesar do cancelamento, quem prova é `servidor/test/sessao-tela.test.ts`.
 const { chromium } = require('playwright')
@@ -829,9 +830,9 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const p = await abrir()
     await entrar(p, /João Pereira/, 'u2')
     await pronta(p, 'u2')
-    const sessao = await p.evaluate(() => ({ ...sessionStorage }))
     /** Outra aba do mesmo navegador, com a mesma conta (como quem duplica a aba). */
     const outra = async () => {
+      const sessao = await p.evaluate(() => ({ ...sessionStorage }))
       const q = await p.context().newPage()
       q.setDefaultTimeout(25000)
       await q.goto(`${base}favicon.svg`)
@@ -880,6 +881,44 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       ok(a && c && (await naEntrada(p)) && (await naEntrada(q)), 'perdeu a conta: as duas abas encerram e dizem por quê')
     } finally {
       await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
+    // A aba que ainda não tem tela não ouve o aviso: a que está em erro e a que está abrindo conferem antes de ler.
+    for (const caso of ['em erro', 'abrindo']) {
+      await entrar(p, /João Pereira/, 'u2')
+      await pronta(p, 'u2')
+      const x = await outra()
+      const pedidos = []
+      x.on('request', (r) => deQuem(r).includes('"u2"') && pedidos.push(new URL(r.url()).pathname))
+      let soltar
+      const solta = new Promise((r) => (soltar = r))
+      if (caso === 'em erro') await x.route(/\/v1\//, (rota) => rota.abort())
+      else await x.route(/\/v1\/sincronizar/, async (rota) => {
+        const resposta = await rota.fetch().catch(() => null)
+        await solta
+        await (resposta ? rota.fulfill({ response: resposta }) : rota.abort()).catch(() => {})
+      })
+      await x.goto(base)
+      if (caso === 'em erro') await x.getByText('Não foi possível abrir os dados do escritório').waitFor({ state: 'visible', timeout: 45000 })
+      else ok(await ate(() => pedidos.some((c) => c.endsWith('/sincronizar'))), 'uma aba dele está abrindo o escritório')
+      await clicarEmSair(p)
+      ok(await naEntrada(p), `saiu, com outra aba ${caso}`)
+      pedidos.length = 0
+      // Se o escritório abrir como ele, nem que seja por um instante, fica marcado.
+      await x.evaluate(() => {
+        window.__abriu = false
+        new MutationObserver(() => (window.__abriu ||= !!document.querySelector('button[aria-label="Conta"]') || document.body.innerText.includes('Carteira'))).observe(document.body, { childList: true, subtree: true })
+      })
+      if (caso === 'em erro') {
+        await x.unrouteAll({ behavior: 'ignoreErrors' })
+        await x.getByRole('button', { name: 'Tentar de novo', exact: true }).click()
+      } else soltar()
+      ok((await naEntrada(x, 45000)) && (await dentro(x)) === null, `${caso}: a aba chega à entrada, e não ao escritório`)
+      await x.waitForTimeout(1500)
+      ok(!pedidos.length && !(await x.evaluate(() => window.__abriu)), `${caso}: nada é lido com a credencial de quem saiu, nem aparece (${pedidos.join(', ') || 'nenhum pedido'})`)
+      await x.screenshot({ path: `${out}/aba-${caso.replace(' ', '-')}.png` })
+      await entrar(x, /Ana Souza/, 'u3')
+      ok(await x.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible' }).then(() => true, () => false), `${caso}: e outra pessoa entra por ela`)
+      await x.close()
     }
     await p.context().close()
   }
@@ -933,6 +972,92 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     presa = false
     solta.forEach((f) => f())
     ok(await ate(async () => (await gravada(texto)).join() === 'u2', 90000), 'e ela é gravada quando o servidor responde')
+    await p.context().close()
+  }
+
+  if (parte('vinculo')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    await p.evaluate(() => {
+      window.__entregues = []
+      window.chrome = { ...window.chrome, runtime: { sendMessage: (_id, m, resposta) => (window.__entregues.push(m), resposta({ ok: true })) } }
+    })
+    const vinculos = []
+    p.on('request', (q) => /extensao\.vincular/.test(q.url()) && vinculos.push(deQuem(q)))
+    let cortada = true
+    const texto = `Antes do vínculo ${randomUUID().slice(0, 8)}`
+    let presa = false
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (cortada && (rota.request().postData() ?? '').includes(texto) ? void (presa = true) : rota.fallback()))
+    await p.goto(`${base}#/extensao/vincular?extensao=${'a'.repeat(32)}`)
+    const vincular = p.getByRole('button', { name: /Li e estou ciente/ })
+    await p.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => /Li e estou ciente/.test(x.textContent) && !x.disabled))
+    await escrever(p, texto)
+    await ate(() => presa)
+    await vincular.click()
+    await p.waitForTimeout(800)
+    ok(!vinculos.length, 'o vínculo espera a escrita que está na frente')
+    await p.getByRole('button', { name: /Trocar de conta/ }).click()
+    await p.getByRole('button', { name: 'Sair agora' }).click()
+    ok(await naEntrada(p), 'ele não espera, e sai')
+    await p.waitForTimeout(3000)
+    ok(!vinculos.length && !(await p.evaluate(() => window.__entregues.length)), 'o vínculo não sai depois de ele ter saído, nem a extensão recebe código')
+    await entrar(p, /Ana Souza/, 'u3')
+    await vincular.waitFor({ state: 'visible' })
+    await p.waitForTimeout(1500)
+    ok(!vinculos.length && !(await p.evaluate(() => window.__entregues.length)), 'nem quando outra pessoa entra')
+    cortada = false
+    await vincular.click()
+    ok((await p.locator('[data-vinculada]').waitFor({ state: 'visible' }).then(() => true, () => false)) && vinculos.length === 1 && vinculos[0].includes('"u3"') && (await p.evaluate(() => window.__entregues.length)) === 1, 'e a que clica vincula a conta dela')
+    await p.context().close()
+  }
+
+  if (parte('decisao')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const decisoes = []
+    p.on('request', (q) => (/aprovacao\.decidir/.test(q.url()) || /cartoes\.decidir/.test(q.postData() ?? '')) && decisoes.push(q.url()))
+    await p.goto(`${base}#/painel/dp?tarefa=t10`)
+    const aprovar = p.getByRole('button', { name: 'Aprovar', exact: true }).filter({ visible: true }).first()
+    await aprovar.waitFor()
+    const doCartao = () => sql`select id, status from cartao_aprovacao where escritorio_id = 'esc-andrade' order by id`.then((l) => JSON.stringify(l))
+    const antes = await doCartao()
+    await p.context().setOffline(true)
+    await aprovar.click()
+    ok(await p.getByText(/sua decisão sobre .* não foi enviada\. Veja o cartão e decida de novo/).first().waitFor({ state: 'visible' }).then(() => true, () => false), 'decidiu sem rede: a Heild diz que não foi enviada')
+    await p.screenshot({ path: `${out}/decisao-sem-rede.png` })
+    const restou = (await naFila(p)).filter((x) => !x.recusa && /decidir/.test(JSON.stringify(x)))
+    ok(!restou.length, `e não a guarda para depois (${JSON.stringify(restou).slice(0, 1500)})`)
+    await p.keyboard.press('Escape')
+    await clicarEmSair(p)
+    const agora = p.getByRole('button', { name: 'Sair agora' })
+    await agora.click({ timeout: 4000 }).catch(() => {})
+    ok(await naEntrada(p), 'ela sai')
+    await p.context().setOffline(false)
+    await p.getByRole('button', { name: /Fernanda/ }).first().waitFor({ state: 'visible', timeout: 45000 })
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    await p.waitForTimeout(4000)
+    ok(!decisoes.length && (await doCartao()) === antes, `volta com rede: a decisão não vai, e o cartão segue como estava (${decisoes.length} pedidos)`)
+    // E sem sair: a rede volta, e o cartão que a tela mostrava como decidido pede a decisão de novo.
+    await p.goto(`${base}#/painel/dp?tarefa=t10`)
+    await aprovar.waitFor()
+    // O aviso da primeira decisão aparece de novo quando ela volta: sai antes, para não valer pelo da segunda.
+    const doAviso = p.getByText(/sua decisão sobre .* não foi enviada/)
+    await ate(async () => {
+      for (const f of await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').all()) await f.click({ timeout: 1000 }).catch(() => {})
+      return !(await doAviso.count())
+    })
+    await p.context().setOffline(true)
+    await aprovar.click()
+    await doAviso.first().waitFor({ state: 'visible' })
+    await p.context().setOffline(false)
+    ok(await aprovar.waitFor({ state: 'visible', timeout: 70000 }).then(() => true, () => false), 'a rede volta com ela na tela: o cartão pede a decisão de novo')
+    ok(!decisoes.length, `e nada foi por ela (${decisoes.length} pedidos)`)
+    await p.screenshot({ path: `${out}/decisao-de-novo.png` })
+    await aprovar.click()
+    ok(await ate(async () => (await sql`select status from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = 's04-legado-t10'`)[0]?.status === 'aprovado'), 'decide de novo, e fica gravado')
     await p.context().close()
   }
 

@@ -69,7 +69,7 @@ export function VincularExtensao({ hash, usuario, onTrocar }: { hash: string; us
       // Um "Sair" que ficou por revogar sai antes: depois, derrubaria o vínculo novo.
       if (revogacoesPendentes().includes(usuario.id) && !(await revogarExtensao(api, usuario.id))) throw new Error('Há um desligamento anterior da extensão que não saiu. Tente de novo com conexão.')
       const navegador = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome'
-      const r = await api.chamarFerramenta!<{ codigo: string }>('extensao.vincular', { termo_versao: VERSAO_TERMO, navegador }, { escreve: true, usuarioId: usuario.id })
+      const r = await api.chamarFerramenta!<{ codigo: string }>('extensao.vincular', { termo_versao: VERSAO_TERMO, navegador }, { escreve: true, usuarioId: usuario.id, oque: 'o vínculo da extensão', naDuvida: 'Se a extensão não mostrar a sua conta, vincule de novo.' })
       if (!r.dados) throw new Error(r.mensagem ?? 'Não consegui gerar o código de vínculo.')
       await entregar(id, r.dados.codigo)
       setEstado('vinculada')

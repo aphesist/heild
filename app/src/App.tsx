@@ -76,6 +76,7 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
     } catch {
       /* sem armazenamento */
     }
+    // não é da sessão: a conta acabou de sair, e o ambiente volta ao começo
     await restaurar()
     setVisao('escritorio')
     setPessoaApp(null)

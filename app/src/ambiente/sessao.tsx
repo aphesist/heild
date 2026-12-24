@@ -9,7 +9,7 @@ import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type 
 import { perfilDeConta } from '@/nucleo/mapeadores'
 import { contextoAtual, definirContexto } from '@/nucleo/repositorios'
 import { EnviandoOQueFalta, useTabela } from '@/nucleo/react'
-import { avisarSaida, contaGuardada, guardarConta, motivoAoAbrir, pedirSaida, SAIU, saiuPorOutraAba } from '@/nucleo/sessao-guardada'
+import { avisarSaida, concluirSaida, contaGuardada, guardarConta, motivoAoAbrir, ouvirSaida, pedirSaida, saiuPorOutraAba } from '@/nucleo/sessao-guardada'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useContas } from './loja'
 import { revogacoesPendentes, revogarExtensao, type ApiDaSaida } from './saida'
@@ -77,7 +77,11 @@ const temServidor = () => api().nome === 'api'
  */
 export function SessaoProvider({ children, inicial = null, contextoExterno = null }: { children: ReactNode; inicial?: string | null; contextoExterno?: Contexto | null }) {
   // A conta fica guardada no navegador: recarregar a página continua na mesma pessoa.
-  const [id, setId] = useState<string | null>(() => inicial ?? contaGuardada()?.conta ?? null)
+  const [id, setId] = useState<string | null>(() => {
+    // A saída por outra aba, com esta ainda abrindo ou em erro, não tinha quem a ouvisse.
+    concluirSaida()
+    return inicial ?? contaGuardada()?.conta ?? null
+  })
   const [verComo, setVerComo] = useState<VerComo | null>(null)
   /** O servidor deixou de aceitar a conta: a tela de entrada diz por que a pessoa saiu. */
   const [perdeuConta, setPerdeuConta] = useState<string | null>(() => (id ? null : motivoAoAbrir))
@@ -91,6 +95,7 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       if (!id) return setFalhouRevogar(revogacoesPendentes().length > 0)
       const pendentes = revogacoesPendentes().filter((u) => u === id)
       if (!pendentes.length) return setFalhouRevogar(false)
+      // não é da sessão: o aviso é do navegador, e não de quem está na tela
       const feitas = await Promise.all(pendentes.map((u) => revogarExtensao(banco.adaptador as ApiDaSaida, u)))
       setFalhouRevogar(feitas.includes(false))
     }
@@ -117,21 +122,15 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     })
     // "Sair" vale para todas as abas da conta neste navegador: cada uma manda o que falta dela e encerra. A que estava
     // suspensa não recebe o aviso na hora: confere ao voltar.
-    const conferir = () => {
+    const pararDeOuvir = ouvirSaida(() => {
       if (!temServidor()) return
       const saida = saiuPorOutraAba()
       if (saida?.motivo) caiu(saida.motivo)
       else if (saida) setEncerrando((e) => e ?? { para: null, porOutraAba: true })
-    }
-    const noAviso = (e: StorageEvent) => e.key === SAIU && conferir()
-    window.addEventListener('storage', noAviso)
-    window.addEventListener('pageshow', conferir)
-    document.addEventListener('visibilitychange', conferir)
+    })
     return () => {
       parar?.()
-      window.removeEventListener('storage', noAviso)
-      window.removeEventListener('pageshow', conferir)
-      document.removeEventListener('visibilitychange', conferir)
+      pararDeOuvir()
     }
   }, [])
   const contas = useContas()
@@ -186,6 +185,7 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       setId(encerrando.para)
       setEncerrando(null)
     }
+    // não é da sessão: é quem a encerra
     void Promise.all([api.escoar(), revogar]).then(() => encerrarJa.current())
     return () => {
       vivo = false
