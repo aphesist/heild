@@ -182,6 +182,19 @@ const FLUXOS = {
     const tirar = p.getByRole('button', { name: /^Tirar da base/ })
     for (let i = await tirar.count(); i > 0; i--) await clicar(tirar.first(), 500)
   }],
+  'CRM: mudar a última pergunta aprovada volta o envio ao cartão': ['#/config/integrantes', async (p) => {
+    const linha = p.locator('[data-modo]').filter({ hasText: 'Pergunta frequente' }).first()
+    await clicar(botao(p, /base de perguntas/i), 700)
+    const aprovadas = p.locator('[data-pergunta][data-situacao="aprovada"]')
+    if (!(await aprovadas.count())) await clicar(botao(p, 'Aprovar', true), 500)
+    await clicar(linha.getByRole('radio', { name: /sozinh|automátic/i }).first(), 600)
+    for (let i = await aprovadas.count(); i > 1; i--) await clicar(aprovadas.first().getByRole('button', { name: /^Tirar da base/ }), 500)
+    await clicar(aprovadas.first().getByRole('button', { name: /^Resposta/ }), 300)
+    await p.keyboard.press('ControlOrMeta+A')
+    await p.keyboard.type('Resposta nova, ainda sem aprovação.')
+    await p.keyboard.press('ControlOrMeta+Enter')
+    await p.waitForTimeout(600)
+  }],
   'CRM: tirar combinado': ['#/crm/comunicados', async (p) => {
     await clicar(botao(p, /^Tirar o combinado/), 500)
     await confirmar(p, 'Tirar')

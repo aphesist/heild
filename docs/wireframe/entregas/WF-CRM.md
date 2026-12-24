@@ -75,6 +75,7 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 - **Regra de build.** A mesma `regra-ao-cliente`, com a lista em `scripts/lib/envios-diretos.cjs`, que também guarda o motivo de cada aviso com "enviado" que não vai a cliente.
 - **Prova.** `scripts/ao-cliente.cjs` faz nove envios diretos pela tela: a mensagem aparece, desistir não manda, confirmar manda o que apareceu. Um décimo caso prova que sem endereço não há botão de enviar.
 - **Sem prova pela tela:** os demais envios da lista, conferidos só pela regra de build. A gaveta Transmitir não tem hoje nenhum botão que a abra.
+- **Também corrigido:** o assunto da cobrança preserva nomes próprios ("extrato Inter", e não "extrato inter"); a lista de Provedor e saúde mostra 8 números e o resto em "Ver todos"; `qa-desfazer` prova o aviso "O envio voltou ao cartão" ao mudar a última pergunta aprovada, o ponto que faltava.
 
 ## Onde está o código
 

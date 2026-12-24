@@ -1,3 +1,4 @@
+import { noMeio } from '@/lib/plural'
 import { CheckCircleIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { definirItemDaRota, hashParaDestino, rotaAtual, useHash } from '@/nucleo/rotas'
@@ -259,7 +260,7 @@ function GavetaCobrar({ p, onFechar }: { p: PedidoCobrar; onFechar: () => void }
   const primeiro = contato.split(' ')[contato.startsWith('Dra.') ? 1 : 0]
   const [texto, setTexto] = useState(
     p.texto ||
-      (p.anexo ? `Oi, ${primeiro}! Segue ${p.anexo}. Qualquer dúvida, é só responder aqui.` : `Oi, ${primeiro}! Para seguirmos com ${p.assunto ?? 'a competência'}, precisamos de um retorno seu. Consegue nos enviar ainda esta semana?`),
+      (p.anexo ? `Oi, ${primeiro}! Segue ${p.anexo}. Qualquer dúvida, é só responder aqui.` : `Oi, ${primeiro}! Para seguirmos com ${p.assunto?.split(', ').map(noMeio).join(', ') ?? 'a competência'}, precisamos de um retorno seu. Consegue nos enviar ainda esta semana?`),
   )
   const envio: Envio = { ...destinoDo({ clienteId: c?.id, cliente: p.cliente, setor: p.setor, contato: contato || undefined, canal, exato: true }), texto: texto.trim(), anexos: p.anexo ? [{ nome: p.anexo, tipo: 'pdf' }] : undefined, por: usuario.nome }
   return (

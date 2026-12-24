@@ -82,7 +82,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
             })}
           </ul>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" className="rounded-full" onClick={() => fluxos.cobrar({ cliente: g.cliente, setor: g.itens[0].setor, texto: '', assunto: g.itens.map((t) => t.titulo.toLowerCase()).join(', '), tarefa: g.itens[0].id })}>
+            <Button size="sm" variant="outline" className="rounded-full" onClick={() => fluxos.cobrar({ cliente: g.cliente, setor: g.itens[0].setor, texto: '', assunto: g.itens.map((t) => t.titulo).join(', '), tarefa: g.itens[0].id })}>
               <PaperPlaneTiltIcon /> Cobrar
             </Button>
             {compacta && (

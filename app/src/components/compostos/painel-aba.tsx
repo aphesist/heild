@@ -129,7 +129,7 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
   // Recebidas ficam guardadas (sobrevivem à troca de aba e ao recarregar) por cliente e setor.
   const [recebidas, setRecebidas] = usePersistente<string[]>(`s02:pendencias:recebidas:${ctx.clienteId ?? 'carteira'}:${ctx.setor}`, [])
   const itens = todos.filter((p) => !recebidas.includes(p.id))
-  const cobrar = (p: PendenciaSetor) => (p.cliente ?? ctx.cliente) && fluxos.cobrar({ cliente: (p.cliente ?? ctx.cliente)!, setor: ctx.setor, texto: '', assunto: p.item.toLowerCase(), tarefa: p.id.startsWith('t') ? p.id : undefined })
+  const cobrar = (p: PendenciaSetor) => (p.cliente ?? ctx.cliente) && fluxos.cobrar({ cliente: (p.cliente ?? ctx.cliente)!, setor: ctx.setor, texto: '', assunto: p.item, tarefa: p.id.startsWith('t') ? p.id : undefined })
   const receber = (p: PendenciaSetor) => {
     loja.fazerComDesfazer(`${p.item}: recebida. A tarefa volta a andar.`, () => {
       setRecebidas((xs) => [...xs, p.id])

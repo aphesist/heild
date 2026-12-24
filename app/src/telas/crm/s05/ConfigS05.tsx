@@ -2,7 +2,7 @@ import { ArrowsClockwiseIcon, CheckCircleIcon, EnvelopeSimpleIcon, LockSimpleIco
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { SeloDemonstracao, useConfirmar } from '@/components/kit'
+import { SeloDemonstracao, TetoDeFilhos, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -275,7 +275,7 @@ export function Provedores() {
         }
       />
       {!admin && <SoAdministrador />}
-      <ul className="divide-border/70 flex flex-col divide-y">
+      <TetoDeFilhos titulo="Provedor e saúde" teto={8} vazio={<p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}>
         {numeros.map((n) => {
           const p = provedorDe(n)
           return (
@@ -304,8 +304,7 @@ export function Provedores() {
             </li>
           )
         })}
-      </ul>
-      {!numeros.length && <p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
+      </TetoDeFilhos>
       <SeloDemonstracao fonte="WhatsApp Cloud API (Meta)" />
     </div>
   )

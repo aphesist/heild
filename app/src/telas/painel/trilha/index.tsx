@@ -281,7 +281,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 className="h-7 rounded-full"
                 disabled={!pendentesCliente.length}
                 onClick={() =>
-                  fluxos.cobrar({ cliente: c.nome, setor: 'societario', texto: '', assunto: pendentesCliente.map((i) => i.item.toLowerCase()).join(', '), depois: () => atualizar({ cliente: estado.cliente.map((x) => (x.recebido_em ? x : { ...x, cobrancas: x.cobrancas + 1 })) }) })
+                  fluxos.cobrar({ cliente: c.nome, setor: 'societario', texto: '', assunto: pendentesCliente.map((i) => i.item).join(', '), depois: () => atualizar({ cliente: estado.cliente.map((x) => (x.recebido_em ? x : { ...x, cobrancas: x.cobrancas + 1 })) }) })
                 }
               >
                 <PaperPlaneTiltIcon /> Cobrar pelo CRM
