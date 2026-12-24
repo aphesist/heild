@@ -323,6 +323,79 @@ describe('com a leva 3 da fundação', () => {
     expect(cliente_id).toBe(nome === 'cliente.fundir' ? destino!.id : cl!.id)
   })
 
+  it('a mensagem do cliente pelo app encerra a espera e reabre a conversa; o app não muda o status', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    let n = 0
+    const nova = async (status: string, responsavel_id: string | null = 'u3') => {
+      const id = `zz-app-${++n}`
+      await adm`insert into conversa (escritorio_id, id, setor_id, status, responsavel_id, cliente_id, canal_resposta_atual, resolvida_em, aguardando_ate, ultima_mensagem_em) values (${ESC}, ${id}, 'contabil', ${status}, ${responsavel_id}, 'c1', 'chat_app', ${status === 'resolvida' ? new Date() : null}, ${status === 'aguardando_cliente' ? new Date(Date.now() + 86_400_000) : null}, now() - interval '1 day')`
+      return id
+    }
+    const mensagem = (conversa_id: string, x: object = {}) => ({ tabela: 'mensagem', linha: { id: `${conversa_id}-m${++n}`, conversa_id, ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Mandei agora.', origem_externa: true, ...x } })
+    const gravar = (token: string, ...gravar: object[]) => operacao(app, token, { tipo: 'linhas', gravar, remover: [] })
+    const linha = async (id: string) => (await adm`select status, responsavel_id, resolvida_em, aguardando_ate from conversa where escritorio_id = ${ESC} and id = ${id}`)[0]
+    const volta = { resolvida_em: null, aguardando_ate: null }
+    const casos = [
+      ['aguardando_cliente', 'u3', { status: 'em_atendimento', responsavel_id: 'u3', ...volta }],
+      ['aguardando_cliente', null, { status: 'nova', responsavel_id: null, ...volta }],
+      ['resolvida', 'u3', { ...volta }],
+      ['nova', null, { status: 'nova' }],
+      ['aguardando_interno', 'u3', { status: 'aguardando_interno' }],
+    ] as const
+    for (const [status, dono, fica] of casos) {
+      const id = await nova(status, dono)
+      const r = await gravar(cliente, mensagem(id))
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      expect(await linha(id), status).toMatchObject(fica)
+      if (status === 'resolvida') {
+        expect((await linha(id))!.status).not.toBe('resolvida')
+        expect((await adm`select ator_tipo from evento where escritorio_id = ${ESC} and nome = 'conversa.reabrir' and resultado_ref = ${id}`).length).toBe(1)
+      }
+      // Quem escreveu já recebe a conversa como ficou.
+      if (status === 'aguardando_cliente') expect(r.corpo.linhas.conversa).toMatchObject([{ id, status: fica.status }])
+    }
+    // A ferramenta do status continua fechada a ele, e a resposta do escritório não é volta do cliente.
+    const id = await nova('aguardando_cliente')
+    expect((await operacao(app, cliente, { tipo: 'operacao', operacao: 'conversas.atualizar', argumentos: [id, { status: 'em_atendimento' }] })).status).toBe(403)
+    expect((await gravar(admin, mensagem(id, { direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'usuario' }))).status).toBe(200)
+    expect(await linha(id)).toMatchObject({ status: 'aguardando_cliente' })
+    // Pelo acesso do escritório (a demonstração), com a conversa no mesmo pedido, o status que a tela já mostra vale uma vez só.
+    const [c] = await adm`select versao_linha from conversa where escritorio_id = ${ESC} and id = ${id}`
+    const r = await gravar(admin, mensagem(id), { tabela: 'conversa', linha: { id, status: 'em_atendimento', versao_linha: Number(c!.versao_linha) } })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.linhas.conversa).toHaveLength(1)
+    expect(await linha(id)).toMatchObject({ status: 'em_atendimento', ...volta })
+  })
+
+  it('o cartão do CRM não se decide pelo caminho do executor: 4xx, e nada executa', async () => {
+    const [cl] = await adm`select id from cliente where escritorio_id = ${ESC} and arquivado_em is null and fundido_em is null order by id limit 1`
+    const cv = await cenario('104', String(cl!.id))
+    const pedido = await ferramenta(app, admin, 'conversa.responder', { conversa_id: cv, texto: 'Do integrante.' }, { integrante: 'i-atendimento' })
+    // Por fora dos gatilhos, como quem tomou o banco.
+    const porFora = (campos: object) => adm.begin(async (t) => {
+      await t`set local session_replication_role = replica`
+      await t`update cartao_aprovacao set ${t(campos as never)} where escritorio_id = ${ESC} and id = ${pedido.corpo.cartao_id}`
+    })
+    const [{ argumentos }] = (await adm`select argumentos from cartao_aprovacao where escritorio_id = ${ESC} and id = ${pedido.corpo.cartao_id}`) as unknown as [{ argumentos: object }]
+    await porFora({ pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null })
+    const decidir = [
+      () => operacao(app, admin, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [pedido.corpo.cartao_id, 'aprovado'] }),
+      () => ferramenta(app, admin, 'aprovacao.decidir', { cartao_id: pedido.corpo.cartao_id, decisao: 'aprovado' }),
+    ]
+    // Como cartão do CRM e, com um comando dentro, como quem quer passar pelo executor.
+    for (const extra of [{}, { rotulo: 'clientes.arquivar', comando: { tipo: 'operacao', operacao: 'clientes.arquivar', argumentos: [cl!.id] } }]) {
+      await porFora({ argumentos: adm.json({ ...argumentos, ...extra } as never) })
+      for (const d of decidir) {
+        const r = await d()
+        expect(r.status, JSON.stringify(r.corpo)).toBeGreaterThanOrEqual(400)
+        expect(r.status).toBeLessThan(500)
+      }
+    }
+    expect((await adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${pedido.corpo.cartao_id}`)[0]!.status).toBe('pendente')
+    expect((await adm`select arquivado_em from cliente where escritorio_id = ${ESC} and id = ${cl!.id}`)[0]!.arquivado_em).toBeNull()
+    expect(await fila(cv)).toEqual([])
+  })
+
   it('a escrita e a decisão que passam do prazo do pedido respondem 503 e não gravam depois; a mesma chave repete', async () => {
     const [cl] = await adm`select id from cliente where escritorio_id = ${ESC} and arquivado_em is null and fundido_em is null order by id limit 1`
     const cv = await cenario('103', String(cl!.id))

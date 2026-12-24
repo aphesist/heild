@@ -2,8 +2,9 @@ import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
+import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { clienteEscreveu, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
@@ -292,10 +293,9 @@ async function mensagemNossa(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem, tent
 }
 
 async function reabrir(d: DepsCrm, tx: Tx, c: Conversa): Promise<Conversa> {
-  const responsavel_id = await responsavelValido(tx, c)
-  const [r] = await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, resolvida_em = null, motivo_resolucao = null, aguardando_ate = null where id = ${c.id} returning *`
+  const r = await voltarAoAtendimento(tx, c)
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.reabrir', ferramenta: 'conversa.reabrir', nivel: 'executar', resultado: 'ok', texto: 'Conversa reaberta por mensagem nova', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id })
-  return r as unknown as Conversa
+  return r
 }
 
 /**
@@ -370,11 +370,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
     c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: escolha.fio_alheio ? null : m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
     if (escolha.fio_alheio) await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ fio_sem_prova: m.email!.fio } as never)} where id = ${c.id}`
-  } else if (c.status === 'aguardando_cliente' && !semProva) {
-    // A volta do cliente encerra a espera. A triagem usa este status entre as perguntas dela.
-    const [r] = await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : 'nova'}, aguardando_ate = null where id = ${c.id} returning *`
-    c = r as unknown as Conversa
-  }
+  } else if (!semProva) c = (await clienteEscreveu(tx, c)) ?? c // a triagem usa a espera entre as perguntas dela
   // Outra pessoa entrou no fio do cliente: o endereço é mesmo dela, mas ela não fala por ele (o anexo não é dele e o pedido não é prova).
   const de_fora = email && !semProva && c.pessoa_id !== contato.pessoa_id && !(await tx`select 1 from contato_cliente where pessoa_id = ${contato.pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null`).length
   // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.

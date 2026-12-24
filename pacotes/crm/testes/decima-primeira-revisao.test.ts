@@ -168,19 +168,24 @@ describe('1. o endereço que um integrante cadastrou', () => {
     await expect(aprovar(c, k.id)).rejects.toThrow('não confere com a assinatura')
     await porFora((t) => t`update cartao_aprovacao set resumo_humano = ${k.resumo_humano} where id = ${k.id}`)
     // Quem tomou o worker tem a chave do sistema: assina o cartão que quiser, das operações da lista.
-    const plantar = async (em_nome_de: string) => {
-      const { criado_em: _c, atualizado_em: _a, selo_decisao: _s, ...x } = { ...k, id: randomUUID(), argumentos: { ...k.argumentos, em_nome_de }, expira_em: new Date(k.expira_em).toISOString() }
+    const plantar = async (em_nome_de: string, resumo_humano = k.resumo_humano) => {
+      const { criado_em: _c, atualizado_em: _a, selo_decisao: _s, ...x } = { ...k, id: randomUUID(), argumentos: { ...k.argumentos, em_nome_de }, resumo_humano, expira_em: new Date(k.expira_em).toISOString() }
       const argumentos_hash = m.d.assinatura.assinar(c.esc, x)
-      await porFora((t) => t`insert into cartao_aprovacao select (jsonb_populate_record(a, ${t.json({ id: x.id, argumentos: x.argumentos, argumentos_hash })})).* from cartao_aprovacao a where a.id = ${k.id}`)
+      await porFora((t) => t`insert into cartao_aprovacao select (jsonb_populate_record(a, ${t.json({ id: x.id, argumentos: x.argumentos, resumo_humano, argumentos_hash })})).* from cartao_aprovacao a where a.id = ${k.id}`)
       return x.id
     }
     const integrantes = (await sql`select id, setor from integrante where escritorio_id = ${c.esc} and situacao = 'ativo'`) as unknown as { id: string; setor: string }[]
     const deOutro = integrantes.find((i) => i.setor === 'fiscal')!.id
     for (const quem of [deOutro, 'nenhum']) await expect(aprovar(c, await plantar(quem)), quem).rejects.toThrow('não atende esta conversa')
+    // Nem o resumo: assinado certo, mas contando outra história ou calando o aviso do endereço novo, não roda.
+    for (const resumo of ['Pedido pelo sistema, em nome de Atendimento. Lembrete de rotina.', k.resumo_humano.replace(/; ENDEREÇO NOVO[^)]*/, '')])
+      await expect(aprovar(c, await plantar(k.argumentos.em_nome_de, resumo)), resumo).rejects.toThrow('não é o que ele faria agora')
     await sql`update integrante set situacao = 'pausado' where escritorio_id = ${c.esc} and id = ${k.argumentos.em_nome_de}`
     await expect(aprovar(c, k.id)).rejects.toThrow('pausado')
     expect(await sair(c)).toEqual([])
     await sql`update integrante set situacao = 'ativo' where escritorio_id = ${c.esc} and id = ${k.argumentos.em_nome_de}`
+    // Confirmado o endereço enquanto o cartão esperava, só o aviso sai do resumo: o cartão continua valendo.
+    await registra(c, 'u-gestora', 'identidade.confirmar', v.identidade_id, {})
     expect((await aprovar(c, k.id)).resultado).toBe('ok')
   })
   it('na fila: trocado o endereço, não vai para o novo, nem a escrita por uma pessoa', async () => {
@@ -538,5 +543,25 @@ describe('9, 11 e 12. o que vira cartão, o assunto e o resumo', () => {
     const l = (await ok(m, c.esc, 'u-ana', 'lead.criar', { nome: 'Carlos Dias', telefone: telefoneNovo(), empresa_nome: 'Dias Transportes' })) as { id: string }
     const r = await integrante(c, 'lead.fundir_com_cliente', { lead_id: l.id, cliente_id: 'c-2' })
     expect((await cartao(r.cartao_id)).resumo_humano).toMatch(/^Fundir o lead Carlos Dias \(Dias Transportes\) em Mercado Exemplo Ltda/)
+  })
+})
+
+/** Pedido da coordenação: o status da conversa é efeito da mensagem do cliente. O app está em `servidor/test/crm.test.ts`. */
+describe('a mensagem do cliente muda o status da conversa, na transação dela', () => {
+  it('pelo WhatsApp: encerra a espera por ele, reabre a encerrada e não mexe na que espera o escritório', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const status = async () => (await sql`select status, responsavel_id, aguardando_ate, resolvida_em from conversa where id = ${v.cv.id}`)[0]
+    await ok(m, c.esc, 'u-ana', 'conversa.assumir', { conversa_id: v.cv.id })
+    await ok(m, c.esc, 'u-ana', 'conversa.marcar_aguardando', { conversa_id: v.cv.id, quem: 'cliente', ate: new Date(Date.now() + 86_400_000).toISOString() })
+    expect(await status()).toMatchObject({ status: 'aguardando_cliente' })
+    await escreve(m, c.sessao, { de: v.de, texto: 'mandei agora' })
+    expect(await status()).toMatchObject({ status: 'em_atendimento', responsavel_id: 'u-ana', aguardando_ate: null })
+    await sql`update conversa set status = 'aguardando_interno' where id = ${v.cv.id}`
+    await escreve(m, c.sessao, { de: v.de, texto: 'alguma novidade?' })
+    expect(await status()).toMatchObject({ status: 'aguardando_interno' })
+    await sql`update conversa set status = 'resolvida', resolvida_em = now() where id = ${v.cv.id}`
+    await escreve(m, c.sessao, { de: v.de, texto: 'mais uma coisa' })
+    expect(await status()).toMatchObject({ status: 'em_atendimento', resolvida_em: null })
   })
 })

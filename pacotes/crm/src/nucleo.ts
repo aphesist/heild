@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import { motivoParaNaoDecidir, type CartaoADecidir } from '@heild/dominio'
+import { semAvisoDeNovo } from '@heild/integrantes'
 import type { ChavesDoSelo } from '@heild/processos'
 import {
   autorizarFerramenta,
@@ -208,6 +209,8 @@ export interface FerramentaCrm {
   /** Pede o cartão desta ação, dentro da transação de quem chama, mesmo que o integrante pudesse agir sem ele. `do_sistema`: quem pede é o sistema, em nome do integrante de `ctx`. */
   pedir: (tx: Tx, ctx: ContextoExec, entrada: unknown, do_sistema?: boolean) => Promise<Envelope>
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
+  /** O que o cartão desta ação diria agora. */
+  resumir: (tx: Tx, ctx: ContextoExec, entrada: unknown) => Promise<string>
   aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
 
@@ -328,6 +331,10 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       autorizar(ctx, e, lido.alvo, lido.s)
       return cartaoDe(tx, ctx, e, lido, do_sistema)
     },
+    resumir: async (tx, ctx, bruta) => {
+      const e = o.entrada.strict().parse(bruta) as z.output<E>
+      return (await o.resumo?.(e, (await carregar(tx, e, ctx)).s, tx)) ?? o.descricao
+    },
     aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))
@@ -356,13 +363,15 @@ async function aprovadores(tx: Tx, a: { responsavel_id: string | null; setor_id:
   return l.map((x) => String(x.id))
 }
 
+const resumoDoSistema = (ctx: ContextoExec, resumo: string) => `Pedido pelo sistema, em nome de ${nomeDoAtor(ctx.ator)}. ${resumo}`
+
 async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; para: ParaQuem; resumo: string; pedido: string | null; alvo: Alvo; do_sistema: boolean; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
   const dono = ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
   // Quem decide sabe que ninguém pediu isto agora: foi o sistema.
-  const resumo = p.do_sistema ? `Pedido pelo sistema, em nome de ${nomeDoAtor(ctx.ator)}. ${p.resumo}` : p.resumo
+  const resumo = p.do_sistema ? resumoDoSistema(ctx, p.resumo) : p.resumo
   // De que setor e cliente é o cartão decide quem o lê, e fica dentro da assinatura.
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   // Pedido pelo sistema, o cartão diz em nome de que integrante: é como ele que a ação roda, aprovada.
@@ -449,6 +458,15 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     if (p.decisao !== 'recusar') {
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
       const como = c.pedido_por_tipo === 'sistema' ? await emNomeDe(tx, ctx.escritorio_id, args.em_nome_de, args.entrada.conversa_id, 'tela') : await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)
+      if (c.pedido_por_tipo === 'sistema') {
+        // Quem tomar o worker assina o resumo que quiser. Vale o que a ação diria agora, com o texto como foi pedido; o contato
+        // que uma pessoa confirmou enquanto o cartão esperava só perde o aviso.
+        const agora = resumoDoSistema(como, await f.resumir(tx, como, args.entrada))
+        if (agora !== c.resumo_humano && agora !== semAvisoDeNovo(String(c.resumo_humano))) {
+          console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_COM_OUTRO_RESUMO', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id }))
+          throw new ErroRegra('CARTAO_ALTERADO', 'O que este cartão mostra não é o que ele faria agora: não executo. Recuse e, se ainda fizer sentido, responda pela conversa.')
+        }
+      }
       resposta = await f.aprovada(tx, como, entrada, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }

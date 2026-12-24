@@ -50,6 +50,8 @@ export type ParaQuemVai = (tx: Tx, conversa_id: string) => Promise<Destinatario 
 /** "Marina Souza (WhatsApp +55 41 98888-7777)", com o aviso do endereço que ninguém confirmou. */
 export const descreverDestinatario = (d: Destinatario) =>
   `${d.nome} (${d.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${d.endereco}${d.a_confirmar ? `; ENDEREÇO NOVO, cadastrado por ${d.a_confirmar} e ainda não confirmado` : ''})`
+/** O mesmo texto sem o aviso: o que ele passa a dizer quando uma pessoa confirma o endereço. */
+export const semAvisoDeNovo = (texto: string) => texto.replace(/; ENDEREÇO NOVO, cadastrado por [^()“”]* e ainda não confirmado(?=\))/, '')
 export type SaidaAoCliente = (tx: Tx, f: FalaAoCliente) => Promise<ResultadoDaFala>
 
 const soGravar: SaidaAoCliente = async (tx, f) => {

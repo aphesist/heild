@@ -21,5 +21,5 @@ export { MAXIMO_DA_TRAVA, temAlgoVisivel, temChave, temTexto, textoTemNumeroOuDa
 export { dadosDaGuia, guiaMudou, guiaMaisNova, lerGuia, type GuiaLida } from './setores/fiscal.ts'
 export { DIAS_RESPOSTA_A_ENVIO, SETORES_DE_DESTINO, setoresPorPalavras, type SetorDestino } from './setores/triagem.ts'
 export { FILA_RETOMAR_TRIAGEM } from './setores/triagem-conversa.ts'
-export { definirSaidaAoCliente, descreverDestinatario, falarAoCliente, paraQuemVai, semPrefixo, type Destinatario, type FalaAoCliente, type ParaQuemVai, type ResultadoDaFala, type SaidaAoCliente } from './saida-cliente.ts'
+export { definirSaidaAoCliente, descreverDestinatario, falarAoCliente, paraQuemVai, semAvisoDeNovo, semPrefixo, type Destinatario, type FalaAoCliente, type ParaQuemVai, type ResultadoDaFala, type SaidaAoCliente } from './saida-cliente.ts'
 export { enderecoAConfirmar, nomeAConfirmar } from './contato.ts'

@@ -91,6 +91,11 @@ const { chromium } = require('playwright');
   ok(await tem(/abrir pedido de admissão/), 'A35 pedido implícito vira cartão no app');
   await p.getByLabel('Mensagem').fill('Quando vence o FGTS?'); await p.getByRole('button', { name: 'Enviar', exact: true }).click(); await espera(300);
   await shot('conversa');
+  // O status é efeito da mensagem que chega: o app não o muda.
+  await ir('conversa/fiscal');
+  const esperava = await tem(/^aguardando você$/);
+  await p.getByLabel('Mensagem').fill('Mandei as notas agora.'); await p.getByRole('button', { name: 'Enviar', exact: true }).click(); await espera(600);
+  ok(esperava && await tem(/^em atendimento$/) && !(await tem(/^aguardando você$/)), 'A mensagem do cliente encerra a espera por ele');
 
   // Assinatura (C2-06, provedor simulado)
   await ir('assinaturas'); await p.getByRole('button', { name: /Termo de ciência: horas extras/ }).click(); await espera(300);
