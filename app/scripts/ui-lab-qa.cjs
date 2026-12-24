@@ -511,7 +511,11 @@ async function frenteTelas(navegador) {
           // Fecha o que o passo abriu: a próxima rota pode ser o mesmo endereço.
           if (r.passo) await p.keyboard.press('Escape').catch(() => {})
         }
-        console.log(`  Telas: ${variante} · ${largura} pronto`)
+        const daqui = [
+          ...resultado.telas.achados.filter((a) => a.variante === variante && a.largura === largura),
+          ...resultado.errosDePagina.filter((e) => e.variante === variante && e.largura === largura).map((e) => ({ rota: e.rota, regra: 'console', detalhe: e.erros[0] })),
+        ]
+        console.log([`  Telas: ${variante} · ${largura} pronto · ${daqui.length} achados`, ...daqui.slice(0, 5).map((a) => `    ACHADO ${a.rota} | ${a.regra} | ${String(a.detalhe).slice(0, 160)}`)].join('\n'))
         await ctx.close()
       }
     }),

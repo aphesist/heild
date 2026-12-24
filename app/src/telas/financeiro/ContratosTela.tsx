@@ -504,8 +504,7 @@ const percentualDoComunicado = (resumo: string) => {
  * Quanto a comanda cobra e de onde veio. O valor escrito na tarefa manda; sem ele, o da tabela de avulsos; sem nenhum dos dois
  * (ou com um texto que não diz um valor só), não há valor e a tela pergunta. Nunca um padrão calado.
  */
-function valorDaComanda(t: Fin['comandas'][number], preco?: { nome: string; valor_padrao: number }, dito?: number): { valor: number | null; origem: string } {
-  if (dito) return { valor: dito, origem: 'informado aqui, agora' }
+function valorDaComanda(t: Fin['comandas'][number], preco?: { nome: string; valor_padrao: number }): { valor: number | null; origem: string } {
   const escrito = t.extras?.extra_valor
   const lido = typeof escrito === 'number' ? escrito : typeof escrito === 'string' ? valorNoTexto(escrito) : null
   if (lido && lido > 0) return { valor: lido, origem: 'informado na tarefa' }
@@ -687,12 +686,10 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
   const escolhidos = itens.filter((i) => selecao.selecionados.includes(i.id))
   const clientesEscolhidos = [...new Set(escolhidos.map((i) => i.cliente_id))]
   const rotuloOrigem: Record<string, string> = { tarefa: 'tarefa', comanda: 'comanda (C2-25)', pedido_app: 'pedido no app', conversa: 'conversa', manual: 'registrado à mão', faixa: 'acima da faixa', certificado: 'certificado digital (C2-23)' }
-  // O que a pessoa disse nesta tela para a comanda sem valor, ou para mudar o que veio.
-  const [ditos, setDitos] = useState<Record<string, number>>({})
   const precoDe = (t: (typeof fin.comandas)[number]) => fin.tabelaAvulsos.find((x) => x.ativo && x.atividade_id === t.atividade_id)
   const faturarComanda = (t: (typeof fin.comandas)[number]) => {
     const preco = precoDe(t)
-    const { valor, origem } = valorDaComanda(t, preco, ditos[t.id])
+    const { valor, origem } = valorDaComanda(t, preco)
     if (!valor) return
     const av = executar(() => repos.servicosAvulsos.criar({ cliente_id: t.cliente_id ?? '', atividade_id: t.atividade_id, descricao: t.titulo, valor, origem: 'comanda', tarefa_id: t.id, situacao: 'proposto' }, { texto: `Comanda de serviço extra virou avulso a aceitar: ${t.titulo}` }))
     if (!av) return
@@ -731,7 +728,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
         <ListaRolavel>
           <ul className="flex flex-col gap-2">
             {comandasSemAvulso.map((t) => {
-              const cobra = valorDaComanda(t, precoDe(t), ditos[t.id])
+              const cobra = valorDaComanda(t, precoDe(t))
               return (
               <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
                 <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
@@ -744,7 +741,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                   </span>
                   <span className="block text-xs">
                     Vai cobrar{' '}
-                    <ValorEditavel rotulo={`Valor da comanda ${t.titulo}`} valor={cobra.valor} vazio="dizer o valor" config={{ tipo: 'dinheiro', min: 0.01 }} desabilitado={!podeEditar} onMudar={(v) => setDitos((x) => ({ ...x, [t.id]: Number(v) }))} /> · <span className={cn(cobra.valor === null ? 'text-destructive-text' : 'text-muted-foreground')}>{cobra.origem}</span>
+                    <ValorEditavel rotulo={`Valor da comanda ${t.titulo}`} valor={cobra.valor} vazio="dizer o valor" config={{ tipo: 'dinheiro', min: 0.01 }} desabilitado={!podeEditar} onMudar={(v) => repos.tarefas.atualizar(t.id, { extras: { ...t.extras, extra_valor: v } }, { texto: `Valor da comanda “${t.titulo}”: ${brl(Number(v), true)}` })} /> · <span className={cn(cobra.valor === null ? 'text-destructive-text' : 'text-muted-foreground')}>{cobra.origem}</span>
                   </span>
                 </span>
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: t.setor_id === 'dp' ? 'dp' : 'societario', tarefa: t.id })}>

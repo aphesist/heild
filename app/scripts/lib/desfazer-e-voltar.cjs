@@ -22,7 +22,7 @@ const lerBanco = (p) =>
     const r = {}
     for (const chave of Object.keys(localStorage)) {
       const tabela = chave.match(/^heild:banco:[^:]+:(\w+)$/)?.[1]
-      if (!tabela || tabela === 'evento' || tabela === '_semeado') continue
+      if (!tabela || tabela === 'evento' || tabela.startsWith('_')) continue
       for (const l of JSON.parse(localStorage.getItem(chave))) if (!/:lidas:/.test(l.id)) r[`${tabela}:${l.id}`] = JSON.stringify(ordenar({ ...l, atualizado_em: undefined }))
     }
     return r
@@ -278,13 +278,16 @@ async function mudar(p, indice, preferido, pergunta, repetir) {
   return escolheu
 }
 
+/** Roda também na prévia do e-mail, um quadro isolado que não tem armazenamento e não tem rotina nenhuma. */
+const semRotinas = () => window.origin !== 'null' && sessionStorage.setItem('heild:sem-rotinas', '1')
+
 /**
  * O contato é achado pelo id, não pela posição: muda o segundo, tira o primeiro (a
  * lista anda) e desfaz a mudança. O nome volta em quem mudou, e o outro segue fora.
  */
 async function contatoTirado({ navegador, base, registrar }) {
   const ctx = await navegador.newContext({ viewport: { width: 1440, height: 1000 } })
-  await ctx.addInitScript(() => sessionStorage.setItem('heild:sem-rotinas', '1'))
+  await ctx.addInitScript(semRotinas)
   const p = await ctx.newPage()
   p.setDefaultTimeout(12000)
   const nome = 'ficha do cliente | mudar um contato, tirar outro e desfazer a mudança'
@@ -574,7 +577,7 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
         // Cada tela com o seu banco limpo: o que uma mudou não muda o ponto de partida da outra.
         const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, ...(largura < 1024 ? { hasTouch: true, isMobile: true } : {}) })
         // Sem o trabalho de fundo do time, que grava ao mesmo tempo e se confundiria com a edição.
-        await ctx.addInitScript(() => sessionStorage.setItem('heild:sem-rotinas', '1'))
+        await ctx.addInitScript(semRotinas)
         // O aviso dura 8 s; com a máquina cheia, a segunda edição chega depois dele. Aqui dura um minuto.
         await ctx.addInitScript(() => {
           const st = window.setTimeout

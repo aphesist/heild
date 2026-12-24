@@ -90,6 +90,7 @@ const roteiro = [
   }),
   // CRM e interna
   passo('#/crm/comunicados'),
+  passo('#/crm/leads', [], { de: 'crm/LeadsTela', valores: { 'WhatsApp do lead': '+55 11 98888-7777' }, abrirCom: async (p) => clicar(p, 'button', /^Studio Pilates Leve/) }),
   passo('#/crm/numeros', [], { de: 'crm/numero-unico' }),
   passo('#/crm/numeros', [], {
     de: 'numero-unico/CartaoNumero',
@@ -124,6 +125,7 @@ const roteiro = [
   // Financeiro
   passo('#/financeiro/cobranca', [], { de: 'financeiro/' }),
   passo('#/financeiro/pagar', [], { de: 'financeiro/' }),
+  passo('#/financeiro/contratos', [], { de: 'financeiro/' }),
   passo('#/financeiro/visao', ['Configurar', 'NFS-e do escritório'], { de: 'financeiro/configuracao' }),
   passo('#/financeiro/visao', ['Configurar', 'Política de inadimplência'], { de: 'financeiro/configuracao' }),
   passo('#/financeiro/visao', ['Configurar', 'Tabela de avulsos'], { de: 'financeiro/configuracao' }),
