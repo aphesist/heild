@@ -116,6 +116,9 @@ var configProtegida = sistema.ConfigProtegida
 
 const batidaCada = 20 * time.Second
 
+// Os testes afastam, para a batida da vigia não passar pela do batimento.
+var vigiarCada = 3 * time.Second
+
 func (o Opcoes) bater() {
 	if o.Batida != nil {
 		o.Batida()
@@ -145,7 +148,7 @@ func esperarOutraConfiguracao(ctx context.Context, op Opcoes, marca string) bool
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(3 * time.Second):
+		case <-time.After(vigiarCada):
 		}
 		op.bater()
 		if c, err := config.Ler(op.Dados); err == nil && marcaDe(c) != marca {
