@@ -230,39 +230,49 @@ class Linha:
 
 
 class Grupo:
-    """Os lançamentos entre dois saldos. `fecha`: eles explicam a diferença? `valor`: o que isso diz de cada um."""
+    """
+    Os lançamentos entre dois saldos. `fecha`: eles explicam a diferença? True: a conta prova cada um deles, com o valor
+    como foi lido; None: não prova nada. `lado`: o das linhas sem sinal escrito.
+    """
 
-    def __init__(self, de, ys, ate, talvez=()):
+    def __init__(self, de, ys, ate, talvez=(), menos: int = 0):
+        # `menos`: em quantas linhas o arquivo escreve o menos. Nele a linha sem sinal é entrada, e a conta só o confirma.
         self.de, self.ys, self.ate = de, ys, ate
         self.sem_sinal = [s for s in (de, ate) if s.centavos and s.lado is None]
-        self.solta, self.lado, self.fecha, self.turva, self.certo = None, None, None, False, None
         # Antes deste grupo faltou uma linha: o que vem de lá não prova nada aqui.
         self.rompe = False
-        # `limpa`: com cada valor como foi lido, a conta fecha, e com nenhum dos jeitos de ele estar errado.
-        self.limpa = False
-        soltas = [y for y in ys if not y.dito and y.x["valor_centavos"]]
-        if len(soltas) > 1:
-            # Não prova o lado de ninguém, mas ainda diz se algum valor está no lugar errado.
-            fecha = de.com_sinal + sum(y.x["valor_centavos"] for y in ys) == ate.com_sinal
-            self.limpa = fecha and not any(y.duvida in DO_VALOR or y.turva or not y.x["valor_centavos"] for y in ys) and not self._com_o_milhar() and not self._com_o_saldo_no_lugar()
-            return
-        self.solta = soltas[0] if soltas else None
-        self.certo = sum(y.x["valor_centavos"] for y in ys if y is not self.solta)
+        # Com várias linhas sem sinal, a conta só prova que são todas do mesmo lado: ali a soma é a maior que existe (ou
+        # a menor), e trocar o lado de qualquer uma a muda. Umas de um lado e outras do outro, não há como saber quais.
+        self.soltas = [y for y in ys if not y.dito and y.x["valor_centavos"]]
+        self.solta = self.soltas[0] if len(self.soltas) == 1 else None
+        self.ids = {id(y) for y in self.soltas}
+        self.certo = sum(y.x["valor_centavos"] for y in ys if y.dito)
+        self.juntas = sum(abs(y.x["valor_centavos"]) for y in self.soltas)
         self.fecha, self.lado = self._conta(de.com_sinal, ate.com_sinal)
         # Trocar o sinal de um só dos saldos também explica: a conta passou pelo zero aqui dentro, ou não. Não prova.
         self.outra = any(self._conta(a * de.com_sinal, b * ate.com_sinal)[0] for a, b in self._trocas() if a != b)
-        # O valor zero é o que não se leu: sozinho ainda se vê, no meio de outros o erro dele cai na vizinha.
-        self.turva = any(y.turva or y.duvida in DO_VALOR or not y.x["valor_centavos"] for y in ys)
-        # Com um valor duvidoso no meio, fechar pode ser coincidência: o erro dele cai inteiro na linha vizinha. Quando
-        # se sabe de que jeito ele pode estar errado, a conta testa: só fica em dúvida se assim ela também fecha.
+        # O valor zero é o que não se leu.
+        zero = any(not y.x["valor_centavos"] for y in ys)
+        self.turva = zero or any(y.turva or y.duvida in DO_VALOR for y in ys)
         duvidosas = [y for y in ys if y.duvida in DE_VALOR or y.incerta]
-        sem_modelo = any(y.duvida in DO_VALOR or (y.resto is None and y.inteira is None) for y in duvidosas) or any(not y.x["valor_centavos"] for y in ys)
-        outra_leitura = not sem_modelo and bool(duvidosas) and (self._com_o_milhar() or self._com_o_saldo_no_lugar())
-        # O lado que a conta dá à linha solta seria o outro, se um desses números for um lançamento sem a vírgula.
-        pelo_outro = self.solta is not None and any(re.fullmatch("".join(c if c.isdigit() else r"\d" for c in t), str(2 * abs(self.solta.x["valor_centavos"]))) for t in talvez)
-        contagia = (len(ys) > 1 and (sem_modelo or outra_leitura)) or pelo_outro
-        # E não fechar também não é erro desta ordem, se o valor é que pode estar mal lido.
-        if (self.fecha and self.outra and de.centavos and ate.centavos) or ((self.turva or sem_modelo or outra_leitura) and not self.fecha) or contagia or any(y.turva for y in ys):
+        sem_modelo = zero or any(y.duvida in DO_VALOR or (y.resto is None and y.inteira is None) for y in duvidosas)
+        outra_leitura = contagia = False
+        # Com o lado de todas escrito, a conta que fecha como foi lida prova todas, também a que tinha dúvida: para o erro
+        # de uma não aparecer, outra teria de errar o mesmo tanto.
+        if not self.fecha or (self.soltas and not (menos and self.lado == 1)):
+            # Já a linha sem sinal pode trocar de lado para esconder o erro da vizinha. Quando se sabe de que jeito a
+            # vizinha pode estar errada, a conta testa: só fica em dúvida se assim ela também fecha.
+            outra_leitura = not sem_modelo and bool(duvidosas) and (self._com_o_milhar() or self._com_o_saldo_no_lugar())
+            # O lado que a conta dá a elas seria o outro, se um desses números for um lançamento sem a vírgula.
+            pelo_outro = bool(self.soltas) and any(re.fullmatch("".join(c if c.isdigit() else r"\d" for c in t), str(2 * self.juntas)) for t in talvez)
+            contagia = bool(self.soltas) and ((len(ys) > 1 and (sem_modelo or outra_leitura or (menos > (2 if self.solta else 0) and self.lado == -1))) or pelo_outro or any(y.turva for y in ys))
+        # O valor de cada linha está certo, mesmo que a conta não diga o lado da que veio sem sinal.
+        self.valores = not zero and not contagia and (self.fecha or self.explicado_sem_o_sinal())
+        # Várias linhas sem sinal, umas de cada lado: a conta não fecha, e isso não é erro.
+        mistas = not self.fecha and len(self.soltas) > 1
+        # E não fechar também não é erro desta ordem, se o valor é que pode estar mal lido: ela está desculpada.
+        self.desculpada = not self.fecha and not mistas and not zero and (self.turva or sem_modelo or outra_leitura)
+        if (self.fecha and self.outra and de.centavos and ate.centavos) or (not self.fecha and (self.turva or sem_modelo or outra_leitura)) or contagia or zero or mistas:
             self.fecha = None
 
     def _com_o_milhar(self) -> bool:
@@ -270,7 +280,7 @@ class Grupo:
         somas = {(0, False)}
         for y in self.ys:
             v = y.x["valor_centavos"]
-            sinais = (1, -1) if y is self.solta or not v else (1 if v > 0 else -1,)
+            sinais = (1, -1) if id(y) in self.ids or not v else (1 if v > 0 else -1,)
             opcoes = [(s * abs(v), False) for s in sinais] + [(s * i, True) for s in sinais for i in y.inteira or ()]
             somas = {(a + v, m or n) for a, m in somas for v, n in opcoes}
             if len(somas) > 5_000:
@@ -295,8 +305,8 @@ class Grupo:
         return False
 
     def _somas(self, ys: list) -> set:
-        certo = sum(y.x["valor_centavos"] for y in ys if y is not self.solta)
-        return {certo + self.solta.x["valor_centavos"], certo - self.solta.x["valor_centavos"]} if self.solta and any(y is self.solta for y in ys) else {certo}
+        certo, juntas = (sum(abs(y.x["valor_centavos"]) if solta else y.x["valor_centavos"] for y in ys if (id(y) in self.ids) == solta) for solta in (False, True))
+        return {certo + juntas, certo - juntas}
 
     def _trocas(self):
         de, ate = ((1, -1) if s in self.sem_sinal else (1,) for s in (self.de, self.ate))
@@ -304,13 +314,11 @@ class Grupo:
 
     def _conta(self, de: int, ate: int):
         falta = ate - de - self.certo
-        if not self.solta:
-            return falta == 0, None
-        return abs(falta) == abs(self.solta.x["valor_centavos"]), (1 if falta > 0 else -1)
+        return abs(falta) == self.juntas, None if not self.soltas else 1 if falta > 0 else -1
 
     def explicado_sem_o_sinal(self) -> bool:
         """A conta só não fecha porque o saldo veio sem o sinal dele?"""
-        return self.certo is not None and any(self._conta(a * self.de.com_sinal, b * self.ate.com_sinal)[0] for a, b in self._trocas())
+        return any(self._conta(a * self.de.com_sinal, b * self.ate.com_sinal)[0] for a, b in self._trocas())
 
     def confirma(self):
         """
@@ -341,8 +349,9 @@ def _corrente(linhas: list):
     Sem isso, a conta poderia ser negativa.
     Devolve também os saldos provados, quantos grupos não fecham e se alguma descrição contradiz a leitura.
     """
-    grupos, anterior, ys, saltos, perdeu, rompe, limpas, expostas = [], None, [], 0, False, False, set(), set()
+    grupos, anterior, ys, saltos, perdeu, rompe, limpas = [], None, [], 0, False, False, set()
     talvez = []
+    menos = sum(1 for y in linhas if y.x and y.dito and y.x["valor_centavos"] < 0)
     for y in linhas:
         if y.talvez:
             talvez.append(y.talvez)
@@ -352,15 +361,12 @@ def _corrente(linhas: list):
         if y.saldo is None:
             continue
         if anterior is not None and ys:
-            g = Grupo(anterior, ys, y.saldo, talvez)
+            g = Grupo(anterior, ys, y.saldo, talvez, menos)
             # Falta uma linha aqui no meio: fechar pode ser coincidência, e não fechar não é erro. Não prova nada.
             if perdeu:
                 g.fecha = None
-            elif g.limpa:
+            elif g.valores:
                 limpas |= {id(y) for y in ys}
-            # Há um valor estragado neste trecho, e a conta não prova nenhum: a linha que acaba num número pode ser outro.
-            if g.fecha is None and not g.limpa and any(y.duvida in DO_VALOR or y.duvida in DE_VALOR for y in ys):
-                expostas |= {id(y) for y in ys if re.search(r"\d\S*(?:\s\S{1,2})?$", y.x["descricao"])}
             g.rompe, rompe = rompe, False
             grupos.append(g)
         elif anterior is None and ys and not perdeu and _sem_o_saldo_no_lugar(ys, y.saldo):
@@ -376,7 +382,7 @@ def _corrente(linhas: list):
     # O arquivo escreve o menos num saldo, e a conta dele com um saldo sem sinal fecha: sem sinal é positivo.
     escreve = any(g.fecha and g.sem_sinal and any(s.centavos and s.lado == -1 for s in (g.de, g.ate)) for g in grupos)
     if escreve:
-        return grupos, {id(y.saldo) for y in linhas if y.saldo}, erros, False, limpas, expostas
+        return grupos, {id(y.saldo) for y in linhas if y.saldo}, erros, False, limpas
     trechos, atual = [], []
     for g in grupos:
         if g.fecha is None or g.turva or g.rompe or not g.de.centavos:
@@ -395,7 +401,7 @@ def _corrente(linhas: list):
             continue
         for g in t:
             if g.sem_sinal:
-                g.fecha = None if g.fecha or (g.solta is None and g.explicado_sem_o_sinal()) else g.fecha
+                g.fecha = None if g.fecha or (not g.soltas and g.explicado_sem_o_sinal()) else g.fecha
     # Dois saldos seguidos e iguais, sem lançamento no meio (o da linha e o do dia), são o mesmo saldo.
     for ys in (linhas, linhas[::-1]):
         visto = None
@@ -406,7 +412,7 @@ def _corrente(linhas: list):
                 if visto and visto.centavos == y.saldo.centavos and id(visto) in provados and y.saldo.lado is None:
                     provados.add(id(y.saldo))
                 visto = y.saldo
-    return grupos, provados, erros, contra, limpas, expostas
+    return grupos, provados, erros, contra, limpas
 
 
 def _sem_o_saldo_no_lugar(ys: list, ate) -> bool:
@@ -471,7 +477,7 @@ def _pelos_totais(linhas: list, totais: list):
             x.lado = sinal
         for ordem in _ordens(linhas):
             grupos = _corrente(ordem)[0]
-            lados = {id(y): (g.lado if y is g.solta else 1 if y.x["valor_centavos"] >= 0 else -1) for g in grupos if g.fecha for y in g.ys}
+            lados = {id(y): (g.lado if id(y) in g.ids else 1 if y.x["valor_centavos"] >= 0 else -1) for g in grupos if g.fecha for y in g.ys}
             if len(lados) == len(xs) and tuple(sum(abs(y.x["valor_centavos"]) for y in xs if lados[id(y)] == l) for l in (-1, 1)) == alvo:
                 bate.append(sinal)
                 break
@@ -482,7 +488,7 @@ def _pelos_totais(linhas: list, totais: list):
 def _provar(linhas: list, invertido: bool = False, totais=(), imagem: bool = False):
     """
     Decide o lado de cada lançamento e marca o que ficou sem prova. Devolve o último saldo, na ordem do
-    tempo, e se nenhum saldo do arquivo tem sinal. `invertido`: o arquivo tem cara de fatura de cartão, em
+    tempo, se nenhum saldo do arquivo tem sinal, se o extrato inteiro confere e quantos lançamentos não têm conta. `invertido`: o arquivo tem cara de fatura de cartão, em
     que o negativo é o pagamento; ali o sinal escrito não prova nada. `imagem`: o texto veio de OCR, que troca
     algarismo e perde sinal; só a conta prova.
     """
@@ -492,17 +498,20 @@ def _provar(linhas: list, invertido: bool = False, totais=(), imagem: bool = Fal
     _pelos_totais(linhas, list(totais))
     lidas = []
     for ordem in _ordens(linhas):
-        grupos, provados, erros, contra, limpas, expostas = _corrente(ordem)
-        lado = {id(y): (g.fecha, g.lado if y is g.solta else None) for g in grupos for y in g.ys}
+        grupos, provados, erros, contra, limpas = _corrente(ordem)
+        lado = {id(y): (g.fecha, g.lado if id(y) in g.ids else None) for g in grupos for y in g.ys}
         fecham = {id(s) for g in grupos if g.fecha for s in (g.de, g.ate)}
         # O saldo final é o de depois do último lançamento. O último saldo escrito, com lançamento depois, não é.
         ultima = next((y for y in reversed(ordem) if y.x or y.perdida or y.saldo is not None), None)
         nao_fecham = {id(g.ate) for g in grupos if g.fecha is False}
         vale = ultima and ultima.saldo and id(ultima.saldo) not in nao_fecham and not ultima.abre and not ultima.turva and id(ultima.saldo) in provados and (not imagem or id(ultima.saldo) in fecham)
-        lidas.append((erros, contra, -sum(1 for g in grupos if g.fecha), lado, ultima.saldo.com_sinal if vale else None, limpas, ordem, expostas))
+        lidas.append((erros, contra, -sum(1 for g in grupos if g.fecha), lado, ultima.saldo.com_sinal if vale else None, limpas, ordem, [y for g in grupos for y in g.ys], sum(1 for g in grupos if g.desculpada)))
     melhor = min(lidas, key=lambda o: o[:3])
-    # Rival é a ordem em que a conta fecha tão bem quanto nesta, mesmo que a descrição a contradiga.
-    rivais = [o for o in lidas if o is not melhor and o[0] <= melhor[0]]
+    # Rival é a ordem em que a conta fecha tão bem quanto nesta, mesmo que a descrição a contradiga. A que só não
+    # erra porque uma linha em dúvida a desculpa não é, se esta fecha ali: com o lado escrito, basta um lugar; sem ele, dois.
+    # E é rival a que fecha em mais lugares, ainda que erre em algum: não errar por não provar nada não é vantagem.
+    basta = 1 if melhor[5] else 2
+    rivais = [o for o in lidas if o is not melhor and ((o[0] <= melhor[0] and o[8] - melhor[8] < basta) or o[2] < melhor[2])]
     for y in xs:
         y.fecha, lado = melhor[3].get(id(y), (None, None))
         # Outra ordem explica o arquivo tão bem quanto esta e diz outra coisa desta linha: nenhuma das duas prova.
@@ -510,25 +519,26 @@ def _provar(linhas: list, invertido: bool = False, totais=(), imagem: bool = Fal
             y.fecha = None
         if y.fecha and lado:
             y.x["valor_centavos"] = lado * abs(y.x["valor_centavos"])
+    # Entre dois saldos, quem diz se o valor está certo é a conta, e só ela. Fora deles, a cara da linha.
+    entre = {id(y) for o in (melhor, *rivais) for y in o[7]}
     for y in xs:
-        if y.duvida == "leitura_incerta" and all(id(y) in o[5] for o in (melhor, *rivais)):
-            y.duvida = None
         v = y.x["valor_centavos"]
         sinal = 1 if v > 0 else -1
-        if y.duvida in DO_VALOR:
-            y.x["conferir"] = y.duvida
-        elif y.fecha or not v:
-            # A conta fechou com este valor e este lado: é a prova mais forte que existe.
-            y.x["conferir"] = None if y.fecha else y.duvida
+        # O valor como foi lido faz a conta fechar, em toda ordem possível, e o lado está escrito na linha.
+        certo = v and y.dito and all(id(y) in o[5] for o in (melhor, *rivais))
+        if (y.fecha and v) or certo:
+            y.x["conferir"] = None
         elif y.duvida:
             y.x["conferir"] = y.duvida
+        elif not v:
+            y.x["conferir"] = None
         elif not y.dito:
             y.x["conferir"] = "sem_sinal"
         elif y.fecha is False:
             y.x["conferir"] = "saldo_nao_fecha"
         elif (lado := _lado_da_descricao(y.x["descricao"])) is not None and lado != sinal:
             y.x["conferir"] = "sinal_contraditorio"
-        elif imagem or any(id(y) in o[7] for o in (melhor, *rivais)):
+        elif imagem or (id(y) in entre and id(y) not in melhor[5]):
             y.x["conferir"] = "leitura_incerta"
         # Nem a conta cala uma expressão fechada: `PIX ENVIADO` que entra é para uma pessoa olhar.
         if v and not y.x["conferir"] and _lado_fechado(y.x["descricao"]) not in (None, sinal):
@@ -541,7 +551,9 @@ def _provar(linhas: list, invertido: bool = False, totais=(), imagem: bool = Fal
     # Com alguma linha estragada ou perdida, a ordem que não fecha pode ser a certa: também precisa dizer o mesmo.
     estragou = any(y.perdida or (y.x and y.duvida in DE_VALOR) for y in linhas) and any(fecha is not True for fecha, _ in melhor[3].values())
     outras = lidas if estragou else rivais
-    return (melhor[4] if all(o[4] == melhor[4] for o in outras) else None), sem_sinal, _confere(melhor[6])
+    # Lançamentos que não estão entre dois saldos: o valor deles não tem conta que o confira.
+    sem_conta = sum(1 for y in xs if id(y) not in {id(z) for z in melhor[7]})
+    return (melhor[4] if all(o[4] == melhor[4] for o in outras) else None), sem_sinal, _confere(melhor[6]), sem_conta
 
 
 def _confere(linhas: list):
@@ -697,7 +709,7 @@ def _so_saldo(tipo: str, saldo, dia=None):
 
 def _montar(formato, lancamentos, descarte, **resto):
     datas = sorted(x["data"] for x in lancamentos)
-    base = {"formato": formato, "banco": None, "agencia": None, "conta": None, "inicio": datas[0] if datas else None, "fim": datas[-1] if datas else None, "saldo_final_centavos": None, "saldo_sem_sinal": False, "saldo_confere": None, "lancamentos": lancamentos, "com_data": len(lancamentos), "contas": 1, "descartadas": descarte.lista()}
+    base = {"formato": formato, "banco": None, "agencia": None, "conta": None, "inicio": datas[0] if datas else None, "fim": datas[-1] if datas else None, "saldo_final_centavos": None, "saldo_sem_sinal": False, "saldo_confere": None, "sem_conta": 0, "lancamentos": lancamentos, "com_data": len(lancamentos), "contas": 1, "descartadas": descarte.lista()}
     base.update({k: v for k, v in resto.items() if v is not None})
     for x in lancamentos:
         # Banco não lança zero: ou é a coluna vazia, ou o valor não foi lido.
@@ -896,6 +908,9 @@ def _parece_fatura(linhas: list) -> bool:
     """
     xs = [y for y in linhas if y.x and y.x["valor_centavos"]]
     menos = [y for y in xs if y.dito]
+    # A fatura não tem saldo de conta, e o saldo com o lado escrito é de uma.
+    if any(y.saldo is not None and y.saldo.lado is not None for y in linhas):
+        return False
     if not menos or any(y.x["valor_centavos"] > 0 for y in menos) or len(menos) * 2 >= len(xs):
         return False
     contra = any((lado := _lado_da_descricao(y.x["descricao"])) is not None and lado != (1 if y.x["valor_centavos"] > 0 else -1) for y in xs)
@@ -1013,7 +1028,7 @@ def ler_csv(texto: str):
                 # `data, lançamento, valor`, e mais nada, é a fatura que o banco exporta.
                 fatura = bool(FATURA & set(nomes)) or set(nomes) == {"data", "lancamento", "valor"} or (_parece_fatura(achadas) and not any(_lado(celula(x, "sinal")) for x in inteiras))
                 achadas = _assentar(achadas, fora)
-                saldo, sem_sinal, confere = _provar(achadas, fatura, totais)
+                saldo, sem_sinal, confere, _ = _provar(achadas, fatura, totais)
                 # O arquivo passou do teto: o que se leu não vai até o fim dele.
                 saldo = None if "limite" in fora.por else saldo
                 return _montar("csv", [y.x for y in achadas if y.x], fora, saldo_final_centavos=saldo, saldo_sem_sinal=sem_sinal, saldo_confere=confere)
@@ -1090,8 +1105,11 @@ QUASE_DATA = re.compile(r"^\s*(?=\S*\d)[\dOoQIl|SBZ]{1,2}\W?[\dOoQIl|SBZ]{2}\W?(
 # O valor sem centavos no fim da linha: `PIX ENVIADO 500 D`.
 SEM_CENTAVOS = re.compile(r"[^\W\d_].*\s\d+\s*(?:CR|DB|C|D)$", re.I)
 # A descrição que acaba em algarismos soltos pode ter ficado com o milhar: `PAGTO 1. 234,56`. `COMPRA 05/10` não.
-# A letra parecida com algarismo, sozinha ali, pode ser o começo dele: `Z 2,44` por `22,44`. Depois de um algarismo, qualquer letra.
-MILHAR = re.compile(r"(?<!\d)(?<!\d[/\-])\d{1,3}[.,]?$|(?<!\S)[\dOoIl|ZSGBq]{1,3}[.,]$|(?<=\S\s)[OoQDUIl|!ZzSsGBgqb]$|(?<!\S)(?:(?=\S{2,3}$)[^\W_|!]*\d[^\s\-/.,:]*)$|(?:(?<=\d\s)|(?<=\d[.,]\s))[^\W\d_]$|(?<!\S)[.,]\S{1,3}$")
+MILHAR = re.compile(r"(?<!\d)(?<!\w[/\-])\d{1,3}[.,]?$|(?<!\S)[\dOoIl|ZSGBq]{1,3}[.,]$|(?<!\S)(?:(?=\S{2,3}$)[^\W_|!]*\d[^\s\-/.,:]*)$|(?<!\S)[.,]\S{1,3}$")
+# Um caractere sozinho antes do valor pode ser o algarismo que se estragou: `A 67,20` por `467,20`, `2/ 9,76` por `279,76`.
+# Só antes de um ou dois algarismos: em `MARIA D 500,00`, faltaria também o ponto do milhar.
+SOZINHO = re.compile(r"(?<=\S\s)(?:\d{0,3}[^\w\s.,]{1,2}|\W?[^\W\d_]\W?)$")
+CURTO = re.compile(r"^\D*\d{1,2}(?!\d)")
 # E a que acaba em número com ponto ou vírgula (`1.332, 25 C`, `123.272 ,39`, `1.3`) ficou com o valor, ou com parte
 # dele: o que sobrou para a coluna do valor pode ser o saldo.
 QUEBRADO = re.compile(r"(?<![\d/\-])(?=[\d\s]*[.,])[\d.,][\d.,\s]*[-+)]?\s*(?:CR|DB|C|D)?$", re.I)
@@ -1114,7 +1132,7 @@ ESTRAGADO = re.compile(r"\d[.,]\s?(?:[^\W_]|[|!])|[^\W_][.,]\s?\d|\d[^\w\s]+[^\W
 
 
 # `B,Ze`: nem um algarismo sobrou, mas a linha acaba na forma do dinheiro.
-FORMA = re.compile(r"\s[^\W_]{1,3},[^\W_]{2}$")
+FORMA = re.compile(r"\s[^\W_]{1,3},[^\W_]{2}(?:\s*(?:CR|DB|C|D|[-+]))?$", re.I)
 
 
 def _resto(descricao: str):
@@ -1295,6 +1313,8 @@ def ler_texto(texto: str, imagem: bool = False):
         if meio or vazia:
             saldo = None
         resto, estragado = _resto(descricao) or (None, False)
+        # O fim da descrição pode ser o começo do valor. O banco também não escreve `00,55`: ali falta um algarismo.
+        milhar = bool(MILHAR.search(descricao) or (SOZINHO.search(descricao) and CURTO.match(m[2])))
         if OUTRA_MOEDA.search(descricao):
             duvida = "outra_moeda"
         elif re.search(r"\d,\d{2}(?!\d)", descricao) or QUEBRADO.search(descricao) or COM_LADO.search(descricao):
@@ -1302,7 +1322,7 @@ def ler_texto(texto: str, imagem: bool = False):
             duvida = "mais_de_um_valor"
         elif nome:
             duvida = duvida or "parece_saldo"
-        elif MILHAR.search(descricao) or SEM_PONTO.search(descricao + " " + m[2]) or parte.duvidosa or (estragado and saldo is None and not vazia):
+        elif milhar or re.match(r"\D*0\d", m[2]) or SEM_PONTO.search(descricao + " " + m[2]) or parte.duvidosa or (estragado and saldo is None and not vazia):
             duvida = duvida or "leitura_incerta"
         x = {"data": acima, "descricao": descricao[:300], "valor_centavos": -v.centavos if lado == -1 else v.centavos, "id": None, "conferir": None}
         # Entre parênteses e com outro valor depois, pode ser parte da descrição: só o saldo prova.
@@ -1311,10 +1331,9 @@ def ler_texto(texto: str, imagem: bool = False):
         achadas[-1].nome, achadas[-1].n = nome if nome in ("conta", "resumo") else None, n
         achadas[-1].sem_data = com is None
         achadas[-1].resto, achadas[-1].estragado = (resto, estragado) if saldo is None and not vazia else (None, False)
-        milhar = None if parte.duvidosa else MILHAR.search(descricao)
-        if milhar:
+        if milhar and not parte.duvidosa:
             achadas[-1].inteira = _inteiras(descricao, re.sub(r"\D", "", re.search(r"[\d.]*\d,\d{2}", m[2])[0])) or None
-        achadas[-1].incerta = bool(milhar) or achadas[-1].estragado
+        achadas[-1].incerta = (milhar and not parte.duvidosa) or achadas[-1].estragado
         achadas[-1].de_lado = bool(re.search(r"[cd+]", m[2], re.I))
         com_data += com is not None
     if _saldo_no_lugar(achadas, coluna):
@@ -1338,11 +1357,11 @@ def ler_texto(texto: str, imagem: bool = False):
     ls = [y.x for y in achadas if y.x]
     if not ls and not fora.por:
         return None
-    saldo, sem_sinal, confere = _provar(achadas, _parece_fatura(achadas), totais, imagem)
+    saldo, sem_sinal, confere, sem_conta = _provar(achadas, _parece_fatura(achadas), totais, imagem)
     saldo = None if "limite" in fora.por else saldo
     ag = re.search(r"\bag(?:encia|\.)?\s*:?\s*(\d[\d\-]{1,8})", t)
     ct = re.search(r"\b(?:conta(?: corrente)?|c/c|cc)\s*:?\s*(\d[\d.\-]{2,18})", t)
-    return _montar("pdf", ls, fora, com_data=com_data, agencia=ag[1] if ag else None, conta=ct[1] if ct else None, saldo_final_centavos=saldo, saldo_sem_sinal=sem_sinal, saldo_confere=confere)
+    return _montar("pdf", ls, fora, com_data=com_data, agencia=ag[1] if ag else None, conta=ct[1] if ct else None, saldo_final_centavos=saldo, saldo_sem_sinal=sem_sinal, saldo_confere=confere, sem_conta=sem_conta)
 
 
 def avisos_do_extrato(e: dict) -> list:
@@ -1351,6 +1370,11 @@ def avisos_do_extrato(e: dict) -> list:
     conferir = sum(1 for x in e["lancamentos"] if x["conferir"])
     if e["saldo_confere"] is False:
         avisos.append("O saldo não confere: o saldo anterior mais os lançamentos lidos não dá o saldo final. Confira o extrato inteiro")
+    # Só no texto de um PDF ou de uma foto: no OFX e no CSV quem escreve o valor é o sistema do banco.
+    if e["sem_conta"] and e["sem_conta"] == len(e["lancamentos"]):
+        avisos.append("Este extrato não traz saldo: os valores não puderam ser conferidos pela conta" if not por.get("saldo") and e["saldo_final_centavos"] is None else "O saldo deste extrato não basta para conferir os valores pela conta: confira os lançamentos")
+    elif e["sem_conta"]:
+        avisos.append(f"{e['sem_conta']} lançamentos ficam fora dos saldos do extrato, e os valores deles não puderam ser conferidos pela conta")
     if conferir:
         avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
     fora = sum(n for m, n in por.items() if m not in ("saldo", "resumo", "futuro", "outra_conta", "pagina", "texto"))
