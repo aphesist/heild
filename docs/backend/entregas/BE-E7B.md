@@ -237,6 +237,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
+- **Condição do piloto: o cliente contestar a cobrança pelo app.** Hoje a tela grava `fin.faturas.*`, estado de tela do Financeiro, com o acesso do escritório. Com login próprio do cliente a escrita seria recusada, e a régua não pausaria. Falta uma ferramenta do Financeiro para o cliente: só na cobrança dele, com pausa em `pausa_regua` de dono e motivo próprios ("contestada pelo cliente"), aviso a quem gere o Financeiro, teste com o token do cliente e um caso no `s10-app-cliente` do modo `api`. Entra no próximo envio.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 - **Declarados na nona leitura, para depois do piloto:**
   - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
@@ -279,10 +280,10 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 79 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 243 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 809 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
-| `npm run test:b2` | 55 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 260 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 869 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:b2` | 59 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
-| `npm run test:e4a`: cofre, conectores e notas | 82, 89 e 116 passam, 3 rodadas seguidas |
+| `npm run test:e4a`: cofre, conectores e notas | 84, 90 e 154 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
 | Tela, modo `local` | 17 de 17 roteiros, 813 checagens |
 | Tela, modo `api` | 19 de 19 roteiros, 891 checagens |
@@ -293,7 +294,7 @@ Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a m
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas foram refeitas com o `backend` ef095cf (#83, o Timesheet) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas foram refeitas com o `backend` db3729e (#85, o envio em dúvida da E4A) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4) e o mTLS na borda.
 
@@ -525,6 +526,8 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 **Com a leva 3 da fundação (fd85f09, #86):** as escritas de pessoa do Financeiro passam pelo executor e já param no prazo do pedido. As duas que gravam fora dele, `faturamento.preparar_lote` e `extrato.importar`, passaram a usar `comEscritorioNoPrazo`. A mesma chave com o primeiro pedido em andamento responde 409 (`PEDIDO_EM_ANDAMENTO`), e impasse do banco responde 503, para a tela repetir.
 
+**Com o envio em dúvida da E4A (db3729e, #85):** `publicar.ts` e `worker.ts`, em `pacotes/notas/scripts`, ficaram com o Financeiro e com `procedimentosDoWorker` como função. A porta local daqui passa `anotarEnvio` vazio: quem guarda a marca do envio é a execução dos conectores, que o Financeiro ainda não usa.
+
 **Com o Timesheet (ef095cf, #83):** as tabelas `custo_hora` e `fechamento_timesheet` são as dele; `custo_hora.apurar` lê a fotografia do mês fechado (seção 18). Os roteiros `s06` e `s06b`, que falhavam antes, passam. A migração desta entrega foi renomeada para depois das dele; se outra entrar antes do merge, muda de novo.
 
 ## 16. Sexta leitura: item → o que foi feito
@@ -638,4 +641,4 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 - M11: a cobrança que não se refaz, que M2 pulava, tem pago o que os recebimentos dela explicam, mais o que ficou sem recebimento; e não há crédito antes de cobrir isso.
 - `decidir_retido`, a marca depois do acordo ou da perda e a correção no meio do roteiro entram por rodízio, com mínimo de vezes.
 
-**Prova.** Cada um dos três defeitos de dinheiro, posto de volta sozinho, faz o modelo falhar em 100 roteiros (semente 902): o 1 em M11, o 2 em M10 e o 3 em M7. As três travas do item 4 foram tiradas uma a uma, e em todas a regressão falha. Os números da bateria estão na seção 8 e são da rodada anterior até a junção com o #85, que os refaz.
+**Prova.** Cada um dos três defeitos de dinheiro, posto de volta sozinho, faz o modelo falhar em 100 roteiros (semente 902): o 1 em M11, o 2 em M10 e o 3 em M7. As três travas do item 4 foram tiradas uma a uma, e em todas a regressão falha. Os números da bateria, já com o #85, estão na seção 8.
