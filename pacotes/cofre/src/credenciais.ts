@@ -1,5 +1,6 @@
 import { comEscritorio, comEscritorioNoPrazo, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import type { CredencialPublica, OutroSistema, ServicoAutorizado, TipoCredencial } from './contrato.ts'
+import { eCertificado } from './politica.ts'
 
 type Linha = Record<string, any>
 
@@ -284,12 +285,13 @@ export class Credenciais {
       let vencidas = 0
       let avisos = 0
       for (const l of linhas) {
-        const nome = l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]
+        const v = textosDoVencimento(l)
+        const { nome } = v
         if (!emDia(l.valido_ate, agora)) {
           vencidas++
           await tx`update credencial set situacao = 'vencida' where id = ${l.id}`
-          await this.eventos.gravar(tx, ctx, { nome: 'credencial.vencer', ferramenta: 'credencial.vencer', nivel: 'executar', resultado: 'ok', texto: `Venceu o certificado de ${nome}`, cliente_id: l.cliente_id, resultado_ref: l.id, argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, cliente_id: l.cliente_id } })
-          await avisar(tx, { chave: `credencial-vencida:${l.id}`, prioridade: 'urgente', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null, titulo: `Certificado vencido: ${nome}`, corpo: 'A captura deste cliente parou até chegar o certificado novo.' })
+          await this.eventos.gravar(tx, ctx, { nome: 'credencial.vencer', ferramenta: 'credencial.vencer', nivel: 'executar', resultado: 'ok', texto: v.venceu, cliente_id: l.cliente_id, resultado_ref: l.id, argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, cliente_id: l.cliente_id } })
+          await avisar(tx, { chave: `credencial-vencida:${l.id}`, prioridade: 'urgente', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null, titulo: v.vencida, corpo: v.parou })
           continue
         }
         const dias = Math.ceil((new Date(l.valido_ate).getTime() - agora.getTime()) / 86_400_000)
@@ -298,7 +300,7 @@ export class Credenciais {
         if (!degrau || (l.avisos_enviados as string[]).some((a) => Number(a) <= degrau)) continue
         avisos++
         await tx`update credencial set avisos_enviados = array_append(avisos_enviados, ${String(degrau)}) where id = ${l.id}`
-        await avisar(tx, { chave: `credencial-vence:${l.id}:${degrau}`, prioridade: degrau <= 5 ? 'alta' : 'normal', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null, titulo: `Certificado vence em ${dias} dia${dias === 1 ? '' : 's'}: ${nome}`, corpo: 'Peça o certificado novo antes da data para a captura não parar.' })
+        await avisar(tx, { chave: `credencial-vence:${l.id}:${degrau}`, prioridade: degrau <= 5 ? 'alta' : 'normal', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null, titulo: `${v.oque} vence em ${dias} dia${dias === 1 ? '' : 's'}: ${nome}`, corpo: v.antes })
         await this.eventos.gravar(tx, ctx, { nome: 'credencial.avisar_vencimento', ferramenta: 'credencial.avisar_vencimento', nivel: 'executar', resultado: 'ok', texto: `Aviso de vencimento em ${dias} dias: ${nome}`, cliente_id: l.cliente_id, resultado_ref: l.id, argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, cliente_id: l.cliente_id, dias, degrau } })
       }
       return { vencidas, avisos }
@@ -319,6 +321,18 @@ export class Credenciais {
 }
 
 const dataBr = (d: unknown) => new Date(d as string).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+
+/** O que se diz do vencimento. O certificado que o fornecedor emite para a conta não é de um cliente nem para a captura. */
+function textosDoVencimento(l: Linha) {
+  if (eCertificado(l.tipo as string)) {
+    const nome = (l.titular_nome as string | null) ?? NOME_DO_TIPO[l.tipo as TipoCredencial]
+    return { nome, oque: 'Certificado', venceu: `Venceu o certificado de ${nome}`, vencida: `Certificado vencido: ${nome}`, parou: 'A captura deste cliente parou até chegar o certificado novo.', antes: 'Peça o certificado novo antes da data para a captura não parar.' }
+  }
+  const nome = l.destino as string
+  const comCertificado = Boolean(l.impressao)
+  const renovar = comCertificado ? 'Gere outro certificado no painel do fornecedor e envie a credencial de novo, com ele' : 'Gere outra credencial no painel do fornecedor e envie'
+  return { nome, oque: comCertificado ? 'Certificado do fornecedor' : 'Credencial', venceu: `Venceu ${comCertificado ? 'o certificado do fornecedor' : 'a credencial'} (${nome})`, vencida: `${comCertificado ? 'Certificado do fornecedor vencido' : 'Credencial vencida'}: ${nome}`, parou: `Tudo o que usa esta conexão parou. ${renovar}.`, antes: `${renovar}, antes da data, para esta conexão não parar.` }
+}
 
 /** O cliente revogou, pelo app, depois do último aceite dele? Então só um aceite novo dele traz o certificado de volta. */
 async function clienteTirou(tx: Tx, l: Linha): Promise<boolean> {

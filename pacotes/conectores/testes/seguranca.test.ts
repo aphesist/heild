@@ -95,13 +95,15 @@ describe('4. nada do que passou pela fila do órgão se perde', () => {
     const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
     const f = orgaoComFila(20)
     await a.c.capturar(k)
-    f.interferir = () => ((f.interferir = null), f.outroLeu(20), respostaJson({ docs: ate(20, 11), ultimo: 20 }, { atraso_ms: 400 }))
-    const lenta = a.c.capturar(k)
-    await new Promise((r) => setTimeout(r, 200))
-    // O prazo dela venceu e a varredura entregou o cursor a outro worker.
-    await a.sql`update conexao_cursor set execucao_id = null, em_execucao_ate = null where escritorio_id = ${s.esc}`
-    const outra = a.c.capturar(k)
-    expect((await lenta).situacao).toBe('ocupada')
+    // Com a página a caminho, o prazo dela venceu e a varredura entregou o cursor a outro worker, que já rodou.
+    let outra: ReturnType<typeof a.c.capturar> | null = null
+    const entregar = async () => {
+      await a.sql`update conexao_cursor set execucao_id = null, em_execucao_ate = null where escritorio_id = ${s.esc}`
+      outra = a.c.capturar(k)
+      await outra
+    }
+    f.interferir = () => ((f.interferir = null), f.outroLeu(20), respostaJson({ docs: ate(20, 11), ultimo: 20 }, { segurar: entregar() }))
+    expect((await a.c.capturar(k)).situacao).toBe('ocupada')
     expect(await outra).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
     expect(await numeros()).toEqual(ate(10))
     expect(await lacunas()).toMatchObject([{ de: 11, ate: 20, motivo: 'pagina_perdida' }])
@@ -192,7 +194,7 @@ describe('4. nada do que passou pela fila do órgão se perde', () => {
     let bloqueando: Promise<unknown> = Promise.resolve()
     f.interferir = () => {
       if (++n === 3) bloqueando = a.sql`update conexao_cursor set bloqueado_ate = ${bloqueado}, nao_antes_de = ${bloqueado} where escritorio_id = ${s.esc} and capacidade = 'leitura'`.execute()
-      return n === 3 ? { status: 404, atraso_ms: 300 } : null
+      return n === 3 ? { status: 404, segurar: bloqueando } : null
     }
     expect(await a.c.lacuna({ escritorio_id: s.esc, lacuna_id: l!.id as string })).toMatchObject({ situacao: 'aberta', consultados: 3, codigo: 'LIMITE_EXTERNO', proxima_em: bloqueado })
     await bloqueando
