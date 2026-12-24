@@ -527,7 +527,7 @@ it('o SQL direto em documento está só onde se sabe', () => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name)
       if (e.isDirectory() && e.name !== 'node_modules') procurar(p)
-      else if (/\.ts$/.test(e.name) && /(insert into|update|delete from) +(public\.|")?\$\{/i.test(readFileSync(p, 'utf8'))) dinamico.push(path.relative(raiz, p))
+      else if (/\.ts$/.test(e.name) && /(insert into|update|delete from) +(public\.|")?(\$\{|%(\d+\$)?[Is])/i.test(readFileSync(p, 'utf8'))) dinamico.push(path.relative(raiz, p))
     }
   }
   for (const p of readdirSync(path.join(raiz, 'pacotes'))) procurar(path.join(raiz, 'pacotes', p, 'src'))
