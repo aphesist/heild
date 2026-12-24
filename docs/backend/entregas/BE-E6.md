@@ -86,19 +86,19 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 509 de 509, em três rodadas completas seguidas |
-| API (`npm test`) | 631 de 631, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 521 de 521, em três rodadas completas seguidas |
+| API (`npm test`) | 633 de 633, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 59 de 59 |
 | Integrantes (`test:b3`) | 214 de 214 |
-| Cofre, conectores e captura de notas | 84, 90 e 154, todos certos |
+| Cofre, conectores e captura de notas | 98, 90 e 154, todos certos |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 21 de 21 roteiros, 963 checagens certas |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 21 de 21 roteiros, 972 checagens certas |
 | Tela no modo `local` (`--modo=local`) | 17 de 17 roteiros, 816 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `db3729e8`.** O que mudou está nas seções de junção. Na tela, a bateria inteira acusou só o caso novo do `s10-app-cliente`, nos dois modos: um passo anterior do roteiro já encerrava a espera. Mudei o caso de lugar e rodei de novo só esse roteiro, 42 de 42 em cada modo.
+**Sobre o `backend` em `136d453d`.** O que mudou está nas seções de junção; o #87 entrou sem nada mudado à mão.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
@@ -529,6 +529,28 @@ Testes em `pacotes/crm/testes/decima-primeira-revisao.test.ts`, salvo onde a lin
 
 **Cartões e mensagens de antes:** o cartão pendente que não diz a quem vai, e a mensagem que já estava na fila, não saem depois desta versão. Quem aprovou ou escreveu é avisado. Nada disto roda em produção ainda.
 
+## Nona leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/decima-primeira-revisao.test.ts`; os da tela, em `app/scripts/api-tela-ligada.cjs`. Retirei cada correção, uma por vez, e o teste dela caiu. Duas conferências do modelo (redação que não é dele e modelo da Meta trocado) são feitas também ao executar, e só cairiam com as duas camadas retiradas.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. O cartão cortava o texto, e a tela não o mostrava | O resumo leva o texto inteiro na resposta, no modelo e no e-mail novo, peça quem pedir. A tela reconhece o cartão do CRM e mostra, antes do botão, para quem vai, os avisos de endereço e nome não confirmados, o assunto, a mensagem inteira e os anexos. Tudo sai de `argumentos`, que é assinado. O roteiro usa um texto de 600 caracteres, confere que o final está à vista acima do botão e que o que se escreve em `extras.argumentos_exibidos` não aparece. **Antes, na tela ligada à API, este cartão mostrava "Crm: conversa.responder" e a decisão nem chegava ao servidor.** |
+| 2. Cartão legítimo do sistema recusado no dia seguinte | Ao aprovar, vale a redação guardada no cartão, depois de conferir que ela é do modelo. |
+| 3. A conferência comparava só o resumo | Ao aprovar cartão do sistema, a API refaz da entrada tudo o que ele guarda (cliente, dados, texto, redação, assunto, anexos com hash, destinatário, modelo e quem fala) e exige igualdade (`conferirPedido`, em `pacotes/crm/src/destino.ts`). O que muda sozinho em três dias é recusado dizendo o que mudou; o que nada explica dá `CARTAO_ALTERADO`, com registro de segurança. O anexo aparece com nome, tipo, competência e tamanho, e isso e o hash ficam no selo. |
+| 4. O que sai sem cartão para endereço não confirmado | Só o texto fixo do escritório: fora do horário, menu e mudança de setor (`TIPOS_FIXOS`). A fala que pode levar o nome do contato nasce marcada (`com_cadastro`) e não sai para esse endereço. O que a IA da triagem escreve vira cartão. A fala do sistema com o nome, se o endereço mudou enquanto ela esperava na fila, não sai, e quem atende é avisado. Um teste manda cada fala a dois contatos de cadastros diferentes e exige textos iguais; outro percorre todos os tipos automáticos. |
+| 5. O teste dos campos não caía com uso novo | Cada campo é testado sozinho, num contato só dele, com o nome confirmado. As colunas saem do banco (pessoa, identidade, vínculo, contato do canal, lead e cliente), e as chaves de `extras`, do que o código do CRM e dos integrantes lê. Cai com `extras.apelido`, com uma chave inventada na hora e com `lead.empresa_nome`. |
+| Mensagem atrasada encerrava a espera | Só a mensagem mais nova que a nossa última fala encerra a espera. Na conversa encerrada, a atrasada ainda reabre: ninguém a leu, e deixá-la ali a esconderia. |
+| Guia aprovada contava como resposta da equipe | Conta o que alguém escreveu ou aprovou como resposta na conversa. Aviso, lote e mensagem agendada, não. |
+| O cartão não avisava do nome escrito por integrante | "NOME escrito por … e ainda não confirmado", como já fazia com o endereço. Escrito depois do pedido, o cartão não vale. |
+| Integrante renomeado dava `FORA_DO_APROVADO` | O nome fica no cartão, e a mensagem sai com ele. No cartão do sistema, a mudança de nome antes de aprovar é recusada (`INTEGRANTE_MUDOU`): ali o nome foi escrito pelo worker. |
+
+**Limite do anexo:** dois arquivos do mesmo cliente com o mesmo nome, tipo, competência e tamanho aparecem iguais no cartão. O hash garante que sai o que foi pedido, mas a pessoa não vê a diferença.
+
+**Condição antes de ligar um provedor de verdade (PR seguinte, com a BE-E4A, no desenho da cobrança pelo cofre):** com o papel do worker, uma mensagem plantada com `autor_tipo = 'usuario'`, ou de integrante com `tipo: 'fluxo'`, sai sem cartão. O selo só protege a mensagem que declara cartão, e a marca `heild.mensagem_do_crm` qualquer sessão liga. A saída pelo cofre passa a exigir prova de origem assinada pela API: a mensagem de pessoa, assinada no pedido dela; a de cartão, o selo; a fala fixa, uma lista fechada do escritório. Quem confere é quem guarda a credencial do provedor, não o worker.
+
+**Aviso na reabertura:** quando o cliente reabre a conversa pelo app, o servidor ainda não avisa ninguém. Entra com a entrada única de mensagens, no PR pequeno depois deste.
+
 ## Junção com a fundação (BE-SYNC)
 
 Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor/test/crm.test.ts`. Retirei as correções do cartão, do aviso e da mensagem, uma por vez, e conferi que o teste de cada uma cai.
@@ -718,12 +740,14 @@ Segui com estas decisões para não parar:
 22. **Quem guarda redação sem gerir o setor** deixa em rascunho. Só quem gere, ou o Administrador, faz a frase valer na hora.
 23. **Assunto que o cliente escreveu e não passa na regra** dá lugar ao padrão, para não travar a resposta.
 24. **`identidade.confirmar`** é nome novo: confirma o endereço e, se a pessoa disser, o nome.
-25. **Quem escreve de um endereço não confirmado** recebe o atendimento da hora (saudação, menu, fora do horário), sem o nome do contato. O resto pede uma pessoa.
+25. **Quem escreve de um endereço que um integrante cadastrou** recebe, sem cartão, só as falas fixas do escritório (fora do horário, menu, mudança de setor), sem dado nenhum de pessoa, cliente ou lead. O resto pede uma pessoa. Aceita pela coordenação com essa condição, que a leva ao dono como padrão adotado.
 26. **O que uma pessoa escreve à mão** sai para endereço não confirmado, sem cartão: ela está vendo a conversa.
 27. **Operações do CRM em `OPERACOES_DO_SISTEMA`:** o mecanismo é o da BE-E7B (#64). O cartão do CRM guarda `argumentos.crm`, e não `argumentos.comando`; por isso entrou `operacaoDe`, em `servidor/src/executor/assinatura.ts`, e os nomes levam `crm.` na frente. Quem entrar depois junta as duas listas.
-28. **Conversa que espera alguém do escritório** (`aguardando_interno`) não muda de status quando o cliente escreve, em nenhum canal: quem a tira da espera é a tarefa ou o prazo. A equipe sabe que chegou: o aviso vai ao responsável e, sem ele, a quem gere o setor.
+28. **Conversa que espera alguém do escritório** (`aguardando_interno`) não muda de status quando o cliente escreve, em nenhum canal: quem a tira da espera é a tarefa ou o prazo. A equipe sabe que chegou: o aviso vai ao responsável e, sem ele, a quem gere o setor. Aceita pela coordenação.
 
 ## O que falta
+
+- **Prova de origem na saída pelo cofre**, com a BE-E4A: condição para ligar um provedor de verdade (seção "Nona leitura do delta").
 
 **Depende de outra trilha**
 
@@ -748,6 +772,7 @@ Segui com estas decisões para não parar:
 
 - `servidor/src/app.ts`: cartão do CRM, dados do pedido (IP, navegador, chave) e registro das rotas. `servidor/src/b2.ts`: extensão e procedimento. Novo: `servidor/src/crm.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as 12 tabelas. `app/src/nucleo/repositorios/index.ts`: o texto do evento da mensagem. Os dois a pedido da coordenação.
+- `app/src/ambiente/cartoes-servidor.ts`, `app/src/ambiente/aprovacoes.tsx`, `app/src/components/compostos/cartoes-chat.tsx` e `app/scripts/api-tela-ligada.cjs`: o cartão do CRM na tela, pedido da coordenação. São da BE-SYNC.
 - `servidor/src/executor/linhas.ts`: descrito em "Junção com a leva 2 da fundação". É da BE-SYNC.
 - `servidor/src/executor/executor.ts`, `app/src/ambiente/loja.tsx`, `app/src/cliente/conversa.tsx`, `app/src/cliente/pendencias.tsx` e `app/scripts/s10-app-cliente.cjs`: o status da conversa, pedido da coordenação.
 - `pacotes/mcp-aberto/testes/ponta-a-ponta.test.ts`: igual ao do #64, com o segredo do sistema.
