@@ -353,6 +353,8 @@ function detectar(opcoes) {
           if (!visto) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o esmaecido cai no vazio entre as linhas: ${desc(el)}`, el)
         }
       }
+      // Widget que rola sem mostrar uma linha: o título e a ação em duas linhas mais o "Ver tudo" tomaram o lugar do conteúdo.
+      if (y && el.matches('[data-corpo-widget]') && el.clientHeight < 1.75 * px(cs(document.documentElement).fontSize)) add('corpo-sem-linha', `${el.clientHeight}px à vista de ${el.scrollHeight}px: ${desc(el)}`, el)
       // Conversa abre na última mensagem. No topo, com mais embaixo, a pessoa vê a mais antiga.
       if (y && el.matches('[data-conversa]') && el.scrollTop < 1 && el.scrollHeight - el.clientHeight > 60) add('conversa-no-topo', `abre na mensagem mais antiga: ${desc(el)}`, el)
       // A área que recua (corte sobre um texto) não puxa para cima o rodapé, o campo ou a legenda que vêm embaixo dela.
@@ -556,7 +558,8 @@ function detectar(opcoes) {
       const abaixo = rsG.some((o, j) => j !== i && o.top >= kb.bottom - 2 && o.left < kb.right - 4 && o.right > kb.left + 4)
       // Coluna lateral sticky (DuasPilhas, CCT no XL): fica parada enquanto a outra rola; o vão é de propósito.
       // Pilha da DuasPilhas: cada coluna tem a altura do que carrega; o fim da mais curta é o desenho do padrão.
-      if (!abaixo && cs(k).position !== 'sticky' && !k.hasAttribute('data-pilha')) {
+      // Rótulo de lista de definição: tem a altura dele; o valor ao lado é que pode ser longo.
+      if (!abaixo && k.tagName !== 'DT' && cs(k).position !== 'sticky' && !k.hasAttribute('data-pilha')) {
         const vizinhos = rsG.filter((o, j) => j !== i && o.top < kb.bottom && o.bottom > kb.top)
         const vao = Math.min(Math.max(kb.bottom, ...vizinhos.map((o) => o.bottom)), gbG.bottom) - kb.bottom
         if (vao > 96) add('vao', `${Math.round(vao)}px vazios sob ${desc(k)}`, k)

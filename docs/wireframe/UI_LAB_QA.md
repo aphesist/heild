@@ -67,6 +67,7 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | `dado-cru`, o "0" solto | detector | Agora também em `span`, `li`, `p` e linha flex, e não só entre blocos. Número de propósito ao lado de texto vai no seu próprio elemento |
 | `conversa-no-topo` | detector | Conversa (`data-conversa`) que abre na mensagem mais antiga, com mais embaixo |
 | `vao`, embaixo da área que rola | detector | O rodapé, o campo de escrever ou a legenda que sobe quando a área acima recua o corte e deixa um vão no fim da coluna |
+| `corpo-sem-linha` | detector | Widget que rola sem mostrar nem uma linha: título, ação e "Ver tudo" tomaram o lugar do conteúdo |
 | App do cliente | `ui-lab-qa.cjs` | Cada aba só conta com o menu do app à vista. Sem ele (não entrou, ou a sessão caiu), o caso **não conta como certo**: sai na lista "FALHA", no "Casos sem medir" do resumo, e o script termina com erro |
 
 **Esmaecido: o que a regra cobra, e por quê.** `rolagem-sem-esmaecido` vale em repouso (antes de a pessoa rolar) e com 16px ou mais escondidos.

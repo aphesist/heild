@@ -44,6 +44,10 @@ function useColunas() {
   return { ref, ...medida }
 }
 
+/** Uma linha de lista (título e detalhe) e o "Ver tudo" do rodapé, em rem: acompanham a densidade. */
+const LINHA_REM = 2.5
+const RODAPE_REM = 2
+
 /**
  * Mede quanto cada widget pede de altura, em módulos (PADRAO_DE_INTERFACE.md, 3):
  * solta o corpo do widget da altura da grade por um instante, lê a altura
@@ -53,6 +57,7 @@ function useColunas() {
  */
 function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: string) {
   const [alturas, setAlturas] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const [minimos, setMinimos] = useState<ReadonlyMap<string, number>>(() => new Map())
   const medir = useRef<() => void>(() => {})
   function medirAgora() {
     const grade = ref.current
@@ -66,6 +71,8 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
     // Com o corpo solto nada transborda, e o navegador zera a rolagem de dentro: guarda e devolve.
     const roladas = [...grade.querySelectorAll<HTMLElement>('.area-rolagem, .area-rolagem-dupla, .area-rolagem-ambos, .esmaecer-lados')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => ({ e, topo: e.scrollTop, lado: e.scrollLeft }))
     const novo = new Map<string, number>()
+    const novosMinimos = new Map<string, number>()
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
     // O recuo do corte não é altura do conteúdo: a medida é sem ele, no corpo e nas listas de dentro.
     semRecuo(grade, () => {
       for (const { corpo } of partes) {
@@ -80,6 +87,9 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
         const cabecalho = art.querySelector('header')?.offsetHeight ?? 0
         const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight + (parseFloat(getComputedStyle(corpo).marginBottom) || 0)
         novo.set(id, Math.ceil((total + VAO_PX) / MODULO_PX))
+        // Com o corpo rolando, sobra ao menos uma linha à vista entre o cabeçalho (que pode ir a duas linhas) e o "Ver tudo".
+        const linha = Math.min(corpo.offsetHeight, LINHA_REM * rem)
+        novosMinimos.set(id, Math.ceil((total - corpo.offsetHeight + linha + RODAPE_REM * rem + (parseFloat(a.rowGap) || 0) + VAO_PX) / MODULO_PX))
       }
       for (const { corpo } of partes) {
         if (!corpo) continue
@@ -89,7 +99,9 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       }
     })
     for (const { e, topo, lado } of roladas) e.scrollTo({ top: topo, left: lado, behavior: 'instant' })
-    setAlturas((ant) => (ant.size === novo.size && [...novo].every(([k, v]) => ant.get(k) === v) ? ant : novo))
+    const seMudou = (certo: ReadonlyMap<string, number>) => (ant: ReadonlyMap<string, number>) => (ant.size === certo.size && [...certo].every(([k, v]) => ant.get(k) === v) ? ant : certo)
+    setAlturas(seMudou(novo))
+    setMinimos(seMudou(novosMinimos))
   }
   // A cada render (itens, tamanhos, colunas): atualiza a medida e mede antes de pintar.
   useLayoutEffect(() => {
@@ -117,7 +129,7 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       if (quadro) cancelAnimationFrame(quadro)
     }
   }, [ref, chaveLayout])
-  return alturas
+  return { alturas, minimos }
 }
 
 /**
@@ -241,7 +253,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   )
 
   const defDe = (id: string) => catalogo.find((d) => d.id === id)!
-  const alturas = useAlturas(ref, `${colunas}`)
+  const { alturas, minimos } = useAlturas(ref, `${colunas}`)
   const mpc = modulosPorCelula(celula)
   // Colunas que a largura mínima do conteúdo pede (kanban, calendário da semana): a largura inteira só quando o conteúdo precisa.
   const colunasMinimas = new Map<string, number>()
@@ -252,9 +264,9 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   }
   // Posição explícita de cada widget: tamanho pelo conteúdo, vãos fechados pela ordem e pelo empacotamento (o mesmo no modo Organizar).
   // O arranjo só muda quando muda o que ele lê (itens, tamanhos, alturas, colunas): não refaz a cada render.
-  const assinatura = JSON.stringify([itens, colunas, mpc, [...alturas], [...colunasMinimas]])
+  const assinatura = JSON.stringify([itens, colunas, mpc, [...alturas], [...minimos], [...colunasMinimas]])
   // oxlint-disable-next-line react-hooks/exhaustive-deps
-  const posicoes = useMemo(() => arranjar(itens.map((i) => ({ ...i, def: defDe(i.id) })), colunas, { alturas, colunasMinimas, modulosPorCelula: mpc }), [assinatura])
+  const posicoes = useMemo(() => arranjar(itens.map((i) => ({ ...i, def: defDe(i.id) })), colunas, { alturas, minimos, colunasMinimas, modulosPorCelula: mpc }), [assinatura])
   const ocultos = catalogo.filter((d) => !itens.some((i) => i.id === d.id))
 
   const ordemDe = (xs: ItemGrade[]) => xs.map((x) => x.id).join('|')

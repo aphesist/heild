@@ -39,7 +39,7 @@
 
 - O tamanho escolhido (P 1×1, M 2×1, G 2×2, L 4×1, XL 4×2, em colunas × células) dá **a largura e o teto de altura**. A célula tem 156px (136px em tela baixa).
 - **A altura é a que o conteúdo pede**, medida em módulos de 4px (`--modulo-widget`, o `espaco-1`): a grade solta o corpo do widget por um instante, lê a altura natural e devolve no mesmo quadro (`useAlturas`, `grade.tsx`). O card fica com a altura do conteúdo, de no mínimo uma célula.
-- **Teto e rolagem:** passou do teto do tamanho, o corpo rola por dentro (com o esmaecido de baixo). Se passa por até meia célula (a última linha de sugestões, o rodapé de uma lista), ganha essa meia célula em vez de ser cortado.
+- **Teto e rolagem:** passou do teto do tamanho, o corpo rola por dentro (com o esmaecido de baixo). Se passa por até meia célula (a última linha de sugestões, o rodapé de uma lista), ganha essa meia célula em vez de ser cortado. Rolando, o corpo mostra ao menos uma linha: se o título e a ação vão a duas linhas (letra grande, coluna estreita), o card cresce o que faltar.
 - **Área de trabalho** (kanban, calendário) declara `linhasMaximas` (teto maior, em células) e `larguraMinima` (seção 4).
 - O conteúdo recebe o tamanho escolhido (`useTamanhoWidget()`); só na grade estreita (L e XL no celular) recebe o maior tamanho aceito que cabe na largura (o calendário abre no dia, não na semana).
 - O modo edição mostra exatamente o mesmo arranjo (sem pulo ao concluir).

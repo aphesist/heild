@@ -362,7 +362,7 @@ function FichaCampos({ p }: { p: ParamsLab }) {
         <span className="min-w-0">{textoDe(p.texto, 6)}</span>
       </label>
       <EdicaoEmLinha valor={linha} onSalvar={(v) => setLinha(v)} rotulo="Nome do processo" />
-      <Passos passos={['Dados', textoDe(p.texto, 7), 'Revisão', 'Pronto']} atual={1} />
+      <Passos passos={['Dados', textoDe(p.texto === 'numeros' ? 'longo' : p.texto, 7), 'Revisão', 'Pronto']} atual={1} />
     </div>
   )
 }

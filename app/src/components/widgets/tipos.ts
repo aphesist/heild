@@ -100,6 +100,8 @@ export interface Posicao {
 export interface Medidas {
   /** Altura que o conteúdo de cada widget pede, em módulos (sem medida, vale o teto do tamanho). */
   alturas?: ReadonlyMap<string, number>
+  /** Altura em que o corpo ainda mostra uma linha quando rola: o teto nunca fica abaixo dela. */
+  minimos?: ReadonlyMap<string, number>
   /** Colunas que a `larguraMinima` de cada widget pede nesta grade. */
   colunasMinimas?: ReadonlyMap<string, number>
   /** Módulos de uma célula (43; 38 em tela baixa). */
@@ -136,7 +138,7 @@ export function arranjar(itens: { id: string; tamanho: TamanhoWidget; def: DefWi
   const medidos = itens.map((it) => {
     const v = vao(it.tamanho, colunas, it.def, medidas.colunasMinimas?.get(it.id), mpc)
     const medida = medidas.alturas?.get(it.id)
-    const teto = medida !== undefined && medida <= v.linhas + meia ? medida : v.linhas
+    const teto = medida !== undefined && medida <= v.linhas + meia ? medida : Math.max(v.linhas, medidas.minimos?.get(it.id) ?? 0)
     const h = medida === undefined ? v.linhas : Math.max(mpc, Math.min(teto, medida))
     return { id: it.id, w: Math.min(v.colunas, colunas), h, pede: medida ?? 0 }
   })
