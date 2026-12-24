@@ -105,6 +105,8 @@ export interface Toast {
   erro?: boolean
   /** Algo que a pessoa fez não entrou: fica até ela fechar. */
   fica?: boolean
+  /** O aviso ainda está guardado no navegador, à espera de ser lido: chamar quando for (some depois da primeira vez). */
+  mostrado?: () => void
 }
 
 export interface AvisoSistema {
@@ -238,6 +240,8 @@ type Acao =
   | { t: 'toast'; toast: Toast }
   | { t: 'fecharToast'; id: string }
   | { t: 'esvaziarToasts' }
+  | { t: 'toastMostrado'; id: string }
+  | { t: 'largarToastsGuardados' }
   | { t: 'avisar'; aviso: AvisoSistema }
   | { t: 'ler'; id: string; usuario: string }
   | { t: 'lerTodos'; usuario: string }
@@ -291,6 +295,10 @@ function reduzirVolatil(s: Volatil, a: Acao): Volatil {
       return { ...s, toasts: s.toasts.filter((x) => x.id !== a.id) }
     case 'esvaziarToasts':
       return s.toasts.length ? { ...s, toasts: [] } : s
+    case 'toastMostrado':
+      return { ...s, toasts: s.toasts.map((x) => (x.id === a.id ? { ...x, mostrado: undefined } : x)) }
+    case 'largarToastsGuardados':
+      return s.toasts.some((x) => x.mostrado) ? { ...s, toasts: s.toasts.filter((x) => !x.mostrado) } : s
     case 'digitando': {
       const d = { ...s.digitando }
       if (a.quem) d[a.conversa] = a.quem
@@ -518,8 +526,12 @@ interface Loja {
   toastDesfazer: (texto: string, desfazer: () => void) => void
   /** Toast de erro (permissão negada, regra de negócio). */
   /** `fica`: até a pessoa fechar. */
-  toastErro: (texto: string, fica?: boolean) => void
+  toastErro: (texto: string, fica?: boolean, mostrado?: () => void) => void
   fecharToast: (id: string) => void
+  /** A pessoa teve tempo de ler: o aviso deixa de estar guardado no navegador. */
+  toastMostrado: (id: string) => void
+  /** A tela dos avisos saiu: os que ninguém leu continuam guardados e voltam na próxima, e não ficam aqui em dobro. */
+  largarToastsGuardados: () => void
   avisar: (a: Omit<AvisoSistema, 'id' | 'quando' | 'lidoPor'>) => void
   ler: (id: string, usuario: string) => void
   lerTodos: (usuario: string) => void
@@ -591,7 +603,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const [volatil, despacharVolatil] = useReducer(reduzirVolatil, { toasts: [], digitando: {} })
   const { restaurar } = useBanco()
 
-  const toast = useCallback((texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast, extra?: Pick<Toast, 'acao' | 'erro' | 'fica'>) => {
+  const toast = useCallback((texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast, extra?: Pick<Toast, 'acao' | 'erro' | 'fica' | 'mostrado'>) => {
     const id = novoId('t')
     despacharVolatil({ t: 'toast', toast: { id, texto, destino, rotuloDestino, quem, em: Date.now(), ...extra } })
     // Quem traz pessoa (integrante, cliente) ou um desfazer fica um pouco mais: é para ler.
@@ -603,14 +615,18 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const quemEsta = useSessaoBruta()?.usuario?.id ?? null
   const quemEstava = useRef(quemEsta)
   useEffect(() => {
-    if (quemEstava.current && quemEstava.current !== quemEsta) despacharVolatil({ t: 'esvaziarToasts' })
+    if (quemEstava.current && quemEstava.current !== quemEsta) {
+      despacharVolatil({ t: 'esvaziarToasts' })
+      // O que a pessoa anterior não leu volta a esperar por ela.
+      if (banco.temOuvinte) banco.aoTerOuvinte?.()
+    }
     quemEstava.current = quemEsta
   }, [quemEsta])
 
   /** Toda ação passa por aqui: o que é de tela fica no estado; o resto vira escrita no banco (com permissão e evento). */
   const despachar = useCallback(
     (a: Acao) => {
-      if (a.t === 'toast' || a.t === 'fecharToast' || a.t === 'esvaziarToasts' || a.t === 'digitando') return despacharVolatil(a)
+      if (a.t === 'toast' || a.t === 'fecharToast' || a.t === 'esvaziarToasts' || a.t === 'toastMostrado' || a.t === 'largarToastsGuardados' || a.t === 'digitando') return despacharVolatil(a)
       try {
         aplicar(a)
       } catch (e) {
@@ -907,8 +923,17 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
             },
           },
         }),
-      toastErro: (texto, fica) => toast(texto, undefined, undefined, undefined, { erro: true, fica }),
-      fecharToast: (id) => despachar({ t: 'fecharToast', id }),
+      toastErro: (texto, fica, mostrado) => toast(texto, undefined, undefined, undefined, { erro: true, fica, mostrado }),
+      fecharToast: (id) => {
+        // Quem fecha, leu.
+        volatil.toasts.find((x) => x.id === id)?.mostrado?.()
+        despachar({ t: 'fecharToast', id })
+      },
+      toastMostrado: (id) => {
+        volatil.toasts.find((x) => x.id === id)?.mostrado?.()
+        despachar({ t: 'toastMostrado', id })
+      },
+      largarToastsGuardados: () => despachar({ t: 'largarToastsGuardados' }),
       avisar: (a) => despachar({ t: 'avisar', aviso: { ...a, id: novoId('av'), quando: hora(), lidoPor: [] } }),
       ler: (id, usuario) => despachar({ t: 'ler', id, usuario }),
       lerTodos: (usuario) => despachar({ t: 'lerTodos', usuario }),
@@ -1000,6 +1025,8 @@ export function useLoja(): Loja {
     toastDesfazer: nada,
     toastErro: nada,
     fecharToast: nada,
+    toastMostrado: nada,
+    largarToastsGuardados: nada,
     avisar: nada,
     ler: nada,
     lerTodos: nada,

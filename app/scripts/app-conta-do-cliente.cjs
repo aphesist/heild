@@ -11,6 +11,7 @@ const FALTA = {
   'linhas FORA_DO_APP_CLIENTE': 'a linha do tempo (#68)',
   'linhas FORA_DO_APP_CLIENTE mensagem_integrante': 'a demonstração faz pelo escritório: o cartão no chat do integrante',
   'linhas FORA_DO_APP_CLIENTE item_fila': 'a demonstração faz pelo escritório: a fila do integrante',
+  'tarefa.iniciar NEGADO': 'o avulso autorizado começa o pedido: é da ferramenta do serviço avulso, que confere o sócio (#68)',
   'tela.lembrar NEGADO fin': 'a contestação da cobrança, estado de tela do Financeiro (#64)',
 }
 
@@ -110,6 +111,9 @@ async function conferirContaDoCliente(p, ok) {
   ok(doCliente > 50, `as escritas do app foram conferidas com a conta do cliente (${doCliente}; sem empresa aberta, ${semEmpresa})`)
   const novas = [...vistas.keys()].filter((k) => !FALTA[k])
   ok(!novas.length, `com a conta do cliente, só é recusado o que está na lista do que falta${novas.length ? `: ${novas.join(' | ')}` : ''}`)
+  // Responder a pendência também faz a tarefa andar, e isso ela pode: só o avulso fica de fora.
+  const inicios = vistas.get('tarefa.iniciar NEGADO')?.n
+  ok(inicios === 1, `só o avulso autorizado deixa de começar com a conta do cliente (${inicios ?? 0})`)
   const sobra = Object.keys(FALTA).filter((k) => !vistas.has(k))
   ok(!sobra.length, `e a lista não tem sobra${sobra.length ? `: ${sobra.join(' | ')}` : ''}`)
 }

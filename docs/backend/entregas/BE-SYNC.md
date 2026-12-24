@@ -296,7 +296,7 @@ Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi edit
 
 Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta, a tarefa principal). A linha nova de tabela que diz o cliente leva o dela: a ligação só responde pela que não diz, como a mensagem. A resposta só leva as linhas que ela pode ler.
 
-- O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e só faz andar a que espera por ela ou o próprio pedido que não começou. `tarefa.iniciar` tinha saído do app do cliente no #86, por engano meu ("a tela nunca usou"): voltou com esse limite no servidor.
+- O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e só faz andar a que espera por ela, nunca a arquivada. `tarefa.iniciar` tinha saído do app do cliente no #86, por engano meu ("a tela nunca usou"): voltou com esse limite no servidor.
 - Registro novo tem de dizer que é da empresa dela.
 - `validar_apenas` passa pela mesma conferência, a do cliente e a do cartão: antes respondia "validado" para o que seria recusado.
 
@@ -550,7 +550,7 @@ No mesmo teste apareceu outro defeito. Quando a leitura cruzava com a desativaç
 
 **A recusa fica guardada junto da fila até ser mostrada.** Ela só existia na memória da página, e recarregar a calava.
 
-- Só sai do navegador depois de 2 segundos na tela. Se a página fecha antes, a próxima a mostra.
+- Só sai do navegador depois de mostrada: 2 segundos à vista, ou fechada pela pessoa. A que espera atrás de outra continua guardada. Se a página fecha antes, a próxima a mostra.
 - Aparece mesmo com a escrita seguinte presa, e diz as duas coisas: o que não foi gravado e que o resto está guardado.
 - Se o escritório não abre, ela espera a tela abrir.
 - É de quem escreveu: outra pessoa no mesmo navegador não a lê.
@@ -577,33 +577,40 @@ O que o aviso diz:
 
 - **Qual escrita não entrou.** A primeira ficava presa, a pessoa fazia outra, que gravava, e lia só o motivo da recusa: podia repetir a errada. Agora lê "Era a tarefa X". Com vários motivos, cada um traz as suas escritas. As de nome igual são contadas ("a mensagem ok (2 vezes)"), e acima de três nomes vai o número das demais.
 - **No lote, o item que ficou de fora,** e não a primeira linha, que entrou. Um bloco recusado inteiro diz quantos itens levava ("um lote de 50 itens").
+- **O lote com muitos itens pulados também avisa** (impedimento da leitura do `37274018`). O servidor anulava o retorno acima de 2000 caracteres, e era por ele que a tela sabia o que tinha sido pulado: a partir de 12 itens a pessoa lia "50 confirmados", e eles voltavam a pendente, calados. Agora o que foi pulado sai sempre, à parte do corte: cada item com um código, e o texto de cada motivo uma vez (`recusados`, `motivos`). Acima de 100, a resposta diz quantos ficaram fora da lista, e a tela também. O retorno cortado vem marcado (`cortado: true`), nunca vazio.
+- **"Enviando 50 itens para confirmar",** no lugar de "50 confirmados", quando há servidor: quem sabe quantos entraram é ele. No modo local continua "confirmados".
+- **O item sem sugestão, ou que não está mais lá,** saía do lote sem uma palavra. Agora conta entre os pulados, com o motivo (`confirmar_lote`, combinado com a BE-E7A).
 - **"Pode ter sido gravado ou não".** A escrita já tinha ido, a resposta se perdeu, e a sessão ou a conta caiu antes da repetição: o aviso dizia que não gravou. Agora pede para conferir antes de refazer.
 
 Quem lê, e quando:
 
 - **O aviso de erro aparece inteiro.** Era cortado em duas linhas. O do que não foi gravado fica até a pessoa fechar, mesmo com outros chegando. A permissão negada e o "está guardado" continuam saindo sozinhos: não há nada a refazer.
+- **O texto comprido rola dentro do aviso,** com o esmaecido, e o botão de fechar fica sempre à vista, também no app do cliente. Aparecem três avisos, ou um no celular. Havendo mais dos que ficam, "Mais N avisos" abre a lista.
 - **Só há aviso com alguém na tela.** Quem ouve os avisos é o componente que os mostra, e ele só existe com uma pessoa dentro. A tela de entrada os gastava sem mostrar.
 - **O aviso não passa para quem entra depois no mesmo navegador,** nem o que chegou durante a troca, nem o que ficou aberto na tela.
 
 O que ainda não foi gravado:
 
-- **Recarregar, ou fechar a aba e entrar de novo, com a escrita ainda no servidor não a tira da tela.** A fila guarda como ficaram as linhas (até 20 mil caracteres por escrita), a tela aberta as mostra de novo, e a pessoa lê que a gravação ainda está terminando ou que o servidor não respondeu. Vale por qualquer caminho que traga a fila da página anterior, mesmo com a trava dela presa por alguns segundos. Onde o servidor já tem versão mais nova, vale a dele.
+- **Recarregar, ou fechar a aba e entrar de novo, com a escrita ainda no servidor não a tira da tela.** A fila guarda como ficaram as linhas (até 20 mil caracteres por escrita), a tela aberta as mostra de novo, e a pessoa lê que a gravação ainda está terminando ou que o servidor não respondeu. Vale por qualquer caminho que traga a fila da página anterior, por mais que a trava dela demore a soltar: a tela tenta em 0,5, 1, 2 e 4 segundos, e depois a cada 3, enquanto houver fila guardada. Onde o servidor já tem versão mais nova, vale a dele.
 - **Restauração que não deu certo não apaga o que estava por mandar.** As filas só são esquecidas depois do 200.
 
 O app do cliente:
 
 - **Quem usa o app lê o que não entrou,** num aviso próprio, dentro da moldura e acima do menu. Fica até fechar. Os avisos da loja são do escritório e continuam fora dele. O erro das aprovações do BPO sai pelo mesmo lugar; antes, também se perdia.
 - **O aviso é da pessoa, pelo nome da ficha.** Todas as escritas do app eram tidas como da mesma conta.
-- **O que o cliente manda volta a fazer a tarefa andar.** Desde o #86 ele mandava o documento, preenchia o formulário ou dava ciência, o app dizia "recebido", e a tarefa seguia "aguardando o cliente". A recusa era calada, e nenhum teste via. O servidor aceita só a tarefa que espera por ele e o pedido dele que ainda não começou.
-- **Proposta, para a junção do #67:** quando o cliente escreve, o app tenta mudar o status da conversa (`conversa.atualizar`), que nunca foi dele. A mensagem entra e o status não anda; já era assim no `wireframe`. A recomendação é o servidor mudar o status como efeito da mensagem que chega, sem abrir a ferramenta. Aceito pela coordenação; fica com a BE-E6.
+- **O que o cliente manda volta a fazer a tarefa andar.** Desde o #86 ele mandava o documento, preenchia o formulário ou dava ciência, o app dizia "recebido", e a tarefa seguia "aguardando o cliente". A recusa era calada, e nenhum teste via. O servidor aceita só a tarefa que espera por ele, e não a arquivada.
+- **Quem começa um pedido é o escritório.** O servidor deixava qualquer contato da empresa começar o pedido de outro, e isso não é o desejado: a tela só começa o avulso autorizado, e só oferece o botão ao sócio. O banco ainda não diz quem é sócio nem quem abriu o pedido (o contato chega com o #67). Até lá a conta do cliente não começa nenhum. Autorizar o avulso passa a ser a ferramenta do #68, que confere o sócio.
+- **Proposta, para a junção do #67:** quando o cliente escreve, o app tenta mudar o status da conversa (`conversa.atualizar`), que nunca foi dele. Hoje, com o acesso do escritório, a mensagem entra. **Com a conta do cliente, a mensagem em conversa que já existe é recusada inteira,** porque vai no mesmo pedido que a mudança da conversa: é a primeira das recusas esperadas do roteiro, e é o que ele mais precisa fazer. A ferramenta que resolve é `conversa.escrever_no_app` (#68). A recomendação é o servidor mudar o status como efeito da mensagem que chega, sem abrir a ferramenta. Aceito pela coordenação; fica com a BE-E6.
 
 **O que o #86 fechou ao app do cliente, conferido um a um.** No modo api o app grava com o acesso do escritório: ainda não há login do cliente, e o roteiro não via o que o servidor recusaria a ele. O roteiro `app-conta-do-cliente.cjs` (novo, só no modo api) repete o `s10-app-cliente` e confere cada escrita do app com o token da empresa dele, por `validar_apenas`. Recusa fora da lista do que falta falha, e item da lista que passou a entrar também.
 
 | O que foi fechado | O app chama? | O que a pessoa via, e o escritório | Agora |
 |---|---|---|---|
-| `tarefa.iniciar` | Sim, ao responder a pendência e ao autorizar o avulso | "Recebido", e a tarefa parada em "aguardando o cliente" | Aberta de novo, com limite no servidor |
+| `tarefa.iniciar`, ao responder a pendência | Sim | "Recebido", e a tarefa parada em "aguardando o cliente" | Aberta de novo, só para o que espera por ela |
+| `tarefa.iniciar`, ao autorizar o avulso | Sim, só o sócio | Só com login próprio: autorizado, e o pedido sem começar | Fechada até a ferramenta do serviço avulso (#68) |
+| Escrever em conversa que já existe (a mensagem e a conversa no mesmo pedido) | Sim, é o principal | Só com login próprio: a mensagem é recusada inteira | Fechada até `conversa.escrever_no_app` (#68) |
 | `tarefa.concluir`, só o que espera por ela | Sim ("já fiz" e a resposta ao simulado) | Nenhuma recusa na resposta ao simulado; o "já fiz" parte da tarefa que espera por ela, e não está no roteiro | Igual |
-| Campos da tarefa que são do escritório | Não os muda | Nada | Igual |
+| Campos da tarefa que são do escritório | Sim, na agenda: remarcar muda o título e o prazo, e cancelar conclui a tarefa. O roteiro não passa por ali | Só com login próprio: os dois dão 403, e a tela diz que remarcou ou cancelou | Fica fechado. A agenda não tem ferramenta: com login próprio, a tela a esconde |
 | Tarefa que ela não lê | Sim: a resposta ia em duas chamadas, e na segunda a tarefa já tinha andado | Só com login próprio: "não é da sua empresa" depois de responder | Corrigido: os campos vão antes da mudança de status |
 | Mensagem ligada a conversa que não é dela | Sim: a conversa nova ia no mesmo pedido da primeira mensagem, e o servidor não a achava | Só com login próprio: a conversa nova não abria | Corrigido: vale a que nasce no mesmo pedido |
 | Estado de tela que não é `s10:` | Sim: contestar a cobrança grava `fin.faturas.*`, do Financeiro | Só com login próprio: a régua não pausaria | Fica fechado; precisa de ferramenta do Financeiro (#64) |
@@ -615,11 +622,12 @@ O app do cliente:
 - **As escritas que nunca foram abertas a ele,** nem antes do #86: a mensagem que atualiza a conversa (`conversa.atualizar`, #67), o registro de que viu ou baixou o documento e a linha do tempo (#68), a contestação da cobrança (#64).
 - **O que a demonstração faz pelo escritório de dentro do app** (`mensagem_integrante`, `item_fila`): sai do app ou passa ao servidor.
 - **A pessoa da conversa:** o cliente recebe a conversa sem a ficha do escritório, e o app abria em branco (achado da BE-E2). Corrigido na montagem da conversa. Falta a projeção dizer de quem é cada conversa: sem o nome, quem não é sócio não vê a própria.
+- **O cabeçalho das conversas dos colegas.** Hoje, com login próprio, ele chega (setor, pessoa, status, canal, hora), e o texto não. As mensagens da própria pessoa também não chegam: a Conversa abriria vazia. O recorte por pessoa entra depois do #67 e do #68.
 - **A leitura:** a conta do cliente não recebe o estado de tela dele (`s10:`: recibos, links, preferências), e a resposta da escrita não traz a linha que ele não lê. A tela volta por um instante ao valor anterior, até a leitura seguinte: a tarefa respondida e o link revogado reaparecem.
 - **Todas as portas antigas:** com login próprio, o #68 recusa tudo o que vai por `/v1/operacoes`, mesmo o que hoje passa na conferência acima. A troca de cada escrita pela ferramenta do módulo dono é a entrega seguinte, "app do cliente com a conta do cliente".
 - **O limite de 60 chamadas por minuto** da conta do cliente: o roteiro, mais rápido do que uma pessoa, passa dele. Conferir com o uso real.
 
-Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a tarefa que anda, nos dois modos; só no modo api, a recusa lida e a prova pelo escritório depois do documento, do formulário e da ciência), `app-conta-do-cliente.cjs` e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
+Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a tarefa que anda, nos dois modos; só no modo api, a recusa lida e a prova pelo escritório depois do documento, do formulário e da ciência), `app-conta-do-cliente.cjs` e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Depois da leitura do `37274018` entraram o 20 (trava presa por 5 e 9 segundos), o 21 (dois avisos no celular), o 22 (avisos compridos e muitos, em três tamanhos de tela) e o 23 (o lote contra o servidor de verdade). O lote também está em `timesheet-tela-envio.test.ts`, com 12, 25 e 50 pulados. Todos falham no código do `37274018`. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
 
 **Bancada:** `suite-tela.cjs` recria o banco da faixa (`heild_tela_N`, só esses) quando as migrações aplicadas nele não são o começo das que estão na pasta: era de outro branch.
 
@@ -627,6 +635,8 @@ Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.te
 
 **Fica para depois:**
 
+- Editar uma tarefa manda os campos e depois o status (`loja.tsx`, caso `tarefa`): se o status for recusado, os campos já ficaram. Visto na leitura do código, não provocado.
+- `valeNoDia` (`telas/timesheet/dados.ts`) ignora o vínculo com setor que só começa no futuro: a tela o trata como valendo hoje.
 - Com o banco só para leitura, a fila descarta as escritas uma a uma, com aviso, em vez de esperar.
 - Resposta 4xx sem código que nunca passa segura a fila para sempre.
 - Armazenamento quase cheio: a marca de "já mandada" pode não ser guardada, e uma escrita que gravou vira "não foi gravado".

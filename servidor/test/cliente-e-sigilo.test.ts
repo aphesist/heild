@@ -62,23 +62,26 @@ describe('a pessoa do cliente', () => {
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   })
 
-  it('faz andar o que esperava por ela e o próprio pedido que não começou, e só isso', async () => {
+  it('faz andar só o que esperava por ela, e nunca a arquivada', async () => {
     // Cópias de um pedido do c1, cada uma num ponto do caminho.
-    const nova = (id: string, status: string, origem: string) =>
-      banco()`insert into tarefa select (jsonb_populate_record(t, ${banco().json({ id, status, origem, titulo: id })})).* from tarefa t where escritorio_id = ${ESC} and id = 't10'`
+    const nova = (id: string, status: string, origem: string, arquivado_em: string | null) =>
+      banco()`insert into tarefa select (jsonb_populate_record(t, ${banco().json({ id, status, origem, titulo: id, arquivado_em })})).* from tarefa t where escritorio_id = ${ESC} and id = 't10'`
     const casos = [
       ['tk-espera', 'aguardando_cliente', 'obrigacao', 200],
-      ['tk-pedido', 'a_fazer', 'pedido_cliente', 200],
+      ['tk-arquivada', 'aguardando_cliente', 'obrigacao', 403],
+      // Quem começa o pedido é o escritório: qualquer contato da empresa começaria o do colega.
+      ['tk-pedido', 'a_fazer', 'pedido_cliente', 403],
       ['tk-revisao', 'em_revisao', 'pedido_cliente', 403],
       ['tk-feita', 'concluida', 'pedido_cliente', 403],
     ] as const
     for (const [id, status, origem, esperado] of casos)
       for (const porta of ['ferramenta', 'operacao']) {
         const alvo = `${id}-${porta}`
-        await nova(alvo, status, origem)
+        await nova(alvo, status, origem, id === 'tk-arquivada' ? '2026-11-01T12:00:00Z' : null)
         const r = porta === 'ferramenta' ? await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: alvo }) : await op(c1, 'tarefas.mudarStatus', alvo, 'em_andamento')
         expect(r.status, `${alvo}: ${JSON.stringify(r.corpo)}`).toBe(esperado)
         expect((await linhaDe('tarefa', alvo)).status, alvo).toBe(esperado === 200 ? 'em_andamento' : status)
+        if (id === 'tk-arquivada') expect((await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: alvo })).corpo.codigo).toBe('NEGADO')
       }
   })
 

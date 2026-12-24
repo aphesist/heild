@@ -39,6 +39,15 @@ export function recusaParaPessoa(json: Record<string, unknown> | undefined, oque
   return { pessoa: !mensagem || SO_NO_CONSOLE.has(codigo) ? 'O servidor não aceitou esta ação.' : mensagem }
 }
 
+/** O que o lote pulou. O servidor manda o texto de cada motivo uma vez, e os que não couberam na lista vêm só contados. */
+export function puladosDoLote(dados: unknown): { item_id?: string; motivo: string }[] {
+  const d = (dados ?? {}) as { recusados?: { item_id?: string; codigo?: string; encerrado?: boolean }[]; motivos?: Record<string, string>; recusados_a_mais?: number }
+  return [
+    ...(d.recusados ?? []).filter((x) => !x.encerrado).map((x) => ({ item_id: x.item_id, motivo: d.motivos?.[x.codigo ?? ''] ?? 'O servidor não aceitou este item.' })),
+    ...Array.from({ length: d.recusados_a_mais ?? 0 }, () => ({ motivo: 'Outros itens do lote não entraram: confira a lista.' })),
+  ]
+}
+
 /**
  * Um motivo e, se ele não diz, quais eram as escritas: a pessoa pode já ter feito outra, que gravou. As de nome
  * igual são contadas, e as que não têm nome entram no total.

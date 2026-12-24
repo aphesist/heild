@@ -431,7 +431,7 @@ let pagina = null
   let soltarLeitura
   const presa = new Promise((r) => (soltarLeitura = r))
   let naEspera = 0
-  await fecharRecusa()
+  ok(await fecharRecusa(), 'e o aviso da recusa de sistema também se fecha')
   await p.route(/\/v1\/ferramentas\/evento\.listar$/, async (rota) => {
     naEspera++
     await presa

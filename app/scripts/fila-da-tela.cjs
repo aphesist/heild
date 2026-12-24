@@ -65,7 +65,8 @@ const { randomUUID } = require('crypto')
   const mostra = async (p, texto, ms = 15000) => {
     const alvo = p.getByText(texto).filter({ visible: true }).first()
     if (!(await alvo.waitFor({ timeout: ms }).then(() => true, () => false))) return false
-    return alvo.evaluate((e) => !e.closest('[aria-label="Notificações"][aria-live]') || (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1)).catch(() => true)
+    // Se a medição falha (o aviso saiu no meio), ninguém provou que dava para ler.
+    return alvo.evaluate((e) => !e.closest('[aria-label="Notificações"][aria-live]') || (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1), null, { timeout: 2000 }).catch(() => false)
   }
   const naTela = (p, texto) => p.locator('[aria-label="Notificações"][aria-live]').getByText(texto).filter({ visible: true }).count()
   /** A mensagem na conversa (o aviso também cita o texto dela). */
@@ -631,6 +632,129 @@ const { randomUUID } = require('crypto')
     presa = false
     ok(await ate(() => gravou(texto), 70000), 'e entra quando a rede volta')
     await q.context().close()
+  }
+
+  /* ---------- 20. A trava da página anterior demora a soltar, e a pessoa não mexe em nada ---------- */
+  if (caso(20))
+    for (const [quanto, ms] of [['5 s', 5000], ['9 s', 9000]]) {
+      const p = await abrir(/Ana Souza/)
+      const [presa, recusada] = [`Trava longa ${marca()}`, `Recusada na trava ${marca()}`]
+      let solta = false
+      await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (comChave(rota, recusada) ? rota.fulfill(recusado('Este canal é só de leitura')) : !solta && comChave(rota, presa) ? rota.abort() : rota.fallback()))
+      // Sem a releitura, a recusa fica guardada sem ter sido lida.
+      await p.route(/\/v1\/sincronizar/, (rota) => (solta || !lendo ? rota.fallback() : undefined))
+      let lendo = true
+      await dizer(p, recusada)
+      await dizer(p, presa)
+      ok((await ate(async () => (await recusas(p)).length === 1)) && (await guardadas(p)).some((x) => x.includes(presa)), `${quanto}: uma recusa sem ler e uma escrita por mandar, guardadas`)
+      const segura = await p.context().newPage()
+      await segura.goto(`${base}favicon.svg`)
+      const aba = await p.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('heild:fila-api:')).split(':').at(-1))
+      await segura.evaluate(([nome, ms]) => void navigator.locks.request(nome, () => new Promise((r) => setTimeout(r, ms))), [`heild:aba:${aba}`, ms])
+      await p.bringToFront()
+      lendo = false
+      await p.reload()
+      await pronto(p)
+      ok(await ate(async () => (await naConversa(p, presa)) === 1, ms + 8000), `trava presa ${quanto}: a mensagem que não foi volta para a tela`)
+      ok(await mostra(p, new RegExp(`Não foi gravado: Este canal é só de leitura\\. Era a mensagem ${recusada}`), 8000), `trava presa ${quanto}: e a pessoa lê o que foi recusado`)
+      solta = true
+      ok(await ate(() => gravou(presa), 40000), `trava presa ${quanto}: e a que faltava é gravada`)
+      await p.context().close()
+    }
+
+  /* ---------- 21. No celular aparece um aviso por vez: o que esperava atrás não se perde ---------- */
+  const avisosNaTela = (p) => p.locator('[aria-label="Notificações"][aria-live]')
+  /** Dentro da janela, inteiro: é o que a pessoa consegue tocar. */
+  const aVista = async (p, alvo) => {
+    const [c, v] = [await alvo.boundingBox({ timeout: 3000 }).catch(() => null), p.viewportSize()]
+    return !!c && c.x >= 0 && c.y >= 0 && c.x + c.width <= v.width && c.y + c.height <= v.height
+  }
+  if (caso(21)) {
+    const p = await abrir(/Ana Souza/)
+    await p.setViewportSize({ width: 390, height: 844 })
+    const textos = [`Primeira recusada ${marca()}`, `Segunda recusada ${marca()}`]
+    const motivos = ['Este canal é só de leitura', 'Você saiu deste canal']
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => {
+      const i = textos.findIndex((t) => comChave(rota, t))
+      return i < 0 ? rota.fallback() : rota.fulfill(recusado(motivos[i]))
+    })
+    // Dois avisos, a segunda enquanto a primeira ainda não teve os 2 s na tela.
+    await dizer(p, textos[0])
+    ok(await mostra(p, new RegExp(motivos[0])), 'no celular, a primeira recusa aparece')
+    await dizer(p, textos[1])
+    ok(await mostra(p, new RegExp(motivos[1])), 'a segunda aparece por cima')
+    ok((await ate(async () => (await naTela(p, new RegExp(motivos[0]))) === 0, 3000)) && (await mostra(p, /^Mais 1 aviso$/, 3000)), 'e a conta diz que há mais 1')
+    await p.waitForTimeout(3000)
+    const sobrou = await recusas(p)
+    ok(sobrou.length <= 1 && !sobrou.some((x) => x.includes(motivos[1])), `a que foi lida saiu do navegador (${sobrou.length})`)
+    await p.screenshot({ path: `${out}/avisos-celular.png` })
+    if (sobrou.length) {
+      await p.reload()
+      ok(await mostra(p, new RegExp(motivos[0]), 30000), 'recarregou sem fechar: a que esperava atrás aparece')
+      ok(await ate(async () => (await recusas(p)).length === 0, 6000), 'e só então sai do navegador')
+    } else ok(false, 'a que esperava atrás continua guardada: ninguém a leu')
+    await p.context().close()
+  }
+
+  /* ---------- 22. Aviso comprido e muitos avisos: o botão de fechar fica sempre ao alcance ---------- */
+  if (caso(22))
+    for (const [onde, largura, altura, cabem] of [['computador', 1440, 900, 3], ['celular', 390, 844, 1], ['celular deitado', 844, 390, 1]]) {
+      const p = await abrir(/Ana Souza/)
+      const motivo = 'Este motivo é comprido de propósito, para passar da altura da tela. '.repeat(40)
+      const quantos = 5
+      const textos = Array.from({ length: quantos }, (_, i) => `Comprida ${i} ${marca()}`)
+      await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (textos.some((t) => comChave(rota, t)) ? rota.fulfill(recusado(motivo)) : rota.fallback()))
+      for (const [i, t] of textos.entries()) {
+        await dizer(p, t)
+        ok(await ate(async () => (await avisosNaTela(p).getByRole('button', { name: 'Fechar notificação' }).count()) >= Math.min(i + 1, cabem) && (await naConversa(p, t)) === 0), `${onde}: o aviso ${i + 1} chegou`)
+        await p.waitForTimeout(600)
+      }
+      await p.setViewportSize({ width: largura, height: altura })
+      await p.waitForTimeout(800)
+      const fechar = avisosNaTela(p).getByRole('button', { name: 'Fechar notificação' })
+      const todosAVista = async () => (await Promise.all((await fechar.all()).map((b) => aVista(p, b)))).every(Boolean)
+      ok((await fechar.count()) === cabem && (await todosAVista()), `${onde}: ${cabem} à vista, e dá para fechar cada um (${await fechar.count()})`)
+      const mais = avisosNaTela(p).getByRole('button', { name: new RegExp(`^Mais ${quantos - cabem} avisos$`) })
+      ok((await mais.count()) === 1 && (await aVista(p, mais)), `${onde}: e a conta do resto está à vista`)
+      const texto = avisosNaTela(p).locator('[data-area-rolagem]').last()
+      ok(await texto.evaluate((e) => e.scrollHeight > e.clientHeight + 1 && (e.scrollTo(0, e.scrollHeight), e.scrollTop > 0)), `${onde}: o texto comprido rola até o fim`)
+      await p.screenshot({ path: `${out}/avisos-compridos-${largura}.png` })
+      await mais.click()
+      await p.waitForTimeout(600)
+      ok((await fechar.count()) === quantos, `${onde}: a conta abre a lista com todos (${await fechar.count()})`)
+      await fechar.first().scrollIntoViewIfNeeded()
+      ok((await aVista(p, fechar.first())) && (await aVista(p, avisosNaTela(p).getByRole('button', { name: 'Mostrar menos' }))), `${onde}: na lista, o primeiro se fecha e a lista se recolhe`)
+      await p.screenshot({ path: `${out}/avisos-lista-${largura}.png` })
+      for (let i = quantos; i > 0; i--) {
+        await fechar.last().click()
+        await ate(async () => (await fechar.count()) <= Math.max(i - 1, 0), 3000)
+      }
+      ok((await fechar.count()) === 0 && (await recusas(p)).length === 0, `${onde}: fechados todos, nada fica guardado`)
+      await p.context().close()
+    }
+
+  /* ---------- 23. O lote do tempo, com o servidor de verdade pulando a maior parte ---------- */
+  if (caso(23)) {
+    // Doze itens por cima de uma hora já confirmada, que a tela ainda não sabe que está lá.
+    const m = marca()
+    const [{ escritorio_id: esc }] = await sql`select escritorio_id from usuario where id = 'u3'`
+    const as = (h) => `2026-11-17T${h}:00-03:00`
+    for (let i = 0; i < 12; i++)
+      await sql`insert into item_confirmacao ${sql({ escritorio_id: esc, id: `ic-lote-${m}-${randomUUID()}`, usuario_id: 'u3', setor_id: 'fiscal', dia: '2026-11-17', inicio: as('04:00'), fim: as('05:00'), tipo: 'sessao_longa', texto: `Item do lote ${i}`, pista: 'x', sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', minutos: 60 }, situacao: 'marcado', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })}`
+    const p = await abrir(/Ana Souza/, `${base}#/timesheet/confirmacoes`)
+    const confirmar = p.getByRole('button', { name: 'Confirmar tudo marcado' })
+    await confirmar.waitFor({ timeout: 20000 })
+    const marcados = Number((await p.getByText(/^\d+ marcados com a sugestão$/).innerText()).split(' ')[0])
+    ok(marcados >= 12, `há um lote para confirmar (${marcados})`)
+    await sql`insert into sessao_trabalho ${sql({ escritorio_id: esc, id: `ss-lote-${m}`, ator_tipo: 'pessoa', ator_id: 'u3', usuario_dono_id: 'u3', cliente_id: 'c3', setor_id: 'fiscal', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', inicio: as('04:00'), fim: as('05:00'), origem: 'confirmacao', confianca: 'confirmada', pacote: 'contabil' })}`
+    await anotarAvisos(p)
+    await confirmar.click()
+    ok(await mostra(p, new RegExp(`^Enviando ${marcados} itens para confirmar$`), 3000), 'antes da resposta, a tela diz que está enviando, e não que confirmou')
+    ok((await avisosNaTela(p).getByText(/confirmados?$/).count()) === 0, 'e ninguém lê "N confirmados"')
+    ok(await mostra(p, /Não foi gravado: .*hora confirmada.* e mais 9\./), 'a pessoa lê que os doze não entraram, e por quê')
+    await p.screenshot({ path: `${out}/lote-pulado.png` })
+    ok(await ate(async () => (await sql`select 1 from item_confirmacao where id like ${`ic-lote-${m}-%`} and situacao = 'marcado'`).length === 12), 'e eles continuam à espera')
+    await p.context().close()
   }
 
   await b.close()

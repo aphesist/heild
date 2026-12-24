@@ -42,9 +42,12 @@ const { chromium } = require('playwright');
   ok(await tem(/Recebido. Protocolo/), 'A20 envio gera protocolo');
   ok(await ate(/precisamos de 10\/2026/, 1600), 'A26 integrante devolve o arquivo errado com o motivo'); await shot('devolvido');
   await p.locator('section', { hasText: 'Extrato bancário de outubro' }).getByRole('button', { name: /Enviar de novo/ }).click(); await espera(300);
+  // Conferida antes: sem isso, um seletor que nunca casa passaria por tarefa que andou.
+  const esperaPeloExtrato = p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' });
+  const esperava = await esperaPeloExtrato.count();
   await p.getByRole('button', { name: 'extrato-itau-outubro.pdf' }).click(); await p.getByRole('button', { name: /Enviar 1 arquivo/ }).click();
   ok(await ate(/Enviados por você/, 1600), 'A20 reenvio conferido vai para "Enviados por você"');
-  ok(await p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' }).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), 'A20 a tarefa anda: o que foi recebido não espera mais pelo cliente');
+  ok(esperava === 1 && (await esperaPeloExtrato.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)), `A20 a tarefa anda: o que foi recebido não espera mais pelo cliente (antes, ${esperava})`);
   await p.getByRole('button', { name: 'Recibo' }).first().click(); await espera(300);
   ok(await tem(/Impressão digital/), 'A25 recibo com protocolo e hash'); await shot('recibo');
   await p.keyboard.press('Escape'); await espera(200);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { cn } from '@/lib/utils'
+import { useAvisoMostrado } from '@/hooks/useAvisoMostrado'
 import { usePreferencia } from '@/hooks/usePreferencia'
 import { fiscalDe } from '@/dados/painel'
 import { AprovacoesApp, CaixaApp } from './bpo'
@@ -79,15 +80,16 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // O que a pessoa fez e não entrou. Os avisos da loja são do escritório e não aparecem aqui; na entrada do app não há
   // quem leia, e o aviso do Banco espera.
-  const [erros, setErros] = useState<{ id: number; texto: string }[]>([])
+  const [erros, setErros] = useState<{ id: number; texto: string; mostrado?: () => void }[]>([])
   const erro = erros.at(-1)
   const fecharErro = useCallback((id: number) => setErros((xs) => xs.filter((x) => x.id !== id)), [])
-  const avisarErro = useCallback((texto: string, fica?: boolean) => {
+  const avisarErro = useCallback((texto: string, fica?: boolean, mostrado?: () => void) => {
     const id = Date.now() + Math.random()
-    setErros((xs) => [...xs, { id, texto }])
+    setErros((xs) => [...xs, { id, texto, mostrado }])
     if (!fica) setTimeout(() => fecharErro(id), 6000)
   }, [fecharErro])
   useEffect(() => banco.aoErro(avisarErro), [avisarErro])
+  useAvisoMostrado(erro?.id, erro?.mostrado)
   const emp = pessoa.empresas.find((e) => e.clienteId === empresaId) ?? pessoa.empresas[0]
   const cliente = loja.clientes.find((c) => c.id === emp.clienteId) ?? { id: emp.clienteId, nome: emp.clienteId, servicos: undefined }
   const areas = areasDo(emp.contato, cliente.servicos)
@@ -214,9 +216,9 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
           </AreaRolagem>
 
           {erro && (
-            <div role="alert" className="bg-raised text-foreground shadow-campo absolute right-3 bottom-3 left-3 z-30 flex max-h-[70%] items-start gap-2 overflow-y-auto rounded-lg px-3 py-2.5 text-sm">
-              <WarningCircleIcon className="text-destructive mt-0.5 size-4 shrink-0" weight="fill" /> <span className="min-w-0 flex-1 break-words">{erro.texto}</span>
-              <button type="button" aria-label="Fechar aviso" onClick={() => fecharErro(erro.id)} className="text-muted-foreground hover:text-foreground hover:bg-sunken -my-1 -mr-1 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full">
+            <div role="alert" className="bg-raised text-foreground shadow-campo absolute right-3 bottom-3 left-3 z-30 flex max-h-[70%] items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
+              <WarningCircleIcon className="text-destructive mt-0.5 size-4 shrink-0" weight="fill" /> <AreaRolagem className="max-h-[40dvh] flex-1 break-words">{erro.texto}</AreaRolagem>
+              <button type="button" aria-label="Fechar aviso" onClick={() => (erro.mostrado?.(), fecharErro(erro.id))} className="text-muted-foreground hover:text-foreground hover:bg-sunken -my-1 -mr-1 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full">
                 <XIcon className="size-3.5" />
               </button>
             </div>

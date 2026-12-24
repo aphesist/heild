@@ -5,7 +5,7 @@ import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao } from './recusa'
+import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -602,10 +602,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (r.status === 200 || r.status === 202) {
         // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
         // estava resolvido) não é erro.
-        const pulados = (r.json.dados as { recusados?: { item_id?: string; motivo?: string; encerrado?: boolean }[] } | undefined)?.recusados?.filter((x) => !x.encerrado)
-        if (pulados?.length) {
-          const motivos = [...new Set(pulados.map((x) => String(x.motivo ?? '')))].join(' · ')
-          guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: String(x.motivo ?? 'O servidor não aceitou este item.'), oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
+        const pulados = puladosDoLote(r.json.dados)
+        if (pulados.length) {
+          const motivos = [...new Set(pulados.map((x) => x.motivo))].join(' · ')
+          guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: x.motivo, oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
         } else tirarDaFila(escritorio, [item.chave])
         const { linhas, removidas } = linhasDaResposta(r.json)
         if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)])
@@ -618,9 +618,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
   /** Avisos que já estão sendo levados à tela: dois caminhos não mostram o mesmo. */
   const mostrando = new Set<string>()
-  /** Os que foram colhidos sem tela (ou a tela saiu antes de dar tempo de ler): voltam quando houver uma. */
-  const semTela = new Set<string>()
-  const NA_TELA_MS = 2000
+  /** Muda quando a tela dos avisos recomeça: o que estava a caminho da anterior, sem ter sido lido, volta para a fila. */
+  let telaDosAvisos = 0
   /** O aviso é de quem escreveu: outra pessoa no mesmo navegador (ou a tela de entrada) não o lê, e ele a espera voltar. */
   const deOutraPessoa = (x: ItemFila) => {
     const quem = atorLeitor()
@@ -633,7 +632,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * A verdade é a do servidor: relê o escritório, desfaz o otimista recusado e devolve o que dizer à pessoa.
    * `lido`: quem chama já vai trocar, ou acabou de trocar, a tela inteira.
    */
-  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; tecnica: string } | null> => {
+  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; tecnica: string; mostrado: () => void; aTempo: () => boolean } | null> => {
+    const tela = telaDosAvisos
     const reler = aReler.delete(escritorio)
     const achadas = lerFila(escritorio).filter((x) => x.recusa && !mostrando.has(x.chave) && !deOutraPessoa(x))
     achadas.forEach((x) => mostrando.add(x.chave))
@@ -646,24 +646,23 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         pedirDelta(escritorio)
       }
     }
+    // A tela recomeçou durante a leitura: ela já pediu o que faltava ler.
+    if (tela !== telaDosAvisos) return null
     // A pessoa pode ter trocado durante a leitura: a recusa da outra volta a esperar por ela.
     const lista = achadas.filter((x) => !deOutraPessoa(x))
     achadas.filter((x) => !lista.includes(x)).forEach((x) => mostrando.delete(x.chave))
     if (!lista.length) return null
     const chaves = lista.map((x) => x.chave)
-    // Só sai depois de um tempo na tela: a página que está recarregando chega até aqui (a leitura dela é abortada), e
-    // o aviso dela ninguém vê.
-    const tirar = () => {
-      // Quem gravou já sabe, mas não há tela para a pessoa ler: continua guardada até haver.
-      if (!banco?.temOuvinte) return chaves.forEach((k) => semTela.add(k))
-      if (!lista.some(deOutraPessoa)) tirarDaFila(escritorio, chaves)
-      chaves.forEach((k) => mostrando.delete(k))
-    }
-    if (banco?.temOuvinte) setTimeout(tirar, NA_TELA_MS)
-    else tirar()
     return {
       ditas: lista.flatMap((x) => x.recusa!.itens ?? [{ pessoa: x.recusa!.pessoa, talvez: x.recusa!.talvez, oque: x.oque }]),
       tecnica: `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.recusa!.tecnica).join(' | ')}`,
+      // Só sai do navegador depois de mostrado: a página que está recarregando também chega até aqui, e o aviso que
+      // espera atrás de outro ninguém leu.
+      mostrado: () => {
+        tirarDaFila(escritorio, chaves)
+        chaves.forEach((k) => mostrando.delete(k))
+      },
+      aTempo: () => tela === telaDosAvisos,
     }
   }
   /** O mesmo, para a fila que saiu sem ninguém esperando por ela (ao abrir, ao reler, na nova tentativa). */
@@ -671,9 +670,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     // Sem tela para mostrar (ainda abrindo, abriu em erro, ou na entrada, sem ninguém), fica guardada: `aoTerOuvinte` volta aqui.
     if (!banco?.temOuvinte) return
     const r = await colherRecusas(escritorio, lido)
-    if (!r) return
+    if (!r?.aTempo()) return
     console.error('[heild]', r.tecnica)
-    banco?.avisarErro(avisoDeRecusa(r.ditas), true)
+    banco?.avisarErro(avisoDeRecusa(r.ditas), true, r.mostrado)
   }
 
   /**
@@ -714,6 +713,35 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       dizerQueNaoSaiu(escritorio)
       throw e
     }
+  }
+
+  /**
+   * A fila que está no navegador e não é desta aba: de uma que fechou, e quem abriu agora é quem precisa saber do que
+   * não entrou. Ao recarregar, a trava da página anterior pode demorar a soltar: tenta logo, e depois em passo fixo,
+   * enquanto houver fila guardada (a de outra aba aberta fica com ela).
+   */
+  const ESPERAS_PELAS_OUTRAS = [500, 500, 1000, 2000]
+  let esperandoOutras: ReturnType<typeof setTimeout> | null = null
+  const esperarAsOutras = (escritorio: Id, vez = 0) => {
+    if (esperandoOutras) clearTimeout(esperandoOutras)
+    esperandoOutras = null
+    if (!filasDeOutras(escritorio).length) return
+    const relogio = setTimeout(() => {
+      // Outro escritório abriu, e a espera agora é dele.
+      if (banco?.escritorioId !== escritorio) return
+      emSerie(async () => {
+        const tinha = lerFila(escritorio).length
+        await adotarFilas(escritorio)
+        // Nada veio: a desta aba já tem a própria nova tentativa.
+        if (lerFila(escritorio).length > tinha) await enviarAoAbrir(escritorio)
+      })
+        .catch(() => undefined)
+        .then(() => resolverRecusas(escritorio))
+        .finally(() => {
+          if (esperandoOutras === relogio) esperarAsOutras(escritorio, vez + 1)
+        })
+    }, ESPERAS_PELAS_OUTRAS[vez] ?? 3000)
+    esperandoOutras = relogio
   }
 
   const emSerie = (f: () => Promise<void>): Promise<void> => {
@@ -1008,20 +1036,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         anotarQueNaoSaiu(e)
       })
       const foto = await sincronizar(escritorioId)
-      // A fila era de uma aba que fechou, e quem abriu agora é quem precisa saber do que não entrou: sai quando a tela aparecer.
-      // Ao recarregar, a trava da página anterior ainda pode estar presa por um instante, e a fila dela fica para já já.
-      for (const espera of filasDeOutras(escritorioId).length ? [500, 1000, 2000, 4000] : [])
-        setTimeout(() => {
-          if (banco?.escritorioId !== escritorioId || !filasDeOutras(escritorioId).length) return
-          emSerie(async () => {
-            const tinha = lerFila(escritorioId).length
-            await adotarFilas(escritorioId)
-            // Nada veio (a fila é de outra aba aberta, ou a trava ainda está presa): a desta já tem a própria nova tentativa.
-            if (lerFila(escritorioId).length > tinha) await enviarAoAbrir(escritorioId)
-          })
-            .catch(() => undefined)
-            .then(() => resolverRecusas(escritorioId))
-        }, espera)
+      esperarAsOutras(escritorioId)
       return foto
     },
 
@@ -1032,7 +1047,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (presa && banco?.temOuvinte) jaDisse = true
       else if (presa) anotarQueNaoSaiu(presa)
       // Uma foi recusada e as de trás ficaram: "está guardado" sozinho seria falso para a recusada.
-      if (r) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.ditas)}${presa ? ` ${O_RESTO_ESPERA}` : ''}`, { fica: true, guardado: true })
+      if (r?.aTempo()) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.ditas)}${presa ? ` ${O_RESTO_ESPERA}` : ''}`, { fica: true, guardado: true, mostrado: r.mostrado })
       if (presa) throw presa instanceof ErroAdaptador ? new ErroAdaptador('api', presa.message, presa.paraPessoa, { guardado: true }) : presa
     },
 
@@ -1141,8 +1156,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     banco = b
     b.aoTerOuvinte = () => {
       if (!b.escritorioId) return
-      semTela.forEach((k) => mostrando.delete(k))
-      semTela.clear()
+      telaDosAvisos++
+      mostrando.clear()
       dizerQueNaoSaiu(b.escritorioId)
       void resolverRecusas(b.escritorioId, true)
     }
