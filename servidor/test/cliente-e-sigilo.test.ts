@@ -53,11 +53,32 @@ describe('a pessoa do cliente', () => {
       await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't10' }), // pedido dele, nas mãos do escritório
     ])
       expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
-    expect((await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: 't24' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+    expect((await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: 't24' })).corpo.codigo).toBe('NEGADO')
+    expect((await ferramenta(app, c1, 'tarefa.cancelar', { tarefa_id: 't10', motivo: 'Não quero mais' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
     expect(await linhaDe('tarefa', 't24')).toEqual(interna)
     expect((await linhaDe('tarefa', 't10')).status).toBe('em_andamento')
     const r = await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't17' }) // aguardando o cliente
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+  })
+
+  it('faz andar o que esperava por ela e o próprio pedido que não começou, e só isso', async () => {
+    // Cópias de um pedido do c1, cada uma num ponto do caminho.
+    const nova = (id: string, status: string, origem: string) =>
+      banco()`insert into tarefa select (jsonb_populate_record(t, ${banco().json({ id, status, origem, titulo: id })})).* from tarefa t where escritorio_id = ${ESC} and id = 't10'`
+    const casos = [
+      ['tk-espera', 'aguardando_cliente', 'obrigacao', 200],
+      ['tk-pedido', 'a_fazer', 'pedido_cliente', 200],
+      ['tk-revisao', 'em_revisao', 'pedido_cliente', 403],
+      ['tk-feita', 'concluida', 'pedido_cliente', 403],
+    ] as const
+    for (const [id, status, origem, esperado] of casos)
+      for (const porta of ['ferramenta', 'operacao']) {
+        const alvo = `${id}-${porta}`
+        await nova(alvo, status, origem)
+        const r = porta === 'ferramenta' ? await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: alvo }) : await op(c1, 'tarefas.mudarStatus', alvo, 'em_andamento')
+        expect(r.status, `${alvo}: ${JSON.stringify(r.corpo)}`).toBe(esperado)
+        expect((await linhaDe('tarefa', alvo)).status, alvo).toBe(esperado === 200 ? 'em_andamento' : status)
+      }
   })
 
   it('não liga uma tarefa à de outro cliente, não grava registro sem empresa, e `validar_apenas` já avisa', async () => {

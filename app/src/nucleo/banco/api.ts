@@ -624,7 +624,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** O aviso é de quem escreveu: outra pessoa no mesmo navegador (ou a tela de entrada) não o lê, e ele a espera voltar. */
   const deOutraPessoa = (x: ItemFila) => {
     const quem = atorLeitor()
-    const conta = (a: AtorComando) => (a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.cliente_id}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
+    // No app, a mesma pessoa pode ter várias empresas, e nem toda escrita diz de qual é: quem a identifica é o nome da ficha.
+    const conta = (a: AtorComando) => (a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.nome}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
     const daTela = quem.tipo === 'sistema' ? pessoaGuardada(x.escritorio) : conta(quem)
     return !!conta(x.ator) && conta(x.ator) !== daTela
   }

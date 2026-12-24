@@ -41,6 +41,8 @@ const { chromium } = require('playwright');
   await p.locator('section', { hasText: 'Extrato bancário de outubro' }).getByRole('button', { name: /Enviar de novo/ }).click(); await espera(300);
   await p.getByRole('button', { name: 'extrato-itau-outubro.pdf' }).click(); await p.getByRole('button', { name: /Enviar 1 arquivo/ }).click();
   ok(await ate(/Enviados por você/, 1600), 'A20 reenvio conferido vai para "Enviados por você"');
+  await espera(400);
+  ok(!(await p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' }).count()), 'A20 a tarefa anda: o que foi recebido não espera mais pelo cliente');
   await p.getByRole('button', { name: 'Recibo' }).first().click(); await espera(300);
   ok(await tem(/Impressão digital/), 'A25 recibo com protocolo e hash'); await shot('recibo');
   await p.keyboard.press('Escape'); await espera(200);
@@ -139,6 +141,26 @@ const { chromium } = require('playwright');
   await ir('pedidos'); await p.getByRole('button', { name: /Simulado de rescisão: Carla/ }).click(); await shot('simulado-entregue');
   ok(await ate(/Vai seguir com a rescisão/, 0), 'C2-02 simulado aprovado aparece no app com "vai seguir?"');
   if (await p.getByRole('button', { name: 'Sim, seguir' }).count()) { await p.getByRole('button', { name: 'Sim, seguir' }).click(); await espera(400); ok(await tem(/Rescisão: Carla/), 'C2-02 "seguir" abre a rescisão (C2-01)'); }
+
+  // Modo api: o servidor recusa o que a pessoa escreveu, e ela fica sabendo (BE-SYNC).
+  if (process.env.URL_API) {
+    const recusada = 'Mensagem que o servidor recusa ' + Date.now().toString(36);
+    const barrar = (rota) => (rota.request().headers()['idempotency-key'] && (rota.request().postData() ?? '').includes(recusada)
+      ? rota.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: 'O escritório não recebe mais mensagens por aqui.' }) }) : rota.fallback());
+    await p.route(/\/v1\/(ferramentas|operacoes)/, barrar);
+    await ir('conversa/gestao_atendimento');
+    await p.getByLabel('Mensagem', { exact: true }).fill(recusada); await p.getByRole('button', { name: 'Enviar', exact: true }).click();
+    const alerta = p.getByRole('alert').filter({ hasText: 'Não foi gravado: O escritório não recebe mais mensagens por aqui.' });
+    const leu = await alerta.waitFor({ timeout: 15000 }).then(() => true, () => false); await shot('recusa');
+    ok(leu && (await alerta.count()) === 1 && (await alerta.evaluate((e) => { const m = e.closest('[class*=overflow-hidden]').getBoundingClientRect(); const r = e.getBoundingClientRect(); return e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 && r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom })), 'a escrita recusada vira aviso no app, inteiro e dentro da moldura');
+    await espera(7000);
+    ok((await alerta.count()) === 1, 'o aviso fica até a pessoa fechar');
+    await p.getByRole('button', { name: 'Fechar aviso' }).click(); await espera(5000);
+    ok((await p.getByRole('alert').count()) === 0 && !(await p.getByRole('main').getByText(recusada).count()), 'lido uma vez, não volta, e a mensagem recusada saiu da conversa');
+    await p.reload(); await espera(6000);
+    ok((await p.getByRole('alert').count()) === 0, 'nem depois de recarregar');
+    await p.unroute(/\/v1\/(ferramentas|operacoes)/, barrar);
+  }
 
   // Modo leitura e convite
   await p.getByRole('button', { name: /Escritório sai da plataforma/ }).click(); await ir('inicio');

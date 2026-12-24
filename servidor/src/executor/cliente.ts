@@ -42,6 +42,8 @@ function podeMexer(ctx: Contexto, tabela: NomeTabela, antes: Linha): boolean {
 const DA_TAREFA = new Set(['status', 'status_desde', 'aguardando_detalhe', 'concluida_em', 'concluida_por_tipo', 'concluida_por_id', 'cancelada_motivo', 'conversa_id', 'extras', 'atualizado_em', 'ordem', 'versao_linha'])
 /** Ela conclui só o que o escritório espera dela. */
 const esperaPorEla = (t: Linha) => t.status === 'aguardando_cliente'
+/** Ela faz andar o que esperava por ela (mandou o documento, deu ciência) e o pedido dela que ainda não começou (autorizou o avulso). */
+const podeFazerAndar = (t: Linha) => esperaPorEla(t) || (t.status === 'a_fazer' && t.origem === 'pedido_cliente')
 
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[]): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
@@ -86,5 +88,7 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     if (tabela === 'notificacao' && linha && (linha as Linha).categoria === 'sistema' && antes?.categoria !== 'sistema') throw new ErroApi('NEGADO', { campo: 'notificacao.categoria', mensagem: 'O aviso de sistema é do escritório.' })
     if (tabela === 'tarefa' && linha && (linha as Linha).status === 'concluida' && antes?.status !== 'concluida' && !(antes && esperaPorEla(antes)))
       throw new ErroApi('NEGADO', { campo: 'tarefa.status', mensagem: 'Só dá para concluir o que o escritório está esperando da sua empresa.' })
+    if (tabela === 'tarefa' && linha && antes && (linha as Linha).status === 'em_andamento' && antes.status !== 'em_andamento' && !podeFazerAndar(antes))
+      throw new ErroApi('NEGADO', { campo: 'tarefa.status', mensagem: 'Isso quem muda é o escritório: escreva na conversa.' })
   }
 }

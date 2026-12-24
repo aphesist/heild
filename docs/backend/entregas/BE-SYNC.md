@@ -296,7 +296,7 @@ Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi edit
 
 Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta, a tarefa principal). A linha nova de tabela que diz o cliente leva o dela: a ligação só responde pela que não diz, como a mensagem. A resposta só leva as linhas que ela pode ler.
 
-- O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e `tarefa.iniciar` saiu do app do cliente (a tela nunca usou).
+- O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e só faz andar a que espera por ela ou o próprio pedido que não começou. `tarefa.iniciar` tinha saído do app do cliente no #86, por engano meu ("a tela nunca usou"): voltou com esse limite no servidor.
 - Registro novo tem de dizer que é da empresa dela.
 - `validar_apenas` passa pela mesma conferência, a do cliente e a do cartão: antes respondia "validado" para o que seria recusado.
 
@@ -590,9 +590,18 @@ O que ainda não foi gravado:
 - **Recarregar, ou fechar a aba e entrar de novo, com a escrita ainda no servidor não a tira da tela.** A fila guarda como ficaram as linhas (até 20 mil caracteres por escrita), a tela aberta as mostra de novo, e a pessoa lê que a gravação ainda está terminando ou que o servidor não respondeu. Vale por qualquer caminho que traga a fila da página anterior, mesmo com a trava dela presa por alguns segundos. Onde o servidor já tem versão mais nova, vale a dele.
 - **Restauração que não deu certo não apaga o que estava por mandar.** As filas só são esquecidas depois do 200.
 
-Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote) e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
+O app do cliente:
 
-**Fora de `nucleo/banco`:** `ambiente/loja.tsx` e `ambiente/interface.tsx` (o aviso que fica e quem o ouve).
+- **Quem usa o app lê o que não entrou,** num aviso próprio, dentro da moldura e acima do menu. Fica até fechar. Os avisos da loja são do escritório e continuam fora dele. O erro das aprovações do BPO sai pelo mesmo lugar; antes, também se perdia.
+- **O aviso é da pessoa, pelo nome da ficha.** Todas as escritas do app eram tidas como da mesma conta.
+- **O que o cliente manda volta a fazer a tarefa andar.** Desde o #86 ele mandava o documento, preenchia o formulário ou dava ciência, o app dizia "recebido", e a tarefa seguia "aguardando o cliente". A recusa era calada, e nenhum teste via. O servidor aceita só a tarefa que espera por ele e o pedido dele que ainda não começou.
+- **Proposta, para a junção do #67:** quando o cliente escreve, o app tenta mudar o status da conversa (`conversa.atualizar`), que nunca foi dele. A mensagem entra e o status não anda; já era assim no `wireframe`. A recomendação é o servidor mudar o status como efeito da mensagem que chega, sem abrir a ferramenta.
+
+Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a recusa lida, só no modo api, e a tarefa que anda, nos dois) e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
+
+**Bancada:** `suite-tela.cjs` recria o banco da faixa (`heild_tela_N`, só esses) quando as migrações aplicadas nele não são o começo das que estão na pasta: era de outro branch.
+
+**Fora de `nucleo/banco`:** `ambiente/loja.tsx` e `ambiente/interface.tsx` (o aviso que fica e quem o ouve), `cliente/ClienteApp.tsx`, `contexto.ts` e `bpo.tsx` (o aviso do app), `nucleo/permissoes/ferramentas.ts` e `servidor/src/executor/cliente.ts` (`tarefa.iniciar`).
 
 **Fica para depois:**
 
@@ -602,7 +611,7 @@ Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote) e `fila-da-tela.cjs`.
 - Restaurar com a rede caindo depois de o servidor já ter restaurado: a tela não sabe, e a fila antiga vai para o escritório novo.
 - O item ainda não gravado não tem marca visual, e pode ser editado. Se o servidor já tem versão mais nova da linha, a mudança só reaparece depois de gravada.
 - O nome de uma mensagem no aviso são os 40 primeiros caracteres dela. A recusa de um estado de tela (o que foi lido, por exemplo) sai sem nome.
-- O app do cliente não mostra avisos: a recusa de quem o usa fica guardada e não é lida.
+- Recusa que nasce na própria tela do app do cliente continua calada. Todas as que o roteiro encontrou são passos derivados, não o que a pessoa fez (ver abaixo).
 - A aba de outra pessoa adota a recusa alheia: não a mostra, e quem escreveu a lê ao entrar naquela aba.
 - Decisão de cartão sem resposta diz que o cartão continua esperando, quando pode estar sendo decidido (`cartoes-servidor.ts`).
 

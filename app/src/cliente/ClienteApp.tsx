@@ -1,6 +1,7 @@
-import { BellIcon, CaretDownIcon, ChatCircleDotsIcon, CheckCircleIcon, DotsThreeOutlineIcon, FileTextIcon, HouseIcon, ListChecksIcon, UsersThreeIcon } from '@phosphor-icons/react'
+import { BellIcon, CaretDownIcon, ChatCircleDotsIcon, CheckCircleIcon, DotsThreeOutlineIcon, FileTextIcon, HouseIcon, ListChecksIcon, UsersThreeIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { banco } from '@/nucleo/banco'
 import { cn } from '@/lib/utils'
 import { usePreferencia } from '@/hooks/usePreferencia'
 import { fiscalDe } from '@/dados/painel'
@@ -76,6 +77,17 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
   const [aviso, setAviso] = useState<string | null>(null)
   const [saida] = useSaidaEscritorio()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // O que a pessoa fez e não entrou. Os avisos da loja são do escritório e não aparecem aqui; na entrada do app não há
+  // quem leia, e o aviso do Banco espera.
+  const [erros, setErros] = useState<{ id: number; texto: string }[]>([])
+  const erro = erros.at(-1)
+  const fecharErro = useCallback((id: number) => setErros((xs) => xs.filter((x) => x.id !== id)), [])
+  const avisarErro = useCallback((texto: string, fica?: boolean) => {
+    const id = Date.now() + Math.random()
+    setErros((xs) => [...xs, { id, texto }])
+    if (!fica) setTimeout(() => fecharErro(id), 6000)
+  }, [fecharErro])
+  useEffect(() => banco.aoErro(avisarErro), [avisarErro])
   const emp = pessoa.empresas.find((e) => e.clienteId === empresaId) ?? pessoa.empresas[0]
   const cliente = loja.clientes.find((c) => c.id === emp.clienteId) ?? { id: emp.clienteId, nome: emp.clienteId, servicos: undefined }
   const areas = areasDo(emp.contato, cliente.servicos)
@@ -113,13 +125,14 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
         if (timer.current) clearTimeout(timer.current)
         timer.current = setTimeout(() => setAviso(null), 4200)
       },
+      avisarErro,
       ir,
       abrirConversa: (s) => ir('conversa', s),
       abrirServico: (id) => ir('servico', id),
       registrar: (texto) => loja.registrar(ator({ contato: emp.contato }), `${texto} (${cliente.nome})`),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cliente.id, cliente.nome, emp.contato, areas.join(), pessoa.nome, saida, rota.item, ir],
+    [cliente.id, cliente.nome, emp.contato, areas.join(), pessoa.nome, saida, rota.item, ir, avisarErro],
   )
   const naoLidos = useNaoLidos(ctx)
   useEffect(() => {
@@ -200,7 +213,15 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
             {tela === 'passos' && <PassosEscritorio ctx={ctx} />}
           </AreaRolagem>
 
-          {aviso && (
+          {erro && (
+            <div role="alert" className="bg-raised text-foreground shadow-campo absolute right-3 bottom-3 left-3 z-30 flex max-h-[70%] items-start gap-2 overflow-y-auto rounded-lg px-3 py-2.5 text-sm">
+              <WarningCircleIcon className="text-destructive mt-0.5 size-4 shrink-0" weight="fill" /> <span className="min-w-0 flex-1 break-words">{erro.texto}</span>
+              <button type="button" aria-label="Fechar aviso" onClick={() => fecharErro(erro.id)} className="text-muted-foreground hover:text-foreground hover:bg-sunken -my-1 -mr-1 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full">
+                <XIcon className="size-3.5" />
+              </button>
+            </div>
+          )}
+          {aviso && !erro && (
             <div role="status" className={"bg-foreground text-background absolute right-3 bottom-3 left-3 z-30 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm shadow-lg"}>
               <CheckCircleIcon className="mt-0.5 size-4 shrink-0" weight="fill" /> <span className="min-w-0 flex-1">{aviso}</span>
             </div>

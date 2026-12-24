@@ -16,6 +16,7 @@ const fs = require('fs')
 const http = require('http')
 const os = require('os')
 const path = require('path')
+const postgres = require('postgres')
 
 const APP = path.resolve(__dirname, '..')
 const SERVIDOR = path.resolve(APP, '../servidor')
@@ -54,6 +55,28 @@ const tsx = (args, env) => {
   if (r.status !== 0) throw new Error(`${args.join(' ')}:\n${r.stdout}${r.stderr}`)
 }
 
+/**
+ * O banco da faixa guarda as migrações da rodada anterior, que pode ter sido de outro branch: uma migração renomeada ou
+ * que não existe mais aqui faria o `migrar` falhar. Se o que foi aplicado não é o começo do que está na pasta, recria.
+ */
+async function descartarSeForDeOutroBranch(banco, urlBanco) {
+  if (!/^heild_tela_\d+$/.test(banco)) throw new Error(`${banco} não é banco de faixa`)
+  const pasta = fs.readdirSync(path.join(APP, 'supabase/migrations')).filter((a) => a.endsWith('.sql')).sort()
+  const daFaixa = postgres(urlBanco, { max: 1, onnotice: () => {} })
+  // Banco ou tabela que ainda não existe: o `migrar` cria.
+  const aplicadas = await daFaixa`select nome from heild_interno.migracao`.then((l) => l.map((x) => x.nome).sort(), (e) => {
+    if (e.code === '3D000' || e.code === '42P01' || e.code === '3F000') return []
+    throw e
+  })
+  await daFaixa.end()
+  const estranha = aplicadas.find((nome, i) => nome !== pasta[i])
+  if (!estranha) return
+  const raiz = postgres(urlBanco.replace(/[^/]+$/, 'postgres'), { max: 1, onnotice: () => {} })
+  await raiz.unsafe(`drop database "${banco}" with (force)`)
+  await raiz.end()
+  console.log(`${banco} recriado: ${estranha} não segue a ordem das migrações daqui`)
+}
+
 const filhos = new Set()
 const encerrar = () => filhos.forEach((f) => f.kill('SIGTERM'))
 process.on('exit', encerrar)
@@ -85,10 +108,11 @@ async function prepararFaixa(i) {
   const api = `http://127.0.0.1:${portaApi}`
   // O robô faz num minuto o que uma pessoa faz em vinte: o limite de taxa sobe aqui (o 429 tem teste próprio na api-tela-ligada).
   const env = { HEILD_PG_BANCO: `heild_tela_${i}`, HEILD_API_PORTA: String(portaApi), HEILD_ORIGENS: `http://127.0.0.1:${porta},http://127.0.0.1:${porta + 50}`, HEILD_LOGS: 'warn', HEILD_LIMITE_EQUIPE: process.env.HEILD_LIMITE_EQUIPE ?? '1200' }
-  tsx(['src/banco/migrar.ts'], env)
   // O worker dos integrantes é o dono do esquema da fila (IMPLEMENTACAO, B2): sobe antes da API.
   // O operário dele é simulado (api-tela-apoio.ts): nenhum teste chama modelo.
   const urlBanco = `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? 54329}/heild_tela_${i}`
+  await descartarSeForDeOutroBranch(`heild_tela_${i}`, urlBanco)
+  tsx(['src/banco/migrar.ts'], env)
   await subir('app/scripts/api-tela-apoio.ts', path.join(saida, `worker-${i}.log`), { ...env, DATABASE_URL: urlBanco }, (log) => log.includes('no ar'))
   construir(pasta, { VITE_HEILD_BANCO: 'api', VITE_HEILD_API_URL: api })
   await servir(pasta, porta)
