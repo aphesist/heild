@@ -290,7 +290,12 @@ export interface Resposta {
 const DA_BAIXA = ['valor', 'tarifa', 'excedente', 'entrou_por', 'situacao', 'valor_estornado', 'credito_retido', 'lancamento_id', 'parcela_id', 'cobranca_id', 'sugestao_cobranca_id'] as const
 /** A baixa antes de se juntar ao aviso. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const guardarBaixa = (m: any, aviso: string): { respondido: Resposta } => ({ respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null } } })
+export const guardarBaixa = (agora: any, aviso: string): { respondido: Resposta } => {
+  // Se ela ainda tem o que outra marca somou (não deu para voltar), a de antes é a que a pessoa escreveu, e não a inflada. O que se provou depois, no banco ou na devolução, vale como está.
+  const antes = (agora.extras?.respondido as Resposta | undefined)?.antes
+  const m = antes && antes.situacao === agora.situacao && (antes.lancamento_id ?? null) === (agora.lancamento_id ?? null) ? comoEra(agora) : agora
+  return { respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null } } }
+}
 /** Tudo o que a marca em dinheiro deixou nesta baixa e que sai com ela. `respondido` responde por um aviso: quando o aviso é outro, ou nenhum, não vale mais. */
 export const SEM_RESPOSTA = { respondido: undefined, em_dinheiro: undefined }
 /** Como ela era: o que se guardou, por cima do que está. Sem resposta guardada, é ela mesma. */
@@ -441,6 +446,31 @@ export const avisoDoQueFaltou = (o: { id: string; numero: string; valor: Centavo
   corpo: `${o.numero}: o provedor avisou ${emReais(o.valor)}, e a baixa pagava ${emReais(o.valor + o.faltou)} desta cobrança. Ela já saiu do contas a receber (perda, acordo ou outra no lugar) e não se refaz sozinha. Faltam ${emReais(o.faltou)}: decida como cobrar.`,
   acao: { modulo: 'financeiro', recebimento_id: o.recebimento_id },
 })
+/** O que uma cobrança que já saiu do contas a receber tem como pago, e cuja marca em dinheiro caiu: ela não reabre, e o próximo aviso do mesmo pagamento cobre isto antes de tudo. */
+export interface Lacuna {
+  /** O recebimento que caiu. */
+  id: string
+  cobranca_id: string
+  numero: string
+  alocacao: PlanoBaixa['alocacao']
+  encargos: Centavos
+}
+/** Quanto deste valor cobre o que as cobranças já tinham como pago (o principal primeiro), e o que ainda fica sem cobrir. */
+export function cobrirLacunas(valor: Centavos, lacunas: readonly Lacuna[]): { cobre: (Lacuna & { centavos: Centavos; falta: Pick<Lacuna, 'alocacao' | 'encargos'> | null })[]; resto: Centavos; falta: Centavos } {
+  let resto = valor
+  const usa = (x: Centavos) => {
+    const u = Math.min(resto, x)
+    resto -= u
+    return u
+  }
+  const cobre = lacunas.map((l) => {
+    const pagas = l.alocacao.map((a) => ({ ...a, centavos: usa(a.centavos) }))
+    const encargos = usa(l.encargos)
+    const falta = { alocacao: l.alocacao.map((a, i) => ({ ...a, centavos: a.centavos - pagas[i]!.centavos })).filter((a) => a.centavos > 0), encargos: l.encargos - encargos }
+    return { ...l, alocacao: pagas.filter((a) => a.centavos > 0), encargos, centavos: somar(pagas.map((a) => a.centavos)) + encargos, falta: falta.alocacao.length || falta.encargos ? falta : null }
+  })
+  return { cobre, resto, falta: somar(cobre.map((x) => (x.falta ? somar(x.falta.alocacao.map((a) => a.centavos)) + x.falta.encargos : 0))) }
+}
 export const perguntaDaBaixa = (o: { numero: string; valor: Centavos; pago_em: string; baixa: Centavos; baixada_em: string; conciliada: boolean }) =>
   `${o.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(o.pago_em)}, e há ${o.conciliada ? 'um crédito do extrato' : 'uma baixa manual'} de ${emReais(o.baixa)} de ${dataCurta(o.baixada_em)}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`
 export const perguntaDeDevolvido = (o: { numero: string; valor: Centavos; pago_em: string; devolvido: Centavos; entrou_em: string; saiu_em: string }) =>

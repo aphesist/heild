@@ -1,4 +1,4 @@
-import { ErroAprovacao, type Contexto } from '@heild/dominio'
+import { ErroAprovacao } from '@heild/dominio'
 import { extensaoFinanceiro, type PortaCartoes } from '@heild/financeiro'
 import type { Tx } from './banco/pg.ts'
 // Pelas operações que ele registra na carga: o cartão guarda uma delas.
@@ -7,7 +7,7 @@ import { config, exigirSegredosDoWorker, foraDoLocal, modoDemonstracao } from '.
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { cancelarCartoesDoSistema, vencerCartoesDoSistema } from './executor/cancelar-cartao.ts'
 import { ErroApi } from './executor/erro.ts'
-import { pedirAprovacao, rodar, traduzir, type Pedido } from './executor/executor.ts'
+import { pedidoDoSistema, pedirAprovacao, rodar, traduzir } from './executor/executor.ts'
 
 /**
  * Os cartões que a fila pede (a régua de cobrança): o sistema roda a operação no executor, ela para
@@ -18,16 +18,7 @@ export function cartoesDoSistema(nome: string): PortaCartoes {
   return {
     async pedir(txDaFila, escritorio_id, operacao, entrada) {
       const tx = txDaFila as unknown as Tx
-      const ctx: Contexto = { ator: { tipo: 'sistema', nome }, origem: 'job' }
-      const p: Pedido = {
-        sessao: { claims: { sub: 'sistema', escritorio_id, tipo: 'equipe', sid: 'fila' }, perfil: null, ctx },
-        comando: { tipo: 'operacao', operacao: `financeiro.${operacao}`, argumentos: [entrada], ids: [] },
-        chave: null,
-        validarApenas: false,
-        rotulo: operacao,
-        confiavel: true,
-        entradaOriginal: entrada,
-      }
+      const p = pedidoDoSistema(escritorio_id, `financeiro.${operacao}`, entrada, nome)
       try {
         await rodar(tx, new BancoServidor(escritorio_id), p)
       } catch (e) {

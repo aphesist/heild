@@ -564,6 +564,20 @@ async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_a
   return { pode_aprovar, alcada }
 }
 
+/** O pedido que o sistema faz de uma operação (a régua): sem pessoa, integrante nem chave. Usado para pedir o cartão e para conferir o resumo dele. */
+export function pedidoDoSistema(escritorio_id: string, operacao: string, entrada: unknown, nome: string): Pedido {
+  const ctx: Contexto = { ator: { tipo: 'sistema', nome }, origem: 'job' }
+  return {
+    sessao: { claims: { sub: 'sistema', escritorio_id, tipo: 'equipe', sid: 'fila' }, perfil: null, ctx },
+    comando: { tipo: 'operacao', operacao, argumentos: [entrada], ids: [] },
+    chave: null,
+    validarApenas: false,
+    rotulo: operacao.replace(/^financeiro\./, ''),
+    confiavel: true,
+    entradaOriginal: entrada,
+  }
+}
+
 /**
  * Algo pede a aprovação de uma pessoa: vira cartão (Fundações 3.3, 6.4), para o dono do integrante
  * ou para quem tem alçada. O cartão sai assinado (assinatura.ts) e guarda o comando exato, a entrada da ferramenta

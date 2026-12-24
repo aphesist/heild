@@ -238,6 +238,13 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
+- **Declarados na nona leitura, para depois do piloto:**
+  - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
+  - `recebimento.listar` e `cobranca.obter` não mostram o crédito retido (quem mostra é `credito_cliente.listar`), e ele não segura a régua.
+  - Passados os 90 dias da dúvida da marca, ou o prazo do pagamento informado, a régua volta sem ninguém ter respondido. Falta avisar a gestão antes.
+  - A chave dos cartões do sistema é uma para todos os escritórios. O cartão só é decidido por quem está em `pode_aprovar`.
+  - O lembrete não confere o selo Ed25519 antes de sair: ele sai dentro da própria decisão.
+  - O caso da cobrança substituída (e não de acordo nem perda) segue a mesma regra do item 1 da seção 19, mas nenhuma leitura de fora o executou.
 
 - **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
 - **Nomes repetidos no catálogo.** Vale o último, tanto em `autorizar` quanto na lista da B2. A coordenação decide se renomeia:
@@ -588,7 +595,7 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 | `informado` | a cobrança | ela fica paga inteira (pagamento em parte não solta); uma pessoa a retira; ou o prazo da política |
 | `pessoa` | a cobrança | a data combinada, ou uma pessoa |
 
-- Segurar derruba, no executor, os cartões que a régua já tinha pedido. E `cobranca.enviar_lembrete` recusa em pausa, para o cartão que tenha escapado. O aviso formal e a pausa parcial recusam só nas duas primeiras: a pausa combinada para os lembretes, não a decisão do Administrador.
+- Segurar derruba, no executor, os cartões que a régua já tinha pedido, o do aviso formal também (limite, seção 7). E `cobranca.enviar_lembrete` recusa em pausa, para o cartão que tenha escapado. O aviso formal e a pausa parcial recusam só nas duas primeiras: a pausa combinada para os lembretes, não a decisão do Administrador.
 - Retomar (`cobranca.pausar_regua` com data nula) tira uma pausa por vez: a que se disser em `pausa_id` ou, sem ele, a que a tela mostra. `cobranca.obter` lista as que restam, em `pausas`.
 - Na substituição da cobrança, as pausas seguem para a nova. No acordo, só a da marca: o que se combinou sobre a dívida antiga acaba com ele.
 - A pausa que estava só na cobrança (de antes desta entrega, ou gravada pela tela da demonstração) conta como da pessoa.
@@ -599,3 +606,36 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 
 - **Custo da hora.** Num mês que o Timesheet já fechou, `custo_hora.apurar` lê o valor da fotografia do fechamento, e as horas produtivas da definição que existia quando ela foi tirada: uma definição nova que valha desde antes não muda mês fechado (combinado com a BE-E7A; `financeiro-custo-hora.test.ts`). E a definição já usada num mês fechado não muda mais: o banco recusa (trava da BE-E7A, `20261223200000_e7a_custo_hora_usado.sql`).
 - **Crédito retido que já foi usado.** O que só a marca criou e já pagou cobrança, ou já voltou ao cliente, não se desfaz: o aviso diz quanto foi, e uma pessoa decide.
+
+## 19. Nona leitura: item → o que foi feito
+
+Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a correção.
+
+| Item | O que foi feito |
+|---|---|
+| 1. Marca corrigida em cobrança com acordo ou perda criava crédito falso | Entra só a diferença. A cobrança que já saiu do contas a receber não se refaz: quando a marca dela cai, o recebimento guarda o que ela continua tendo como pago (`extras.ficou_pago`). O próximo aviso do mesmo pagamento cobre isso primeiro, sem mexer nela, e só o resto vai para a cobrança que recebe ou vira crédito. Se o novo valor é menor, a gestão lê quanto falta. A regra é uma só para a marca corrigida, para a desfeita e refeita e para o **boleto pago depois da marca**, que tinha o mesmo defeito e a leitura não citava |
+| 1, quando o resto pode ser uma baixa já feita | O resto fica retido, e a gestão diz se é outro dinheiro (`recebimento.decidir_retido`) |
+| 2. "Nunca entrou" era lido depois como devolvido | Deixou de ser parte estornada. O valor sai do recebimento para `recebimento.nao_entrou`, e o que saiu do caixa no dia da resposta tem registro próprio (`nao_entrou_em`), arquivado, fora de toda conta de estornado e de devolvido. `resultado.apurar` ganhou `nao_entrou_centavos`, separado de `estornado_centavos`. O mês em que o dinheiro contou não muda |
+| 3. A segunda resposta "mesmo" guardava o valor inflado como o de antes | O de antes é sempre o que a pessoa escreveu, também quando a marca anterior não deu para voltar. Muda só se o banco conciliou ou alguém devolveu depois. Se a gestão diz que o retido entrou, ele passa a fazer parte da baixa |
+| 4. O rótulo do cartão escolhia outra operação | A edição só executa a operação que o cartão guarda: rótulo de outra é recusa |
+| 4. O resumo do cartão do sistema não era conferido | Ele entrou no que a chave do sistema assina. E, antes de executar, a API refaz o resumo pela regra da operação, sem gravar, e recusa se for outro: nem quem tem a chave do sistema mostra um texto e manda outro. Só os valores em reais podem ter mudado desde o pedido, porque um pagamento em parte muda o saldo |
+
+**Exemplos do item 1**, cobrança de R$ 1.000,00 com marca de R$ 600,00:
+
+| Depois | Marca nova | Antiga paga | Acordo paga | Crédito | Aviso |
+|---|---|---|---|---|---|
+| acordo dos R$ 400,00 | R$ 1.000,00 | R$ 600,00 | R$ 400,00 | 0 | cobriu, e o resto foi para o acordo |
+| perda dos R$ 400,00 | R$ 1.000,00 | R$ 600,00 | | R$ 400,00 | cobriu, e o resto é crédito |
+| acordo ou perda | R$ 500,00 | R$ 600,00 | 0 | 0 | faltam R$ 100,00 |
+| acordo ou perda | R$ 600,00, outro dia | R$ 600,00 | 0 | 0 | cobriu |
+
+**Cartão do sistema aberto na hora da publicação:** a assinatura passou a cobrir mais, e o cartão pedido antes não confere. Recusado, vale o passo seguinte da régua; sem resposta, vence em cinco dias e é pedido de novo. Nada disso está no ar ainda.
+
+**O modelo** passou a ter livro próprio do dinheiro: o que o provedor diz agora, o que cada pessoa escreveu, o que o roteiro devolveu e o que nunca entrou. O estado do sistema é conferido contra ele.
+
+- M7 confere também qual é a marca (pelo valor) e se o valor de antes é o que a pessoa escreveu.
+- M10: cada recebimento tem o valor que o roteiro fez entrar, e só está devolvido o que alguém devolveu. É contra isso que "quem pagou" se confere: a régua lê as cobranças, M2 e M11 as ligam aos recebimentos, e M10 os liga ao dinheiro.
+- M11: a cobrança que não se refaz, que M2 pulava, tem pago o que os recebimentos dela explicam, mais o que ficou sem recebimento; e não há crédito antes de cobrir isso.
+- `decidir_retido`, a marca depois do acordo ou da perda e a correção no meio do roteiro entram por rodízio, com mínimo de vezes.
+
+@@PROVA@@

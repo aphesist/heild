@@ -1,4 +1,4 @@
-import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAlcada, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { passouDoTeto, selarCartao } from '@heild/processos'
 import { config } from '../config.ts'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
@@ -11,7 +11,7 @@ import { naDecisaoDoCartao } from './cartao.ts'
 import { agora } from './relogio.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
-import { aplicar, comoAContaVe, editaveisDoPedido, eventosQueLe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, comoAContaVe, editaveisDoPedido, eventosQueLe, pedidoDoSistema, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -192,6 +192,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       const nova = f.entrada.safeParse({ ...original, ...editados })
       if (!nova.success) throw erroDeEntrada(nova.error.issues, 'argumentos_editados')
       const ch = f.chamada(nova.data as never, { texto: a.texto })
+      // A edição corrige os campos do mesmo ato: o rótulo do cartão não escolhe outra operação.
+      if (a.comando.tipo !== 'operacao' || ch.operacao !== a.comando.operacao) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O cartão diz uma ferramenta e guarda outra: não executo. Recuse e peça de novo.' })
       comando = { tipo: 'operacao', operacao: ch.operacao, argumentos: ch.argumentos, ids: a.comando.tipo === 'operacao' ? a.comando.ids : [] }
     } else if (a.comando.tipo === 'operacao') {
       comando = { ...a.comando, argumentos: [{ ...original, ...editados }, ...a.comando.argumentos.slice(1)] }
@@ -206,6 +208,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const alvo = alvoDaAcao(bs, String(c.ferramenta), e as ErroAprovacao | null)
     if (canonizar(soAlvo(alvo)) !== canonizar(soAlvo(a.alvo))) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: 'argumentos_editados', mensagem: 'A correção levaria o pedido para outro setor ou cliente: recuse e peça de novo.' })
   }
+  if (aprovar && c.pedido_por_tipo === 'sistema') await exigirResumoDaRegra(tx, s, c, a)
   const statusFinal = !aprovar ? 'recusado' : diferenca ? 'editado_e_aprovado' : 'aprovado'
 
   // 1. Aprovar: executa o comando guardado como o integrante, com a ferramenta do cartão liberada.
@@ -237,6 +240,22 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const decisao = await gravarDecisao(tx, s, c, statusFinal, d, diferenca)
 
   return responder(tx, s, c, { status: statusFinal, aplicados: [executado?.aplicado, outraAprovacao?.aplicado, decisao], retorno: executado?.retorno, outra: outraAprovacao?.cartao, diferenca, editados })
+}
+
+/**
+ * O cartão do sistema mostra o que vai sair? O resumo é o que a regra da operação escreve, nunca o que quem pediu quis dizer: a
+ * operação para de novo na alçada, sem gravar nada, e o texto tem de ser o mesmo. Só os valores podem ter mudado desde o pedido.
+ */
+async function exigirResumoDaRegra(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, a: ArgumentosDoCartao) {
+  const semValores = (x: unknown) => String(x).replace(/R\$\s?[\d.,]*\d/g, 'R$')
+  const p = a.comando.tipo === 'operacao' ? pedidoDoSistema(s.claims.escritorio_id, a.comando.operacao, a.comando.argumentos[0], 'Financeiro') : null
+  const e = p && (await rodar(tx, new BancoServidor(s.claims.escritorio_id), p).then(() => null, (x: unknown) => x))
+  // Recusada pela regra (paga, em pausa): a decisão diz o porquê, como sempre.
+  if (e && !(e instanceof ErroAprovacao)) throw e
+  if (!(e instanceof ErroAlcada) || semValores(e.resumo) !== semValores(c.resumo_humano)) {
+    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_COM_OUTRO_RESUMO', escritorio_id: s.claims.escritorio_id, cartao_id: c.id }))
+    throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O resumo deste cartão não é o do que ele faria agora: não executo. Recuse, e siga pela própria cobrança.' })
+  }
 }
 
 /** A resposta da decisão: quem decide vê o mesmo que veria na tela, e é o que fica guardado para o segundo clique. */

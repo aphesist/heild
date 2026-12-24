@@ -53,6 +53,10 @@ alter table public.recebimento
   add column parte_de text,
   -- Do crédito deste recebimento, quanto só existia por uma marca em dinheiro que o provedor desfez: não abate nem se devolve até a gestão decidir.
   add column credito_retido numeric(14,2) not null default 0 check (credito_retido >= 0),
+  -- O que a gestão disse que nunca entrou já saiu de `valor`. Aqui fica quanto foi, porque o mês em que contou não muda.
+  add column nao_entrou numeric(14,2) not null default 0 check (nao_entrou >= 0),
+  -- No registro próprio de cada decisão dessas (arquivado, preso ao recebimento por `parte_de`): o dia em que saiu do caixa. Não é estorno, e ninguém o devolveu.
+  add column nao_entrou_em date,
   -- Quanto saiu no estorno, quando não foi tudo: o que tinha sobrado já havia sido devolvido antes. Nulo: o valor inteiro.
   add column valor_estornado numeric(14,2) check (valor_estornado > 0 and valor_estornado <= valor),
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
@@ -64,6 +68,7 @@ alter table public.recebimento add column a_confirmar_em text
   generated always as (case when talvez_igual_a is not null and arquivado_em is null then competencia_caixa end) stored;
 
 alter table public.recebimento add constraint parte_do_recebimento foreign key (escritorio_id, parte_de) references public.recebimento (escritorio_id, id);
+alter table public.recebimento add constraint nao_entrou_a_parte check (nao_entrou_em is null or (parte_de is not null and arquivado_em is not null and cobranca_id is null));
 alter table public.recebimento add constraint parte_sem_dinheiro_proprio check (parte_de is null or (id_externo is null and lancamento_id is null and talvez_igual_a is null and tarifa = 0));
 
 alter table public.nota_servico_escritorio
@@ -381,7 +386,7 @@ language sql stable set search_path = public as $$
     -- Caixa é o que entrou, na data em que entrou, ligado a uma cobrança ou não. Ligar depois muda o
     -- contas a receber, nunca o caixa. O pagamento só informado não entrou, e o que talvez já esteja
     -- registrado à mão fica à parte até alguém responder.
-    select coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is null), 0) as recebido,
+    select coalesce(sum(round((valor + nao_entrou) * 100)) filter (where talvez_igual_a is null), 0) as recebido,
            coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado' and talvez_igual_a is null), 0) as nao_identificado,
            coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is not null), 0) as a_confirmar,
            coalesce(sum(round(tarifa * 100)) filter (where talvez_igual_a is null), 0) as tarifas
@@ -392,6 +397,11 @@ language sql stable set search_path = public as $$
     select coalesce(sum(round(coalesce(valor_estornado, valor) * 100)), 0) as c from recebimento
     where escritorio_id = esc and situacao = 'estornado' and talvez_igual_a is null and arquivado_em is null
       and estornado_em >= (comp || '-01')::date and estornado_em < (comp || '-01')::date + interval '1 month'
+  ), nunca as (
+    -- O que contou num mês e a gestão disse depois que nunca entrou: sai no mês da resposta, à parte das devoluções.
+    select coalesce(sum(round(r.valor * 100)), 0) as c from recebimento r join recebimento o on o.escritorio_id = r.escritorio_id and o.id = r.parte_de
+    where r.escritorio_id = esc and o.arquivado_em is null
+      and r.nao_entrou_em >= (comp || '-01')::date and r.nao_entrou_em < (comp || '-01')::date + interval '1 month'
   )
   select jsonb_build_object(
     'competencia', comp, 'moeda', 'BRL',
@@ -401,10 +411,11 @@ language sql stable set search_path = public as $$
     'por_natureza', coalesce((select jsonb_object_agg(natureza, c) from natureza), '{}'::jsonb),
     'por_categoria', coalesce((select jsonb_object_agg(categoria, c) from (select categoria, sum(c) as c from classificados group by 1) x), '{}'::jsonb),
     'gastos_no_custo_hora_centavos', coalesce((select sum(c) from classificados where no_custo_hora), 0),
-    'recebido_centavos', (select recebido from caixa) - (select c from estornos),
+    'recebido_centavos', (select recebido from caixa) - (select c from estornos) - (select c from nunca),
     'nao_identificado_centavos', (select nao_identificado from caixa),
     'a_confirmar_centavos', (select a_confirmar from caixa),
     'estornado_centavos', (select c from estornos),
+    'nao_entrou_centavos', (select c from nunca),
     'tarifas_centavos', (select tarifas from caixa),
     'resultado_centavos', coalesce((select sum(c) from receita), 0) - coalesce((select sum(c) from natureza where natureza not in ('receita','distribuicao')), 0)
   )
@@ -494,8 +505,11 @@ begin
   if tg_op = 'UPDATE' then
     -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto; separada dele, volta ao que era.
     -- O id só se solta (o provedor desfez um recebimento em dinheiro), nunca se troca.
+    -- E o que a gestão diz que nunca entrou sai do valor para `nao_entrou`, ao centavo: o mês em que contou não muda.
     -- A parte separada não é dinheiro novo: ela diminui quando uma nova parte sai dela, ou quando o aviso muda o que sobrou.
-    if (new.valor <> old.valor and new.parte_de is null and not ((old.id_externo is null) <> (new.id_externo is null) and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
+    if (new.valor <> old.valor and new.parte_de is null and not ((old.id_externo is null) <> (new.id_externo is null) and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa))
+         and not (new.nao_entrou > old.nao_entrou and new.valor + new.nao_entrou = old.valor + old.nao_entrou))
+       or (new.nao_entrou <> old.nao_entrou and new.valor + new.nao_entrou <> old.valor + old.nao_entrou) or new.nao_entrou < old.nao_entrou
        or new.parte_de is distinct from old.parte_de
        or (new.id_externo <> old.id_externo) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
@@ -610,6 +624,7 @@ create index recebimento_dia_no_provedor on public.recebimento (escritorio_id, (
 create index recebimento_por_valor on public.recebimento (escritorio_id, valor, pago_em) where lancamento_id is null;
 create index cobranca_aberta_por_valor on public.cobranca (escritorio_id, situacao, valor) where sucessora_id is null;
 create index recebimento_por_caixa on public.recebimento (escritorio_id, competencia_caixa);
+create index recebimento_nao_entrou on public.recebimento (escritorio_id, nao_entrou_em) where nao_entrou_em is not null;
 create index recebimento_estornado on public.recebimento (escritorio_id, estornado_em) where estornado_em is not null;
 create index recebimento_recentes on public.recebimento (escritorio_id, criado_em desc, id desc);
 create unique index nota_escritorio_chave on public.nota_servico_escritorio (escritorio_id, chave_emissao) where chave_emissao is not null;

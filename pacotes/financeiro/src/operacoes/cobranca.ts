@@ -568,26 +568,34 @@ export const cobrancas = {
 
   /** O crédito que só existia pela marca em dinheiro desfeita: a gestão diz se o dinheiro entrou mesmo. Se não entrou, ele sai do caixa hoje, porque o mês dele pode estar fechado. */
   decidirRetido(e: E<'recebimento.decidir_retido'>) {
-    const r = exigirLinha('recebimento', e.recebimento_id, 'o recebimento')
+    const visto = banco().obter('recebimento', e.recebimento_id)
+    // A parte inteira que nunca entrou saiu da lista ao ser decidida: repetir a resposta diz isso, e não que ela não existe.
+    const r = visto?.arquivado_em && String(visto.motivo ?? '').startsWith('Nunca entrou') ? visto : exigirLinha('recebimento', e.recebimento_id, 'o recebimento')
     autorizado('recebimento.vincular', r.cliente_id)
     if (!pessoaOuDecisao('recebimento.vincular') || !aprovadores().some((a) => a.id === pessoaAtual())) throw new ErroPermissao('recebimento.vincular', 'Decidir o crédito retido é do Administrador ou do Gestor do Financeiro.')
     const retido = retidoDe(r)
     if (!retido) recusar('Não há crédito retido neste recebimento.', 'JA_DECIDIDO')
     const ev = (texto: string) => ({ nome: 'recebimento.decidir_retido', ferramenta: 'recebimento.vincular', cliente_id: r.cliente_id, ref: r.id, texto: `${quem()} respondeu sobre ${emReais(retido)} de crédito retido: ${texto} (${e.motivo})`, dados: { retido_centavos: retido, entrou: e.entrou, motivo: e.motivo } })
+    const raiz = r.parte_de ? exigirLinha('recebimento', r.parte_de, 'o recebimento de origem') : r
     if (e.entrou) {
-      gravar([['recebimento', { ...r, credito_retido: 0 }]], ev('o dinheiro entrou, e é crédito do cliente'))
+      // Entrou: passa a ser da baixa, e desfazer outra marca não o tira.
+      const respondido = raiz.extras?.respondido as Resposta | undefined
+      const provado = respondido?.antes ? { extras: { ...raiz.extras, respondido: { ...respondido, antes: { ...respondido.antes, valor: paraReais(deReais(respondido.antes.valor) + retido) } } } } : {}
+      gravar(raiz === r ? [['recebimento', { ...r, credito_retido: 0, ...provado }]] : [['recebimento', { ...r, credito_retido: 0 }], ['recebimento', { ...raiz, ...provado }]], ev('o dinheiro entrou, e é crédito do cliente'))
       return { id: r.id, credito_centavos: retido, moeda: 'BRL' }
     }
-    const saiu = { situacao: 'estornado', estornado_em: hoje(), motivo: `Nunca entrou: ${e.motivo}` }
-    const inteiro = r.situacao === 'nao_localizado' && retido === deReais(r.valor)
-    const parte = (valor: Centavos): Reg => ({ id: novoId('rc'), parte_de: r.parte_de ?? r.id, cobranca_id: null, sugestao_cobranca_id: r.cobranca_id ?? r.sugestao_cobranca_id ?? null, cliente_id: r.cliente_id, valor: paraReais(valor), moeda: 'BRL', pago_em: dia(r.pago_em), meio: r.meio, tarifa: 0, pagador: r.pagador, origem: r.origem, entrou_por: r.entrou_por ?? null, situacao: 'nao_localizado' })
-    const linhas: [string, Reg][] = inteiro
-      ? [['recebimento', { ...r, ...saiu, credito_retido: 0 }]]
-      : r.situacao === 'nao_localizado' && !r.parte_de
-        ? // O valor de um recebimento não muda: sai dele o que não entrou, e o resto continua crédito.
-          [['recebimento', { ...r, ...saiu, credito_retido: 0, valor_estornado: paraReais(retido) }], ['recebimento', parte(deReais(r.valor) - retido)]]
-        : [['recebimento', { ...r, credito_retido: 0, ...(r.situacao === 'confirmado' ? { excedente: paraReais(deReais(r.excedente) - retido) } : { valor: paraReais(deReais(r.valor) - retido) }) }], ['recebimento', { ...parte(retido), ...saiu }]]
-    gravar(linhas, ev('nunca entrou, e saiu do caixa'))
+    // Não é devolução: o recebimento passa a valer o que entrou, e o que saiu do caixa hoje tem registro próprio, fora de toda conta do que foi estornado ou devolvido.
+    const valor = paraReais(deReais(r.valor) - retido)
+    const motivo = `Nunca entrou: ${e.motivo}`
+    const saiu = (x: Reg) => ({ valor: paraReais(deReais(x.valor) - retido), nao_entrou: paraReais(deReais(x.nao_entrou) + retido) })
+    gravar(
+      [
+        ['recebimento', { ...r, credito_retido: 0, ...(r.situacao === 'confirmado' ? { excedente: paraReais(deReais(r.excedente) - retido) } : {}), ...(r === raiz ? saiu(r) : valor ? { valor } : { arquivado_em: agora().toISOString(), motivo }) }],
+        ...(r === raiz ? [] : [['recebimento', { ...raiz, ...saiu(raiz) }] as [string, Reg]]),
+        ['recebimento', { id: novoId('rc'), parte_de: raiz.id, cobranca_id: null, cliente_id: r.cliente_id, valor: paraReais(retido), moeda: 'BRL', pago_em: dia(r.pago_em), meio: r.meio, tarifa: 0, pagador: r.pagador, origem: r.origem, entrou_por: r.entrou_por ?? null, situacao: 'nao_localizado', nao_entrou_em: hoje(), motivo, arquivado_em: agora().toISOString() }],
+      ],
+      ev('nunca entrou, e saiu do caixa'),
+    )
     return { id: r.id, saiu_do_caixa_centavos: retido, moeda: 'BRL' }
   },
 

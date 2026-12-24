@@ -31,6 +31,8 @@ export function assinarCartao(escritorio_id: string, c: Linha): string {
     pode_aprovar: c.pode_aprovar,
     conexao_mcp: ((c.extras as { mcp_aberto?: { conexao_id?: unknown } } | null | undefined)?.mcp_aberto?.conexao_id ?? null) as string | null,
     expira_em: c.expira_em ? new Date(String(c.expira_em)).toISOString() : null,
+    // No do sistema não há pessoa que conheça o pedido: o que quem decide lê é só o resumo, e ele não muda depois de assinado.
+    ...(doSistema(c) ? { resumo_humano: c.resumo_humano } : {}),
   })
   if (doSistema(c) && !cabeAoSistema(c)) throw new Error(`O sistema não pede cartão desta operação: ${String((c.argumentos as { rotulo?: unknown } | null)?.rotulo)}.`)
   return createHmac('sha256', doSistema(c) ? config.segredoCartaoSistema : config.segredoCartao).update(texto).digest('hex')
