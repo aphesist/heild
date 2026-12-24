@@ -87,24 +87,35 @@ const prendem = async (troca_anterior: string, troca: string) => {
 const agora = async () => (await a.sql`select clock_timestamp()::text as t`)[0]!.t as string
 
 describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
-  it('retomar não pergunta nada; pedir de novo pergunta, e a que tinha chegado aparece na nota', async () => {
+  it.each([true, false])('retomar pergunta à SEFAZ pela chave, e nunca envia: se chegou (%s), registra; se não, para sem o selo', async (chegou) => {
+    const { x } = await parada(chegou)
+    vazou()
+    a.relogio.passar(700)
+    const [p, e] = [perguntas(), envios()]
+    await a.motor.retomar(s.admin, x.id)
+    await x.em(chegou ? 'concluida' : 'falhou')
+    if (chegou) await esperar(async () => (await manifestacao()) === 'confirmada')
+    else {
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'CARTAO_SEM_SELO' })
+      expect(await manifestacao()).not.toBe('confirmada')
+    }
+    expect(perguntas()).toBeGreaterThan(p)
+    expect([envios(), m.eventos.size]).toEqual([e, chegou ? 1 : 0])
+  }, 90_000)
+
+  it('pedir de novo pergunta, e a que tinha chegado aparece na nota', async () => {
     const { n, x } = await parada(true)
     vazou()
     const troca = await agora()
     expect(await prendem('-infinity', troca)).toEqual([x.id])
     a.relogio.passar(700)
-    const antes = [perguntas(), envios()]
-    await a.motor.retomar(s.admin, x.id)
-    await x.em('falhou')
-    expect((await x.ver()).erro).toMatchObject({ codigo: 'CARTAO_SEM_SELO' })
-    expect([perguntas(), envios()]).toEqual(antes)
-
+    const antes = envios()
     const y = await pedir(n)
     await y.em('falhou')
     expect((await y.ver()).erro).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA' })
     await esperar(async () => (await manifestacao()) === 'confirmada')
-    expect([envios(), m.eventos.size]).toEqual([antes[1], 1])
-    // A parada antiga não se retoma mais, e não prende a troca seguinte: a chave dela já saiu.
+    expect([envios(), m.eventos.size]).toEqual([antes, 1])
+    // A parada antiga não sai mais, e não prende a troca seguinte: a chave dela já saiu.
     expect(await prendem(troca, await agora())).toEqual([])
   }, 90_000)
 

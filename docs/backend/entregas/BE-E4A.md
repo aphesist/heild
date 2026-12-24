@@ -103,7 +103,7 @@ where e.estado in ('na_fila', 'enviando', 'em_duvida') and c.decidido_em >= :tro
 
 O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou.
 
-**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um: repete a recusa com o mesmo cartão, sem perguntar nada ao órgão. As mesmas consultas dizem o que é.
+**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um, nem envia nada com o antigo. Só pergunta ao órgão pela chave do envio: se ele tinha chegado, a execução o registra e conclui; se não, a recusa se repete. As mesmas consultas dizem o que é.
 
 **Manifestação (tem prazo legal: começar por ela, pela data-limite mais próxima).**
 
@@ -429,7 +429,7 @@ Os testes estão em `notas/testes/duvida.test.ts`, "releitura do c89d6b5"; cada 
 
 A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Os dois prendem as mesmas linhas, na mesma ordem: a do envio (`conexao_execucao`) e depois a da reserva (`efeito_externo`). O conector grava a marca com elas presas; quem desiste lê a marca com elas presas, e encerra o envio que estava na fila morta. Um dos dois chega primeiro, e o outro vê: ou nada mais sai, nem por `rotina.reprocessar`, ou a desistência é recusada.
 
-**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral falta uma saída:** ele confere o cartão antes de consultar o órgão. Com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução para sem consultar, desistir é recusado (`PODE_TER_SAIDO`) e o pedido novo espera a reserva da antiga. Nenhum validador dos procedimentos de hoje provoca isso (o da ECD compara dados que não mudam); tirar a chave pública anterior da lista com um envio assim parado provoca. A solução é a da BE-MCP: com o envio reservado, consultar pela chave antes de parar.
+**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral**, com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução consulta o órgão pela chave antes de parar, e conclui se o envio tinha chegado (BE-MCP, #95). Se não aparece, para sem enviar.
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 
