@@ -6,7 +6,7 @@ import { digitosDoCnpj } from '@heild/dominio'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { colunasDaDecisao, comEscritorio, criarProcessos, FornecedorDemonstracao, prazoDoPedido, seloConfere, type DecisaoDoCartao, type Processos } from '@heild/processos'
-import { emReais, agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
+import { emReais, agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, lembrarContestacoes, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
 import { ErroConector } from '@heild/conectores'
 import { LIMITES } from '../src/limites.ts'
 import { AsaasSimulado, EfiSimulado, InterSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
@@ -2630,11 +2630,17 @@ describe('terceira leitura: um cenário por item', () => {
       expect(await cobranca(nova)).toMatchObject({ situacao: 'paga', regua_pausada_ate: null, contestacao: { motivo: 'O valor veio duplicado' } })
       const aResponder = async () => ((await f(fabia, 'cobranca.listar', { cliente_id: 'c2', a_responder: true, limite: 100 })).corpo.dados.itens as { id: string; contestacao: unknown }[]).map((x) => x.id)
       expect(await aResponder()).toEqual([nova])
-      // Paga, e o cliente tinha razão: a nova já veio da correção, e o dinheiro que entrou se acerta à parte.
+      // Paga, e o cliente tinha razão: fica pendente até alguém dizer o que fez com o valor.
+      const desfecho = (t: string, id: string) => f(t, 'cobranca.registrar_desfecho', { cobranca_id: id, desfecho: 'nada_a_devolver', texto: 'A nova já saiu com o valor certo' })
+      expect((await desfecho(fabia, nova)).corpo.mensagem).toContain('responda antes')
       ok(await responder(fabia, 'aceita', nova))
+      expect(await aResponder()).toEqual([nova])
+      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em cobrança paga: decidir o que fazer com o valor' and acao->>'cobranca_id' = ${nova}`).toHaveLength(1)
+      for (const t of [dele, joao]) expect((await desfecho(t, nova)).status).toBe(403)
+      ok(await desfecho(fabia, nova))
       expect(await aResponder()).toEqual([])
-      expect((await cobranca(nova)).contestacao).toMatchObject({ resposta: { decisao: 'aceita' } })
-      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em cobrança com pagamento' and acao->>'cobranca_id' = ${nova}`).toHaveLength(1)
+      expect((await cobranca(nova)).contestacao).toMatchObject({ resposta: { decisao: 'aceita' }, valor: { desfecho: 'nada_a_devolver', texto: 'A nova já saiu com o valor certo' } })
+      expect((await desfecho(fabia, nova)).corpo.codigo).toBe('JA_DECIDIDO')
 
       // Cancelar dá razão ao cliente, e ele lê só o fato: o motivo é da equipe.
       const x = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-20' })
@@ -2648,14 +2654,78 @@ describe('terceira leitura: um cenário por item', () => {
       await comCartao(fabia, 'cobranca.propor_acordo', { cobranca_id: y.id, parcelas: 2, primeiro_vencimento: '2027-01-11' })
       expect((await cobranca(y.id)).contestacao).toBeNull()
       expect(await aResponder()).toEqual([(await cobranca(y.id)).sucessora_id])
-      // Acordo não se cancela: aceita, a gestão é avisada de que ele continua como está.
+      // Acordo não se cancela: aceita, fica pendente até o desfecho.
       const acordo = (await cobranca(y.id)).sucessora_id as string
       ok(await responder(fernanda, 'aceita', acordo))
+      expect(await aResponder()).toEqual([acordo])
+      ok(await desfecho(fernanda, acordo))
       expect(await aResponder()).toEqual([])
-      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em acordo' and acao->>'cobranca_id' = ${acordo}`).toHaveLength(1)
+      expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and titulo = 'Contestação aceita em acordo: decidir o que fazer com o valor' and acao->>'cobranca_id' = ${acordo}`).toHaveLength(1)
     } finally {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }
+  })
+  it('10ª. a contestação não fica esquecida: a gestão é lembrada, e a aceita em cobrança paga só fecha com o desfecho, mesmo que o dinheiro volte', async () => {
+    const [dele, outro] = [await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' }), await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })]
+    await zerarCreditos()
+    const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-10' })
+    const responder = (t: string, resposta: string) => f(t, 'cobranca.responder_contestacao', { cobranca_id: c.id, resposta, texto: 'Você tinha razão' })
+    const desfecho = (t: string) => f(t, 'cobranca.registrar_desfecho', { cobranca_id: c.id, desfecho: 'devolvido', texto: 'Devolvemos por Pix' })
+    const lembretes = async () => (await adm`select n.id, n.titulo, n.corpo, n.destinatario_tipo from notificacao n join pausa_regua p on p.escritorio_id = n.escritorio_id and n.id like 'fin-contestacao-espera-' || p.id || '-%' where n.escritorio_id = ${ESC} and p.cobranca_id = ${c.id} order by n.criado_em, n.id`) as unknown as { id: string; titulo: string; corpo: string; destinatario_tipo: string }[]
+    const mensagens = async () => (await adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)[0]!.n
+    const lembrar = async (d: string) => {
+      const [antes, falas] = [(await lembretes()).map((x) => x.id), await mensagens()]
+      await em(`${d}T15:00:00Z`, async () => {
+        await lembrarContestacoes(base, { escritorio_id: ESC })
+        await lembrarContestacoes(base, { escritorio_id: ESC })
+      })
+      expect(await mensagens()).toBe(falas)
+      const novos = (await lembretes()).filter((x) => !antes.includes(x.id))
+      expect(novos.every((x) => x.destinatario_tipo === 'usuario')).toBe(true)
+      return novos.map((x) => x.id.split('-').slice(-2).join(' '))
+    }
+    const espera = async (quando: string) => {
+      let v: unknown
+      await em(`${quando}T15:00:00Z`, async () => void (v = ((await f(fabia, 'cobranca.listar', { cliente_id: 'c2', a_responder: true, limite: 100 })).corpo.dados.itens as { id: string; contestacao_espera: unknown }[]).find((x) => x.id === c.id)?.contestacao_espera ?? null))
+      return v
+    }
+    const hoje_ = agoraDoFinanceiro().toISOString().slice(0, 10)
+    const mais = (n: number) => new Date(Date.parse(`${hoje_}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+
+    await em(`${hoje_}T15:00:00Z`, async () => void ok(await f(dele, 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' })))
+    // Aos 3, 7 e 15 dias, e depois a cada 15; uma vez em cada.
+    const visto: Record<number, string[]> = {}
+    for (const n of [2, 3, 6, 7, 14, 15, 29, 30, 46]) visto[n] = await lembrar(mais(n))
+    expect(visto).toEqual({ 2: [], 3: ['resposta 3'], 6: [], 7: ['resposta 7'], 14: [], 15: ['resposta 15'], 29: [], 30: ['resposta 30'], 46: ['resposta 45'] })
+    expect((await lembretes())[0]!.corpo).toContain('Há 3 dias')
+    expect(await espera(mais(4))).toMatchObject({ de: 'resposta', dias: 4 })
+
+    // Paga e aceita: a pendência tem lembrete próprio. O cliente não responde a própria contestação, nem lê a de outro.
+    await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave))
+    for (const t of [dele, outro]) for (const x of [await responder(t, 'aceita'), await desfecho(t)]) expect([x.status, x.corpo.codigo]).toEqual([403, 'FORA_DO_APP_CLIENTE'])
+    await em(`${hoje_}T15:00:00Z`, async () => void ok(await responder(fabia, 'aceita')))
+    expect(await espera(mais(5))).toMatchObject({ de: 'desfecho', dias: 5 })
+    expect(await lembrar(mais(3))).toEqual(['desfecho 3'])
+    expect(await cobranca(c.id)).toMatchObject({ situacao: 'paga' })
+    ok(await desfecho(fabia))
+    expect(await espera(mais(5))).toBeNull()
+    expect(await lembrar(mais(8))).toEqual([])
+    const ler = async (t: string) => ((await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).body)
+    expect(await ler(dele)).toContain('Devolvemos por Pix')
+    for (const x of [c.id, 'Devolvemos por Pix', 'O valor veio duplicado']) expect(await ler(outro)).not.toContain(x)
+
+    // O dinheiro volta de fato: a cobrança reabre, a régua continua parada, e a gestão lê que falta cancelar.
+    await aviso(asaas.evento('PAYMENT_REFUNDED', c.chave))
+    expect(await cobranca(c.id)).toMatchObject({ situacao: 'emitida', regua_pausa_motivo: 'contestada pelo cliente' })
+    expect(await espera(mais(5))).toMatchObject({ de: 'cancelamento' })
+    expect((await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-estorno-%' and corpo like ${`%tinha razão na contestação de ${c.numero}%`}`)).toHaveLength(1)
+    expect((await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: null, motivo: 'Retomar' })).corpo.mensagem).toContain('tinha razão')
+    expect((await desfecho(fabia)).corpo.mensagem).toContain('cancele a cobrança')
+    await comCartao(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Contestação aceita' })
+    expect(await espera(mais(5))).toBeNull()
+    // Cancelada, continua valendo o que a gestão tinha escrito.
+    expect((await cobranca(c.id)).contestacao).toMatchObject({ resposta: { texto: 'Você tinha razão' }, valor: { desfecho: 'devolvido' } })
+    expect(await adm`select 1 from pausa_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} and encerrada_em is null`).toHaveLength(0)
   })
   it('10ª. pagamento não encerra a contestação do cliente: se ele volta, a cobrança reabre com ela e a pausa, no mesmo aviso, em avisos separados ou com a marca desfeita', async () => {
     const dele = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })

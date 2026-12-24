@@ -388,7 +388,22 @@ export interface Contestacao {
   em: string
   motivo: string
   resposta?: { em: string; decisao: 'aceita' | 'recusada'; texto: string }
+  /** Aceita depois de paga ou em acordo: o que uma pessoa registrou que foi feito com o valor. Sem isto, é pendência da gestão. */
+  valor?: { em: string; desfecho: (typeof DESFECHOS)[number]; texto: string }
 }
+export const DESFECHOS = ['devolvido', 'abatido_na_proxima', 'nada_a_devolver'] as const
+/**
+ * O que a contestação de pé espera da gestão, e desde quando. Recusada, ela já foi encerrada. Aceita em cobrança paga ou em acordo,
+ * continua segurando a régua: se o dinheiro volta, a cobrança reabre, e ninguém pode cobrar quem tinha razão até ela sair.
+ */
+export const esperaDaGestao = (k: Contestacao | null | undefined, c: { situacao: string; extras?: unknown }): { de: 'resposta' | 'desfecho' | 'cancelamento'; desde: string } | null => {
+  if (!k) return null
+  if (!k.resposta) return { de: 'resposta', desde: k.em }
+  if ((c.situacao === 'emitida' || c.situacao === 'paga_parcial') && !ehAcordo(c as never)) return { de: 'cancelamento', desde: k.valor?.em ?? k.resposta.em }
+  return k.valor ? null : { de: 'desfecho', desde: k.resposta.em }
+}
+/** Sem resposta, a gestão é lembrada aos 3, 7 e 15 dias, e depois a cada 15. */
+export const etapaDoLembrete = (dias: number) => (dias >= 15 ? Math.floor(dias / 15) * 15 : dias >= 7 ? 7 : dias >= 3 ? 3 : 0)
 /** A contestação desta cobrança: a que espera resposta ou, sem ela, a última respondida. Só a resposta da gestão a encerra: pagamento, prazo e acordo, não. */
 export const contestacaoDe = (ps: readonly Pausa[], cobranca_id: string): Contestacao | null => {
   const dela = ps.filter((p) => p.dono === 'contestada' && p.cobranca_id === cobranca_id && p.extras?.contestacao)

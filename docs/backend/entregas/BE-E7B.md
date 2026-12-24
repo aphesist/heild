@@ -7,7 +7,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Parte | Onde |
 |---|---|
 | Regras puras (dinheiro, baixa, encargos, alçada, régua, conciliação) | `pacotes/financeiro/src/{dinheiro,regras}.ts` |
-| Escritas, como ferramentas tipadas no executor (56) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
+| Escritas, como ferramentas tipadas no executor (57) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
 | Leituras (25), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
 | Trabalhos da fila: emitir, avisos, notas, lote, régua, varredura | `src/trabalho.ts`, `src/extensao.ts` |
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
@@ -239,7 +239,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
 - **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
-- **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). A gestão responde em `cobranca.responder_contestacao` e vê o que espera resposta em `cobranca.listar` com `a_responder`. Faltam as telas: a do cliente ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
+- **Condição do piloto: o cliente contestar a cobrança pelo app.** O servidor tem a ferramenta (`cobranca.contestar`, seção 20). A gestão responde em `cobranca.responder_contestacao` e registra o desfecho em `cobranca.registrar_desfecho` e vê o que espera por ela em `cobranca.listar` com `a_responder`. Faltam as telas: a do cliente ainda grava `fin.faturas.*`, estado de tela, com o acesso do escritório. Quando o app entrar com a conta do cliente, tem de chamar a ferramenta, senão a escrita é recusada e a régua não para.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura cobre inteiro.
 - **Declarados na nona leitura, para depois do piloto:**
   - Pausar com data tira também o cartão do aviso formal que esperava decisão, e não só o do lembrete. Quem ainda o quer pede de novo.
@@ -662,13 +662,16 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
   - Na substituição e no acordo, segue para a cobrança que ficou no lugar. Dada por perdida, continua na lista até a resposta.
 - **Responder:** `cobranca.responder_contestacao` (`cobranca_id`, `resposta`, `texto`), só do Administrador ou do Gestor do Financeiro.
   - `recusada`: a régua volta a andar.
-  - `aceita`: na cobrança que ainda se cobra, é recusada com a orientação de cancelar ou substituir antes. Cancelar já grava a resposta "aceita", com um texto fixo (o motivo do cancelamento é da equipe). Substituir não responde sozinho, porque pode ter outro motivo: responde-se na nova. Já paga ou em acordo, a resposta é aceita, nada muda no dinheiro, e a gestão é avisada para acertar com o cliente.
-- **O que a gestão vê:** `cobranca.listar` com `a_responder: true` traz as que esperam resposta, pagas ou não; cada item da lista traz `contestacao`.
-- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo, resposta? }`; `resposta` é `{ em, decisao, texto }`. Sem ela, "Contestação em análise". Respondida, ele lê a resposta e pode contestar de novo.
+  - `aceita`: na cobrança que ainda se cobra, é recusada com a orientação de cancelar ou substituir antes. Cancelar já grava a resposta "aceita", com um texto fixo (o motivo do cancelamento é da equipe). Substituir não responde sozinho, porque pode ter outro motivo: responde-se na nova. Já paga ou em acordo, a resposta é aceita e abre a pendência do valor.
+- **O valor da aceita em cobrança paga ou em acordo** vira pendência do Financeiro. Só fecha com `cobranca.registrar_desfecho` (`cobranca_id`, `desfecho`, `texto`), da mesma gestão: `devolvido`, `abatido_na_proxima` ou `nada_a_devolver`, com o motivo. É registro: nenhum dinheiro se move. A devolução de verdade é do PR da emissão, com o cofre e prova de decisão.
+- **Se o dinheiro da aceita volta,** a cobrança reabre e continua parada, com ou sem desfecho: a régua não cobra quem tinha razão. A gestão a cancela ou substitui, e isso encerra a contestação.
+- **O que a gestão vê:** `cobranca.listar` com `a_responder: true` traz as que esperam por ela, pagas ou não. Cada item traz `contestacao` e `contestacao_espera: { de, desde, dias }`; `de` é `resposta`, `desfecho` ou `cancelamento` (aceita, e em aberto de novo).
+- **Lembrete à gestão** aos 3, 7 e 15 dias, e depois a cada 15, uma vez em cada, para as três esperas. Conta em dias corridos e roda com a régua diária, em dia útil: o que cai no fim de semana sai no dia útil seguinte. Nada sai ao cliente.
+- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo, resposta?, valor? }`; `resposta` é `{ em, decisao, texto }` e `valor` é `{ em, desfecho, texto }`. Sem resposta, "Contestação em análise". Recusada, ele lê a resposta e pode contestar de novo.
 
 Em arquivos comuns: `contestacao` em `CAMPOS_DO_CLIENTE` (`leitura.ts`) e no tipo `Cobranca`; a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
 
-Testes: "o cliente contesta pelo app", com o token do cliente; "10ª. pagamento não encerra a contestação do cliente", nos três caminhos e no estorno à mão; e o caso do `s10-app-cliente`.
+Testes: "o cliente contesta pelo app", com o token do cliente; "10ª. pagamento não encerra a contestação do cliente", nos três caminhos e no estorno à mão; "10ª. a contestação não fica esquecida", com os lembretes, o desfecho, o dinheiro que volta depois dele, e os clientes: o próprio não responde a contestação dele, e o outro não a responde nem a lê; e o caso do `s10-app-cliente`.
 
 ## 21. Décima leitura: item → o que foi feito
 
@@ -705,7 +708,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - O esperado de cada baixa é o que a pessoa escreveu ou o que o provedor disse no roteiro, e não o que o sistema guardou.
 - M13: nenhuma baixa some, e o que o provedor diz da primeira cobrança está num recebimento só.
 - M14: o retido de cada baixa é o que a marca somou ao que a pessoa escreveu, até o que está livre; e zero em tudo o mais.
-- M12: a contestação que o cliente vê é a que ele fez, em qualquer situação da cobrança, e a pausa dela está de pé até a gestão responder. Não há exceção para pagamento. Dois em cada dez roteiros começam contestados, porque o sorteio quase nunca chegava a pagar uma contestada.
+- M12: a contestação que o cliente vê é a que ele fez, em qualquer situação da cobrança, e a pausa dela está de pé até a gestão responder. Não há exceção para pagamento. Dois em cada dez roteiros começam contestados, e em parte deles a gestão responde com a cobrança paga, logo antes de o dinheiro voltar: o sorteio quase nunca chegava lá.
 - Passos novos: trocar a resposta (nos dois sentidos), baixa no acordo, contestar, substituir a cobrança, e o dia do pagamento sorteado, perto ou longe da baixa.
 
 **O que o modelo rodou.** 200 roteiros da marca em dinheiro por semente:

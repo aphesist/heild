@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4672eca18b5bd1a1",
+  "catalogo_hash": "5a347a4d6a4824a8",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3154,7 +3154,7 @@
             "type": "boolean"
           },
           "a_responder": {
-            "description": "Só as contestadas pelo cliente que esperam a resposta da gestão, pagas ou não.",
+            "description": "Só as contestadas pelo cliente que esperam a gestão, pagas ou não: a resposta, o desfecho do valor de uma aceita, ou o cancelamento de uma aceita que voltou a ficar em aberto. `contestacao_espera` diz qual, e há quantos dias.",
             "type": "boolean"
           },
           "limite": {
@@ -3355,6 +3355,64 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "cobranca_registrar_desfecho",
+      "nome": "cobranca.registrar_desfecho",
+      "description": "Fecha a pendência da contestação aceita em cobrança paga ou em acordo: diz se o valor foi devolvido, abatido na próxima cobrança ou se não há o que devolver. Só registra, não move dinheiro. O cliente lê o texto. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "desfecho": {
+            "type": "string",
+            "enum": [
+              "devolvido",
+              "abatido_na_proxima",
+              "nada_a_devolver"
+            ]
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "O que o cliente vai ler. Em `nada_a_devolver`, o motivo."
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "desfecho",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "cobranca_resolver_emissao",
       "nome": "cobranca.resolver_emissao",
       "description": "Diz se uma emissão em dúvida saiu no provedor, depois de conferir no painel dele.",
@@ -3412,7 +3470,7 @@
     {
       "name": "cobranca_responder_contestacao",
       "nome": "cobranca.responder_contestacao",
-      "description": "A gestão responde ao cliente que contestou, e só isso encerra a contestação: nem pagamento, nem prazo. Recusada, a régua volta. O cliente lê o texto. Só o Administrador ou o Gestor do Financeiro.",
+      "description": "A gestão responde ao cliente que contestou, e só isso encerra a contestação: nem pagamento, nem prazo. Recusada, a régua volta. O cliente lê o texto. Aceita em cobrança paga ou em acordo, abre a pendência do valor. Só o Administrador ou o Gestor do Financeiro.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

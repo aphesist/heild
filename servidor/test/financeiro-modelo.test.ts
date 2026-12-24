@@ -622,8 +622,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   /** O que o modelo sabe das pausas, sem ler o sistema: até quando, por cobrança; e a dúvida da marca, que é do cliente inteiro. */
   const combinada = new Map<string, string>()
   const informada = new Map<string, string>()
-  /** As contestadas que ninguém respondeu: só a resposta da gestão, ou o cancelamento, as tira daqui. */
-  const contestada = new Set<string>()
+  /** As contestadas de pé: sem resposta, ou aceitas depois de pagas ou em acordo. Só a gestão as tira daqui. */
+  const contestada = new Map<string, 'aberta' | 'aceita'>()
   let duvida = false
   /** O dinheiro de verdade, contado pelo roteiro e nunca lido do sistema: o que o provedor diz agora da primeira, o que não deu para voltar, o que ele devolveu e o que nunca entrou. */
   let provedor: number | null = null
@@ -717,10 +717,10 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       if (r.situacao !== 'estornado') expect(la, `M14: o que está retido em ${r.id}`).toBe(retidoCerto.get(r.id) ?? 0)
     }
     await quitadas()
-    for (const x of await adm`select id, contestacao from cobranca where escritorio_id = ${ESC} and cliente_id = ${cliente}`) expect(!!x.contestacao && !x.contestacao.resposta, `M12: a contestação de ${x.id} que o cliente vê`).toBe(contestada.has(x.id))
+    for (const x of await adm`select id, contestacao from cobranca where escritorio_id = ${ESC} and cliente_id = ${cliente}`) expect(x.contestacao && !x.contestacao.resposta ? 'aberta' : contestada.get(x.id) === 'aceita' ? x.contestacao?.resposta?.decisao : undefined, `M12: a contestação de ${x.id} que o cliente vê`).toBe(contestada.get(x.id))
     // E a pausa dela está de pé: é o que a régua lê.
     const abertas = await adm`select cobranca_id from pausa_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} and dono = 'contestada' and encerrada_em is null order by cobranca_id`
-    expect(abertas.map((x) => x.cobranca_id), 'M12: a contestação que segura a régua').toEqual([...contestada].sort())
+    expect(abertas.map((x) => x.cobranca_id), 'M12: a contestação que segura a régua').toEqual([...contestada.keys()].sort())
     if (duvida && (await cobrancas()).find((x) => x.id === segunda.id)!.situacao === 'paga') duvida = false
     await nenhumPedido()
     const vivos = rs.filter((r) => !r.talvez_igual_a)
@@ -882,23 +882,31 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   const contestar = (x: { id: string } = alvo()) => {
     return segurando(async () => {
       if (!(await tentar(await f(await entrar(app, { escritorio_id: ESC, cliente_id: cliente }), 'cobranca.contestar', { cobranca_id: x.id, motivo: 'Valor errado' })))) return false
-      contestada.add(x.id)
+      contestada.set(x.id, 'aberta')
       feito('contestar')
       return true
     })
   }
-  /** A gestão responde: recusa, e a régua volta. Com razão, a que ainda se cobra tem de sair ou mudar antes. */
-  const responderContestacao = async () => {
-    const id = [...contestada][0]
+  /** A gestão responde: recusa, e a régua volta. Aceita depois de paga ou em acordo, a régua fica parada até a cobrança sair, com o desfecho ou sem ele. */
+  const responderContestacao = async (qual?: string, dito?: 'aceita' | 'recusada') => {
+    const [id, como] = [...contestada].find(([y]) => !qual || y === qual) ?? []
     if (!id) return void trilha.push('  não há contestação')
-    if (!(await tentar(await f(fernanda, 'cobranca.responder_contestacao', { cobranca_id: id, resposta: 'recusada', texto: 'Conferimos' })))) return
-    contestada.delete(id)
-    feito('responder à contestação')
+    if (como === 'aceita') return void ((await tentar(await f(fernanda, 'cobranca.registrar_desfecho', { cobranca_id: id, desfecho: 'nada_a_devolver', texto: 'Conferimos' }))) && feito('desfecho da contestação'))
+    const x = (await cobrancas()).find((y) => y.id === id)!
+    const resposta = dito ?? s.um(['aceita', 'recusada'])
+    if (!(await tentar(await f(fernanda, 'cobranca.responder_contestacao', { cobranca_id: id, resposta, texto: 'Conferimos' })))) return
+    const guarda = !['emitida', 'paga_parcial'].includes(x.situacao) && (x.situacao === 'em_acordo' || Number(x.valor_pago) > 0)
+    if (resposta === 'aceita' && guarda) contestada.set(id, 'aceita')
+    else contestada.delete(id)
+    feito(resposta === 'aceita' ? 'aceitar a contestação' : 'responder à contestação')
   }
   /** O saldo da primeira virou acordo: a contestação sem resposta segue para ele. */
   const seguiuParaOAcordo = async () => {
     const [x] = await adm`select sucessora_id from cobranca where escritorio_id = ${ESC} and id = ${c.id} and situacao = 'em_acordo'`
-    if (x?.sucessora_id && contestada.delete(c.id)) contestada.add(x.sucessora_id)
+    const era = contestada.get(c.id)
+    if (!x?.sucessora_id || !era) return
+    contestada.delete(c.id)
+    contestada.set(x.sucessora_id, era)
   }
   /** A nova toma o lugar da terceira, com o que segurava a régua dela. */
   const substituir = async () => {
@@ -910,7 +918,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const [e] = await adm`select id, chave from emissao_cobranca where escritorio_id = ${ESC} and cobranca_id = ${id}`
     await emitir(base, { escritorio_id: ESC, emissao_id: e!.id })
     for (const m of [combinada, informada]) if (m.has(velha)) m.set(id, m.get(velha)!)
-    if (contestada.delete(velha)) contestada.add(id)
+    // Já aceita, sair daqui é o que faltava.
+    if (contestada.get(velha) === 'aberta') contestada.set(id, 'aberta')
+    contestada.delete(velha)
     terceira = { id, chave: e!.chave as string }
     feito(segurada ? 'substituir com a régua parada' : 'substituir')
   }
@@ -1148,6 +1158,11 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     await trocar()
     feito(trajeto)
     await conferir()
+    // E de volta: a pessoa se enganou ao trocar.
+    if (n % 20 === 17) {
+      await trocar()
+      await conferir()
+    }
   } else if (trajeto === 'a mesma marca duas vezes') {
     trilha.push(trajeto)
     await baixarEm(c.id, V + 20_000)
@@ -1214,7 +1229,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
             'o cliente informa um pagamento': informar,
             'alguém combina uma pausa': pausar,
             'o cliente contesta': () => contestar(),
-            'a gestão responde à contestação': responderContestacao,
+            'a gestão responde à contestação': () => responderContestacao(),
             'a terceira é substituída': substituir,
             'a segunda é marcada e desmarcada, sem hora': duvidar,
             'o boleto da segunda é pago': () => pagarBoleto(segunda),
@@ -1236,6 +1251,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       await conferir()
     }
     const como = emParte && v === 0 ? 'desfeito' : s.um(['desfeito', 'desfeito', 'boleto', 'devolvido'] as const)
+    // Aceita com a cobrança paga, e só então o dinheiro volta: a régua não pode cobrar quem tinha razão. Algumas ficam sem resposta.
+    const dito = n % 10 === 1 ? 'aceita' : n % 10 === 0 && n % 20 < 10 ? 'recusada' : null
+    if (!fixo && dito && contestada.get(c.id) === 'aberta') await responderContestacao(c.id, dito)
     trilha.push(`tira a marca: ${como}`)
     await tirar(como)
     await conferir()
@@ -1345,7 +1363,7 @@ describe('teste por modelo: o dinheiro que entra', () => {
   })
   // Um passo que o sistema recusa sempre não confere nada: cada um tem de dar certo um mínimo de vezes.
   it('cada passo do roteiro da marca deu certo vezes bastantes, o mês fechou, e a régua pediu e segurou', () => {
-    const passos = ['baixa', 'responder mesmo', 'responder outro', 'crédito: outra', 'crédito: cliente', 'fechar o mês', 'reabrir o mês', 'acordo', 'perda', 'informar pagamento', 'pausar', 'contestar', 'responder à contestação', 'marca sem hora', 'a baixa parecida com o que falta', 'a sobra usada, e a resposta trocada', 'a mesma marca duas vezes', 'baixa no acordo', 'trocar para outro', 'trocar para mesmo', 'boleto de outra cobrança', 'a régua pediu', 'a régua segurou', 'lembrete enviado', 'não deu para voltar', 'crédito retido', 'retido: entrou', 'retido: não entrou', 'ficou pago sem recebimento', 'marca em cobrança que não se refaz', 'tirar a marca: desfeito', 'tirar a marca: boleto', 'tirar a marca: devolvido', ...['errada, desfeito, certa', 'errada, certa, desfeito', 'desfeito, errada, certa', 'desfeito, certa, errada', 'certa, errada, desfeito', 'certa, desfeito, errada'].map((x) => `corrigir: ${x}`)]
+    const passos = ['baixa', 'responder mesmo', 'responder outro', 'crédito: outra', 'crédito: cliente', 'fechar o mês', 'reabrir o mês', 'acordo', 'perda', 'informar pagamento', 'pausar', 'contestar', 'responder à contestação', 'aceitar a contestação', 'marca sem hora', 'a baixa parecida com o que falta', 'a sobra usada, e a resposta trocada', 'a mesma marca duas vezes', 'baixa no acordo', 'trocar para outro', 'trocar para mesmo', 'boleto de outra cobrança', 'a régua pediu', 'a régua segurou', 'lembrete enviado', 'não deu para voltar', 'crédito retido', 'retido: entrou', 'retido: não entrou', 'ficou pago sem recebimento', 'marca em cobrança que não se refaz', 'tirar a marca: desfeito', 'tirar a marca: boleto', 'tirar a marca: devolvido', ...['errada, desfeito, certa', 'errada, certa, desfeito', 'desfeito, errada, certa', 'desfeito, certa, errada', 'certa, errada, desfeito', 'certa, desfeito, errada'].map((x) => `corrigir: ${x}`)]
     if (process.env.HEILD_MODELO_CONTAGEM) console.log(JSON.stringify(Object.fromEntries([...feitos].sort())))
     if (ROTEIROS < 100) return
     const minimo = Math.max(1, Math.floor(ROTEIROS / 100))

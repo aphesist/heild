@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { documentoNormalizado, documentoServe, SERVICOS } from './regras.ts'
+import { DESFECHOS, documentoNormalizado, documentoServe, SERVICOS } from './regras.ts'
 
 /** As entradas das ferramentas de escrita. Dinheiro sempre em centavos inteiros, com a moeda explícita. */
 export const Id = z.string().min(1).max(80)
@@ -46,6 +46,7 @@ export const entradas = {
   'cobranca.pausar_regua': o({ cobranca_id: Id, ate: Data.nullable(), motivo: Motivo, pausa_id: Id.optional().describe('Ao retomar, qual pausa sai. Sem ela, sai a mais longa, que é a que a cobrança mostra; as outras continuam.') }),
   'cobranca.contestar': o({ cobranca_id: Id, motivo: Motivo }),
   'cobranca.responder_contestacao': o({ cobranca_id: Id, resposta: z.enum(['aceita', 'recusada']).describe('`recusada`: a cobrança está certa, e a régua volta. `aceita`: o cliente tem razão; na que ainda se cobra, cancele ou substitua antes.'), texto: Motivo.describe('O que o cliente vai ler.') }),
+  'cobranca.registrar_desfecho': o({ cobranca_id: Id, desfecho: z.enum(DESFECHOS), texto: Motivo.describe('O que o cliente vai ler. Em `nada_a_devolver`, o motivo.') }),
   'cobranca.baixar_perda': o({ cobranca_id: Id, motivo: Motivo }),
   'cobranca.enviar_lembrete': o({ cobranca_id: Id, passo_id: Id, texto: z.string().trim().min(5).max(1500) }),
   'cobranca.resolver_emissao': o({ emissao_id: Id, saiu: z.boolean(), id_externo: z.string().min(1).max(100).optional(), linha_digitavel: z.string().max(80).optional() }),

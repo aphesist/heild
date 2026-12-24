@@ -4,7 +4,7 @@ import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { cobrirLacunas, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
+import { cobrirLacunas, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -436,8 +436,8 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
   const politica = encargosDe((await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`)[0])
   const { alvo, coberta, outras, devolvido } = await derrubar(tx, antes, politica, `O pagamento de origem (${antes.id}) foi estornado`)
   const renegociada = alvo?.sucessora_id ? `${alvo.numero} já tem outra cobrança no lugar, e o valor não voltou a ser cobrado: decida como cobrar` : alvo && !refazBaixa(alvo as never) ? `${alvo.numero} está ${String(alvo.situacao).replaceAll('_', ' ')}, e continua assim: decida como fica` : null
-  const [contestada] = alvo ? await tx`select 1 from pausa_regua where cliente_id = ${alvo.cliente_id} and cobranca_id = ${alvo.id} and dono = 'contestada' and encerrada_em is null` : []
-  await avisar(tx, esc, { id: `fin-estorno-${antes.id}`, cliente_id: alvo?.cliente_id ?? antes.cliente_id ?? null, titulo: 'Pagamento estornado', corpo: `${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero} voltaram: ${renegociada ?? (coberta ? 'outro pagamento dela ficou no lugar, e nada voltou a ser cobrado' : 'a cobrança está em aberto de novo')}` : ' estornados no provedor'}.${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira, porque voltou a faltar.` : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}${contestada ? ` O cliente contestou ${alvo!.numero}, e ninguém respondeu ainda: a régua segue parada até a resposta.` : ''}`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
+  const [contestada] = alvo ? await tx`select extras->'contestacao'->'resposta' as resposta from pausa_regua where cliente_id = ${alvo.cliente_id} and cobranca_id = ${alvo.id} and dono = 'contestada' and encerrada_em is null` : []
+  await avisar(tx, esc, { id: `fin-estorno-${antes.id}`, cliente_id: alvo?.cliente_id ?? antes.cliente_id ?? null, titulo: 'Pagamento estornado', corpo: `${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero} voltaram: ${renegociada ?? (coberta ? 'outro pagamento dela ficou no lugar, e nada voltou a ser cobrado' : 'a cobrança está em aberto de novo')}` : ' estornados no provedor'}.${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira, porque voltou a faltar.` : ''}${devolvido ? ` Atenção: ${emReais(devolvido)} dele já tinham sido devolvidos antes. Agora voltaram de novo, e o caixa conta as duas saídas: cobre a diferença do cliente ou do provedor.` : ''}${!contestada ? '' : contestada.resposta ? ` O cliente tinha razão na contestação de ${alvo!.numero}: cancele a cobrança, ou substitua. A régua segue parada.` : ` O cliente contestou ${alvo!.numero}, e ninguém respondeu ainda: a régua segue parada até a resposta.`}`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
   await evento(b, tx, esc, { nome: 'recebimento.estornar', ferramenta: 'cobranca.ajustar', cliente_id: alvo?.cliente_id ?? null, resultado_ref: antes.id, texto: `O provedor estornou ${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero}` : ''}`, argumentos_resumo: { valor_centavos: deReais(antes.valor) } })
   return 'estornado'
 }
@@ -1144,6 +1144,42 @@ export async function avisarAcordosVencidos(b: Base, j: { escritorio_id: string 
     })
     avisados += n
     if (n < 100) return avisados
+  }
+}
+
+const O_QUE_ESPERA = {
+  resposta: { titulo: 'Contestação sem resposta', texto: (n: string) => `contestou ${n} e ainda espera a resposta. A régua dela está parada. Responda, ou cancele a cobrança` },
+  desfecho: { titulo: 'Contestação aceita: decidir o que fazer com o valor', texto: (n: string) => `tinha razão sobre ${n}, e ninguém registrou o que foi feito com o valor. Decida e registre o desfecho` },
+  cancelamento: { titulo: 'Contestação aceita, e a cobrança segue em aberto', texto: (n: string) => `tinha razão sobre ${n}, que está em aberto. A régua dela está parada. Cancele a cobrança, ou substitua` },
+}
+/** Contestação que espera a gestão não fica esquecida: lembra em passos fixos, uma vez em cada. Nada sai ao cliente. */
+export async function lembrarContestacoes(b: Base, j: { escritorio_id: string }): Promise<number> {
+  let lembradas = 0
+  let apos = ''
+  for (;;) {
+    const ps = await comEscritorio(b.sql, j.escritorio_id, async (tx) => {
+      if (!(await aprovadoresSql(tx)).length) return []
+      const ls = await tx`
+        select p.id, p.extras->'contestacao' as contestacao, c.id as cobranca_id, c.numero, c.situacao, c.extras, c.cliente_id, k.nome from pausa_regua p
+        join cobranca c on c.escritorio_id = p.escritorio_id and c.id = p.cobranca_id join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
+        where p.dono = 'contestada' and p.encerrada_em is null and p.id > ${apos} order by p.id limit 200`
+      const devidos = ls.flatMap((p) => {
+        const espera = esperaDaGestao(p.contestacao, p as never)
+        const dias = espera ? diasEntre(diaLocal(espera.desde), hoje()) : 0
+        const etapa = etapaDoLembrete(dias)
+        return espera && etapa ? [{ p, espera, dias, id: `fin-contestacao-espera-${p.id}-${espera.de}-${etapa}` }] : []
+      })
+      const ja = new Set(devidos.length ? (await tx`select id from notificacao where id in ${tx(devidos.map((x) => x.id))}`).map((x) => x.id) : [])
+      for (const { p, espera, dias, id } of devidos) {
+        if (ja.has(id)) continue
+        const q = O_QUE_ESPERA[espera.de]
+        await avisar(tx, j.escritorio_id, { id, cliente_id: p.cliente_id, titulo: q.titulo, corpo: `Há ${dias} dias: ${p.nome} ${q.texto(p.numero)}.`, acao: { modulo: 'financeiro', cobranca_id: p.cobranca_id } })
+        lembradas++
+      }
+      return ls
+    })
+    if (ps.length < 200) return lembradas
+    apos = ps.at(-1)!.id
   }
 }
 
