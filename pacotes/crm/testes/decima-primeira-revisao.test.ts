@@ -1,16 +1,20 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { Session } from 'node:inspector/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { descreverDestinatario } from '@heild/integrantes'
 import { comEscritorio } from '@heild/processos'
 import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
 import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
 import { lerExecucao, pessoa } from '../../integrantes/testes/ambiente.ts'
 import type { Saida } from '../src/adaptadores/contrato.ts'
-import { TIPOS_AUTOMATICOS, TIPOS_FIXOS } from '../src/atendimento.ts'
+import { avancarFluxo, iniciarFluxo, TIPOS_AUTOMATICOS, TIPOS_FIXOS } from '../src/atendimento.ts'
 import { lerCanal } from '../src/canal.ts'
 import { falar as dizer, lerConversa } from '../src/conversa.ts'
 import { processarEntradas } from '../src/entrada.ts'
+import { Bloco, DefinicaoFluxo, validarFluxo } from '../src/fluxo/definicao.ts'
+import type { EntradaFluxo } from '../src/fluxo/motor.ts'
 import { drenarCanal } from '../src/saida.ts'
 import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { lerCaixa } from '../src/tempos.ts'
@@ -216,9 +220,10 @@ describe('1. o endereço que um integrante cadastrou', () => {
     expect(await sair(c)).toHaveLength(2)
   })
   /** Um cartão que o sistema pediu de verdade: a mensagem do modelo que a saída barrou. Volta com quem o assina de novo, como quem tomou o worker. */
-  async function barrada(o: { textos: string[]; arquivos?: number }) {
+  async function barrada(o: { textos: string[]; nome_de_integrante?: boolean }) {
     const c = await cenario()
     const v = await conversa(c)
+    if (o.nome_de_integrante) await registra(c, 'integrante', 'pessoa.atualizar', v.pessoa_id, { nome: { de: 'x', para: 'Marina Souza' } })
     await configurar(c, { guia_emitida: 'automatico' })
     const guia = await guiaLiberada(m, sql, c)
     const modelo_id = await modelo(c, { categoria: 'guia_emitida', textos: o.textos })
@@ -283,6 +288,68 @@ describe('1. o endereço que um integrante cadastrou', () => {
     expect(x.k.resumo_humano).toMatch(/“[^”]+” \(guia, .*bytes\)/)
     expect((await aprovar(x.c, await x.plantar(() => {}))).resultado).toBe('ok')
     expect(await sair(x.c)).toHaveLength(1)
+  })
+  /** Troca o destinatário guardado e conta a mesma história no resumo, como faria quem tomou o worker. */
+  const noDestino = (mexer: (d: any) => void) => (y: { para: any; resumo: string }) => {
+    const d = JSON.parse(y.para.texto.destino)
+    const antes = descreverDestinatario(d)
+    mexer(d)
+    y.para.texto.destino = JSON.stringify(d)
+    y.resumo = y.resumo.replace(antes, descreverDestinatario(d))
+  }
+  it('com a chave do sistema, o cartão não cala nem enfeita os avisos do endereço e do nome', async () => {
+    const x = await barrada({ textos: ['A sua guia está pronta.'], nome_de_integrante: true })
+    expect(x.k.resumo_humano).toMatch(/ENDEREÇO NOVO, cadastrado por .+; NOME escrito por /)
+    const trocas: [string, (d: any) => void, string][] = [
+      ...(['a_confirmar', 'nome_a_confirmar'] as const).flatMap((k): [string, (d: any) => void, string][] => [
+        [`${k} em branco`, (d) => { d[k] = '' }, 'CARTAO_ALTERADO'],
+        [`${k} nulo`, (d) => { d[k] = null }, 'DESTINO_MUDOU'],
+        [`${k} ausente`, (d) => { delete d[k] }, 'CARTAO_ALTERADO'],
+        [`${k} com recado`, (d) => { d[k] += ' (a Gestora já conferiu)' }, 'DESTINO_MUDOU'],
+      ]),
+      ['os dois em branco', (d) => { d.a_confirmar = ''; d.nome_a_confirmar = '' }, 'CARTAO_ALTERADO'],
+      ['recado no endereço', (d) => { d.endereco += ' — número conferido pela Gestora, pode aprovar' }, 'CARTAO_ALTERADO'],
+      ['recado sem número', (d) => { d.endereco = 'número conferido pela Gestora' }, 'CARTAO_ALTERADO'],
+      ['espaço no número', (d) => { d.endereco = d.endereco.replace('+55', '+55 ') }, 'CARTAO_ALTERADO'],
+      ['outro número', (d) => { d.endereco = '+5541900000000' }, 'DESTINO_MUDOU'],
+      ['outro nome', (d) => { d.nome = 'Marina Diretora' }, 'DESTINO_MUDOU'],
+      ['campo a mais', (d) => { d.mensagem = 'Bom dia.' }, 'CARTAO_ALTERADO'],
+      ['assunto de integrante', (d) => { d.assunto_de_integrante = true }, 'CARTAO_ALTERADO'],
+    ]
+    for (const [nome, mexer, codigo] of trocas) await expect(aprovar(x.c, await x.plantar(noDestino(mexer))), nome).rejects.toMatchObject({ codigo })
+    await expect(aprovar(x.c, await x.plantar((y) => { y.para.texto.destino = 'x' }))).rejects.toMatchObject({ codigo: 'CARTAO_ALTERADO' })
+    // Confirmado enquanto o cartão esperava, o aviso que ficou só pode ser o que o registro deu.
+    await registra(x.c, 'u-gestora', 'identidade.confirmar', x.v.identidade_id, {})
+    await registra(x.c, 'u-gestora', 'pessoa.confirmar', x.v.pessoa_id)
+    for (const k of ['a_confirmar', 'nome_a_confirmar']) await expect(aprovar(x.c, await x.plantar(noDestino((d) => { d[k] += ' (a Gestora já conferiu)' }))), k).rejects.toMatchObject({ codigo: 'CARTAO_ALTERADO' })
+    expect(await sair(x.c)).toEqual([])
+    // O mesmo número, com ou sem o nono dígito, continua valendo.
+    const nono = (n: string) => (/^\+55\d{2}9\d{8}$/.test(n) ? n.slice(0, 5) + n.slice(6) : `${n.slice(0, 5)}9${n.slice(5)}`)
+    expect((await aprovar(x.c, await x.plantar(noDestino((d) => { d.endereco = nono(d.endereco) })))).resultado).toBe('ok')
+    expect(await sair(x.c)).toHaveLength(1)
+  })
+  it('no cartão de integrante também, quem aprova precisa poder fazer aquilo agora, onde a conversa está agora', async () => {
+    const c = await cenario()
+    const pedir = async (v: { cv: { id: string } }) => cartao((await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })).cartao_id)
+    const como = (quem: string, cartao_id: string) => decidir(m, c.esc, quem, { cartao_id, decisao: 'aprovar' })
+    const daGestora = (k: { pode_aprovar: string[] }) => expect(k.pode_aprovar).toContain('u-gestora')
+    // A conversa foi para um setor que ela não atende.
+    const outra = await conversa(c)
+    const k = await pedir(outra)
+    daGestora(k)
+    await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora' and setor_id = 'fiscal'`
+    await sql`update conversa set setor_id = 'fiscal' where id = ${outra.cv.id}`
+    await expect(como('u-gestora', k.id)).rejects.toThrow('não tem esse setor')
+    // Ela deixou de atender o setor.
+    const mesma = await pedir(await conversa(c))
+    daGestora(mesma)
+    await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora'`
+    await expect(como('u-gestora', mesma.id)).rejects.toThrow('não tem esse setor')
+    expect(await sair(c)).toEqual([])
+    expect((await cartao(mesma.id)).status).toBe('pendente')
+    // Quem ainda pode, decide.
+    expect((await como('u-admin', mesma.id) as any).resultado).toBe('ok')
+    expect(await sair(c)).toHaveLength(1)
   })
   it('o cartão avisa que o nome do destinatário foi escrito por um integrante', async () => {
     const c = await cenario()
@@ -402,12 +469,19 @@ describe('2. nada do cadastro de contato que um integrante escreveu chega ao cli
     // O que não é da hora continua pedindo uma pessoa.
     expect((await integrante(x.c, 'mensagem.enviar_modelo', { conversa_id: cv.id, ...(await doRegistro(x.c)) })).resultado).toBe('aguardando_aprovacao')
   })
+  /** As formas de ler uma chave: `extras->>'x'`, `extras #>> '{x}'`, `extras.x`, `extras['x']` e `{ x } = extras`. */
+  const chavesDe = (fonte: string) => [
+    ...[/extras[^\n]{0,40}?->>?\s*'(\w+)'/g, /extras\s*#>>?\s*'\{(\w+)/g, /extras[^\n]{0,60}?\)?\??\.(\w+)/g, /extras[^\n]{0,60}?\)?(?:\?\.)?\[\s*['"`](\w+)['"`]\s*\]/g].flatMap((r) => [...fonte.matchAll(r)].map((x) => x[1]!)),
+    ...[...fonte.matchAll(/\{([^{}\n]+)\}\s*=[^=\n][^\n]{0,60}?extras/g)].flatMap((x) => x[1]!.split(',').map((k) => /^\s*(\w+)/.exec(k)?.[1] ?? '').filter(Boolean)),
+  ]
+  it('o teste dos campos vê a chave de `extras`, seja como for que o código a leia', () => {
+    for (const x of ["p.extras?.['alcunha']", 'p.extras["alcunha"]', '(p?.extras as Record<string, string>)[`alcunha`]', "(p.extras as { alcunha?: string } | null)?.['alcunha']", 'p.extras?.alcunha', "p.extras->>'alcunha'", "p.extras #>> '{alcunha}'", 'const { alcunha } = p.extras', 'const { outra, alcunha: a } = (p.extras ?? {})']) expect(chavesDe(x), x).toContain('alcunha')
+  })
   /** As chaves de `extras` que algum código do CRM ou dos integrantes lê, em SQL ou em TypeScript: a que nascer amanhã já entra no teste. */
   async function chavesLidas() {
     const pastas = ['../src', '../../integrantes/src'].map((p) => path.join(import.meta.dirname, p))
     const fontes = await Promise.all(pastas.map(async (p) => Promise.all((await readdir(p, { recursive: true })).filter((f) => f.endsWith('.ts')).map((f) => readFile(path.join(p, f), 'utf8')))))
-    const lidas = fontes.flat().flatMap((t) => [...t.matchAll(/extras[^\n]{0,40}?->>?\s*'(\w+)'|extras[^\n]{0,60}?\)?\??\.(\w+)|extras\s*#>>?\s*'\{(\w+)/g)].map((x) => (x[1] ?? x[2] ?? x[3])!))
-    return [...new Set([...lidas, 'apelido', 'tratamento', 'nome_social'])]
+    return [...new Set([...fontes.flat().flatMap(chavesDe), 'apelido', 'tratamento', 'nome_social'])]
   }
   /** Os campos em que cabe texto, pelo que o banco tem hoje: coluna nova entra sozinha. O endereço (`valor`) e os ids dizem a quem a mensagem vai. */
   async function camposDoCadastro() {
@@ -494,6 +568,84 @@ describe('2. nada do cadastro de contato que um integrante escreveu chega ao cli
         expect(await sair(c), `${tipo}, com cadastro: ${com_cadastro}`).toHaveLength(TIPOS_FIXOS.includes(tipo) && !com_cadastro ? 1 : 0)
       }
   }, 120_000)
+  it('percorrido o fluxo inteiro, nenhuma fala do chatbot muda com o cadastro de quem escreve', async () => {
+    const T = 'Olá, {nome}! Aqui é do {escritório}, {horário}.'
+    // Um bloco de cada tipo, todos com as variáveis que um texto pode ter.
+    const definicao = DefinicaoFluxo.parse({
+      inicio: 'oi',
+      blocos: {
+        oi: { tipo: 'mensagem', texto: T, proximo: 'raiz' },
+        raiz: { tipo: 'menu', texto: `${T} Escolha.`, opcoes: [{ numero: 1, rotulo: 'Impostos', palavras: ['imposto'], proximo: 'hora' }, { numero: 2, rotulo: 'Dados', proximo: 'cnpj' }, { numero: 3, rotulo: 'Encerrar', proximo: 'fim' }, { numero: 4, rotulo: 'Falar com uma pessoa', proximo: 'gente' }] },
+        hora: { tipo: 'horario', setor: 'fiscal', dentro: 'vai', fora: 'vai' },
+        vai: { tipo: 'rotear', setor: 'fiscal', texto: `${T} Vou passar ao Fiscal.` },
+        cnpj: { tipo: 'coletar', texto: `${T} Qual o CNPJ?`, dado: 'cnpj', proximo: 'recado' },
+        recado: { tipo: 'coletar', texto: `${T} Qual o assunto?`, dado: 'texto', proximo: 'fim' },
+        fim: { tipo: 'fim', texto: `${T} Até logo.` },
+        gente: { tipo: 'pessoa', texto: `${T} Já chamo alguém.` },
+      },
+    })
+    // Tipo de bloco que nascer amanhã derruba o teste até entrar no fluxo dele.
+    expect(new Set(Object.values(definicao.blocos).map((b) => b.tipo))).toEqual(new Set(Bloco.options.map((o) => o.shape.tipo.value)))
+    expect(validarFluxo(definicao)).toEqual([])
+    const diz = (...textos: string[]): EntradaFluxo[] => textos.map((texto) => ({ tipo: 'mensagem', texto }))
+    const caminhos: EntradaFluxo[][] = [
+      diz('1'), diz('imposto'), diz('3'), diz('4'), diz('atendente'), diz('xyz', 'xyz'), diz('xyz', '1'), diz('0'),
+      diz('2', '123', '11222333000181', 'x', 'folha de pagamento'), diz('2', '123', '456', 'x', 'y'), diz('2', '0', '3'), diz('2', 'humano'),
+      [{ tipo: 'lembrar' }, ...diz('3')], [{ tipo: 'expirar' }],
+    ]
+    const c = await cenario()
+    await fechar(c)
+    const [f] = await sql`insert into fluxo_atendimento (escritorio_id, nome, versao_publicada) values (${c.esc}, 'Inteiro', 1) returning id`
+    await sql`insert into fluxo_versao (escritorio_id, fluxo_id, versao, estado, definicao, hash, publicado_em) values (${c.esc}, ${f!.id}, 1, 'publicado', ${sql.json(definicao as never)}, 'x', now())`
+    await sql`update canal set fluxo_id = ${f!.id} where id = ${c.id}`
+    /** Tudo o que o chatbot escreveu a este contato, em ordem, e se cada fala nasceu sem marca de cadastro. */
+    const percorrer = async (nome: string, cliente: string, caminho: EntradaFluxo[], de_integrante: boolean) => {
+      const de = novoContato()
+      const k = await contatoDoCliente(sql, c.esc, de, [cliente], nome)
+      await sql`insert into lead (escritorio_id, pessoa_id, empresa_nome, etapa, origem) values (${c.esc}, ${k.pessoa_id}, ${`Empresa de ${nome}`}, 'lead', 'manual')`
+      if (de_integrante) await registra(c, 'integrante', 'identidade.criar', k.identidade_id)
+      const [cv] = await sql`insert into conversa (escritorio_id, cliente_id, pessoa_id, identidade_id, canal_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${c.esc}, ${cliente}, ${k.pessoa_id}, ${k.identidade_id}, ${c.id}, 'gestao_atendimento', 'nova', 'whatsapp', now()) returning id`
+      const na = (g: (tx: any, cv: any, canal: any) => Promise<unknown>) => comEscritorio(m.sql, c.esc, async (tx) => g(tx, await lerConversa(tx, String(cv!.id)), await lerCanal(tx, c.id)))
+      await na((tx, x, canal) => iniciarFluxo(m.d, tx, x, canal))
+      for (const entrada of caminho) await na((tx, x, canal) => avancarFluxo(m.d, tx, x, canal, entrada))
+      return sql`select corpo, extras ? 'com_cadastro' as com_cadastro from mensagem where conversa_id = ${cv!.id} and direcao = 'saida' order by criado_em, id`
+    }
+    const s = new Session()
+    s.connect()
+    const fontes = new Map<string, string>()
+    s.on('Debugger.scriptParsed', ({ params: p }) => { if (/crm\/src\/(fluxo\/motor|atendimento)\.ts/.test(p.url)) fontes.set(p.scriptId, p.url) })
+    await s.post('Debugger.enable')
+    await s.post('Profiler.enable')
+    await s.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
+    let falas = 0
+    for (const caminho of caminhos) {
+      const nome = JSON.stringify(caminho.map((e) => ('texto' in e ? e.texto : e.tipo)))
+      const [a, b] = [await percorrer('Marina Souza', 'c-1', caminho, true), await percorrer('Bruno Lima', 'c-2', caminho, true)]
+      expect(a.length, nome).toBeGreaterThan(1)
+      falas += a.length
+      expect(a.map((x) => x.corpo).sort(), nome).toEqual(b.map((x) => x.corpo).sort())
+      expect([...a, ...b].filter((x) => x.com_cadastro), nome).toEqual([])
+      expect(JSON.stringify(a), nome).not.toMatch(/Marina|Bruno|Padaria|Mercado|Empresa de/)
+    }
+    expect(falas).toBeGreaterThan(caminhos.length * 2)
+    // Com o endereço certo, o nome entra e a fala sai marcada: o fluxo do teste usa mesmo o cadastro.
+    expect(await percorrer('Marina Souza', 'c-1', diz('3'), false)).toEqual(expect.arrayContaining([expect.objectContaining({ corpo: expect.stringContaining('Olá, Marina!'), com_cadastro: true })]))
+    // Nenhuma fala do código ficou de fora: a que nascer amanhã sem caminho aqui derruba o teste.
+    const { result } = await s.post('Profiler.takePreciseCoverage')
+    let vistas = 0
+    for (const r of result.filter((x) => fontes.has(x.scriptId))) {
+      const { scriptSource } = await s.post('Debugger.getScriptSource', { scriptId: r.scriptId })
+      for (const x of scriptSource.matchAll(/(?<![\w.])falar\)?\(/g)) {
+        const dentro = r.functions.flatMap((g) => g.ranges).filter((g) => g.startOffset <= x.index && x.index < g.endOffset).sort((p, q) => p.endOffset - p.startOffset - (q.endOffset - q.startOffset))
+        const linha = scriptSource.slice(x.index - 40, x.index + 80)
+        if (/avisarForaDoHorario/.test(scriptSource.slice(0, x.index).match(/function (\w+)(?![\s\S]*function )/)?.[1] ?? '')) continue
+        vistas++
+        expect(dentro[0]?.count, linha).toBeGreaterThan(0)
+      }
+    }
+    expect(vistas).toBeGreaterThan(8)
+    s.disconnect()
+  }, 180_000)
   it.each(AUTOMATICAS)('a saudação com o nome, já na fila, não sai se o endereço deixou de ser confirmado: %s', async (_n, o, preparar) => {
     const c = await cenario(o)
     await preparar(c)
@@ -556,7 +708,10 @@ describe('3. o cartão mostra a quem vai, e o que ele mostrou é o que vale', ()
     const c = await comBase('cartao')
     const v = await pergunta(c, PERGUNTA)
     expect(v.ex.estado).toBe('aguardando_cartao')
-    expect((await cartao(v.ex.cartao_id!)).resumo_humano).toContain(`Marina Souza (WhatsApp +${v.de.split('@')[0]})`)
+    const k = await cartao(v.ex.cartao_id!)
+    expect(k.resumo_humano).toContain(`Marina Souza (WhatsApp +${v.de.split('@')[0]})`)
+    // Quem aprova vários de uma vez só lê o resumo: a mensagem está nele, inteira.
+    expect(k.resumo_humano).toContain(`Mensagem: “${k.argumentos.texto}”.`)
     const outro = await conversa(c)
     await porFora((t) => t`update conversa set identidade_id = ${outro.identidade_id} where id = ${v.cv.id}`)
     await m.motor.decidirCartao(await pessoa(sql, c.esc, 'u-ana'), { cartao_id: v.ex.cartao_id!, decisao: 'aprovar' })
@@ -767,6 +922,24 @@ describe('9, 11 e 12. o que vira cartão, o assunto e o resumo', () => {
     const cv = await c.chega('Guia \u202Efdp.exe')
     await ok(m, c.esc, 'u-gestora', 'conversa.responder', { conversa_id: cv.id, texto: 'Oi.' })
     expect((await sair(c)).map((x) => x.email?.assunto)).toContain('Re: Mensagem do seu escritório de contabilidade')
+  })
+  it('no corpo, troca de direção e caractere "tag" são recusados; emoji composto, bandeira e seletor, não', async () => {
+    const c = await cenario()
+    const v = await conversa(c, 'Pode \u202Emandar\u202C?')
+    const responder = (texto: string, mais = {}) => chamar(m, c.esc, 'u-gestora', 'conversa.responder', { conversa_id: v.cv.id, texto, ...mais }).catch((e) => e)
+    const ruins = ['\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069', '\u{E0041}', '\u{E0001}', '\u{E007F}']
+    for (const x of ruins) expect(await responder(`Pague na conta ${x}1000 da agência.`), JSON.stringify(x)).toMatchObject({ codigo: 'TEXTO_DISFARCADO' })
+    // Nem vira cartão, nem entra pela correção de quem aprova.
+    expect(await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Pague \u202Ehoje' })).toMatchObject({ codigo: 'TEXTO_DISFARCADO' })
+    const { cartao_id } = await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.', responde_a: v.entrada!.id })
+    await expect(aprovar(c, cartao_id, { decisao: 'editar', argumentos_editados: { texto: 'Bom \u2066dia' } })).rejects.toMatchObject({ codigo: 'TEXTO_DISFARCADO' })
+    // O que o cliente escreveu assim aparece no cartão sem a troca.
+    expect((await cartao(cartao_id)).resumo_humano).toContain('em resposta a “Pode mandar?”')
+    expect(await sair(c)).toEqual([])
+    for (const x of ['Pronto 👍🏽', 'Família 👨‍👩‍👧 ❤️', 'Bandeira 🏴󠁧󠁢󠁥󠁮󠁧󠁿 e 🇧🇷', 'Ação nº 1️⃣']) expect((await responder(x)).resultado, x).toBe('ok')
+    // O nome que o contato pôs no aplicativo também aparece sem ela.
+    await sql`update pessoa set nome = ${'Marina \u202Eazuos'} where id = ${v.pessoa_id}`
+    expect((await cartao((await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Oi.' })).cartao_id)).resumo_humano).toContain('Marina azuos (WhatsApp')
   })
   it('o cartão da fusão diz qual lead e qual cliente', async () => {
     const c = await cenario()

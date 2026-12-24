@@ -216,7 +216,7 @@ export interface FerramentaCrm {
   /** Refaz o cartão do sistema a partir da entrada: de quem é, o que diria e se guarda algo que ela não explica. Lança se algo mudou desde o pedido. */
   refazer: (tx: Tx, ctx: ContextoExec, entrada: unknown, para: ParaQuem) => Promise<{ resumo: string; alvo: Alvo; estranho: boolean }>
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
-  aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
+  aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, quem: ContextoExec, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
 
 class SoValidou extends Error {
@@ -345,13 +345,17 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       const e = o.entrada.strict().parse(bruta) as z.output<E>
       const lido = await carregar(tx, e, ctx)
       const s = o.fixar && para.texto ? o.fixar(lido.s, para.texto) : lido.s
-      const estranho = conferirPedido(para, await paraDe(tx, ctx, e, { ...lido, s }))
-      return { resumo: (await o.resumo?.(e, s, tx, para.texto ?? {})) ?? o.descricao, alvo: lido.alvo, estranho }
+      const estranho = await conferirPedido(tx, para, await paraDe(tx, ctx, e, { ...lido, s }))
+      return { resumo: estranho ? '' : ((await o.resumo?.(e, s, tx, para.texto ?? {})) ?? o.descricao), alvo: lido.alvo, estranho }
     },
-    aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
+    aprovada: async (tx, ctx, bruta, quem, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))
       const { alvo, s, certo, dados } = await carregar(tx, v.data as z.output<E>, ctx)
+      // A lista do cartão é do dia do pedido. Quem aprova precisa poder fazer isto agora, onde a conversa está agora.
+      const pode = autorizarFerramenta(quem, meta, alvo)
+      if (!pode.permitido || quem.ator.tipo !== 'pessoa') throw new ErroPermissao(o.nome, pode.permitido ? 'Só uma pessoa decide um cartão de aprovação.' : pode.motivo)
+      const por = { usuario_id: quem.ator.perfil.usuario_id, nome: quem.ator.perfil.nome }
       // Quem aprova leu "Enviar a Mercado": se a conversa passou a outro cliente, aquele texto não é dele.
       if (clienteMudou(para, { cliente_id: alvo.cliente_id, cliente_certo: Boolean(certo) })) throw new ErroRegra('CLIENTE_MUDOU', 'O cliente mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
       if (hashDe(para.dados ?? null) !== hashDe(dados ?? null)) throw new ErroRegra('DADO_MUDOU', 'O dado do cliente mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
@@ -475,16 +479,13 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
         // Quem tomar o worker assina o resumo que quiser e guarda no cartão o que quiser. A API refaz os dois da entrada: o que
         // a pessoa leu tem de ser o que vai sair.
         const { resumo, alvo, estranho } = await f.refazer(tx, como, args.entrada, args.para)
-        // Nem escolhe quem aprova: quem está na lista do cartão precisa poder fazer isto nesta conversa.
-        const pode = autorizarFerramenta(ctx, f.meta, alvo)
-        if (!pode.permitido) throw new ErroPermissao(args.crm, pode.motivo)
         const outroAlvo = (alvo.setor_id ?? null) !== args.alvo.setor_id || (alvo.cliente_id ?? null) !== args.alvo.cliente_id
         if (outroAlvo || estranho || resumoDoSistema(como, resumo) !== c.resumo_humano) {
           console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_COM_OUTRO_RESUMO', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id }))
           throw new ErroRegra('CARTAO_ALTERADO', 'O que este cartão mostra não é o que ele faria agora: não executo. Recuse e, se ainda fizer sentido, responda pela conversa.')
         }
       }
-      resposta = await f.aprovada(tx, como, entrada, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
+      resposta = await f.aprovada(tx, como, entrada, ctx, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }
     await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, argumentos_editados = ${mudou ? tx.json(p.argumentos_editados as never) : null}, resposta = ${tx.json(dados as never)} where id = ${c.id}`)

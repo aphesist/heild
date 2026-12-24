@@ -38,9 +38,9 @@ export const DestinatarioZ = z
     chat_id: z.string().nullable(),
     assunto: z.string(),
     /** O integrante que cadastrou ou mudou o endereço, enquanto ninguém o confirma. */
-    a_confirmar: z.string().nullable(),
+    a_confirmar: z.string().min(1).nullable(),
     /** O mesmo, do nome do contato. */
-    nome_a_confirmar: z.string().nullable(),
+    nome_a_confirmar: z.string().min(1).nullable(),
     /** O assunto foi escrito por um integrante. */
     assunto_de_integrante: z.boolean(),
     /** O texto do cartão que não tem um campo de texto para corrigir. */

@@ -1,5 +1,5 @@
 import { cnpjValido, normalizarCnpj } from '@heild/dominio'
-import { temAlgoVisivel, temChave, temTexto } from '@heild/integrantes'
+import { semEmoji, temAlgoVisivel, temChave, temDisfarce, temTexto } from '@heild/integrantes'
 import { ErroRegra } from '@heild/processos'
 /** Texto e números: normalização usada na entrada, no fluxo e nas regras de envio. */
 
@@ -46,13 +46,14 @@ export function problemaDeLink(texto: string): string | null {
 export const temLacuna = (texto: string) => /[·•]{3,}|_{4,}|\{\{[^}]*\}\}|\[\[[^\]]*\]\]/.test(texto)
 
 /**
- * Por que este texto não pode chegar a um cliente (vazio, lacuna, link), ou nulo. A mesma régua para pessoa,
+ * Por que este texto não pode chegar a um cliente (vazio, lacuna, disfarce, link), ou nulo. A mesma régua para pessoa,
  * integrante, cartão editado, modelo e chatbot, ao escrever e na hora de sair.
  * `modelo`: o texto ainda por preencher, em que `{variavel}` é o lugar do dado, não lacuna.
  */
-export function problemaDoTexto(texto: string, modelo = false): { codigo: 'TEXTO_VAZIO' | 'TEXTO_COM_LACUNA' | 'LINK_RECUSADO'; mensagem: string } | null {
+export function problemaDoTexto(texto: string, modelo = false): { codigo: 'TEXTO_VAZIO' | 'TEXTO_COM_LACUNA' | 'TEXTO_DISFARCADO' | 'LINK_RECUSADO'; mensagem: string } | null {
   if (!temAlgoVisivel(texto)) return { codigo: 'TEXTO_VAZIO', mensagem: 'O texto não tem nada que se veja: o cliente receberia um balão vazio.' }
   if (temLacuna(texto) || temChave(modelo ? texto.replace(/\{[a-z][a-z0-9_]*\}/g, '') : texto)) return { codigo: 'TEXTO_COM_LACUNA', mensagem: 'O texto tem campo sem preencher. Complete antes de enviar.' }
+  if (temDisfarce(texto)) return { codigo: 'TEXTO_DISFARCADO', mensagem: 'O texto tem caractere que não se vê ou que troca o sentido da leitura. Escreva de novo, ou cole como texto simples.' }
   const link = problemaDeLink(texto)
   return link ? { codigo: 'LINK_RECUSADO', mensagem: link } : null
 }
@@ -63,14 +64,12 @@ export function conferirTexto(texto: string, modelo = false) {
 /** O texto do escritório que não se sustenta depois de preenchido ("{nome}" de quem não tem nome) dá lugar ao fixo. */
 export const textoOu = (texto: string, fixo: string) => (!temTexto(texto) || problemaDoTexto(texto) ? fixo : texto)
 
-// Pelo construtor: o alvo do TypeScript ainda não conhece a marca `v`, que o Node já tem.
-const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv')
 /** Por que este assunto não pode ir num e-mail, ou nulo: a régua do corpo, numa linha só e com letra ou número. */
 export function problemaDoAssunto(assunto: string): string | null {
   if (!temTexto(assunto)) return 'O assunto não pode ficar em branco.'
   if (/[\n\r\u2028\u2029]/.test(assunto)) return 'O assunto é uma linha só.'
   // O ZWJ e o seletor de variação só valem dentro de um emoji.
-  if (/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/u.test(assunto.replace(EMOJI, ''))) return 'O assunto tem caractere que não se vê ou que troca o sentido da leitura. Escreva de novo, sem colar.'
+  if (/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/u.test(semEmoji(assunto))) return 'O assunto tem caractere que não se vê ou que troca o sentido da leitura. Escreva de novo, sem colar.'
   return problemaDoTexto(assunto)?.mensagem.replace(/^O texto/, 'O assunto') ?? null
 }
 export const ASSUNTO_PADRAO = 'Mensagem do seu escritório de contabilidade'

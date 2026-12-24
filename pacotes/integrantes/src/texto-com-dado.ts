@@ -27,6 +27,17 @@ export const temTexto = (texto: string) => /[\p{L}\p{N}]/u.test(texto.replace(/[
  * desenho (largura zero, hífen opcional, enchimento do hangul, braile e nota em branco) não contam.
  */
 export const temAlgoVisivel = (texto: string) => texto.replace(/[\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/gu, '') !== ''
+// Pelo construtor: o alvo do TypeScript ainda não conhece a marca `v`, que o Node já tem.
+const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv')
+export const semEmoji = (texto: string) => texto.replace(EMOJI, '')
+const DIRECAO = /[\u202A-\u202E\u2066-\u2069]/g
+/**
+ * O que faz a pessoa ler uma coisa e o texto dizer outra: a troca da direção da leitura e os caracteres "tag",
+ * que não se veem. As bandeiras feitas de "tag", a junção de emojis e os seletores de variação continuam.
+ */
+export const temDisfarce = (texto: string) => texto.search(DIRECAO) >= 0 || /[\u{E0000}-\u{E007F}]/u.test(semEmoji(texto))
+/** O mesmo texto sem o disfarce, para mostrar o que veio de fora (o nome no aplicativo, a mensagem do cliente). */
+export const semDisfarce = (texto: string) => (temDisfarce(texto) ? texto.replace(DIRECAO, '').replace(/[\u{E0000}-\u{E007F}]/gu, '') : texto)
 /**
  * Chave que ninguém preencheu: "Olá, {cliente}". Vale qualquer chave, também sem fechar, de largura inteira ou
  * com quebra de linha dentro: num texto pronto para o cliente, ela só está ali porque sobrou.

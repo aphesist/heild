@@ -141,8 +141,8 @@ let pagina = null
   })
   await semGatilhos((tx) => tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo) values (${ESC}, ${crm}, 'entrada', 'whatsapp', 'pessoa', ${crm}, 'Pode me explicar a guia?')`)
   await sql`insert into documento (escritorio_id, id, cliente_id, tipo, competencia, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, backend_id) select ${ESC}, ${crm}, 'c1', 'guia', '2026-10', 'DAS.pdf', 'application/pdf', 48213, ${'a'.repeat(64)}, origem, backend_id from documento where escritorio_id = ${ESC} limit 1`
-  const respostaDoIntegrante = async (texto, documento_ids = []) => {
-    const r = await post('/v1/ferramentas/conversa.responder', { conversa_id: crm, texto, documento_ids }, { 'x-heild-integrante': 'i-atendimento' })
+  const respostaDoIntegrante = async (texto, documento_ids = [], conversa_id = crm) => {
+    const r = await post('/v1/ferramentas/conversa.responder', { conversa_id, texto, documento_ids }, { 'x-heild-integrante': 'i-atendimento' })
     if (!r.corpo.cartao_id) throw new Error(`a resposta do integrante não virou cartão: ${r.status} ${JSON.stringify(r.corpo)}`)
     return String(r.corpo.cartao_id)
   }
@@ -192,6 +192,72 @@ let pagina = null
   const corrigida = (await cartao(paraCorrigir))
   const saiuCorrigida = await sql`select corpo from mensagem where escritorio_id = ${ESC} and conversa_id = ${crm} and direcao = 'saida' order by criado_em desc limit 1`
   ok(corrigida.status === 'editado_e_aprovado' && saiuCorrigida[0].corpo.endsWith('10/2026'), 'saiu o texto que a pessoa escreveu, sem arrumar o que parece competência')
+
+  // No chat do app não há endereço: a linha diz isso, e a mensagem e o anexo aparecem do mesmo jeito.
+  const noApp = `app-${vez}`
+  await sql`insert into conversa (escritorio_id, id, cliente_id, pessoa_id, setor_id, responsavel_id, status, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, ${noApp}, 'c1', ${crm}, 'gestao_atendimento', 'u1', 'em_atendimento', 'app_cliente', now())`
+  const doApp = await respostaDoIntegrante(`Resposta no app (${vez}).`, [crm], noApp)
+  await visivel(naCentral(doApp))
+  const lidoApp = await naCentral(doApp).innerText()
+  ok(/Vai para\s+quem fala pelo app/.test(lidoApp) && lidoApp.includes(`Resposta no app (${vez}).`) && /Anexo\s+DAS\.pdf \(guia/.test(lidoApp), 'no chat do app, o cartão diz para quem vai, a mensagem e o anexo')
+
+  // O que nasce de um procedimento guarda o destinatário e a mensagem em `para`.
+  const daGuia = `ca-guia-${vez}`
+  const [execucaoDaGuia] = await sql`insert into execucao (escritorio_id, procedimento_id, versao, setor, cliente_id, origem, estado, entrada, hash_entrada, ator_tipo, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia) values (${ESC}, 'FIS-GUIA-CONFERIR', 3, 'gestao_atendimento', 'c1', 'tela', 'aguardando_cartao', '{}', 'x', 'sistema', 5, 'bolsa_setor', 0, 0, ${daGuia}) returning id`
+  const vai = { identidade_id: crm, nome: 'Rita Exemplo', canal: 'whatsapp', endereco: '+5541988887777', chave: '554188887777', chat_id: null, assunto: '', a_confirmar: 'Fiscal', nome_a_confirmar: null, assunto_de_integrante: false, mensagem: `Sua guia de DAS está pronta (${vez}).` }
+  const daGuiaNoApp = `ca-guia-app-${vez}`
+  const lida = { documento_id: crm, tributo: 'DAS', competencia: '2026-10' }
+  for (const [id, para] of [[daGuia, { para: vai }], [daGuiaNoApp, { para: null, mensagem: vai.mensagem }]])
+    await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo, extras)
+      values (${ESC}, ${id}, 'fiscal.guia.enviar', ${sql.json({ ...lida, ...para })}, 'Enviar ao cliente a guia de DAS', 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${execucaoDaGuia.id}, 'aprovacao', ${sql.json({ setor: 'gestao_atendimento', cliente_id: 'c1' })})`
+  await visivel(naCentral(daGuia))
+  const lidoGuia = await naCentral(daGuia).innerText()
+  ok(/Vai para\s+Rita Exemplo \(WhatsApp \+5541988887777\)/.test(lidoGuia) && /Endereço novo\s+cadastrado por Fiscal/.test(lidoGuia) && lidoGuia.includes(vai.mensagem) && /DAS\.pdf/.test(lidoGuia), 'o cartão de um procedimento diz para quem vai, o aviso do endereço, a mensagem e o arquivo')
+  await visivel(naCentral(daGuiaNoApp))
+  const lidoGuiaNoApp = await naCentral(daGuiaNoApp).innerText()
+  ok(/Vai para\s+quem fala pelo app/.test(lidoGuiaNoApp) && lidoGuiaNoApp.split(vai.mensagem).length === 2 && /DAS\.pdf/.test(lidoGuiaNoApp), 'no chat do app também, com a mensagem uma vez só')
+  await sql.begin(async (tx) => {
+    await tx`select set_config('heild.cartao', 'decisao', true)`
+    await tx`update cartao_aprovacao set status = 'cancelado' where escritorio_id = ${ESC} and id in (${daGuia}, ${daGuiaNoApp})`
+  })
+  for (const id of [daGuia, daGuiaNoApp]) await sumiu(naCentral(id))
+
+  // "Aprovar os N": o diálogo traz o resumo inteiro de cada um, rola, e o botão vem depois da lista.
+  const finais = [1, 2].map((n) => `Fim da mensagem ${n} (${vez}).`)
+  const emLote = []
+  for (const fim of finais) emLote.push(await respostaDoIntegrante(`${'Conferi a sua guia e está tudo certo com os valores do mês. '.repeat(45)}\n${fim}`))
+  for (const id of emLote) await visivel(naCentral(id))
+  await central().locator('section', { has: p.locator(`[id="aprovacao-${emLote[0]}"]`) }).getByRole('button', { name: /^Aprovar os \d+/ }).click()
+  const lote = p.getByRole('dialog', { name: /^Aprovar os \d+ cartões/ })
+  await lote.waitFor()
+  const textoDoLote = await lote.innerText()
+  ok(finais.every((x) => textoDoLote.includes(x)) && textoDoLote.split('Rita Exemplo (WhatsApp +5541988887777)').length > 2, 'aprovar vários de uma vez mostra a mensagem inteira e o destinatário de cada um')
+  const noLote = await lote.evaluate((el, fim) => {
+    const nos = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const botao = [...el.querySelectorAll('button')].find((b) => /^Aprovar os/.test(b.textContent.trim()))
+    for (let no = nos.nextNode(); no; no = nos.nextNode()) {
+      const i = no.data.indexOf(fim)
+      if (i < 0) continue
+      const r = document.createRange()
+      r.setStart(no, i)
+      r.setEnd(no, i + fim.length)
+      const antes = r.getBoundingClientRect().top > el.getBoundingClientRect().bottom
+      let rola = no.parentElement
+      while (rola && rola.scrollHeight <= rola.clientHeight + 1) rola = rola.parentElement
+      if (rola) rola.scrollTop += r.getBoundingClientRect().top - rola.getBoundingClientRect().top - rola.clientHeight / 2
+      const caixa = r.getBoundingClientRect()
+      return { rolava: antes, chega: el.contains(document.elementFromPoint(caixa.left + 4, caixa.top + caixa.height / 2)), antesDoBotao: caixa.bottom <= botao.getBoundingClientRect().top }
+    }
+    return null
+  }, finais[0])
+  ok(noLote?.rolava && noLote.chega && noLote.antesDoBotao, `o fim da mensagem se alcança rolando, e o botão vem depois dele (${JSON.stringify(noLote)})`)
+  await shot('central-lote')
+  await lote.getByRole('button', { name: /Cancelar|Voltar|Agora não/ }).first().click()
+  await sumiu(lote)
+  for (const id of [...emLote, doApp]) ok((await cartao(id)).status === 'pendente', 'fechado o diálogo, nada foi aprovado')
+  // A lista volta ao que os passos seguintes esperam.
+  for (const id of [...emLote, doApp]) await post('/v1/ferramentas/aprovacao.decidir', { cartao_id: id, decisao: 'recusar', comentario: 'Só para o roteiro.' })
+  for (const id of [...emLote, doApp]) await sumiu(naCentral(id))
 
   /* ---------- 1b. O cartão dentro da tarefa: corrigir e aprovar numa chamada só ---------- */
   const daTarefa = `ca-ficha-${vez}`

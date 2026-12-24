@@ -141,6 +141,16 @@ const deJson = (v: unknown): unknown => {
   }
 }
 
+/** A quem a mensagem chega, com o aviso do que ninguém confirmou. Sem destinatário, é o chat do app. */
+function linhasDoDestino(d: Obj | null): ArgumentoCartao[] {
+  if (!d) return [{ rotulo: 'Vai para', valor: 'quem fala pelo app' }]
+  const saida: ArgumentoCartao[] = [{ rotulo: 'Vai para', valor: `${d.nome} (${d.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${d.endereco})` }]
+  // Só o nulo quer dizer confirmado: em branco, ou sem o campo, o aviso aparece.
+  if (d.a_confirmar !== null) saida.push({ rotulo: 'Endereço novo', valor: `cadastrado por ${d.a_confirmar || 'um integrante'} e ainda não confirmado` })
+  if (d.nome_a_confirmar !== null) saida.push({ rotulo: 'Nome novo', valor: `escrito por ${d.nome_a_confirmar || 'um integrante'} e ainda não confirmado` })
+  return saida
+}
+
 /**
  * A mensagem que vai a um contato: para quem, com que assunto, o texto inteiro e os anexos. Tudo sai do que
  * o servidor assinou (`argumentos.para.texto` e `argumentos.entrada`), nunca de `extras`. O texto não se
@@ -149,11 +159,8 @@ const deJson = (v: unknown): unknown => {
 function linhasDaMensagem(c: CartaoDoServidor, correcoes: Obj, editavel: boolean): ArgumentoCartao[] | null {
   const a = objeto(c.argumentos)
   const guardado = objeto(objeto(a?.para)?.texto)
-  const destino = objeto(deJson(guardado?.destino))
-  if (!guardado || !destino) return null
-  const saida: ArgumentoCartao[] = [{ rotulo: 'Vai para', valor: `${destino.nome} (${destino.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${destino.endereco})` }]
-  if (destino.a_confirmar) saida.push({ rotulo: 'Endereço novo', valor: `cadastrado por ${destino.a_confirmar} e ainda não confirmado` })
-  if (destino.nome_a_confirmar) saida.push({ rotulo: 'Nome novo', valor: `escrito por ${destino.nome_a_confirmar} e ainda não confirmado` })
+  if (!guardado || guardado.destino === undefined) return null
+  const saida = linhasDoDestino(objeto(deJson(guardado.destino)))
   if (guardado.assunto) saida.push({ rotulo: 'Assunto', valor: String(guardado.assunto) })
   // O do modelo já vem preenchido pelo servidor; o que se escreveu à mão está na própria entrada.
   const escrito = objeto(a?.entrada)?.texto
@@ -206,8 +213,17 @@ export function argumentosDoServidor(linha: CartaoAprovacao, nomes: { cliente: (
   const campoDeclarado = (k: string) => edicao?.editaveis.includes((pedido?.em ?? '') + k) ?? false
   const mensagem = donoDoCartao(c) === 'crm' ? linhasDaMensagem(c, correcoes, campoDeclarado('texto')) : null
   if (mensagem) return [...saida, ...mensagem]
+  // A mensagem que nasce de um procedimento (a guia, a resposta pronta) diz a quem vai em `para`; o texto que não se corrige vai ali também ou, no chat do app, ao lado.
+  const deMensagem = donoDoCartao(c) === 'motor' && a.para !== undefined
+  if (deMensagem) {
+    const para = objeto(a.para)
+    saida.push(...linhasDoDestino(para))
+    if (para?.assunto) saida.push({ rotulo: 'Assunto', valor: String(para.assunto) })
+    const vai = para?.mensagem ?? a.mensagem
+    if (vai) saida.push({ rotulo: 'Mensagem', valor: String(vai) })
+  }
   for (const [k, original] of Object.entries(dados)) {
-    if (TECNICO.has(k) || (ehId(k) && k !== 'setor_id')) continue
+    if (TECNICO.has(k) || (ehId(k) && k !== 'setor_id') || (deMensagem && k === 'mensagem')) continue
     // Na proposta do "não consegui", o motivo é a explicação do integrante, não um campo do pedido.
     const config = c.tipo === 'nao_consegui' ? (k === 'motivo' ? null : configDe(k, original)) : campoDeclarado(k) ? configDeclarada(k, original, edicao?.opcoes?.[k]) : null
     const v = k in correcoes ? correcoes[k] : original

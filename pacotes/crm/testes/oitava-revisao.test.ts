@@ -67,6 +67,33 @@ async function guiaNaFila() {
   return { ...g, mensagem_id: String((await entregasDe(sql, g.c.esc))[0].mensagem_id) }
 }
 
+describe('o cartão da guia mostra a mensagem inteira', () => {
+  it('no WhatsApp, junto do destinatário', async () => {
+    const g = await guiaNoCartao()
+    const k = (await sql`select argumentos, resumo_humano from cartao_aprovacao where id = ${g.ex.cartao_id!}`)[0]! as any
+    expect(k.argumentos.para).toMatchObject({ endereco: `+${g.de.split('@')[0]}`, mensagem: expect.stringContaining('DAS') })
+    expect(k.resumo_humano).toContain(`Mensagem: “${k.argumentos.para.mensagem}”.`)
+    await decidirDoMotor(g.c, 'u-fiscal', g.ex.cartao_id!)
+    expect((await fim(g.c, g.ex.id)).estado).toBe('concluida')
+    await drenar(m, g.c.esc, g.c.id)
+    expect(textos(g.de).join('\n')).toContain(k.argumentos.para.mensagem)
+  })
+  it('no chat do app, sozinha', async () => {
+    const c = await cenario()
+    const v = await conversa(c, 'minha guia')
+    await sql`update conversa set canal_id = null, canal_resposta_atual = 'app_cliente' where id = ${v.cv.id}`
+    const guia = await guiaLiberada(m, sql, c, DAS)
+    await sql`update documento set mensagem_id = ${v.entrada.id} where id = ${guia}`
+    const ex = await rodar(c, 'u-fiscal', 'FIS-GUIA-CONFERIR', guia)
+    const k = (await sql`select argumentos, resumo_humano from cartao_aprovacao where id = ${ex.cartao_id!}`)[0]! as any
+    expect(k.argumentos).toMatchObject({ para: null, mensagem: expect.stringContaining('DAS') })
+    expect(k.resumo_humano).toContain(`Mensagem: “${k.argumentos.mensagem}”.`)
+    await decidirDoMotor(c, 'u-fiscal', ex.cartao_id!)
+    expect((await fim(c, ex.id)).estado).toBe('concluida')
+    expect((await mensagensDe(sql, c.esc, v.cv.id)).filter((x) => x.direcao === 'saida').map((x) => x.corpo).join('\n')).toContain(k.argumentos.mensagem)
+  })
+})
+
 describe('B2. o cliente arquivado não recebe mais nada com dado dele', () => {
   it('a guia aprovada e na fila não sai', async () => {
     const g = await guiaNaFila()

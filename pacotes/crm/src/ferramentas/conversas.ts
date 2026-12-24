@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, type Destinatario } from '@heild/integrantes'
+import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, semDisfarce, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
 import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, nomeDeQuemFala, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
@@ -102,7 +102,7 @@ export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string
   await exigirClienteAtivo(tx, c)
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
   const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}” (${a.sobre})`)
-  return { para: `${aQuem(destino)}, ${cl ? `de ${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente'}`, anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
+  return { para: `${aQuem(destino)}, ${cl ? `de ${semDisfarce(cl.nome)}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente'}`, anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
 }
 
 /**
@@ -657,7 +657,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       resumo: async (e, c, tx, { destino, assunto }) => {
         const q = await quemEOque(tx, c, e.documento_ids, e.texto, JSON.parse(destino!))
         const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
-        return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${citada.corpo}”` : ''}: “${e.texto}”${q.anexos}`
+        return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${semDisfarce(citada.corpo)}”` : ''}: “${e.texto}”${q.anexos}`
       },
       congelar: async (e, c, tx, ctx) => ({ quem_fala: nomeDeQuemFala(ctx), assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
       pedido: 'enviar uma mensagem ao cliente',

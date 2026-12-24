@@ -1,7 +1,7 @@
 import { descreverDestinatario, DestinatarioZ, falarAoCliente, paraQuemVai, type Destinatario } from './saida-cliente.ts'
 import { CategoriaEnvio, modoDeEnvioPara } from './envio.ts'
 import './validadores.ts'
-import { temChave, temTexto } from './texto-com-dado.ts'
+import { temChave, temDisfarce, temTexto } from './texto-com-dado.ts'
 import { z } from 'zod'
 import { contratoRevisar, definirProcedimento, ErroRegra, linhaDaRevisao, type CartaoVisual, type Contrato, type Estado, type Passo, type Procedimento, type ResolverFerramenta, type Tx } from '@heild/processos'
 import { comQuemFala } from './identificacao.ts'
@@ -27,7 +27,7 @@ export interface Lido {
   trecho: string
   /** Dados do sistema que os validadores e o cartão usam (valores, base de respostas...). */
   contexto: Record<string, unknown>
-  /** A quem a mensagem vai, quando o documento veio de uma conversa. */
+  /** A quem a mensagem vai, quando o documento veio de uma conversa. Nulo é o chat do app; sem o campo, nada vai a ninguém. */
   para?: Destinatario | null
 }
 
@@ -147,13 +147,14 @@ export async function marcarConferencia(tx: Tx, c: { documento_id: string; chave
   return l.length > 0
 }
 
-/** A quem vai, no fim do resumo do cartão. */
-export const vaiPara = (p: Destinatario | null | undefined) => (p ? ` Vai para ${descreverDestinatario(p)}${p.assunto ? `, no e-mail “${p.assunto}”` : ''}.` : '')
+/** A quem vai, no fim do resumo do cartão, e o que vai, inteiro: quem aprova vários de uma vez só lê o resumo. */
+export const vaiPara = (p: Destinatario | null | undefined, mensagem?: string) =>
+  (p ? ` Vai para ${descreverDestinatario(p)}${p.assunto ? `, no e-mail “${p.assunto}”` : ''}.` : '') + (p !== undefined && mensagem !== undefined ? ` Mensagem: “${mensagem}”.` : '')
 
 export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
   const campos = o.campos
-  const TextoZ = z.string().max(2000).refine(temTexto, 'O texto não pode ficar em branco.').refine((v) => !temChave(v), 'O texto tem campo entre chaves sem preencher.')
-  const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), ...(o.aprovacao.texto ? { texto: TextoZ } : {}), extras: z.record(z.string(), z.string().max(2000)).optional(), para: DestinatarioZ.optional() }).strict()
+  const TextoZ = z.string().max(2000).refine(temTexto, 'O texto não pode ficar em branco.').refine((v) => !temChave(v), 'O texto tem campo entre chaves sem preencher.').refine((v) => !temDisfarce(v), 'O texto tem caractere que não se vê ou que troca o sentido da leitura.')
+  const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), ...(o.aprovacao.texto ? { texto: TextoZ } : {}), extras: z.record(z.string(), z.string().max(2000)).optional(), para: DestinatarioZ.nullish(), mensagem: z.string().optional() }).strict()
   const refazer = o.aprovacao.refazer ?? 'comece de novo'
   const lido = (s: Estado) => s.saidas.ler_documento as Lido
   /** A escolha que está no cartão. Quem aprova não a troca: errada, recusa e começa de novo. */
@@ -187,8 +188,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             const corpo = d.tipo === 'mensagem' && d.direcao === 'entrada' ? String(d.corpo ?? '').trim() : ''
             const texto = (corpo || String(m.texto_extraido ?? '')).slice(0, 2000)
             const l = o.ler({ id: d.id, tipo: d.tipo, metadados: m, texto, so_copia: d.tipo === 'mensagem' && d.conversa_id !== null && !corpo, criado_em: new Date(d.criado_em), liberado: d.liberado === true, visivel: d.visivel_ao_cliente === true }, s.memoria)
-            const para = o.aprovacao.mensagem_ao_cliente && d.conversa_id ? await paraQuemVai(tx, String(d.conversa_id)) : null
-            return para ? { ...l, para } : l
+            return o.aprovacao.mensagem_ao_cliente && d.conversa_id ? { ...l, para: await paraQuemVai(tx, String(d.conversa_id)) } : l
           },
         },
         {
@@ -260,10 +260,15 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             const texto = o.aprovacao.texto?.(e, lido(s))
             const extras = o.aprovacao.extras?.(e, lido(s))
             const para = lido(s).para
+            // O texto que não se corrige também se lê: junto do destinatário ou, no chat do app, sozinho.
+            const mensagem = texto === undefined && para !== undefined ? { mensagem: o.aprovacao.mensagem_ao_cliente!(e, lido(s), '') } : {}
             // A execução que leu o documento antes de o cartão dizer a quem vai não tem o campo.
-            return { documento_id: s.entrada.documento_id, ...e, ...(texto === undefined ? {} : { texto }), ...(extras ? { extras } : {}), ...(para ? { para: { ...para, ...(texto === undefined ? { mensagem: o.aprovacao.mensagem_ao_cliente!(e, lido(s), '') } : {}) } } : {}) }
+            return { documento_id: s.entrada.documento_id, ...e, ...(texto === undefined ? {} : { texto }), ...(extras ? { extras } : {}), ...(para ? { para: { ...para, ...mensagem } } : para === null ? { para, ...mensagem } : {}) }
           },
-          resumo: (s) => o.aprovacao.resumo(escolhida(s.saidas, campos).escolha, lido(s)) + vaiPara(lido(s).para) + (o.revisor ? linhaDaRevisao(s.saidas.revisar) : ''),
+          resumo: (s) => {
+            const [e, l] = [escolhida(s.saidas, campos).escolha, lido(s)]
+            return o.aprovacao.resumo(e, l) + vaiPara(l.para, o.aprovacao.mensagem_ao_cliente?.(e, l, o.aprovacao.texto?.(e, l) ?? '')) + (o.revisor ? linhaDaRevisao(s.saidas.revisar) : '')
+          },
           cartoes: o.aprovacao.cartoes ? (s) => o.aprovacao.cartoes!(escolhida(s.saidas, campos).escolha, lido(s)) : undefined,
         },
         {
