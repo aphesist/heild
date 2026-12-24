@@ -75,6 +75,22 @@ describe('descarte do item de confirmação', () => {
     expect((await ler('ic-x6')).situacao).toBe('descartado')
   })
 
+  it('a chamada direta ao repositório segue a mesma regra', async () => {
+    const direta = async (metodo: string, id: string, ...resto: unknown[]) =>
+      app.inject({ method: 'POST', url: '/v1/operacoes', headers: { authorization: `Bearer ${t}`, 'idempotency-key': `descarte-${metodo}-${id}` }, payload: { comando: { tipo: 'operacao', operacao: `itensConfirmacao.${metodo}`, argumentos: [id, ...resto] } } })
+    for (const [metodo, id, mensagem] of [
+      ['descartar', 'ic-x1', 'Este item já foi confirmado: o tempo segue contando.'],
+      ['descartar', 'ic-x3', 'Este item venceu: passaram os 7 dias.'],
+      ['descartar', 'ic-x5', 'O tempo deste item já foi confirmado na sessão e segue contando.'],
+    ] as const) {
+      const antes = await ler(id)
+      const r = await direta(metodo, id)
+      expect(r.statusCode, r.body).not.toBe(200)
+      expect(r.json().mensagem ?? r.body).toContain(mensagem)
+      expect(await ler(id)).toEqual(antes)
+    }
+  })
+
   it('a migração devolve a "confirmado" o item descartado depois de confirmado, e não mexe no resto', async () => {
     await item('ic-x7', '04:00', '04:30')
     expect((await usar('timesheet.confirmar', { item_id: 'ic-x7' })).status).toBe(200)
