@@ -28,6 +28,7 @@ import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { repetir } from '@/nucleo/continuar'
 
 type Por<T extends Cartao['tipo']> = Extract<Cartao, { tipo: T }>
 
@@ -230,7 +231,7 @@ function PassagemAnimada({ cartao, onAbrir, className }: { cartao: Por<'encaminh
   const passando = agora < inicio + DUR
   useEffect(() => {
     if (!passando) return
-    const id = window.setInterval(() => setAgora(Date.now()), 50)
+    const id = repetir(() => setAgora(Date.now()), 50)
     return () => window.clearInterval(id)
   }, [passando])
   const p = Math.max(0, Math.min(1, (agora - inicio) / DUR))

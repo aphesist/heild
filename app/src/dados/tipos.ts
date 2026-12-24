@@ -226,6 +226,8 @@ export interface Mensagem {
   suposicoes?: Suposicao[]
   /** Pedido feito ao servidor (modo `api`): a bolha lê a resposta dele na hora, e a conversa guarda só este id. */
   pedidoId?: string
+  /** O que foi pedido ao servidor, e por quem, enquanto o id não volta: se a página fechar no meio, dá para procurar. */
+  pedido?: { texto: string; de: string }
 }
 
 /** Widgets da Visão geral (Home do subplano 03, seção 4). */

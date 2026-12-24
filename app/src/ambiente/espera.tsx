@@ -9,6 +9,7 @@ import { abrirSuporte } from './suporte'
 import { useFluxos } from './fluxos'
 import { hashParaDestino } from '@/nucleo/rotas'
 import { useSessao } from './sessao'
+import { repetir } from '@/nucleo/continuar'
 
 /** Evento do painel da demonstração para não esperar 3 minutos de verdade. */
 export const EVENTO_SIMULAR_ESPERA = 'ui-lab:simular-espera'
@@ -43,7 +44,7 @@ export function useRegistroTempo(conta: boolean, onde: string) {
     }
     const eventos = ['pointerdown', 'keydown', 'wheel', 'input'] as const
     eventos.forEach((e) => window.addEventListener(e, acao, { passive: true }))
-    const relogio = window.setInterval(() => {
+    const relogio = repetir(() => {
       if (!espera && Date.now() - ultima.current >= escritorio.inatividadeMin * 60_000) setEspera({ desde: ultima.current, onde })
     }, 5_000)
     const simular = () => {

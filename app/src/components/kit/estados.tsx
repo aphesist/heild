@@ -40,7 +40,7 @@ export function Carregando({ rotulo = 'Carregando', linhas, className }: { rotul
   )
 }
 
-export function EstadoErro({ titulo = 'Não deu certo', descricao, onTentar, className }: { titulo?: string; descricao?: ReactNode; onTentar?: () => void; className?: string }) {
+export function EstadoErro({ titulo = 'Não deu certo', descricao, onTentar, className, children }: { titulo?: string; descricao?: ReactNode; onTentar?: () => void; className?: string; /** Outra saída, abaixo do "Tentar de novo". */ children?: ReactNode }) {
   return (
     <div role="alert" className={cn('flex flex-col items-center justify-center gap-2 px-6 py-12 text-center', className)}>
       <span className="bg-destructive/15 text-destructive flex size-11 items-center justify-center rounded-full">
@@ -53,6 +53,7 @@ export function EstadoErro({ titulo = 'Não deu certo', descricao, onTentar, cla
           <ArrowClockwiseIcon /> Tentar de novo
         </Button>
       )}
+      {children}
     </div>
   )
 }

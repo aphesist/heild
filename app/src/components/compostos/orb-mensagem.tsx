@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Orb, type OrbProps } from '@/components/ui/orb'
+import { adiar } from '@/nucleo/continuar'
 
 type Fase = 'pensando' | 'respondeu' | 'assentando' | 'parado'
 
@@ -27,8 +28,8 @@ export function OrbMensagem({ cor, corOlhos, pendente, tamanho = 28, className }
     }
     if (!estavaPendente) return
     setFase('respondeu')
-    const t1 = window.setTimeout(() => setFase('assentando'), DURACAO_RESPONDEU)
-    const t2 = window.setTimeout(() => setFase('parado'), DURACAO_RESPONDEU + DURACAO_ASSENTANDO)
+    const t1 = adiar(() => setFase('assentando'), DURACAO_RESPONDEU)
+    const t2 = adiar(() => setFase('parado'), DURACAO_RESPONDEU + DURACAO_ASSENTANDO)
     return () => {
       window.clearTimeout(t1)
       window.clearTimeout(t2)

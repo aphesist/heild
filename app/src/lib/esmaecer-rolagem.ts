@@ -77,6 +77,7 @@ export function instalarEsmaecerRolagem() {
   let pendente = 0
   const agendar = () => {
     if (pendente) return
+    // não é da sessão: observa a página inteira, uma vez só
     pendente = window.setTimeout(() => {
       pendente = 0
       todas()

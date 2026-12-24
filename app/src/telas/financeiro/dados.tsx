@@ -14,6 +14,7 @@ import { ID_ANDRADE } from '@/nucleo/semente'
 import { montador } from '@/nucleo/semente/comum'
 import { sementeS07Andrade, sementeS07Horizonte } from '@/nucleo/semente/s07'
 import { emAberto, HOJE, itensVigentes, situacaoDaCobranca, somaItens } from './dominio'
+import { adiar, repetir } from '@/nucleo/continuar'
 
 /*
  * S07 · Leitura do Financeiro no banco (entidades do 09, 3.1) e a ponte com o
@@ -135,7 +136,7 @@ export type Fin = ReturnType<typeof useFin>
 export function useRelogio(ms = 2000) {
   const [, setN] = useState(0)
   useEffect(() => {
-    const t = window.setInterval(() => setN((n) => n + 1), ms)
+    const t = repetir(() => setN((n) => n + 1), ms)
     return () => window.clearInterval(t)
   }, [ms])
 }
@@ -251,7 +252,7 @@ export function useIntegranteFin() {
         cartoes.push(cartaoChat(id, t.cartao))
       }
       loja.iniciarTrabalho({ id: `s07-${t.id}`, integrante: INTEGRANTE_FIN, setor: SETOR_FIN, titulo: t.titulo, cliente: t.cliente, inicio: t.inicio, etapas: t.etapas, seg, fim: { texto: t.fim, cartoes: cartoes.length ? cartoes : undefined, aviso: t.aviso } })
-      if (t.aoTerminar) window.setTimeout(t.aoTerminar, espera)
+      if (t.aoTerminar) adiar(t.aoTerminar, espera)
       loja.toast(`Financeiro começou: ${t.titulo}`, { modulo: 'inicio', aba: 'time', integrante: INTEGRANTE_FIN }, 'Acompanhar', { tipo: 'integrante', setor: SETOR_FIN, estado: 'trabalhando' })
     },
     /** O integrante está trabalhando nisto agora? */

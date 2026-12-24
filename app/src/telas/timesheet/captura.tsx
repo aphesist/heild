@@ -14,6 +14,7 @@ import { hashParaDestino, useHash } from '@/nucleo/rotas'
 import { soltarSeParou } from './captura-linha'
 import { OuvinteExtensaoLab } from './lab'
 import { OuvinteLancamento } from './lancamento'
+import { repetir } from '@/nucleo/continuar'
 
 /** Evento do painel da demonstração: abre a sessão em 5 s em vez de 60 s (para mostrar ao vivo). */
 export const EVENTO_CAPTURA_RAPIDA = 'heild:ts-captura-rapida'
@@ -115,7 +116,7 @@ export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta:
     }
     const eventos = ['pointerdown', 'keydown', 'wheel', 'input'] as const
     eventos.forEach((e) => window.addEventListener(e, acao, { passive: true }))
-    const relogio = window.setInterval(() => {
+    const relogio = repetir(() => {
       const p = atual.current
       if (!p || emEspera.current) return
       try {

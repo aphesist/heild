@@ -7,6 +7,7 @@ import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { EdicaoDoCartao } from '@/nucleo/permissoes/ferramentas'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { adiar, aoEncerrarContinuacoes, daSessao } from '@/nucleo/continuar'
 
 /**
  * Cartões que o SERVIDOR criou (modo `api`): os do executor (um integrante pediu algo que exige
@@ -235,11 +236,13 @@ export type ResultadoDecisaoServidor =
 /** Espera a linha do cartão chegar ao cache (delta), até `ms`. */
 function esperarCartao(id: string, ms = 6000): Promise<boolean> {
   if (banco.obter('cartao_aprovacao', id)) return Promise.resolve(true)
-  return new Promise((ok) => {
-    const parar = banco.assinar(() => banco.obter('cartao_aprovacao', id) && fim(true))
-    const t = setTimeout(() => fim(false), ms)
-    const fim = (r: boolean) => (clearTimeout(t), parar(), ok(r))
-  })
+  return daSessao(
+    new Promise((ok) => {
+      const largar = [banco.assinar(() => banco.obter('cartao_aprovacao', id) && fim(true)), aoEncerrarContinuacoes(() => fim(false))]
+      const t = adiar(() => fim(false), ms)
+      const fim = (r: boolean) => (clearTimeout(t), largar.forEach((f) => f()), ok(r))
+    }),
+  )
 }
 
 /** Manda a decisão ao servidor e devolve o que aconteceu. Nunca lança: a falta de resposta também é um resultado. */

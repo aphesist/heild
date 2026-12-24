@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import type { Conversa, Mensagem } from '@/dados/tipos'
+import { usePedidosEmAberto } from './pedidosEmAberto'
 import { useEnvioSimulado } from './useConversa'
 
 const AUTOR_GERAL = { setor: 'geral' as const }
@@ -15,8 +16,8 @@ interface Contexto {
 
 const vazia = (c: Conversa) => c.mensagens.length === 0
 
-/** Resposta que ficou "pensando" quando a página recarregou: vira um aviso em vez de girar para sempre. */
-const semPendenteVelha = (m: Mensagem): Mensagem => (m.pendente && Date.now() - (m.em ?? 0) > 15_000 ? { ...m, pendente: false, texto: 'Não terminei esta resposta: a página foi recarregada no meio. Pode perguntar de novo?' } : m)
+/** Resposta simulada que ficou "pensando" quando a página recarregou: vira um aviso em vez de girar para sempre. A do servidor se confere (`usePedidosEmAberto`). */
+const semPendenteVelha = (m: Mensagem): Mensagem => (m.pendente && !m.pedido && Date.now() - (m.em ?? 0) > 15_000 ? { ...m, pendente: false, texto: 'Não terminei esta resposta: a página foi recarregada ou você saiu no meio. Pode perguntar de novo?' } : m)
 
 /**
  * Conversas do Assistente por cliente (02, ad. 22; 02, 6.4):
@@ -48,7 +49,7 @@ export function useHistorico(chave: string, nomeUsuario: string, semente: Record
 
   const ctx = porContexto[chave] ?? inicial(chave)
   const bruta = ctx.conversas.find((c) => c.id === ctx.atual) ?? ctx.conversas[0]
-  const atual = useMemo(() => ({ ...bruta, mensagens: bruta.mensagens.map(semPendenteVelha) }), [bruta])
+  const semVelhas = useMemo(() => ({ ...bruta, mensagens: bruta.mensagens.map(semPendenteVelha) }), [bruta])
 
   /** Altera o contexto `k`, criando-o a partir da semente se ainda não existir. */
   const mudar = useCallback((k: string, f: (c: Contexto) => Contexto) => setPorContexto((todos) => ({ ...todos, [k]: f(todos[k] ?? inicial(k)) })), [inicial, setPorContexto])
@@ -86,7 +87,7 @@ export function useHistorico(chave: string, nomeUsuario: string, semente: Record
 
   // Atualiza sempre a conversa onde a mensagem foi enviada, mesmo que a pessoa
   // troque de cliente antes de a resposta chegar.
-  const idAtual = atual.id
+  const idAtual = bruta.id
   const atualizar = useCallback(
     (f: (ms: Mensagem[]) => Mensagem[]) =>
       mudar(chave, (c) => {
@@ -105,6 +106,9 @@ export function useHistorico(chave: string, nomeUsuario: string, semente: Record
       }),
     [chave, idAtual, mudar],
   )
+
+  const mensagens = usePedidosEmAberto(semVelhas.mensagens, usuario.id, (id, patch) => atualizar((ms) => ms.map((m) => (m.id === id && m.pendente ? { ...m, ...patch } : m))))
+  const atual = mensagens === semVelhas.mensagens ? semVelhas : { ...semVelhas, mensagens }
 
   const { enviar, enviarAoServidor, pensando } = useEnvioSimulado(AUTOR_GERAL, nomeUsuario, atualizar)
 

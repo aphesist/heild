@@ -27,9 +27,12 @@ export const desistiu = (oque?: string) => `o servidor tentou várias vezes e n�
 export const SESSAO_ACABOU_ANTES = 'a sua sessão terminou neste navegador antes de isto ser enviado. Confira e faça de novo.'
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
+/** Alguém apagou, na tela de entrada, o que esperava por ela. */
+export const apagadoNestaMaquina = (quando: string) => `o que estava por enviar foi apagado nesta máquina em ${quando}. Confira e refaça o que faltar.`
+export const avisoApagado = (quando: string) => `um aviso que você ainda não tinha lido foi apagado nesta máquina em ${quando}. Confira o que fez por último.`
 
 /** A sessão caiu com o pedido já mandado e sem resposta: dizer "não foi gravado" poderia ser falso, e refazer duplicaria. */
-export const sessaoCaiuNoMeio = (oque?: string) => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. Saia, entre de novo e confira antes de refazer.`
+export const sessaoCaiuNoMeio = (oque?: string, eAgora = 'Saia, entre de novo e confira antes de refazer.') => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. ${eAgora}`
 
 /** Uma recusa, do jeito que se diz à pessoa. `talvez`: o pedido já tinha sido mandado, e pode ter sido gravado. */
 export interface RecusaDita {

@@ -6,6 +6,7 @@ import { useTabela } from '@/nucleo/react'
 import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { criarCartaoS04, type DadosCartaoS04 } from '@/telas/tarefas/cartoes'
 import { HOJE_ISO } from '@/telas/tarefas/modelo'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Estado da aba DP por cliente (S04-T01). Parte do que a aba já mostrava
@@ -145,7 +146,7 @@ export function useIntegranteDP() {
     const seg = 1.6
     loja.iniciarTrabalho({ id: `s04-dp-${Date.now()}`, integrante: 'i-dp', setor: 'dp', titulo: o.titulo, cliente: o.cliente, inicio: o.inicio, etapas: o.etapas, seg, fim: { texto: o.fim, aviso: o.aviso ?? o.titulo } })
     loja.toast(`DP começou: ${o.titulo}.`, { modulo: 'inicio', aba: 'time', integrante: 'i-dp' }, 'Acompanhar', { tipo: 'integrante', setor: 'dp', estado: 'trabalhando' })
-    window.setTimeout(
+    adiar(
       () => {
         try {
           o.depois?.()

@@ -7,6 +7,7 @@ import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
+import { adiar } from '@/nucleo/continuar'
 
 /*
  * S07 · O que cada cartão do Financeiro faz quando uma pessoa decide
@@ -211,7 +212,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const c = repos.contratosHonorarios.obter(a.contrato_id)!
       const ad = repos.aditivos.criar({ contrato_id: c.id, tipo: 'faixa', situacao: 'aguardando_assinatura', vigente_de: '2026-12', resumo: a.resumo, diff: [], versao_para: c.versao + 1, assinatura: { provedor: 'assinatura eletrônica (demonstração)', enviada_em: quando(), signatario: 'sócio do cliente' } })
       void servicos.assinatura.enviar({ documento: `Aditivo ${c.numero}`, signatarios: [{ nome: 'Sócio do cliente', email: 'socio@cliente.exemplo' }] }).then(() =>
-        window.setTimeout(() => {
+        adiar(() => {
           const atual = repos.aditivos.obter(ad.id)
           if (atual?.situacao === 'aguardando_assinatura') repos.aditivos.atualizar(ad.id, { situacao: 'aceito', assinatura: { ...atual.assinatura!, assinada_em: quando() } }, { semAutorizar: true, texto: `Aditivo do ${c.numero} assinado pelo cliente (demonstração)` })
         }, 6000),
@@ -247,7 +248,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
     }
     case 'propor_avulso': {
       const av = repos.servicosAvulsos.atualizar(a.avulso_id, { extras: { proposta_enviada_em: quando() } }, { texto: `${quem} aprovou o envio da proposta do avulso ao cliente` })
-      window.setTimeout(() => {
+      adiar(() => {
         const atual = repos.servicosAvulsos.obter(av.id)
         if (atual?.situacao === 'proposto') repos.servicosAvulsos.atualizar(av.id, { situacao: 'a_faturar', aceite_ref: `aceite no app do cliente em ${dataCurta(HOJE)} (demonstração)` }, { semAutorizar: true, texto: `Cliente aceitou no app: ${av.descricao}` })
       }, 5000)

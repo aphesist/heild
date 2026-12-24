@@ -12,6 +12,7 @@ import { registrar } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { assinar, categoriasAtendimento, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
 import { usePersistente } from '@/ambiente/loja'
+import { adiar } from '@/nucleo/continuar'
 
 function SoAdministrador() {
   return (
@@ -261,7 +262,7 @@ export function Provedores() {
             disabled={verificando}
             onClick={() => {
               setVerificando(true)
-              window.setTimeout(() => {
+              adiar(() => {
                 setVerificando(false)
                 loja.toast('Saúde verificada: qualidade alta em todos os números; o do DP abre o app há 11 dias.')
               }, 1300)

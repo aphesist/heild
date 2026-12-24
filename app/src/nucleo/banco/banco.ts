@@ -1,6 +1,7 @@
 import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/entidades'
+import { encerrarContinuacoes } from '../continuar'
 import { ErroAdaptador, type Adaptador, type Alteracao } from './adaptador'
-import { fotografiaVazia } from './navegador'
+import { FOTO_POR_LER, fotografiaVazia } from './navegador'
 
 /**
  * O banco do escritório ativo, em memória, com gravação no adaptador.
@@ -60,9 +61,9 @@ export class Banco {
 
   /**
    * A pessoa mudou, e a leitura da nova ainda não chegou: a memória já não tem nada da anterior, e a tela espera.
-   * `sem_resposta`: o servidor não respondeu, e o adaptador segue tentando.
+   * `sem_resposta`: o servidor não respondeu, e o adaptador segue tentando. `nao_abriu`: respondeu, mas sem o escritório.
    */
-  trocando: false | 'lendo' | 'sem_resposta' = false
+  trocando: false | 'lendo' | 'sem_resposta' | 'nao_abriu' = false
   private aoTrocar = new Set<() => void>()
 
   constructor(adaptador: Adaptador) {
@@ -101,6 +102,7 @@ export class Banco {
         foto = (await this.adaptador.substituir(escritorioId, foto)) ?? foto
       }
       this.trocarFoto(foto)
+      if (foto === FOTO_POR_LER) this.trocando = 'sem_resposta'
       this.mudarEstado('pronto')
     } catch (e) {
       this.erro = e instanceof Error ? e.message : String(e)
@@ -223,13 +225,14 @@ export class Banco {
     this.trocando = 'lendo'
     // O aviso que esperava uma tela era de quem saiu.
     this.semOuvinte = []
+    encerrarContinuacoes()
     this.aoTrocar.forEach((f) => f())
     this.versao++
     this.avisar(new Set())
   }
-  semResposta(): void {
-    if (!this.trocando || this.trocando === 'sem_resposta') return
-    this.trocando = 'sem_resposta'
+  semResposta(como: 'sem_resposta' | 'nao_abriu'): void {
+    if (!this.trocando || this.trocando === como) return
+    this.trocando = como
     this.versao++
     this.avisar(new Set())
   }

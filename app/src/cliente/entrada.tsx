@@ -16,6 +16,7 @@ import { useAcesso, useConvites, type AcessoPessoa } from './estado'
 import { Campo, classeCampo, Faixa } from './pecas'
 import { enviarCodigo } from './simulados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * S10-T01 · Entrada, primeiro acesso e convite (06, 2.1 e 2.2). Sem senha:
@@ -270,7 +271,7 @@ function PassoCodigo({ alvo, onVoltar, onOk, onBloqueado, primeiroAcesso, onEntr
     enviar()
   }, [enviar])
   useEffect(() => {
-    const t = setInterval(() => setAgora(Date.now()), 1000)
+    const t = repetir(() => setAgora(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
   const resta = envio ? Math.max(0, Math.round((envio.expiraEm - agora) / 1000)) : 600

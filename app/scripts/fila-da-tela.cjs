@@ -380,15 +380,20 @@ const { randomUUID } = require('crypto')
     await demorando(texto, async () => {
       await dizer(p, texto)
       await p.waitForTimeout(700)
-      // A trava da página anterior só solta quando a pessoa já está mandando outra coisa: é esse envio que acha a fila dela.
-      const segura = await p.context().newPage()
-      await segura.goto(`${base}favicon.svg`)
-      const aba = await p.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('heild:fila-api:')).split(':').at(-1))
-      await segura.evaluate((nome) => void navigator.locks.request(nome, () => new Promise((r) => (window.soltar = r))), `heild:aba:${aba}`)
-      await p.bringToFront()
+      // A nova tentativa por relógio também recolheria a fila da página anterior. Ela só começa se achar essa fila ao
+      // abrir: a fila sai do navegador antes de o app abrir e volta quando não há mais relógio, com a trava dela já
+      // solta. Daí em diante, só um envio comum (da pessoa, ou o do
+      // estado da tela) pode achá-la.
+      await p.addInitScript(() => {
+        window.deixada = Object.entries(localStorage).filter(([k]) => k.startsWith('heild:fila-api:'))
+        for (const [k] of window.deixada) localStorage.removeItem(k)
+      })
       await p.reload()
       await pronto(p)
-      await Promise.all([dizer(p, `Outra coisa ${marca()}`), segura.evaluate(() => window.soltar())])
+      const [chave] = await p.evaluate(() => window.deixada.map(([k]) => k))
+      await ate(() => p.evaluate(async (aba) => !(await navigator.locks.query()).held.some((t) => t.name === aba), `heild:aba:${chave.split(':').at(-1)}`))
+      await p.evaluate(() => window.deixada.forEach(([k, v]) => localStorage.setItem(k, v)))
+      await dizer(p, `Outra coisa ${marca()}`)
       const voltou = await ate(async () => (await naConversa(p, texto)) === 1, 3000)
       ok(voltou && !(await gravou(texto)), `a escrita da página anterior, recolhida por um envio comum, aparece antes de o servidor terminar (${voltou ? 'apareceu' : 'não apareceu'})`)
       ok(await ate(() => gravou(texto), 20000), 'e é gravada')

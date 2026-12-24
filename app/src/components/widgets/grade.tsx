@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { arranjar, dimensoes, MODULO_PX, modulosPorCelula, tamanhoValido, vao, VAO_PX, type DefWidget, type ItemGrade, type Posicao, type TamanhoWidget } from './tipos'
 import { Widget } from './widget'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Colunas pela largura do contêiner, com célula de no mínimo ~150px
@@ -98,7 +99,7 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
     let quadro: number | undefined
     const agendar = () => {
       if (t !== undefined) return
-      t = window.setTimeout(() => {
+      t = adiar(() => {
         t = undefined
         quadro = requestAnimationFrame(() => medir.current())
       }, 120)

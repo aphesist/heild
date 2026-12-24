@@ -49,6 +49,7 @@ import { repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { daSessao, repetir } from '@/nucleo/continuar'
 
 /* ---------- Presença e autor ---------- */
 
@@ -161,7 +162,7 @@ export function PlayerAudio({ m, onTentar }: { m: MensagemInterna; onTentar: () 
   const [pos, setPos] = useState(0)
   useEffect(() => {
     if (!tocando || !a) return
-    const t = window.setInterval(() => setPos((p) => (p + 1 >= a.duracao_seg ? (setTocando(false), 0) : p + 1)), 1000)
+    const t = repetir(() => setPos((p) => (p + 1 >= a.duracao_seg ? (setTocando(false), 0) : p + 1)), 1000)
     return () => window.clearInterval(t)
   }, [tocando, a])
   if (!a) return null
@@ -308,6 +309,7 @@ export interface AcoesMensagem {
 export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoes, compacto }: { m: MensagemInterna; conversa: ConversaInterna; respostas?: MensagemInterna[]; destaque?: boolean; vistoPor?: string[]; acoes: AcoesMensagem; compacto?: boolean }) {
   const { usuario } = useSessao()
   const loja = useLoja()
+  const copiar = (indo: Promise<void> | undefined, feito: string) => void (indo && daSessao(indo).then(() => loja.toast(feito), () => loja.toast('Não foi possível copiar')))
   const fluxos = useFluxos()
   const acoesInternas = useAcoesInternas()
   const { nomeDe } = acoesInternas
@@ -489,10 +491,10 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
                 {m.fixada ? 'Desafixar do topo' : 'Fixar no topo do Geral'}
               </ItemMenu>
             )}
-            <ItemMenu icone={<CopyIcon />} onClick={() => void navigator.clipboard?.writeText(m.corpo).then(() => loja.toast('Texto copiado'), () => loja.toast('Não foi possível copiar'))}>
+            <ItemMenu icone={<CopyIcon />} onClick={() => copiar(navigator.clipboard?.writeText(m.corpo), 'Texto copiado')}>
               Copiar texto
             </ItemMenu>
-            <ItemMenu icone={<LinkSimpleIcon />} onClick={() => void navigator.clipboard?.writeText(`${location.origin}${location.pathname}#/interna/conversas?conversaInterna=${conversa.id}`).then(() => loja.toast('Link da conversa copiado'), () => loja.toast('Não foi possível copiar'))}>
+            <ItemMenu icone={<LinkSimpleIcon />} onClick={() => copiar(navigator.clipboard?.writeText(`${location.origin}${location.pathname}#/interna/conversas?conversaInterna=${conversa.id}`), 'Link da conversa copiado')}>
               Copiar link da conversa
             </ItemMenu>
             {m.versoes.length > 0 && (
@@ -567,7 +569,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
 
   useEffect(() => {
     if (gravando === null) return
-    const t = window.setInterval(() => setGravando((s) => (s === null ? null : s + 1)), 1000)
+    const t = repetir(() => setGravando((s) => (s === null ? null : s + 1)), 1000)
     return () => window.clearInterval(t)
   }, [gravando !== null]) // eslint-disable-line react-hooks/exhaustive-deps
 

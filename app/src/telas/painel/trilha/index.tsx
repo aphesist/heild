@@ -17,6 +17,7 @@ import { checklistDe, comoIntegrante, criarTarefa, diaMes, diasEntre, HOJE_ISO, 
 import { Entrada, GavetaLarga, Secao } from '@/telas/tarefas/pecas'
 import { bloqueio, bloqueiosDaMudanca, gerarTrilha, gravarTrilha, lerTrilha, moldes, moldeSugerido, mudarEstado, nomeSetor, rotuloCiclo, useTrilha, type EstadoTrilha, type IdMolde } from './modelo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Trilha de implantação (S04-T07) e de saída e baixa (S04-T08), por cima do
@@ -75,7 +76,7 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
   const opcoes = (Object.values(moldes) as (typeof moldes)[IdMolde][]).filter((m) => m.tipo === tipo)
   const gerar = () => {
     setGerando(true)
-    window.setTimeout(() => {
+    adiar(() => {
       const r = executar(() => {
         const raiz = gerarTrilha(c, molde, { responsavel: usuario.nome, ...(tipo === 'saida' ? { saida: { motivo, data, corte, aviso } } : {}) })
         if (tipo === 'saida') mudarEstado(c, molde === 'baixa' ? 'em_baixa' : 'em_saida', motivo)
@@ -220,7 +221,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
     const item = estado.cliente[i]
     atualizar({ cliente: estado.cliente.map((x, k) => (k === i ? { ...x, recebido_em: HOJE_ISO } : x)), ...(/A1/.test(item.item) ? { capturaXml: 1240 } : {}) })
     loja.toast(`Recebido: ${item.item}. O Societário está validando (GES-405)…`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'trabalhando' })
-    window.setTimeout(() => loja.toast(`${item.item} validado e guardado na pasta de ${c.nome}.${/A1/.test(item.item) ? ' A janela de 90 dias de notas começou: captura retroativa de 1.240 XMLs.' : ''}`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' }), 1800)
+    adiar(() => loja.toast(`${item.item} validado e guardado na pasta de ${c.nome}.${/A1/.test(item.item) ? ' A janela de 90 dias de notas começou: captura retroativa de 1.240 XMLs.' : ''}`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' }), 1800)
   }
   const pendentesCliente = estado.cliente.filter((i) => !i.recebido_em)
   return (

@@ -2,7 +2,10 @@
 // escritório, sempre com leituras e escritas a caminho, e olha a memória da página a cada mudança (pelo depurador do
 // Chromium, sem porta nova no app), o armazenamento e o texto da tela.
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
-// PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, convite, confirmacao, escritorio).
+// PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, convite,
+// confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa).
+// Nenhuma resposta volta por relógio: o roteiro solta as que segurou quando quem pediu não está mais na tela. Que o app
+// larga a resposta que chega apesar do cancelamento, quem prova é `servidor/test/sessao-tela.test.ts`.
 const { chromium } = require('playwright')
 const postgres = require('postgres')
 const { randomUUID } = require('crypto')
@@ -140,10 +143,10 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     }, podem)
   const vigia = (p) => p.evaluate(() => ({ vazou: window.__vigia.vazou, texto: window.__vigia.texto }))
   /**
-   * Segura as respostas (o servidor já fez). Sem tempo dito, ficam presas até `soltar`, que o roteiro chama quando quem
-   * pediu não está mais na tela; `prender: false` deixa passar os pedidos seguintes.
+   * Segura as respostas (o servidor já fez) até `soltar`, que o roteiro chama quando quem pediu não está mais na tela;
+   * `prender: false` deixa passar os pedidos seguintes.
    */
-  const atrasar = async (p, quem, escritaMs = null) => {
+  const atrasar = async (p, quem) => {
     let soltar
     const solta = new Promise((r) => (soltar = r))
     const presas = { leituras: 0, escritas: 0, prender: true, soltar }
@@ -153,7 +156,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       const resposta = await rota.fetch().catch(() => null)
       if (!resposta) return rota.abort().catch(() => {})
       presas[escrita ? 'escritas' : 'leituras']++
-      await (escritaMs === null ? solta : new Promise((r) => setTimeout(r, escrita ? escritaMs : 3500)))
+      await solta
       await rota.fulfill({ response: resposta }).catch(() => {})
     })
     return presas
@@ -182,6 +185,16 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     return memoria
   }
   /** Do que apareceu na memória com alguém na tela, o que essa pessoa não lê nem agora (o que nasceu durante o caso, e ela lê, não conta). */
+  /** As credenciais que a página mandou em nome de `quem`, para procurar o resto delas na memória depois. */
+  const credenciais = (p, quem) => {
+    const vistas = new Set()
+    p.on('request', (q) => deQuem(q).includes(`"${quem}"`) && vistas.add(q.headers().authorization.split('.')[2]))
+    return vistas
+  }
+  const semCredencial = (caso, vistas, memoria) => {
+    const restos = [...vistas].filter((t) => memoria.includes(t))
+    ok(vistas.size > 0 && memoria.length > 1e6 && !restos.length, `${caso}: a credencial de quem saiu não está mais na memória da página (${restos.length} de ${vistas.size}, ${Math.round(memoria.length / 1e6)} MB olhados)`)
+  }
   const vazouDe = async (p, id) => {
     const { vazou } = await vigia(p)
     const agora = new Set(await oQueLe(id))
@@ -204,6 +217,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
   for (const [caso, como] of !parte('caminhos') ? [] : [['sai e outra pessoa entra', 'sair'], ['troca de conta direto no painel', 'trocar'], ['perde a conta e outra pessoa entra', 'perder']]) {
     const [nome, id] = como === 'perder' ? [/João Pereira/, 'u2'] : [/Fernanda/, 'u1']
     const p = await abrir()
+    const dela = credenciais(p, id)
     await entrar(p, nome, id)
     await pronta(p, id)
     await p.goto(`${base}#/interna/conversas?conversaInterna=${PRIVADA}`)
@@ -242,6 +256,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       ok(!(await p.evaluate(() => location.hash)).includes(PRIVADA), `${caso}: o endereço não diz o que ela tinha aberto (${await p.evaluate(() => location.hash)})`)
       const memoria = await memoriaDe(p)
       ok(memoria.length > 1e6 && !memoria.includes(cru) && !memoria.includes(texto.slice(-8)), `${caso}: nem o que ela leu nem o que ela escreveu está em lugar nenhum da memória da página (${[cru, texto.slice(-8)].filter((t) => memoria.includes(t)).join(', ') || 'nada'} em ${Math.round(memoria.length / 1e6)} MB)`)
+      semCredencial(caso, dela, memoria)
       const [linha] = await sql`select autor_id from mensagem_interna where corpo = ${texto}`
       ok(linha?.autor_id === id, `${caso}: o que estava sendo gravado ficou em nome de quem fez (${linha?.autor_id ?? 'não gravou'})`)
       const comOutra = await p.evaluate(() => window.__comOutra)
@@ -276,9 +291,10 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     }, daAna)
     await p.evaluate((m) => (window.__vigia.marcas = m), marcas)
     const antes = await p.evaluate(() => window.__vigia.marcas.filter((m) => document.body.innerText.includes(m.texto)).length)
-    await atrasar(p, 'u1', 2500)
+    const presas = await atrasar(p, 'u1')
     await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
     await pronta(p, 'u3')
+    presas.soltar()
     await p.waitForTimeout(1500)
     const { texto } = await vigia(p)
     ok(!Object.keys(texto).length, `#/${pagina}: de ${marcas.length} textos que só a Fernanda lê (${antes} na tela dela), a Ana não viu nenhum (${resumo(texto)})`)
@@ -325,10 +341,11 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const p = await abrir()
     const m = `Da Fernanda ${randomUUID().slice(0, 8)}`
     const vistas = assinaturas(p, m)
+    const dela = credenciais(p, 'u1')
     await entrar(p, /Fernanda/, 'u1')
     await pronta(p, 'u1')
     await p.waitForTimeout(1500)
-    const presas = await atrasar(p, 'u1', 12000)
+    const presas = await atrasar(p, 'u1')
     // Segura a fila: esta já foi, e a resposta passa do prazo da troca. O resto espera atrás dela.
     await p.evaluate((m) => void window.__banco.adaptador.chamarFerramenta('mensagem_interna.enviar', { conversa_interna_id: 'ci-geral', corpo: `${m} porta-primeira` }, { escreve: true, oque: 'a primeira' }).catch(() => {}), m)
     await ate(() => vistas.length === 1 && presas.escritas > 0)
@@ -338,12 +355,14 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     ok(await p.getByText(`Enviando o que falta (${PORTAS + 1})`).waitFor({ state: 'visible' }).then(() => true, () => false), 'antes de trocar, a tela diz quanto falta enviar')
     await p.screenshot({ path: `${out}/enviando.png` })
     await pronta(p, 'u3')
+    presas.soltar()
     await p.waitForTimeout(6000)
     ok(vistas.length === 1 && vistas[0].quem === 'u1', `outra conta entrou com ${PORTAS} escritas de portas diferentes esperando: nenhuma saiu, nem com a credencial dela nem com outra (${JSON.stringify(vistas)})`)
     ok((await gravada(`${m} porta-primeira`)).join() === 'u1', 'a que já tinha saído ficou em nome de quem fez')
     ok(!(await p.evaluate(() => Object.keys(window.__chamadas))).length, `decisão, pedido e resposta ao Assistente: nada volta para a tela da Ana (${JSON.stringify(await p.evaluate(() => window.__chamadas))})`)
     ok(!Object.keys((await vigia(p)).texto).length && !(await aviso(p, /Não foi gravado/, 1000)), 'a Ana não lê o conteúdo nem o aviso')
     ok((await naFila(p)).length === PORTAS + 1, `e tudo continua guardado (${(await naFila(p)).length})`)
+    semCredencial('sete portas', dela, await memoriaDe(p))
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     // A Ana escreve, e o que é dela sai mesmo com o da outra guardado.
     const daAna = `Da Ana ${randomUUID().slice(0, 8)}`
@@ -375,19 +394,21 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const texto = `Escreveu e saiu ${randomUUID().slice(0, 8)}`
     const mandar = (p, texto) =>
       p.evaluate((corpo) => window.__banco.adaptador.enfileirar(window.__banco.escritorioId, { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo }, ids: [] }, { tipo: 'pessoa', usuario_id: sessionStorage.getItem('heild:sessao') }), texto)
-    const tokensDela = new Set()
-    p.on('request', (q) => deQuem(q).includes('"u2"') && tokensDela.add(q.headers().authorization.split('.')[2]))
+    const doJoao = credenciais(p, 'u2')
     await p.waitForTimeout(1000)
-    await atrasar(p, 'u2', 1000)
+    const presas = await atrasar(p, 'u2')
     await mandar(p, texto)
-    await sair(p)
+    await ate(() => presas.escritas > 0)
+    await p.getByRole('button', { name: 'Conta', exact: true }).click()
+    await p.getByRole('button', { name: 'Sair', exact: true }).click()
+    await p.getByText(/Enviando o que falta/).waitFor({ state: 'visible' })
+    presas.soltar()
+    await p.getByRole('button', { name: /Rafael/ }).first().waitFor({ state: 'visible' })
     ok((await gravada(texto)).join() === 'u2', 'escreveu e saiu em seguida: o que faltava foi antes de a sessão acabar')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     await p.waitForTimeout(3000)
     ok(!(await p.evaluate(() => window.__comOutra)).length, 'depois do "Sair", nenhum pedido com a credencial dele')
-    const memoria = await memoriaDe(p)
-    const restos = [...tokensDela].filter((t) => memoria.includes(t))
-    ok(tokensDela.size > 0 && memoria.length > 1e6 && !restos.length, `e a credencial dele não está mais na memória da página (${restos.length} de ${tokensDela.size}, ${Math.round(memoria.length / 1e6)} MB olhados)`)
+    semCredencial('depois do "Sair"', doJoao, await memoriaDe(p))
     const chaves = await p.evaluate(async () => ({ local: Object.keys(localStorage), sessao: Object.keys(sessionStorage), indexedDB: (await indexedDB.databases()).map((d) => d.name), caches: await caches.keys().catch(() => []), workers: (await navigator.serviceWorker?.getRegistrations().catch(() => []))?.length ?? 0 }))
     ok(!chaves.local.some((k) => k.startsWith('heild:fila-api:')) && !chaves.indexedDB.length && !chaves.caches.length && !chaves.workers && !chaves.sessao.includes('heild:sessao'), `depois de sair, o navegador guarda só ${JSON.stringify(chaves)}`)
 
@@ -450,11 +471,16 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await mandar(p, apagada)
     await sair(p)
     await p.getByRole('button', { name: 'Apagar agora' }).click()
+    ok(await p.getByRole('dialog').getByText(/É de 1 pessoa\. .*não tem volta/).count(), 'a confirmação diz de quantas pessoas é, e que não tem volta')
     await p.getByRole('dialog').getByRole('button', { name: 'Apagar', exact: true }).click()
-    ok(await ate(async () => (await naFila(p)).length === 0), 'na tela de entrada dá para apagar o que ficou por enviar')
+    ok(await ate(async () => (await p.evaluate((t) => !JSON.stringify(localStorage).includes(t), apagada))), 'na tela de entrada dá para apagar o que ficou por enviar')
+    ok(!(await p.getByRole('button', { name: 'Apagar agora' }).count()), 'e a entrada não oferece apagar de novo')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     await p.waitForTimeout(4000)
     ok(!(await gravada(apagada)).length, 'e o que foi apagado não vai mais')
+    await entrar(p, /João Pereira/, 'u2')
+    ok(await aviso(p, /foi apagado nesta máquina em \d\d\/\d\d às \d\d:\d\d/), 'quem fez volta e lê que algo foi apagado, e quando')
+    ok(await ate(async () => (await naFila(p)).length === 0), 'e, lido, nem o aviso fica guardado')
     await p.context().close()
   }
 
@@ -509,11 +535,32 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     ok(vistas.length > 0 && vistas.every((v) => v.quem === 'u1'), `a Ana também abre o app do cliente: o que foi feito nele com a conta da Fernanda não sai com a da Ana (${[...new Set(vistas.map((v) => v.quem))].join(', ')})`)
     await painel(p, () => p.getByRole('button', { name: /Fernanda Lima Administrador/ }).click())
     ok(await ate(async () => (await gravada(m)).length === 1) && (await gravada(m)).join() === 'u1' && vistas.every((v) => v.quem === 'u1'), `e vai com a dela, quando ela volta (${(await gravada(m)).join() || 'não gravou'})`)
+    // O que foi feito no app e o servidor recusou: quem o tinha aberto lê no sistema.
+    let responder
+    for (const cliente_id of [null, 'c2']) {
+      const solta = new Promise((r) => (responder = r))
+      const recusada = `Recusada no app ${randomUUID().slice(0, 8)}`
+      await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => ((rota.request().postData() ?? '').includes(recusada) ? (await solta, rota.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: `Não pode isto, ${recusada}` }) })) : rota.fallback()))
+      await p.evaluate(() => (location.hash = '#/app'))
+      await p.waitForTimeout(1500)
+      // Escreve com o nome da ficha (como o BPO faz) e volta ao sistema antes da recusa: no app, ninguém a leu.
+      const pediu = p.waitForRequest((q) => (q.postData() ?? '').includes(recusada), { timeout: 10000 }).then(() => true, () => false)
+      await p.evaluate(({ recusada, cliente_id }) => {
+        window.__banco.adaptador.enfileirar('esc-andrade', { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo: recusada }, ids: [] }, { tipo: 'pessoa_cliente', cliente_id, nome: cliente_id ? 'Pessoa da ficha' : 'Cliente' })
+        void window.__banco.adaptador.persistir('esc-andrade', [], {}).catch((e) => window.__banco.avisarErro(e.paraPessoa, e.fica, e.mostrado))
+      }, { recusada, cliente_id })
+      const foi = await pediu
+      await p.evaluate(() => (location.hash = '#/inicio'))
+      await p.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible' })
+      responder()
+      ok(foi && (await aviso(p, new RegExp(recusada))), `recusada no app do cliente (${cliente_id ? 'com a empresa dita' : 'sem empresa'}): quem o tinha aberto lê no sistema${foi ? '' : ' (o pedido nem saiu)'}`)
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+    }
     await p.context().close()
   }
 
   /* ---------- Quem entra e o servidor não aceita, ou não responde, não fica preso ---------- */
-  for (const [codigo, status, texto] of !parte('acesso') ? [] : [['SESSAO_INVALIDA', 401, /não reconheceu a sua sessão/], ['EXIGE_MFA', 403, /verificação em duas etapas/], ['CONTA_SEM_VINCULO', 403, /não está ligada a um escritório/], ['sem escritório', 200, /O servidor não respondeu/], ['sem resposta', 0, /Abrindo o escritório/]]) {
+  for (const [codigo, status, texto] of !parte('acesso') ? [] : [['SESSAO_INVALIDA', 401, /não reconheceu a sua sessão/], ['EXIGE_MFA', 403, /verificação em duas etapas/], ['CONTA_SEM_VINCULO', 403, /não está ligada a um escritório/], ['sem escritório', 200, /O servidor respondeu, mas não abriu o escritório/], ['sem resposta', 0, /Abrindo o escritório/]]) {
     const p = await abrir()
     await p.route(/\/v1\/sincronizar/, (rota) => {
       if (!deQuem(rota.request()).includes('"u3"')) return rota.fallback()
@@ -594,7 +641,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     const doAndrade = `Do Andrade ${randomUUID().slice(0, 8)}`
     const paraOnde = assinaturas(p, doAndrade)
     const eram = await marcar(p, {})
-    const presas = await atrasar(p, 'u1', 2500)
+    const presas = await atrasar(p, 'u1')
     let cortada = true
     await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (cortada && (rota.request().postData() ?? '').includes(doAndrade) ? rota.abort() : rota.fallback()))
     await p.evaluate((corpo) => window.__banco.adaptador.enfileirar('esc-andrade', { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo }, ids: [] }, { tipo: 'pessoa', usuario_id: 'u1' }), doAndrade)
@@ -605,6 +652,7 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
       await p.getByLabel('Escritório de exemplo').selectOption('esc-horizonte')
     })
     await p.waitForFunction(() => window.__banco.escritorioId !== 'esc-andrade' && window.__banco.estado === 'pronto' && !window.__banco.trocando)
+    presas.soltar()
     await p.waitForTimeout(4500)
     const v = await vigia(p)
     ok(presas.leituras > 0 && !Object.keys(v.vazou).length, `trocou de escritório com ${presas.leituras} leitura(s) a caminho: nenhuma das ${eram} linhas do anterior ficou na memória (${resumo(v.vazou)})`)
@@ -619,6 +667,272 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     })
     ok(await ate(async () => (await gravada(doAndrade)).join() === 'u1'), 'e vai para o escritório em que foi feito, quando ela volta a ele')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await p.context().close()
+  }
+
+  /* ---------- O que a tela deixou para depois morre com a sessão ---------- */
+  if (parte('temporizador')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const canal = async () => {
+      await p.goto(`${base}#/interna/conversas?conversaInterna=ci-geral`)
+      await p.getByRole('button', { name: 'Entendi' }).click({ timeout: 4000 }).catch(() => {})
+      await p.getByRole('textbox', { name: /^Mensagem para/ }).filter({ visible: true }).last().waitFor({ state: 'visible' })
+      await p.waitForTimeout(1000)
+    }
+    const propostas = async () => (await sql`select count(*)::int as n from mensagem_interna where escritorio_id = 'esc-andrade' and corpo like 'Parece um pedido.%'`)[0].n
+    const pedir = async (texto) => {
+      const caixa = p.getByRole('textbox', { name: /^Mensagem para/ }).filter({ visible: true }).last()
+      await caixa.fill(texto)
+      await caixa.press('Enter')
+    }
+    await canal()
+    // Primeiro a prova de que o integrante responde sozinho: sem isso, o caso passaria sem exercitar nada.
+    let antes = await propostas()
+    await pedir(`Preciso do balancete da Padaria até sexta ${randomUUID().slice(0, 6)}`)
+    ok(await ate(async () => (await propostas()) === antes + 1, 10000), 'com a Fernanda na tela, o integrante responde sozinho ao pedido dela')
+    for (const [como, trocar] of [
+      ['outra pessoa entra', () => painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())],
+      ['ela sai', async () => (await p.getByRole('button', { name: 'Conta', exact: true }).click(), await p.getByRole('button', { name: 'Sair', exact: true }).click())],
+    ]) {
+      await p.waitForTimeout(1500)
+      antes = await propostas()
+      await p.evaluate(() => (window.__comOutra = []))
+      const texto = `Preciso do balancete da Oficina até sexta ${randomUUID().slice(0, 6)}`
+      const de = Date.now()
+      await pedir(texto)
+      await trocar()
+      await p.waitForFunction(() => sessionStorage.getItem('heild:sessao') !== 'u1')
+      const em = Date.now() - de
+      await p.waitForTimeout(3500)
+      const comOutra = await p.evaluate(() => window.__comOutra)
+      const presas = (await naFila(p)).filter((x) => JSON.stringify(x).includes('Parece um pedido'))
+      ok(em < 1600 && (await gravada(texto)).join() === 'u1', `${como} ${em} ms depois de ela escrever, antes de o integrante responder`)
+      ok(!comOutra.length && (await propostas()) === antes && !presas.length, `${como}: a resposta que ele daria não acontece, nem em nome dela nem de quem está na tela (${comOutra.join(', ') || 'nenhum pedido'}; ${(await propostas()) - antes} gravada(s), ${presas.length} na fila)`)
+      if (como === 'outra pessoa entra') {
+        await painel(p, () => p.getByRole('button', { name: /Fernanda Lima Administrador/ }).click())
+        await pronta(p, 'u1')
+        await canal()
+      }
+    }
+    await p.context().close()
+  }
+
+  /* ---------- Pediu ao Assistente, trocou antes da resposta e voltou ---------- */
+  if (parte('assistente')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    for (const chegou of [true, false]) {
+      await p.goto(`${base}#/inicio/assistente`)
+      const campo = p.locator('textarea').first()
+      await campo.waitFor()
+      await p.waitForTimeout(1000)
+      const pedido = `Lance a hora extra do Jorge na folha ${randomUUID().slice(0, 6)}`
+      const antes = await p.locator('[data-pedido]').count()
+      let presa = null
+      await p.route(/\/v1\/ferramentas\/assistente\.pedir/, async (rota) => {
+        if (chegou) await rota.fetch().catch(() => null)
+        // A resposta nunca volta. No segundo caso o pedido nem chega: ele cai depois da troca.
+        presa = rota
+      })
+      await campo.fill(pedido)
+      await p.getByRole('button', { name: 'Enviar', exact: true }).first().click()
+      await ate(() => presa)
+      await painel(p, () => p.getByRole('button', { name: /Ana Souza Membro/ }).click())
+      await pronta(p, 'u3')
+      if (!chegou) await presa.abort().catch(() => {})
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      const pedidos = []
+      p.on('request', (q) => q.url().includes('/assistente.pedir') && pedidos.push(q.url()))
+      await painel(p, () => p.getByRole('button', { name: /Fernanda Lima Administrador/ }).click())
+      await pronta(p, 'u1')
+      await p.goto(`${base}#/inicio/assistente`)
+      const feitos = await sql`select id from pedido_assistente where escritorio_id = 'esc-andrade' and texto = ${pedido}`
+      const linha = feitos[0]
+      // O navegador de teste solta de novo o pedido que segurou: com a mesma chave, o servidor guarda um só.
+      if (chegou) ok(feitos.length === 1, `o pedido repetido pela rede é um só no servidor (${feitos.length})`)
+      if (chegou) {
+        ok(!!linha && (await p.locator(`[data-pedido="${linha.id}"]`).waitFor({ state: 'visible' }).then(() => true, () => false)) && (await p.locator('[data-pedido]').count()) === antes + 1, 'ela volta e a conversa mostra o pedido que o servidor recebeu')
+      } else {
+        const incerto = await p.getByText('Este pedido pode ter sido feito. Veja a resposta antes de pedir de novo.').filter({ visible: true }).first().waitFor({ state: 'visible' }).then(() => true, () => false)
+        ok(!linha && incerto, 'o que não chegou: enquanto não sabe, a conversa diz que pode ter sido feito')
+        ok(await p.getByText('Este pedido não chegou ao servidor. Pode pedir de novo.').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 45000 }).then(() => true, () => false), 'e, conferido, diz que não chegou')
+      }
+      ok(!pedidos.length && !(await p.getByText(/a página foi recarregada/).filter({ visible: true }).count()), 'sem pedir de novo por ela, nem dizer que a página recarregou')
+      // O aviso é o mesmo que a conversa diz, e fica até a pessoa fechar.
+      ok(await aviso(p, /antes da resposta sobre o pedido “Lance a hora extra.*Veja a resposta na conversa antes de pedir de novo/), 'e o aviso manda ver a conversa, e não sair e entrar de novo')
+      await p.screenshot({ path: `${out}/volta-ao-assistente-${chegou ? 'chegou' : 'nao-chegou'}.png` })
+      for (const f of await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').all()) await f.click().catch(() => {})
+    }
+    await p.context().close()
+  }
+
+  /* ---------- "Sair" vale na hora: recarregar no meio, sair já, em todas as abas, sem rede ---------- */
+  const clicarEmSair = async (p) => {
+    await p.getByRole('button', { name: 'Conta', exact: true }).click()
+    await p.getByRole('button', { name: 'Sair', exact: true }).click()
+  }
+  const naEntrada = (p, ms = 20000) => p.getByLabel('E-mail').waitFor({ state: 'visible', timeout: ms }).then(() => true, () => false)
+  const escrever = (p, texto) => p.evaluate((corpo) => window.__banco.adaptador.enfileirar('esc-andrade', { tipo: 'ferramenta', ferramenta: 'mensagem_interna.enviar', entrada: { conversa_interna_id: 'ci-geral', corpo }, ids: [] }, { tipo: 'pessoa', usuario_id: sessionStorage.getItem('heild:sessao') }), texto)
+  const dentro = async (p) => p.evaluate(() => sessionStorage.getItem('heild:sessao'))
+
+  if (parte('recarregar')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    const presas = await atrasar(p, 'u2')
+    const texto = `Recarregou saindo ${randomUUID().slice(0, 8)}`
+    await escrever(p, texto)
+    await ate(() => presas.escritas > 0)
+    await clicarEmSair(p)
+    await p.getByText(/Enviando o que falta/).waitFor({ state: 'visible' })
+    const comEle = []
+    p.on('request', (q) => deQuem(q).includes('"u2"') && comEle.push(new URL(q.url()).pathname))
+    await p.reload()
+    ok((await naEntrada(p)) && (await dentro(p)) === null, 'recarregou durante "Enviando o que falta": abre na entrada, e não logado')
+    presas.soltar()
+    await p.waitForTimeout(3000)
+    ok(!comEle.length && !(await p.evaluate(() => sessionStorage.getItem('heild:saindo'))), `e nada vai com a credencial dele (${comEle.join(', ') || 'nenhum pedido'})`)
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    ok(await p.getByText(/1 coisa foi enviada e a resposta não chegou: pode já ter sido gravada/).waitFor({ state: 'visible' }).then(() => true, () => false), 'a entrada diz que pode já ter sido gravada')
+    await entrar(p, /João Pereira/, 'u2')
+    ok((await ate(async () => (await naFila(p)).length === 0)) && (await gravada(texto)).join() === 'u2', 'ele volta, a Heild confere, e está gravada uma vez')
+    await p.context().close()
+  }
+
+  if (parte('agora')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    let cortada = true
+    const texto = `Saiu sem esperar ${randomUUID().slice(0, 8)}`
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (cortada && (rota.request().postData() ?? '').includes(texto) ? undefined : rota.fallback()))
+    await escrever(p, texto)
+    await clicarEmSair(p)
+    await p.getByRole('button', { name: 'Sair agora' }).waitFor({ state: 'visible' })
+    await p.screenshot({ path: `${out}/sair-agora.png` })
+    const de = Date.now()
+    await p.getByRole('button', { name: 'Sair agora' }).click()
+    ok((await naEntrada(p, 3000)) && (await dentro(p)) === null, `"Sair agora" não espera o prazo (${Date.now() - de} ms)`)
+    ok((await naFila(p)).some((x) => JSON.stringify(x).includes(texto)), 'e o que não saiu fica guardado')
+    cortada = false
+    await p.waitForTimeout(3000)
+    ok(!(await gravada(texto)).length, 'sem ir com ninguém')
+    await entrar(p, /João Pereira/, 'u2')
+    ok(await ate(async () => (await gravada(texto)).join() === 'u2'), 'até ele voltar')
+    await p.context().close()
+  }
+
+  if (parte('abas')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    const sessao = await p.evaluate(() => ({ ...sessionStorage }))
+    /** Outra aba do mesmo navegador, com a mesma conta (como quem duplica a aba). */
+    const outra = async () => {
+      const q = await p.context().newPage()
+      q.setDefaultTimeout(25000)
+      await q.goto(`${base}favicon.svg`)
+      await q.evaluate((x) => Object.entries(x).forEach(([k, v]) => sessionStorage.setItem(k, v)), sessao)
+      return q
+    }
+    const q = await outra()
+    await q.goto(base)
+    await q.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible', timeout: 45000 })
+    await vigiar(q)
+    // Uma terceira, guardada pelo navegador e ainda fechada quando ele sai.
+    const fechada = await outra()
+    // E a Ana, em outra aba do mesmo navegador.
+    const daAna = await p.context().newPage()
+    daAna.setDefaultTimeout(25000)
+    await daAna.goto(base)
+    await entrar(daAna, /Ana Souza/, 'u3')
+    const texto = `Na outra aba ${randomUUID().slice(0, 8)}`
+    const presas = await atrasar(q, 'u2')
+    await escrever(q, texto)
+    await ate(() => presas.escritas > 0)
+    await clicarEmSair(p)
+    ok(await naEntrada(p), 'saiu numa aba')
+    ok(await q.getByText(/Enviando o que falta/).waitFor({ state: 'visible' }).then(() => true, () => false), 'a outra aba dele sai junto, e antes manda o que falta dela')
+    presas.soltar()
+    ok((await naEntrada(q)) && (await dentro(q)) === null && (await gravada(texto)).join() === 'u2', 'e encerra')
+    await fechada.goto(base)
+    ok((await naEntrada(fechada, 45000)) && (await dentro(fechada)) === null, 'a que estava fechada abre na entrada')
+    ok((await dentro(daAna)) === 'u3' && (await daAna.getByRole('button', { name: 'Conta', exact: true }).count()) > 0, 'a da Ana continua como estava')
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    await p.reload()
+    ok(await p.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible', timeout: 45000 }).then(() => true, () => false), 'ele entra de novo e recarrega: continua dentro')
+    ok((await dentro(q)) === null, 'só na aba em que entrou')
+    // Trocar de conta e perder a conta valem do mesmo jeito.
+    await entrar(q, /João Pereira/, 'u2')
+    await pronta(q, 'u2')
+    await vigiar(p)
+    await painel(p, () => p.getByRole('button', { name: /Rafael \S+ Membro/ }).click())
+    ok((await naEntrada(q)) && (await dentro(p)) === 'u7', 'trocou de conta numa: a outra aba dele encerra')
+    await entrar(q, /Rafael/, 'u7')
+    await pronta(q, 'u7')
+    try {
+      await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`
+      const [a, c] = await Promise.all([p, q].map((x) => x.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible' }).then(() => true, () => false)))
+      ok(a && c && (await naEntrada(p)) && (await naEntrada(q)), 'perdeu a conta: as duas abas encerram e dizem por quê')
+    } finally {
+      await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
+    await p.context().close()
+  }
+
+  if (parte('semrede')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    const cortar = () => p.route(/\/v1\//, (rota) => rota.abort())
+    await cortar()
+    await clicarEmSair(p)
+    ok((await naEntrada(p, 9000)) && (await dentro(p)) === null, 'sem rede, "Sair" chega à entrada')
+    ok(await p.getByText(/As contas aparecem quando ele voltar/).waitFor({ state: 'visible' }).then(() => true, () => false), 'e ela diz que as contas esperam o servidor')
+    await p.screenshot({ path: `${out}/entrada-sem-rede.png` })
+    await p.getByLabel('E-mail').fill('joao@exemplo.com.br')
+    await p.getByLabel('Senha', { exact: true }).fill('demonstracao')
+    await p.getByRole('button', { name: 'Entrar', exact: true }).click()
+    ok(await p.getByText(/O servidor ainda não respondeu/).waitFor({ state: 'visible' }).then(() => true, () => false), 'tentar entrar diz que o servidor não respondeu, e não que a senha está errada')
+    await p.reload()
+    ok(await naEntrada(p, 15000), 'recarregar sem rede continua na entrada')
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    ok(await p.getByRole('button', { name: /Rafael/ }).first().waitFor({ state: 'visible' }).then(() => true, () => false), 'a rede volta, e as contas aparecem sem recarregar')
+    await entrar(p, /João Pereira/, 'u2')
+    await p.getByRole('button', { name: 'Conta', exact: true }).waitFor({ state: 'visible' })
+    await cortar()
+    await p.reload()
+    await p.getByText('Não foi possível abrir os dados do escritório').waitFor({ state: 'visible', timeout: 45000 })
+    await p.getByRole('button', { name: 'Sair', exact: true }).click()
+    ok((await naEntrada(p, 15000)) && (await dentro(p)) === null, 'recarregou dentro, sem rede: a tela de erro tem "Sair", e ele leva à entrada')
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await p.context().close()
+  }
+
+  if (parte('presa')) {
+    const p = await abrir()
+    await entrar(p, /João Pereira/, 'u2')
+    await pronta(p, 'u2')
+    const texto = `Presa na volta ${randomUUID().slice(0, 8)}`
+    let presa = true
+    const solta = []
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+      if (presa && (rota.request().postData() ?? '').includes(texto)) await new Promise((r) => solta.push(r))
+      await rota.fallback().catch(() => {})
+    })
+    await escrever(p, texto)
+    await sair(p)
+    await entrar(p, /João Pereira/, 'u2')
+    const de = Date.now()
+    await pronta(p, 'u2')
+    ok(Date.now() - de < 12000, `volta com uma escrita que não responde: o escritório abre sem esperar por ela (${Date.now() - de} ms)`)
+    presa = false
+    solta.forEach((f) => f())
+    ok(await ate(async () => (await gravada(texto)).join() === 'u2', 90000), 'e ela é gravada quando o servidor responde')
     await p.context().close()
   }
 

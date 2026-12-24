@@ -3,6 +3,7 @@ import { revogacoesPendentes, revogarExtensao } from '@/ambiente/saida'
 import { Marca } from '@/components/compostos/marca'
 import { Button } from '@/components/ui/button'
 import { banco } from '@/nucleo/banco'
+import { daSessao } from '@/nucleo/continuar'
 import type { AdaptadorApi } from '@/nucleo/banco/api'
 import { useTabela } from '@/nucleo/react'
 import type { UsuarioCfg } from '@/dados/configuracoes'
@@ -20,14 +21,16 @@ interface Navegador {
 }
 
 const entregar = (id: string, codigo: string) =>
-  new Promise<void>((resolve, reject) => {
-    const runtime = (window as unknown as { chrome?: Navegador }).chrome?.runtime
-    if (!runtime) return reject(new Error('Não encontrei a extensão neste navegador. Instale-a no Chrome ou no Edge e comece pelo botão "Vincular" dela.'))
-    runtime.sendMessage(id, { tipo: 'heild:vincular', codigo }, (r) => {
-      if (r?.ok) resolve()
-      else reject(new Error(r?.erro ?? 'A extensão não respondeu. Comece pelo botão "Vincular" dela.'))
-    })
-  })
+  daSessao(
+    new Promise<void>((resolve, reject) => {
+      const runtime = (window as unknown as { chrome?: Navegador }).chrome?.runtime
+      if (!runtime) return reject(new Error('Não encontrei a extensão neste navegador. Instale-a no Chrome ou no Edge e comece pelo botão "Vincular" dela.'))
+      runtime.sendMessage(id, { tipo: 'heild:vincular', codigo }, (r) => {
+        if (r?.ok) resolve()
+        else reject(new Error(r?.erro ?? 'A extensão não respondeu. Comece pelo botão "Vincular" dela.'))
+      })
+    }),
+  )
 
 /** `#/extensao/vincular` (EXTENSAO.md, 3.2): a lista, o que é lido, a ciência e o código de 60 s. */
 export function VincularExtensao({ hash, usuario, onTrocar }: { hash: string; usuario: UsuarioCfg; onTrocar: () => void }) {

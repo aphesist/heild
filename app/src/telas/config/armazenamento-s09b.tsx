@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { tempoRelativo } from './comum-s09'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * Armazenamento com qualquer provedor (S09b; 01, 7.1; API-24): a faixa que
@@ -288,7 +289,7 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
   const a = agentes.find((x) => x.id === agenteId)
   const [, setTique] = useState(0)
   useEffect(() => {
-    const t = setInterval(() => setTique((n) => n + 1), 30_000)
+    const t = repetir(() => setTique((n) => n + 1), 30_000)
     return () => clearInterval(t)
   }, [])
   if (!a) return null

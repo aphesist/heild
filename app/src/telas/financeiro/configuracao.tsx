@@ -13,6 +13,7 @@ import { repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
+import { adiar } from '@/nucleo/continuar'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -803,7 +804,7 @@ export function ExportarFin({ onFechar, inicial = 'contratos' }: Fechar & { inic
       a.href = url
       a.download = nome
       a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      adiar(() => URL.revokeObjectURL(url), 2000)
     } else {
       const w = window.open('', '_blank')
       if (w) {

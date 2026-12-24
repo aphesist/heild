@@ -5,6 +5,7 @@ import { Orb } from '@/components/ui/orb'
 import { useAparencia } from '@/hooks/useAparencia'
 import { integrantes } from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * O integrante "fazendo" (trabalho simulado da demonstração): as etapas com o
@@ -21,7 +22,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
   const concluido = t.situacao === 'concluido'
   useEffect(() => {
     if (concluido) return
-    const id = window.setInterval(() => setAgora(Date.now()), 200)
+    const id = repetir(() => setAgora(Date.now()), 200)
     return () => window.clearInterval(id)
   }, [concluido])
   const dur = duracaoTrabalho(t)

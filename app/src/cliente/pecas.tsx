@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Peças do app do cliente (S10). Tudo com as camadas e tokens do tema, para a
@@ -225,7 +226,7 @@ export function BotaoCopiar({ texto, rotulo = 'Copiar', aoCopiar }: { texto: str
         void navigator.clipboard?.writeText(texto).catch(() => undefined)
         setOk(true)
         aoCopiar?.()
-        setTimeout(() => setOk(false), 1800)
+        adiar(() => setOk(false), 1800)
       }}
     >
       {ok ? <CheckIcon /> : <CopyIcon />} {ok ? 'Copiado' : rotulo}

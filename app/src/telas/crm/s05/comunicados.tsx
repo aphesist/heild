@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import type { Comunicado, Regua } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar, repetir } from '@/nucleo/continuar'
 
 /* ---------- S05-A40: segmento descrito em texto vira predicado em tabela para confirmar ---------- */
 
@@ -55,7 +56,7 @@ export function SegmentoPorTexto({ onUsar }: { onUsar: (descricao: string, predi
           disabled={!texto.trim() || pensando}
           onClick={() => {
             setPensando(true)
-            window.setTimeout(() => {
+            adiar(() => {
               setResultado(interpretarSegmento(texto))
               setPensando(false)
             }, 900)
@@ -187,7 +188,7 @@ export function BoletimMensal({ onAgendar }: { onAgendar: (c: Comunicado) => voi
               setEstado('escrevendo')
               const palavras = final.split(' ')
               let n = 0
-              const t = window.setInterval(() => {
+              const t = repetir(() => {
                 n += 3
                 setTexto(palavras.slice(0, n).join(' '))
                 if (n >= palavras.length) {

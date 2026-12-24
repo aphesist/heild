@@ -8,6 +8,7 @@ import type { PreviaServidor } from '@/dados/resposta-heild'
 import { suporDoTexto, type CampoSuposicao, type Suposicao } from '@/lib/suposicoes'
 import { configDoCampo, contextoSuposicoes } from '@/lib/suposicoes-heild'
 import { suporComIa, type PadroesSuposicao } from '@/lib/suposicoes-ia'
+import { adiar } from '@/nucleo/continuar'
 
 /** Pausa entre teclas antes de perguntar ao servidor. */
 const ESPERA_TECLAS = 350
@@ -40,7 +41,7 @@ export function useSuposicoes(texto: string, padroes: PadroesSuposicao = {}, ati
       return
     }
     setCarregando(true)
-    const t = window.setTimeout(() => {
+    const t = adiar(() => {
       void suporComIa(texto, daRegra, ctx, { clienteId, setor }).then((extra) => {
         if (minha !== rodada.current) return
         setDaIa(extra)
@@ -60,7 +61,7 @@ export function useSuposicoes(texto: string, padroes: PadroesSuposicao = {}, ati
       return
     }
     const corte = new AbortController()
-    const t = window.setTimeout(() => {
+    const t = adiar(() => {
       preverSuposicoes(texto, { clienteId: clienteSuposto || undefined, competencia: competenciaDita ? String(competenciaDita) : undefined }, corte.signal).then(
         (p) => !corte.signal.aborted && setDoServidor(p),
         // Cancelada ou sem conexão: as suposições da própria tela continuam valendo.

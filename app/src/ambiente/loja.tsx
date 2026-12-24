@@ -40,6 +40,7 @@ import {
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
+import { adiar, aoEncerrarContinuacoes, repetir } from '@/nucleo/continuar'
 
 /**
  * Loja do escritório de demonstração: o que as ações mudam e que outros
@@ -608,9 +609,11 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     despacharVolatil({ t: 'toast', toast: { id, texto, destino, rotuloDestino, quem, em: Date.now(), ...extra } })
     // Quem traz pessoa (integrante, cliente) ou um desfazer fica um pouco mais: é para ler.
     if (extra?.fica) return
-    setTimeout(() => despacharVolatil({ t: 'fecharToast', id }), quem || extra?.acao ? 8000 : 6000)
+    adiar(() => despacharVolatil({ t: 'fecharToast', id }), quem || extra?.acao ? 8000 : 6000)
   }, [])
 
+  // O relógio que fecha o aviso acaba com a sessão: o aviso vai junto.
+  useEffect(() => aoEncerrarContinuacoes(() => despacharVolatil({ t: 'esvaziarToasts' })), [])
   // O aviso é de quem está na tela: quem entra depois não lê o da outra pessoa.
   const quemEsta = useSessaoBruta()?.usuario?.id ?? null
   const quemEstava = useRef(quemEsta)
@@ -672,11 +675,12 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     const limite = Date.now() - PENSANDO_MAX_MS
     for (const r of [...tMsgIntegrante].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0))) {
       const m = mensagemModeloParaTela(r)
-      if (m.pendente && Date.parse(r.atualizado_em) < limite) continue
+      // O pedido feito ao servidor fica para quem pediu: a conversa vai conferir o que houve com ele.
+      if (m.pendente && m.pedido?.de !== quemEsta && Date.parse(r.atualizado_em) < limite) continue
       ;(porSessao[r.sessao_chave] ??= []).push(m)
     }
     return porSessao
-  }, [tMsgIntegrante])
+  }, [tMsgIntegrante, quemEsta])
   const conversasTime = useMemo(() => {
     const r: Record<string, Mensagem[]> = {}
     for (const [k, v] of Object.entries(mensagensDeSessao)) if (k.startsWith('time:')) r[k.slice(5)] = v
@@ -718,7 +722,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   // Nada é instantâneo: o integrante pensa antes de falar, a passagem leva um tempo, a mensagem ao cliente
   // passa por enviada, entregue e lida, e o cliente aparece digitando antes de responder.
   const PENSA = 1500
-  const depois = (ms: number, f: () => void) => window.setTimeout(f, ms)
+  const depois = (ms: number, f: () => void) => adiar(f, ms)
   const tarefasRef = useRef<Tarefa[]>([])
   const vistaRef = useRef<Vista>({})
   const definirVista = useCallback((v: Vista) => {
@@ -893,7 +897,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   rodandoRef.current = rodando
   useEffect(() => {
     if (!chaveRodando) return
-    const id = window.setInterval(() => {
+    const id = repetir(() => {
       if (!simulacaoLigada()) return
       for (const t of rodandoRef.current) if (concluoEu(t) && Date.now() - t.inicioEm >= duracaoTrabalho(t)) concluirTrabalho(t)
     }, 400)

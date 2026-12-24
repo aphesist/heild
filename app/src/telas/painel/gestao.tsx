@@ -42,6 +42,7 @@ import { Linha, Numero, Tabela } from './Tabela'
 import { moldes, type IdMolde } from './trilha/modelo'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Gestão (S04-T02; 03, 6.9): equipe, carteira, permissões, produtividade,
@@ -645,7 +646,7 @@ function Migracao({ t }: { t: TamanhoWidget }) {
                   disabled={medindo === m.ferramenta}
                   onClick={() => {
                     setMedindo(m.ferramenta)
-                    window.setTimeout(() => {
+                    adiar(() => {
                       gravarGestao((x) => ({ migracao: x.migracao.map((y) => (y.ferramenta === m.ferramenta ? { ...y, criterio: '99,7% de paridade · meta 99,5% atingida', pronto: true } : y)) }))
                       setMedindo(null)
                     }, 1400)
@@ -826,7 +827,7 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
   const loja = useLoja()
   const reprocessar = (id: string) => {
     gravarGestao((x) => ({ rotinas: x.rotinas.map((r) => (r.id === id ? { ...r, status: 'reprocessando' } : r)) }))
-    window.setTimeout(() => {
+    adiar(() => {
       gravarGestao((x) => ({ rotinas: x.rotinas.map((r) => (r.id === id ? { ...r, status: r.erros.length > 1 ? 'erro' : 'ok', fila: Math.max(0, r.fila - 2), erros: r.erros.filter((e) => e.motivo.startsWith('PDF')), ultima: 'agora' } : r)) }))
       loja.toast('Reprocessado: 2 arquivos entraram; o PDF com senha continua esperando a senha do cliente.')
     }, 1600)
@@ -898,7 +899,7 @@ function Pauta() {
     if (!loja.podeSimular()) return
     setGerando(true)
     loja.iniciarTrabalho({ id: `s04-pauta-${Date.now()}`, integrante: 'i-geral', setor: 'geral', titulo: 'Pauta da reunião semanal', inicio: 'Vou juntar os atrasos, os riscos e as pendências da semana.', etapas: ['Lendo as tarefas atrasadas de cada setor', 'Separando as ocorrências críticas', 'Juntando as pendências paradas com o cliente'], seg: 1.4, fim: { texto: 'A pauta da reunião está pronta na aba Gestão.', aviso: 'Pauta semanal pronta' } })
-    window.setTimeout(() => {
+    adiar(() => {
       const atrasadas = tarefas.filter(atrasadaE)
       const criticas = tarefas.filter((t) => t.extras?.critica)
       const pend = tarefas.filter((t) => t.status === 'aguardando_cliente')

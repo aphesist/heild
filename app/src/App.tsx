@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { LojaProvider } from '@/ambiente/loja'
 import { PainelLab, type Visao } from '@/ambiente/PainelLab'
+import { sairSemTela } from '@/ambiente/saida'
 import { EsperaSessao, SessaoProvider, useSessaoBruta } from '@/ambiente/sessao'
 import { LoginTela } from '@/telas/LoginTela'
 import { VincularExtensao } from '@/telas/extensao/VincularTela'
 import { Plataforma } from '@/telas/Plataforma'
 import { MolduraCliente } from '@/cliente/MolduraCliente'
 import { BancoProvider, useBanco } from '@/nucleo/react'
+import { guardarConta } from '@/nucleo/sessao-guardada'
 import type { Contexto } from '@/nucleo/permissoes'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import { temas } from '@/theme/temas'
@@ -22,6 +24,7 @@ import { ID_ANDRADE } from '@/nucleo/semente'
 import { definirCenarioAtivo, lerCenario, nomeCenario, PREFIXO_CENARIO } from '@/nucleo/semente/cenario'
 
 // O UI Lab carrega à parte: não pesa no sistema.
+// não é da sessão: o código da tela, e não dado de ninguém
 const UiLab = lazy(() => import('@/lab/UiLab').then((m) => ({ default: m.UiLab })))
 
 /**
@@ -43,7 +46,7 @@ export default function App() {
   }, [trocarBanco])
   if (trocarBanco) return null
   return (
-    <BancoProvider escritorioFixo={lab ? (cenario ? PREFIXO_CENARIO + nomeCenario(cenario) : ID_ANDRADE) : undefined}>
+    <BancoProvider aoSair={sairSemTela} escritorioFixo={lab ? (cenario ? PREFIXO_CENARIO + nomeCenario(cenario) : ID_ANDRADE) : undefined}>
       <Escritorios modo={modo} setModo={setModo} />
     </BancoProvider>
   )
@@ -69,7 +72,7 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
       Object.keys(window.localStorage)
         .filter((k) => k.startsWith('ui-lab:'))
         .forEach((k) => window.localStorage.removeItem(k))
-      window.sessionStorage.removeItem('heild:sessao')
+      guardarConta(null)
     } catch {
       /* sem armazenamento */
     }
@@ -89,7 +92,7 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
       <SessaoProvider key={`${escritorio.id}-${geracao}`} contextoExterno={contextoApp}>
         <LojaProvider>
           <ConfirmarProvider>
-            <EsperaSessao>
+            <EsperaSessao entrada={pagina === 'extensao' || (visao === 'escritorio' && pagina !== 'lab' && pagina !== 'kit')}>
             {/* A confirmação aberta é da página: some com ela, e não fica para quem entra depois. */}
             <ConfirmarProvider>
             {pagina === 'lab' ? (

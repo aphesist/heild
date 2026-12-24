@@ -29,6 +29,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import { cn } from '@/lib/utils'
 import { ListaMensagens } from './ListaMensagens'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 interface Props {
   /** Módulo (Painel, CRM...). */
@@ -180,7 +181,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
   // Trocou de cliente com a gaveta aberta: a conversa troca sozinha e avisa (02, ad. 22).
   const [aviso, setAviso] = useState(true)
   useEffect(() => {
-    const t = window.setTimeout(() => setAviso(false), 4000)
+    const t = adiar(() => setAviso(false), 4000)
     return () => window.clearTimeout(t)
   }, [])
   return (
@@ -205,13 +206,13 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
   )
 }
 
+const SEM_MENSAGENS: Mensagem[] = []
 /** Um integrante dentro da gaveta: o mesmo chat do Time, em tamanho de gaveta. */
 function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegrante, onTelaCheia }: { integrante: Integrante; nomeUsuario: string; onVoltar: () => void; onAbrirIntegrante?: (s: Integrante['setor']) => void; onTelaCheia: () => void }) {
   const loja = useLoja()
   const aparencia = useAparencia()
   const t = aparencia(integrante)
-  const mensagens = loja.conversasTime[integrante.id] ?? []
-  const { enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario)
+  const { mensagens, enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario, loja.conversasTime[integrante.id] ?? SEM_MENSAGENS)
   const trabalhos = loja.estado.trabalhos.filter((x) => x.situacao === 'rodando' && x.integrante === integrante.id)
   return (
     <div className="flex min-w-0 flex-1 flex-col">

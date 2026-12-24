@@ -52,6 +52,7 @@ import { CalendarPlusIcon, DownloadSimpleIcon, EnvelopeOpenIcon, FlaskIcon, Arro
 import { useDesvioCampo } from '@/lib/desvio-campo'
 import { RascunhoComLacunas, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
 import { sugestaoDoIntegrante, textoDaSugestao } from './s05/sugestao'
+import { adiar } from '@/nucleo/continuar'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas'
 
@@ -402,7 +403,7 @@ function Conversa({
   // não sabe (prazo, valor, competência, qual documento) fica em branco. Você preenche, revisa e envia.
   const sugerir = () => {
     setEscrevendo(true)
-    window.setTimeout(() => {
+    adiar(() => {
       setModo('responder')
       setSugestao({ partes: sugestaoDoIntegrante(c, docsDoCliente.map((d) => d.nome_arquivo)).partes, valores: {} })
       setEscrevendo(false)
@@ -461,15 +462,15 @@ function Conversa({
         ],
       }))
       // Status de entrega chegando do provedor.
-      setTimeout(() => onAtualizar((x) => ({ ...x, itens: x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'entregue' } : i)) })), 1200)
-      setTimeout(() => onAtualizar((x) => ({ ...x, itens: x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'lida' } : i)) })), 3800)
+      adiar(() => onAtualizar((x) => ({ ...x, itens: x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'entregue' } : i)) })), 1200)
+      adiar(() => onAtualizar((x) => ({ ...x, itens: x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'lida' } : i)) })), 3800)
       // O cliente lê e responde, digitando antes (uma vez por conversa na demonstração; lead e fora da janela não respondem).
       if (!c.lead && !foraDaJanela && !respondidas.includes(c.id)) {
         setRespondidas((xs) => [...xs, c.id])
         const quem = c.pessoa.nome
         const resposta = /\?/.test(t) ? 'Deixa eu ver aqui e já te respondo.' : /guia|boleto|nota|documento|anexo/i.test(t) ? 'Recebi, obrigado! Vou conferir e qualquer coisa te chamo.' : 'Perfeito, obrigado!'
-        setTimeout(() => lojaConv.digitar(c.id, quem), 5600)
-        setTimeout(() => {
+        adiar(() => lojaConv.digitar(c.id, quem), 5600)
+        adiar(() => {
           lojaConv.digitar(c.id, null)
           onAtualizar((x) => ({ ...x, previa: `${quem.split(' ')[0]}: ${resposta}`, itens: [...x.itens, { tipo: 'mensagem', id: `r${Date.now()}`, de: 'cliente', autor: quem, hora: hora(), canal, texto: resposta }] }))
         }, 9200)
@@ -637,7 +638,7 @@ function Conversa({
                   }))
                   // O cliente responde a pesquisa (demonstração).
                   if (cfgAtend.satisfacao && !c.lead)
-                    window.setTimeout(() => onAtualizar((x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && i.id === idPesquisa ? { ...i, botoes: i.botoes?.map((b) => ({ ...b, escolhido: b.rotulo === '5' })) } : i)), marco(`${x.pessoa.nome.split(' ')[0]} deu nota 5 ao atendimento`)] })), 4000)
+                    adiar(() => onAtualizar((x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && i.id === idPesquisa ? { ...i, botoes: i.botoes?.map((b) => ({ ...b, escolhido: b.rotulo === '5' })) } : i)), marco(`${x.pessoa.nome.split(' ')[0]} deu nota 5 ao atendimento`)] })), 4000)
                 }}
               >
                 <CheckCircleIcon /> Resolver
@@ -716,7 +717,7 @@ function Conversa({
                 detalhe="entrada, enviados e anexos, arquivados no cliente (C2-08)"
                 onClick={() => {
                   lojaConv.toast('O integrante está lendo a caixa de e-mail do setor…')
-                  window.setTimeout(() => {
+                  adiar(() => {
                     const nome = `Extrato ${c.cliente ?? 'cliente'} 10-2026.pdf`
                     try {
                       if (c.clienteId) repos.documentos.criar({ cliente_id: c.clienteId, tipo: 'extrato', competencia: '10/2026', nome_arquivo: nome, mime: 'application/pdf', tamanho_bytes: 184320, hash_sha256: `demo-${Date.now()}`, origem: 'conversa', enviado_por_tipo: 'integrante', backend_id: 'a1', caminho: `${c.cliente}/Contábil/2026-10`, visivel_ao_cliente: false, versao: 1, extras: { pasta: [c.cliente ?? '', 'Contábil', '2026-10'], quando: 'agora', por: 'caixa de e-mail do setor', tamanho: '180 KB' } })

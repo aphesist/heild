@@ -1,4 +1,5 @@
 import type { ContextoSuposicoes, Suposicao } from './suposicoes'
+import { esperar } from '@/nucleo/continuar'
 
 /**
  * Serviço simulado de IA para as suposições (fase 6): chega depois da regra
@@ -26,21 +27,19 @@ function parecida(a: string, b: string) {
 }
 
 export function suporComIa(texto: string, daRegra: Suposicao[], ctx: ContextoSuposicoes, padroes: PadroesSuposicao = {}, espera = 650): Promise<Suposicao[]> {
-  return new Promise((resolve) => {
-    window.setTimeout(() => {
-      const tem = (c: Suposicao['campo']) => daRegra.some((s) => s.campo === c)
-      const extra: Suposicao[] = []
-      if (!tem('cliente')) {
-        const palavras = [...semAcento(texto).matchAll(/[a-z]{5,}/g)].map((m) => ({ p: m[0], ini: m.index ?? 0 }))
-        const achado = ctx.clientes
-          .flatMap((c) => semAcento(c.nome).split(/\s+/).filter((n) => n.length >= 5).map((n) => ({ c, n })))
-          .map(({ c, n }) => ({ c, w: palavras.find((w) => w.p !== n && parecida(w.p, n)) }))
-          .find((x) => x.w)
-        if (achado?.w) extra.push({ campo: 'cliente', valor: achado.c.id, trecho: { ini: achado.w.ini, fim: achado.w.ini + achado.w.p.length }, origem: 'ia' })
-        else if (padroes.clienteId && ctx.clientes.some((c) => c.id === padroes.clienteId)) extra.push({ campo: 'cliente', valor: padroes.clienteId, origem: 'ia' })
-      }
-      if (!tem('setor') && padroes.setor && ctx.setores.some((s) => s.id === padroes.setor)) extra.push({ campo: 'setor', valor: padroes.setor, origem: 'ia' })
-      resolve(extra)
-    }, espera)
+  return esperar(espera).then(() => {
+    const tem = (c: Suposicao['campo']) => daRegra.some((s) => s.campo === c)
+    const extra: Suposicao[] = []
+    if (!tem('cliente')) {
+      const palavras = [...semAcento(texto).matchAll(/[a-z]{5,}/g)].map((m) => ({ p: m[0], ini: m.index ?? 0 }))
+      const achado = ctx.clientes
+        .flatMap((c) => semAcento(c.nome).split(/\s+/).filter((n) => n.length >= 5).map((n) => ({ c, n })))
+        .map(({ c, n }) => ({ c, w: palavras.find((w) => w.p !== n && parecida(w.p, n)) }))
+        .find((x) => x.w)
+      if (achado?.w) extra.push({ campo: 'cliente', valor: achado.c.id, trecho: { ini: achado.w.ini, fim: achado.w.ini + achado.w.p.length }, origem: 'ia' })
+      else if (padroes.clienteId && ctx.clientes.some((c) => c.id === padroes.clienteId)) extra.push({ campo: 'cliente', valor: padroes.clienteId, origem: 'ia' })
+    }
+    if (!tem('setor') && padroes.setor && ctx.setores.some((s) => s.id === padroes.setor)) extra.push({ campo: 'setor', valor: padroes.setor, origem: 'ia' })
+    return extra
   })
 }

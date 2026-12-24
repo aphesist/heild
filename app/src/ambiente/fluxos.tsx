@@ -15,6 +15,7 @@ import { NovaTarefa } from '@/telas/tarefas/NovaTarefa'
 import { GavetaTarefas } from '@/telas/tarefas/GavetaTarefas'
 import { NavegacaoProvider, useLoja, useNavegacao, type Destino } from './loja'
 import { useSessao } from './sessao'
+import { adiar } from '@/nucleo/continuar'
 
 /** Cliente pelo nome (os dados de exemplo guardam o nome). */
 export const clientePorNome = (nome?: string) => exemplo.clientes.find((c) => c.nome === nome)
@@ -300,7 +301,7 @@ function GavetaPreparar({ p, onFechar }: { p: PedidoPreparar; onFechar: () => vo
       acaoDesabilitada={estado === 'preparando'}
       onAcao={() => {
         setEstado('preparando')
-        setTimeout(() => {
+        adiar(() => {
           loja.mensagemTime(integrante, { autor: { tipo: 'usuario', nome: usuario.nome }, texto: `Prepare ${p.documento.toLowerCase()} de ${p.cliente}.${instrucoes ? ` ${instrucoes}` : ''}` })
           loja.mensagemTime(integrante, {
             autor: { tipo: 'integrante', setor: p.setor },

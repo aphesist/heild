@@ -17,6 +17,7 @@ import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
 import { TextoDoTermo, VERSAO_TERMO } from './termo'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
+import { adiar } from '@/nucleo/continuar'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
 function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
@@ -409,7 +410,7 @@ function baixar(nome: string, conteudo: string, tipo = 'text/csv;charset=utf-8')
   document.body.appendChild(a)
   a.click()
   a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  adiar(() => URL.revokeObjectURL(url), 1000)
 }
 const csv = (linhas: (string | number | undefined | null)[][]) => linhas.map((l) => l.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n')
 
@@ -779,7 +780,7 @@ export function ReconstruirPeriodo({ onFechar }: { onFechar: () => void }) {
   const de = periodo === 'semana' ? somarDias(HOJE_TS, -6) : `${competenciaDe(HOJE_TS)}-01`
   const rodar = () => {
     setRodando(true)
-    setTimeout(() => {
+    adiar(() => {
       setResultado(executar(() => repos.sessoes.reconstruir(de, HOJE_TS, ts.cfg, HOJE_TS)) ?? null)
       setRodando(false)
     }, 900)

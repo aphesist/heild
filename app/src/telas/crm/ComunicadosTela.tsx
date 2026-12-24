@@ -12,6 +12,7 @@ import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -29,7 +30,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
   const acompanhar = (c: Comunicado) => {
     if (c.status !== 'enviado') return
     let passo = 0
-    const t = window.setInterval(() => {
+    const t = repetir(() => {
       passo += 1
       const f = Math.min(1, passo / 6)
       setLista((xs) => xs.map((x) => (x.id === c.id ? { ...x, entregues: Math.round(c.destinatarios * 0.97 * f), lidas: Math.round(c.destinatarios * 0.71 * f), respostas: Math.round(c.destinatarios * 0.06 * f), falhas: Math.round(c.destinatarios * 0.03 * f) } : x)))

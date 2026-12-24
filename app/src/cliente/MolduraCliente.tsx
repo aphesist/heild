@@ -12,6 +12,7 @@ import { useReenvios, useSaidaEscritorio } from './estado'
 import { prepararReenvio, prepararTermo } from './motor'
 import { Selo, type Tom } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Visão "App do cliente" do wireframe: o webapp instalável num aparelho (ou
@@ -178,7 +179,7 @@ function Simulacoes() {
   const [feito, setFeito] = useState<string | null>(null)
   const aviso = (t: string) => {
     setFeito(t)
-    setTimeout(() => setFeito(null), 3500)
+    adiar(() => setFeito(null), 3500)
   }
   return (
     <section className="bg-surface shadow-cartao flex flex-col gap-1 rounded-cartao p-4">

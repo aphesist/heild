@@ -13,6 +13,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import type { ModoCor, Tema } from '@/theme/tipos'
 import { variaveisCss } from '@/theme/variaveis'
 import { precoComplemento, useComplementos } from './marca-branca'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Blocos novos de Configurações › Tema (S09-T07): o estado do complemento de
@@ -181,7 +182,7 @@ export function NomeWhatsapp() {
   const enviar = (numero: string, nome: string) => {
     setNomes((x) => ({ ...x, [numero]: { nome, situacao: 'em_analise' } }))
     loja.toast('Nome enviado à Meta. Avisamos quando aprovar.')
-    setTimeout(() => setNomes((x) => ({ ...x, [numero]: { ...x[numero], situacao: 'aprovado' } })), 4000)
+    adiar(() => setNomes((x) => ({ ...x, [numero]: { ...x[numero], situacao: 'aprovado' } })), 4000)
   }
   return (
     <Caixa>

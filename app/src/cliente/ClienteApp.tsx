@@ -24,6 +24,7 @@ import { Avisos, PushSimulado, useNaoLidos } from './avisos'
 import { Assinaturas } from './assinaturas'
 import { Mais, PassosEscritorio } from './mais'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 // O que as outras partes do app (BPO, serviços, painel da demonstração) importam daqui.
 export { pessoasDoApp, primeiroNome, idDoUsuario, oQueMandar, type PessoaApp, type Area, type Tela, type Ctx } from './contexto'
@@ -77,7 +78,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
   const [seletor, setSeletor] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
   const [saida] = useSaidaEscritorio()
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const timer = useRef<number | null>(null)
   // O que a pessoa fez e não entrou. Os avisos da loja são do escritório e não aparecem aqui; na entrada do app não há
   // quem leia, e o aviso do Banco espera.
   const [erros, setErros] = useState<{ id: number; texto: string; mostrado?: () => void }[]>([])
@@ -86,7 +87,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
   const avisarErro = useCallback((texto: string, fica?: boolean, mostrado?: () => void) => {
     const id = Date.now() + Math.random()
     setErros((xs) => [...xs, { id, texto, mostrado }])
-    if (!fica) setTimeout(() => fecharErro(id), 6000)
+    if (!fica) adiar(() => fecharErro(id), 6000)
   }, [fecharErro])
   useEffect(() => banco.aoErro(avisarErro), [avisarErro])
   useAvisoMostrado(erro?.id, erro?.mostrado)
@@ -125,7 +126,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
       avisarApp: (t) => {
         setAviso(t)
         if (timer.current) clearTimeout(timer.current)
-        timer.current = setTimeout(() => setAviso(null), 4200)
+        timer.current = adiar(() => setAviso(null), 4200)
       },
       avisarErro,
       ir,

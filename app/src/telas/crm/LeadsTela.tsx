@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, TextoFixo } from '@/components/ui/formulario'
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -276,7 +277,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                 disabled={qualificando}
                 onClick={() => {
                   setQualificando(true)
-                  window.setTimeout(() => {
+                  adiar(() => {
                     setQualificando(false)
                     onAtualizar({ qualificacaoProposta: l.qualificacao ? `${l.qualificacao} · quer trocar até o fim do mês · faturamento até R$ 80 mil/mês` : 'Simples Nacional · 2 funcionários · abriu há 3 meses, ainda sem contador · quer Fiscal e DP' })
                   }, 1500)
@@ -306,7 +307,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     onClick={async () => {
                       if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: `${d.nome} sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.`, acao: 'Aprovar e enviar' }))) return
                       atualizarDoc('proposta', { situacao: 'enviado' })
-                      window.setTimeout(() => atualizarDoc('proposta', { situacao: 'visto', visto: 'visto 2 vezes · agora' }), 3500)
+                      adiar(() => atualizarDoc('proposta', { situacao: 'visto', visto: 'visto 2 vezes · agora' }), 3500)
                     }}
                   >
                     Enviar
@@ -319,7 +320,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     onClick={() => {
                       atualizarDoc('contrato', { situacao: 'aguardando_assinatura' })
                       loja.toast('Contrato enviado ao provedor de assinatura; o lead assina pelo celular.')
-                      window.setTimeout(() => {
+                      adiar(() => {
                         atualizarDoc('contrato', { situacao: 'assinado' })
                         loja.toast(`${l.nome} assinou o contrato.`)
                       }, 4500)

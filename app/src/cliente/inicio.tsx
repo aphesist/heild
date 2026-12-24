@@ -18,6 +18,7 @@ import { Bloco, Faixa, Folha, Progresso, Selo } from './pecas'
 import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * S10-T02 · Início (06, 3.2). Blocos vazios somem; sem nada, "tudo em dia"
@@ -310,7 +311,7 @@ function PedirPush({ ctx }: { ctx: Ctx }) {
       setTocou(true)
     }
     // Depois do toque (no fim do Início, para não mexer no que está embaixo do dedo).
-    const depois = () => setTimeout(marcar, 400)
+    const depois = () => adiar(marcar, 400)
     window.addEventListener('click', depois, { once: true })
     return () => window.removeEventListener('click', depois)
   }, [tocou])

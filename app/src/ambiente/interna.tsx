@@ -11,6 +11,7 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Comunicação interna (subplano 11), o que as outras sessões usam (contrato C8
@@ -299,8 +300,8 @@ export function useAcoesInternas() {
     /** O integrante pensa, mostra "digitando" e responde no fio (marcado como IA). */
     const integranteResponde = (conversaId: Id, setor: string, gerar: () => { corpo: string; extras?: ExtrasMensagem }, respondeA: Id | null, atraso = 1600) => {
       const i = integranteDoSetor(setor)
-      window.setTimeout(() => definirDigitando(conversaId, { setor, nome: i.nome }), 400)
-      window.setTimeout(() => {
+      adiar(() => definirDigitando(conversaId, { setor, nome: i.nome }), 400)
+      adiar(() => {
         definirDigitando(conversaId, undefined)
         try {
           const r = gerar()

@@ -17,6 +17,7 @@ import { BotaoNivel, Rotulo, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -117,7 +118,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
       seg: 1.1,
       fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length} citação(ões). O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
     })
-    window.setTimeout(() => {
+    adiar(() => {
       if (r.abstencao) setAbst((x) => ({ ...x, [q.id]: r.abstencao! }))
       else atualizar((x) => ({ ...x, perguntas: { ...x.perguntas, [q.id]: { ...x.perguntas[q.id], status: 'rascunho pronto', rascunho: r.paragrafos } } }))
       setGerando(null)
@@ -381,7 +382,7 @@ function CctBloco({ cliente }: { cliente: Cliente }) {
     if (!loja.podeSimular()) return
     setLendo(true)
     loja.iniciarTrabalho({ id: `s03-cct-${Date.now()}`, integrante: integranteDoSetor('consultor'), setor: 'consultor', titulo: `Resumo da CCT ${cct.sindicato}`, cliente: cliente.nome, inicio: 'Vou ler a convenção nova e separar o que muda no dia a dia.', etapas: ['Lendo as cláusulas', 'Comparando com a CCT anterior', 'Escrevendo os pontos para o DP'], seg: 1.2, fim: { texto: `Resumo da CCT ${cct.vigencia} pronto para revisão. Depois de revisado, publico na memória do DP.`, aviso: 'Resumo da CCT para revisar' } })
-    window.setTimeout(() => (atualizar((x) => ({ ...x, cct: 'rascunho' })), setLendo(false)), 4200)
+    adiar(() => (atualizar((x) => ({ ...x, cct: 'rascunho' })), setLendo(false)), 4200)
   }
   return (
     <div className="flex flex-col gap-2">

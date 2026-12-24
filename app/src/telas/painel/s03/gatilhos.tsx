@@ -5,6 +5,7 @@ import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { brl, COMPETENCIA, ddmm, fiscalS03, HOJE, perfilS03, somarDias } from '@/dados/painel-s03'
 import { usePostarS03 } from './cartoes'
 import { chaveContabil, chaveFiscal, contabilVazio, fiscalVazio, gravarEstado, hojeCurto } from './estado'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Cada botão dispara o que no produto viria de um evento ou de um job (02, 7.1
@@ -34,7 +35,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
       seg: 1,
       fim: { texto: `Mensagem nova no e-CAC de ${metal.nome}: termo de intimação sobre retenções. Não abri: a ciência tácita é em ${ddmm(somarDias(HOJE, 10))}. Deixei o cartão para abrir quando você quiser.`, aviso: `Caixa postal: mensagem nova · ${metal.nome}` },
     })
-    window.setTimeout(() => {
+    adiar(() => {
       gravarEstado(loja, chaveFiscal(metal.id), fiscalVazio, (x) => ({ ...x, caixasExtras: [{ id, orgao: 'e-CAC', assunto: 'Termo de intimação: retenções de IRRF de agosto', resumo: 'Pede a comprovação das retenções de IRRF informadas pelos tomadores em 08/2026.', classificacao: 'intimação' as const, recebida: HOJE, teor: 'Fica o contribuinte intimado a apresentar os comprovantes das retenções de IRRF de 08/2026 no prazo de 20 dias contados da ciência.', prazoResposta: 20 }, ...x.caixasExtras] }))
       postar({ setor: 'fiscal', acao: 'fiscal.caixa.abrir', cliente: { id: metal.id, nome: metal.nome }, chave: `abrir:${id}`, texto: 'Mensagem nova no e-CAC. Abrir dá ciência hoje e começa o prazo de 20 dias.', resumo: `Abrir mensagem e-CAC · ${metal.nome}`, argumentos: [{ rotulo: 'Abrir hoje', valor: `prazo até ${ddmm(somarDias(HOJE, 20))}` }, { rotulo: 'Sem abrir', valor: `ciência tácita em ${ddmm(somarDias(HOJE, 10))}` }], expira: `expira em ${ddmm(somarDias(HOJE, 9))}`, dados: { msgId: id, assunto: 'Termo de intimação: retenções de IRRF de agosto', orgao: 'e-CAC', classificacao: 'intimação', prazoResposta: 20 } })
     }, 5500)
@@ -56,7 +57,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
       seg: 1,
       fim: { texto: `Extrato ${banco} de ${COMPETENCIA} encaixado: a pendência baixou sozinha e a coleta andou. Duas saídas para sócios entraram nas dúvidas da distribuição de lucros.`, aviso: `Extrato ${banco} recebido · ${metal.nome}` },
     })
-    window.setTimeout(() => {
+    adiar(() => {
       const ct = `${metal.id}:ct${p.bancos.length - 1}`
       gravarEstado(loja, chaveContabil(metal.id), contabilVazio, (x) => ({ ...x, chegou: { ...x.chegou, [ct]: hojeCurto() }, extratos: [{ nome: `extrato_${banco.toLowerCase()}_out26.pdf`, formato: 'PDF', linhas: 86, duplicadas: 12, socios: `${p.socios[0]?.nome} (CPF mascarado)`, quando: hojeCurto() }, ...x.extratos] }))
     }, 5000)
@@ -68,7 +69,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
     const g = fiscalS03(perfilS03(metal)).guias.find((x) => x.valor > 0 && !x.paga && x.vencimento < HOJE) ?? fiscalS03(perfilS03(metal)).guias.find((x) => x.valor > 0 && !x.paga)
     if (!g) return
     loja.iniciarTrabalho({ id: `s03-gatilho-guia-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'Guia vencida sem pagamento', cliente: metal.nome, inicio: `${g.tributo} de ${metal.nome} venceu sem pagamento informado. Vou preparar a cobrança da régua.`, etapas: ['Conferindo o extrato', 'Recalculando juros e multa', 'Montando a mensagem'], seg: 1, fim: { texto: 'Preparei a cobrança; está como cartão para aprovar.' } })
-    window.setTimeout(() => postar({ setor: 'fiscal', acao: 'fiscal.guia.cobrar', cliente: { id: metal.id, nome: metal.nome }, chave: `cobrar:${g.id}`, texto: `${g.tributo} de ${metal.nome} venceu em ${ddmm(g.vencimento)} sem pagamento. Mando a cobrança?`, resumo: `Cobrar pagamento: ${g.tributo} · ${metal.nome}`, argumentos: [{ rotulo: 'Guia', valor: `${brl(g.valor)} · venceu ${ddmm(g.vencimento)}` }], dados: { guiaId: g.id, tributo: g.tributo, valor: g.valor, vencimento: g.vencimento, vencida: true, cobrancas: g.cobrancas ?? 0 } }), 3800)
+    adiar(() => postar({ setor: 'fiscal', acao: 'fiscal.guia.cobrar', cliente: { id: metal.id, nome: metal.nome }, chave: `cobrar:${g.id}`, texto: `${g.tributo} de ${metal.nome} venceu em ${ddmm(g.vencimento)} sem pagamento. Mando a cobrança?`, resumo: `Cobrar pagamento: ${g.tributo} · ${metal.nome}`, argumentos: [{ rotulo: 'Guia', valor: `${brl(g.valor)} · venceu ${ddmm(g.vencimento)}` }], dados: { guiaId: g.id, tributo: g.tributo, valor: g.valor, vencimento: g.vencimento, vencida: true, cobrancas: g.cobrancas ?? 0 } }), 3800)
     feito()
   }
 

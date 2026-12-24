@@ -9,6 +9,7 @@ import { argumentosParaGuardar } from './cartoes-aprovacao'
 import { integranteDoSetor } from './fluxos'
 import { useLoja, type Destino } from './loja'
 import { useSessao } from './sessao'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Integrantes da S02 (Societário, Obrigações, Notas e os donos das obrigações)
@@ -212,7 +213,7 @@ export function useAgenteS02() {
       if (p.aoTerminar) {
         // Faz sozinho: a mudança acontece quando ele termina (o trabalho segue mesmo trocando de aba).
         const fim = p.aoTerminar
-        setTimeout(fim, 2600 + p.etapas.length * seg * 1000)
+        adiar(fim, 2600 + p.etapas.length * seg * 1000)
       }
       if (p.toast !== false)
         loja.toast(p.toast ?? `${nomeDoSetor(p.setor)} começou: ${p.titulo.toLowerCase()}${p.cliente ? ` · ${p.cliente}` : ''}`, p.destino ?? { modulo: 'inicio', aba: 'time', integrante }, 'Acompanhar', { tipo: 'integrante', setor: p.setor, estado: 'trabalhando' })

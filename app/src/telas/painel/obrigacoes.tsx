@@ -42,6 +42,7 @@ import { SeloStatusObrigacao } from './obrigacoes-setor'
 import { FeitoPor } from './anatomia'
 import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Obrigações e Prazos (03, 6.2 e ad. "Obrigações dinâmica por setor", 14/11):
@@ -953,7 +954,7 @@ function baixarArquivo(nome: string, conteudo: string, tipo = 'text/csv;charset=
     a.href = url
     a.download = nome
     a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    adiar(() => URL.revokeObjectURL(url), 1000)
   } catch {
     /* sem download no ambiente (story): o toast avisa igual */
   }

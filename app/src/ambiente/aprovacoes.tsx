@@ -27,6 +27,7 @@ import { argumentosDoServidor, donoDoCartao, useAndamentos, type ResultadoDecisa
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
+import { adiar } from '@/nucleo/continuar'
 
 /*
  * Central de aprovações (fase 6; decisão em docs/wireframe/DECISOES.md, UI Lab
@@ -165,7 +166,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
   // O cartão pedido (Corrigir no sino, link) aparece no meio da lista, destacado.
   useEffect(() => {
     if (!emFoco) return
-    const t = window.setTimeout(() => document.getElementById(`aprovacao-${emFoco.cartao.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120)
+    const t = adiar(() => document.getElementById(`aprovacao-${emFoco.cartao.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120)
     return () => window.clearTimeout(t)
   }, [emFoco?.cartao.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

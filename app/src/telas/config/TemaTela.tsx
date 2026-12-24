@@ -17,6 +17,7 @@ import { textoSobre, tokensDoModo, variaveisCss } from '@/theme/variaveis'
 import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
+import { adiar } from '@/nucleo/continuar'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -148,7 +149,7 @@ export function TemaTela() {
     })
   const verificarDns = (k: 'painel' | 'app') => {
     setVerificando(k)
-    setTimeout(() => {
+    adiar(() => {
       setVerificando(null)
       setDominios((x) => ({ ...x, [k]: { ...x[k], ok: true } }))
     }, 1300)

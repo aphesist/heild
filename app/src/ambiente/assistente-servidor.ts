@@ -6,6 +6,9 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { repos } from '@/nucleo/repositorios'
 import type { CampoSuposicao, Suposicao } from '@/lib/suposicoes'
 import { adaptadorDaApi, competenciaParaApi, competenciaParaTela } from './cartoes-servidor'
+import { novaChave } from '@/nucleo/banco/api'
+import { adiar, daSessao } from '@/nucleo/continuar'
+import type { Evento } from '@/nucleo/modelo/entidades'
 
 /**
  * O Assistente de verdade (modo `api`): pedir, acompanhar, prever as suposições e preencher lacunas
@@ -85,12 +88,41 @@ banco.aoTrocarSessao(() => (leituras = {}))
 
 const resumido = (texto: string) => (texto.length > 60 ? `${texto.slice(0, 57).trimEnd()}…` : texto)
 
+/** O que vai ao servidor, e do que ele guarda a marca. */
+const textoDoPedido = (texto: string) => texto.slice(0, 4000).trim()
+
+/**
+ * Este pedido chegou ao servidor? Procura no registro do que a pessoa pediu, pela marca do texto, a partir de quando ela
+ * pediu. `nao_sei`: sem conexão, sem permissão, ou pedidos demais de lá para cá.
+ */
+export async function procurarPedido(texto: string, em: number, usuarioId: string, usados: Set<string>): Promise<{ pedidoId: string } | 'nao_chegou' | 'nao_sei'> {
+  const api = adaptadorDaApi()
+  if (!api || !crypto.subtle) return 'nao_sei'
+  try {
+    const resumo = await daSessao(crypto.subtle.digest('SHA-256', new TextEncoder().encode(textoDoPedido(texto))))
+    const marca = [...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join('')
+    const { linhas, haMais } = await api.consultar('evento.listar', { nome: 'assistente.pedir', so_linha_do_tempo: false, visao: 'tela', limite: 100 })
+    // O relógio do navegador pode estar adiantado em relação ao do servidor.
+    const desde = em - 5 * 60_000
+    const achado = (linhas as Evento[])
+      .filter((e) => e.ator_id === usuarioId && e.argumentos_resumo?.texto_hash === marca && e.resultado_ref && !usados.has(e.resultado_ref) && Date.parse(e.criado_em) >= desde)
+      .sort((a, b) => Math.abs(Date.parse(a.criado_em) - em) - Math.abs(Date.parse(b.criado_em) - em))[0]
+    if (achado) return { pedidoId: achado.resultado_ref! }
+    return haMais && linhas.every((e) => Date.parse(e.criado_em) >= desde) ? 'nao_sei' : 'nao_chegou'
+  } catch {
+    return 'nao_sei'
+  }
+}
+
 /** Abre o pedido. Devolve o id, para a conversa guardar, ou o motivo de não ter aberto. */
 export async function pedirAoAssistente(texto: string, anexos: AnexosPedido): Promise<{ pedidoId: string } | { erro: string }> {
   const api = adaptadorDaApi()
   if (!api) return { erro: 'O Assistente do servidor não está ligado.' }
   try {
-    const r = await api.chamarFerramenta<PedidoRespondido>('assistente.pedir', { texto: texto.slice(0, 4000), anexos: anexosParaApi(anexos) }, { escreve: true, oque: `o pedido “${resumido(texto)}”` })
+    // Esta ferramenta lê a chave da entrada, e não do cabeçalho: sem ela, o mesmo pedido repetido pela rede abriria dois.
+    const chave = novaChave()
+    const entrada = { texto: textoDoPedido(texto), anexos: anexosParaApi(anexos), chave_idempotencia: chave }
+    const r = await api.chamarFerramenta<PedidoRespondido>('assistente.pedir', entrada, { escreve: true, chave, oque: `o pedido “${resumido(texto)}”`, naDuvida: 'Veja a resposta na conversa antes de pedir de novo.' })
     if (!r.dados) return { erro: r.mensagem ?? 'O servidor não aceitou o pedido.' }
     guardar(r.dados.pedido_id, { dados: r.dados })
     return { pedidoId: r.dados.pedido_id }
@@ -155,7 +187,7 @@ export function usePedidoRespondido(id: string): Leitura | undefined {
       if (tipo && !EM_ANDAMENTO.has(tipo) && !ESPERA_PESSOA.has(tipo)) return
       // 1 s, 1,5 s, 2,2 s... até 15 s; esperando uma pessoa que ainda não agiu, sempre 15 s.
       const espera = tipo && ESPERA_PESSOA.has(tipo) && Date.now() - agiuEm > 60_000 ? 15_000 : Math.min(15_000, 1000 * 1.5 ** vez++)
-      t = window.setTimeout(() => void ler(), espera)
+      t = adiar(() => void ler(), espera)
     }
     if (leituras[id]?.dados) agendar()
     else void ler()

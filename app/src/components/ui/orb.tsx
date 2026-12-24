@@ -4,6 +4,7 @@ import type { OrbAvatar, OrbMode, OrbReaction } from '@/vendor/orb-avatar/orb-av
 import { reacaoDoEstado, rotuloDoEstado, type EstadoIntegrante } from '@/lib/integrante'
 import { useTema } from '@/theme/ThemeProvider'
 import { cn } from '@/lib/utils'
+import { adiar } from '@/nucleo/continuar'
 
 export interface OrbProps {
   /** Estado do integrante; vira a reação do orb. Ignorado se `reacao` vier. */
@@ -195,7 +196,7 @@ export function Orb({
     if (!el || !vivo || !anima) return
     let t = 0
     const proxima = () => {
-      t = window.setTimeout(
+      t = adiar(
         () => {
           const lista = (window.OrbAvatar?.emotes ?? []).filter((n: string) => n !== 'doze' && n !== 'wake')
           if (lista.length && el.reaction === 'idle' && !el.asleep && document.visibilityState === 'visible') el.emote(lista[Math.floor(Math.random() * lista.length)])

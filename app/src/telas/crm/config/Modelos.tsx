@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { CabecalhoSecao, Campo, CampoArea, CampoTexto, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { canaisSetor, modelosMensagem, rotuloSetor, variaveisModelo, type ModeloMensagem, type StatusModelo } from '@/dados/crm'
 import { cn } from '@/lib/utils'
+import { adiar } from '@/nucleo/continuar'
 
 const corStatus: Record<StatusModelo, 'sucesso' | 'destaque' | 'erro' | 'secondary' | 'outline'> = { aprovado: 'sucesso', 'em aprovação': 'destaque', rejeitado: 'erro', rascunho: 'secondary', pausado: 'outline' }
 
@@ -34,7 +35,7 @@ export function Modelos() {
     setModelos((xs) => (xs.some((x) => x.id === novo.id) ? xs.map((x) => (x.id === novo.id ? novo : x)) : [novo, ...xs]))
     setEditando(null)
     // No lab, a Meta "aprova" em alguns segundos; em produção chega por webhook (modelo.status).
-    if (enviar) setTimeout(() => setModelos((xs) => xs.map((x) => (x.id === novo.id && x.status === 'em aprovação' && !/reforma/.test(x.nome) ? { ...x, status: 'aprovado' } : x))), 4000)
+    if (enviar) adiar(() => setModelos((xs) => xs.map((x) => (x.id === novo.id && x.status === 'em aprovação' && !/reforma/.test(x.nome) ? { ...x, status: 'aprovado' } : x))), 4000)
   }
 
   return (

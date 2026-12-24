@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useLoja, useNavegacao, type Destino } from './loja'
 import { useSessao } from './sessao'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 /*
  * Suporte da plataforma (decisão do usuário, 8/11/2026): chat com a equipe da
@@ -253,8 +254,8 @@ export function SuporteProvider({ children }: { children: ReactNode }) {
       setPerguntas((n) => n + 1)
       setTexto('')
       // Pensa, escreve o aviso, lê as configurações e só então mostra o que achou.
-      timers.current.push(window.setTimeout(() => setAjuda((m) => m.map((x) => (x.id === id ? { de: 'ajuda', id, texto: txt, escrever: true, diagnostico: diag, paraEquipe: !caso } : x))), 1300))
-      timers.current.push(window.setTimeout(() => ajustarUltimoDiagnostico((d) => ({ ...d, estado: 'pronto' })), 1300 + duracaoEscrita(txt) + 2400))
+      timers.current.push(adiar(() => setAjuda((m) => m.map((x) => (x.id === id ? { de: 'ajuda', id, texto: txt, escrever: true, diagnostico: diag, paraEquipe: !caso } : x))), 1300))
+      timers.current.push(adiar(() => ajustarUltimoDiagnostico((d) => ({ ...d, estado: 'pronto' })), 1300 + duracaoEscrita(txt) + 2400))
       loja.registrar('Ajuda do sistema', `Leu, só para consulta, as configurações visíveis a ${usuario.nome} para diagnosticar: “${p.slice(0, 50)}”`)
       return
     }
@@ -273,14 +274,14 @@ export function SuporteProvider({ children }: { children: ReactNode }) {
     setAjuda((m) => [...m, { de: 'eu', texto: p }, { de: 'ajuda', id, texto: '', pendente: true }])
     setPerguntas((n) => n + 1)
     setTexto('')
-    timers.current.push(window.setTimeout(() => setAjuda((m) => m.map((x) => (x.id === id ? { ...resposta, id, escrever: true } : x))), 1300))
+    timers.current.push(adiar(() => setAjuda((m) => m.map((x) => (x.id === id ? { ...resposta, id, escrever: true } : x))), 1300))
   }
 
   /** A atendente aparece digitando antes de cada mensagem (pessoas não respondem de uma vez). */
   const equipeDiz = (texto: string, digitarMs: number) => {
     setEquipeDigitando(true)
     timers.current.push(
-      window.setTimeout(() => {
+      adiar(() => {
         setEquipeDigitando(false)
         setEquipe((m) => [...m, { de: 'equipe', texto, hora: agora() }])
       }, digitarMs),
@@ -303,12 +304,12 @@ export function SuporteProvider({ children }: { children: ReactNode }) {
     }
     setEstadoEquipe('fila')
     timers.current.push(
-      window.setTimeout(() => {
+      adiar(() => {
         setEstadoEquipe('atendendo')
         setEquipe((m) => [...m, { de: 'sistema', texto: 'Mariana, do suporte da plataforma, entrou na conversa.', hora: agora() }])
       }, 2500),
-      window.setTimeout(() => equipeDiz(`Oi, ${primeiro}! Já vi sua mensagem e o diagnóstico da ajuda. Se não resolver, posso ver a sua tela, mas só se você deixar.`, 2800), 2600),
-      window.setTimeout(() => setPedidoTela((v) => (v === 'nenhum' ? 'pedido' : v)), 7200),
+      adiar(() => equipeDiz(`Oi, ${primeiro}! Já vi sua mensagem e o diagnóstico da ajuda. Se não resolver, posso ver a sua tela, mas só se você deixar.`, 2800), 2600),
+      adiar(() => setPedidoTela((v) => (v === 'nenhum' ? 'pedido' : v)), 7200),
     )
   }
 
