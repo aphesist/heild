@@ -85,6 +85,7 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 - **Quem decide:** todo cartão tem linha no banco, e quem não tem alçada lê "Só … pode decidir", sem botão. O clique que escapar é recusado com a mesma frase.
 - **Só o que o escritório contratou:** no painel Demonstração, "Só BPO" e o Pacote BPO desligado trocam o Financeiro e o app na origem (`nucleo/semente/contratado.ts`). A mesma prova confere os três cenários.
 - **O resto das telas nos dois cenários:** a lista por módulo e a régua com os cenários estão em `docs/wireframe/cenarios-contratados/`; é a próxima trilha.
+- **Reenvio de comunicado:** quem o WhatsApp falhou e já recebeu por e-mail fica gravado no comunicado e sai do próximo reenvio, também depois de recarregar. Prova: `scripts/comunicado-reenvio.cjs`.
 - **`npm run suite`:** roda todas as provas com um comando e conta erro no console como falha; `--dev` roda no servidor de desenvolvimento, onde o React avisa de chave repetida.
 - **Registro:** a mensagem a quem não tem conversa no CRM fica no evento `mensagem.enviar`, com destinatário, texto e anexos.
 - **Também corrigido:** o assunto da cobrança preserva nomes próprios ("extrato Inter", e não "extrato inter"); a lista de Provedor e saúde mostra 8 números e o resto em "Ver todos"; `qa-desfazer` prova o aviso "O envio voltou ao cartão" ao mudar a última pergunta aprovada, o ponto que faltava.

@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, CampoTexto, Interruptor } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { modelosMensagem, variaveisModelo, type Comunicado, type Regua } from '@/dados/crm'
+import { comunicados, modelosMensagem, variaveisModelo, type Comunicado, type Regua } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/lib/plural'
@@ -120,11 +120,15 @@ function destinatariosDo(c: Comunicado, clientes: { nome: string }[]): Destinata
   })
 }
 
-/** Mandar de novo, por e-mail, a quem o WhatsApp falhou: o mesmo comunicado, mostrado antes. Devolve quem recebeu. */
+/** Quem o WhatsApp falhou e ainda não recebeu por e-mail. */
+export const faltaReenviar = (c: Comunicado, clientes: { nome: string }[]) => destinatariosDo(c, clientes).filter((d) => d.status === 'falhou' && !c.reenviados?.includes(d.nome))
+
+/** Mandar de novo, por e-mail, a quem o WhatsApp falhou: o mesmo comunicado, mostrado antes. Quem recebeu fica gravado no comunicado. */
 export function useReenviarComunicado() {
   const loja = useLoja()
+  const [, setLista] = usePersistente('crm.lista', comunicados)
   const { enviarDireto } = useEnvioDireto()
-  return async (c: Comunicado, quem: Destinatario[] = destinatariosDo(c, loja.clientes).filter((d) => d.status === 'falhou')): Promise<string[]> => {
+  return async (c: Comunicado, quem: Destinatario[] = faltaReenviar(c, loja.clientes)) => {
     const modelo = modelosMensagem.find((m) => m.nome === c.modelo)?.texto ?? `Oi, {nome}! Segue: ${c.titulo}.`
     const campo = Object.fromEntries(variaveisModelo.map((v) => [v.nome, v.exemplo]))
     const envio = quem.map((d) => {
@@ -132,17 +136,17 @@ export function useReenviarComunicado() {
       return { ...p, assunto: c.titulo, texto: modelo.replace(/\{(\w+)\}/g, (_m, k: string) => (k === 'nome' ? p.nome : k === 'empresa' ? d.cliente : (campo[k] ?? ''))) }
     })
     const saiu = await enviarDireto('crm.comunicado_reenvio', { titulo: 'Reenviar por e-mail?', detalhe: 'A quem o WhatsApp falhou. Sai o mesmo comunicado.', acao: 'Reenviar', envio })
-    if (!saiu) return []
+    if (!saiu) return
     const receberam = quem.filter((_, i) => !envio[i].falta).map((d) => d.nome)
+    setLista((xs) => xs.map((x) => (x.id === c.id ? { ...x, reenviados: [...new Set([...(x.reenviados ?? []), ...receberam])] } : x)))
     loja.toast(`Reenviado por e-mail a ${plural(receberam.length, 'contato', 'contatos')} em que o WhatsApp falhou.`)
-    return receberam
   }
 }
 
 export function ResultadoComunicado({ c, onFechar }: { c: Comunicado | null; onFechar: () => void }) {
   const loja = useLoja()
   const nav = useNavegacao()
-  const [reenviados, setReenviados] = useState<string[]>([])
+  const reenviados = c?.reenviados ?? []
   const reenviar = useReenviarComunicado()
   const destinatarios = useMemo(() => (c ? destinatariosDo(c, loja.clientes) : []), [c, loja.clientes])
   const rotulo: Record<StatusDest, string> = { lida: 'lida', entregue: 'entregue', respondeu: 'respondeu', falhou: 'falhou no WhatsApp', parou: 'respondeu PARAR · opt-in revogado' }
@@ -169,7 +173,7 @@ export function ResultadoComunicado({ c, onFechar }: { c: Comunicado | null; onF
                   </Button>
                 )}
                 {d.status === 'falhou' && !reenviados.includes(d.nome) && (
-                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Reenviar por e-mail a ${d.nome}`} onClick={async () => { const foram = await reenviar(c, [d]); setReenviados((x) => [...x, ...foram]) }}>
+                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Reenviar por e-mail a ${d.nome}`} onClick={() => void reenviar(c, [d])}>
                     <EnvelopeSimpleIcon />
                   </Button>
                 )}

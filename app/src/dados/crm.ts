@@ -825,6 +825,8 @@ export interface Comunicado {
   lidas?: number
   respostas?: number
   falhas?: number
+  /** Quem falhou no WhatsApp e já recebeu por e-mail: sai do próximo reenvio. */
+  reenviados?: string[]
 }
 
 export const comunicados: Comunicado[] = [

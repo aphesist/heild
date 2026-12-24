@@ -10,7 +10,7 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '
 import { comunicados as iniciais, reguas as reguasIniciais, segmentoExemplo as seg, type Comunicado, type Regua } from '@/dados/crm'
 import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
-import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto, useReenviarComunicado } from './s05/comunicados'
+import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto, faltaReenviar, useReenviarComunicado } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
 import { plural } from '@/lib/plural'
 
@@ -241,6 +241,8 @@ const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque'
 
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
   const reenviar = useReenviarComunicado()
+  const { clientes } = useLoja()
+  const faltam = faltaReenviar(c, clientes).length
   const pct = (n?: number) => (n != null && c.destinatarios ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
@@ -285,9 +287,10 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
             Ver por destinatário
           </Button>
         )}
-        {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
+        {c.status === 'enviado' && !!c.reenviados?.length && <span>{plural(c.reenviados.length, 'reenviado', 'reenviados')} por e-mail</span>}
+        {c.status === 'enviado' && faltam > 0 && (
           <Button size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" onClick={() => void reenviar(c)}>
-            {c.falhas === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${c.falhas}`}
+            {faltam === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${faltam}`}
           </Button>
         )}
       </div>
