@@ -93,6 +93,18 @@ describe('cartão de aprovação', () => {
     expect(await linhaDe('cartao_aprovacao', 'ca-teste-ator')).toBeUndefined()
   })
 
+  it('nem na decisão os argumentos e o hash mudam: a correção fica à parte', async () => {
+    const mudar = (campos: object) =>
+      banco().begin(async (tx) => {
+        await tx`select set_config('heild.cartao', 'decisao', true)`
+        await tx`update cartao_aprovacao set status = 'editado_e_aprovado', decidido_por = 'u3', decidido_em = now() where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+        await tx`update cartao_aprovacao set ${tx(campos as Record<string, never>)} where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+      })
+    for (const campos of [{ argumentos: { valor: 999 }, argumentos_hash: 'novo' }, { argumentos: { valor: 999 } }, { argumentos_hash: 'novo' }])
+      await expect(mudar(campos), JSON.stringify(campos)).rejects.toMatchObject({ code: '42501' })
+    expect((await linhaDe('cartao_aprovacao', COM_ACAO)).status).toBe('pendente')
+  })
+
   it('a correção do cartão da tela vai numa chamada só, com a decisão, e o pedido original fica (tarefas/cartoes.ts)', async () => {
     const id = 'ca-teste-rascunho'
     await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, ${id}, 'aprovacao.decidir', '{"valor":"10"}', 'Simulado', 'integrante', 'i-fiscal', '{u3}', 'pendente', '{"setor":"dp"}')`

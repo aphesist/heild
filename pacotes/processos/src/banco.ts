@@ -1,5 +1,6 @@
 import postgres from 'postgres'
 import { createHash } from 'node:crypto'
+import { transacaoNoPrazo, transacaoSemCorte } from './prazo.ts'
 
 export type Sql = postgres.Sql
 /** Transação já presa a um escritório (RLS) e ao papel de escrita da conexão. */
@@ -58,17 +59,23 @@ export const LIMITES_TX = {
  * da conexão com SET LOCAL, como o executor da B1 (STACK 3.1). As políticas
  * (`escritorio_atual()`) valem sem mudança: uma execução nunca enxerga outro escritório.
  */
-export async function comEscritorio<T>(sql: Sql, escritorio_id: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function comEscritorio<T>(sql: Sql, escritorio_id: string, fn: (tx: Tx) => Promise<T>, abrir: <R>(sql: Sql, fazer: (tx: Tx) => Promise<R>) => Promise<R> = transacaoSemCorte): Promise<T> {
   if (!escritorio_id) throw new Error('Escritório obrigatório para abrir a transação.')
   const claims = JSON.stringify({ role: 'authenticated', app_metadata: { escritorio_id } })
-  return (await sql.begin(async (tx) => {
+  return abrir(sql, async (tx) => {
     // Limites por transação: nenhuma consulta presa segura o worker nem a trava do efeito.
     await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('role', ${papelDe(sql)}, true),
              set_config('statement_timeout', ${LIMITES_TX.consulta}, true), set_config('lock_timeout', ${LIMITES_TX.trava}, true),
              set_config('idle_in_transaction_session_timeout', ${LIMITES_TX.ocioso}, true)`
     return fn(tx)
-  })) as T
+  })
 }
+
+/**
+ * A mesma transação, dentro do prazo do pedido (`prazo.ts`): para a escrita que uma pessoa espera na tela. Não
+ * serve ao registro do que já saiu para fora: esse tem de ser gravado mesmo atrasado.
+ */
+export const comEscritorioNoPrazo = <T>(sql: Sql, escritorio_id: string, fn: (tx: Tx) => Promise<T>): Promise<T> => comEscritorio(sql, escritorio_id, fn, transacaoNoPrazo)
 
 /**
  * Adaptador do pg-boss para a transação atual: o job entra na MESMA transação do efeito e do

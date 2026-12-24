@@ -49,6 +49,11 @@ export interface RegrasEntidade<K extends NomeTabela> {
   validar?: (r: Tabelas[K]) => string | null
   /** Ajusta ou recusa uma atualização (lança ErroRegra). Ex.: mensagem interna guarda a versão anterior. */
   antesDeAtualizar?: (antes: Tabelas[K], depois: Tabelas[K], ctx: Contexto) => Tabelas[K]
+  /**
+   * A mudança que o integrante não faz sozinho, mesmo com a ferramenta liberada: devolve o motivo do cartão e o
+   * que ele quer fazer, para a pessoa ler ("mudar o CNPJ de X, de A para B"), ou `null`. Ex.: o CNPJ do cadastro.
+   */
+  pedePessoa?: (antes: Tabelas[K], depois: Tabelas[K]) => { motivo: string; acao: string } | null
   /** Eventos desta entidade aparecem na linha do tempo (padrão: sim). */
   linhaDoTempo?: boolean
   /** Não registra evento (estado de tela, que muda a cada clique). */
@@ -110,6 +115,7 @@ export class Repositorio<K extends NomeTabela> {
     let depois = { ...antes, ...patch, id: antes.id, escritorio_id: antes.escritorio_id, criado_em: antes.criado_em, atualizado_em: agora() } as Tabelas[K]
     if (this.regras.antesDeAtualizar) depois = this.regras.antesDeAtualizar(antes, depois, ctx)
     this.validar(depois)
+    conferirPessoa(this.regras, ctx, ferramenta, antes, depois, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
       this.evento(tx, ctx, acaoDe(ferramenta, 'atualizar'), ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} atualizou ${this.regras.artigo} ${this.regras.rotulo(depois)}`, camposMudados(antes, patch))
@@ -125,6 +131,7 @@ export class Repositorio<K extends NomeTabela> {
     const linha = this.exigir(id)
     const ferramenta = op.ferramenta ?? this.regras.ferramentas.mover ?? this.regras.ferramentas.atualizar
     const ctx = this.autorizar(ferramenta, { ...linha, [campo]: valor }, op)
+    conferirPessoa(this.regras, ctx, ferramenta, linha, { ...linha, [campo]: valor }, op)
     const coluna = this.listar((r) => r[campo] === valor && r.id !== id)
     const destino = Math.max(0, Math.min(posicao ?? coluna.length, coluna.length))
     const ordem = [...coluna.slice(0, destino), linha, ...coluna.slice(destino)]
@@ -158,6 +165,7 @@ export class Repositorio<K extends NomeTabela> {
     const ferramenta = op.ferramenta ?? this.regras.ferramentas.arquivar ?? this.regras.ferramentas.atualizar
     const ctx = this.autorizar(ferramenta, antes, op)
     const depois = { ...antes, arquivado_em: agora(), atualizado_em: agora() }
+    conferirPessoa(this.regras, ctx, ferramenta, antes, depois, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
       this.evento(tx, ctx, 'arquivar', ferramenta, depois, op.texto ?? `${nomeDoAtor(ctx.ator)} arquivou ${this.regras.artigo} ${this.regras.rotulo(antes)}${op.motivo ? `: ${op.motivo}` : ''}`)
@@ -170,6 +178,7 @@ export class Repositorio<K extends NomeTabela> {
     const ferramenta = op.ferramenta ?? this.regras.ferramentas.arquivar ?? this.regras.ferramentas.atualizar
     const ctx = this.autorizar(ferramenta, antes, op)
     const depois = { ...antes, arquivado_em: null, atualizado_em: agora() }
+    conferirPessoa(this.regras, ctx, ferramenta, antes, depois, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, depois)
       this.evento(tx, ctx, 'desarquivar', ferramenta, depois, `${nomeDoAtor(ctx.ator)} tirou do arquivo ${this.regras.artigo} ${this.regras.rotulo(antes)}`)
@@ -193,6 +202,8 @@ export class Repositorio<K extends NomeTabela> {
   /** Desfazer: volta a linha ao que era (ou a recoloca, se foi excluída). O evento registra o desfazer. */
   reverter(anterior: Tabelas[K], op: OpcoesEscrita = {}): void {
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, op)
+    const atual = this.obter(anterior.id)
+    if (atual) conferirPessoa(this.regras, ctx, op.ferramenta ?? this.regras.ferramentas.atualizar, atual, anterior, op)
     this.banco().transacao((tx) => {
       tx.gravar(this.tabela, { ...anterior, atualizado_em: agora() })
       this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.atualizar, anterior, `${nomeDoAtor(ctx.ator)} desfez a última mudança em ${this.regras.artigo} ${this.regras.rotulo(anterior)}`)
@@ -204,6 +215,8 @@ export class Repositorio<K extends NomeTabela> {
     const linha = this.obter(id)
     if (!linha) return
     const ctx = this.autorizar(op.ferramenta ?? this.regras.ferramentas.criar, linha, op)
+    // Tirar do cadastro é mais do que arquivar.
+    conferirPessoa(this.regras, ctx, op.ferramenta ?? this.regras.ferramentas.criar, linha, { ...linha, arquivado_em: agora() }, op)
     this.banco().transacao((tx) => {
       tx.remover(this.tabela, id)
       this.evento(tx, ctx, 'desfazer', op.ferramenta ?? this.regras.ferramentas.criar, linha, `${nomeDoAtor(ctx.ator)} desfez a criação de ${this.regras.artigo} ${this.regras.rotulo(linha)}`)
@@ -259,11 +272,14 @@ export class ErroAprovacao extends Error {
   readonly alvo: Alvo
   /** A linha que a operação ia gravar (o cartão guarda a versão dela, se ela já existia). */
   readonly registro?: { tabela: string; id?: string }
-  constructor(ferramenta: string, motivo: string, alvo: Alvo, registro?: { tabela: string; id?: string }) {
+  /** O que quem pede quer fazer, para o resumo do cartão. */
+  readonly acao?: string
+  constructor(ferramenta: string, motivo: string, alvo: Alvo, registro?: { tabela: string; id?: string }, acao?: string) {
     super(motivo)
     this.ferramenta = ferramenta
     this.alvo = alvo
     this.registro = registro
+    this.acao = acao
   }
 }
 
@@ -276,6 +292,17 @@ let aprovadas: ReadonlySet<string> = new Set()
 export function definirModoAprovacao(ligado: boolean, jaAprovadas: Iterable<string> = []) {
   exigirAprovacao = ligado
   aprovadas = new Set(jaAprovadas)
+}
+
+/** O motivo do cartão e o que se quer fazer, se quem age é integrante e a mudança pede uma pessoa. */
+export const motivoDaPessoa = <K extends NomeTabela>(regras: RegrasEntidade<K>, ctx: Contexto, antes: Tabelas[K], depois: Tabelas[K]): { motivo: string; acao: string } | null =>
+  ctx.ator.tipo === 'integrante' ? (regras.pedePessoa?.(antes, depois) ?? null) : null
+
+/** Fora da classe: todo método de repositório vira operação da API. */
+function conferirPessoa<K extends NomeTabela>(regras: RegrasEntidade<K>, ctx: Contexto, ferramenta: string, antes: Tabelas[K], depois: Tabelas[K], op: OpcoesEscrita) {
+  if (op.semAutorizar || !exigirAprovacao || aprovadas.has(ferramenta)) return
+  const pede = motivoDaPessoa(regras, ctx, antes, depois)
+  if (pede) throw new ErroAprovacao(ferramenta, pede.motivo, regras.alvo?.(depois) ?? {}, { tabela: regras.tabela, id: antes.id }, pede.acao)
 }
 
 /** O pedido roda no servidor (executor)? */

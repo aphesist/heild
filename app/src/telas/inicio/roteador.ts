@@ -4,6 +4,7 @@ import { useClienteDaRota } from '@/ambiente/contexto-cliente'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { anexosDasSuposicoes, assistenteNoServidor, pedirAoAssistente } from '@/ambiente/assistente-servidor'
+import { simulacaoLigada } from '@/ambiente/cartoes-servidor'
 import type { Documento, TipoDocumento } from '@/dados/arquivos'
 import { normalizar } from '@/dados/busca'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
@@ -305,7 +306,7 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
   const cliente = clienteId ? loja.clientes.find((c) => c.id === clienteId) : undefined
   return (texto: string, anexos: Anexo[], suposicoes?: Suposicao[]) => {
     const pedido = pedidosAssistente.find((p) => p.texto.toLowerCase() === texto.trim().toLowerCase())
-    if (pedido && !anexos.length) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
+    if (pedido && !anexos.length && simulacaoLigada()) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
     // Modo `api`: o pedido vai ao Assistente do servidor. O cliente é o da faixa de suposições (a pessoa pode ter corrigido) ou o da tela.
     const aoServidor = () => {
       const supostos = anexosDasSuposicoes(suposicoes)
@@ -315,7 +316,8 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
         return pedirAoAssistente(texto, { ...supostos, clienteId: clienteDoPedido, documentoId: documentos[0]?.id })
       })
     }
-    if (anexos.length && texto.trim() && assistenteNoServidor()) return void aoServidor()
+    // Fora da demonstração não há resposta pronta: quem responde é sempre o servidor.
+    if (texto.trim() && assistenteNoServidor() && (anexos.length || !simulacaoLigada())) return void aoServidor()
     if (anexos.length) {
       // S01-A18: o anexo vira Documento do cliente (classificado pelo nome) e entra no contexto do pedido.
       const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })

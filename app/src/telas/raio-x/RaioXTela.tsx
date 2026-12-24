@@ -69,6 +69,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
   const pendentes = achados.filter((a) => !rx.decisoes[a.id])
 
   const rodar = async () => {
+    if (!loja.podeSimular()) return
     setFase('lendo')
     setErro('')
     loja.iniciarTrabalho(

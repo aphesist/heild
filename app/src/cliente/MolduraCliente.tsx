@@ -211,6 +211,7 @@ function Simulacoes() {
             type="button"
             className="hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm"
             onClick={() => {
+              if (!loja.podeSimular()) return
               prepararTermo(loja, { clienteId: cliente.id, clienteNome: cliente.nome, titulo: 'Termo de ciência: contratação sem registro em período de experiência', texto: 'Declaro que fui orientado pelo escritório de que manter funcionário sem registro, mesmo em experiência, gera risco trabalhista e previdenciário, e que a decisão é da empresa.', contato })
               aviso('O DP está preparando o termo; aprove no chat do DP (painel do escritório).')
             }}

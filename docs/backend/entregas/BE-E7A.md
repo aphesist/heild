@@ -13,7 +13,7 @@
 - **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão e os domínios de cada portal em lista (`portais[].dominios`).
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
-Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` `20261223130000_e7a_vigencia_custo_hora.sql` e `20261223130001_e7a_travas_marca_no_fim.sql`. Nada foi aplicado na nuvem.
+Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` `20261223130000_e7a_vigencia_custo_hora.sql` e `20261223130001_e7a_travas_marca_no_fim.sql`. As três foram aplicadas na nuvem depois, com a liberação do dono (informado pela coordenação em 23/12); a `20261223200000_e7a_custo_hora_usado.sql`, ainda não.
 
 ## Como rodar
 
@@ -480,6 +480,28 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | Fechar o mês | `timesheet.fechar_mes` |
 | Abas Equipe e Rentabilidade | `timesheet.relatorio.cobertura`, `.rentabilidade`, `.integrantes`; `timesheet.exportar_proprio` e `.exportar` |
 
+## Rentabilidade de mês fechado (depois do #83)
+
+A tela multiplicava as horas do mês fechado pelo custo-hora vigente, e definir um custo novo mudava a margem de um mês já fechado. Com a autorização da coordenação para mexer em `app/src/telas/timesheet`:
+
+- Mês fechado usa o `custo_hora` da fotografia; mês aberto, o vigente (`rentabilidadeDe`). O detalhe e a gaveta de reajuste mostram o custo-hora que entrou na conta, e não mostram um quando há um por pacote e a linha junta os dois (mês fechado ou aberto).
+- Testes: `servidor/test/timesheet-tela-rentabilidade.test.ts` e o caso S06-A40 do `app/scripts/s06-timesheet.cjs`, nos modos local e api.
+- O wireframe publicado tem a mesma conta (`rentabilidadeDe` com `custoAtual`); não mexi nele.
+
+O que a BE-E7B (`custo_hora.apurar`, Financeiro) conta do Timesheet: a fotografia (`fechamento_timesheet`) não muda por porta da API (só o restaurar da demonstração apaga tudo) e o mês não se reabre.
+
+**Custo-hora usado não muda** (migração `20261223200000_e7a_custo_hora_usado.sql`, decisão da coordenação): `update` e `delete` de `custo_hora` são recusados (`COMPETENCIA_FECHADA`) quando há mês fechado igual ou posterior ao da definição, para a API e o worker. A recusa diz a partir de quando definir a nova; `custo_hora.definir` só cria e não muda. A alteração espera o fechamento em andamento. A tela não oferece editar nem apagar custo-hora. O `criado_em` mandado pelo cliente numa definição nova é ignorado.
+
+- Testes: `servidor/test/timesheet-custo-usado.test.ts` e os dois papéis em `pacotes/cofre/testes/seguranca.test.ts`.
+- `custo_hora.apurar` (BE-E7B, #64) ainda não está no `backend`: a regressão dele sobre mês fechado fica no PR dela. Aqui está coberta a de `timesheet.relatorio.rentabilidade`.
+- **Na nuvem:** não aplicada; é do dono. Antes, para saber o que já gravado passa a ficar travado (gatilho não valida dado existente, a migração não falha por isso):
+
+  ```sql
+  select c.escritorio_id, c.id, c.competencia, c.criado_em from custo_hora c
+  where exists (select 1 from fechamento_timesheet f where f.escritorio_id = c.escritorio_id and f.competencia >= c.competencia)
+  order by 1, 3, 4;
+  ```
+
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |
@@ -545,7 +567,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.
 - **Sistema contábil:** `core.conectar` só registra a configuração; a leitura de tarefas é do conector (BE-E4A).
-- **Nuvem:** aplicar a migração e definir `HEILD_SEGREDO_EXTENSAO` no HEILD-BACKEND. A restrição de não sobreposição **faz a migração falhar** se o banco já tiver hora em dobro: antes, conferir que esta consulta volta vazia e, se não, acertar as linhas com o dono.
+- **Nuvem:** aplicar a `20261223200000` (consulta acima) e definir `HEILD_SEGREDO_EXTENSAO` no HEILD-BACKEND. Em outro banco (HEILD-PROD), a restrição de não sobreposição **faz a migração do Timesheet falhar** se ele já tiver hora em dobro: antes, conferir que esta consulta volta vazia e, se não, acertar as linhas com o dono.
 
   A versão de **antes** da migração (a coluna `derivacao` nasce nela):
 
