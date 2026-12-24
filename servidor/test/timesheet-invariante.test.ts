@@ -12,6 +12,11 @@ import { derivar, sinais } from './timesheet-ajuda.ts'
  * banco vêm só as horas gravadas e o que a tela mostraria (as perguntas abertas); o que já foi
  * perguntado só torna o modelo mais exigente (o teto do dia deixa de desculpar).
  *
+ * As rodadas do padrão acusam os quatro defeitos que já passaram por aqui, cada um em várias delas:
+ * fechar pergunta sem conferir a sessão; recalculado que não solta a chave; confirmado em parte que
+ * fecha o intervalo inteiro também fora do "sem registro"; e resposta sem conferir o período lido.
+ * Quem mudar o sorteio confere de novo, repondo cada um.
+ *
  * A semente é fixa. Para repetir uma falha: `SEMENTE_INVARIANTE=<n> RODADAS_INVARIANTE=1`.
  */
 
@@ -228,6 +233,7 @@ function sorteio(semente: number) {
 }
 
 const feitos = new Map<string, number>()
+const contar = (nome: string) => void feitos.set(nome, (feitos.get(nome) ?? 0) + 1)
 
 async function rodada(semente: number) {
   await limpar()
@@ -242,7 +248,7 @@ async function rodada(semente: number) {
     const de = 7 * 60 + 30 + 5 * r.ate(120)
     return { dia: r.um(DIAS), de, ate: Math.min(de + 5 * (1 + r.ate(18)), 18 * 60 + 30) }
   }
-  const parte = (t: Trecho) => ({ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'Apuração', inicio: iso(t.dia, t.de), fim: iso(t.dia, t.ate), setor_id: 'fiscal' })
+  const parte = (t: Trecho) => ({ cliente_id: 'c5', atividade_id: 'FIS-002', rotulo: 'Apuração', inicio: iso(t.dia, t.de), fim: iso(t.dia, t.ate) })
   /** Um pedaço do intervalo (ou ele todo). */
   const pedaco = (t: Trecho): Trecho => {
     if (r.sim(0.5) || t.ate - t.de < 10) return t
@@ -300,6 +306,33 @@ async function rodada(semente: number) {
       },
     ],
     [
+      // Uma tarde no portal: é o item com pista que depois se confirma em parte.
+      'portal',
+      3,
+      async () => {
+        const t = faixa()
+        t.ate = Math.min(t.de + 5 * (6 + r.ate(18)), 18 * 60 + 30)
+        const portal = r.um(['eCAC', 'SEFAZ'])
+        await sinais(ESC, PESSOA, iso(t.dia, t.de), iso(t.dia, t.ate - 1), { fonte: 'extensao', tela: null, portal, cliente_id: r.sim(0.5) ? 'c5' : null, metodo: 'url' })
+        return `${t.dia} ${hm(t.de)}-${hm(t.ate)} ${portal}`
+      },
+    ],
+    [
+      'confirmar parte com pista',
+      4,
+      async (f, resp) => {
+        const i = r.um(f.itens.filter((x) => aberta(x) && x.tipo !== 'buraco' && x.ate - x.de >= 20))
+        if (!i) return null
+        // Dez minutos no começo, no meio ou no fim.
+        const de = r.um([i.de, i.de + 5 * Math.floor((i.ate - i.de - 10) / 10), i.ate - 10])
+        const t = { dia: i.dia, de, ate: de + 10 }
+        const s = await usar(pessoa, 'timesheet.confirmar', { item_id: i.id, periodo: i.periodo, partes: [parte(t)], sobreposicao: 'manter' })
+        if (s === 200) respondeuItem(resp, i)
+        if (s === 200 && i.tipo === 'portal') contar('portal em parte')
+        return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} em ${hm(t.de)}-${hm(t.ate)} → ${s}`
+      },
+    ],
+    [
       'lancar',
       2,
       async () => {
@@ -316,8 +349,9 @@ async function rodada(semente: number) {
         if (!i) return null
         const t = pedaco(i)
         const porSugestao = i.sugerido && r.sim(0.4)
-        const s = await usar(pessoa, 'timesheet.confirmar', { item_id: i.id, periodo: i.periodo, ...(porSugestao ? {} : { partes: [parte(t)] }) })
+        const s = await usar(pessoa, 'timesheet.confirmar', { item_id: i.id, periodo: i.periodo, sobreposicao: 'manter', ...(porSugestao ? {} : { partes: [parte(t)] }) })
         if (s === 200) respondeuItem(resp, i)
+        if (s === 200 && !porSugestao) contar('item em partes')
         return `${i.tipo} ${i.dia} ${hm(i.de)}-${hm(i.ate)} ${porSugestao ? 'pela sugestão' : `em ${hm(t.de)}-${hm(t.ate)}`} → ${s}`
       },
     ],
@@ -337,7 +371,7 @@ async function rodada(semente: number) {
       async (f, resp) => {
         const escolhidos = f.itens.filter((i) => aberta(i) && i.sugerido && (i.situacao === 'marcado' || r.sim(0.5)))
         if (!escolhidos.length) return null
-        const res = await ferramenta(app, pessoa, 'timesheet.confirmar_lote', { item_ids: escolhidos.map((i) => i.id), periodos: Object.fromEntries(escolhidos.map((i) => [i.id, i.periodo])) })
+        const res = await ferramenta(app, pessoa, 'timesheet.confirmar_lote', { item_ids: escolhidos.map((i) => i.id), periodos: Object.fromEntries(escolhidos.map((i) => [i.id, i.periodo])), sobreposicao: 'manter' })
         expect(res.status, `semente ${semente}: lote → ${JSON.stringify(res.corpo)}`).toBe(200)
         feitos.set('timesheet.confirmar_lote', (feitos.get('timesheet.confirmar_lote') ?? 0) + 1)
         const dentro = new Set<string>(res.corpo.dados.confirmados)
@@ -369,12 +403,15 @@ async function rodada(semente: number) {
       3,
       async (f, resp) => {
         // O item como a tela o mostrava antes, respondido agora.
-        const lido = r.um(vistos.filter((v) => f.itens.some((i) => i.id === v.id && aberta(i))))
+        const abertos = vistos.filter((v) => f.itens.some((i) => i.id === v.id && aberta(i)))
+        // Quase sempre uma leitura que já não vale, quando há: é a recusa que se quer ver.
+        const velhos = abertos.filter((v) => f.itens.some((i) => i.id === v.id && (i.periodo.inicio !== v.periodo.inicio || i.periodo.fim !== v.periodo.fim)))
+        const lido = r.um(velhos.length && r.sim(0.8) ? velhos : abertos)
         if (!lido) return null
         const agora = f.itens.find((i) => i.id === lido.id)!
         const mudou = lido.periodo.inicio !== agora.periodo.inicio || lido.periodo.fim !== agora.periodo.fim
         const descarte = r.sim(0.5)
-        const s = await usar(pessoa, descarte ? 'timesheet.descartar' : 'timesheet.confirmar', { item_id: lido.id, periodo: lido.periodo, ...(descarte ? {} : { partes: [parte(lido)] }) })
+        const s = await usar(pessoa, descarte ? 'timesheet.descartar' : 'timesheet.confirmar', { item_id: lido.id, periodo: lido.periodo, ...(descarte ? {} : { partes: [parte(lido)], sobreposicao: 'manter' }) })
         if (mudou) {
           expect(s, `semente ${semente}: resposta de tela velha aceita (lido ${hm(lido.de)}-${hm(lido.ate)}, agora ${hm(agora.de)}-${hm(agora.ate)})`).toBe(422)
           feitos.set('recusa de tela velha', (feitos.get('recusa de tela velha') ?? 0) + 1)
@@ -506,7 +543,8 @@ describe('o invariante das perguntas, em ordens sorteadas', () => {
       // O sorteio passou por cada caminho (sem isso o teste poderia não testar nada).
       if (RODADAS < 30) return
       for (const nome of ['lancar', 'confirmar', 'confirmar_lote', 'marcar', 'descartar', 'contestar', 'decidir_contestacao', 'nao_era_esta', 'lancamento.editar', 'revisar_anomalia']) expect(feitos.get(`timesheet.${nome}`) ?? 0, nome).toBeGreaterThan(0)
-      expect(feitos.get('recusa de tela velha') ?? 0, 'recusa de tela velha').toBeGreaterThan(0)
+      // Passo que só colhe recusa não testa nada: o que os defeitos abaixo atravessam precisa ter sido aceito.
+      for (const nome of ['item em partes', 'portal em parte', 'recusa de tela velha']) expect(feitos.get(nome) ?? 0, nome).toBeGreaterThan(0)
     },
     Math.max(600_000, RODADAS * 2_000),
   )
