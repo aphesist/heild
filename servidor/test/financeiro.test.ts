@@ -643,7 +643,7 @@ describe('régua', () => {
         await modo(pilotos)
         await andarRegua(base, { escritorio_id: ESC })
       }
-      expect(await passo(c.id)).toMatchObject({ situacao: 'avisado', cartao_id: null, mensagem_id: null })
+      expect(await passo(c.id)).toMatchObject({ situacao: 'a_escrever', cartao_id: null, mensagem_id: null })
       expect((await aviso_(c.numero)).map((x) => x.corpo).join()).toContain('escreva ao cliente pela conversa')
       // O aviso formal continua valendo: quem o aprova sabe que tem de entregá-lo, e nada entra na conversa.
       await adm`update cobranca set vencimento = '2026-10-05' where escritorio_id = ${ESC} and id = ${c.id}`
@@ -651,7 +651,22 @@ describe('régua', () => {
       expect(formal.status, JSON.stringify(formal.corpo)).toBe(202)
       expect((await um(adm`select resumo_humano from cartao_aprovacao where escritorio_id = ${ESC} and id = ${formal.corpo.cartao_id}`)).resumo_humano).toContain('quem aprova entrega pela conversa')
       ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: formal.corpo.cartao_id, decisao: 'aprovado' }))
-      expect((await um(adm`select aviso_formal_em from cobranca where escritorio_id = ${ESC} and id = ${c.id}`)).aviso_formal_em).not.toBeNull()
+      // Aprovado não é entregue: sem a entrega, não há outro aviso nem pausa parcial.
+      const quando = async () => (await um(adm`select aviso_formal_em from cobranca where escritorio_id = ${ESC} and id = ${c.id}`)).aviso_formal_em
+      expect(await quando()).toBeNull()
+      for (const medida of ['aviso_formal', 'pausa_parcial']) expect((await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida })).status, medida).toBe(422)
+      // Nem a régua propõe em cima dele: avisa que falta entregar.
+      await adm`update politica_financeira set regua = ${adm.json([{ id: 'crm-pausa', dias: 45, canal: 'whatsapp', tom: 'pausa', texto: 'x', quem: 'administrador', ativo: true }])} where escritorio_id = ${ESC}`
+      await andarRegua(base, { escritorio_id: ESC })
+      expect(await adm`select id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} and passo = 'crm-pausa'`).toEqual([])
+      expect(await adm`select id from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-formal-${c.id}-%`}`).toHaveLength(1)
+      const lista = async () => ok(await f(fabia, 'cobranca.obter', { cobranca_id: c.id })).lembretes_a_escrever as Record<string, any>[]
+      const entrega = (await lista()).find((x) => x.tipo === 'aviso_formal')!
+      expect(entrega.texto).toContain('Aviso formal de débito')
+      ok(await f(fabia, 'cobranca.resolver_lembrete', { cobranca_id: c.id, passo_id: entrega.passo_id, desfecho: 'escrito' }))
+      expect(await quando()).not.toBeNull()
+      // O lembrete é outro ato: continua por escrever.
+      expect((await lista()).map((x) => x.tipo)).toEqual(['lembrete'])
       expect((await um(adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)).n).toBe(antes)
     } finally {
       await adm`update conversa set canal_id = null where escritorio_id = ${ESC} and id = ${cv!.id}`
@@ -659,6 +674,68 @@ describe('régua', () => {
       await adm`update escritorio set configuracao = ${configuracao ? adm.json(configuracao) : null} where id = ${ESC}`
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
       await adm`update cobranca set situacao = 'cancelada', motivo = 'Fim do teste' where escritorio_id = ${ESC} and id in (select cobranca_id from passo_regua where escritorio_id = ${ESC} and passo = 'crm')`
+    }
+  })
+  it('cliente só com WhatsApp: três passos da régua, nenhum conta como enviado, um aviso por passo, e nada se perde', async () => {
+    const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
+    const { configuracao } = await um(adm`select configuracao from escritorio where id = ${ESC}`)
+    const naHora = async (d: string) => {
+      definirRelogio(() => new Date(`${d}T15:00:00Z`))
+      try {
+        return await andarRegua(base, { escritorio_id: ESC })
+      } finally {
+        definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
+      }
+    }
+    await zerarCreditos()
+    await adm`update politica_financeira set regua = ${adm.json([0, 3, 7].map((dias) => ({ id: `w${dias}`, dias, canal: 'whatsapp', tom: 'cordial', texto: `Oi, {{contato}}: passo ${dias}`, quem: 'automatico', ativo: true })))} where escritorio_id = ${ESC}`
+    await adm`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${adm.json({ envio_ao_cliente: { cobranca_honorarios: 'automatico' }, envio_pilotos: ['c2'] })} where id = ${ESC}`
+    await adm`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setores_atendidos, conectado_em) values (${ESC}, 'canal-w', 'whatsapp_web', 'Financeiro', '554133330078', 'sessao-w', 'conectado', '{gestao_atendimento}', now())`
+    const antigas = await adm`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c2' and arquivado_em is null and canal_id is null`
+    await adm`update conversa set canal_id = 'canal-w' where escritorio_id = ${ESC} and id = any(${antigas.map((x) => x.id)})`
+    const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-11-23' })
+    const passos = () => adm`select id, passo, situacao, mensagem_id, extras->>'texto' as texto from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id} order by dias`
+    const ler = async () => ok(await f(fabia, 'cobranca.obter', { cobranca_id: c.id }))
+    const naLista = async () => (ok(await f(fabia, 'cobranca.listar', { cliente_id: 'c2', limite: 100 })).itens as Record<string, any>[]).find((x) => x.id === c.id)!.lembretes_a_escrever as Record<string, any>[]
+    const mensagens = async () => (await um(adm`select count(*)::int as n from mensagem where escritorio_id = ${ESC}`)).n
+    const antes = await mensagens()
+    try {
+      for (const d of ['2026-11-23', '2026-11-26', '2026-11-30', '2026-11-30']) await naHora(d)
+      const ps = await passos()
+      expect(ps.map((p) => [p.passo, p.situacao, p.mensagem_id])).toEqual(['w0', 'w3', 'w7'].map((p) => [p, 'a_escrever', null]))
+      expect(await mensagens()).toBe(antes)
+      // Um aviso à gestão por passo, e só um.
+      for (const p of ps) {
+        const avisos = await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-${p.id}%`}`
+        expect(avisos.map((x) => x.corpo.includes('escreva ao cliente pela conversa')), p.passo).toEqual([true])
+      }
+      // O texto de cada passo fica guardado, e a cobrança o mostra pronto, com o boleto de agora.
+      expect(ps.every((p) => /passo \d/.test(p.texto))).toBe(true)
+      expect((await naLista()).map((x) => x.dias_do_passo)).toEqual([7, 3, 0])
+      const cheia = await ler()
+      expect(cheia.lembretes_a_escrever[0].texto).toContain('Boleto: 00190')
+      expect(JSON.stringify(cheia.historico)).not.toContain('mensagem enviada')
+
+      const resolver = (t: string, passo_id: string, mais: Record<string, unknown>) => f(t, 'cobranca.resolver_lembrete', { cobranca_id: c.id, passo_id, ...mais })
+      expect((await resolver(fabia, ps[0]!.id, { desfecho: 'dispensado' })).status).toBe(422)
+      ok(await resolver(fabia, ps[0]!.id, { desfecho: 'dispensado', motivo: 'Falei por telefone' }))
+      expect((await resolver(fabia, ps[0]!.id, { desfecho: 'escrito' })).corpo.codigo).toBe('JA_DECIDIDO')
+      // Pausada, não se manda escrever; tirada a pausa, volta.
+      await adm`update cobranca set regua_pausada_ate = '2026-12-31' where escritorio_id = ${ESC} and id = ${c.id}`
+      expect(await naLista()).toEqual([])
+      await adm`update cobranca set regua_pausada_ate = null where escritorio_id = ${ESC} and id = ${c.id}`
+      expect(await naLista()).toHaveLength(2)
+      // Escrito o último, o anterior não se deve mais, e não conta como escrito.
+      ok(await resolver(fabia, ps[2]!.id, { desfecho: 'escrito' }))
+      expect((await passos()).map((p) => p.situacao)).toEqual(['dispensado', 'dispensado', 'escrito'])
+      expect(await naLista()).toEqual([])
+      expect(await mensagens()).toBe(antes)
+    } finally {
+      await adm`update conversa set canal_id = null where escritorio_id = ${ESC} and canal_id = 'canal-w'`
+      await adm`delete from canal where escritorio_id = ${ESC} and id = 'canal-w'`
+      await adm`update escritorio set configuracao = ${configuracao ? adm.json(configuracao) : null} where id = ${ESC}`
+      await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
+      await adm`update cobranca set situacao = 'cancelada', motivo = 'Fim do teste' where escritorio_id = ${ESC} and id = ${c.id}`
     }
   })
   it('pagou: o cartão da régua cai sozinho', async () => {

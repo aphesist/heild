@@ -1205,6 +1205,11 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   const adms = cfg.aprovadores.filter((a) => a.papel === 'administrador').map((a) => a.id)
   const pausar = p.quem === 'administrador' && p.tom === 'pausa' && !!c.aviso_formal_em
   if (!cfg.aprovadores.length || (p.quem === 'administrador' && (!adms.length || (!pausar && !!c.aviso_formal_em)))) return 0
+  // O aviso formal aprovado e ainda não entregue não conta como dado: nem outro se pede, nem a pausa parcial se propõe em cima dele.
+  if (p.quem === 'administrador' && !c.aviso_formal_em && (await tx`select 1 from passo_regua where cobranca_id = ${c.id} and situacao = 'a_escrever' and extras->>'tipo' = 'aviso_formal' limit 1`).length) {
+    await avisar(tx, esc, { id: `fin-regua-formal-${c.id}-${p.id}`, cliente_id: c.cliente_id, titulo: 'Aviso formal aprovado e ainda não entregue', corpo: `${c.cliente_nome}, ${c.numero}: entregue o aviso formal ao cliente e registre, ou dispense. A pausa parcial só vem depois dele.`, acao: { modulo: 'financeiro', cobranca_id: c.id } })
+    return 0
+  }
   // Quem tem crédito aqui não é cobrado: a régua espera uma pessoa abater ou devolver, e avisa uma vez por cobrança.
   const credito = creditoLivre(await tx`select situacao, excedente, valor, credito_retido, cliente_id, talvez_igual_a, arquivado_em from recebimento where cliente_id = ${c.cliente_id} and arquivado_em is null and situacao in ('confirmado','nao_localizado')`)
   if (credito > 0) {
@@ -1248,16 +1253,17 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   // Sozinha, só para os clientes-piloto: para os outros, vale o cartão.
   const daCategoria = await modoDeEnvioPara(tx, CATEGORIA_COBRANCA, c.cliente_id)
   const modo = p.quem === 'gestor' && daCategoria === 'automatico' ? 'cartao' : daCategoria
-  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : cv.canal_id || !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
+  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : cv.canal_id || !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'a_escrever' : null
+  const [pessoa] = cv?.pessoa_id ? await tx`select nome from pessoa where id = ${cv.pessoa_id}` : []
+  const texto = textoDoPasso({ texto: p.texto, contato: String(pessoa?.nome ?? c.cliente_nome).split(' ')[0]!, competencia: c.competencia, vencimento })
   if (parado) {
     const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : cv!.canal_id ? `a conversa dele é por ${CANAL_DO_CRM.replace(/\.$/, '')}` : 'ainda não há boleto nem Pix emitido'
-    await contar(parado)
+    // O cliente não foi avisado: o passo guarda o texto, e a cobrança o mostra até alguém escrever ou dispensar.
+    await contar(parado, parado === 'a_escrever' ? { extras: { tipo: 'lembrete', texto, porque } } : {})
     await aviso(`Lembrete de cobrança não enviado a ${c.cliente_nome}`, `${c.numero}: ${porque}.`)
     await registrar(`sem envio: ${porque}`)
     return 1
   }
-  const [pessoa] = cv!.pessoa_id ? await tx`select nome from pessoa where id = ${cv!.pessoa_id}` : []
-  const texto = textoDoPasso({ texto: p.texto, contato: String(pessoa?.nome ?? c.cliente_nome).split(' ')[0]!, competencia: c.competencia, vencimento })
   if (modo === 'cartao') {
     // O cartão mostra a mensagem com o boleto e o Pix de agora; se uma 2ª via os trocar antes da decisão, nasce outro cartão.
     const cartao = await pedirCartao('cobranca.enviar_lembrete', { cobranca_id: c.id, passo_id: passo.id, texto })

@@ -766,6 +766,31 @@ export const cobrancas = {
     return { id: m.id }
   },
 
+  /** O que a régua não pôde enviar (`a_escrever`): uma pessoa escreveu, ou dispensou. É registro: nada sai daqui. */
+  resolverLembrete(e: E<'cobranca.resolver_lembrete'>) {
+    const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
+    exigirGestao(c, 'Registrar o lembrete escrito por uma pessoa')
+    const passo = exigirLinha('passo_regua', e.passo_id, 'o passo da régua')
+    if (passo.cobranca_id !== c.id) recusar('O passo é de outra cobrança.')
+    if (passo.situacao !== 'a_escrever') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
+    const escrito = e.desfecho === 'escrito'
+    if (!escrito && !e.motivo) recusar('Diga por que o lembrete foi dispensado.')
+    const formal = passo.extras?.tipo === 'aviso_formal'
+    const nome = formal ? 'Aviso formal' : `Lembrete da régua (${passo.passo})`
+    const feito = (p: Reg, situacao: string, motivo?: string): [string, Reg] => ['passo_regua', { ...p, situacao, extras: { ...p.extras, resolvido: { em: agora().toISOString(), por: pessoaAtual(), ...(motivo ? { motivo } : {}) } } }]
+    // Quem escreveu o lembrete de hoje não deve mais os anteriores: ficam dispensados, e não contados como escritos. O aviso formal é outro ato.
+    const antes = escrito && !formal ? banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.id !== passo.id && p.situacao === 'a_escrever' && p.extras?.tipo !== 'aviso_formal' && p.dias < passo.dias) : []
+    gravar(
+      [
+        feito(passo, e.desfecho, e.motivo),
+        ...antes.map((p) => feito(p, 'dispensado', 'Coberto pelo lembrete escrito depois')),
+        ['cobranca', { ...c, ...(escrito && formal ? { aviso_formal_em: hoje() } : {}), historico: historico(c, `${nome} ${escrito ? 'escrito ao cliente' : 'dispensado'} por ${quem()}${e.motivo ? `: ${e.motivo}` : ''}`) }],
+      ],
+      { nome: 'cobranca.resolver_lembrete', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} registrou em ${c.numero}: ${nome.toLowerCase()} ${escrito ? 'escrito ao cliente' : 'dispensado'}`, dados: { passo_id: passo.id, desfecho: e.desfecho, cobertos: antes.length } },
+    )
+    return { id: c.id }
+  },
+
   /** Aviso formal (D+30) e pausa parcial (D+45): só o Administrador, sempre com cartão. */
   suspender(e: E<'suspensao.aplicar'>) {
     const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
@@ -775,6 +800,7 @@ export const cobrancas = {
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
+    if (!pausa && banco().lerPor('passo_regua', 'cobranca_id', c.id).some((p) => p.situacao === 'a_escrever' && p.extras?.tipo === 'aviso_formal')) recusar('O aviso formal já foi aprovado e espera ser entregue ao cliente: registre a entrega, ou dispense.', 'JA_DECIDIDO')
     // O aviso formal vai na conversa do cliente; sem conversa, ou com ela num canal do CRM, quem aprovou entrega por outro meio.
     const achada = pausa ? undefined : conversaDe(c.cliente_id)
     const cv = achada?.canal_id ? undefined : achada
@@ -785,7 +811,11 @@ export const cobrancas = {
     if (!pausa) exigirOLido('suspensao.aplicar', envio)
     const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
     const m = cv ? mensagemAoCliente(cv, c, aviso) : null
-    gravar([...(m ? [['mensagem', m] as [string, Reg]] : []), ['cobranca', { ...c, [pausa ? 'pausa_parcial_em' : 'aviso_formal_em']: hoje(), historico: historico(c, pausa ? 'Pausa parcial aplicada: obrigações, prazos, guias e documentos devidos continuam' : 'Aviso formal aprovado') }], ...passos.map((p) => ['passo_regua', { ...p, situacao: 'enviado' }] as [string, Reg])], { nome: `suspensao.${e.medida}`, ferramenta: 'suspensao.aplicar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} aprovou ${pausa ? 'a pausa parcial' : 'o aviso formal'} por ${c.numero}`, dados: { nunca_pausa: ['obrigação', 'prazo legal', 'guia', 'documento devido'], ...(pausa ? {} : { enviado_na_conversa: !!m }), ...x } })
+    // Aprovado não é entregue: sem a mensagem, o aviso espera uma pessoa, e a data dele (que libera a pausa parcial) só entra na entrega.
+    const porEntregar = { tipo: 'aviso_formal', texto: aviso, porque: achada ? 'a conversa dele é por WhatsApp ou e-mail' : 'o cliente não tem conversa no CRM' }
+    const alvo = passos.length || pausa || m ? passos : [((id) => ({ id, cobranca_id: c.id, cliente_id: c.cliente_id, passo: `aviso_formal:${id}`, dias: diasEntre(dia(c.vencimento), hoje()), vencimento: dia(c.vencimento) }))(novoId('pr'))]
+    const dados = alvo.map((p: Reg) => ['passo_regua', pausa || m ? { ...p, situacao: 'enviado' } : { ...p, situacao: 'a_escrever', extras: porEntregar }] as [string, Reg])
+    gravar([...(m ? [['mensagem', m] as [string, Reg]] : []), ['cobranca', { ...c, ...(pausa ? { pausa_parcial_em: hoje() } : m ? { aviso_formal_em: hoje() } : {}), historico: historico(c, pausa ? 'Pausa parcial aplicada: obrigações, prazos, guias e documentos devidos continuam' : m ? 'Aviso formal aprovado e enviado' : 'Aviso formal aprovado: falta uma pessoa entregar ao cliente') }], ...dados], { nome: `suspensao.${e.medida}`, ferramenta: 'suspensao.aplicar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} aprovou ${pausa ? 'a pausa parcial' : 'o aviso formal'} por ${c.numero}`, dados: { nunca_pausa: ['obrigação', 'prazo legal', 'guia', 'documento devido'], ...(pausa ? {} : { enviado_na_conversa: !!m }), ...x } })
     return { id: c.id }
   },
 }

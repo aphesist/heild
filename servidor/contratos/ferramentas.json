@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4fd545fb8882d27e",
+  "catalogo_hash": "7052313b3b997738",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -4234,6 +4234,68 @@
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_resolver_lembrete",
+      "nome": "cobranca.resolver_lembrete",
+      "description": "Registra que uma pessoa escreveu ao cliente o lembrete ou o aviso formal que a régua não pôde enviar, ou o dispensa com motivo. Não envia nada. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "passo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "desfecho": {
+            "type": "string",
+            "enum": [
+              "escrito",
+              "dispensado"
+            ],
+            "description": "`escrito`: uma pessoa já escreveu ao cliente. `dispensado`: não vai ser escrito, e o motivo é obrigatório."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "passo_id",
+          "desfecho"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "NEGADO",

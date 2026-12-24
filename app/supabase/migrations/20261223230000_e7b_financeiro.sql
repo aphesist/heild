@@ -225,7 +225,9 @@ create table public.passo_regua (
   passo text not null,
   dias integer not null,
   vencimento date not null,
-  situacao text not null check (situacao in ('enviado','cartao','avisado','sem_conversa','desligado','recusado','cancelado','expirado')),
+  -- `enviado` saiu ao cliente pela régua. `avisado` é o passo que só avisa a gestão. `a_escrever`: a gestão foi avisada, o cliente não;
+  -- uma pessoa escreve (`escrito`) ou dispensa (`dispensado`). O texto que devia sair fica em `extras`.
+  situacao text not null check (situacao in ('enviado','cartao','avisado','a_escrever','escrito','dispensado','sem_conversa','desligado','recusado','cancelado','expirado')),
   cartao_id text,
   mensagem_id text,
   primary key (escritorio_id, id)
