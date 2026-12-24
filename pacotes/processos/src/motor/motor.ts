@@ -28,7 +28,7 @@ import type { PortaEventos } from '../eventos.ts'
 import { FILAS, PUBLIQUE, enfileirar } from '../fila.ts'
 import { estimar, centavosDe, modeloPara, type ConfigModelos, type FornecedorModelo } from '../operarios/fornecedor.ts'
 import { ErroOrcamento, acertar, reservar } from '../operarios/orcamento.ts'
-import { avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
+import { APROVACAO_A_CONFERIR, avisarAprovacaoAConferir, avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
 import { rodarValidadores, validador, type ResultadoNomeado } from '../validadores/registro.ts'
 import type { CartaoVisual, Estado, InfoExecucao, Passo, Procedimento, ResumoParaIntegrante } from './definicao.ts'
 import { modoDeEnvioPara } from './envio.ts'
@@ -306,6 +306,9 @@ const mesmoRecibo = (antes: Record<string, unknown>, agora: Record<string, unkno
 /** A pessoa disse que não chegou, e o cartão não vale mais: a chave se solta, e o ato pede aprovação nova. */
 const dadoComoNaoSaido = (motivo: ErroRegra, con: Conector | undefined, perguntado: Date | null) =>
   new ErroRegra(motivo.codigo, `${semPedirDeNovo(motivo.message)} O envio anterior conta como não enviado, pela palavra de quem retomou${perguntado && con ? `; o órgão, perguntado em ${quando(perguntado)}, também não o mostrou` : ''}. Peça de novo.`)
+
+/** O ato deste passo está registrado, e o selo da aprovação dele não confere mais. */
+const aConferir = (s: Estado, passo: string | undefined) => Boolean(passo && (s.saidas[passo] as { aprovacao_a_conferir?: boolean } | undefined)?.aprovacao_a_conferir)
 
 /**
  * O que se sabe deste pedido quando a chave já está confirmada: se um envio dele, além do registrado, também foi aceito,
@@ -723,7 +726,7 @@ export class Motor {
             if (aprovacao_id) await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao!, s)
             const r = await passo.executar(s, { tx, ctx, enfileirar: (f, d, o) => enfileirar(this.d.boss, tx, f, d, o) })
             const evento_id = await this.d.eventos.gravar(tx, ctx, {
-              nome: passo.ferramenta, ferramenta: passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto: r.texto_evento,
+              nome: passo.ferramenta, ferramenta: passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto: aConferir(s, passo.registra) ? `${r.texto_evento}; ${APROVACAO_A_CONFERIR}` : r.texto_evento,
               cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, aprovacao_id, causado_por_evento_id: ex.causado_por_evento_id,
             })
             await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, r.dados, { evento_id })
@@ -824,11 +827,11 @@ export class Motor {
             await tx`update execucao set estado = 'concluida', saida = ${tx.json(v.data as never)}, concluida_em = now(), passo_nome = ${passo.nome} where id = ${ex.id}`
             const ctx = await this.contextoDoRegistro(tx, ex)
             await this.d.eventos.gravar(tx, ctx, {
-              nome: 'execucao.concluir', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'ok', texto: `${p.nome} concluído`,
+              nome: 'execucao.concluir', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'ok', texto: `${p.nome} concluído${this.algumAConferir(p, s) ? `; ${APROVACAO_A_CONFERIR}` : ''}`,
               cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, causado_por_evento_id: ex.causado_por_evento_id,
               custo: await this.custoDe(tx, ex.id),
             })
-            const resumo = passo.acordar?.(s) ?? null
+            const resumo = this.resumir(p, passo, s)
             if (resumo || ex.origem === 'chat') await this.acordarIntegrante(tx, ex, 'concluida', resumo ?? { titulo: `${p.nome} concluído` })
             await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
             return
@@ -1480,7 +1483,7 @@ export class Motor {
     const s = await this.estado(tx, ex, p)
     const este_envio = desteEnvio({ ...ex, contexto: agora!.contexto }, !(s.saidas[externo.nome] as { ja_feito?: boolean }).ja_feito)
     const contam = [externo, ...p.passos.filter((x) => x.tipo === 'efeito' && x.registra === externo.nome)].map((x) => x.nome)
-    const resumo = fim.acordar({ ...s, saidas: { ...s.saidas, ...Object.fromEntries(contam.filter((n) => s.saidas[n]).map((n) => [n, { ...(s.saidas[n] as object), este_envio }])) } })
+    const resumo = this.resumir(p, fim, { ...s, saidas: { ...s.saidas, ...Object.fromEntries(contam.filter((n) => s.saidas[n]).map((n) => [n, { ...(s.saidas[n] as object), este_envio }])) } })
     const [ultimo] = await tx`select resumo - 'estado' as resumo from item_fila where execucao_id = ${ex.id} and tipo = 'execucao_concluida' order by enfileirado_em desc limit 1`
     if (resumo && hashDe(ultimo?.resumo ?? null) !== hashDe(resumo)) await this.acordarIntegrante(tx, ex, 'concluida', resumo)
   }
@@ -1675,14 +1678,16 @@ export class Motor {
       }
       const quem = r.achado ? await donoDoQueChegou(tx, { resposta: r.resposta, controle: c, eu: e.eu, marca: e.passo.marca }) : { dono: e.eu }
       // O que chegou fica registrado como de quem enviou, e ninguém ganha recibo do que não enviou.
-      const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null }
+      // O que se registra em nome de um pedido leva junto se a aprovação dele ainda se garante: a chave que a assinou pode ter sido retirada.
+      const a_conferir = quem.dono !== null && (await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: quem.dono.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado) }))
+      const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}), ...(a_conferir ? { aprovacao_a_conferir: true } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null }
       const { execucao_id, cartao_id, argumentos_hash } = quem.dono ?? e.eu
       await tx`update efeito_externo set estado = 'confirmado', resultado = ${tx.json(guardado as never)}, execucao_id = ${execucao_id}, cartao_id = ${cartao_id}, argumentos_hash = ${argumentos_hash} where chave = ${e.chave}`
       if (ef!.execucao_id !== ex.id) estava = ef!.execucao_id as string
       if (!quem.dono) await this.avisarSemAutor(tx, ex, e, c, r)
       const meu = quem.dono !== null && mesmoEnvio(quem.dono, e.eu)
       // O ato foi feito: o evento dele se grava mesmo que o pedido tenha parado.
-      const evento_id = meu ? await this.registrarAto(tx, ex, e) : null
+      const evento_id = meu ? await this.registrarAto(tx, ex, e, a_conferir ? { texto: `${e.passo.ferramenta}: registrado ${r.achado ? 'por consulta ao órgão' : 'com a resposta do órgão'}; ${APROVACAO_A_CONFERIR}` } : {}) : null
       if (meu && !r.achado) await this.anotarEnvio(tx, ex.id, e.posse, { situacao: 'registrado', recibo: numeroDe(r.resultado) })
       // O órgão respondeu depois de o pedido parar: ele volta sozinho, relê o envio confirmado e registra a entrega.
       if (['falhou', 'parcial'].includes(ex.estado) && ex.passo_atual === job.ordem) {
@@ -2038,6 +2043,21 @@ export class Motor {
   private async custoDe(tx: Tx, execucao_id: string) {
     const [r] = await tx`select coalesce(sum(centavos), 0)::float8 as centavos, count(*)::int as chamadas from chamada_modelo where execucao_id = ${execucao_id}`
     return r
+  }
+
+  private algumAConferir(p: Procedimento, s: Estado) {
+    return p.passos.some((x) => x.tipo === 'externo' && aConferir(s, x.nome))
+  }
+
+  /** O que o integrante conta da conclusão. O ato cuja aprovação não se garante nunca é contado como um aprovado comum. */
+  private resumir(p: Procedimento, passo: Extract<Passo, { tipo: 'concluir' }>, s: Estado): ResumoParaIntegrante | null {
+    const resumo = passo.acordar?.(s) ?? null
+    if (!this.algumAConferir(p, s)) return resumo
+    const r = resumo ?? { titulo: `${p.nome} concluído` }
+    return {
+      ...r, titulo: `${r.titulo}, com a aprovação a conferir`, dados: { ...r.dados, aprovacao_a_conferir: true },
+      cartoes: [{ tipo: 'aviso', titulo: 'A aprovação precisa ser conferida', texto: 'O ato está no órgão, e o selo da aprovação não confere com nenhuma chave em uso. A administração foi avisada, para conferir se a aprovação foi legítima.' }, ...(r.cartoes ?? [])],
+    }
   }
 
   /** O integrante só é acordado com `execucao_concluida` quando há algo a dizer (AGENTICO 12, encaixe 7). */

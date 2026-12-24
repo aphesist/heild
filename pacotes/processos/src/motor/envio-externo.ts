@@ -76,7 +76,7 @@ export class ErroAindaSaindo extends Error {
 }
 
 /** Os campos com que o conector fala com o motor; só ficam no resultado do passo que os declara no esquema. */
-const DO_MOTOR = new Set(['envio', 'marca', 'repetido'])
+const DO_MOTOR = new Set(['envio', 'marca', 'repetido', 'aprovacao_a_conferir'])
 export const semOsDoMotor = (r: Record<string, unknown>, declarados: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !DO_MOTOR.has(k) || Object.hasOwn(declarados, k)))
 
 /**

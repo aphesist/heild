@@ -1,6 +1,7 @@
 import type { Tx } from './banco.ts'
 import { carregarPerfil } from './contexto.ts'
 import { autorizarPerfil, type Alvo, type Ferramenta } from './dominio.ts'
+import { colunasDaDecisao, decisaoAssinada, type ChavesDoSelo, type DecisaoDoCartao } from './selo.ts'
 
 /** Só quem hoje tem a conta ativa e alcança o assunto: um aviso leva o nome do cliente. */
 export async function quemAindaAlcanca(tx: Tx, ids: (string | null | undefined)[], f: Ferramenta, alvo: Alvo): Promise<string[]> {
@@ -34,4 +35,25 @@ export async function avisarPessoas(tx: Tx, a: { escritorio_id: string; id: stri
     insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
     values (${a.escritorio_id}, ${a.id}, 'usuario', ${a.para}, ${a.cliente_id}, (select id from setor where codigo = ${a.setor} limit 1), ${a.categoria ?? 'sistema'}, 'alta', ${a.titulo}, ${a.corpo}, ${a.acao ? tx.json(a.acao as never) : null}, 'sistema', ${new Date().toISOString()})
     on conflict (escritorio_id, id) do nothing`
+}
+
+/** O que se diz de um ato registrado cuja aprovação não confere. A causa não se sabe: a chave saiu de uso, ou o cartão mudou. */
+export const APROVACAO_A_CONFERIR = 'o selo da aprovação não confere com nenhuma chave em uso, e falta conferir se ela foi legítima'
+
+/**
+ * O ato está no órgão, e se registra: é a verdade. Mas a decisão com que ele saiu não tem selo que confira com as
+ * chaves em uso (a que assinou foi retirada por vazamento, por exemplo), e ninguém garante que foi a pessoa do cartão.
+ * A administração recebe um aviso por ato, seja o motor ou o conector quem descobre. Verdadeiro se é o caso.
+ */
+export async function avisarAprovacaoAConferir(tx: Tx, a: { escritorio_id: string; cartao_id: string | null; chaves: ChavesDoSelo | null | undefined; cliente_id: string | null; setor: string; nome: string; numero?: string | null }): Promise<boolean> {
+  const [c] = a.cartao_id ? await tx`select ${colunasDaDecisao(tx)}, (select u.nome from usuario u where u.escritorio_id = c.escritorio_id and u.id = c.decidido_por) as quem from cartao_aprovacao c where c.id = ${a.cartao_id}` : []
+  if (!c || decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, a.chaves)) return false
+  const admins = await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null order by id`
+  const [cli] = a.cliente_id ? await tx`select nome from cliente where id = ${a.cliente_id}` : []
+  await avisarPessoas(tx, {
+    escritorio_id: a.escritorio_id, id: `aprovacao-a-conferir:${a.cartao_id}`, para: admins.map((x) => x.id as string), cliente_id: a.cliente_id, setor: a.setor,
+    titulo: 'Um ato está no órgão, e a aprovação dele precisa ser conferida',
+    corpo: `${a.nome}${cli ? `, de ${cli.nome as string}` : ''}: o órgão tem o envio${a.numero ? ` (${a.numero})` : ''}, e o selo da aprovação não confere com nenhuma chave em uso. A chave que assinou foi retirada, ou o cartão foi alterado. ${c.quem ? `O cartão diz que quem aprovou foi ${c.quem as string}: confirme com essa pessoa` : 'Confira quem aprovou'} se a aprovação foi legítima. Se não foi, veja com o órgão como desfazer ou retificar.`,
+  })
+  return true
 }

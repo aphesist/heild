@@ -601,7 +601,11 @@ async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConecto
   const { envio } = donoDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never))
   if (chegou) await tx`update conexao_execucao set cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)} where id = ${o.execucao_id}`
   await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', ultima_resposta = null, resposta = ${tx.json((envio ? { ...(o.dados as object), envio } : o.dados) as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
-  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
+  const f = facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) })
+  // Quem perguntou pode não ser o motor (o pedido feito de novo, a pergunta de todo dia): o aviso sai daqui também.
+  const numero = (o.dados as { protocolo?: unknown } | null)?.protocolo
+  if (o.cap.cartao) await f.conferirAprovacao({ cartao_id: chegou ? chegou.cartao_id : envio ? envio.cartao_id : o.cartao_id, nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
+  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, f)
   return envio ? { envio } : {}
 }
 

@@ -146,6 +146,7 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
         update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, ultima_resposta = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},
           resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true, marca: e.marca, justificativa: e.justificativa, ...(envio ? { envio } : {}) })}
           ${chegou ? tx`, cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)}` : tx``} where id = ${l.id}`
+    if (l) await f.conferirAprovacao({ cartao_id: chegou ? (chegou.cartao_id as string | null) : envio ? envio.cartao_id : (l.cartao_id as string | null), cliente_id: c.id, nome: 'Manifestação conclusiva do destinatário', numero: e.protocolo })
     if (l && envio) await avisarDeOutro({ chave: e.chave, tipo: e.tipo, cliente_id: c.id, envio, registrada: e.justificativa, pedido: { cartao_id: l.cartao_id as string | null, justificativa: (l.entrada?.justificativa as string | undefined) ?? null } }, f)
   }
   // O contrário do que saiu daqui entrou depois, e é ele que vale agora.

@@ -19,6 +19,7 @@ afterAll(async () => {
 })
 
 const estado = (esc: string, id: string) => comEscritorio(admin, esc, async (tx) => (await tx`select * from execucao where id = ${id}`)[0]!)
+const admins = async (esc: string) => (await admin`select id from usuario where escritorio_id = ${esc} and papel = 'administrador' and situacao = 'ativo' and arquivado_em is null order by id`).map((u) => u.id as string)
 async function comCartao() {
   const s = await semear(admin)
   const ctx = await pessoa(admin, s.esc, 'u-ana')
@@ -37,6 +38,9 @@ describe('selo da decisão', () => {
     await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'concluida')
     const c = await x.decisao()
     expect(seloConfere(c, c.selo, publica)).toBe(true)
+    // Com o selo em ordem, nada muda no que se lê, e ninguém é incomodado.
+    expect(await admin`select 1 from notificacao where escritorio_id = ${x.s.esc} and id like 'aprovacao-a-conferir:%'`).toHaveLength(0)
+    expect(await admin`select 1 from evento where execucao_id = ${x.execucao_id} and texto like '%não confere com nenhuma chave%'`).toHaveLength(0)
     // Em milissegundos no banco: o que se lê é o que foi assinado.
     expect((await admin`select decidido_em = date_trunc('milliseconds', decidido_em) as ms from cartao_aprovacao where id = ${x.cartao_id}`)[0]!.ms).toBe(true)
   })
@@ -92,6 +96,18 @@ describe('selo da decisão', () => {
       const fim = await esperar(() => estado(x.s.esc, x.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
       expect(fim).toMatchObject(chegou ? { estado: 'concluida' } : { estado: 'falhou', erro: { codigo: 'CARTAO_SEM_SELO' } })
       expect([h.sped.envios - envios, h.sped.consultas - consultas]).toEqual([chegou ? 1 : 0, 1])
+      // O que chegou se registra, e nunca como um aprovado comum: ninguém garante quem aprovou. O que não chegou não avisa.
+      const avisos = await admin`select destinatario_ids, prioridade, corpo from notificacao where escritorio_id = ${x.s.esc} and id like 'aprovacao-a-conferir:%'`
+      const textos = (await admin`select texto from evento where execucao_id = ${x.execucao_id}`).map((e) => e.texto as string)
+      const [item] = await admin`select resumo from item_fila where execucao_id = ${x.execucao_id} and resumo ->> 'estado' = 'concluida'`
+      if (!chegou) {
+        expect([avisos.length, item]).toEqual([0, undefined])
+        continue
+      }
+      expect([...avisos]).toEqual([{ destinatario_ids: await admins(x.s.esc), prioridade: 'alta', corpo: expect.stringMatching(/o órgão tem o envio \(REC-\w+\), e o selo da aprovação não confere com nenhuma chave em uso.*O cartão diz que quem aprovou foi Ana.*se a aprovação foi legítima/) }])
+      expect(textos).toEqual(expect.arrayContaining([expect.stringMatching(/^contabil\.ecd_ecf\.transmitir: registrado por consulta ao órgão; o selo da aprovação não confere/), expect.stringMatching(/^Recibo da ECD 2025 anexado .*; o selo da aprovação não confere/), expect.stringMatching(/concluído; o selo da aprovação não confere/)]))
+      expect(textos.filter((t) => /feito com aprovação/.test(t))).toEqual([])
+      expect(item!.resumo).toMatchObject({ titulo: 'ECD transmitida, com a aprovação a conferir', dados: { aprovacao_a_conferir: true }, cartoes: expect.arrayContaining([expect.objectContaining({ titulo: 'A aprovação precisa ser conferida' })]) })
     }
   })
 
