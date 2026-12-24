@@ -638,4 +638,4 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 - M11: a cobrança que não se refaz, que M2 pulava, tem pago o que os recebimentos dela explicam, mais o que ficou sem recebimento; e não há crédito antes de cobrir isso.
 - `decidir_retido`, a marca depois do acordo ou da perda e a correção no meio do roteiro entram por rodízio, com mínimo de vezes.
 
-@@PROVA@@
+**Prova.** Cada um dos três defeitos de dinheiro, posto de volta sozinho, faz o modelo falhar em 100 roteiros (semente 902): o 1 em M11, o 2 em M10 e o 3 em M7. As três travas do item 4 foram tiradas uma a uma, e em todas a regressão falha. Os números da bateria estão na seção 8 e são da rodada anterior até a junção com o #85, que os refaz.
