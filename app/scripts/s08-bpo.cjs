@@ -302,6 +302,8 @@ const { chromium } = require('playwright')
   await entrar('Fernanda Lima')
   await ir('entregas', 'c2')
   await p.getByRole('button', { name: 'Fechar e enviar' }).first().click()
+  // A confirmação mostra a mensagem que vai ao cliente.
+  await p.getByRole('dialog').last().getByRole('button', { name: 'Fechar e enviar' }).click()
   await espera(500)
   ok(await visivel(p.getByText('no app')), 'relatório do mês fechado e enviado ao app')
   await ir('volume', 'c3')

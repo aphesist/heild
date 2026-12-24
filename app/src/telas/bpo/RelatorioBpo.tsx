@@ -79,7 +79,7 @@ function Linha({ rotulo, valor, tom }: { rotulo: ReactNode; valor: ReactNode; to
 }
 
 /** Relatório da empresa BPO (sócio da empresa, marca do escritório). */
-export function RelatorioEmpresa({ e, entrega, aberto, onFechar, podeFechar, onFecharEEnviar, onSalvarResumo }: { e: EmpresaVista; entrega?: BpoEntrega; aberto: boolean; onFechar: () => void; podeFechar: boolean; onFecharEEnviar: (resumo: string) => void; onSalvarResumo: (resumo: string) => void }) {
+export function RelatorioEmpresa({ e, entrega, aberto, onFechar, podeFechar, onFecharEEnviar, onSalvarResumo }: { e: EmpresaVista; entrega?: BpoEntrega; aberto: boolean; onFechar: () => void; podeFechar: boolean; /** Devolve se enviou: só então a folha fecha. */ onFecharEEnviar: (resumo: string) => Promise<boolean>; onSalvarResumo: (resumo: string) => void }) {
   const escritorio = useEscritorio()
   const loja = useLoja()
   const enviado = entrega?.situacao === 'enviado'
@@ -158,7 +158,7 @@ export function RelatorioEmpresa({ e, entrega, aberto, onFechar, podeFechar, onF
             <Button variant="ghost" className="rounded-full" onClick={() => (onSalvarResumo(texto), onFechar())}>
               Guardar o rascunho
             </Button>
-            <Button className="rounded-full" onClick={() => (onFecharEEnviar(texto), onFechar())}>
+            <Button className="rounded-full" onClick={async () => (await onFecharEEnviar(texto)) && onFechar()}>
               <CheckCircleIcon /> Fechar e enviar ao app
             </Button>
           </div>
@@ -186,7 +186,7 @@ export function useConteudoContratante(c: ContratanteVista) {
   }, [tFila, c])
 }
 
-export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar, onFecharEEnviar }: { c: ContratanteVista; entrega?: BpoEntrega; aberto: boolean; onFechar: () => void; podeFechar?: boolean; onFecharEEnviar?: () => void }) {
+export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar, onFecharEEnviar }: { c: ContratanteVista; entrega?: BpoEntrega; aberto: boolean; onFechar: () => void; podeFechar?: boolean; onFecharEEnviar?: () => Promise<boolean> }) {
   const estilo = useVariaveisContratante(c.tema_id)
   const { entregues, guias, pendentes, desvios } = useConteudoContratante(c)
   const enviado = entrega?.situacao === 'enviado'
@@ -245,7 +245,7 @@ export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar,
         </Folha>
         {!enviado && podeFechar && onFecharEEnviar && (
           <div className="flex justify-end">
-            <Button className="rounded-full" onClick={() => (onFecharEEnviar(), onFechar())}>
+            <Button className="rounded-full" onClick={async () => (await onFecharEEnviar()) && onFechar()}>
               <CheckCircleIcon /> Fechar e enviar ao portal
             </Button>
           </div>

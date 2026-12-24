@@ -3,13 +3,15 @@
 // abre a central, lê a prévia, aprova e compara com as mensagens que entraram nas
 // conversas: destinatário, canal, texto, assunto, cobrança e anexos. Prova também que
 // sem endereço não sai, que recusar não manda, e que o sino, os avisos do Início e o
-// Painel levam ao cartão em vez de aprovar.
+// Painel levam ao cartão em vez de aprovar. E, para os envios diretos
+// (lib/envios-diretos.cjs), que a confirmação mostra o que sai e que cancelar não manda.
 // Uso: app servido em URL_APP (padrão http://localhost:6100/) e
 //      node scripts/ao-cliente.cjs <pasta-das-capturas> [--so=dp.termo,lote,...]
 const { chromium } = require('playwright')
 const { entrar } = require('./lib/entrar.cjs')
 const { esperasDe } = require('./lib/esperas.cjs')
 const { MANDA } = require('./lib/acoes-cartao.cjs')
+const { ENVIO_DIRETO } = require('./lib/envios-diretos.cjs')
 
 const out = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '.'
 const base = process.env.URL_APP || 'http://localhost:6100/'
@@ -107,13 +109,29 @@ const plantar = async (p, c) => {
   )
 }
 
+/* ---------- Os envios diretos, pela tela ---------- */
+
+const clicar = (nome, qual = 'first') => async (p) => p.getByRole('button', { name: nome })[qual]().click()
+/** id: rota, o caminho até a mensagem aparecer e o botão que manda. */
+const DIRETOS = {
+  'fiscal.das': ['#/painel/fiscal?cliente=c2', [clicar('Enviar', 'first')], 'Enviar'],
+  'contabil.open_finance': ['#/painel/contabil?cliente=c1', [clicar('Pedir Open Finance')], 'Pedir ao cliente'],
+  'dp.variaveis': ['#/painel/dp?cliente=c1', [clicar('Pedir variáveis')], 'Pedir ao cliente'],
+  'conversa.cobrar': ['#/painel/contabil?cliente=c1', [clicar(/^Cobrar Extrato Inter/)], /^(Enviar|Cobrar)/],
+  'crm.comunicado_reenvio': ['#/crm/comunicados', [clicar(/^Reenviar por e-mail aos 3/)], 'Reenviar'],
+  'cobranca.convite_pix': ['#/financeiro/cobranca', [clicar(/^Convidar \d+ clientes de boleto/)], 'Enviar os convites'],
+  'bpo.lembrar_lote': ['#/bpo/aprovacoes', [clicar('Lembrar')], 'Enviar o lembrete'],
+  'bpo.relatorio': ['#/bpo/entregas', [clicar('Fechar e enviar')], 'Fechar e enviar'],
+  'bpo.lembrar': ['#/bpo/fila', [clicar(/^Ações de .*Paguem o conserto/), async (p) => p.getByRole('menuitem', { name: /^Lembrar quem está/ }).click()], 'Enviar o lembrete'],
+}
+
 const limpo = (s) => s.replace(/[*\s ]+/g, '')
 /** As mensagens do escritório e as conversas, do banco. */
 const doBanco = (p) =>
   p.evaluate((T) => {
     const ler = (t) => JSON.parse(localStorage.getItem(T + t) ?? '[]')
     return {
-      mensagens: ler('mensagem').filter((m) => m.extras?.item?.de === 'integrante').map((m) => ({ id: m.id, conversa: m.conversa_id, ...m.extras.item })),
+      mensagens: ler('mensagem').filter((m) => ['integrante', 'atendente'].includes(m.extras?.item?.de)).map((m) => ({ id: m.id, conversa: m.conversa_id, ...m.extras.item })),
       pessoas: Object.fromEntries(ler('conversa').map((c) => [c.id, c.extras?.tela?.pessoa?.nome ?? ''])),
       avisos: ler('registro_tela').filter((r) => /^s10:(?:avisos|assin):/.test(r.id)).map((r) => JSON.stringify(r.valor)).join('\n'),
     }
@@ -228,6 +246,61 @@ function diferenca(m, pessoa, x) {
       }
       if (!sobram.length && novas.length) ok(true, 'cada mensagem saiu igual à do cartão: pessoa, canal, texto, assunto e anexos')
     }])
+
+  for (const [id, [rota, passos, botao]] of Object.entries(DIRETOS))
+    provas.push([`direto:${id}`, async ({ p, ok, espera, shot }) => {
+      ok(id in ENVIO_DIRETO, 'está na lista dos envios diretos')
+      await entrar(p, base)
+      await p.goto(base + rota)
+      await espera(1500)
+      const antes = await doBanco(p)
+      const novas = async () => (await doBanco(p)).mensagens.filter((m) => !antes.mensagens.some((x) => x.id === m.id))
+      const caixa = p.getByRole('dialog').or(p.getByRole('alertdialog')).filter({ has: p.locator('[data-ao-cliente]') }).last()
+      const abrirEnvio = async () => {
+        for (const passo of passos) {
+          await passo(p)
+          await espera(700)
+        }
+        await caixa.waitFor()
+      }
+      await abrirEnvio()
+      await shot(id)
+      // No campo editável a mensagem inteira está nele; o bloco traz o destinatário e os anexos.
+      const campo = caixa.locator('textarea')
+      const texto = (await campo.count()) ? await campo.first().inputValue() : ''
+      let previa = await lerPrevia(caixa)
+      if (texto) previa = [{ para: await caixa.locator('[data-ao-cliente]').innerText(), texto, tudo: `${texto}${await caixa.locator('[data-ao-cliente]').innerText()}` }]
+      ok(previa.length > 0, `a mensagem aparece antes do botão (${previa.length})`)
+      await p.keyboard.press('Escape')
+      await espera(700)
+      ok(!(await novas()).length, 'desistir não manda nada')
+      await abrirEnvio()
+      await caixa.getByRole('button', { name: botao, exact: typeof botao === 'string' }).last().click()
+      await espera(1500)
+      const saiu = await novas()
+      const pessoas = (await doBanco(p)).pessoas
+      const comEndereco = previa.filter((x) => !/sem (?:número|e-mail) no cadastro/.test(x.para))
+      ok(saiu.length > 0 && saiu.length === comEndereco.length, `saíram ${saiu.length} e a confirmação mostrava ${comEndereco.length} com endereço`)
+      for (const m of saiu) ok(comEndereco.some((x) => !diferenca(m, pessoas[m.conversa], x).length), `saiu igual ao mostrado: ${m.texto.slice(0, 70)}`)
+    }])
+
+  provas.push(['direto-sem-endereco', async ({ p, ok, espera, shot }) => {
+    await entrar(p, base)
+    await plantar(p, { id: 's02-prova', semEndereco: 'c1' })
+    await p.goto(base + '#/painel/contabil?cliente=c1')
+    await espera(1500)
+    const antes = (await doBanco(p)).mensagens.length
+    await p.getByRole('button', { name: 'Pedir Open Finance' }).first().click()
+    const caixa = p.getByRole('dialog').or(p.getByRole('alertdialog')).filter({ has: p.locator('[data-ao-cliente]') }).last()
+    await caixa.waitFor()
+    await shot('direto-sem-endereco')
+    ok(/Não dá para enviar: falta completar .* de Rita Campos/.test(await caixa.innerText()), 'sem endereço: a confirmação diz o que falta')
+    ok(!(await caixa.getByRole('button', { name: 'Pedir ao cliente' }).count()), 'e não tem o botão de enviar')
+    await caixa.getByRole('button', { name: 'Abrir a ficha' }).click()
+    await espera(900)
+    ok((await p.getByRole('dialog').filter({ hasText: 'Metalúrgica Andrade' }).count()) > 0, '“Abrir a ficha” abre a ficha do cliente')
+    ok((await doBanco(p)).mensagens.length === antes, 'nada saiu')
+  }])
 
   const guia = CARTOES['fiscal.guia.enviar']
   provas.push(['recusar', async ({ p, ok, espera, abrir }) => {

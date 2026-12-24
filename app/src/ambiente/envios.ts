@@ -62,7 +62,7 @@ export function destinoDo(p: PedidoDestino): DestinoEnvio {
   const conversa = dela(p.conversa) ?? doSetor(p.setor) ?? (p.setor === 'notas' ? doSetor('fiscal') : undefined)
   const nome = conversa?.pessoa.nome ?? p.contato ?? escolher(contatos, p.assunto ?? assuntoDoSetor(p.setor))?.nome
   const base = { setor: p.setor, clienteId: cli?.id, cliente: nomeCliente, conversa: conversa?.id }
-  if (!nome) return { ...base, para: nomeCliente, nome: '', canal: p.canal ?? 'whatsapp', falta: `cadastrar um contato na ficha de ${nomeCliente}`, ficha: cli?.id }
+  if (!nome) return { ...base, para: nomeCliente, nome: '…', canal: p.canal ?? 'whatsapp', falta: `cadastrar um contato na ficha de ${nomeCliente}`, ficha: cli?.id }
   const contato = contatos.find((x) => x.nome === nome)
   const daConversa = conversa?.pessoa.contato && conversa.pessoa.contato !== 'app' ? conversa.pessoa.contato : undefined
   const enderecos: Partial<Record<Canal, string>> = {

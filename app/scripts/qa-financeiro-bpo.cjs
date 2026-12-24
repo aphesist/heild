@@ -303,6 +303,7 @@ async function cnpj(p) {
 async function resposta(p) {
   await ir(p, '#/bpo/aprovacoes?cliente=c2')
   await p.getByRole('button', { name: 'Lembrar' }).first().click()
+  await p.getByRole('button', { name: 'Enviar o lembrete' }).click()
   ok(await ate(async () => (await p.getByText('Vi agora, aprovo depois do almoço.').count()) > 0, 45000), 'resposta: o contato responde no WhatsApp')
   await espera(p, 600)
   ok((await p.getByText('Isso não está disponível no app do cliente.').count()) === 0, 'resposta: sem aviso de permissão na tela do escritório')

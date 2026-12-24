@@ -5,7 +5,7 @@ import type { BolaBpo, BpoItemFila } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
 import { filaOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { diasAte, quando, useContratantes } from '../dados'
-import { aoCliente, aosConvidados, canalDoItem, cobrancaDaFila } from '../envios-diretos'
+import { aoCliente, aosConvidados, canalDoItem, citar, cobrancaDaFila } from '../envios-diretos'
 import { useEquipeBpo } from '../FichaEmpresa'
 
 export const rotuloBola: Record<BolaBpo, string> = { bpo: 'conosco', cliente: 'com o cliente', contratante: 'com o contratante', cliente_final: 'com o cliente final', terceiro: 'com terceiro' }
@@ -38,7 +38,7 @@ export function useAcoesFila() {
     const c = contratantes.find((x) => x.id === f.subinquilino_id)
     // Com terceiro (banco, órgão, fornecedor) não há endereço: a cobrança fica anotada e nada sai.
     if (f.bola === 'terceiro' || (!c && !f.cliente_id)) return void executar(() => filaOperacao.cobrar(f.id, 'cobrança ao terceiro, por fora do Heild'), { sucesso: 'Cobrança anotada. Nada saiu pelo Heild: fale com o terceiro por fora.' })
-    const envio = c ? aosConvidados(c, (nome) => `Oi, ${nome}! “${f.texto}”${f.cliente_final ? `, de ${f.cliente_final},` : ''} está esperando ${f.bola === 'cliente_final' ? 'o cliente final' : 'a resposta de vocês'}${f.faltando.length ? `. Falta: ${f.faltando.join(', ')}` : ''}. O pedido está no portal.`) : aoCliente(f.cliente_id!, cobrancaDaFila(f), { canal: canalDoItem(f) })
+    const envio = c ? aosConvidados(c, (nome) => `Oi, ${nome}! ${citar(f.texto)}${f.cliente_final ? `, de ${f.cliente_final},` : ''} está esperando ${f.bola === 'cliente_final' ? 'o cliente final' : 'a resposta de vocês'}${f.faltando.length ? `. Falta: ${f.faltando.join(', ')}` : ''}. O pedido está no portal.`) : aoCliente(f.cliente_id!, cobrancaDaFila(f), { canal: canalDoItem(f) })
     if (!(await enviarDireto('bpo.lembrar', { titulo: 'Lembrar quem está com a bola?', acao: 'Enviar o lembrete', envio }))) return
     executar(() => filaOperacao.cobrar(f.id, c ? 'lembrete por e-mail, com o link do portal' : 'lembrete ao cliente'), { sucesso: 'Lembrete enviado' })
   }

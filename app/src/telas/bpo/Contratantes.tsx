@@ -21,7 +21,7 @@ import { Falta, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra,
 import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
-import { aoConvidado, aosConvidados, textoConvite } from './envios-diretos'
+import { aoConvidado, aosConvidados, citar, textoConvite } from './envios-diretos'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
@@ -609,7 +609,7 @@ function GavetaRevisao({ c, f, onFechar }: { c: ContratanteVista; f: BpoItemFila
   const enviar = useEnviarAoRt(c)
   const { mandar } = useEnvioDireto()
   const [resumo, setResumo] = useState((f.extras?.resumo as string | undefined) ?? '')
-  const envio = aosConvidados(c, (n) => `Oi, ${n}! “${f.texto}”, de ${f.cliente_final}, está no portal para a sua revisão. O que mudou: ${resumo.trim()}`, { papel: 'responsavel_tecnico' })
+  const envio = aosConvidados(c, (n) => `Oi, ${n}! ${citar(f.texto)}, de ${f.cliente_final}, está no portal para a sua revisão. O que mudou: ${resumo.trim()}`, { papel: 'responsavel_tecnico' })
   const falta = oQueFalta(envio)
   return (
     <GavetaFormulario
@@ -825,7 +825,7 @@ function RevisoesContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (
                     variant="outline"
                     className="w-fit rounded-full"
                     onClick={async () => {
-                      if (!(await enviarDireto('bpo.lembrar_rt', { titulo: 'Lembrar o responsável técnico?', acao: 'Enviar o lembrete', envio: aosConvidados(c, (n) => `Oi, ${n}! “${f.texto}”, de ${f.cliente_final}, ainda espera a sua revisão no portal. Prazo legal: ${quando(f.prazo_legal ?? f.prazo)}.`, { papel: 'responsavel_tecnico' }) }))) return
+                      if (!(await enviarDireto('bpo.lembrar_rt', { titulo: 'Lembrar o responsável técnico?', acao: 'Enviar o lembrete', envio: aosConvidados(c, (n) => `Oi, ${n}! ${citar(f.texto)}, de ${f.cliente_final}, ainda espera a sua revisão no portal. Prazo legal: ${quando(f.prazo_legal ?? f.prazo)}.`, { papel: 'responsavel_tecnico' }) }))) return
                       eventoBpo(banco, `Lembrete ao responsável técnico de ${c.nome}: ${f.texto}`, null)
                       loja.toast(`Lembrete enviado a ${rt?.nome ?? 'o responsável técnico'}`)
                     }}
@@ -870,8 +870,8 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
   const umSo = contratantes.length === 1
   const { enviarDireto } = useEnvioDireto()
   const fechar = async (c: ContratanteVista, id: string) => {
-    if (!(await enviarDireto('bpo.relatorio_contratante', { titulo: `Fechar e enviar o relatório a ${c.nome}?`, acao: 'Fechar e enviar', envio: aosConvidados(c, (n) => `Oi, ${n}! O relatório de outubro de ${c.nome} está no portal.`, { anexos: [{ nome: `Relatório ${c.nome} 10-2026.pdf`, tipo: 'relatorio' }] }) }))) return
-    executar(() => repos.bpo.entregas.atualizar(id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Relatório de outubro enviado a ${c.nome}, com a marca dele` }), { sucesso: `Relatório no portal de ${c.nome}` })
+    if (!(await enviarDireto('bpo.relatorio_contratante', { titulo: `Fechar e enviar o relatório a ${c.nome}?`, acao: 'Fechar e enviar', envio: aosConvidados(c, (n) => `Oi, ${n}! O relatório de outubro de ${c.nome} está no portal.`, { anexos: [{ nome: `Relatório ${c.nome} 10-2026.pdf`, tipo: 'relatorio' }] }) }))) return false
+    return !!executar(() => repos.bpo.entregas.atualizar(id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Relatório de outubro enviado a ${c.nome}, com a marca dele` }), { sucesso: `Relatório no portal de ${c.nome}` })
   }
   const garantir = (c: ContratanteVista) => c.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR) ?? executar(() => repos.bpo.entregas.criar({ subinquilino_id: c.id, competencia: COMPETENCIA_FECHAR, tipo: 'relatorio_contratante', situacao: 'pendente' }))
   const aberto = contratantes.find((c) => c.id === ver)
@@ -906,7 +906,7 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
                   <Badge variant="sucesso">no portal</Badge>
                 ) : rascunho && rel ? (
                   <SePode ferramenta="bpo.relatorio_mensal">
-                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => fechar(c, rel.id)}>
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => void fechar(c, rel.id)}>
                       Fechar e enviar
                     </Button>
                   </SePode>
@@ -939,7 +939,7 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
           )
         })}
       </div>
-      {aberto && <RelatorioContratante c={aberto} entrega={aberto.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR)} aberto onFechar={() => setVer(null)} podeFechar={pode} onFecharEEnviar={() => { const rel = aberto.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR); if (rel) fechar(aberto, rel.id) }} />}
+      {aberto && <RelatorioContratante c={aberto} entrega={aberto.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR)} aberto onFechar={() => setVer(null)} podeFechar={pode} onFecharEEnviar={() => { const rel = aberto.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR); return rel ? fechar(aberto, rel.id) : Promise.resolve(false) }} />}
     </PaginaBpo>
   )
 }

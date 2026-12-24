@@ -24,7 +24,7 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { aoCliente, canalDoItem, cobrancaDaFila } from '../envios-diretos'
+import { aoCliente, canalDoItem, citar, cobrancaDaFila } from '../envios-diretos'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -705,7 +705,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
   const erroTexto = !r.texto.trim() ? 'Descreva o pedido.' : undefined
   const interno = r.canal === 'interno'
   const faltaDoCliente = !interno && !!empresa && faltando.length > 0
-  const envio = empresa && aoCliente(empresa.clienteId, (n) => `Oi, ${n}! Recebemos o pedido “${r.texto.trim() || '…'}”. Para seguir, falta: ${faltando.join(', ')}. Pode mandar por aqui ou pelo app.`, { canal: canalDoItem(r) })
+  const envio = empresa && aoCliente(empresa.clienteId, (n) => `Oi, ${n}! Recebemos o pedido ${citar(r.texto.trim() || '…')}. Para seguir, falta: ${faltando.join(', ')}. Pode mandar por aqui ou pelo app.`, { canal: canalDoItem(r) })
   const avisa = faltaDoCliente && envio && !envio.falta
   return (
     <GavetaFormulario

@@ -67,7 +67,14 @@ O que mudou para quem usa, além da prévia:
 - A notificação formal de débito vai por e-mail ou, sem ele, pelo app. Nunca pelo WhatsApp.
 - O dossiê de saída pede o e-mail do escritório sucessor. O convite do BPO pede o WhatsApp de quem não está na ficha.
 
-Fora desta regra, porque é a própria pessoa que envia, sem cartão: "Transmitir" (`ambiente/fluxos.tsx`), que avisa o cliente se a caixa estiver marcada e não mostra o texto, e o envio direto do DAS (`telas/painel/fiscal.tsx`, `enviarDireto`).
+### Envio direto
+
+Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação mostra o mesmo bloco antes do botão, e sai o que ela mostrou.
+
+- **Um caminho só.** `useEnvioDireto` (`ambiente/envio-direto.tsx`). `enviarDireto(id, …)` abre a confirmação com `<OQueClienteRecebe>` e manda; `mandar(id, …)` é para o formulário que já mostra o bloco. As mensagens do BPO ficam em `telas/bpo/envios-diretos.ts` e as do Financeiro no fim de `telas/financeiro/envios.ts`.
+- **Regra de build.** A mesma `regra-ao-cliente`, com a lista em `scripts/lib/envios-diretos.cjs`, que também guarda o motivo de cada aviso com "enviado" que não vai a cliente.
+- **Prova.** `scripts/ao-cliente.cjs` faz nove envios diretos pela tela: a mensagem aparece, desistir não manda, confirmar manda o que apareceu. Um décimo caso prova que sem endereço não há botão de enviar.
+- **Sem prova pela tela:** os demais envios da lista, conferidos só pela regra de build. A gaveta Transmitir não tem hoje nenhum botão que a abra.
 
 ## Onde está o código
 

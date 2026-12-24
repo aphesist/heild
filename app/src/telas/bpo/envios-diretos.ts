@@ -45,8 +45,11 @@ export function aosConvidados(c: ContratanteVista, texto: (nome: string) => stri
 
 export const textoConvite = (c: Pick<ContratanteVista, 'nome'>, nome: string, papel: string) => `Oi, ${primeiro(nome)}! Este é o convite para o portal de ${c.nome}, como ${papel}. Toque no link para criar o acesso.`
 
+/** O pedido entre aspas, sem dobrar as que ele já tem. */
+export const citar = (t: string) => `“${t.replace(/^[“"]|[”"]$/g, '')}”`
+
 /** Cobrança de um item parado com o cliente: o pedido e o que falta. */
-export const cobrancaDaFila = (f: BpoItemFila) => (nome: string) => `Oi, ${nome}! ${f.faltando.length ? `Para seguir com “${f.texto}”, falta: ${f.faltando.join(', ')}.` : `“${f.texto}” está esperando a sua resposta.`} Pode responder por aqui ou pelo app.`
+export const cobrancaDaFila = (f: BpoItemFila) => (nome: string) => `Oi, ${nome}! ${f.faltando.length ? `Para seguir com ${citar(f.texto)}, falta: ${f.faltando.join(', ')}.` : `${citar(f.texto)} está esperando a sua resposta.`} Pode responder por aqui ou pelo app.`
 
 /** O canal em que o item chegou, quando é um dos três que falam com o cliente. */
 export const canalDoItem = (f: Pick<BpoItemFila, 'canal'>): Envio['canal'] | undefined => (f.canal === 'whatsapp' || f.canal === 'email' || f.canal === 'app' ? f.canal : undefined)
