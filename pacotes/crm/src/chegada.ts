@@ -11,10 +11,16 @@ export async function voltarAoAtendimento(tx: Tx, c: Conversa): Promise<Conversa
 
 /**
  * O status é efeito da mensagem do cliente, em qualquer canal e na transação dela: a volta dele encerra a
- * espera por ele e reabre a encerrada. A que espera alguém do escritório continua esperando. Quem grava a
- * mensagem chama; o app do cliente nunca muda o status. Nulo quando nada muda.
+ * espera por ele e reabre a encerrada. A que espera alguém do escritório continua esperando. A que chega
+ * atrasada (`em`, de antes da nossa última fala) não responde ao que se perguntou, e não encerra a espera.
+ * Quem grava a mensagem chama; o app do cliente nunca muda o status. Nulo quando nada muda.
  */
-export const clienteEscreveu = async (tx: Tx, c: Conversa): Promise<Conversa | null> => (c.status === 'aguardando_cliente' || c.status === 'resolvida' ? voltarAoAtendimento(tx, c) : null)
+export async function clienteEscreveu(tx: Tx, c: Conversa, em?: Date): Promise<Conversa | null> {
+  if (c.status === 'resolvida') return voltarAoAtendimento(tx, c)
+  if (c.status !== 'aguardando_cliente') return null
+  const [depois] = em ? await tx`select 1 from mensagem where conversa_id = ${c.id} and direcao = 'saida' and status_entrega is distinct from 'falhou' and criado_em > ${em} limit 1` : []
+  return depois ? null : voltarAoAtendimento(tx, c)
+}
 
 /** O mesmo, para a mensagem que o executor gravou (o app). `antes` é o status de quando ela chegou: a tela pode ter mandado o novo junto. */
 export async function clienteEscreveuPeloApp(tx: Tx, conversa_id: string, antes: string): Promise<{ conversa: Record<string, unknown>; reaberta: boolean } | null> {

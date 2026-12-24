@@ -20,7 +20,7 @@ export interface ParaSair {
   modelo: Saida['modelo']
   destino: Destinatario | null
 }
-interface Aprovado { texto: string; assunto: string; anexos: { documento_id: string; nome: string; hash: string }[]; destino: Destinatario | null; modelo: Saida['modelo'] }
+interface Aprovado { /** O nome do integrante que o cartão guardou; nulo no de um procedimento. */ quem_fala: string | null; texto: string; assunto: string; anexos: { documento_id: string; nome: string; hash: string }[]; destino: Destinatario | null; modelo: Saida['modelo'] }
 
 const preencher = (redacao: string, v: Record<string, string>) => redacao.replace(/\{([a-z0-9_]+)\}/g, (tudo, k: string) => v[k] ?? tudo)
 /** O que a pessoa leu e aprovou, tirado só do que o selo cobre: os argumentos do cartão e a correção dela. */
@@ -31,12 +31,12 @@ function doCartao(c: DecisaoDoCartao): Aprovado | null {
     // O cartão de um procedimento: a edição traz os argumentos inteiros.
     const x = (c.status === 'editado_e_aprovado' ? editado : a) as { texto?: string; para?: Destinatario }
     const texto = x.texto ?? x.para?.mensagem
-    return x.para && texto !== undefined ? { texto, assunto: x.para.assunto, anexos: [], destino: x.para, modelo: null } : null
+    return x.para && texto !== undefined ? { quem_fala: null, texto, assunto: x.para.assunto, anexos: [], destino: x.para, modelo: null } : null
   }
   const t = (a.para as ParaQuem).texto
   if (!t?.destino || !t.anexos) return null
   const e = { ...(a.entrada as Record<string, unknown>), ...editado } as { texto?: string; variaveis?: Record<string, string> }
-  const comum = { assunto: t.assunto ?? '', anexos: JSON.parse(t.anexos) as Aprovado['anexos'], destino: JSON.parse(t.destino) as Destinatario | null }
+  const comum = { quem_fala: t.quem_fala ?? null, assunto: t.assunto ?? '', anexos: JSON.parse(t.anexos) as Aprovado['anexos'], destino: JSON.parse(t.destino) as Destinatario | null }
   if (a.crm !== 'mensagem.enviar_modelo') return e.texto === undefined ? null : { ...comum, texto: e.texto, modelo: null }
   const v = { ...e.variaveis, ...(a.para as ParaQuem).dados }
   // As variáveis do modelo da Meta vão na ordem em que aparecem no texto.
@@ -59,8 +59,8 @@ export async function foraDoAprovado(d: Pick<DepsCrm, 'chaves_do_selo'>, tx: Tx,
   const a = doCartao(cartao)
   if (!a) return DIFERENTE
   // Quem fala é o integrante que assina a mensagem: o nome dele também chega ao cliente.
-  const [i] = m.autor_id ? await tx`select coalesce(nome_exibido, setor) as nome from integrante where id = ${m.autor_id}` : []
-  if (m.autor_id ? m.quem_fala !== prefixoDeQuemFala({ tipo: 'integrante', nome: String(i?.nome ?? '') }) : !/^\*([a-z_]{2,40}|Integrante de Atendimento) \(IA\)\*$/.test(m.quem_fala)) return DIFERENTE
+  const [i] = a.quem_fala !== null ? [{ nome: a.quem_fala }] : m.autor_id ? await tx`select coalesce(nome_exibido, setor) as nome from integrante where id = ${m.autor_id}` : []
+  if (m.autor_id || i ? m.quem_fala !== prefixoDeQuemFala({ tipo: 'integrante', nome: String(i?.nome ?? '') }) : !/^\*([a-z_]{2,40}|Integrante de Atendimento) \(IA\)\*$/.test(m.quem_fala)) return DIFERENTE
   if (!a.destino || !m.destino || !mesmoEndereco(a.destino, m.destino)) return { codigo: 'DESTINO_MUDOU', mensagem: 'O endereço do contato não é mais o que a pessoa aprovou, e a mensagem não saiu. Confira o contato e peça outro cartão.' }
   if (semRe(a.assunto) !== semRe(m.assunto)) return DIFERENTE
   const email = m.destino.canal === 'email'

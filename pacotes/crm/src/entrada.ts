@@ -370,12 +370,14 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
     c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: escolha.fio_alheio ? null : m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
     if (escolha.fio_alheio) await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ fio_sem_prova: m.email!.fio } as never)} where id = ${c.id}`
-  } else if (!semProva) c = (await clienteEscreveu(tx, c)) ?? c // a triagem usa a espera entre as perguntas dela
-  // Outra pessoa entrou no fio do cliente: o endereço é mesmo dela, mas ela não fala por ele (o anexo não é dele e o pedido não é prova).
-  const de_fora = email && !semProva && c.pessoa_id !== contato.pessoa_id && !(await tx`select 1 from contato_cliente where pessoa_id = ${contato.pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null`).length
+  }
   // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.
   const [cruzou] = await tx`select max(criado_em) + interval '1 millisecond' as em from mensagem where conversa_id = ${c.id} and direcao = 'saida' and criado_em > ${m.em} and criado_em < ${m.em}::timestamptz + interval '5 seconds'`
-  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), identidade_id: contato.identidade_id, ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(duvida ? { conversa_em_duvida: true } : {}) } })
+  const em = cruzou?.em ? new Date(cruzou.em) : m.em
+  if (!nova && !semProva) c = (await clienteEscreveu(tx, c, em)) ?? c // a triagem usa a espera entre as perguntas dela
+  // Outra pessoa entrou no fio do cliente: o endereço é mesmo dela, mas ela não fala por ele (o anexo não é dele e o pedido não é prova).
+  const de_fora = email && !semProva && c.pessoa_id !== contato.pessoa_id && !(await tx`select 1 from contato_cliente where pessoa_id = ${contato.pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null`).length
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em, extras: { ...extrasDe(m), identidade_id: contato.identidade_id, ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(duvida ? { conversa_em_duvida: true } : {}) } })
   await guardarMidias(d, tx, canal.escritorio_id, id, m)
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 

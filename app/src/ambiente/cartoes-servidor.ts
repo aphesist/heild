@@ -10,8 +10,8 @@ import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
  * Cartões que o SERVIDOR criou (modo `api`): os do executor (um integrante pediu algo que exige
- * aprovação) e os do motor (passo de um procedimento, "não consegui", orçamento, escolha de
- * responsável, memória do setor). Decidir um deles é `aprovacao.decidir`: quem executa é o
+ * aprovação), os do motor (passo de um procedimento, "não consegui", orçamento, escolha de
+ * responsável, memória do setor) e os do CRM (mensagem a um contato, contrato de um lead). Decidir um deles é `aprovacao.decidir`: quem executa é o
  * servidor, então nada aqui é otimista. A correção não muda o cartão (ele guarda a ação exata, com
  * hash): fica na tela até a decisão e segue em `argumentos_editados`.
  *
@@ -38,12 +38,13 @@ export const adaptadorDaApi = (): AdaptadorApi | null => (banco.adaptador.nome =
  */
 export const simulacaoLigada = () => adaptadorDaApi()?.simulacao() ?? true
 
-/** De quem é o cartão: do executor, do motor, ou da própria tela (`null`). */
-export function donoDoCartao(c: CartaoAprovacao | undefined): 'executor' | 'motor' | null {
+/** De quem é o cartão: do executor, do motor, do CRM, ou da própria tela (`null`). */
+export function donoDoCartao(c: CartaoAprovacao | undefined): 'executor' | 'motor' | 'crm' | null {
   if (!c || !adaptadorDaApi()) return null
   const s = c as CartaoDoServidor
   if (s.execucao_id || s.tipo === 'memoria') return 'motor'
   const a = objeto(c.argumentos)
+  if (typeof a?.crm === 'string') return 'crm'
   return s.argumentos_hash && objeto(a?.comando) && typeof a?.rotulo === 'string' ? 'executor' : null
 }
 
@@ -117,6 +118,10 @@ function pedidoDoCartao(c: CartaoDoServidor): { dados: Obj; em?: string; montar:
     const campos = objeto(entrada.campos)
     return campos ? { dados: campos, em: 'campos.', montar: (x) => ({ campos: { ...campos, ...x } }) } : { dados: entrada, montar: (x) => x }
   }
+  if (donoDoCartao(c) === 'crm') {
+    const entrada = objeto(a.entrada)
+    return entrada ? { dados: entrada, montar: (x) => x } : null
+  }
   if (c.tipo === 'nao_consegui') {
     const proposta = objeto(a.proposta)
     // O motor confere a proposta inteira pelo contrato do passo.
@@ -127,6 +132,37 @@ function pedidoDoCartao(c: CartaoDoServidor): { dados: Obj; em?: string; montar:
 }
 
 const RESPONSAVEL = 'responsavel_id'
+
+const deJson = (v: unknown): unknown => {
+  try {
+    return typeof v === 'string' ? JSON.parse(v) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A mensagem que vai a um contato: para quem, com que assunto, o texto inteiro e os anexos. Tudo sai do que
+ * o servidor assinou (`argumentos.para.texto` e `argumentos.entrada`), nunca de `extras`. O texto não se
+ * corta nem se arruma (código, data): a pessoa aprova exatamente o que lê.
+ */
+function linhasDaMensagem(c: CartaoDoServidor, correcoes: Obj, editavel: boolean): ArgumentoCartao[] | null {
+  const a = objeto(c.argumentos)
+  const guardado = objeto(objeto(a?.para)?.texto)
+  const destino = objeto(deJson(guardado?.destino))
+  if (!guardado || !destino) return null
+  const saida: ArgumentoCartao[] = [{ rotulo: 'Vai para', valor: `${destino.nome} (${destino.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${destino.endereco})` }]
+  if (destino.a_confirmar) saida.push({ rotulo: 'Endereço novo', valor: `cadastrado por ${destino.a_confirmar} e ainda não confirmado` })
+  if (destino.nome_a_confirmar) saida.push({ rotulo: 'Nome novo', valor: `escrito por ${destino.nome_a_confirmar} e ainda não confirmado` })
+  if (guardado.assunto) saida.push({ rotulo: 'Assunto', valor: String(guardado.assunto) })
+  // O do modelo já vem preenchido pelo servidor; o que se escreveu à mão está na própria entrada.
+  const escrito = objeto(a?.entrada)?.texto
+  const texto = String(correcoes.texto ?? escrito ?? guardado.texto ?? '')
+  saida.push({ rotulo: 'Mensagem', valor: texto, ...(editavel && escrito !== undefined ? { campo: 'texto', editavel: { tipo: 'texto', multilinha: true }, bruto: texto } : {}) })
+  const anexos = deJson(guardado.anexos)
+  if (Array.isArray(anexos) && anexos.length) saida.push({ rotulo: anexos.length > 1 ? 'Anexos' : 'Anexo', valor: anexos.map((x) => `${x.nome} (${x.sobre})`).join('\n') })
+  return saida
+}
 
 function textoDe(k: string, v: unknown): string | null {
   if (v === null || v === undefined || v === '') return null
@@ -168,6 +204,8 @@ export function argumentosDoServidor(linha: CartaoAprovacao, nomes: { cliente: (
   // A edição é fechada por padrão: só o que o servidor declarou no cartão vira campo. O resto se lê.
   const edicao = objeto(c.extras?.edicao) as unknown as EdicaoDoCartao | null
   const campoDeclarado = (k: string) => edicao?.editaveis.includes((pedido?.em ?? '') + k) ?? false
+  const mensagem = donoDoCartao(c) === 'crm' ? linhasDaMensagem(c, correcoes, campoDeclarado('texto')) : null
+  if (mensagem) return [...saida, ...mensagem]
   for (const [k, original] of Object.entries(dados)) {
     if (TECNICO.has(k) || (ehId(k) && k !== 'setor_id')) continue
     // Na proposta do "não consegui", o motivo é a explicação do integrante, não um campo do pedido.
@@ -214,7 +252,7 @@ export const useAndamentos = () => useSyncExternalStore(assinar, () => andamento
 
 /** A pessoa corrigiu um argumento: guarda para a decisão (voltar ao valor original desfaz a correção). */
 export function corrigirCartaoDoServidor(linha: CartaoAprovacao, campo: string, valor: QualquerValor) {
-  const v = typeof valor === 'string' ? competenciaParaApi(valor) : valor
+  const v = typeof valor === 'string' && donoDoCartao(linha) !== 'crm' ? competenciaParaApi(valor) : valor
   const original = pedidoDoCartao(linha as CartaoDoServidor)?.dados[campo]
   mudar(linha.id, (a) => {
     const { [campo]: _antes, ...resto } = a.correcoes

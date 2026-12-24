@@ -39,6 +39,8 @@ export const DestinatarioZ = z
     assunto: z.string(),
     /** O integrante que cadastrou ou mudou o endereço, enquanto ninguém o confirma. */
     a_confirmar: z.string().nullable(),
+    /** O mesmo, do nome do contato. */
+    nome_a_confirmar: z.string().nullable(),
     /** O assunto foi escrito por um integrante. */
     assunto_de_integrante: z.boolean(),
     /** O texto do cartão que não tem um campo de texto para corrigir. */
@@ -47,11 +49,9 @@ export const DestinatarioZ = z
   .strict()
 export type Destinatario = z.infer<typeof DestinatarioZ>
 export type ParaQuemVai = (tx: Tx, conversa_id: string) => Promise<Destinatario | null>
-/** "Marina Souza (WhatsApp +55 41 98888-7777)", com o aviso do endereço que ninguém confirmou. */
+/** "Marina Souza (WhatsApp +55 41 98888-7777)", com o aviso do endereço e do nome que ninguém confirmou. */
 export const descreverDestinatario = (d: Destinatario) =>
-  `${d.nome} (${d.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${d.endereco}${d.a_confirmar ? `; ENDEREÇO NOVO, cadastrado por ${d.a_confirmar} e ainda não confirmado` : ''})`
-/** O mesmo texto sem o aviso: o que ele passa a dizer quando uma pessoa confirma o endereço. */
-export const semAvisoDeNovo = (texto: string) => texto.replace(/; ENDEREÇO NOVO, cadastrado por [^()“”]* e ainda não confirmado(?=\))/, '')
+  `${d.nome} (${d.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${d.endereco}${d.a_confirmar ? `; ENDEREÇO NOVO, cadastrado por ${d.a_confirmar} e ainda não confirmado` : ''}${d.nome_a_confirmar ? `; NOME escrito por ${d.nome_a_confirmar} e ainda não confirmado` : ''})`
 export type SaidaAoCliente = (tx: Tx, f: FalaAoCliente) => Promise<ResultadoDaFala>
 
 const soGravar: SaidaAoCliente = async (tx, f) => {

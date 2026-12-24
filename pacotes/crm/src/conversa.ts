@@ -103,9 +103,11 @@ export async function assuntoDaConversa(tx: Tx, c: Pick<Conversa, 'id' | 'canal_
 }
 
 /** Quem fala, a partir do ator: a pessoa com o setor, ou o integrante com o "(IA)". */
-export function quemFala(ctx: ContextoExec, setor: string): { quem: QuemFala; autor: { tipo: 'usuario' | 'integrante'; id: string | null } } {
+/** O nome com que o integrante assina: o cartão o guarda, e a mensagem aprovada sai com ele mesmo que ele mude depois. */
+export const nomeDeQuemFala = (ctx: ContextoExec) => (ctx.ator.tipo === 'integrante' ? (ctx.ator.nome ?? 'Integrante') : '')
+export function quemFala(ctx: ContextoExec, setor: string, do_cartao?: string): { quem: QuemFala; autor: { tipo: 'usuario' | 'integrante'; id: string | null } } {
   if (ctx.ator.tipo === 'pessoa') return { quem: { tipo: 'pessoa', setor, nome: ctx.ator.perfil.nome }, autor: { tipo: 'usuario', id: idDoAtor(ctx.ator) } }
-  if (ctx.ator.tipo === 'integrante') return { quem: { tipo: 'integrante', nome: ctx.ator.nome ?? 'Integrante' }, autor: { tipo: 'integrante', id: ctx.ator.id } }
+  if (ctx.ator.tipo === 'integrante') return { quem: { tipo: 'integrante', nome: do_cartao || nomeDeQuemFala(ctx) }, autor: { tipo: 'integrante', id: ctx.ator.id } }
   throw new ErroRegra('ATOR_INVALIDO', 'Só pessoa da equipe ou integrante responde pelo CRM.')
 }
 

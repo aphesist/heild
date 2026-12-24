@@ -3,7 +3,7 @@ import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, type Destinatario, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, temTexto, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
 import { ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, assuntoDaConversa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
+import { alvoDa, assuntoDaConversa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, nomeDeQuemFala, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
 import { destinatarioDe } from '../destino.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type Carregado, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
@@ -79,15 +79,20 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const registro = await doRegistro(k.cliente_id, certo)
         return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao, ...(await paraOnde(null, k.identidade_id, setor_id)) } }
       },
-      resumo: async (e, s, tx) => {
+      resumo: async (e, s, tx, { destino, assunto }) => {
         const texto = preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores })
-        const q = await quemEOque(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids, texto, s.destino)
-        return `Enviar a ${q.para}, o modelo “${s.modelo.nome}”${s.assunto ? `, no e-mail “${s.assunto}”` : ''}: “${texto}”${q.anexos}`
+        const q = await quemEOque(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids, texto, JSON.parse(destino!))
+        return `Enviar a ${q.para}, o modelo “${s.modelo.nome}”${assunto ? `, no e-mail “${assunto}”` : ''}: “${texto}”${q.anexos}`
       },
       pedido: 'enviar um modelo de mensagem ao cliente',
       // Quem escolhe o registro não digita as variáveis: antes de enviar, lê o texto com o dado do cliente dentro.
       previa: (r) => ({ texto: r.texto, assunto: r.assunto }),
-      congelar: async (e, s, tx) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, assunto: s.assunto, anexos: await anexosNoCartao(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids), texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), destino: JSON.stringify(s.destino) }),
+      // A redação é a do dia do pedido, e o cartão espera até três dias: aprovado amanhã, vale a que ele mostrou.
+      fixar: (s, { redacao }) => {
+        if (!s.modelo.textos.includes(redacao!)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
+        return { ...s, redacao: redacao! }
+      },
+      congelar: async (e, s, tx, ctx) => ({ quem_fala: nomeDeQuemFala(ctx), modelo: s.modelo.nome, redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, assunto: s.assunto, anexos: await anexosNoCartao(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids), texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), destino: JSON.stringify(s.destino) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
       dispensa_cartao: async (tx, e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
@@ -132,7 +137,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const agendada = quando !== null && quando > d.agora()
         // A resposta sem cartão é da hora em que perguntaram: agendada, seria sempre descartada na saída.
         if (agendada && ctx.ator.tipo === 'integrante' && !aprovada_por && String(s.modelo.categoria).startsWith('resposta_')) throw new ErroRegra('DATA_INVALIDA', 'Resposta automática sai na hora: não dá para agendar.', 'quando')
-        const { quem, autor } = quemFala(ctx, c.setor_id)
+        const { quem, autor } = quemFala(ctx, c.setor_id, congelado?.quem_fala)
         const mensagem_id = await mandar(tx, c, canal, quem, autor, texto, {
           // O que sai depois é sempre iniciativa do escritório: descadastro, restrição e ritmo valem na hora de sair.
           tipo: 'modelo', modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza: e.em_lote || agendada ? 'iniciada' : natureza, ...(e.em_lote ? { em_lote: true } : {}), ...(agendada ? { sair_em: quando.toISOString() } : {}), ...(aprovada_por ? { aprovada_por } : {}),
@@ -273,11 +278,11 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const destino = await destinatarioDe(tx, { canal: await canalDoSetor(tx, e.setor, true), identidade_id: k.identidade_id })
         return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, certo: k.cliente_id !== null && !k.cliente_inferido, s: { ...k, destino } }
       },
-      resumo: async (e, k, tx) => {
-        const q = await quemEOque(tx, conversaPorNascer(k), e.documento_ids, e.texto, k.destino)
+      resumo: async (e, k, tx, { destino }) => {
+        const q = await quemEOque(tx, conversaPorNascer(k), e.documento_ids, e.texto, JSON.parse(destino!))
         return `Enviar a ${q.para}, o e-mail “${e.assunto}”: “${e.texto}”${q.anexos}`
       },
-      congelar: async (e, k, tx) => ({ assunto: e.assunto, anexos: await anexosNoCartao(tx, conversaPorNascer(k), e.documento_ids), destino: JSON.stringify(k.destino) }),
+      congelar: async (e, k, tx, ctx) => ({ quem_fala: nomeDeQuemFala(ctx), assunto: e.assunto, anexos: await anexosNoCartao(tx, conversaPorNascer(k), e.documento_ids), destino: JSON.stringify(k.destino) }),
       pedido: 'enviar um e-mail novo',
       quem_aprova: () => ({ responsavel_id: null, setor_id: null }),
       executar: async ({ tx, ctx, e, s: k, aprovada_por, congelado, evento }) => {
@@ -291,7 +296,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
         conferirCongelado(congelado, { assunto: e.assunto, anexos, destino: k.destino })
-        const { quem, autor } = quemFala(ctx, e.setor)
+        const { quem, autor } = quemFala(ctx, e.setor, congelado?.quem_fala)
         const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { assunto: e.assunto, natureza, ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
         await evento({ nome: 'mensagem.enviar', texto: `${nomeDoAtor(ctx.ator)} escreveu um e-mail: ${e.assunto}`, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, natureza, aprovada_por: aprovada_por?.usuario_id ?? null } })
         return { mensagem_id, conversa_id: c.id, entrega: 'na_fila' }

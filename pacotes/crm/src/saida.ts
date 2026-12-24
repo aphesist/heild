@@ -6,7 +6,7 @@ import { restricaoDo } from './adaptadores/waha.ts'
 import { adaptadorDe, avisar, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
 import { foraDoAprovado } from './aprovado.ts'
 import { ANEXO_SEM_CLIENTE, anexosDeFora, arquivadoDesde, clienteCerto, descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
-import { ehAutomatica, TIPOS_AUTOMATICOS } from './atendimento.ts'
+import { ehAutomatica, TIPOS_AUTOMATICOS, TIPOS_FIXOS } from './atendimento.ts'
 import { destinatarioDe, DESTINO_MUDOU, mesmoEndereco } from './destino.ts'
 import { avisarFalha, confirmarEntrega, quemEscreveu } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
@@ -227,7 +227,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     order by (e.natureza = 'resposta') desc, e.sair_em, e.criado_em limit 1 for update of e skip locked`
   if (!e) return null
   vez.mensagem_id = String(e.mensagem_id)
-  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string; nome?: string }[]; motivada_por?: string; modelo_id?: string; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: { usuario_id?: string; cartao_id?: string }; tipo?: string; quem_fala?: string; junto_de?: string; destino?: Pick<Destinatario, 'canal' | 'chave' | 'chat_id'>; cliente_id?: string | null; cliente_certo?: boolean; registro?: DoRegistro }
+  const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string; nome?: string }[]; motivada_por?: string; modelo_id?: string; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: { usuario_id?: string; cartao_id?: string }; tipo?: string; quem_fala?: string; junto_de?: string; destino?: Pick<Destinatario, 'canal' | 'chave' | 'chat_id'>; cliente_id?: string | null; cliente_certo?: boolean; registro?: DoRegistro; com_cadastro?: boolean }
   const automatica = Boolean(e.automatica)
   const adiar = async (ate: Date) => {
     if (automatica) return perdeuAHora()
@@ -283,8 +283,9 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   if (!destino || !extras.destino || !mesmoEndereco(extras.destino, destino)) return recusar('DESTINO_MUDOU', DESTINO_MUDOU)
   // O assunto que um integrante escreveu só sai por cartão que o mostrou.
   if (e.autor_tipo === 'integrante' && !aprovada && email && e.assunto_de_integrante) return pedirPessoa('SEM_APROVACAO', 'O assunto deste e-mail foi escrito por um integrante, e ninguém o aprovou.')
-  // O endereço que um integrante cadastrou, ninguém conferiu. A quem escreveu dali, só o próprio atendimento responde.
-  if (e.autor_tipo !== 'usuario' && !aprovada && destino.a_confirmar && !(automatico && k?.escreveu)) return pedirPessoa('ENDERECO_A_CONFIRMAR', `O endereço deste contato foi cadastrado por ${destino.a_confirmar}, e ninguém o confirmou.`)
+  // O endereço que um integrante cadastrou, ninguém conferiu. A quem escreveu dali, só o texto fixo do escritório responde, sem nada do cadastro.
+  const fixa = TIPOS_FIXOS.includes(extras.tipo ?? '') && !extras.com_cadastro
+  if (e.autor_tipo !== 'usuario' && !aprovada && destino.a_confirmar && !(fixa && k?.escreveu)) return pedirPessoa('ENDERECO_A_CONFIRMAR', `O endereço deste contato foi cadastrado por ${destino.a_confirmar}, e ninguém o confirmou.`)
   if (e.autor_tipo === 'integrante') {
     const categoria = CategoriaEnvio.safeParse(extras.categoria)
     if (!categoria.success && !aprovada && !automatico) return pedirPessoa('SEM_APROVACAO', 'Um integrante escreveu esta mensagem, e ninguém a aprovou.')
@@ -367,6 +368,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
 
 /** A categoria responde a algo que o cliente escreveu. */
 export const ehResposta = (categoria: unknown) => typeof categoria === 'string' && categoria.startsWith('resposta_')
+/** A equipe respondeu nesta conversa: alguém escreveu ou aprovou, e não é aviso, lote nem mensagem agendada, que saem sem ler o que o cliente disse. */
+const daEquipe = (tx: Tx) => tx`(f.autor_tipo = 'usuario' or f.origem_externa or coalesce(f.extras, '{}'::jsonb) ? 'aprovada_por') and not coalesce(f.extras, '{}'::jsonb) ?| array['em_lote', 'sair_em'] and coalesce(f.extras->>'categoria', 'resposta_') like 'resposta\\_%'`
 /**
  * A resposta ainda é a única coisa a dizer? Não, se o cliente escreveu depois da mensagem que a motivou (ou, sem
  * saber qual foi, depois de ela ser escrita), se a mudou ou apagou, ou se há outra dele sem resposta da equipe.
@@ -382,7 +385,7 @@ export async function escreveuDepois(tx: Tx, p: { motivo: string | null; criado_
   // As de antes também esperam: "quero cancelar" e, em seguida, a pergunta pronta. A que já teve a sua resposta automática, não.
   const antes = await tx`
     select n.id from mensagem n where n.conversa_id = ${p.conversa_id} and n.direcao = 'entrada' and n.criado_em < ${m?.criado_em ?? p.criado_em} and n.id is distinct from ${p.motivo}
-      and n.criado_em > coalesce((select max(f.criado_em) from mensagem f where f.conversa_id = ${p.conversa_id} and f.direcao = 'saida' and (f.autor_tipo = 'usuario' or f.origem_externa or f.extras ? 'aprovada_por')), '-infinity')
+      and n.criado_em > coalesce((select max(f.criado_em) from mensagem f where f.conversa_id = ${p.conversa_id} and f.direcao = 'saida' and ${daEquipe(tx)}), '-infinity')
       and not exists (select 1 from mensagem r where r.conversa_id = ${p.conversa_id} and r.direcao = 'saida' and r.extras->>'motivada_por' = n.id and r.status_entrega is distinct from 'falhou')
     limit 2`
   // Sem saber qual a motivou, uma delas é a pergunta.

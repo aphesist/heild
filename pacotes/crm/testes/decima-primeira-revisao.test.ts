@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,6 +7,9 @@ import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
 import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
 import { lerExecucao, pessoa } from '../../integrantes/testes/ambiente.ts'
 import type { Saida } from '../src/adaptadores/contrato.ts'
+import { TIPOS_AUTOMATICOS, TIPOS_FIXOS } from '../src/atendimento.ts'
+import { lerCanal } from '../src/canal.ts'
+import { falar as dizer, lerConversa } from '../src/conversa.ts'
 import { processarEntradas } from '../src/entrada.ts'
 import { drenarCanal } from '../src/saida.ts'
 import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
@@ -212,6 +215,103 @@ describe('1. o endereço que um integrante cadastrou', () => {
     expect((await aprovar(c, await doSistema('Bom dia.'))).resultado).toBe('ok')
     expect(await sair(c)).toHaveLength(2)
   })
+  /** Um cartão que o sistema pediu de verdade: a mensagem do modelo que a saída barrou. Volta com quem o assina de novo, como quem tomou o worker. */
+  async function barrada(o: { textos: string[]; arquivos?: number }) {
+    const c = await cenario()
+    const v = await conversa(c)
+    await configurar(c, { guia_emitida: 'automatico' })
+    const guia = await guiaLiberada(m, sql, c)
+    const modelo_id = await modelo(c, { categoria: 'guia_emitida', textos: o.textos })
+    expect((await integrante(c, 'mensagem.enviar_modelo', { conversa_id: v.cv.id, modelo_id, registro_id: guia, documento_ids: [guia] })).resultado).toBe('ok')
+    await registra(c, 'integrante', 'identidade.atualizar', v.identidade_id, { ativa: true })
+    expect(await sair(c)).toEqual([])
+    const [k] = await pendentes(c)
+    const plantar = async (mexer: (x: { entrada: any; para: any; resumo: string }) => void) => {
+      const x = { ...k, id: randomUUID(), argumentos: structuredClone(k.argumentos), expira_em: new Date(k.expira_em).toISOString() }
+      const y = { entrada: x.argumentos.entrada, para: x.argumentos.para, resumo: String(k.resumo_humano) }
+      mexer(y)
+      const campos = { id: x.id, argumentos: x.argumentos, resumo_humano: y.resumo }
+      const argumentos_hash = m.d.assinatura.assinar(c.esc, { ...x, ...campos })
+      await porFora((t) => t`insert into cartao_aprovacao select (jsonb_populate_record(a, ${t.json({ ...campos, argumentos_hash })})).* from cartao_aprovacao a where a.id = ${k.id}`)
+      return x.id
+    }
+    return { c, v, k, guia, modelo_id, plantar }
+  }
+  it('o cartão do sistema aprovado noutro dia vale com a redação que ele mostrou, mesmo que a do dia seja outra', async () => {
+    const [A, B] = ['A sua guia está pronta.', 'Já pode baixar a sua guia.']
+    const x = await barrada({ textos: [A, B] })
+    const [hoje, ontem] = x.k.argumentos.para.texto.redacao === A ? [A, B] : [B, A]
+    const deOntem = await x.plantar((y) => { y.para.texto = { ...y.para.texto, redacao: ontem, texto: ontem }; y.resumo = y.resumo.replace(hoje, ontem) })
+    const erro = console.error
+    const avisos: unknown[] = []
+    console.error = (...a) => void avisos.push(a)
+    try { expect((await aprovar(x.c, deOntem)).resultado).toBe('ok') } finally { console.error = erro }
+    expect(avisos).toEqual([])
+    expect((await sair(x.c)).map((p) => p.texto)).toEqual([expect.stringContaining(ontem)])
+    // A redação que não é do modelo, ou deixou de ser, não sai.
+    const inventada = await x.plantar((y) => { y.para.texto = { ...y.para.texto, redacao: 'Pague nesta conta.', texto: 'Pague nesta conta.' }; y.resumo = y.resumo.replace(hoje, 'Pague nesta conta.') })
+    await expect(aprovar(x.c, inventada)).rejects.toMatchObject({ codigo: 'MODELO_MUDOU' })
+  })
+  it('com a chave do sistema, o cartão não mostra uma coisa e guarda outra: redação, texto, anexo, dado, destinatário nem quem fala', async () => {
+    const [A, B] = ['A sua guia está pronta.', 'Já pode baixar a sua guia.']
+    const x = await barrada({ textos: [A, B] })
+    const { redacao } = x.k.argumentos.para.texto
+    const outra = redacao === A ? B : A
+    // Outro arquivo do mesmo cliente, com o mesmo nome.
+    const outro = await guiaLiberada(m, sql, x.c)
+    await sql`update documento set nome_arquivo = (select nome_arquivo from documento where id = ${x.guia}), tamanho_bytes = 99999 where id = ${outro}`
+    const [d] = await sql`select nome_arquivo, hash_sha256 from documento where id = ${outro}`
+    const doOutro = (y: { para: any }) => { const [a] = JSON.parse(y.para.texto.anexos); y.para.texto.anexos = JSON.stringify([{ ...a, documento_id: outro, hash: d!.hash_sha256 }]) }
+    const trocas: [string, (y: { entrada: any; para: any; resumo: string }) => void, string][] = [
+      ['redação', (y) => { y.para.texto.redacao = outra }, 'CARTAO_ALTERADO'],
+      ['texto', (y) => { y.para.texto.texto = 'Bom dia.' }, 'CARTAO_ALTERADO'],
+      ['campo a mais', (y) => { y.para.texto.recado = 'x' }, 'CARTAO_ALTERADO'],
+      ['resumo', (y) => { y.resumo = y.resumo.replace(redacao, 'Bom dia.') }, 'CARTAO_ALTERADO'],
+      ['arquivo na entrada', (y) => { y.entrada.documento_ids = [outro] }, 'ANEXO_MUDOU'],
+      ['arquivo no guardado', doOutro, 'ANEXO_MUDOU'],
+      ['arquivo nos dois', (y) => { y.entrada.documento_ids = [outro]; doOutro(y) }, 'ANEXO_MUDOU'],
+      ['endereço', (y) => { y.para.texto.destino = JSON.stringify({ ...JSON.parse(y.para.texto.destino), endereco: '+5541900000000' }) }, 'DESTINO_MUDOU'],
+      ['aviso do endereço', (y) => { y.para.texto.destino = JSON.stringify({ ...JSON.parse(y.para.texto.destino), a_confirmar: null }) }, 'DESTINO_MUDOU'],
+      ['quem fala', (y) => { y.para.texto.quem_fala = 'Receita Federal' }, 'INTEGRANTE_MUDOU'],
+      ['modelo da Meta', (y) => { y.para.texto.nome_externo = 'outro' }, 'MODELO_MUDOU'],
+      ['cliente', (y) => { y.para.cliente = 'Outra empresa' }, 'CLIENTE_MUDOU'],
+      ['dado', (y) => { y.para.dados = { valor: 'R$ 1,00' } }, 'DADO_MUDOU'],
+    ]
+    for (const [nome, mexer, codigo] of trocas) await expect(aprovar(x.c, await x.plantar(mexer)), nome).rejects.toMatchObject({ codigo })
+    expect(await sair(x.c)).toEqual([])
+    // Trocado o arquivo por inteiro, o resumo já diz outro tamanho: a pessoa vê qual vai.
+    expect(x.k.resumo_humano).toMatch(/“[^”]+” \(guia, .*bytes\)/)
+    expect((await aprovar(x.c, await x.plantar(() => {}))).resultado).toBe('ok')
+    expect(await sair(x.c)).toHaveLength(1)
+  })
+  it('o cartão avisa que o nome do destinatário foi escrito por um integrante', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await sql`update pessoa set nome = 'Marina Diretora' where id = ${v.pessoa_id}`
+    await registra(c, 'integrante', 'pessoa.atualizar', v.pessoa_id, { nome: { de: 'x', para: 'Marina Diretora' } })
+    const r = await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })
+    expect((await cartao(r.cartao_id)).resumo_humano).toMatch(/Marina Diretora \([^)]*; NOME escrito por .+ e ainda não confirmado\)/)
+    // Escrito depois do pedido, o cartão não avisou: não vale.
+    const w = await conversa(c)
+    const s = await integrante(c, 'conversa.responder', { conversa_id: w.cv.id, texto: 'Bom dia.' })
+    await registra(c, 'integrante', 'pessoa.atualizar', w.pessoa_id, { nome: { de: 'x', para: 'Marina Souza' } })
+    await expect(aprovar(c, s.cartao_id)).rejects.toMatchObject({ codigo: 'DESTINO_MUDOU' })
+    await registra(c, 'u-gestora', 'pessoa.confirmar', v.pessoa_id)
+    expect((await cartao((await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })).cartao_id)).resumo_humano).not.toContain('NOME')
+  })
+  it('o integrante que muda de nome entre pedir, aprovar e enviar: a mensagem sai com o nome que o cartão mostrou', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const { cartao_id } = await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: 'Bom dia.' })
+    const nome = (await cartao(cartao_id)).argumentos.para.texto.quem_fala as string
+    const mudar = (para: string) => sql`update integrante set nome_exibido = ${para} where escritorio_id = ${c.esc} and setor = 'gestao_atendimento'`
+    await mudar('Nome Um')
+    expect((await aprovar(c, cartao_id)).resultado).toBe('ok')
+    await mudar('Nome Dois')
+    const saiu = await sair(c)
+    expect(await erros(c)).toEqual([null])
+    expect(saiu.map((x) => x.texto)).toEqual([`*${nome.replace(/ \(integrante\)$/, '')} (IA)*\nBom dia.`])
+  })
   it('o cartão pedido por integrante traz o texto inteiro: resposta, modelo e e-mail novo', async () => {
     const c = await cenario()
     const v = await conversa(c)
@@ -248,23 +348,6 @@ describe('1. o endereço que um integrante cadastrou', () => {
 
 describe('2. nada do cadastro de contato que um integrante escreveu chega ao cliente sem uma pessoa', () => {
   const G = 'GOLPE'
-  /**
-   * Cada coluna do contato e o que se faz com ela. Coluna nova derruba o teste até alguém dizer se alguma
-   * mensagem a usa. Apelido e tratamento não existem: se nascerem, entram aqui.
-   */
-  const CAMPOS: Record<string, Record<string, 'nome' | 'endereço' | 'não sai'>> = {
-    pessoa: { nome: 'nome', cpf: 'não sai', tipo: 'não sai', observacoes: 'não sai', extras: 'não sai', fundido_em: 'não sai' },
-    identidade: { tipo: 'endereço', valor: 'endereço', pessoa_id: 'endereço', ativa: 'endereço', principal: 'não sai', verificada_em: 'não sai', extras: 'não sai', opt_in_em: 'não sai', opt_in_origem: 'não sai', opt_in_prova: 'não sai', opt_out_em: 'não sai', opt_out_texto: 'não sai', bloqueada_em: 'não sai', bloqueada_motivo: 'não sai', bloqueada_por: 'não sai' },
-    contato_cliente: { pessoa_id: 'não sai', cliente_id: 'não sai', papel: 'não sai', assuntos: 'não sai', principal: 'não sai', extras: 'não sai' },
-    contato_canal: { canal_id: 'não sai', chat_id: 'endereço', identidade_id: 'endereço', telefone: 'endereço', nome_exibido: 'não sai', primeira_entrada_em: 'não sai', primeira_saida_em: 'não sai', ultima_entrada_em: 'não sai', ultima_saida_em: 'não sai', extras: 'não sai' },
-  }
-  const DE_TODAS = ['escritorio_id', 'id', 'criado_em', 'atualizado_em', 'arquivado_em', 'ordem', 'versao_linha']
-  it('toda coluna do contato está declarada', async () => {
-    for (const [tabela, campos] of Object.entries(CAMPOS)) {
-      const colunas = (await sql`select column_name as c from information_schema.columns where table_schema = 'public' and table_name = ${tabela}`).map((x) => String(x.c)).filter((x) => !DE_TODAS.includes(x))
-      expect(colunas.filter((x) => !(x in campos)), tabela).toEqual([])
-    }
-  })
   const FECHADO = { ligado: true, inicio: '08:00', fim: '18:00', dias: [(new Date().getUTCDay() + 3) % 7], mensagem: 'Olá, {nome}! Estamos fechados agora e respondemos amanhã.' }
   /** Cada mensagem automática que cumprimenta pelo nome, na conversa de quem acabou de escrever. */
   const fechar = (c: C) => sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ horario_atendimento: FECHADO })} where id = ${c.esc}`
@@ -319,26 +402,120 @@ describe('2. nada do cadastro de contato que um integrante escreveu chega ao cli
     // O que não é da hora continua pedindo uma pessoa.
     expect((await integrante(x.c, 'mensagem.enviar_modelo', { conversa_id: cv.id, ...(await doRegistro(x.c)) })).resultado).toBe('aguardando_aprovacao')
   })
-  it('todos os outros campos, com GOLPE dentro: nada chega, em nenhuma mensagem automática nem na guia', async () => {
+  /** As chaves de `extras` que algum código do CRM ou dos integrantes lê, em SQL ou em TypeScript: a que nascer amanhã já entra no teste. */
+  async function chavesLidas() {
+    const pastas = ['../src', '../../integrantes/src'].map((p) => path.join(import.meta.dirname, p))
+    const fontes = await Promise.all(pastas.map(async (p) => Promise.all((await readdir(p, { recursive: true })).filter((f) => f.endsWith('.ts')).map((f) => readFile(path.join(p, f), 'utf8')))))
+    const lidas = fontes.flat().flatMap((t) => [...t.matchAll(/extras[^\n]{0,40}?->>?\s*'(\w+)'|extras[^\n]{0,60}?\)?\??\.(\w+)|extras\s*#>>?\s*'\{(\w+)/g)].map((x) => (x[1] ?? x[2] ?? x[3])!))
+    return [...new Set([...lidas, 'apelido', 'tratamento', 'nome_social'])]
+  }
+  /** Os campos em que cabe texto, pelo que o banco tem hoje: coluna nova entra sozinha. O endereço (`valor`) e os ids dizem a quem a mensagem vai. */
+  async function camposDoCadastro() {
+    const c = await sql`select table_name as tabela, column_name as coluna, udt_name as tipo from information_schema.columns
+      where table_schema = 'public' and table_name in ('pessoa', 'identidade', 'contato_cliente', 'contato_canal', 'lead', 'cliente') and udt_name in ('text', '_text', 'jsonb') and column_name not like '%id' and column_name <> 'valor' order by 1, 2`
+    return c as unknown as { tabela: string; coluna: string; tipo: string }[]
+  }
+  it('cada campo do cadastro sozinho, com o nome confirmado: o que um integrante escreveu nele não chega, em nenhuma mensagem automática', async () => {
+    const campos = await camposDoCadastro()
+    const chaves = await chavesLidas()
+    const testados = new Set<string>()
     for (const [nome, o, preparar] of AUTOMATICAS) {
-      const x = await falar(o, preparar, async (c, k) => {
-        await sql`update pessoa set nome = ${G}, observacoes = ${G}, extras = ${sql.json({ apelido: G, tratamento: G, nome_social: G, nome_de_integrante: null })} where id = ${k.pessoa_id}`
-        await sql`update identidade set extras = ${sql.json({ nome: G, apelido: G })} where id = ${k.identidade_id}`
-        await sql`update contato_cliente set papel = ${G}, assuntos = ${[G]} where pessoa_id = ${k.pessoa_id}`
-        await sql`update cliente set nome = ${G} where escritorio_id = ${c.esc} and id = 'c-1'`
-        await registra(c, 'integrante', 'pessoa.atualizar', k.pessoa_id, { nome: { de: 'x', para: G }, observacoes: { de: null, para: G } })
-        await registra(c, 'integrante', 'cliente.atualizar', 'c-1', { nome: { de: 'x', para: G } })
-        // Um segundo endereço, cadastrado por ele, não recebe nada do que é do primeiro.
-        await registra(c, 'integrante', 'identidade.criar', await identidade(c, k.pessoa_id, 'telefone', '+5541988887777'))
-      })
-      expect(x.tudo, nome).not.toMatch(/golpe/i)
-      expect(x.saiu.map((s) => s.para), nome).not.toContain('5541988887777@c.us')
-      const e = await doRegistro(x.c)
-      const comEmpresa = await modelo(x.c, { categoria: 'guia_emitida', textos: ['{cliente}, a guia está pronta.'] })
-      const [falso] = await sql`select id from identidade where escritorio_id = ${x.c.esc} and valor = '+5541988887777'`
-      for (const [alvo, modelo_id] of [[falso!.id, e.modelo_id], [x.k.identidade_id, comEmpresa]] as const) expect((await integrante(x.c, 'mensagem.enviar_modelo', { identidade_id: alvo, ...e, modelo_id })).resultado, nome).toBe('aguardando_aprovacao')
-      expect(JSON.stringify(await sair(x.c)), nome).not.toMatch(/golpe|988887777/i)
+      const c = await cenario(o)
+      await preparar(c)
+      const falas: { campo: string; pessoa_id: string }[] = []
+      for (const f of campos) {
+        const campo = `${f.tabela}.${f.coluna}`
+        const de = novoContato()
+        const deLead = f.tabela === 'lead'
+        const cliente_id = randomUUID()
+        await sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${c.esc}, ${cliente_id}, 'pj', ${cliente_id.slice(0, 8)}, ${String(++serie).padStart(14, '0')}, 'Oficina Exemplo Ltda', 'ativo', '2024-01-01', 'simples')`
+        const k = await contatoDoCliente(sql, c.esc, de, deLead ? [] : [cliente_id])
+        const [lead] = deLead ? await sql`insert into lead (escritorio_id, pessoa_id, empresa_nome, etapa, origem) values (${c.esc}, ${k.pessoa_id}, 'Oficina Exemplo', 'lead', 'manual') returning id` : []
+        await sql`insert into contato_canal (escritorio_id, canal_id, chat_id, identidade_id, telefone) values (${c.esc}, ${c.id}, ${de}, ${k.identidade_id}, ${de.split('@')[0]!})`
+        const onde = { pessoa: sql`id = ${k.pessoa_id}`, identidade: sql`id = ${k.identidade_id}`, contato_cliente: sql`pessoa_id = ${k.pessoa_id}`, contato_canal: sql`identidade_id = ${k.identidade_id}`, lead: sql`id = ${lead?.id ?? null}`, cliente: sql`id = ${cliente_id}` }[f.tabela]!
+        const valor = f.tipo === 'jsonb' ? sql.json(Object.fromEntries(chaves.map((x) => [x, G]))) : f.tipo === '_text' ? [G] : G
+        // Ids, listas fechadas e números o banco não deixa trocar por um texto: não há o que escrever ali.
+        const coube = await sql`update ${sql(f.tabela)} set ${sql(f.coluna)} = ${valor} where ${onde}`.then((r) => r.count === 1, () => false)
+        if (!coube) continue
+        const ref = { pessoa: k.pessoa_id, contato_cliente: k.pessoa_id, contato_canal: k.identidade_id, identidade: k.identidade_id, lead: String(lead?.id), cliente: cliente_id }[f.tabela]!
+        // O nome continua confirmado e o endereço também: só o campo da vez é do integrante.
+        if (f.tabela !== 'identidade') await registra(c, 'integrante', `${f.tabela}.atualizar`, ref, { [f.coluna]: { de: null, para: G } })
+        testados.add(campo)
+        falas.push({ campo, pessoa_id: k.pessoa_id })
+        await escreve(m, c.sessao, { de, texto: 'boa tarde, quero ajuda com a folha de pagamento dos funcionários' })
+      }
+      for (const f of falas) {
+        const saidas = await esperar(() => sql`select x.corpo, x.extras->>'assunto' as assunto, x.extras->'modelo' as modelo, x.extras->'anexos' as anexos, x.extras->>'quem_fala' as quem_fala from mensagem x join conversa v on v.id = x.conversa_id where v.pessoa_id = ${f.pessoa_id} and x.direcao = 'saida'`, (l) => l.length > 0, 60_000)
+        const tudo = JSON.stringify(saidas)
+        expect(tudo, `${nome}: ${f.campo}`).not.toMatch(/golpe/i)
+        // O nome confirmado aparece: o teste está mesmo olhando a mensagem que lê o cadastro.
+        if (f.campo !== 'pessoa.nome') expect(tudo, `${nome}: ${f.campo}`).toContain('Marina')
+      }
     }
+    expect([...testados]).toEqual(expect.arrayContaining(['pessoa.nome', 'pessoa.extras', 'pessoa.observacoes', 'identidade.extras', 'contato_cliente.papel', 'contato_canal.nome_exibido', 'lead.empresa_nome', 'lead.extras', 'cliente.nome', 'cliente.extras']))
+  }, 240_000)
+  it('para o endereço que ninguém confirmou, a fala automática que sai é a mesma para qualquer contato: nenhuma variável do cadastro', async () => {
+    const cadastros = [['Marina Souza', 'c-1'], ['Bruno Lima', 'c-2']] as const
+    const ditas = async (o: { triagem: string }, preparar: (c: C) => PromiseLike<unknown>, depois?: (c: C, conversa_id: string) => Promise<unknown>) => {
+      const c = await cenario(o)
+      await preparar(c)
+      const falas: string[] = []
+      for (const [nome, cliente] of cadastros) {
+        const de = novoContato()
+        const k = await contatoDoCliente(sql, c.esc, de, [cliente], nome)
+        await registra(c, 'integrante', 'identidade.criar', k.identidade_id)
+        await escreve(m, c.sessao, { de, texto: 'boa tarde' })
+        const [cv] = await sql`select id from conversa where escritorio_id = ${c.esc} and pessoa_id = ${k.pessoa_id}`
+        await depois?.(c, String(cv!.id))
+        await esperar(() => sql`select 1 from mensagem where conversa_id = ${cv!.id} and direcao = 'saida'`, (l) => l.length > 0, 20_000)
+        const saiu = await sair(c)
+        expect(saiu.length, nome).toBeGreaterThan(0)
+        falas.push(saiu.map((x) => x.texto).join('\n'))
+      }
+      return falas
+    }
+    const casos: [string, () => Promise<string[]>][] = AUTOMATICAS.map(([nome, o, preparar]) => [nome, () => ditas(o, preparar)])
+    casos.push(['mudança de setor', () => ditas({ triagem: 'manual' }, async () => {}, async (c, conversa_id) => {
+      await ok(m, c.esc, 'u-gestora', 'conversa.assumir', { conversa_id })
+      await ok(m, c.esc, 'u-gestora', 'conversa.transferir', { conversa_ids: [conversa_id], setor: 'fiscal', avisar_cliente: true })
+    })])
+    for (const [nome, dizer_a_todos] of casos) {
+      const [a, b] = await dizer_a_todos()
+      expect(a, nome).toBe(b)
+      expect(a, nome).not.toMatch(/Marina|Bruno|Padaria|Mercado/)
+    }
+    // Percorre todos os tipos: só o texto fixo, sem nada do cadastro, sai sem uma pessoa. O que a IA escreve, não.
+    const c = await cenario()
+    const v = await conversa(c)
+    await registra(c, 'integrante', 'identidade.criar', v.identidade_id)
+    for (const tipo of TIPOS_AUTOMATICOS)
+      for (const com_cadastro of [false, true]) {
+        await comEscritorio(m.sql, c.esc, async (tx) => dizer(tx, await lerConversa(tx, v.cv.id), await lerCanal(tx, c.id), { tipo: 'sistema', escritorio: 'Atendimento' }, { tipo: 'sistema', id: null }, 'Texto.', { tipo, natureza: 'resposta', ...(com_cadastro ? { com_cadastro } : {}) }))
+        expect(await sair(c), `${tipo}, com cadastro: ${com_cadastro}`).toHaveLength(TIPOS_FIXOS.includes(tipo) && !com_cadastro ? 1 : 0)
+      }
+  }, 120_000)
+  it.each(AUTOMATICAS)('a saudação com o nome, já na fila, não sai se o endereço deixou de ser confirmado: %s', async (_n, o, preparar) => {
+    const c = await cenario(o)
+    await preparar(c)
+    const de = novoContato()
+    const k = await contatoDoCliente(sql, c.esc, de)
+    await escreve(m, c.sessao, { de, texto: 'boa tarde' })
+    await esperar(() => entregasDe(sql, c.esc), (l) => l.length > 0, 20_000)
+    await registra(c, 'integrante', 'identidade.atualizar', k.identidade_id, { valor: { de: 'x', para: 'y' } })
+    expect(await sair(c)).toEqual([])
+    expect(new Set(await erros(c))).toEqual(new Set(['ENDERECO_A_CONFIRMAR']))
+  })
+  it('o segundo endereço, cadastrado por integrante, e o modelo com o nome da empresa que ele escreveu: cartão', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await sql`update cliente set nome = ${G} where escritorio_id = ${c.esc} and id = 'c-1'`
+    await registra(c, 'integrante', 'cliente.atualizar', 'c-1', { nome: { de: 'x', para: G } })
+    const falso = await identidade(c, v.pessoa_id, 'telefone', telefoneNovo())
+    await registra(c, 'integrante', 'identidade.criar', falso)
+    const e = await doRegistro(c)
+    const comEmpresa = await modelo(c, { categoria: 'guia_emitida', textos: ['{cliente}, a guia está pronta.'] })
+    for (const [alvo, modelo_id] of [[falso, e.modelo_id], [v.identidade_id, comEmpresa]] as const) expect((await integrante(c, 'mensagem.enviar_modelo', { identidade_id: alvo, ...e, modelo_id })).resultado).toBe('aguardando_aprovacao')
+    expect(await sair(c)).toEqual([])
   })
 })
 
@@ -526,6 +703,20 @@ describe('5 e 6. a resposta pronta responde ao que o cliente escreveu, e só a i
     }
     expect((await erros(c)).filter(Boolean)).toEqual(['CLIENTE_ESCREVEU_DE_NOVO'])
   })
+  it('a guia que alguém aprovou no meio não é a equipe respondendo: a pergunta anterior ainda espera uma pessoa', async () => {
+    const c = await comBase()
+    const v = await conversa(c, 'quero cancelar o contrato')
+    const guia = await guiaLiberada(m, sql, c)
+    const { cartao_id } = await integrante(c, 'mensagem.enviar_modelo', { conversa_id: v.cv.id, modelo_id: await modelo(c, { categoria: 'guia_emitida', textos: ['A sua guia está pronta.'] }), registro_id: guia, documento_ids: [guia] })
+    await aprovar(c, cartao_id)
+    expect(await sair(c)).toHaveLength(1)
+    await new Promise((r) => setTimeout(r, 1100))
+    await escreve(m, c.sessao, { de: v.de, texto: PERGUNTA })
+    const entrada = (await mensagensDe(sql, c.esc, v.cv.id)).filter((x) => x.direcao === 'entrada').at(-1)
+    await pergunta(c, PERGUNTA, { v: { ...v, entrada } })
+    expect(await sair(c)).toEqual([])
+    expect((await erros(c)).filter(Boolean)).toEqual(['CLIENTE_ESCREVEU_DE_NOVO'])
+  })
 })
 
 describe('7 e 13. o cliente que saiu', () => {
@@ -610,5 +801,18 @@ describe('a mensagem do cliente muda o status da conversa, na transação dela',
     await sql`update conversa set status = 'resolvida', resolvida_em = now() where id = ${v.cv.id}`
     await escreve(m, c.sessao, { de: v.de, texto: 'mais uma coisa' })
     expect(await status()).toMatchObject({ status: 'em_atendimento', resolvida_em: null })
+  })
+  it('a mensagem que chega atrasada, de antes da nossa última fala, não encerra a espera; a nova, sim', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await ok(m, c.esc, 'u-ana', 'conversa.assumir', { conversa_id: v.cv.id })
+    await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: v.cv.id, texto: 'Qual é o CNPJ?' })
+    await ok(m, c.esc, 'u-ana', 'conversa.marcar_aguardando', { conversa_id: v.cv.id, quem: 'cliente' })
+    const status = async () => (await sql`select status from conversa where id = ${v.cv.id}`)[0]!.status
+    await escreve(m, c.sessao, { de: v.de, texto: 'escrita antes', em: new Date(Date.now() - 60_000) })
+    expect(await mensagensDe(sql, c.esc, v.cv.id)).toHaveLength(3)
+    expect(await status()).toBe('aguardando_cliente')
+    await escreve(m, c.sessao, { de: v.de, texto: 'é este' })
+    expect(await status()).toBe('em_atendimento')
   })
 })

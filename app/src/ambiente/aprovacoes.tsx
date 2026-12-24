@@ -178,7 +178,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: <span className="whitespace-pre-line">{lista.map((i) => `• ${i.cartao.resumo}`).join('\n')}</span>, acao: `Aprovar os ${lista.length}` })
     if (!ok) return
     const respostas = await Promise.all(lista.map((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar')))
     const feitos = respostas.filter((x) => !x || x.resultado === 'decidido').length

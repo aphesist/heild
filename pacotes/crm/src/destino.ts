@@ -1,8 +1,9 @@
-import type { Tx } from '@heild/processos'
-import { descreverDestinatario, enderecoAConfirmar, type Destinatario } from '@heild/integrantes'
+import { ErroRegra, hashDe, type Tx } from '@heild/processos'
+import { descreverDestinatario, enderecoAConfirmar, nomeAConfirmar, type Destinatario } from '@heild/integrantes'
 import { ehEmail, lerCanal, type Canal } from './canal.ts'
 import { assuntoDaConversa, type Conversa } from './conversa.ts'
-import { chaveTelefone } from './texto.ts'
+import type { ParaQuem } from './nucleo.ts'
+import { chaveTelefone, semRe } from './texto.ts'
 
 /** O id interno do WhatsApp e o da Meta não são telefone: comparam-se como vieram. */
 const semTelefone = (x: string) => /@lid$|^[A-Z]{2}\./.test(x)
@@ -14,12 +15,12 @@ const semTelefone = (x: string) => /@lid$|^[A-Z]{2}\./.test(x)
  */
 export async function destinatarioDe(tx: Tx, p: { canal: Canal | null; identidade_id: string | null; assunto?: string; assunto_de_integrante?: boolean }): Promise<Destinatario | null> {
   if (!p.identidade_id) return null
-  const [i] = await tx`select i.tipo, i.valor, p.nome, ${enderecoAConfirmar(tx, tx`i.id`)} as a_confirmar from identidade i left join pessoa p on p.id = i.pessoa_id where i.id = ${p.identidade_id}`
+  const [i] = await tx`select i.tipo, i.valor, p.nome, ${enderecoAConfirmar(tx, tx`i.id`)} as a_confirmar, ${nomeAConfirmar(tx, tx`i.pessoa_id`)} as nome_a_confirmar from identidade i left join pessoa p on p.id = i.pessoa_id where i.id = ${p.identidade_id}`
   if (!i) return null
   const [k] = p.canal ? await tx`select chat_id, telefone from contato_canal where canal_id = ${p.canal.id} and identidade_id = ${p.identidade_id} order by ultima_entrada_em desc nulls last limit 1` : []
   const chat_id = (k?.chat_id as string | undefined) ?? null
   const email = p.canal ? ehEmail(p.canal) : i.tipo === 'email'
-  const comum = { identidade_id: p.identidade_id, nome: String(i.nome ?? 'contato sem nome'), chat_id, assunto: p.assunto ?? '', a_confirmar: (i.a_confirmar as string | null) ?? null, assunto_de_integrante: p.assunto_de_integrante ?? false }
+  const comum = { identidade_id: p.identidade_id, nome: String(i.nome ?? 'contato sem nome'), chat_id, assunto: p.assunto ?? '', a_confirmar: (i.a_confirmar as string | null) ?? null, nome_a_confirmar: (i.nome_a_confirmar as string | null) ?? null, assunto_de_integrante: p.assunto_de_integrante ?? false }
   const valor = chat_id ?? String(i.valor)
   if (email) return { ...comum, canal: 'email', endereco: valor.toLowerCase(), chave: valor.toLowerCase() }
   // O telefone que o fornecedor revelou vale mais que o id interno: é ele que a pessoa reconhece.
@@ -36,10 +37,33 @@ export async function destinatarioDaConversa(tx: Tx, c: Pick<Conversa, 'id' | 'c
 type Endereco = Pick<Destinatario, 'canal' | 'chave' | 'chat_id'>
 /** O endereço é o mesmo? O número com e sem o nono dígito é um só. */
 export const mesmoEndereco = (a: Endereco, b: Endereco) => a.canal === b.canal && (a.chave === b.chave || (a.chat_id !== null && a.chat_id === b.chat_id))
-/** Quem aprovou leu este contato, neste endereço, e o aviso de que ele é novo, se for? */
+/** Quem aprovou leu este contato, neste endereço, e os avisos de que ninguém os confirmou, se for o caso? */
 export const mesmoDestinatario = (lido: Destinatario | null, agora: Destinatario | null) =>
-  lido === null || agora === null ? lido === agora : mesmoEndereco(lido, agora) && lido.nome === agora.nome && (agora.a_confirmar === null || lido.a_confirmar !== null)
+  lido === null || agora === null ? lido === agora : mesmoEndereco(lido, agora) && lido.nome === agora.nome && (agora.a_confirmar === null || lido.a_confirmar !== null) && (agora.nome_a_confirmar === null || lido.nome_a_confirmar !== null)
 export const DESTINO_MUDOU = 'O contato ou o endereço dele mudou depois que esta mensagem foi escrita. Confira para quem ela vai e mande de novo.'
 
 /** Para o resumo do cartão. */
 export const aQuem = (d: Destinatario | null) => (d ? descreverDestinatario(d) : 'quem fala pelo app')
+
+const lerDestino = (x: string | undefined) => (x === undefined ? null : (JSON.parse(x) as Destinatario | null))
+/** O endereço que a pessoa lê é mesmo o daquele por onde se manda? */
+const mesmoEscrito = (lido: Destinatario, agora: Destinatario) => lido.endereco === agora.endereco || (agora.canal === 'whatsapp' && chaveTelefone(lido.endereco.replace('+', '')) === agora.chave)
+/**
+ * O cartão do sistema é assinado pelo worker, e quem o tomar guarda nele o que quiser. Ao aprovar, a API refaz
+ * tudo o que ele guardou (cliente, dados, texto, redação, assunto, anexos com o hash, destinatário e quem
+ * assina) e só segue se for igual. O que muda sozinho em três dias (um nome, o contato, o arquivo) é recusado
+ * dizendo o que mudou; verdadeiro é a diferença que nada disso explica.
+ */
+export function conferirPedido(lido: ParaQuem, agora: ParaQuem): boolean {
+  const mudou = (codigo: string, o_que: string) => new ErroRegra(codigo, `${o_que} depois que este cartão foi pedido. Recuse e peça outro.`, 'cartao_id')
+  if (lido.cliente_id !== agora.cliente_id || lido.cliente !== agora.cliente || lido.cliente_certo !== agora.cliente_certo) throw mudou('CLIENTE_MUDOU', 'O cliente, ou o nome dele, mudou')
+  if (hashDe(lido.dados) !== hashDe(agora.dados)) throw mudou('DADO_MUDOU', 'O dado do cliente mudou')
+  const [l, a] = [lido.texto ?? {}, agora.texto ?? {}]
+  const [leu, vai] = [lerDestino(l.destino), lerDestino(a.destino)]
+  if (!mesmoDestinatario(leu, vai) || (leu && vai && !mesmoEscrito(leu, vai))) throw new ErroRegra('DESTINO_MUDOU', 'O contato, ou o endereço dele, não é mais o que este cartão mostra. Recuse e peça outro.', 'cartao_id')
+  if (semRe(l.assunto ?? '') !== semRe(a.assunto ?? '')) throw mudou('ASSUNTO_MUDOU', 'O assunto do e-mail mudou')
+  if (l.anexos !== a.anexos) throw mudou('ANEXO_MUDOU', 'O arquivo, ou o nome dele, mudou')
+  if (l.quem_fala !== a.quem_fala) throw mudou('INTEGRANTE_MUDOU', 'O nome do integrante mudou')
+  if (['modelo', 'nome_externo', 'idioma'].some((k) => l[k] !== a[k])) throw mudou('MODELO_MUDOU', 'O modelo mudou')
+  return l.redacao !== a.redacao || l.texto !== a.texto || Object.keys(l).some((k) => !(k in a))
+}

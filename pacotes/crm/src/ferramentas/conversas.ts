@@ -3,7 +3,7 @@ import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, me
 import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, nomeDeQuemFala, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { aQuem, destinatarioDaConversa, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
@@ -70,7 +70,7 @@ export const conversaPorNascer = (k: Omit<DeQuemE, 'id'>): DeQuemE => ({ id: '',
  */
 export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (!ids.length) return []
-  const docs = await tx`select id, cliente_id, nome_arquivo, hash_sha256 from documento where id = any(${ids}) and arquivado_em is null`
+  const docs = await tx`select id, cliente_id, nome_arquivo, hash_sha256, tipo, competencia, tamanho_bytes from documento where id = any(${ids}) and arquivado_em is null`
   if (docs.length !== new Set(ids).size) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Um dos anexos não foi encontrado.', 'documento_ids')
   if (docs.some((x) => x.cliente_id !== null)) {
     if (c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Esta pessoa responde por mais de uma empresa. Confirme o cliente da conversa antes de anexar documento.', 'conversa_id')
@@ -80,11 +80,13 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (docs.some((x) => !/^[0-9a-f]{64}$/.test(String(x.hash_sha256)))) throw new ErroRegra('ANEXO_EM_CONFERENCIA', 'O arquivo ainda está em conferência. Tente de novo em instantes.', 'documento_ids')
   return [...new Set(ids)].map((id) => {
     const x = docs.find((y) => y.id === id)!
-    return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256) }
+    // Dois arquivos do mesmo cliente podem ter o mesmo nome: o tipo, a competência e o tamanho dizem qual deles vai.
+    const sobre = [String(x.tipo).replaceAll('_', ' '), String(x.competencia ?? '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'), `${Number(x.tamanho_bytes).toLocaleString('pt-BR')} bytes`].filter(Boolean).join(', ')
+    return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256), sobre }
   })
 }
 type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
-/** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo e com que nome. */
+/** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo, com que nome e o que o distingue de outro igual. */
 export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.stringify(await conferirAnexos(tx, c, ids))
 /** Quem aprovou leu este assunto e estes arquivos? O que mudou desde então não sai com aquela aprovação. */
 export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos; destino: Destinatario | null }) {
@@ -99,7 +101,7 @@ export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string
   conferirTexto(texto)
   await exigirClienteAtivo(tx, c)
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
-  const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}”`)
+  const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}” (${a.sobre})`)
   return { para: `${aQuem(destino)}, ${cl ? `de ${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente'}`, anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
 }
 
@@ -107,7 +109,8 @@ export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string
  * Grava a saída com os anexos. No e-mail vão todos juntos; no WhatsApp, um arquivo por mensagem: o
  * primeiro leva o texto e os outros seguem na ordem, com o nome do arquivo como corpo.
  */
-export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, anexos: Anexos) {
+export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, conferidos: Anexos) {
+  const anexos = conferidos.map(({ sobre: _s, ...a }) => a)
   const juntos = ehEmail(canal) ? anexos : anexos.slice(0, 1)
   const id = await falar(tx, c, canal, quem, autor, texto, { ...extras, ...(juntos.length ? { anexos: juntos } : {}) })
   const { responde_a: _r, modelo: _m, ...resto } = extras
@@ -651,13 +654,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
         return r
       },
-      resumo: async (e, c, tx) => {
-        const q = await quemEOque(tx, c, e.documento_ids, e.texto, await destinatarioDaConversa(tx, c))
-        const assunto = await assuntoDaConversa(tx, c)
+      resumo: async (e, c, tx, { destino, assunto }) => {
+        const q = await quemEOque(tx, c, e.documento_ids, e.texto, JSON.parse(destino!))
         const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
         return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${citada.corpo}”` : ''}: “${e.texto}”${q.anexos}`
       },
-      congelar: async (e, c, tx) => ({ assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
+      congelar: async (e, c, tx, ctx) => ({ quem_fala: nomeDeQuemFala(ctx), assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
       pedido: 'enviar uma mensagem ao cliente',
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
       executar: async ({ tx, ctx, e, s: c, aprovada_por, congelado, evento }) => {
@@ -670,7 +672,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         conferirCongelado(congelado, { assunto, anexos, destino: await destinatarioDaConversa(tx, c) })
         const citada = e.responde_a ? (await mensagemCitada(tx, c, e.responde_a)).id_externo : null
         await interromperFluxo(tx, c.id)
-        const { quem, autor } = quemFala(ctx, c.setor_id)
+        const { quem, autor } = quemFala(ctx, c.setor_id, congelado?.quem_fala)
         const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { natureza, ...(assunto ? { assunto } : {}), ...(citada ? { responde_a: citada } : {}), ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
         // Responder é atender: conversa sem dono passa a ser de quem respondeu.
         if (ctx.ator.tipo === 'pessoa' && (!c.responsavel_id || c.status === 'nova')) await assumir(tx, c, c.responsavel_id ?? ctx.ator.perfil.usuario_id)

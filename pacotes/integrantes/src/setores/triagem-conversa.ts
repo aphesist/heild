@@ -228,6 +228,8 @@ interface Lida {
   /** Quem assina a mensagem automática e o texto próprio do escritório; faltam em execução começada antes de 23/12/2026. */
   assina_automatica?: string
   texto_fora?: string | null
+  /** O texto de fora do horário pode levar o nome do contato: não vai para endereço que ninguém confirmou. */
+  fora_com_nome?: boolean
   fora_do_horario: boolean
   retomar_em: string | null
   ja_avisou_fora: boolean
@@ -472,6 +474,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             escritorio: String(esc?.nome_fantasia ?? 'Escritório'),
             assina_automatica: String(c.numero ?? esc?.nome_fantasia ?? 'Escritório'),
             texto_fora: fora && textoProprio ? foraOuFixo(textoProprio, { nome: primeiroNome(c.contato as string | null), escritorio: String(esc?.nome_fantasia ?? 'Escritório'), horario: textoDoHorario(horario!) }) : null,
+            fora_com_nome: Boolean(fora && textoProprio && c.contato),
             fora_do_horario: fora,
             retomar_em: fora ? proximaAbertura(agora, horario!, fuso).toISOString() : null,
             ja_avisou_fora: avisos.length > 0,
@@ -503,7 +506,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           if (!l.ja_avisou_fora) {
             const texto = l.texto_fora ?? `Olá! Recebemos sua mensagem. Nosso horário de atendimento é ${l.horario_texto}. Assim que abrirmos, alguém responde por aqui.`
             const quem: QuemFala = { tipo: 'sistema', escritorio: l.assina_automatica ?? l.escritorio }
-            await falar(tx, s, quem, { tipo: 'sistema', id: null }, comQuemFala(quem, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em })
+            await falar(tx, s, quem, { tipo: 'sistema', id: null }, comQuemFala(quem, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em, ...(l.fora_com_nome ? { com_cadastro: true } : {}) })
           }
           await tx`update conversa set etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['fora_do_horario']) e) where id = ${l.conversa_id}`
           await enfileirar(FILA_RETOMAR_TRIAGEM, { escritorio_id: s.execucao.escritorio_id, conversa_id: l.conversa_id }, { depois: new Date(l.retomar_em!), singleton: `${l.conversa_id}:${l.retomar_em}` })

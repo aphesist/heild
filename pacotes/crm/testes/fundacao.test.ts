@@ -60,7 +60,7 @@ describe('o cartão diz de que setor e cliente é', () => {
     const [d] = await sql`select nome_arquivo from documento where id = ${doc}`
     const modelo_id = (await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'fiscal', nome: 'Aviso', textos: ['Segue o arquivo.'] })).modelo_id
     const pedidos = [['email.enviar', { setor: 'fiscal', identidade_id: await email(c), assunto: 'Guia', texto: 'Segue a guia.' }], ['mensagem.enviar_modelo', { identidade_id: c.cv.identidade_id, modelo_id }]] as const
-    for (const [nome, e] of pedidos) expect((await pedir(c, nome, { ...e, documento_ids: [doc] })).resumo_humano, nome).toMatch(new RegExp(`^Enviar a Marina Souza \\((?:e-mail|WhatsApp) [^)]+\\), de Padaria.*com o anexo “${String(d!.nome_arquivo).replaceAll('.', '\\.')}”$`))
+    for (const [nome, e] of pedidos) expect((await pedir(c, nome, { ...e, documento_ids: [doc] })).resumo_humano, nome).toMatch(new RegExp(`^Enviar a Marina Souza \\((?:e-mail|WhatsApp) [^)]+\\), de Padaria.*com o anexo “${String(d!.nome_arquivo).replaceAll('.', '\\.')}” \\(guia, [^)]*bytes\\)$`))
     await sql`update documento set cliente_id = 'c-2' where id = ${doc}`
     for (const [nome, e] of pedidos) expect(await pedir(c, nome, { ...e, documento_ids: [doc] }), nome).toMatchObject({ codigo: 'DOCUMENTO_DE_OUTRO_CLIENTE' })
   })

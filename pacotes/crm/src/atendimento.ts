@@ -10,6 +10,13 @@ import { ctxSistema, type DepsCrm } from './nucleo.ts'
 export const TIPOS_AUTOMATICOS = ['pergunta_triagem', 'triagem_conversa', 'fora_do_horario', 'aviso_repasse', 'fluxo', 'aviso_transferencia']
 
 /**
+ * Destas, as que são texto fixo do escritório: aviso de fechado, menu e mudança de setor. Só elas respondem
+ * sem cartão a quem escreve de um endereço que um integrante cadastrou, e só sem dado nenhum do cadastro
+ * (`com_cadastro`). O que o modelo escreve (as perguntas da triagem, o aviso do repasse) vira cartão.
+ */
+export const TIPOS_FIXOS = ['fora_do_horario', 'fluxo', 'aviso_transferencia']
+
+/**
  * A mensagem (`m` é o apelido da tabela) saiu sem ninguém escrever nem aprovar e vale só na hora: as do
  * próprio atendimento e as respostas da IA com a categoria em automático.
  */
@@ -83,7 +90,8 @@ export async function avisarForaDoHorario(d: DepsCrm, tx: Tx, c: Conversa, canal
     select 1 from mensagem m join conversa v on v.id = m.conversa_id
     where v.canal_id = ${canal.id} and v.identidade_id = ${c.identidade_id} and m.direcao = 'saida' and ((m.extras->>'tipo' = 'fora_do_horario' and (m.extras->>'retomar_em')::timestamptz > ${d.agora()}) or (m.autor_tipo = 'usuario' and m.criado_em > ${d.agora()}::timestamptz - interval '1 hour')) limit 1`
   if (ja) return false
-  await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, foraDoHorario(ambienteDe(d, esc, await nomeDoContato(tx, c))), { tipo: 'fora_do_horario', natureza: 'resposta', retomar_em: esc.abre_em(d.agora()).toISOString() })
+  const nome = await nomeDoContato(tx, c)
+  await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, foraDoHorario(ambienteDe(d, esc, nome)), { ...comCadastro(nome), tipo: 'fora_do_horario', natureza: 'resposta', retomar_em: esc.abre_em(d.agora()).toISOString() })
   return true
 }
 
@@ -125,6 +133,9 @@ async function nomeDoContato(tx: Tx, c: Conversa) {
   return primeiroNome((p?.nome as string | undefined) ?? null)
 }
 
+/** O texto pode levar o nome do contato: na saída, não vai para endereço que ninguém confirmou. */
+const comCadastro = (nome: string | null) => (nome ? { com_cadastro: true } : {})
+
 const EVENTO_DO_FIM = { roteado: null, pediu_pessoa: 'fluxo.pedir_pessoa', expirou: 'fluxo.expirar', fim: 'fluxo.terminar', fora_do_menu: 'fluxo.sair_do_menu' } as const
 
 /** Começa o fluxo numa conversa nova (ou de quem voltou depois de expirar). */
@@ -151,13 +162,14 @@ export async function avancarFluxo(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal
 
 async function aplicarPasso(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, x: { id: string; definicao: DefinicaoFluxo; estado: EstadoFluxo | null; lembrete_enviado: boolean }, entrada: EntradaFluxo) {
   const esc = await lerEscritorio(tx)
-  const s = passoDoFluxo(x.definicao, x.estado, entrada, ambienteDe(d, esc, await nomeDoContato(tx, c)))
+  const nome = await nomeDoContato(tx, c)
+  const s = passoDoFluxo(x.definicao, x.estado, entrada, ambienteDe(d, esc, nome))
   const ctx = ctxSistema(c.escritorio_id)
   const base = { ferramenta: 'fluxo.executar', nivel: 'executar' as const, resultado: 'ok' as const, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id }
   let atraso = 0
   for (const m of s.enviar) {
     atraso += m.atraso_s
-    await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, m.texto, { tipo: 'fluxo', natureza: 'resposta', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
+    await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, m.texto, { ...comCadastro(nome), tipo: 'fluxo', natureza: 'resposta', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
   }
   for (const e of s.escolhas) await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.opcao_escolher', texto: `Cliente escolheu: ${e.rotulo}`, argumentos_resumo: { conversa_id: c.id, ...e } })
   if (entrada.tipo === 'lembrar') await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.lembrar', texto: 'Lembrete do fluxo enviado', argumentos_resumo: { conversa_id: c.id } })
