@@ -4,6 +4,8 @@ import { createContext, useContext, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { comModelo, destinoDo } from '@/ambiente/envios'
 import { marcarEnviados } from '@/telas/painel/s03/envios'
 import { CartoesPendentes } from '@/telas/painel/anatomia'
 import { useSessao } from '@/ambiente/sessao'
@@ -214,9 +216,10 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
   const loja = useLoja()
   const { usuario } = useSessao()
   const trabalhar = useAgenteS02()
+  const { enviarDireto } = useEnvioDireto()
   const gestor = usuario.papel !== 'colaborador'
   if (ctx.somenteLeitura) return <p className="text-muted-foreground text-sm">Cliente só para leitura: nenhuma ação nova.</p>
-  const executar = (a: AcaoCfg) => {
+  const executar = async (a: AcaoCfg) => {
     const alvo = ctx.cliente ?? `${plural(carteira ?? 0, 'cliente', 'clientes')} da carteira`
     if (a.nivel === 'preparar') return fluxos.preparar({ cliente: ctx.cliente ?? 'Carteira', setor: ctx.setor, documento: a.rotulo })
     if (a.nivel === 'executar com aprovação') {
@@ -233,6 +236,18 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
         cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${plural(clientes.length, 'cliente', 'clientes')}`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
       })
       return
+    }
+    if (a.pede) {
+      const modelo = a.pede
+      const quais = ctx.clienteId ? [ctx.clienteId] : loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil')).map((c) => c.id)
+      const envio = quais.map((clienteId) => {
+        const p = destinoDo({ clienteId, setor: ctx.setor, canal: a.canal })
+        return { ...p, ...comModelo(modelo, { contato: p.nome, empresa: p.cliente ?? '' }) }
+      })
+      const conversas = await enviarDireto('aba.pedir', { titulo: `${a.rotulo}?`, acao: 'Enviar', envio })
+      if (!conversas) return
+      loja.registrar(usuario.nome, `${a.rotulo}: pedido a ${ctx.cliente ?? plural(conversas.length, 'cliente', 'clientes')}`)
+      return loja.toast(`${plural(conversas.length, 'mensagem enviada', 'mensagens enviadas')}.`, { modulo: 'crm', aba: 'conversas', ...(conversas.length === 1 ? { conversa: conversas[0] } : {}) }, conversas.length === 1 ? 'Ver a conversa' : 'Ver no CRM')
     }
     trabalhar({
       setor: ctx.setor,
@@ -257,7 +272,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
               <button
                 type="button"
                 disabled={!!a.falta}
-                onClick={() => executar(a)}
+                onClick={() => void executar(a)}
                 title={a.falta ? `${a.rotulo}: falta ${a.falta}` : `${a.rotulo} · ${a.nivel}`}
                 className="hover:bg-accent/60 flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed"
               >
@@ -462,7 +477,6 @@ export type AcaoAba =
   | { tipo: 'cobrar'; assunto: string }
   | { tipo: 'tarefa'; codigo: string; titulo: string }
   | { tipo: 'preparar'; documento: string }
-  | { tipo: 'transmitir'; documento: string; orgao: string; valor?: string }
   | { tipo: 'feito'; texto: string }
 
 /** Botão de um widget do Painel: age sobre o cliente e o setor da aba aberta. */
@@ -486,8 +500,6 @@ export function BotaoAba({ acao, ...props }: Omit<React.ComponentProps<typeof Bu
       }
       case 'preparar':
         return fluxos.preparar({ cliente, setor: ctx.setor, documento: acao.documento })
-      case 'transmitir':
-        return fluxos.transmitir({ cliente, setor: ctx.setor, documento: acao.documento, orgao: acao.orgao, valor: acao.valor })
       case 'feito':
         loja.registrar(usuario.nome, acao.texto)
         return loja.toast(acao.texto)

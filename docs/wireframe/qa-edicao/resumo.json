@@ -1,66 +1,12 @@
 {
-  "geradoEm": "2026-12-24T09:07:10.772Z",
-  "casos": 342,
-  "falhas": 10,
+  "geradoEm": "2026-12-24T12:59:41.438Z",
+  "casos": 1050,
+  "falhas": 1,
   "lista": [
     {
-      "nome": "#/config/integrantes | Regras do escritório para Assistente, para ficar",
+      "nome": "alcance | telas/crm/LeadsTela.tsx:243 WhatsApp do lead",
       "problemas": [
-        "page.waitForTimeout: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Regras do escritório para Notas, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Uso de IA por mês, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Custo por mês, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Integrantes próprios por pessoa, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Tarefas em paralelo por integrante, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Jobs fora do horário do escritório, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Clientes-piloto, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes | Teto de IA do mês, para ficar",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
-      ]
-    },
-    {
-      "nome": "#/config/integrantes ",
-      "problemas": [
-        "page.evaluate: Target page, context or browser has been closed"
+        "o roteiro não passa por este valor editável: acrescente a tela em lib/roteiro-edicao.cjs"
       ]
     }
   ]

@@ -1,7 +1,11 @@
 import { FlaskIcon, PaperPlaneRightIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { destinoDo } from '@/ambiente/envios'
+import type { Envio } from '@/ambiente/envios-registro'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { SeloDemonstracao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,7 +19,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import { setoresDoAtendimento } from '../numero-unico/CartaoNumero'
 import { useNumeros } from '../numero-unico/canais'
 import { categoriasEnvio, exemploEnvio, modoDe, textoDoEnvio, useEnvio, type ConfigEnvio } from '../numero-unico/envio'
-import { NOME_TRIAGEM, proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
+import { proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { acharPergunta, lerPerguntas } from '../numero-unico/perguntas'
 import { agoraCrm, hojeCrm, horaDoCrm } from '../numero-unico/relogio'
@@ -60,22 +64,18 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
   const { usuario } = useSessao()
   const horarios = useMemo(proximosHorarios, [])
   const quem = c.responsavel ?? usuario.nome
+  const { mandar } = useEnvioDireto()
+  const p = destinoDo({ conversa: c.id, clienteId: c.clienteId, cliente: c.cliente, setor: c.setor, canal: c.canal })
+  const envio: Envio = { ...p, setor: 'gestao_atendimento', texto: `Oi, ${p.nome}! ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios }
   const propor = () => {
-    const id = `ag${Date.now()}`
-    onAtualizar((x) => ({
-      ...x,
-      itens: [
-        ...x.itens,
-        { tipo: 'mensagem', id, de: 'integrante', autor: NOME_TRIAGEM, setor: 'gestao_atendimento', hora: hora(), canal: x.canal, texto: `${x.pessoa.nome.split(' ')[0]}, ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios.map((h) => ({ rotulo: h })), entrega: 'enviada' },
-      ],
-    }))
+    mandar('crm.agendar', envio)
     onFechar()
     loja.toast('O integrante mandou os três horários ao cliente; a confirmação vem por botão.')
     // O cliente toca no primeiro horário (demonstração).
     window.setTimeout(() => {
       onAtualizar((x) => ({
         ...x,
-        itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'lida' as const, botoes: i.botoes?.map((b, k) => ({ ...b, escolhido: k === 0 })) } : i)), marco(`reunião confirmada: ${horarios[0]} com ${quem} · tarefa criada`)],
+        itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && i.botoes?.[0]?.rotulo === horarios[0] ? { ...i, entrega: 'lida' as const, botoes: i.botoes.map((b, k) => ({ ...b, escolhido: k === 0 })) } : i)), marco(`reunião confirmada: ${horarios[0]} com ${quem} · tarefa criada`)],
       }))
       if (c.cliente) loja.criarTarefa({ codigo: 'GES-031', titulo: `Reunião com ${c.pessoa.nome} (${horarios[0]})`, cliente: c.cliente, setor: c.setor, prazo: horarios[0].match(/\d{2}\/\d{2}/)?.[0] ?? '', responsavel: { tipo: 'pessoa', nome: quem }, status: 'a_fazer', conversa: c.id })
       loja.avisar({ para: [usuario.id], titulo: `${c.pessoa.nome} confirmou a reunião: ${horarios[0]}`, tipo: 'conversa', destino: { modulo: 'crm', aba: 'conversas', conversa: c.id } })
@@ -89,22 +89,18 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
       descricao={`O integrante de Atendimento oferece ao cliente três horários livres de ${quem} (agenda conectada). O cliente escolhe por botão e a reunião vira tarefa.`}
       rodape={
         <>
-          <Button variant="ghost" className="rounded-full" onClick={onFechar}>
+          {/* O foco inicial aqui: no selo, a dica dele abriria por cima dos horários. */}
+          <Button autoFocus variant="ghost" className="rounded-full" onClick={onFechar}>
             Cancelar
           </Button>
-          <Button className="rounded-full" onClick={propor}>
+          <Button className="rounded-full" disabled={!!envio.falta} onClick={propor}>
             Oferecer os horários
           </Button>
         </>
       }
     >
-      <ul className="flex flex-col gap-1.5">
-        {horarios.map((h) => (
-          <li key={h} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
-            {h} · livre na agenda de {quem.split(' ')[0]}
-          </li>
-        ))}
-      </ul>
+      <OQueClienteRecebe envio={envio} />
+      {envio.falta && <p className="text-xs">Não dá para enviar: falta {envio.falta}.</p>}
       <SeloDemonstracao fonte="Calendário (Google, Microsoft)" />
     </Modal>
   )

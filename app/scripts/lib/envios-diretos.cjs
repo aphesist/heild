@@ -5,9 +5,9 @@
 const ENVIO_DIRETO = {
   // Fluxos comuns
   'conversa.cobrar': 'cobrança ou documento, pela gaveta Cobrar',
-  'obrigacao.transmitir': 'recibo e guia depois de transmitir',
   'chat.previa': 'rascunho de mensagem no chat do integrante',
   'tarefa.cobrar': 'cobrança da tarefa que espera o cliente',
+  'aba.pedir': 'pedido ou cobrança pela lista de Ações do setor (certificado A1, variáveis, extratos)',
   // Painel
   'fiscal.das': 'guia do DAS',
   'fiscal.irpf_documentos': 'pedido de documentos do IRPF',
@@ -23,6 +23,7 @@ const ENVIO_DIRETO = {
   'trilha.carta_anterior': 'carta única ao contador anterior',
   'ficha.propor_alcada': 'proposta de alçada de pagamento',
   // CRM
+  'crm.agendar': 'horários livres para a reunião',
   'crm.lead_proposta': 'proposta ao lead',
   'crm.lead_contrato': 'contrato do lead para assinar',
   'crm.lead_retomada': 'retomada de contato com o lead',

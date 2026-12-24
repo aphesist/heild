@@ -470,12 +470,13 @@ function ConfirmarInformado({ fin, c }: { fin: Fin; c: Cobranca }) {
         <Button
           size="sm"
           className="rounded-full"
-          onClick={() =>
+          onClick={async () => {
+            if (!(await enviarDireto('cobranca.recibo', { titulo: 'Confirmar o pagamento e enviar o recibo?', acao: 'Confirmar e enviar', envio: envioRecibo(c, c.valor, rec.pago_em) }))) return
             executar(() => {
               repos.recebimentos.atualizar(rec.id, { situacao: 'confirmado', origem: 'conciliacao' }, { texto: `Pagamento informado confirmado no extrato por ${usuario.nome}` })
               return repos.cobrancas.anotar(c.id, `Pagamento confirmado no extrato (${dataCurta(rec.pago_em)}); régua encerrada e recibo enviado`, { situacao: 'paga', paga_em: rec.pago_em, regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'recebimento.baixar' })
-            }, { sucesso: 'Baixado: o extrato confirmou o pagamento.' })
-          }
+            }, { sucesso: 'Baixado: o extrato confirmou o pagamento, e o recibo foi ao cliente.' })
+          }}
         >
           <CheckIcon /> Confirmar pelo extrato
         </Button>

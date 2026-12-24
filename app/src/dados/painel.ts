@@ -28,6 +28,10 @@ export interface AcaoCfg {
   nivel: NivelAcao
   /** Pré-requisito faltando: o botão vira "falta X" (03, 6.4). */
   falta?: string
+  /** A ação pede algo ao cliente: a mensagem, com {{contato}} e {{empresa}}. Vai à vista antes do botão. */
+  pede?: string
+  /** Por onde o pedido vai, quando não é pela conversa do setor. */
+  canal?: 'app'
 }
 
 export interface PendenciaSetor {
@@ -108,7 +112,7 @@ export const abasPainel: AbaPainel[] = [
     acoes: [
       { rotulo: 'Versionar perfil', nivel: 'executar com aprovação' },
       { rotulo: 'Gerar proposta e contrato', nivel: 'preparar' },
-      { rotulo: 'Pedir certificado A1 pelo app', nivel: 'executar' },
+      { rotulo: 'Pedir certificado A1 pelo app', nivel: 'executar', canal: 'app', pede: 'Oi, {{contato}}! Precisamos do certificado digital A1 de {{empresa}}. Envie o arquivo em Pendências, no app: ele vai direto ao cofre, e a senha nunca passa pela conversa.' },
       { rotulo: 'Mudar estado do cliente', nivel: 'executar com aprovação' },
     ],
     pendencias: [{ id: 'ps1', item: 'Renovação do certificado A1', desde: 'há 4 dias', cobrancas: 1 }],
@@ -235,7 +239,7 @@ export const abasPainel: AbaPainel[] = [
     ],
     acoes: [
       { rotulo: 'Gerar contrato de experiência', nivel: 'preparar' },
-      { rotulo: 'Pedir variáveis da folha', nivel: 'executar' },
+      { rotulo: 'Pedir variáveis da folha', nivel: 'executar', canal: 'app', pede: 'Oi, {{contato}}! Para fechar a folha de 11/2026 de {{empresa}}, precisamos das variáveis do mês. Preencha o formulário no app ou responda por aqui, por texto, foto ou áudio.' },
       { rotulo: 'Transmitir S-2200', nivel: 'executar com aprovação' },
     ],
     pendencias: [{ id: 'pd1', item: 'Documentos das 2 admissões (RG, CTPS, ASO)', desde: 'há 1 dia', cobrancas: 1 }],
@@ -263,7 +267,7 @@ export const abasPainel: AbaPainel[] = [
       { titulo: 'Relatórios ao cliente e anuais', atividades: 'CTB-028 a 051', descricao: 'Balancete, DRE, ECD, ECF' },
     ],
     acoes: [
-      { rotulo: 'Cobrar extratos', nivel: 'executar' },
+      { rotulo: 'Cobrar extratos', nivel: 'executar', pede: 'Oi, {{contato}}! Para fechar 10/2026 de {{empresa}}, precisamos dos extratos bancários do mês. Pode mandar por aqui, em PDF ou OFX.' },
       { rotulo: 'Perguntar ao cliente sobre Pix sem nota', nivel: 'preparar' },
       { rotulo: 'Enviar competência ao core', nivel: 'executar com aprovação' },
     ],

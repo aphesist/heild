@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { useConfirmar } from '@/components/kit'
+import { banco } from '@/nucleo/banco'
+import { contextoAtual, registrarEvento } from '@/nucleo/repositorios'
 import { enviar, oQueFalta } from './envios'
 import type { Envio } from './envios-registro'
 import { useFluxos } from './fluxos'
@@ -25,6 +27,21 @@ export interface PedidoEnvioDireto {
   envio: Envio | Envio[]
 }
 
+/** Quem não tem conversa no CRM (contratante, contador de fora, lead novo): a mensagem inteira fica no registro. */
+function anotar({ para, canal, endereco, assunto, texto, anexos, setor, clienteId }: Envio): string[] {
+  banco.transacao((tx) =>
+    registrarEvento(tx, contextoAtual(), {
+      nome: 'mensagem.enviar',
+      ferramenta: 'conversa.atualizar',
+      texto: `Mensagem enviada a ${para}`,
+      setor_id: setor,
+      cliente_id: clienteId ?? null,
+      argumentos_resumo: { para, canal, endereco, assunto, texto, anexos: anexos?.map((a) => a.nome) },
+    }),
+  )
+  return []
+}
+
 export function useEnvioDireto() {
   const loja = useLoja()
   const fluxos = useFluxos()
@@ -35,7 +52,7 @@ export function useEnvioDireto() {
     [envio]
       .flat()
       .filter((e) => !e.falta)
-      .flatMap((e) => (e.semConversa ? [] : [enviar(loja, e)]))
+      .flatMap((e) => (e.semConversa ? anotar(e) : [enviar(loja, e)]))
 
   /** Mostra e, confirmado, manda. Devolve as conversas, ou nulo se nada saiu. */
   const enviarDireto = async (id: string, p: PedidoEnvioDireto): Promise<string[] | null> => {

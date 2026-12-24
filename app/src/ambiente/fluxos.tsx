@@ -1,10 +1,10 @@
 import { noMeio } from '@/lib/plural'
-import { CheckCircleIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
+import { SparkleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { definirItemDaRota, hashParaDestino, rotaAtual, useHash } from '@/nucleo/rotas'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import * as exemplo from '@/dados/exemplo'
 import type { PedidoNovaTarefa } from '@/dados/tipos'
 import { useAparencia } from '@/hooks/useAparencia'
@@ -47,21 +47,11 @@ interface PedidoPreparar {
   documento: string
   tarefa?: string
 }
-interface PedidoTransmitir {
-  cliente: string
-  setor: SetorIntegrante
-  documento: string
-  orgao: string
-  valor?: string
-  tarefa?: string
-}
-
 interface Fluxos {
   abrirTarefa: (id: string) => void
   cobrar: (p: PedidoCobrar) => void
   enviar: (p: PedidoCobrar & { anexo: string }) => void
   preparar: (p: PedidoPreparar) => void
-  transmitir: (p: PedidoTransmitir) => void
   baixar: (nome: string) => void
   /** Gaveta de nova tarefa (contrato C4): atividade, título e origem chegam preenchidos quando vêm de outra tela. */
   novaTarefa: (p: PedidoNovaTarefa) => void
@@ -84,7 +74,6 @@ type Aberto =
   | { tipo: 'lista'; setor?: SetorIntegrante; cliente?: string }
   | { tipo: 'cobrar'; p: PedidoCobrar }
   | { tipo: 'preparar'; p: PedidoPreparar }
-  | { tipo: 'transmitir'; p: PedidoTransmitir }
   | null
 
 /**
@@ -128,7 +117,6 @@ export function FluxosProvider({ children }: { children: ReactNode }) {
       cobrar: (p) => setAberto({ tipo: 'cobrar', p }),
       enviar: (p) => setAberto({ tipo: 'cobrar', p }),
       preparar: (p) => setAberto({ tipo: 'preparar', p }),
-      transmitir: (p) => setAberto({ tipo: 'transmitir', p }),
       baixar: (nome) => loja.toast(`${nome} baixado.`),
       novaTarefa: (p) => setAberto({ tipo: 'nova', ...p }),
       fichaCliente: (clienteId) => setAberto({ tipo: 'ficha', clienteId }),
@@ -187,7 +175,6 @@ export function FluxosProvider({ children }: { children: ReactNode }) {
         {aberto?.tipo === 'nova' && <NovaTarefa p={aberto} onFechar={() => setAberto(null)} onCriada={(id) => setAberto({ tipo: 'tarefa', id })} />}
         {aberto?.tipo === 'cobrar' && <GavetaCobrar p={aberto.p} onFechar={() => setAberto(null)} />}
         {aberto?.tipo === 'preparar' && <GavetaPreparar p={aberto.p} onFechar={() => setAberto(null)} />}
-        {aberto?.tipo === 'transmitir' && <GavetaTransmitir p={aberto.p} onFechar={() => setAberto(null)} />}
       </Ctx.Provider>
     </NavegacaoProvider>
   )
@@ -198,7 +185,7 @@ export function useFluxos(): Fluxos {
   const f = useContext(Ctx)
   if (f) return f
   const nada = () => {}
-  return { abrirTarefa: nada, cobrar: nada, enviar: nada, preparar: nada, transmitir: nada, baixar: nada, novaTarefa: nada, fichaCliente: nada, abrirTrilha: nada, verTarefas: nada, feito: nada }
+  return { abrirTarefa: nada, cobrar: nada, enviar: nada, preparar: nada, baixar: nada, novaTarefa: nada, fichaCliente: nada, abrirTrilha: nada, verTarefas: nada, feito: nada }
 }
 
 /** Acha (ou abre) a conversa do cliente naquele setor e devolve o id. */
@@ -350,69 +337,6 @@ function GavetaPreparar({ p, onFechar }: { p: PedidoPreparar; onFechar: () => vo
     </GavetaFormulario>
   )
 }
-
-/** Transmitir ou entregar a um órgão: sempre de uma pessoa, com o certificado do escritório. */
-function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () => void }) {
-  const loja = useLoja()
-  const { usuario } = useSessao()
-  const { mandar } = useEnvioDireto()
-  const [conferi, setConferi] = useState(false)
-  const [enviarCliente, setEnviarCliente] = useState(true)
-  const envio: Envio = {
-    ...destinoDo({ cliente: p.cliente, setor: p.setor }),
-    texto: `${p.documento} transmitido hoje.${p.valor ? ` A guia de ${p.valor} segue anexa.` : ' O recibo segue anexo.'}`,
-    anexos: [{ nome: `Recibo ${p.documento}.pdf`, tipo: 'recibo' }, ...(p.valor ? [{ nome: `Guia ${p.documento}.pdf`, tipo: 'guia' }] : [])],
-    por: usuario.nome,
-  }
-  const avisa = enviarCliente && !envio.falta
-  return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo={`Transmitir ${p.documento}`}
-      descricao={`${p.cliente} · ${p.orgao}. Transmitir é sempre de uma pessoa: o integrante prepara e confere, você envia.`}
-      acao="Transmitir"
-      acaoDesabilitada={!conferi}
-      onAcao={() => {
-        loja.registrar(usuario.nome, `Transmitiu ${p.documento} de ${p.cliente} (${p.orgao})`)
-        if (p.tarefa) loja.atualizarTarefa(p.tarefa, { status: 'concluida', cartaoPendente: false, atrasada: false })
-        const [conversa] = avisa ? mandar('obrigacao.transmitir', envio) : []
-        loja.toast(`${p.documento} de ${p.cliente} transmitido. Recibo salvo na pasta do cliente.`, conversa ? { modulo: 'crm', aba: 'conversas', conversa } : undefined, conversa ? 'Ver o envio ao cliente' : undefined)
-        onFechar()
-      }}
-    >
-      <dl className="bg-sunken/60 grid grid-cols-2 gap-2 rounded-md p-3 text-sm">
-        <div>
-          <dt className="text-muted-foreground text-xs">Órgão</dt>
-          <dd>{p.orgao}</dd>
-        </div>
-        {p.valor && (
-          <div>
-            <dt className="text-muted-foreground text-xs">Valor</dt>
-            <dd className="tabular-nums">{p.valor}</dd>
-          </div>
-        )}
-        <div>
-          <dt className="text-muted-foreground text-xs">Certificado</dt>
-          <dd className="flex items-center gap-1">
-            <ShieldCheckIcon className="text-success size-4" /> e-CNPJ do escritório (procuração)
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs">Conferência do integrante</dt>
-          <dd className="flex items-center gap-1">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> sem divergência
-          </dd>
-        </div>
-      </dl>
-      <Interruptor ligado={conferi} onMudar={setConferi} rotulo="Conferi os valores" detalhe="Fica no evento com o seu nome." />
-      <Interruptor ligado={avisa} desabilitado={!!envio.falta} onMudar={setEnviarCliente} rotulo={p.valor ? 'Enviar recibo e guia ao cliente' : 'Enviar o recibo ao cliente'} detalhe="Pela conversa do setor, ao contato com o assunto." />
-      {avisa && <OQueClienteRecebe envio={envio} />}
-      {envio.falta && <FaltaNaFicha falta={envio.falta} ficha={envio.ficha} />}
-    </GavetaFormulario>
-  )
-}
-
 
 /**
  * Ficha do cliente (S02-T05): contatos com papel por serviço e assuntos,

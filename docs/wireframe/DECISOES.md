@@ -1834,18 +1834,19 @@ Formato de cada registro:
 
 - **Decisão:** a regra é do que chega ao cliente, não de quem aperta. Quando a própria pessoa manda, sem cartão, a confirmação mostra para quem vai, a mensagem inteira e os anexos, e sai o que ela mostrou. Sem endereço, a confirmação diz o que falta e oferece "Abrir a ficha" no lugar de enviar. Fechar a confirmação não manda nada e não muda a tela de origem.
 - **Por quê:** quase cinquenta botões mandavam algo a cliente com um clique, ou diziam "enviado" sem mandar.
-- **Telas e ações:** gavetas Cobrar e Transmitir; Fiscal (DAS, documentos do IRPF); Contábil (Open Finance); DP (variáveis, uma a uma e em lote, e resposta do simulado); Societário (A1, procurações e convite do app); Notas (arquivos pedidos); trilha (carta única); ficha do cliente (alçada); tarefa que espera o cliente; CRM (proposta, contrato, retomada e convite do lead; comunicado por e-mail a quem o WhatsApp falhou); Financeiro (recibo da baixa manual, pagamento não localizado, contestação, Pix Automático); BPO (termo, relatório, fechamento, extrato, lote e lembretes, alçadas, modo de pagamento, consentimento, ERP, pedidos parados e tudo o que vai ao contratante).
-- **Diziam "enviado" e não mandavam:** todos os da lista acima, menos Cobrar, Transmitir, DAS e a prévia de mensagem do chat. Agora a mensagem aparece na conversa do cliente. Lead sem conversa, contratante, contador anterior e quem deve à empresa do BPO não têm conversa no CRM: a mensagem aparece na confirmação e o envio fica só no registro.
+- **Telas e ações:** gaveta Cobrar; lista de Ações do setor (certificado A1, variáveis da folha, extratos); Fiscal (DAS, documentos do IRPF); Contábil (Open Finance); DP (variáveis, uma a uma e em lote, e resposta do simulado); Societário (A1, procurações e convite do app); Notas (arquivos pedidos); trilha (carta única); ficha do cliente (alçada); tarefa que espera o cliente; CRM (proposta, contrato, retomada e convite do lead; horários para reunião; comunicado por e-mail a quem o WhatsApp falhou); Financeiro (recibo da baixa manual e do "Confirmar pelo extrato", pagamento não localizado, contestação, Pix Automático); BPO (termo, relatório, fechamento, extrato, lote e lembretes, alçadas, modo de pagamento, consentimento, ERP, pedidos parados e tudo o que vai ao contratante).
+- **Diziam "enviado" e não mandavam:** todos os da lista acima, menos Cobrar, DAS, os horários para reunião e a prévia de mensagem do chat. Agora a mensagem aparece na conversa do cliente. Lead sem conversa, contratante, contador anterior e quem deve à empresa do BPO não têm conversa no CRM: a mensagem aparece na confirmação e o envio, com o texto inteiro, fica só no registro.
+- **Saiu:** a gaveta Transmitir (obrigações). Nenhuma tela a abria; transmitir segue pelo cartão da obrigação.
 - **Propostas do que faltava definir:**
   - A carta única pede o e-mail do contador anterior na trilha.
   - O fechamento de quem tem contador de fora vai ao cliente, que encaminha: a ficha não guarda o contato do contador.
   - O contratante recebe por e-mail, com o link do portal.
   - O lembrete a quem deve à empresa do BPO usa o e-mail do cadastro no ERP.
   - Pedido parado com terceiro (banco, órgão) só fica anotado: nada sai pelo Heild.
-- **Fora, com motivo:** a mensagem que a pessoa escreve na conversa do CRM, os convites da equipe, o app do cliente e as réguas automáticas.
+- **Fora, com motivo:** a mensagem que a pessoa escreve na conversa do CRM, os convites da equipe, o app do cliente e as réguas automáticas e os trabalhos simulados do integrante (cobrar documentos, avisar do lote), que mandam sozinhos na demonstração.
 - **Regra de build:** `scripts/regra-ao-cliente.cjs` confere a lista fechada `scripts/lib/envios-diretos.cjs`. Param o build: envio fora da lista, mensagem que não aparece antes, fala do escritório escrita direto na conversa e aviso que diz "enviado" onde nada é enviado, se não houver o motivo na lista.
 - **Impacto no plano:** o servidor recebe do envio direto a mesma mensagem que a tela mostrou.
-- **Arquivos compartilhados:** `ambiente/envio-direto.tsx` (novo), `ambiente/envios.ts`, `ambiente/envios-registro.ts`, `ambiente/fluxos.tsx`, `components/compostos/cartoes-s01.tsx`.
+- **Arquivos compartilhados:** `ambiente/envio-direto.tsx` (novo), `ambiente/envios.ts`, `ambiente/envios-registro.ts`, `ambiente/fluxos.tsx`, `ambiente/pedir.ts`, `components/compostos/cartoes-s01.tsx`, `ao-cliente.tsx` (as respostas de tocar), `painel-aba.tsx`, `dados/painel.ts`, `dados/tipos.ts`.
 - **Situação:** pedido da coordenação; as propostas acima esperam o dono.
 
 #### 2026-12-24 · WF-CRM · Em todo módulo, o cartão mostra a mensagem que vai ao cliente, e só ela sai

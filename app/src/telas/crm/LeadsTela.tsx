@@ -1,6 +1,7 @@
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { useEnvioDireto } from '@/ambiente/envio-direto'
+import { primeiroNome } from '@/ambiente/envios'
 import type { Envio } from '@/ambiente/envios-registro'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useConfirmar, SeloDemonstracao, ValorEditavel } from '@/components/kit'
@@ -201,7 +202,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
   const semContato = l.etapa !== 'perdido' && l.etapa !== 'implantacao' && !!parado && Number(parado[1]) >= 3
   /** Ao lead: na conversa dele, se há uma; senão, pelo WhatsApp informado. */
   const aoLead = (texto: string, anexos?: Envio['anexos']): Envio => ({ para: quemRecebe, canal: 'whatsapp', endereco: numero, falta: numero ? undefined : 'informar o WhatsApp do lead', setor: 'gestao_atendimento', conversa: l.conversaId, semConversa: !l.conversaId, por: usuario.nome, texto, anexos })
-  const primeiro = l.contato.includes('·') ? `, ${l.contato.split(' ')[0]}` : ''
+  const primeiro = l.contato.includes('·') ? `, ${primeiroNome(l.contato.split(' · ')[0])}` : ''
   const fecharContrato = async () => {
     const saiu = await enviarDireto('crm.lead_convite', { titulo: `Fechar o contrato de ${l.nome}?`, detalhe: 'O cliente é criado em implantação, e o convite do app sai agora.', acao: 'Fechar e enviar o convite', envio: aoLead(`Oi${primeiro}! O contrato de ${l.nome} está fechado. Este é o convite para o app do cliente: toque no link para criar o acesso e acompanhar a implantação.`) })
     if (!saiu) return
@@ -393,7 +394,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                 </div>
               </>
             ) : (
-              <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRetomada(`Oi${l.contato.includes('·') ? `, ${l.contato.split(' ')[0]}` : ''}! Tudo bem? Passando para saber se ficou alguma dúvida sobre como podemos ajudar a ${l.nome}. Posso te ligar esta semana?`)}>
+              <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRetomada(`Oi${primeiro}! Tudo bem? Passando para saber se ficou alguma dúvida sobre como podemos ajudar a ${l.nome}. Posso te ligar esta semana?`)}>
                 Ver o rascunho
               </Button>
             )}

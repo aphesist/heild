@@ -146,6 +146,8 @@ export interface AoCliente {
   falta?: string
   /** O cliente cuja ficha resolve o que falta: o cartão oferece "Abrir a ficha". */
   ficha?: string
+  /** As respostas que o cliente toca, no lugar de escrever. */
+  botoes?: string[]
   /** O boleto ou o Pix que acompanha: o que o cliente vai pagar, quando e em nome de quem. */
   cobranca?: { meio: string; valor: string; vencimento: string; pagador: string; documento?: string }
   /** Num lote: a mensagem com os campos (`{{nome}}`) e o valor de cada um para este cliente. `texto` já vem preenchido. */

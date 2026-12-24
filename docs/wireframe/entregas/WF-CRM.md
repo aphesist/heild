@@ -73,8 +73,10 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 
 - **Um caminho só.** `useEnvioDireto` (`ambiente/envio-direto.tsx`). `enviarDireto(id, …)` abre a confirmação com `<OQueClienteRecebe>` e manda; `mandar(id, …)` é para o formulário que já mostra o bloco. As mensagens do BPO ficam em `telas/bpo/envios-diretos.ts` e as do Financeiro no fim de `telas/financeiro/envios.ts`.
 - **Regra de build.** A mesma `regra-ao-cliente`, com a lista em `scripts/lib/envios-diretos.cjs`, que também guarda o motivo de cada aviso com "enviado" que não vai a cliente.
-- **Prova.** `scripts/ao-cliente.cjs` faz nove envios diretos pela tela: a mensagem aparece, desistir não manda, confirmar manda o que apareceu. Um décimo caso prova que sem endereço não há botão de enviar.
-- **Sem prova pela tela:** os demais envios da lista, conferidos só pela regra de build. A gaveta Transmitir não tem hoje nenhum botão que a abra.
+- **Prova.** `scripts/ao-cliente.cjs` faz pela tela os 50 envios diretos da lista: a mensagem aparece, desistir não manda, confirmar manda o que apareceu. A prova falha se um envio da lista não tiver o caminho até ele. Outro caso prova que sem endereço não há botão de enviar.
+- **Sem caminho na tela:** nenhum. O único caso era a gaveta Transmitir, que nenhuma tela abria: saiu do código.
+- **Achados ao provar um a um, corrigidos:** "Pedir certificado A1", "Pedir variáveis" e "Cobrar extratos", na lista de Ações do setor, diziam "Feito" sem mandar nada; "Confirmar pelo extrato" dizia "recibo enviado" sem enviar; pedir ao integrante a cobrança de uma tarefa, pelo cartão do chat, dizia "Cobrei" sem cobrar; os horários para reunião saíam sem mostrar a mensagem; ao lead, "Oi, Dr.!" virou "Oi, Dr. Paulo!".
+- **Registro:** a mensagem a quem não tem conversa no CRM fica no evento `mensagem.enviar`, com destinatário, texto e anexos.
 - **Também corrigido:** o assunto da cobrança preserva nomes próprios ("extrato Inter", e não "extrato inter"); a lista de Provedor e saúde mostra 8 números e o resto em "Ver todos"; `qa-desfazer` prova o aviso "O envio voltou ao cartão" ao mudar a última pergunta aprovada, o ponto que faltava.
 
 ## Onde está o código

@@ -90,6 +90,8 @@ const roteiro = [
   }),
   // CRM e interna
   passo('#/crm/comunicados'),
+  // O número informado de um lead que ainda não tem.
+  passo('#/crm/leads', ['Cafeteria Grão Fino'], { de: 'crm/LeadsTela', valores: { 'WhatsApp do lead': '+55 11 98888-0101' } }),
   passo('#/crm/numeros', [], { de: 'crm/numero-unico' }),
   passo('#/crm/numeros', [], {
     de: 'numero-unico/CartaoNumero',

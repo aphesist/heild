@@ -111,18 +111,143 @@ const plantar = async (p, c) => {
 
 /* ---------- Os envios diretos, pela tela ---------- */
 
-const clicar = (nome, qual = 'first') => async (p) => p.getByRole('button', { name: nome })[qual]().click()
-/** id: rota, o caminho até a mensagem aparecer e o botão que manda. */
+const clicar = (nome, em = (p) => p) => async (p) => em(p).getByRole('button', typeof nome === 'string' ? { name: nome, exact: true } : { name: nome }).first().click()
+const noTopo = (p) => p.getByRole('dialog').last()
+/** Abre o menu de ações e escolhe o item. */
+const noMenu = (menu, item) => async (p) => {
+  await clicar(menu)(p)
+  await p.getByRole('menuitem', { name: item }).first().click()
+}
+const rotulo = (nome, valor) => async (p) => {
+  const campo = noTopo(p).getByLabel(nome).first()
+  if ((await campo.evaluate((x) => x.tagName)) === 'SELECT') await campo.selectOption(valor)
+  else await campo.fill(valor)
+}
+/** Muda linhas de uma tabela com o app parado, para a ação existir na tela. */
+const mudar = (tabela, id, patch) => async (p) => {
+  const rota = p.url()
+  await p.goto(base + 'favicon.svg')
+  await p.evaluate(([chave, id, patch]) => {
+    const junta = (a, b) => (b && typeof b === 'object' && !Array.isArray(b) && a && typeof a === 'object' ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, k in b ? junta(a[k], b[k]) : a[k]])) : b)
+    const xs = JSON.parse(localStorage.getItem(chave) ?? '[]')
+    if (!xs.some((x) => x.id === id)) throw new Error(`sem ${id} em ${chave}`)
+    localStorage.setItem(chave, JSON.stringify(xs.map((x) => (x.id === id ? junta(x, patch) : x))))
+  }, [T + tabela, id, patch])
+  await p.goto(rota)
+  await p.waitForTimeout(1500)
+}
+/** Abre o endereço de novo, do zero: o que estava aberto fecha e o parâmetro vale outra vez. */
+const abrirEm = (rota) => async (p) => {
+  await p.goto(base + 'favicon.svg')
+  await p.goto(base + rota)
+  await p.waitForTimeout(1500)
+}
+const naVisao = (nome) => async (p) => p.getByRole('radio', { name: nome }).first().click()
+const naAba = (nome) => async (p) => p.getByRole('tab', { name: nome }).first().click()
+/** Entra no contexto de um contratante e na aba dele. */
+const contratante = (valor, aba) => async (p) => {
+  await naVisao('Contratantes')(p)
+  await p.waitForTimeout(500)
+  await p.getByLabel('Contexto do BPO entre escritórios').selectOption(valor)
+  await p.waitForTimeout(700)
+  await naAba(new RegExp(`^${aba}`))(p)
+}
+/** Abre a ficha do lead e informa o WhatsApp dele, se faltar. */
+const lead = (nome) => async (p) => {
+  await clicar(new RegExp(`^${nome}`))(p)
+  await p.waitForTimeout(600)
+}
+const ZAP = '+55 11 98888-0101'
+const comZap = (nome) => async (p) => {
+  await lead(nome)(p)
+  await clicar(/^WhatsApp/, noTopo)(p)
+  await p.waitForTimeout(300)
+  await p.keyboard.type(ZAP)
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(500)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(500)
+}
+/**
+ * id: rota; `antes`, o que a tela precisa ter, uma vez só; `passos`, o caminho até a mensagem
+ * aparecer; `botao`, o que manda; `raiz`, onde ela aparece quando não é numa janela.
+ */
+const FILA = 'bpo_item_fila'
+const espera = (ms) => (p) => p.waitForTimeout(ms)
+const tecla = (t) => (p) => p.keyboard.press(t)
+const revogarRita = async (p) => {
+  await noMenu(/^Ações de Rita/, 'Revogar acesso')(p)
+  await p.waitForTimeout(400)
+  await clicar('Revogar acesso', noTopo)(p)
+  await p.waitForTimeout(700)
+}
+const cartaoDaPrevia = (p) => p.locator('div').filter({ has: p.getByLabel('Texto da mensagem') }).filter({ has: p.getByText(/^Rascunho para/) }).last()
 const DIRETOS = {
-  'fiscal.das': ['#/painel/fiscal?cliente=c2', [clicar('Enviar', 'first')], 'Enviar'],
-  'contabil.open_finance': ['#/painel/contabil?cliente=c1', [clicar('Pedir Open Finance')], 'Pedir ao cliente'],
-  'dp.variaveis': ['#/painel/dp?cliente=c1', [clicar('Pedir variáveis')], 'Pedir ao cliente'],
-  'conversa.cobrar': ['#/painel/contabil?cliente=c1', [clicar(/^Cobrar Extrato Inter/)], /^(Enviar|Cobrar)/],
-  'crm.comunicado_reenvio': ['#/crm/comunicados', [clicar(/^Reenviar por e-mail aos 3/)], 'Reenviar'],
-  'cobranca.convite_pix': ['#/financeiro/cobranca', [clicar(/^Convidar \d+ clientes de boleto/)], 'Enviar os convites'],
-  'bpo.lembrar_lote': ['#/bpo/aprovacoes', [clicar('Lembrar')], 'Enviar o lembrete'],
-  'bpo.relatorio': ['#/bpo/entregas', [clicar('Fechar e enviar')], 'Fechar e enviar'],
-  'bpo.lembrar': ['#/bpo/fila', [clicar(/^Ações de .*Paguem o conserto/), async (p) => p.getByRole('menuitem', { name: /^Lembrar quem está/ }).click()], 'Enviar o lembrete'],
+  // A prévia que o integrante escreve no Assistente: o botão fica no próprio cartão.
+  'chat.previa': {
+    rota: '#/inicio?cliente=c2',
+    passos: [
+      async (p) => {
+        if (await p.getByLabel('Texto da mensagem').count()) return
+        await p.getByRole('textbox').last().fill('Escreva uma mensagem para a Padaria sobre os documentos')
+        await p.keyboard.press('Enter')
+        await p.getByLabel('Texto da mensagem').waitFor()
+        await clicar('Enviar', cartaoDaPrevia)(p)
+      },
+    ],
+    botao: 'Aprovar',
+    raiz: cartaoDaPrevia,
+  },
+  'conversa.cobrar': { rota: '#/painel/contabil?cliente=c1', passos: [clicar(/^Cobrar Extrato Inter/)], botao: 'Enviar' },
+  'tarefa.cobrar': { rota: '#/painel/fiscal', passos: [abrirEm('#/painel/fiscal?tarefa=t1'), clicar(/cobra o cliente$/, noTopo)], botao: 'Cobrar o cliente' },
+  'aba.pedir': { rota: '#/painel/societario?cliente=c1', passos: [clicar(/^Pedir certificado A1 pelo app/)], botao: 'Enviar' },
+  'aba.pedir#carteira': { rota: '#/painel/contabil?cliente=todos', passos: [clicar(/^Cobrar extratos/)], botao: 'Enviar' },
+  'fiscal.das': { rota: '#/painel/fiscal?cliente=c2', passos: [clicar('Enviar')], botao: 'Enviar' },
+  'fiscal.irpf_documentos': { rota: '#/painel/fiscal?cliente=c6', passos: [clicar(/^Coletar pelo app/)], botao: 'Pedir ao cliente' },
+  'contabil.open_finance': { rota: '#/painel/contabil?cliente=c1', passos: [clicar('Pedir Open Finance')], botao: 'Pedir ao cliente' },
+  'dp.variaveis': { rota: '#/painel/dp?cliente=c1', passos: [clicar('Pedir variáveis')], botao: 'Pedir ao cliente' },
+  'dp.variaveis_lote': { rota: '#/painel/dp?cliente=todos', passos: [clicar(/^Pedir variáveis em lote/)], botao: 'Pedir aos clientes' },
+  'dp.cobrar_simulado': { rota: '#/painel/dp?cliente=c1', passos: [naAba('Rescisão'), clicar('Cobrar resposta')], botao: 'Enviar' },
+  'societario.pedir_a1': { rota: '#/painel/societario?cliente=c1', passos: [noMenu(/^Ações de e-CNPJ A1/, 'Pedir renovação pelo app')], botao: 'Pedir ao cliente' },
+  'societario.pedir_acesso': { rota: '#/painel/societario?cliente=c1', passos: [clicar(/^Pedir ao cliente$|^Pedir procuração/)], botao: 'Pedir ao cliente' },
+  'societario.convite': { rota: '#/painel/societario?cliente=c1', antes: [revogarRita], passos: [clicar('Convidar para o app')], botao: 'Convidar' },
+  'societario.reenviar_convite': { rota: '#/painel/societario?cliente=c1', antes: [revogarRita, clicar('Convidar para o app'), clicar('Convidar', noTopo)], passos: [noMenu(/^Ações de Rita/, 'Reenviar convite')], botao: 'Reenviar' },
+  'notas.enviar_xml': { rota: '#/painel/notas?cliente=c1', passos: [clicar(/^Atender|^Enviar arquivos/)], botao: 'Enviar' },
+  'trilha.carta_anterior': { rota: '#/painel/societario?cliente=c4', antes: [abrirEm('#/painel/societario?cliente=c4&trilha=c4'), clicar('Gerar trilha', noTopo), espera(6000), async (p) => p.getByLabel('E-mail do contador anterior').fill('anterior@exemplo.com.br')], passos: [abrirEm('#/painel/societario?cliente=c4&trilha=c4'), clicar('Reenviar carta única', noTopo)], botao: 'Reenviar' },
+  'ficha.propor_alcada': { rota: '#/painel/societario?cliente=c2', passos: [abrirEm('#/painel/societario?cliente=c2&ficha=c2'), naAba('App e serviços'), clicar('Propor ao cliente', noTopo)], botao: 'Propor ao cliente' },
+  'crm.lead_proposta': { rota: '#/crm/leads', antes: [comZap('Cafeteria Grão Fino'), lead('Cafeteria Grão Fino'), clicar(/^Gerar proposta/, noTopo), espera(4000), tecla('Escape')], passos: [lead('Cafeteria Grão Fino'), clicar('Enviar', noTopo)], botao: 'Aprovar e enviar' },
+  'crm.lead_contrato': { rota: '#/crm/leads', antes: [comZap('Clínica Mais'), lead('Clínica Mais'), clicar(/^Aceite recebido/, noTopo), espera(4000), tecla('Escape')], passos: [lead('Clínica Mais'), clicar('Enviar para assinatura', noTopo)], botao: 'Enviar' },
+  'crm.lead_retomada': { rota: '#/crm/leads', antes: [comZap('Mercadinho Bom Preço')], passos: [lead('Mercadinho Bom Preço'), clicar('Ver o rascunho', noTopo)], botao: 'Enviar' },
+  'crm.lead_convite': { rota: '#/crm/leads', antes: [comZap('Auto Peças Norte')], passos: [lead('Auto Peças Norte'), async (p) => (await noTopo(p).getByRole('button', { name: 'Fechar contrato', exact: true }).count()) || clicar(/^Contrato assinado: fechar/, noTopo)(p), clicar('Fechar contrato', noTopo)], botao: 'Fechar e enviar o convite' },
+  'crm.agendar': { rota: '#/crm/conversas?conversa=cv8', passos: [noMenu(/^Mais ações/, /^Agendar/)], botao: 'Oferecer os horários' },
+  'crm.comunicado_reenvio': { rota: '#/crm/comunicados', passos: [clicar(/^Reenviar por e-mail aos 3/)], botao: 'Reenviar' },
+  'cobranca.recibo': { rota: '#/financeiro/cobranca', passos: [abrirEm('#/financeiro/cobranca?fatura=cb-c9-11'), clicar('Confirmar pelo extrato')], botao: 'Confirmar e enviar' },
+  'cobranca.nao_localizado': { rota: '#/financeiro/cobranca', passos: [abrirEm('#/financeiro/cobranca?fatura=cb-c9-11'), clicar('Não localizado')], botao: 'Avisar o cliente' },
+  'cobranca.contestacao': { rota: '#/financeiro/cobranca', passos: [abrirEm('#/financeiro/cobranca?fatura=cb-c3-11'), noMenu('Ações da fatura', /Pausar a régua/), async (p) => noTopo(p).getByRole('textbox').last().fill('Faixa de notas não combinada'), clicar('Pausar', noTopo)], botao: 'Pausar e avisar' },
+  'cobranca.convite_pix': { rota: '#/financeiro/cobranca', passos: [clicar(/^Convidar \d+ clientes de boleto/)], botao: 'Enviar os convites' },
+  'bpo.termo': { rota: '#/bpo/carteira', antes: [mudar('bpo_perfil', 'bp-c10', { onboarding: { termo: false } })], passos: [clicar(/^Ver a ficha BPO de AutoPeças/), clicar('Enviar o termo pelo app', noTopo)], botao: 'Enviar o termo' },
+  'bpo.relatorio': { rota: '#/bpo/entregas', passos: [clicar('Fechar e enviar')], botao: 'Fechar e enviar' },
+  'bpo.fechamento': { rota: '#/bpo/entregas?cliente=c9', antes: [mudar('bpo_entrega', 'be-rel-c9', { situacao: 'enviado' }), mudar('bpo_entrega', 'be-fch-c9', { situacao: 'pendente' })], passos: [clicar('Entregar')], botao: 'Entregar' },
+  'bpo.fechar_mes': { rota: '#/bpo/rotinas?cliente=c9', antes: [mudar('bpo_entrega', 'be-rel-c9', { situacao: 'enviado' }), mudar('bpo_entrega', 'be-fch-c9', { situacao: 'pendente' }), naVisao(/^Fechamento/), clicar('Pedir o rascunho ao Gerencial'), espera(12000)], passos: [clicar('Fechar o mês')], botao: 'Fechar o mês' },
+  'bpo.extrato': { rota: '#/bpo/volume?cliente=c2', passos: [clicar(/Enviar o extrato ao cliente/)], botao: 'Enviar' },
+  'bpo.lote': { rota: '#/bpo/aprovacoes?cliente=c3', antes: [clicar('Pôr no próximo lote')], passos: [clicar(/Montar lote e enviar ao cliente/)], botao: 'Mandar ao cliente' },
+  'bpo.lembrar_lote': { rota: '#/bpo/aprovacoes', passos: [clicar('Lembrar')], botao: 'Enviar o lembrete' },
+  'bpo.propor_modo': { rota: '#/bpo/configuracao?cliente=c2', passos: [naVisao(/^M2/), clicar('Propor ao sócio', noTopo)], botao: 'Mandar para o aceite' },
+  'bpo.propor_alcada': { rota: '#/bpo/configuracao?cliente=c2', passos: [clicar('Propor'), rotulo('Limite por dia (R$)', '1000')], botao: 'Mandar para o aceite' },
+  'bpo.consentimento': { rota: '#/bpo/configuracao?cliente=c9', passos: [clicar('Renovar consentimento')], botao: /^Pedir/ },
+  'bpo.reautorizar_erp': { rota: '#/bpo/configuracao?cliente=c10', antes: [mudar(FILA, 'fq5', { texto: 'Conferir o Conta Azul' })], passos: [clicar('Pedir nova autorização')], botao: 'Pedir ao cliente' },
+  'bpo.lembrar': { rota: '#/bpo/fila', passos: [noMenu(/^Ações de .*Paguem o conserto/, /^Lembrar quem está/)], botao: 'Enviar o lembrete' },
+  'bpo.cobrar_bola': { rota: '#/bpo/fila', passos: [clicar(/Paguem o conserto/), clicar(/Cobrar pelo integrante/, noTopo)], botao: 'Cobrar' },
+  'bpo.pedir_falta': { rota: '#/bpo/fila', passos: [clicar(/Paguem o conserto/), clicar('Pedir ao cliente pelo integrante', noTopo)], botao: 'Pedir ao cliente' },
+  'bpo.novo_pedido': { rota: '#/bpo/fila?cliente=c2', passos: [clicar('Pedido'), rotulo('Pedido', 'Pagar a gráfica amanhã')], botao: 'Abrir o pedido' },
+  'bpo.lembrar_atrasados': { rota: '#/bpo/rotinas?cliente=c4', passos: [async (p) => p.getByRole('radio', { name: /^A receber/ }).first().click(), clicar(/lembrete aos atrasados/)], botao: 'Enviar' },
+  'bpo.cobrar_contratante': { rota: '#/bpo/visao', antes: [contratante('sb-alfa', 'Visão geral')], passos: [clicar(/^Cobrar a bola parada/)], botao: 'Cobrar' },
+  'bpo.revisao_rt': { rota: '#/bpo/visao', antes: [mudar(FILA, 'fe5', { extras: { revisao: 'ajuste' } }), contratante('sb-alfa', 'Aprovações')], passos: [clicar(/reenviar ao RT/), rotulo('Resumo do que mudou', 'Receita de outubro conferida')], botao: 'Mandar ao responsável técnico' },
+  'bpo.lembrar_rt': { rota: '#/bpo/visao', antes: [contratante('sb-beta', 'Aprovações')], passos: [clicar('Lembrar o RT')], botao: 'Enviar o lembrete' },
+  'bpo.relatorio_contratante': { rota: '#/bpo/visao', antes: [mudar('bpo_entrega', 'be-beta-10', { extras: { rascunho: true } }), contratante('sb-beta', 'Entregas')], passos: [clicar('Fechar e enviar')], botao: 'Fechar e enviar' },
+  'bpo.convidar': { rota: '#/bpo/visao', antes: [contratante('sb-alfa', 'Configuração')], passos: [clicar('Convidar'), rotulo('Nome', 'Rita Gama'), rotulo('E-mail', 'rita@exemplo.com.br')], botao: 'Convidar' },
+  'bpo.reenviar_convite': { rota: '#/bpo/visao', antes: [contratante('sb-alfa', 'Configuração')], passos: [clicar('Reenviar')], botao: 'Reenviar' },
+  'bpo.reativar_convite': { rota: '#/bpo/visao', antes: [mudar('bpo_convidado', 'bg3', { situacao: 'desativado' }), contratante('sb-alfa', 'Configuração')], passos: [clicar('Reativar')], botao: 'Reenviar o convite' },
 }
 
 const limpo = (s) => s.replace(/[*\s ]+/g, '')
@@ -131,7 +256,11 @@ const doBanco = (p) =>
   p.evaluate((T) => {
     const ler = (t) => JSON.parse(localStorage.getItem(T + t) ?? '[]')
     return {
-      mensagens: ler('mensagem').filter((m) => ['integrante', 'atendente'].includes(m.extras?.item?.de)).map((m) => ({ id: m.id, conversa: m.conversa_id, ...m.extras.item })),
+      mensagens: [
+        ...ler('mensagem').filter((m) => ['integrante', 'atendente'].includes(m.extras?.item?.de)).map((m) => ({ id: m.id, conversa: m.conversa_id, ...m.extras.item })),
+        // Contratante, contador de fora e lead novo não têm conversa: a mensagem fica no registro.
+        ...ler('evento').filter((e) => e.nome === 'mensagem.enviar' && typeof e.argumentos_resumo?.texto === 'string').map((e) => ({ id: e.id, ...e.argumentos_resumo, anexos: e.argumentos_resumo.anexos?.map((nome) => ({ nome })) })),
+      ],
       pessoas: Object.fromEntries(ler('conversa').map((c) => [c.id, c.extras?.tela?.pessoa?.nome ?? ''])),
       avisos: ler('registro_tela').filter((r) => /^s10:(?:avisos|assin):/.test(r.id)).map((r) => JSON.stringify(r.valor)).join('\n'),
     }
@@ -247,15 +376,19 @@ function diferenca(m, pessoa, x) {
       if (!sobram.length && novas.length) ok(true, 'cada mensagem saiu igual à do cartão: pessoa, canal, texto, assunto e anexos')
     }])
 
-  for (const [id, [rota, passos, botao]] of Object.entries(DIRETOS))
+  for (const [id, { rota, antes: preparo = [], passos, botao, raiz }] of Object.entries(DIRETOS))
     provas.push([`direto:${id}`, async ({ p, ok, espera, shot }) => {
-      ok(id in ENVIO_DIRETO, 'está na lista dos envios diretos')
+      ok(id.split('#')[0] in ENVIO_DIRETO, 'está na lista dos envios diretos')
       await entrar(p, base)
       await p.goto(base + rota)
       await espera(1500)
+      for (const passo of preparo) {
+        await passo(p)
+        await espera(700)
+      }
       const antes = await doBanco(p)
       const novas = async () => (await doBanco(p)).mensagens.filter((m) => !antes.mensagens.some((x) => x.id === m.id))
-      const caixa = p.getByRole('dialog').or(p.getByRole('alertdialog')).filter({ has: p.locator('[data-ao-cliente]') }).last()
+      const caixa = raiz ? raiz(p) : p.getByRole('dialog').or(p.getByRole('alertdialog')).filter({ has: p.locator('[data-ao-cliente]') }).last()
       const abrirEnvio = async () => {
         for (const passo of passos) {
           await passo(p)
@@ -263,26 +396,46 @@ function diferenca(m, pessoa, x) {
         }
         await caixa.waitFor()
       }
+      const fechar = async () => {
+        for (let i = 0; i < 4 && (await p.getByRole('dialog').or(p.getByRole('alertdialog')).count()); i++) {
+          await p.keyboard.press('Escape')
+          await espera(500)
+          const sair = p.getByRole('button', { name: /^(?:Descartar|Sair sem salvar)/ })
+          if (await sair.count()) await sair.first().click()
+        }
+      }
       await abrirEnvio()
       await shot(id)
       // No campo editável a mensagem inteira está nele; o bloco traz o destinatário e os anexos.
-      const campo = caixa.locator('textarea')
-      const texto = (await campo.count()) ? await campo.first().inputValue() : ''
       let previa = await lerPrevia(caixa)
-      if (texto) previa = [{ para: await caixa.locator('[data-ao-cliente]').innerText(), texto, tudo: `${texto}${await caixa.locator('[data-ao-cliente]').innerText()}` }]
-      ok(previa.length > 0, `a mensagem aparece antes do botão (${previa.length})`)
-      await p.keyboard.press('Escape')
-      await espera(700)
+      const bloco = await caixa.locator('[data-ao-cliente]').innerText()
+      if (!previa.length) {
+        const texto = await caixa.locator('textarea').first().inputValue()
+        previa = [{ para: bloco, texto, tudo: `${texto}${bloco}` }]
+      }
+      ok(previa.length > 0 && previa.every((x) => x.para && (x.partes || limpo(x.texto))), `a mensagem aparece antes do botão (${previa.length})`)
+      await fechar()
       ok(!(await novas()).length, 'desistir não manda nada')
       await abrirEnvio()
       await caixa.getByRole('button', { name: botao, exact: typeof botao === 'string' }).last().click()
       await espera(1500)
       const saiu = await novas()
       const pessoas = (await doBanco(p)).pessoas
-      const comEndereco = previa.filter((x) => !/sem (?:número|e-mail) no cadastro/.test(x.para))
-      ok(saiu.length > 0 && saiu.length === comEndereco.length, `saíram ${saiu.length} e a confirmação mostrava ${comEndereco.length} com endereço`)
-      for (const m of saiu) ok(comEndereco.some((x) => !diferenca(m, pessoas[m.conversa], x).length), `saiu igual ao mostrado: ${m.texto.slice(0, 70)}`)
+      ok(saiu.length > 0 && saiu.length === previa.length, `saíram ${saiu.length} e a confirmação mostrava ${previa.length}`)
+      const sobram = [...previa]
+      for (const m of saiu) {
+        const quem = m.conversa ? pessoas[m.conversa] : m.para
+        const i = sobram.findIndex((x) => !diferenca(m, quem, x).length)
+        ok(i >= 0, `saiu igual ao mostrado, a ${quem}: ${m.texto.slice(0, 70)}${i < 0 ? ` (${diferenca(m, quem, previa[0]).join(', ')})` : ''}`)
+        if (i >= 0) sobram.splice(i, 1)
+      }
     }])
+
+  // A lista e a prova andam juntas: envio novo sem o caminho até a mensagem reprova aqui.
+  provas.push(['diretos-todos', async ({ ok }) => {
+    const semProva = Object.keys(ENVIO_DIRETO).filter((id) => !(id in DIRETOS))
+    ok(!semProva.length, `todo envio direto tem o caminho nesta prova${semProva.length ? `: falta ${semProva.join(', ')}` : ` (${Object.keys(ENVIO_DIRETO).length})`}`)
+  }])
 
   provas.push(['direto-sem-endereco', async ({ p, ok, espera, shot }) => {
     await entrar(p, base)

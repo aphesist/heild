@@ -24,7 +24,8 @@ import {
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEnvioDireto } from '@/ambiente/envio-direto'
-import { aoClienteDo, destinoDo, oQueFalta } from '@/ambiente/envios'
+import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
+import { cobrancaDaTarefa } from '@/ambiente/pedir'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -168,9 +169,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
 
   const pedirIntegrante = async () => {
     if (t.status === 'aguardando_cliente') {
-      const p = destinoDo({ clienteId: clienteE?.id, cliente, setor, conversa: conversaId })
-      const itens = t.aguardando_detalhe?.itens ?? []
-      const saiu = await enviarDireto('tarefa.cobrar', { titulo: `Cobrar ${cliente}?`, acao: 'Cobrar o cliente', envio: { ...p, texto: `Oi, ${p.nome}! Para seguir com “${t.titulo}”, ${itens.length ? `ainda precisamos de: ${itens.join(', ')}.` : 'estamos esperando a sua resposta.'} Pode responder por aqui.` } })
+      const envio = cobrancaDaTarefa(t.titulo, { clienteId: clienteE?.id, cliente, setor, conversa: conversaId }, t.aguardando_detalhe?.itens)
+      const saiu = await enviarDireto('tarefa.cobrar', { titulo: `Cobrar ${cliente}?`, acao: 'Cobrar o cliente', envio })
       if (!saiu) return
     }
     acoesFeitas.current++

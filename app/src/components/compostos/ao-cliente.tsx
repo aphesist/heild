@@ -75,6 +75,16 @@ function Um({ envio }: { envio: AoCliente }) {
           {envio.texto && <span className={textoInteiro}>{negritoWhatsApp(envio.texto)}</span>}
         </Balao>
       )}
+      {!!envio.botoes?.length && (
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Para tocar:</span>
+          {envio.botoes.map((b) => (
+            <span key={b} data-botao-envio className="shadow-contorno rounded-full px-2.5 py-1">
+              {b}
+            </span>
+          ))}
+        </span>
+      )}
     </span>
   )
 }

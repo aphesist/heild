@@ -1,4 +1,4 @@
-import { destinoDo, type PedidoDestino } from '@/ambiente/envios'
+import { destinoDo, primeiroNome, type PedidoDestino } from '@/ambiente/envios'
 import type { Envio } from '@/ambiente/envios-registro'
 import type { BpoConta, BpoConvidado, BpoItemFila } from '@/nucleo/modelo/entidades'
 import { brl } from './comum'
@@ -33,17 +33,15 @@ export const aoConvidado = (c: Pick<ContratanteVista, 'nome'>, g: Pick<BpoConvid
   ...resto,
 })
 
-const primeiro = (nome: string) => nome.split(' ')[0]
-
 /** Quem está ativo no portal do contratante (ou só o responsável técnico); sem ninguém, o que falta. */
 export function aosConvidados(c: ContratanteVista, texto: (nome: string) => string, { papel, ...resto }: Partial<Envio> & { papel?: BpoConvidado['papel'] } = {}): Envio[] {
   const ativos = c.convidados.filter((g) => g.situacao === 'ativo' && (!papel || g.papel === papel))
-  if (ativos.length) return ativos.map((g) => aoConvidado(c, g, texto(primeiro(g.nome)), resto))
+  if (ativos.length) return ativos.map((g) => aoConvidado(c, g, texto(primeiroNome(g.nome)), resto))
   const quem = papel === 'responsavel_tecnico' ? 'o responsável técnico' : 'alguém'
-  return [{ para: c.nome, canal: 'email', setor: 'bpo_financeiro', cliente: c.nome, semConversa: true, texto: texto(primeiro(c.nome)), falta: `convidar ${quem} de ${c.nome} para o portal`, ...resto }]
+  return [{ para: c.nome, canal: 'email', setor: 'bpo_financeiro', cliente: c.nome, semConversa: true, texto: texto(primeiroNome(c.nome)), falta: `convidar ${quem} de ${c.nome} para o portal`, ...resto }]
 }
 
-export const textoConvite = (c: Pick<ContratanteVista, 'nome'>, nome: string, papel: string) => `Oi, ${primeiro(nome)}! Este é o convite para o portal de ${c.nome}, como ${papel}. Toque no link para criar o acesso.`
+export const textoConvite = (c: Pick<ContratanteVista, 'nome'>, nome: string, papel: string) => `Oi, ${primeiroNome(nome)}! Este é o convite para o portal de ${c.nome}, como ${papel}. Toque no link para criar o acesso.`
 
 /** O pedido entre aspas, sem dobrar as que ele já tem. */
 export const citar = (t: string) => `“${t.replace(/^[“"]|[”"]$/g, '')}”`

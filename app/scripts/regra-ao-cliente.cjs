@@ -44,7 +44,7 @@ const textos = (e) => {
   })
   return saida
 }
-const DIZ_QUE_MANDOU = /(?:^|[^\p{L}])(?:(?:re)?enviad[oa]s?|foi avisad[oa]|cobrei|mandei|lembrei|pedi)(?=$|[^\p{L}])/iu
+const DIZ_QUE_MANDOU = /(?:^|[^\p{L}])(?:(?:re)?enviad[oa]s?|foi avisad[oa]|cobrei|cobrou|mandei|mandou|lembrei|pedi)(?=$|[^\p{L}])/iu
 const MANDAM = /^(?:enviarDireto|mandar|enviar|enviarDoCartao|confirmarEnvio)$/
 
 /** Os envios diretos e os avisos de um arquivo de tela. */
