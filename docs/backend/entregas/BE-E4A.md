@@ -477,12 +477,15 @@ Desenho aceito pela coordenação em 24/12/2026. Nada disto está no código ain
 
 1. **Só a API assina**, com a mesma chave Ed25519 do cartão. Worker e cofre têm só a pública, e a chave de cartão do sistema não serve.
 2. **A decisão que prova a cobrança:**
-   - Lote: o cartão. O `congelado` leva o resumo da lista de itens em ordem (id, cliente, total em centavos, vencimento), e o cofre relê os itens e o recalcula. Contrato só emite por lote.
+   - Lote: o cartão. O `congelado` leva o resumo da lista de itens em ordem (id, cliente, total em centavos e o vencimento que o cartão mostrou), e o cofre relê os itens e o recalcula. Contrato só emite por lote.
    - Avulsa: o cartão de `cobranca.criar`.
    - 2ª via e baixa manual: o pedido da pessoa, selado pela API (escritório, emissão, cobrança, cliente, valor, vencimento, quem e quando).
 3. **A chamada leva só o cliente e o id da emissão.** O cofre acha a decisão no banco, confere o selo e recalcula a referência externa a partir do escritório, da parcela e da via. Vale igual para o worker e para a API, e vem antes de pedir o token ao banco.
 4. **O cofre confere o corpo que vai sair.** Cada pedido do conector declara onde ficam valor, vencimento, pagador e referência, e os quatro têm de ser iguais aos da decisão. Pedido sem essa declaração não sai.
-5. **O vencimento não tem tolerância.** Se a emissão pode atrasar e o banco exige data futura, a regra da data nova faz parte do que foi selado e a pessoa a leu no cartão (por exemplo: "vence em D; se faltarem menos de 5 dias quando ela sair, vence 5 dias depois da saída", que é o que `comPrazo` do Financeiro já faz, hoje sem dizer no cartão). O cofre recalcula por ela e exige igualdade. Sem regra selada, a data que não bate não sai e volta para uma pessoa.
+5. **O vencimento não tem tolerância.** Se a emissão pode atrasar e o banco exige data futura, a regra da data nova está no cartão que a pessoa leu e vai escrita no selo, com os dias (`dias: 5`), sem ser deduzida da origem. O cofre recalcula por ela, no dia da emissão, e exige igualdade:
+   - `prazo_minimo` (lote e a que substitui uma do lote): a maior entre a data e o dia da emissão mais 5.
+   - `so_se_passou` (avulsa, acordo e a que substitui uma avulsa): a data escolhida, até o próprio dia; se já passou, o dia da emissão mais 5.
+   - Sem regra (2ª via): a data selada. Se passou, a emissão é recusada e a pessoa pede outra.
 6. **O cartão é gasto no começo do uso.** Hoje só é gasto na confirmação, e até lá serve de novo.
 7. **Cancelar exige decisão selada.** Sozinho, o sistema só cancela em quatro casos, e o cofre lê a cobrança no provedor para conferir cada um:
    - outra via da mesma parcela foi paga;
