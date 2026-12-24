@@ -6,7 +6,7 @@ import { dh, diasUteis, HOJE_TS, minHora, somarDias } from '@/dados/timesheet-te
 import { artefatosSemPessoa, calibracao, conectores, custoHora as custoProt, dominios, filaSemEquivalente, mapasDepartamento, mapasResponsavel, rentabilidade as rentProt, sessoesPorUsuario, type SessaoTs } from '@/dados/timesheet'
 import { empresasBpo } from '@/dados/bpo'
 import type { Cliente, ItemConfirmacao, SessaoTrabalho, Tabelas, Tarefa, Usuario } from '../modelo/entidades'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 type SemReg<T> = Omit<T, 'escritorio_id' | 'criado_em' | 'atualizado_em'>
@@ -195,7 +195,7 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
           inicio: dh(hoje, s.inicio),
           fim: dh(hoje, s.fim),
           tipo: s.confianca === 'sem' ? 'sem_pista' : 'buraco',
-          texto: s.confianca === 'sem' ? 'Sem registro e sem pista' : `${minHora(s.fim) - minHora(s.inicio)} min sem registro`,
+          texto: s.confianca === 'sem' ? 'Sem registro e sem pista' : `${comMilhar(minHora(s.fim) - minHora(s.inicio))} min sem registro`,
           pista: s.confianca === 'sem' ? '—' : s.evidencias[1] ?? 'antes e depois: a mesma tarefa',
           sugestao: s.confianca === 'sem' ? null : { atividade_id: antes?.atividade ?? null, rotulo: rotuloAtividade(antes?.atividade), cliente_id: cid, minutos: minHora(s.fim) - minHora(s.inicio), tarefa_id: tarefaDe(antes?.atividade, cid) },
           situacao: s.confianca === 'sem' ? 'pendente' : 'marcado',

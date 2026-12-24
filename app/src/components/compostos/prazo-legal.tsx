@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { useConfirmar } from '@/components/kit/confirmar'
 import { SeloDemonstracao } from '@/components/kit/selo-demonstracao'
 
@@ -21,7 +22,7 @@ export function useConfirmarPrazo() {
       descricao: (
         <span className="flex flex-col gap-2">
           <span>
-            O prazo legal de {t.titulo} é {diaMes(t.legal)}; o novo prazo interno ({diaMes(novo)}) fica depois dele.
+            O prazo legal de <SemQuebra>{t.titulo}</SemQuebra> é {diaMes(t.legal)}; o novo prazo interno ({diaMes(novo)}) fica depois dele.
           </span>
           <span>
             Multa estimada: {multaEstimada(t.setor)}. <SeloDemonstracao fonte="estimativa" />

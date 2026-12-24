@@ -13,6 +13,7 @@ import { servicos } from '@/servicos'
 import type { CamposLidos } from '@/servicos'
 import { nomeCliente } from './acoes'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 export const modelos: ModeloDoc[] = ['NF-e', 'NFC-e', 'NFS-e', 'CT-e', 'MDF-e']
 export const caminhos: CaminhoCaptura[] = ['DF-e (SEFAZ)', 'autXML', 'ADN (padrão nacional)', 'Prefeitura (robô)', 'E-mail de recepção']
@@ -203,7 +204,7 @@ export function GavetaRegistrarNfse({ clienteId, onFechar }: { clienteId: string
       {lido && (
         <div className="bg-sunken flex flex-col gap-2 rounded-md p-3 text-sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground text-xs">Campos lidos · confiança {Math.round(lido.campos.confianca * 100)}%</span>
+            <span className="text-muted-foreground text-xs">Campos lidos · confiança {porcento(Math.round(lido.campos.confianca * 100))}</span>
             <SeloDemonstracao fonte={lido.fonte} />
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">

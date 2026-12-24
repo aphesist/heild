@@ -8,6 +8,7 @@ import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
 import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /*
  * S07 · O que cada cartão do Financeiro faz quando uma pessoa decide
@@ -18,7 +19,7 @@ import { plural } from '@/lib/plural'
  */
 
 type Loja = ReturnType<typeof useLoja>
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (v: number) => dinheiro(v)
 const quando = () => agora()
 
 /** Próximo número de NFS-e do escritório (série do ano). */
@@ -162,7 +163,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const total = centavos(cb.valor * (1 - a.desconto / 100))
       const parcela = centavos(total / a.parcelas)
       for (let i = 0; i < a.parcelas; i++) repos.parcelas.criar({ cobranca_id: cb.id, numero: i + 1, vencimento: somarDias(a.primeira, 30 * i), valor: i === a.parcelas - 1 ? centavos(total - parcela * (a.parcelas - 1)) : parcela, situacao: 'aberta' }, { texto: `Parcela ${i + 1} de ${a.parcelas} do acordo` })
-      repos.cobrancas.anotar(cb.id, `Acordo em ${plural(a.parcelas, 'parcela', 'parcelas')}${a.desconto ? ` com ${a.desconto}% de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
+      repos.cobrancas.anotar(cb.id, `Acordo em ${plural(a.parcelas, 'parcela', 'parcelas')}${a.desconto ? ` com ${porcento(a.desconto)} de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
       return { texto: `Acordo registrado: ${a.parcelas}× ${brl(parcela)}. A proposta vai ao cliente pelo número de Gestão e Atendimento.` }
     }
     case 'regua_firme':
@@ -225,7 +226,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         if (!c || banco.ler('aditivo').some((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado' && d.vigente_de === a.competencia)) continue
         const itens = banco.ler('item_contrato').filter((i) => i.contrato_id === c.id && !i.vigente_ate)
         const antes = itens.reduce((s, i) => s + i.valor, 0)
-        repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${x.percentual.toLocaleString('pt-BR')}%): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
+        repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${porcento(x.percentual)}): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
       }
       return { texto: `Cartas de reajuste enviadas a ${plural(a.contratos.length, 'cliente', 'clientes')}. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
     }
@@ -239,7 +240,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
           itens: itens.map(({ servico, descricao, setor_id, valor, tipo_cobranca, faixa }) => ({ servico, descricao, setor_id, valor: centavos(valor * (1 + x.percentual / 100)), tipo_cobranca, faixa })),
           vigente_de: a.competencia,
           tipo: 'reajuste',
-          diff: [{ campo: 'reajuste', antes: '—', depois: `${x.percentual.toLocaleString('pt-BR')}% (${a.indice})` }],
+          diff: [{ campo: 'reajuste', antes: '—', depois: `${porcento(x.percentual)} (${a.indice})` }],
           resumo: `Reajuste pelo ${a.indice} aplicado por ${quem}`,
         })
         for (const ad of banco.ler('aditivo').filter((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado')) repos.aditivos.atualizar(ad.id, { situacao: 'vigente' }, { texto: 'Reajuste comunicado passou a valer' })

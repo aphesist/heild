@@ -23,6 +23,7 @@ import {
   type EstadoFiscal,
 } from './estado'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * O integrante prepara; uma pessoa decide (01, 6.4). Cada cartão da S03 tem id
@@ -126,7 +127,7 @@ export function Aprendizado({ acao }: { acao: AcaoS03 }) {
   return (
     <p className="text-muted-foreground flex items-center gap-1 text-xs">
       <GraduationCapIcon className="size-3.5" />
-      {total < 30 ? `${total} de 30 decisões para o integrante poder pedir para fazer sozinho` : semEdicao >= 95 ? `${plural(total, 'decisão', 'decisões')}, ${semEdicao}% sem edição: o integrante vai perguntar ao Administrador se pode fazer sozinho` : `${plural(total, 'decisão', 'decisões')}, ${semEdicao}% sem edição (precisa de 95%)`}
+      {total < 30 ? `${total} de 30 decisões para o integrante poder pedir para fazer sozinho` : semEdicao >= 95 ? `${plural(total, 'decisão', 'decisões')}, ${porcento(semEdicao)} sem edição: o integrante vai perguntar ao Administrador se pode fazer sozinho` : `${plural(total, 'decisão', 'decisões')}, ${porcento(semEdicao)} sem edição (precisa de 95%)`}
     </p>
   )
 }

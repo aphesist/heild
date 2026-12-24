@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { Contagem } from '@/components/compostos/blocos'
 import { type Par, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S02-T05 · Ficha do cliente (01, ad. 22; 04, 5.4; REVISAO, 4): o lugar de
@@ -46,7 +47,7 @@ const assuntos = [
   { valor: 'pagamentos', rotulo: 'pagamentos (BPO)' },
 ]
 const rotuloRegime: Record<string, string> = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real', mei: 'MEI', pf: 'Pessoa física', imune_isento: 'Imune ou isento' }
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (n: number) => dinheiro(n)
 
 type Aba = 'contatos' | 'responsaveis' | 'app' | 'entrega' | 'relacao' | 'historico'
 

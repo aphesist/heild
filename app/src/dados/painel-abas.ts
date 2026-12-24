@@ -1,5 +1,6 @@
 import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { contratos, totalContrato } from './financeiro'
+import { dinheiro } from '@/lib/numeros'
 /**
  * Dados das cinco abas do Painel desenhadas como widgets depois de Fiscal,
  * Contábil e DP (03, seção 6): Clientes e Societário, Obrigações e Prazos,
@@ -201,7 +202,7 @@ function contratoDe(clienteId: string): DetalheSocietario['contrato'] {
   const c = contratos.find((x) => x.cliente === nome)
   if (!c || !c.itens.length) return { honorario: 'não informado', reajuste: '—', proposta: '—', contrato: 'sem contrato estruturado', lgpd: 'pendente', vencimento: '—' }
   return {
-    honorario: `${totalContrato(c).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}/mês`,
+    honorario: `${dinheiro(totalContrato(c))}/mês`,
     reajuste: `${c.indice} em ${c.dataBase}`,
     proposta: `aceita · v${c.versao}`,
     contrato: 'assinado',

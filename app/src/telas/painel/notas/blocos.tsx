@@ -23,11 +23,12 @@ import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegis
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Contagem } from '@/components/compostos/blocos'
-import { plural, semPlural } from '@/lib/plural'
+import { comMilhar, plural, semPlural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 const botaoAcao = 'h-6 rounded-full px-2 text-xs'
-const fmt = (n: number) => n.toLocaleString('pt-BR')
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const fmt = (n: number) => comMilhar(n)
+const brl = (n: number) => dinheiro(n)
 
 /* ---------- Captura do mês (NFE-004 a 013) e forçar captura (S02-A54) ---------- */
 

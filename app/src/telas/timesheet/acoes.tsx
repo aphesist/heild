@@ -14,6 +14,7 @@ import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
 import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
 import { comMilhar, plural } from '@/lib/plural'
+import { variacao } from '@/lib/numeros'
 
 const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
@@ -384,7 +385,7 @@ export function AdotarCalibracao({ linha, onFechar }: { linha: DuracaoPadrao; on
       aberta
       onFechar={onFechar}
       titulo={`Calibrar ${linha.atividade_id} · ${linha.rotulo}`}
-      descricao={`Catálogo: ${comMilhar(linha.catalogo_min)} min por cliente-mês · medido: ${comMilhar(linha.mediana_min)} min (mediana de ${plural(linha.n, 'sessão', 'sessões')}, ${dif > 0 ? '+' : ''}${dif}%).`}
+      descricao={`Catálogo: ${comMilhar(linha.catalogo_min)} min por cliente-mês · medido: ${comMilhar(linha.mediana_min)} min (mediana de ${plural(linha.n, 'sessão', 'sessões')}, ${variacao(dif)}).`}
       acao="Adotar"
       acaoDesabilitada={!(Number(valor) > 0)}
       onAcao={() => executar(() => repos.duracoesPadrao.atualizar(linha.id, { adotada_min: Number(valor), origem: Number(valor) === linha.mediana_min ? 'calibracao' : 'escritorio' }, { texto: `Duração padrão de ${linha.atividade_id} passou a ${comMilhar(valor)} min` }), { sucesso: `${linha.atividade_id}: ${comMilhar(valor)} min adotados` }) && onFechar()}
@@ -482,7 +483,7 @@ export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => 
       <Campo rotulo="Margem alvo (%)">{(id) => <CampoTexto id={id} tipo="number" valor={margem} onMudar={setMargem} className="w-28 tabular-nums" />}</Campo>
       <p className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
         <SparkleIcon className="mt-0.5 size-4 shrink-0" /> Honorário sugerido: <strong className="font-medium tabular-nums">{brl(sugerido)}</strong>
-        {atual ? ` (${sugerido > atual ? '+' : ''}${Math.round(((sugerido - atual) / atual) * 100)}%)` : ''}. O integrante junta os marcos do ano como justificativa.
+        {atual ? ` (${variacao(Math.round(((sugerido - atual) / atual) * 100))})` : ''}. O integrante junta os marcos do ano como justificativa.
       </p>
     </GavetaFormulario>
   )

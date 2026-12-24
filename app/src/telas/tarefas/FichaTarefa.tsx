@@ -37,7 +37,7 @@ import { faturas } from '@/dados/financeiro'
 import { nomeDoSetor } from '@/dados/simulacao'
 import { rotuloConfianca, sessoesDia } from '@/dados/timesheet'
 import { useAparencia } from '@/hooks/useAparencia'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
@@ -63,7 +63,7 @@ import {
 } from './modelo'
 import { EscolhaCurta } from '../painel/ajustes'
 import { AreaTexto, Entrada, GavetaLarga, ResponsavelDe, Secao, StatusE } from './pecas'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 export interface CallbacksFicha {
   onFechar: () => void
@@ -126,7 +126,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
     return () => {
       const seg = (Date.now() - abertaEm.current) / 1000
       // Sessão curta sem ação é descartada; a que durou vira evento de tempo.
-      if (seg >= 60 || acoesFeitas.current > 0) loja.registrar(usuario.nome, `Trabalhou ${Math.max(1, Math.round(seg / 60))} min em ${t.atividade_id} · ${t.titulo}`)
+      if (seg >= 60 || acoesFeitas.current > 0) loja.registrar(usuario.nome, `Trabalhou ${comMilhar(Math.max(1, Math.round(seg / 60)))} min em ${t.atividade_id} · ${t.titulo}`)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
@@ -252,7 +252,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
       onFechar={onFechar}
       titulo={
         <span>
-          <span className="text-muted-foreground font-mono text-sm">{t.atividade_id}</span> · {t.titulo}
+          <span className="text-muted-foreground font-mono text-sm"><SemQuebra>{t.atividade_id}</SemQuebra></span> · <SemQuebra>{t.titulo}</SemQuebra>
         </span>
       }
       descricao={
@@ -360,7 +360,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         )}
         {pai && (
           <button type="button" onClick={() => onAbrirTarefa(pai.id)} className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-left text-xs underline underline-offset-2">
-            {t.extras?.correcao_de ? 'Correção de' : 'Parte de'}: {pai.titulo}
+            {t.extras?.correcao_de ? 'Correção de' : 'Parte de'}: <SemQuebra>{pai.titulo}</SemQuebra>
           </button>
         )}
       </div>
@@ -620,7 +620,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             vazio={null}
             render={(f) => (
               <button type="button" onClick={() => onAbrirTarefa(f.id)} title={f.titulo} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left">
-                <span className="text-muted-foreground shrink-0 font-mono text-xs">{f.atividade_id}</span>
+                <span className="text-muted-foreground shrink-0 font-mono text-xs"><SemQuebra>{f.atividade_id}</SemQuebra></span>
                 <TextoLinha className="flex-1">{f.titulo}</TextoLinha>
                 <StatusE t={f} />
               </button>

@@ -5,6 +5,7 @@ import { useTabela } from '@/nucleo/react'
 import type { RascunhoGerencial } from '@/nucleo/repositorios/s08b-operacao'
 import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, hora, type EmpresaVista } from '../dados'
 import { comMilhar, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * S08b · Leitura da operação do BPO para a Fila e as Rotinas: há quanto tempo
@@ -181,7 +182,7 @@ export function montarRascunho(clienteId: string, competencia: string, autor: st
     atrasos,
     pendencias,
     riscos,
-    comentario: `${rotuloCompetencia(competencia).replace(/^./, (x) => x.toUpperCase())} fechou com ${brl(entradas)} de entradas e ${brl(saidas)} de saídas: resultado de ${brl(resultado)} (margem de ${margem}%). ${riscos.length ? `Pontos de atenção: ${riscos.join('; ')}.` : 'Sem pontos de atenção no caixa.'} Rascunho para o Gestor revisar; nada sai ao cliente sem a revisão.`,
+    comentario: `${rotuloCompetencia(competencia).replace(/^./, (x) => x.toUpperCase())} fechou com ${brl(entradas)} de entradas e ${brl(saidas)} de saídas: resultado de ${brl(resultado)} (margem ${porcento(margem)}). ${riscos.length ? `Pontos de atenção: ${riscos.join('; ')}.` : 'Sem pontos de atenção no caixa.'} Rascunho para o Gestor revisar; nada sai ao cliente sem a revisão.`,
     escrito_por: autor,
     escrito_em: agoraBpo(),
   }

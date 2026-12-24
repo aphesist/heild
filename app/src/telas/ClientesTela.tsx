@@ -17,10 +17,11 @@ import { FichaEmpresa, NovaEmpresaBpo } from './bpo/FichaEmpresa'
 import { useEfeitosS08a } from './bpo/integrantes-s08a'
 import type { Cliente } from '@/dados/tipos'
 import { semPlural, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 type Pacote = 'contabil' | 'bpo'
 const rotuloPacote: Record<Pacote, string> = { contabil: 'Contabilidade', bpo: 'BPO financeiro' }
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v, 0)
 const soDigitos = (v: string) => v.replace(/\D/g, '')
 
 /**

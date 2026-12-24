@@ -32,6 +32,7 @@ export const horarioInicial: HorarioEscritorio = {
 export const useHorarioEscritorio = () => usePersistente<HorarioEscritorio>('crm.horario', horarioInicial)
 
 const nomeDia: Record<DiaSemana, string> = { seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sab: 'sábado', dom: 'domingo' }
+// numero: hora do relógio ("9h"), e não duração.
 const horaFalada = (h: string) => `${Number(h.slice(0, 2))}h${h.endsWith(':00') ? '' : h.slice(3)}`
 
 /** "de segunda a sexta", "sábado e domingo". */

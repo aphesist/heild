@@ -16,6 +16,7 @@ import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente,
 import { FilePdfIcon } from '@phosphor-icons/react'
 import { Contagem } from '@/components/compostos/blocos'
 import { comArtigo, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -259,9 +260,9 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
       </div>
       {c.status === 'enviado' ? (
         <div className="grid grid-cols-4 gap-2">
-          <Contagem valor={c.entregues ?? 0} legenda={['entregue', 'entregues']} detalhe={`${pct(c.entregues)}%`} />
-          <Contagem valor={c.lidas ?? 0} legenda={['lida', 'lidas']} detalhe={`${pct(c.lidas)}%`} />
-          <Contagem valor={c.respostas ?? 0} legenda={['resposta', 'respostas']} detalhe={`${pct(c.respostas)}%`} />
+          <Contagem valor={c.entregues ?? 0} legenda={['entregue', 'entregues']} detalhe={porcento(pct(c.entregues))} />
+          <Contagem valor={c.lidas ?? 0} legenda={['lida', 'lidas']} detalhe={porcento(pct(c.lidas))} />
+          <Contagem valor={c.respostas ?? 0} legenda={['resposta', 'respostas']} detalhe={porcento(pct(c.respostas))} />
           <Contagem valor={c.falhas ?? 0} legenda={['falhou', 'falharam']} className={c.falhas ? 'text-destructive-text' : undefined} />
         </div>
       ) : (

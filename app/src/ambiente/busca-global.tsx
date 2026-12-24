@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowElbowDownLeftIcon, BuildingsIcon, ChatCircleIcon, ChatsTeardropIcon, FileTextIcon, ListChecksIcon, MagnifyingGlassIcon, ScrollIcon, SquaresFourIcon, UserIcon, type Icon } from '@phosphor-icons/react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
@@ -178,7 +179,7 @@ export function BuscaGlobal() {
                           {aparenciaIntegrante ? <Orb cor={aparenciaIntegrante.cor} corOlhos={aparenciaIntegrante.corOlhos} tamanho={24} extras={false} cutucavel={false} /> : <Icone className="size-[18px]" weight="duotone" />}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm">{aparenciaIntegrante?.nome ?? r.titulo}</span>
+                          <span className="block truncate text-sm">{aparenciaIntegrante?.nome ?? <SemQuebra>{r.titulo}</SemQuebra>}</span>
                           {r.trecho && <TextoLinha className="text-muted-foreground text-xs italic">{r.trecho}</TextoLinha>}
                           {r.detalhe && <TextoLinha className="text-muted-foreground text-xs">{r.detalhe}</TextoLinha>}
                         </span>

@@ -23,6 +23,7 @@ import { ConectarCore, MapasCore } from './configuracao'
 import { agrupar, cargaPrevista, diasAusente, doPacote, HORAS_DIA, humana, linhaDoDia, nomeSetor, registrada, resumoDe, rotuloConfianca, rotuloOrigem, useTimesheet, vale, type Ts } from './dados'
 import { Amostra, Barras, Capacidade, ColunasEmpilhadas, Legenda, LinhasEmpilhadas, Pergunta } from './graficos'
 import { comMilhar, plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 type Periodo = 'semana' | 'mes' | 'anterior'
 /** Quantas linhas cada bloco mostra antes do "Ver todos". */
@@ -161,7 +162,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
     ...(semExtensao.length > 3 ? [{ item: `${plural(semExtensao.length, 'pessoa', 'pessoas')} sem a extensão vinculada`, impacto: 'alto' }] : semExtensao.map((p) => ({ item: `${p.nome} sem a extensão vinculada`, impacto: 'alto' }))),
     ...(fila.length ? [{ item: `${plural(fila.length, 'tipo', 'tipos')} de tarefa do core sem equivalente`, impacto: 'alto' }] : []),
     ...(concluidasSemSessao ? [{ item: `${plural(concluidasSemSessao, 'tarefa concluída', 'tarefas concluídas')} sem sessão (fez e só marcou)`, impacto: 'médio' }] : []),
-    ...porAtividadeEst.filter((a) => a.pct > 50).map((a) => ({ item: `${a.atividade} com ${a.pct}% estimado`, impacto: 'médio' })),
+    ...porAtividadeEst.filter((a) => a.pct > 50).map((a) => ({ item: `${a.atividade} com ${porcento(a.pct)} estimado`, impacto: 'médio' })),
     ...(pausadas.length ? [{ item: `${plural(pausadas.length, 'pessoa com a extensão pausada agora', 'pessoas com a extensão pausada agora')} (direito delas; só a contagem)`, impacto: 'baixo' }] : []),
   ]
   const porIntegrante = [...new Set(agentes.map((a) => `${a.ator_id}|${a.usuario_dono_id}`))].map((k) => {
@@ -237,10 +238,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
         <Caixa>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
             <Numero valor={fmtHoras(minTotal)} rotulo="registradas" />
-            <Numero valor={minTotal + semMin ? `${Math.round((minAuto / (minTotal + semMin)) * 100)}%` : '—'} rotulo="cobertura automática" detalhe={`meta do escritório: ${ts.cfg.meta_cobertura}%`} />
-            <Numero valor={itensPeriodo.length ? `${Math.round((confirmados / itensPeriodo.length) * 100)}%` : '—'} rotulo="itens confirmados" />
-            <Numero valor={minTotal + semMin ? `${Math.round((semMin / (minTotal + semMin)) * 100)}%` : '—'} rotulo="sem classificação" />
-            <Numero valor={disponivel ? `${Math.round((minTotal / 60 / disponivel) * 100)}%` : '—'} rotulo="da capacidade" detalhe={`${comMilhar(Math.round(minTotal / 60))} de ${comMilhar(disponivel)} h · agentes ${fmtH(agentes.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina`} />
+            <Numero valor={minTotal + semMin ? porcento(Math.round((minAuto / (minTotal + semMin)) * 100)) : '—'} rotulo="cobertura automática" detalhe={`meta do escritório: ${porcento(ts.cfg.meta_cobertura)}`} />
+            <Numero valor={itensPeriodo.length ? porcento(Math.round((confirmados / itensPeriodo.length) * 100)) : '—'} rotulo="itens confirmados" />
+            <Numero valor={minTotal + semMin ? porcento(Math.round((semMin / (minTotal + semMin)) * 100)) : '—'} rotulo="sem classificação" />
+            <Numero valor={disponivel ? porcento(Math.round((minTotal / 60 / disponivel) * 100)) : '—'} rotulo="da capacidade" detalhe={`${comMilhar(Math.round(minTotal / 60))} de ${comMilhar(disponivel)} h · agentes ${fmtH(agentes.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina`} />
           </div>
         </Caixa>
 
@@ -269,18 +270,18 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       <TextoLinha title={p.nome}>
                         {p.nome}
                       </TextoLinha>
-                      <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${p.pct}% manual`}>
+                      <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${porcento(p.pct)} manual`}>
                         <span className="bg-warning h-full" style={{ width: `${p.pct}%` }} />
                       </span>
                       <span className="text-right text-xs tabular-nums">
-                        <span className={cn('font-medium', p.pct > 30 && 'text-warning-text')}>{p.pct}%</span> <span className="text-muted-foreground">· {fmtHoras(p.manual)}</span>
+                        <span className={cn('font-medium', p.pct > 30 && 'text-warning-text')}>{porcento(p.pct)}</span> <span className="text-muted-foreground">· {fmtHoras(p.manual)}</span>
                       </span>
                     </div>
                   )}
                 />
               </div>
               <p className="text-muted-foreground text-xs">
-                {minTotal ? Math.round((minManual / minTotal) * 100) : 0}% das horas do período foram lançadas à mão. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
+                {porcento(minTotal ? Math.round((minManual / minTotal) * 100) : 0)} das horas do período foram lançadas à mão. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
               </p>
             </Caixa>
             {/* T-3: de lg a xl a coluna é a tela inteira; o gráfico de três semanas fica ao lado do diagnóstico. */}
@@ -332,7 +333,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         <TextoLinha className="flex-1">
                           “{f.core_tipo_tarefa}” <span className="text-muted-foreground">· {f.departamento} · {f.core_sistema}</span>
                         </TextoLinha>
-                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{f.ocorrencias.toLocaleString('pt-BR')}× no mês</span>
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{comMilhar(f.ocorrencias)}× no mês</span>
                       </div>
                       {f.situacao !== 'sem_equivalente' ? (
                         <Badge variant="sucesso">
@@ -365,7 +366,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       <span className="bg-sunken h-2 rounded-full">
                         <span className="block h-full rounded-full" style={{ width: `${a.pct}%`, background: 'color-mix(in oklab, var(--foreground) 45%, transparent)' }} />
                       </span>
-                      <span className="text-right text-xs tabular-nums">{a.pct}%</span>
+                      <span className="text-right text-xs tabular-nums">{porcento(a.pct)}</span>
                     </li>
                   ))}
                 </ul>
@@ -401,10 +402,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                           </td>
                           <td className="text-muted-foreground py-2 pr-2">{ts.nomeUsuario(a.dono)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtH(a.maquina)}</td>
-                          <td className="py-2 pr-2 text-right tabular-nums">{(a.centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
-                          <td className="py-2 pr-2 text-right tabular-nums">{a.passos.toLocaleString('pt-BR')}</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">{dinheiro(a.centavos / 100)}</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">{comMilhar(a.passos)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtHoras(a.poupadas)}</td>
-                          <td className="py-2 text-right tabular-nums">{a.aprovacao}%</td>
+                          <td className="py-2 text-right tabular-nums">{porcento(a.aprovacao)}</td>
                         </tr>
                       )
                     })}
@@ -452,7 +453,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               </Pergunta>
               <Capacidade dados={capacidade.filter((c) => c.disponivel || c.usadas)} />
               <p className="text-muted-foreground text-xs">
-                Faixa verde: 85 a 100%. Disponível = dias úteis do período × {HORAS_DIA} h − ausências. Previsão das próximas 2 semanas pelas tarefas abertas ({carga.tarefas}): {dispProx > 0 ? Math.round((carga.horas / dispProx) * 100) : 0}%.
+                Faixa verde: 85 a 100%. Disponível = dias úteis do período × {comMilhar(HORAS_DIA)} h − ausências. Previsão das próximas 2 semanas pelas tarefas abertas ({carga.tarefas}): {porcento(dispProx > 0 ? Math.round((carga.horas / dispProx) * 100) : 0)}.
               </p>
               {ausenciasVisiveis.length > 0 && (
                 <div className="border-t pt-2" data-testid="ts-ausencias">
@@ -640,7 +641,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       {(tudoCalibracao ? ts.duracoes : ts.duracoes.slice(0, TETO_TABELA)).map((c) => (
                         <tr key={c.id}>
                           <td className="py-2 pr-2">
-                            {c.atividade_id} · {c.rotulo}
+                            <SemQuebra>{c.atividade_id} · {c.rotulo}</SemQuebra>
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">{comMilhar(c.catalogo_min)} min</td>
                           <td className={cn('py-2 pr-2 text-right tabular-nums', Math.abs(c.mediana_min - c.catalogo_min) / c.catalogo_min > 0.3 && 'font-medium')}>{comMilhar(c.mediana_min)} min</td>
@@ -730,8 +731,11 @@ function PessoaDetalhe({ ts, usuarioId, setores, de, ate, onFechar }: { ts: Ts; 
               </span>
               {doDia.map((s) => (
                 <span key={s.id} className="text-muted-foreground flex items-center gap-2 text-xs">
-                  <Amostra c={s.confianca} /> {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
-                  {s.fora_da_jornada && ' · fora da jornada'}
+                  <Amostra c={s.confianca} />
+                  <SemQuebra>
+                    {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
+                    {s.fora_da_jornada && ' · fora da jornada'}
+                  </SemQuebra>
                 </span>
               ))}
             </li>

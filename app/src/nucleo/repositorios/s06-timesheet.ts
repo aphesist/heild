@@ -308,7 +308,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
         const fora = foraDaJornada(n.inicio, n.fim, cfg)
         if (!!n.fora_da_jornada !== fora) n = { ...n, fora_da_jornada: fora }
         if (!n.anomalia && duracaoMin(n) > 6 * 60) {
-          n = { ...n, anomalia: { tipo: 'sessao_longa', texto: `${Math.round(duracaoMin(n) / 60)}h seguidas na mesma sessão` } }
+          n = { ...n, anomalia: { tipo: 'sessao_longa', texto: `${comMilhar(Math.round(duracaoMin(n) / 60))}h seguidas na mesma sessão` } }
           anomalias++
         }
         if (!n.anomalia) {

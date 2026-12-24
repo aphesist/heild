@@ -19,6 +19,7 @@ import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from '
 import { useMarcaBranca } from './marca-branca'
 import { quebravel } from './quebravel'
 import { igual } from '@/nucleo/banco/diario'
+import { decimal } from '@/lib/numeros'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -248,11 +249,11 @@ export function TemaTela() {
               <div className="flex flex-col gap-1 text-xs">
                 <span className={cTexto >= 4.5 ? 'text-muted-foreground' : 'text-destructive-text'}>
                   {cTexto >= 4.5 ? <CheckCircleIcon className="text-success mr-1 inline size-3.5" /> : <WarningIcon className="mr-1 inline size-3.5" />}
-                  Texto sobre o fundo: {cTexto.toFixed(1).replace('.', ',')}:1 {cTexto >= 4.5 ? '(legível)' : '(abaixo de 4,5:1: difícil de ler)'}
+                  Texto sobre o fundo: {decimal(cTexto)}:1 {cTexto >= 4.5 ? '(legível)' : '(abaixo de 4,5:1: difícil de ler)'}
                 </span>
                 <span className={cPrim >= 4.5 ? 'text-muted-foreground' : 'text-warning-text'}>
                   {cPrim >= 4.5 ? <CheckCircleIcon className="text-success mr-1 inline size-3.5" /> : <WarningIcon className="mr-1 inline size-3.5" />}
-                  Texto do botão sobre a primária: {cPrim.toFixed(1).replace('.', ',')}:1
+                  Texto do botão sobre a primária: {decimal(cPrim)}:1
                 </span>
               </div>
             </Caixa>

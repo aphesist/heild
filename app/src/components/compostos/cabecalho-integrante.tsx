@@ -11,6 +11,7 @@ import { useMedia } from '@/hooks/useMedia'
 import { rotuloDoEstado } from '@/lib/integrante'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 interface Props {
   integrante: Integrante
@@ -79,13 +80,13 @@ export function CabecalhoIntegrante({ integrante: it, contexto, limite, onPausar
           </span>
           {contexto && <span>contexto: {contexto}</span>}
           {limite && (
-            <Tooltip conteudo={`Você usou ${limite.usado}% do seu limite de 5 horas · renova ${limite.renova}`}>
+            <Tooltip conteudo={`Você usou ${porcento(limite.usado)} do seu limite de 5 horas · renova ${limite.renova}`}>
               <span className="flex items-center gap-1.5">
                 limite de IA
                 <span className="bg-sunken hidden h-1 w-16 overflow-hidden rounded-full sm:block" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={limite.usado} aria-label="Limite de IA de 5 horas">
                   <span className="block h-full rounded-full" style={{ width: `${Math.min(limite.usado, 100)}%`, background: tomLimite }} />
                 </span>
-                <span className="tabular-nums">{limite.usado}%</span>
+                <span className="tabular-nums">{porcento(limite.usado)}</span>
               </span>
             </Tooltip>
           )}

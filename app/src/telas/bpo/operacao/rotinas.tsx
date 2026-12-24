@@ -22,7 +22,7 @@ import { COMPETENCIA_FECHAMENTO, docAberto, rotuloCompetencia, useDocumentosBpo 
 import { SecaoFechamento } from './fechamento'
 import { CHAVE_SECAO_ROTINAS } from './fila'
 import { SecaoConciliacao, SecaoLancamentos, SecaoPagar, SecaoReceber } from './secoes'
-import { legendaDe, semPlural, type Legenda } from '@/lib/plural'
+import { comMilhar, type Legenda, legendaDe, semPlural } from '@/lib/plural'
 
 type Secao = 'hoje' | 'pagar' | 'receber' | 'conciliacao' | 'lancamentos' | 'fechamento'
 const integranteDaSecao: Record<Secao, string> = { hoje: 'i-bpo-conciliacao', pagar: 'i-bpo', receber: 'i-bpo-receber', conciliacao: 'i-bpo-conciliacao', lancamentos: 'i-bpo-conciliacao', fechamento: 'i-bpo-gerencial' }
@@ -296,7 +296,7 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
           .filter((c) => c.n > 0)
           .map((c) => (
             <button key={c.s} type="button" onClick={() => ir(c.s)} className="bg-sunken/70 hover:bg-sunken cursor-pointer rounded-full px-2.5 py-1 text-xs">
-              <span className="tabular-nums">{c.n.toLocaleString('pt-BR')}</span> {legendaDe(c.n, c.legenda)}
+              <span className="tabular-nums">{comMilhar(c.n)}</span> {legendaDe(c.n, c.legenda)}
             </button>
           ))}
         <button type="button" onClick={() => ir('fechamento')} className="cursor-pointer">

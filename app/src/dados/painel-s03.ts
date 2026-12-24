@@ -2,6 +2,7 @@
 import type { Cliente } from './tipos'
 import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /**
  * Cada cliente tem os próprios números: os clientes do escritório de exemplo
@@ -43,9 +44,9 @@ export function sorteio(seed: string) {
   }
 }
 
-export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-export const brl0 = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
-export const pct = (v: number, casas = 1) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`
+export const brl = (v: number) => dinheiro(v)
+export const brl0 = (v: number) => dinheiro(v, 0)
+export const pct = (v: number, casas = 1) => porcento(v * 100, casas, casas)
 export const ddmm = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '—')
 export const ddmmaaaa = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
 export function somarDias(iso: string, dias: number) {

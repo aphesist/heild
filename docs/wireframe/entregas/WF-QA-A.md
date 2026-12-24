@@ -274,6 +274,27 @@ Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deix
 
 **Horas, minutos e porcentagem.** Com 200 itens e com valores extremos apareciam "1408 de 20224 h", "1440 min" e "−32787%" no Timesheet, no BPO, no Início e no CRM. Horas e minutos passam por `comMilhar`; a porcentagem do Timesheet acima de mil diz "acima de 999%", como já fazia no Financeiro. O detector deixou de ler como número a chave de um texto sem espaço ("…_352611…").
 
+**Uma conta só para cada tipo de número.** Havia 270 pontos escrevendo número à mão. Agora:
+
+| Tipo | Conta | Exemplo |
+| --- | --- | --- |
+| inteiro | `comMilhar` (`lib/plural.ts`); com a palavra, `plural` | 1.408 |
+| dinheiro | `dinheiro(v)`, `dinheiro(v, 0)` | R$ 1.234,50 |
+| porcentagem | `porcento`; variação, `variacao` | 4,62%, +32% |
+| duração | `duracao` (de minutos), `horas` (de horas) | 7h20, 31,5 h |
+| decimal | `decimal` | 0,50 |
+| tamanho de arquivo | `tamanhoLegivel` (`lib/tamanho.ts`) | 1,4 MB |
+| planilha exportada; valor dentro de um campo | `paraPlanilha`; `paraCampo` | 1234,50; 1234,5 |
+
+As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa a conta feita à mão fora delas, com 45 casos provados: vê também a unidade em variável (`{n} {unidade}`) e a vírgula posta à mão. Ela não acusa o inteiro solto, sem unidade ao lado: esse é da regra `milhar` do detector.
+
+- **O que muda à vista:** o ponto do milhar que faltava; o sinal de menos da porcentagem ("−143%", antes com hífen); "49,5 h" na trilha do Societário (antes "49.5 h"); e o teto, "acima de 999%" ou "abaixo de −999%". Conferido comparando o texto das 117 rotas da régua, com a demonstração e com 200 itens, entre o `48dc32a4` e o código novo: nenhuma moeda mudou, e nenhum ano, código, CNPJ, CEP ou telefone ganhou ponto.
+- **Ficam como estavam, de propósito:** o valor dentro do código Pix (ponto decimal, que o padrão pede) e o CSV.
+
+**Sigla que vem do dado.** Com volume, "e-CAC" e "PGDAS-D" ainda partiam em títulos de tarefa e numa tabela da Equipe, porque a `regra-siglas` só lia o texto escrito no código. Agora ela pede `<SemQuebra>` também em volta de `{t.atividade_id}` e `{t.titulo}`: 54 pontos acertados.
+
+**Defeito desta trilha, achado por essa comparação.** Ao separar `parado` de `falta` (linha 2 da tabela), o lote do PGDAS-D na carteira do Fiscal continuou olhando só `falta`. Os dois clientes parados entraram no "Transmitir em lote": 3 em vez de 1. Esteve no branch do `0c8452ae` ao `08d8f3b0`, e a suíte passava. O lote voltou a deixá-los de fora, com o porquê na tabela, e o `s03-painel-b` agora confere isso (falha no código com o defeito).
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -396,6 +417,8 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `package.json`, `scripts/regra-{concordancia.mjs,siglas.cjs}`, `scripts/lib/{concordancia-tipos.mjs,casos-concordancia/}` (novos) | as duas regras novas no build (seção 11) |
 | `lib/tamanho.ts` (novo), `components/compostos/campo-chat.tsx`, `ambiente/interna.tsx`, `servicos/documentos.ts`, `dados/{arquivos,interna,painel-s03}.ts`, `nucleo/{mapeadores/index,semente/cenarios/arquivos,repositorios/bpo}.ts` | uma conta só para o tamanho de arquivo; `parado` separado de `falta`; "faltam" no histórico (seção 12) |
 | `dados/{timesheet,timesheet-tempo}.ts`, `nucleo/repositorios/{index,s06-timesheet}.ts`, `cliente/mais.tsx`, `telas/crm/{ConversasTela,LeadsTela}.tsx`, `telas/bpo/operacao/dados.ts`, `telas/painel/{societario,trilha/index}.tsx` | horas e minutos com o ponto do milhar; "NFS-e" sem partir (seção 12) |
+| `lib/numeros.ts`, `scripts/regra-numeros.mjs`, `scripts/lib/casos-numeros/` (novos), `package.json` e cerca de 100 arquivos de todos os módulos | número pela conta única; nos arquivos dos módulos, só a chamada (seção 12) |
+| `components/compostos/{barra-conversa,calendario,cartao-rascunho,cartao-tarefa,cartoes-chat,cartoes-legal,cartoes-s01,prazo-legal,widgets}.tsx`, `components/widgets/grade.tsx`, `ambiente/{busca-global,espera,interface}.tsx` e telas de vários módulos | `<SemQuebra>` em volta do título e do código da atividade (seção 12) |
 | `telas/bpo/{Contratantes,GestaoBpo,PortalConvidado,VisaoBpo,operacao/fila}.tsx`, `telas/financeiro/{CobrancaTela,comum}.tsx`, `telas/crm/numero-unico/ConstrutorFluxo.tsx`, `telas/PainelTela.tsx` | só a frase (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
@@ -409,7 +432,7 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
   - `botoes-decisao.tsx`, "Aprovar os N", ainda sem o ponto do milhar;
   - em `consumo.ts`, a situação `nao_conciliado` diz "já foi conciliado"; o ato gravado como texto solto (`irpf.transmitido`, `transmitidas[id]`) não é visto; e "conferido", "devolvido" e "recusado" estão fora da lista;
   - a vigia só "envia depois" em linha com `situacao`, `status` ou `etapa` em texto;
-  - a `regra-siglas` não lê texto passado por propriedade.
+  - a `regra-siglas` não lê texto passado por propriedade, nem dado que não seja o código da atividade ou o título (nome do serviço, observação): esses só a régua pega.
 - **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
 ## Como testar

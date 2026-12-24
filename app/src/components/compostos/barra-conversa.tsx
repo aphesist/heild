@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BroomIcon, CaretDownIcon, CheckIcon, NotePencilIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ export function BarraConversa({ atual, historico, contexto, onAbrir, onNova, onL
       <Popover open={abertoHist} onOpenChange={setAbertoHist}>
         <PopoverTrigger asChild>
           <button type="button" className="hover:bg-raised/70 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition-colors">
-            <span className="truncate">{atual.titulo}</span>
+            <span className="truncate"><SemQuebra>{atual.titulo}</SemQuebra></span>
             <CaretDownIcon className="text-muted-foreground size-3.5 shrink-0" />
           </button>
         </PopoverTrigger>
@@ -60,7 +61,7 @@ export function BarraConversa({ atual, historico, contexto, onAbrir, onNova, onL
                       className="hover:bg-accent flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left"
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{c.titulo}</span>
+                        <span className="block truncate text-sm"><SemQuebra>{c.titulo}</SemQuebra></span>
                         <span className="text-muted-foreground block text-xs">
                           {c.quando} · {plural(c.mensagens.length, 'mensagem', 'mensagens')}
                         </span>

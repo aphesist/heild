@@ -13,6 +13,7 @@ import { ConectarConta } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { SeloTitular } from './pecas'
+import { paraCampo } from '@/lib/numeros'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
 
@@ -360,7 +361,7 @@ function Regras({ fin, pode }: { fin: Fin; pode: boolean }) {
 /** S07-A31 · Ajuste manual: vira cartão; o lançamento original não muda (o ajuste é outro lançamento). */
 function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () => void }) {
   const integrante = useIntegranteFin()
-  const [valor, setValor] = useState(String(-l.valor).replace('.', ','))
+  const [valor, setValor] = useState(paraCampo(-l.valor))
   const [categoria, setCategoria] = useState(l.sugestao ?? 'Tarifas bancárias')
   const [motivo, setMotivo] = useState('')
   return (

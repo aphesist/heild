@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import {
   ArrowBendUpLeftIcon,
   CheckSquareOffsetIcon,
@@ -428,7 +429,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         {e.proposta && (
           <div className="bg-raised shadow-contorno flex max-w-md flex-col gap-2 rounded-md p-3 text-xs">
             <span className="text-muted-foreground">Proposta de tarefa · {rotuloSetorCurto[e.proposta.setor as SetorIntegrante] ?? e.proposta.setor}</span>
-            <span className="text-sm font-medium">{e.proposta.titulo}</span>
+            <span className="text-sm font-medium"><SemQuebra>{e.proposta.titulo}</SemQuebra></span>
             {e.proposta.situacao === 'aberta' && !acoes.somenteLeitura ? (
               <div className="flex gap-2">
                 <Button size="sm" className="rounded-full" onClick={() => acoes.onVirarTarefa(m, { titulo: e.proposta!.titulo, setor: e.proposta!.setor, cliente_id: e.proposta!.cliente_id })}>

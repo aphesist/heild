@@ -19,7 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
-import { type Legenda, comArtigo, legendaDe, plural, semPlural } from '@/lib/plural'
+import { comArtigo, comMilhar, type Legenda, legendaDe, plural, semPlural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -101,7 +101,7 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
             const n = contas.filter((c) => g.etapas.includes(c.etapa)).length
             return (
               <button key={i} type="button" aria-pressed={grupo === i} onClick={() => setGrupo(grupo === i ? null : i)} className={cn('bg-sunken/60 flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs', grupo === i && 'bg-foreground text-background')}>
-                <span className="tabular-nums">{n.toLocaleString('pt-BR')}</span> {legendaDe(n, g.legenda)}
+                <span className="tabular-nums">{comMilhar(n)}</span> {legendaDe(n, g.legenda)}
               </button>
             )
           })}

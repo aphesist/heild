@@ -1,4 +1,5 @@
 import type { ContaPagar, Titular } from './financeiro'
+import { comMilhar } from '@/lib/plural'
 
 /**
  * Pacote BPO Financeiro (subplano 10, cenário 1: a Contábil Andrade & Lima
@@ -416,8 +417,8 @@ const somaHora = (h: string, n: number) => {
 export function passosEscalonamento(e: Escalonamento, vespera = 'véspera do vencimento') {
   return [
     { quando: e.abertura, texto: `abre a janela; o cartão vai a ${e.aprovador}` },
-    { quando: `+${e.lembreteH} h (${somaHora(e.abertura, e.lembreteH)})`, texto: `lembrete a ${e.aprovador}` },
-    { quando: `+${e.substitutoH} h (${somaHora(e.abertura, e.substitutoH)})`, texto: e.substituto ? `vai ao substituto, ${e.substituto}` : 'sem substituto cadastrado: alerta ao Gestor do BPO' },
+    { quando: `+${comMilhar(e.lembreteH)} h (${somaHora(e.abertura, e.lembreteH)})`, texto: `lembrete a ${e.aprovador}` },
+    { quando: `+${comMilhar(e.substitutoH)} h (${somaHora(e.abertura, e.substitutoH)})`, texto: e.substituto ? `vai ao substituto, ${e.substituto}` : 'sem substituto cadastrado: alerta ao Gestor do BPO' },
     { quando: vespera, texto: `alerta ao Gestor do BPO e a ${e.socio} com a lista do que vence` },
     { quando: 'vencido', texto: 'só alerta (Gestor e sócio); nunca paga sozinho; auditoria vermelha: “vencido sem aprovação”' },
   ]

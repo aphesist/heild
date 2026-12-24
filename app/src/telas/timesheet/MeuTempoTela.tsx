@@ -22,6 +22,8 @@ import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtens
 import { agrupar, confiancaDaLinha, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
 import { Amostra, Barras, ColunasEmpilhadas, Legenda, LinhaDoDia, Pergunta } from './graficos'
 import { comMilhar } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
+import { SemQuebra } from '@/lib/siglas'
 
 /** O dia é a lista principal da tela: cabe um dia cheio; além disso, "Ver todos". */
 const TETO_DIA = 24
@@ -128,7 +130,9 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
             return (
               <div className="flex flex-col wrap-anywhere">
                 <span>
-                  {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
+                  <SemQuebra>
+                    {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
+                  </SemQuebra>
                 </span>
                 <span className="text-muted-foreground text-xs">
                   {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
@@ -192,7 +196,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               <Caixa>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Numero valor={fmtH(resumo.registradas)} rotulo={dia === HOJE_TS ? 'registradas hoje' : 'registradas no dia'} />
-                  <Numero valor={fmtH(resumo.automaticas)} rotulo="automáticas" detalhe={resumo.registradas ? `${Math.round((resumo.automaticas / resumo.registradas) * 100)}% do dia` : 'nada neste filtro'} />
+                  <Numero valor={fmtH(resumo.automaticas)} rotulo="automáticas" detalhe={resumo.registradas ? `${porcento(Math.round((resumo.automaticas / resumo.registradas) * 100))} do dia` : 'nada neste filtro'} />
                   <Numero valor={fmtH(resumo.confirmadas + resumo.estimadas)} rotulo="confirmadas e estimadas" />
                   <Numero valor={fmtH(resumo.sem)} rotulo="sem classificação" />
                 </div>
@@ -384,8 +388,8 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Numero valor={fmtMaquina(maquina)} rotulo="de máquina" />
                 <Numero valor={fmtHoras(poupadas)} rotulo="poupadas (estim.)" />
-                <Numero valor={`${limitesIa.cincoHoras}%`} rotulo="do limite de 5 h" />
-                <Numero valor={`${limitesIa.seteDias}%`} rotulo="do limite de 7 dias" />
+                <Numero valor={porcento(limitesIa.cincoHoras)} rotulo="do limite de 5 h" />
+                <Numero valor={porcento(limitesIa.seteDias)} rotulo="do limite de 7 dias" />
               </div>
               <ListaComTeto
                 itens={agente}

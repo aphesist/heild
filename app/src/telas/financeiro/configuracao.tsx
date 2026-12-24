@@ -16,6 +16,7 @@ import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
 import { plural } from '@/lib/plural'
+import { dinheiro, paraPlanilha, porcento } from '@/lib/numeros'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -26,7 +27,7 @@ import { plural } from '@/lib/plural'
  */
 
 type Fechar = { onFechar: () => void }
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (v: number) => dinheiro(v)
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
 
 function usePolitica() {
@@ -154,7 +155,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
           <Campo rotulo="Juros e multa no boleto" ajuda="Vêm da política de inadimplência; mudam lá.">
             {() => (
               <p className="text-sm">
-                {politica.juros_mes.toLocaleString('pt-BR')}% ao mês · multa de {politica.multa.toLocaleString('pt-BR')}%
+                {porcento(politica.juros_mes)} ao mês · multa de {porcento(politica.multa)}
               </p>
             )}
           </Campo>
@@ -336,7 +337,7 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
   const pausa = politica.regua.find((p) => p.tom === 'pausa')
   const gravar = (patch: Partial<PoliticaFinanceira>, resumo: string) => repos.politicasFinanceiras.atualizar(politica.id, patch, { texto: `Política de inadimplência: ${resumo}` })
   const dias = (tom: 'formal' | 'pausa', n: number) => gravarRegua(politica, (r) => r.map((p) => (p.tom === tom ? { ...p, dias: n } : p)), `Política de inadimplência: ${tom === 'formal' ? 'aviso formal' : 'pausa parcial'} em D+${n}`)
-  const pct = (n: number) => `${n.toLocaleString('pt-BR')}%`
+  const pct = (n: number) => porcento(n)
   if (novo)
     return (
       <NovoPassoRegua
@@ -782,10 +783,10 @@ export function ExportarFin({ onFechar, inicial = 'contratos' }: Fechar & { inic
   const [formato, setFormato] = useState<'csv' | 'pdf'>('csv')
   const [pronto, setPronto] = useState<string | null>(null)
   const tabela = (): string[][] => {
-    if (o === 'faturas') return [['Fatura', 'Cliente', 'Competência', 'Valor', 'Vencimento', 'Situação', 'Meio'], ...fin.cobrancas.map((c) => [c.numero, fin.nomeCliente(c.cliente_id), rotuloCompetencia(c.competencia), c.valor.toFixed(2).replace('.', ','), dataCurta(c.vencimento), rotuloSituacao[fin.situacao(c)], rotuloMeio[c.meio]])]
-    if (o === 'pagar') return [['Fornecedor', 'Categoria', 'Valor', 'Vencimento', 'Situação', 'Aprovado por'], ...fin.contasPagar.map((c) => [c.fornecedor, c.categoria, c.valor.toFixed(2).replace('.', ','), dataCurta(c.vencimento), c.situacao, c.aprovador_nome ?? ''])]
-    if (o === 'extrato') return [['Data', 'Conta', 'Descrição', 'Valor', 'Categoria', 'Situação'], ...fin.lancamentos.map((l) => [dataCurta(l.data), fin.contasBancarias.find((c) => c.id === l.conta_id)?.nome ?? '', l.descricao_extrato, l.valor.toFixed(2).replace('.', ','), l.categoria ?? l.sugestao ?? '', l.situacao])]
-    return [['Contrato', 'Cliente', 'Versão', 'Desde', 'Itens', 'Total', 'Vencimento', 'Meio', 'Índice'], ...fin.contratos.map((c) => [c.numero, c.cliente, String(c.versao), rotuloCompetencia(c.vigente_de), c.itens.map((i) => `${i.descricao} ${i.valor}`).join(' | '), c.total.toFixed(2).replace('.', ','), `dia ${c.dia_vencimento}`, rotuloMeio[c.meio_pagamento], c.indice])]
+    if (o === 'faturas') return [['Fatura', 'Cliente', 'Competência', 'Valor', 'Vencimento', 'Situação', 'Meio'], ...fin.cobrancas.map((c) => [c.numero, fin.nomeCliente(c.cliente_id), rotuloCompetencia(c.competencia), paraPlanilha(c.valor), dataCurta(c.vencimento), rotuloSituacao[fin.situacao(c)], rotuloMeio[c.meio]])]
+    if (o === 'pagar') return [['Fornecedor', 'Categoria', 'Valor', 'Vencimento', 'Situação', 'Aprovado por'], ...fin.contasPagar.map((c) => [c.fornecedor, c.categoria, paraPlanilha(c.valor), dataCurta(c.vencimento), c.situacao, c.aprovador_nome ?? ''])]
+    if (o === 'extrato') return [['Data', 'Conta', 'Descrição', 'Valor', 'Categoria', 'Situação'], ...fin.lancamentos.map((l) => [dataCurta(l.data), fin.contasBancarias.find((c) => c.id === l.conta_id)?.nome ?? '', l.descricao_extrato, paraPlanilha(l.valor), l.categoria ?? l.sugestao ?? '', l.situacao])]
+    return [['Contrato', 'Cliente', 'Versão', 'Desde', 'Itens', 'Total', 'Vencimento', 'Meio', 'Índice'], ...fin.contratos.map((c) => [c.numero, c.cliente, String(c.versao), rotuloCompetencia(c.vigente_de), c.itens.map((i) => `${i.descricao} ${i.valor}`).join(' | '), paraPlanilha(c.total), `dia ${c.dia_vencimento}`, rotuloMeio[c.meio_pagamento], c.indice])]
   }
   const gerar = () => {
     const linhas = tabela()

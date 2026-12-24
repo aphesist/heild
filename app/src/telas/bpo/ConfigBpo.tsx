@@ -21,6 +21,8 @@ import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBp
 import { passosEscalonamento } from './AprovacoesBpo'
 import { BlocoErp, ConectarGaveta } from './FichaEmpresa'
 import { integrantesBpo, limitesDa, parametrosS08c, regrasSlaDe, salvarParametrosS08c, slaPadrao, type RegrasSla } from './regras-s08c'
+import { comMilhar } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 const explicaModo: Record<BpoPerfil['modo_pagamento'], string> = {
   M1: 'O BPO prepara e o cliente aprova no app; depois ele mesmo libera no banco. O padrão.',
@@ -172,13 +174,13 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
               <TituloBloco descricao="O relógio pausa quando a bola está com o cliente (cartão sem resposta, documento faltando) e volta na resposta.">SLA da empresa</TituloBloco>
               <dl className="divide-border/70 divide-y">
                 <Propriedade rotulo="Meta do mês">
-                  <ValorEditavel rotulo="Meta de SLA do mês" valor={e.perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => `${n}%`} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ meta: n }, `meta ${n}% no prazo`)} /> no prazo · agora {e.perfil.sla.mes}%
+                  <ValorEditavel rotulo="Meta de SLA do mês" valor={e.perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => porcento(n)} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ meta: n }, `meta ${porcento(n)} no prazo`)} /> no prazo · agora {porcento(e.perfil.sla.mes)}
                 </Propriedade>
                 <Propriedade rotulo="Captura">
-                  conta capturada em até <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ captura_h: n }, `conta capturada em até ${n} h`)} />
+                  conta capturada em até <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ captura_h: n }, `conta capturada em até ${comMilhar(n)} h`)} />
                 </Propriedade>
                 <Propriedade rotulo="Lote">
-                  enviado até <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_antes_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ lote_antes_h: n }, `lote enviado até ${n} h antes do vencimento`)} /> antes do vencimento
+                  enviado até <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_antes_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ lote_antes_h: n }, `lote enviado até ${comMilhar(n)} h antes do vencimento`)} /> antes do vencimento
                 </Propriedade>
                 <Propriedade rotulo="Conciliação">
                   até o dia <ValorEditavel rotulo="Conciliação até o dia útil" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ conciliacao_dia: n }, `conciliação até o dia ${n} útil`)} /> útil do mês seguinte
@@ -477,12 +479,12 @@ function PassosEscalonamento({ e, edita }: { e: EmpresaVista; edita: boolean }) 
             rotulo="Lembrete ao aprovador depois de"
             valor={esc.lembrete_h}
             config={{ tipo: 'numero', min: 1, max: Math.max(1, esc.substituto_h - 1), unidade: 'h' }}
-            formatar={(n) => `+${n} h`}
+            formatar={(n) => `+${comMilhar(n)} h`}
             desabilitado={!edita}
             className="tabular-nums"
             onMudar={(n) => {
               if (n >= esc.substituto_h) throw new Error('O substituto entra depois do lembrete.')
-              return gravar({ lembrete_h: n }, `lembrete depois de ${n} h`)
+              return gravar({ lembrete_h: n }, `lembrete depois de ${comMilhar(n)} h`)
             }}
           />{' '}
           {hora(1)}
@@ -496,12 +498,12 @@ function PassosEscalonamento({ e, edita }: { e: EmpresaVista; edita: boolean }) 
             rotulo="Vai ao substituto depois de"
             valor={esc.substituto_h}
             config={{ tipo: 'numero', min: esc.lembrete_h + 1, unidade: 'h' }}
-            formatar={(n) => `+${n} h`}
+            formatar={(n) => `+${comMilhar(n)} h`}
             desabilitado={!edita}
             className="tabular-nums"
             onMudar={(n) => {
               if (n <= esc.lembrete_h) throw new Error('O substituto entra depois do lembrete.')
-              return gravar({ substituto_h: n }, `substituto depois de ${n} h`)
+              return gravar({ substituto_h: n }, `substituto depois de ${comMilhar(n)} h`)
             }}
           />{' '}
           {hora(2)}

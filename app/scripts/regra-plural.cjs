@@ -24,8 +24,8 @@ const marca = /(?<![\w.(!])[a-zà-ú]{3,}\((?:s|es|ões|ns|is)\)(?!\s*(?:=>|&&|\
 const fixo = /(?<!=)\$?\{([^{}]*)\} ([a-zà-ú]+(?:s|am|em|êm)|são|vão|estão)(?![\wà-ú=(])/g
 // Palavras que terminam em "s" e não são contagem ("R$ 10 às 12h", "3 mais 2").
 const naoConta = new Set('às mas nas nos dos das aos menos mais seus suas as os após depois antes atrás pelas pelos três pôs propôs através graus ms tokens gratuitos em sem bem quem também além ontem porém item ordem nuvem homem'.split(' '))
-// Valor que é texto, e não quantidade.
-const texto = /['"`]|\b(?:nome\w*|rotulo\w*|titulo|brl\w*|reais|quem|texto|fmtH?|ddmm|hm|diaMes|moeda|exemplo|semEdicao|core)\b(?!\.length)|\b(?:cliente|competencia)\s*$|^\s*\w+: /
+// Valor que é texto, e não quantidade ("40% aprovados": quem concorda é o que a porcentagem mede).
+const texto = /['"`]|\b(?:porcento|variacao|dinheiro|duracao|tamanhoLegivel|nome\w*|rotulo\w*|titulo|brl\w*|reais|quem|texto|fmtH?|ddmm|hm|diaMes|moeda|exemplo|semEdicao|core)\b(?!\.length)|\b(?:cliente|competencia)\s*$|^\s*\w+: /
 /** A expressão sem o que está entre parênteses: fica quem devolve o valor, sem os nomes de dentro dos filtros. */
 const nua = (e) => {
   let antes

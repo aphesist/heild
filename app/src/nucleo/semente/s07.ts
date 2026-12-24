@@ -3,7 +3,7 @@
 import { gruposDeNota, linhasDoContrato, notaDoGrupo, PROXIMA_COMPETENCIA, servicos as tabServicos } from '@/telas/financeiro/dominio'
 import type { Fotografia, Tabelas } from '../modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato, LinhaCobranca, PassoRegua, PoliticaFinanceira, ServicoContrato } from '../modelo/financeiro'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 
@@ -115,7 +115,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     itensDe[m.id] = m.itens.map(([servico, descricao, valor, faixa], k) =>
       add('item_contrato', { id: `${m.id}-i${k + 1}`, contrato_id: m.id, servico, descricao, setor_id: tabServicos[servico].setor, valor, tipo_cobranca: faixa ? 'por_faixa' : 'fixo', faixa: faixa ?? null, vigente_de: m.desde, vigente_ate: null, ordem: k + 1 }),
     )
-    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: `R$ ${m.itens.reduce((s, i) => s + i[2], 0).toLocaleString('pt-BR')}` }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
+    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: `R$ ${comMilhar(m.itens.reduce((s, i) => s + i[2], 0))}` }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
   }
 
   // Contas bancárias do escritório (titular: escritório).

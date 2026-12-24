@@ -1,6 +1,7 @@
 import { painelSocioDe } from '@/dados/servicos-extras'
 import type { Tema } from '@/theme/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Dados fixos do app do cliente (S10): o que o plano descreve e ainda não tem
@@ -15,7 +16,7 @@ export const HOJE = '18/11/2026'
 export const HOJE_CURTO = '18/11'
 export const agoraHora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 export const agoraTexto = () => `${HOJE_CURTO} ${agoraHora()}`
-export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+export const brl = (v: number) => dinheiro(v)
 export const hashDe = (texto: string) => {
   let h = 2166136261
   for (const c of texto) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0

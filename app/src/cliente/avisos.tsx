@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellSimpleSlashIcon, BellIcon, ChatCircleTextIcon, ChecksIcon, GearSixIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -119,7 +120,7 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
-        <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
+        <span className="block text-sm font-medium">{mostrando.canal === 'push' ? <SemQuebra>{mostrando.titulo}</SemQuebra> : `${produto}: você tem novidades no app`}</span>
         {mostrando.canal === 'push' && mostrando.corpo && <TextoLinha className="text-muted-foreground text-xs">{mostrando.corpo}</TextoLinha>}
         {mostrando.canal === 'whatsapp' && <span className="text-muted-foreground block text-xs">O conteúdo fica no app (nunca no texto do WhatsApp).</span>}
       </span>
@@ -185,7 +186,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
             >
               <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', a.lido ? 'bg-transparent' : a.prioridade === 'urgente' ? 'bg-destructive' : 'bg-primary')} aria-label={a.lido ? 'lido' : 'não lido'} />
               <span className="min-w-0 flex-1">
-                <span className={cn('block text-sm', !a.lido && 'font-medium')}>{a.titulo}</span>
+                <span className={cn('block text-sm', !a.lido && 'font-medium')}><SemQuebra>{a.titulo}</SemQuebra></span>
                 {a.corpo && <span className="text-muted-foreground block text-xs">{a.corpo}</span>}
                 <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}

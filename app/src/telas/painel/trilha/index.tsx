@@ -165,7 +165,7 @@ function Marcos({ filhas }: { filhas: TarefaE[] }) {
             <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left" title={falta.length ? `depende de ${falta.join(', ')}` : estado}>
               <I className={cn('size-3.5 shrink-0', estado === 'feito' && 'text-success-text')} weight={estado === 'feito' ? 'fill' : 'regular'} />
               <span className="min-w-0">
-                {t.titulo}
+                <SemQuebra>{t.titulo}</SemQuebra>
                 <span className="sr-only">: {estado}</span>
                 {falta.length > 0 && ` · depende de ${falta.join(', ')}`}
               </span>
@@ -263,7 +263,9 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           </span>
           {gargalos.map((t) => (
             <span key={t.id}>
-              {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {plural(estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0), 'cobrança', 'cobranças')}
+              <SemQuebra>
+                {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {plural(estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0), 'cobrança', 'cobranças')}
+              </SemQuebra>
             </span>
           ))}
         </div>
@@ -497,7 +499,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           <ul className="flex flex-col gap-0.5 text-sm">
             {remanescentes.slice(0, 8).map((t) => (
               <li key={t.id} className="truncate">
-                <span className="text-muted-foreground font-mono text-xs">{t.atividade_id}</span> {t.titulo}
+                <span className="text-muted-foreground font-mono text-xs"><SemQuebra>{t.atividade_id}</SemQuebra></span> <SemQuebra>{t.titulo}</SemQuebra>
               </li>
             ))}
             {remanescentes.length > 8 && <li className="text-muted-foreground text-xs">e mais {remanescentes.length - 8}</li>}

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowFatLinesUpIcon, CertificateIcon, ClipboardTextIcon, FileArrowUpIcon, FileTextIcon, MagnifyingGlassIcon, PenNibIcon, PlusIcon, ReceiptIcon, TrashIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
@@ -18,6 +19,7 @@ import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
+import { porcento } from '@/lib/numeros'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
@@ -396,7 +398,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
         <Numero valor={brl(c.total)} rotulo="por mês" />
         <Numero valor={`dia ${c.dia_vencimento}`} rotulo={rotuloMeio[c.meio_pagamento]} />
         <Numero valor={c.indice} rotulo={c.data_base ? `data-base: ${mesesExtenso[c.data_base - 1]}` : 'sem reajuste'} />
-        <Numero valor={margem === undefined ? '—' : `${margem}%`} rotulo="margem no Timesheet" detalhe={margem !== undefined && margem < 5 ? 'deficitário' : undefined} />
+        <Numero valor={margem === undefined ? '—' : porcento(margem)} rotulo="margem no Timesheet" detalhe={margem !== undefined && margem < 5 ? 'deficitário' : undefined} />
       </div>
       {c.faixa_estourada && (
         <Nota tom="alerta">
@@ -708,7 +710,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                 <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
                 <span className="min-w-0 grow basis-40">
                   <span className="block">
-                    Comanda de serviço extra: {t.titulo} <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
+                    Comanda de serviço extra: <SemQuebra>{t.titulo}</SemQuebra> <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
                   </span>
                   <span className="text-muted-foreground block text-xs">
                     marcada como extra na tarefa{t.extras?.extra_valor ? ` · valor informado ${String(t.extras.extra_valor)}` : ''}{t.extras?.responsavel_nome ? ` · ${String(t.extras.responsavel_nome)}` : ''} · C2-25
@@ -998,12 +1000,12 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           acao: { tipo: 'reajuste', competencia, indice, percentual: pct?.v ?? 0, contratos: cartas.map((x) => ({ id: x.c.id, percentual: x.percentual })), canal },
           resumo: `Enviar as cartas de reajuste de ${rotuloCompetencia(competencia)}`,
           argumentos: [
-            { rotulo: 'Índice', valor: `${indice} ${pct?.v.toLocaleString('pt-BR')}%` },
+            { rotulo: 'Índice', valor: `${indice} ${porcento(pct?.v ?? 0)}` },
             { rotulo: 'Cartas', valor: `${cartas.length} de exemplo + 23 da carteira` },
             { rotulo: 'Acima do índice', valor: String(cartas.filter((x) => x.grupo === 'acima').length) },
             { rotulo: 'Canal', valor: canal },
           ],
-          texto: `Montei a campanha de ${mesesExtenso[mes - 1]}: ${indice} de ${pct?.v.toLocaleString('pt-BR')}% e, para quem dá prejuízo no Timesheet, 3 pontos acima. Quem passou da faixa vai para conversa, não carta.`,
+          texto: `Montei a campanha de ${mesesExtenso[mes - 1]}: ${indice} de ${porcento(pct?.v ?? 0)} e, para quem dá prejuízo no Timesheet, 3 pontos acima. Quem passou da faixa vai para conversa, não carta.`,
           aba: 'contratos',
           alcada: 'administrador',
           ferramenta: 'reajuste.aplicar',
@@ -1037,7 +1039,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           {pct && !carregando && (
             <span className="flex flex-wrap items-center gap-2">
               <Nota>
-                {indice} acumulado em 12 meses até outubro: <strong className="font-medium">{pct.v.toLocaleString('pt-BR')}%</strong>
+                {indice} acumulado em 12 meses até outubro: <strong className="font-medium">{porcento(pct.v)}</strong>
               </Nota>
               <SeloDemonstracao fonte={pct.fonte} />
             </span>
@@ -1052,10 +1054,10 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
               <li key={x.c.id} className="bg-sunken/50 flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-sm">
                 <span className="min-w-0 grow basis-40">
                   <span className="block font-medium">{x.c.cliente}</span>
-                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : `${x.m}%`} · hoje {brl(x.c.total)}</span>
+                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : porcento(x.m)} · hoje {brl(x.c.total)}</span>
                 </span>
                 <Badge variant={x.grupo === 'cheio' ? 'outline' : 'destaque'}>{x.grupo === 'cheio' ? 'índice cheio' : x.grupo === 'acima' ? 'acima do índice' : 'renegociar escopo'}</Badge>
-                <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : `${x.percentual.toLocaleString('pt-BR')}%`}</span>
+                <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : porcento(x.percentual)}</span>
               </li>
             ))}
           </ul>

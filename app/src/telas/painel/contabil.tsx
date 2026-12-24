@@ -46,6 +46,7 @@ import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { Contagem } from '@/components/compostos/blocos'
 import { concorda, plural, semPlural } from '@/lib/plural'
+import { decimal } from '@/lib/numeros'
 
 /**
  * Contábil (03, 6.6; mapa S03-T02): fechar a competência. Com cliente: as cinco
@@ -122,7 +123,7 @@ function bloqueios(d: ContabilS03, e: EstadoContabil) {
   return {
     coleta: [...faltaDoc.map((x) => x.item), ...faltaConta.map((x) => `extrato ${x.banco}`)],
     extratos: [...faltaConta.map((x) => `extrato ${x.banco} não chegou`), ...buracos.map((x) => `${x.banco}: buraco ${x.buracos[0]}`)],
-    classificacao: baixas.map((l) => `${l.descricao} (${l.confianca.toFixed(2).replace('.', ',')})`),
+    classificacao: baixas.map((l) => `${l.descricao} (${decimal(l.confianca, 2)})`),
     conciliacao: difs.map((c) => `${c.conta}: ${brl(c.diferenca)}`),
     core: e.core ? [] : ['lote ainda não enviado ao core'],
   } as Record<EtapaFechamento, string[]>

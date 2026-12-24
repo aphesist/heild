@@ -10,7 +10,8 @@ import type { BpoEntrega } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { brl, dataHora, diasAte, quando, type ContratanteVista, type EmpresaVista } from './dados'
 import { useVariaveisContratante } from './ModuloBpo'
-import { plural, faltam } from '@/lib/plural'
+import { comMilhar, faltam, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * S08d · O relatório mensal como folha (10, 7.4): o da empresa BPO com a marca
@@ -198,10 +199,10 @@ export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar,
           <DialogTitle className="text-lg font-normal">Relatório de {rotuloCompetencia(competencia)} · {c.nome}</DialogTitle>
           <DialogDescription>{enviado ? `Enviado ${dataHora(entrega?.enviado_em)} por ${entrega?.enviado_por}. Sai com a marca de ${c.nome}, nunca com a do BPO.` : 'Rascunho. Sai com a marca do contratante, nunca com a do BPO.'}</DialogDescription>
         </DialogHeader>
-        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${plural(c.clientes_finais.length, 'empresa atendida', 'empresas atendidas')} · contrato de ${c.contrato.sla_h} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
+        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${plural(c.clientes_finais.length, 'empresa atendida', 'empresas atendidas')} · contrato de ${comMilhar(c.contrato.sla_h)} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
           <div className="grid gap-4 sm:grid-cols-2">
             <Secao titulo="SLA">
-              <Linha rotulo="No prazo no mês" valor={`${c.sla_mes}%`} tom={c.sla_mes < 90 ? 'erro' : 'ok'} />
+              <Linha rotulo="No prazo no mês" valor={porcento(c.sla_mes)} tom={c.sla_mes < 90 ? 'erro' : 'ok'} />
               <Linha rotulo="Desvios do BPO" valor={desvios.filter((d) => d.de === 'bpo').length} />
               <Linha rotulo="Desvios do lado de vocês" valor={desvios.filter((d) => d.de === 'contratante').length} />
             </Secao>

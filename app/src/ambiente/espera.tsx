@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { PauseCircleIcon, TimerIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -9,6 +10,7 @@ import { abrirSuporte } from './suporte'
 import { useFluxos } from './fluxos'
 import { hashParaDestino } from '@/nucleo/rotas'
 import { useSessao } from './sessao'
+import { comMilhar } from '@/lib/plural'
 
 /** Evento do painel da demonstração para não esperar 3 minutos de verdade. */
 export const EVENTO_SIMULAR_ESPERA = 'ui-lab:simular-espera'
@@ -84,7 +86,7 @@ export function useRegistroTempo(conta: boolean, onde: string) {
 /** Selo no cabeçalho: só o ícone (o cabeçalho com todas as abas não tem folga); o texto vai na dica. */
 export function SeloTempo({ conta, espera, onde }: { conta: boolean; espera: boolean; onde: string }) {
   if (!conta) return null
-  const texto = espera ? 'Em espera: o tempo parou no último evento' : `Contando tempo no Timesheet (${onde}). Para depois de ${escritorio.inatividadeMin} min sem ação.`
+  const texto = espera ? 'Em espera: o tempo parou no último evento' : `Contando tempo no Timesheet (${onde}). Para depois de ${comMilhar(escritorio.inatividadeMin)} min sem ação.`
   return (
     <Tooltip conteudo={texto}>
       <span role="img" aria-label={espera ? 'em espera' : 'contando tempo'} className="text-muted-foreground relative flex size-9 shrink-0 items-center justify-center">
@@ -122,7 +124,7 @@ export function ModoEspera({ desde, onde, onRetomar }: { desde: number; onde: st
         {perguntando && tarefa ? (
           <>
             <p className="text-sm">
-              Você estava em <strong className="font-medium">{tarefa.codigo}</strong> · {tarefa.titulo} ({tarefa.cliente}). Continuar nela?
+              Você estava em <strong className="font-medium">{tarefa.codigo}</strong> · <SemQuebra>{tarefa.titulo}</SemQuebra> ({tarefa.cliente}). Continuar nela?
             </p>
             <div className="flex gap-2">
               <Button
@@ -142,7 +144,7 @@ export function ModoEspera({ desde, onde, onRetomar }: { desde: number; onde: st
         ) : (
           <>
             <p className="text-muted-foreground text-sm">
-              {escritorio.inatividadeMin} min sem ação em {onde}. O tempo foi registrado até {hora(desde)}, a última ação, e parou. Sua sessão continua aberta: nada foi fechado.
+              {comMilhar(escritorio.inatividadeMin)} min sem ação em {onde}. O tempo foi registrado até {hora(desde)}, a última ação, e parou. Sua sessão continua aberta: nada foi fechado.
             </p>
             <Button className="rounded-full" onClick={continuar}>
               Continuar

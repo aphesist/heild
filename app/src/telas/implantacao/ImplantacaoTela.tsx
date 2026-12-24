@@ -60,7 +60,7 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
                 <button type="button" onClick={() => ir(i)} aria-current={i === e.atual ? 'step' : undefined} className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm', i === e.atual && 'bg-sunken font-medium')}>
                   {feito(p.id) ? <CheckCircleIcon weight="fill" className="text-success mt-0.5 size-4 shrink-0" /> : e.pulados.includes(p.id) ? <SkipForwardIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" /> : <CircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
                   <span className="min-w-0 flex-1">
-                    {i + 1}. {p.titulo}
+                    <SemQuebra>{i + 1}. {p.titulo}</SemQuebra>
                     {e.pulados.includes(p.id) && !feito(p.id) && <span className="text-muted-foreground block text-[11px] font-normal">pulado: volte quando quiser</span>}
                   </span>
                 </button>

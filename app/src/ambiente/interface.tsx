@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, CalendarCheckIcon, ChatCircleDotsIcon, CheckIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, GearSixIcon, InfoIcon, ListChecksIcon, ShieldCheckIcon, SparkleIcon, TrayIcon, UserCircleIcon, WarningCircleIcon, WhatsappLogoIcon, XIcon, type Icon } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Avatar } from '@/components/ui/avatar'
@@ -305,7 +306,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
               <span className="flex flex-wrap items-center gap-1.5">
                 {n.prioridade === 'urgente' && <Badge variant="erro">urgente</Badge>}
                 {n.prioridade === 'alta' && n.categoria !== 'aprovacao' && <Badge variant="destaque">alta</Badge>}
-                <span className={cn('text-sm', !lido(n) && 'font-medium')}>{n.titulo}</span>
+                <span className={cn('text-sm', !lido(n) && 'font-medium')}><SemQuebra>{n.titulo}</SemQuebra></span>
               </span>
               {n.corpo && <span className="text-muted-foreground block text-xs">{n.corpo}</span>}
               <span className="text-muted-foreground block text-xs">

@@ -24,6 +24,7 @@ import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useC
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
 import { COMPETENCIA_FECHAR, RelatorioEmpresa, resumoPadraoEmpresa, rotuloCompetencia } from './RelatorioBpo'
+import { porcento } from '@/lib/numeros'
 
 const PRECO_EXCEDENTE = 2.5
 export const glosaDe = (v?: BpoVolume, unidade = 'lançamentos') => (v?.contestacoes ?? []).filter((c) => c.situacao === 'aceita' && c.unidade === unidade).reduce((s, c) => s + c.quantidade, 0)
@@ -74,7 +75,7 @@ export function margemPorDepto(c: ContratanteVista) {
 
 /** "1 lançamento", "3 admissões": a quantidade com a unidade do extrato no número certo. */
 export function qtdUnidade(q: number, unidade: string) {
-  return `${q.toLocaleString('pt-BR')} ${nomeUnidade(q, unidade)}` // plural: nomeUnidade já concorda com a quantidade
+  return `${comMilhar(q)} ${nomeUnidade(q, unidade)}` // plural: nomeUnidade já concorda com a quantidade
 }
 /** Só o nome da unidade, concordando com a quantidade que aparece ao lado. */
 export const nomeUnidade = (q: number, unidade: string) =>
@@ -164,7 +165,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
         const credito = creditoSla(e.perfil.honorario, e.perfil.sla.mes, e.perfil.sla.meta, e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length)
         return (
           <Caixa key={e.clienteId}>
-            <TituloBloco descricao={`SLA ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
+            <TituloBloco descricao={`SLA ${porcento(e.perfil.sla.mes)} (meta ${porcento(e.perfil.sla.meta)}) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
             <div className="bg-sunken h-2 overflow-hidden rounded-full" role="meter" aria-label={`SLA no prazo de ${e.nome}`} aria-valuenow={e.perfil.sla.mes} aria-valuemin={0} aria-valuemax={100}>
               <div className={cn('h-full rounded-full', e.perfil.sla.mes < e.perfil.sla.meta ? 'bg-destructive' : 'bg-foreground/70')} style={{ width: `${e.perfil.sla.mes}%` }} />
             </div>
@@ -265,7 +266,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                   </span>
                 </span>
                 <span className={cn('tabular-nums', s < meta && 'text-destructive-text')}>
-                  {s}%{s < meta && <span className="text-xs"> · abaixo</span>}
+                  {porcento(s)}{s < meta && <span className="text-xs"> · abaixo</span>}
                 </span>
               </li>
             )
@@ -280,7 +281,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
       <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Entregas e SLA" sub="Outubro a fechar e novembro em curso · o SLA é o combinado no contrato de cada empresa e pausa quando a bola está com o cliente" />
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Numero valor={`${Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length)}%`} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
+          <Numero valor={porcento(Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length))} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
           <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo={['desvio no mês', 'desvios no mês']} detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
           <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo={['relatório de outubro enviado', 'relatórios de outubro enviados']} detalhe={`de ${lista.length} · até o dia 5`} />
           <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo={['fechamento entregue', 'fechamentos entregues']} detalhe="Contábil ou contador da empresa" />
@@ -322,12 +323,12 @@ function RevisarSla({ e, gestor, onFechar }: { e: EmpresaVista; gestor: boolean;
       aberta
       onFechar={onFechar}
       titulo={`SLA de outubro · ${e.nome}`}
-      descricao={`${e.perfil.sla.mes}% no prazo, meta de ${e.perfil.sla.meta}% no contrato. Cada desvio é do BPO ou do cliente; o relógio pausa com o cliente. Uma pessoa revisa antes de fechar.`}
+      descricao={`${porcento(e.perfil.sla.mes)} no prazo, meta de ${porcento(e.perfil.sla.meta)} no contrato. Cada desvio é do BPO ou do cliente; o relógio pausa com o cliente. Uma pessoa revisa antes de fechar.`}
       acao="Fechar o SLA do mês"
       acaoDesabilitada={!gestor}
       onAcao={() => {
         const ok = executar(
-          () => repos.bpo.perfis.atualizar(e.perfil.id, { sla: { ...e.perfil.sla, desvios }, extras: { ...e.perfil.extras, sla_fechado: { por: usuario.nome, em: agoraBpo(), credito } } }, { texto: `${usuario.nome} fechou o SLA de outubro de ${e.nome}: ${e.perfil.sla.mes}%${credito ? `, crédito de ${brl(credito)} na próxima fatura` : ''}` }),
+          () => repos.bpo.perfis.atualizar(e.perfil.id, { sla: { ...e.perfil.sla, desvios }, extras: { ...e.perfil.extras, sla_fechado: { por: usuario.nome, em: agoraBpo(), credito } } }, { texto: `${usuario.nome} fechou o SLA de outubro de ${e.nome}: ${porcento(e.perfil.sla.mes)}${credito ? `, crédito de ${brl(credito)} na próxima fatura` : ''}` }),
           { sucesso: credito ? `SLA fechado: crédito de ${brl(credito)} avisado ao Financeiro` : 'SLA fechado sem crédito' },
         )
         if (ok && credito) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Crédito de SLA de ${brl(credito)} para ${e.nome}`, detalhe: 'Desconto na próxima fatura, pelo contrato do BPO', destino: { modulo: 'financeiro', aba: 'cobranca' } })
@@ -552,7 +553,7 @@ export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo
         if (aoRegistrar({ unidade: r.unidade, quantidade: q, motivo: r.motivo.trim() })) onFechar()
       }}
     >
-      <Campo rotulo="Item do extrato">{(id) => <CampoEscolha id={id} valor={r.unidade} onMudar={(x) => setR((y) => ({ ...y, unidade: x }))} opcoes={v.itens.map((i) => ({ valor: i.unidade, rotulo: `${i.unidade} (${i.quantidade.toLocaleString('pt-BR')})` }))} />}</Campo>
+      <Campo rotulo="Item do extrato">{(id) => <CampoEscolha id={id} valor={r.unidade} onMudar={(x) => setR((y) => ({ ...y, unidade: x }))} opcoes={v.itens.map((i) => ({ valor: i.unidade, rotulo: `${i.unidade} (${comMilhar(i.quantidade)})` }))} />}</Campo>
       <Campo rotulo="Quantos contestar" erro={erroQ}>
         {(id) => <CampoTexto id={id} tipo="number" min={1} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
       </Campo>
@@ -698,8 +699,8 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                             {v.itens.map((i) => (
                               <li key={i.unidade} className="flex gap-2">
                                 <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
-                                <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade).toLocaleString('pt-BR')}</span>}
+                                <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
+                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{comMilhar(glosaDe(v, i.unidade))}</span>}
                               </li>
                             ))}
                             {glosaDe(v) > 0 && (
@@ -941,12 +942,12 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                       <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem]">
                         <span className="truncate" title={e.nome}>{e.nome}</span>
                         <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(receita)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{comMilhar(e.perfil.horas_mes)} h</span>
                         <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(custoHoras)}</span>
                         <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(variaveis)}</span>
                         <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : pct(margem)}</span>
                         <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
-                          {brl(receita)} · {e.perfil.horas_mes.toLocaleString('pt-BR')} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
+                          {brl(receita)} · {comMilhar(e.perfil.horas_mes)} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
                         </span>
                       </li>
                     ))}
@@ -963,7 +964,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                     <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{comMilhar(s.total)} h</span>
                     <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
                       {pessoas.map((p, i) => (
-                        <span key={p} title={`${p}: ${Math.round(s.porPessoa[p])} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
+                        <span key={p} title={`${p}: ${comMilhar(Math.round(s.porPessoa[p]))} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
                       ))}
                     </span>
                     <span className="text-muted-foreground text-xs">{s.rotulo}</span>
@@ -1045,13 +1046,13 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
             )}
             <Caixa>
               <TituloBloco descricao="GES-056: o que os integrantes fizeram, pela duração padrão de cada atividade. Série separada: não entra no custo nem na margem.">Horas poupadas pelos integrantes</TituloBloco>
-              <span className="text-2xl font-light tabular-nums">{poupadas.horas.toLocaleString('pt-BR')} h</span>
+              <span className="text-2xl font-light tabular-nums">{comMilhar(poupadas.horas)} h</span>
               <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
                 {poupadas.linhas.map((l) => (
                   <li key={l.rotulo} className="flex gap-2">
                     <span className="flex-1">{semQuebrarCodigo(l.rotulo)}</span>
                     <span className="shrink-0 tabular-nums">
-                      {l.n.toLocaleString('pt-BR')} × {l.min} min
+                      {comMilhar(l.n)} × {comMilhar(l.min)} min
                     </span>
                   </li>
                 ))}

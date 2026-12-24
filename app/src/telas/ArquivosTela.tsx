@@ -39,7 +39,7 @@ const dataDe = (q: string) => {
   return m ? Number(`${m[3] ?? '2026'}${m[2]}${m[1]}`) : q === 'hoje' ? 99999999 : 0
 }
 
-const contado = (n: number) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'arquivo' : 'arquivos'}`
+const contado = (n: number) => plural(n, 'arquivo', 'arquivos')
 
 /** O subtítulo diz onde os arquivos estão, com o que o escritório conectou (não a lista de fábrica). */
 function ondeEstao(conectores: ConectorArmazenamento[]) {

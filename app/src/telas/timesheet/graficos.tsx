@@ -7,6 +7,7 @@ import { confiancaDaLinha, rotuloConfianca, type ConfiancaVisual, type LinhaDia 
 
 import { cn } from '@/lib/utils'
 import { comMilhar } from '@/lib/plural'
+import { dinheiro, horas, porcento, variacao } from '@/lib/numeros'
 
 type Confianca = ConfiancaVisual
 
@@ -151,7 +152,7 @@ type Pilha = { rotulo: string; partes: { c: Confianca; v: number }[] }
 /** Barras verticais empilhadas por confiança (ex.: horas por dia). */
 export function ColunasEmpilhadas({ dados, unidade = 'min', altura = 150, onClicar }: { dados: Pilha[]; unidade?: 'min' | 'h' | '%'; altura?: number; onClicar?: (rotulo: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => d.partes.reduce((s, p) => s + p.v, 0)))
-  const fmt = (v: number) => (unidade === 'min' ? fmtH(v) : unidade === '%' ? `${Math.round(v)}%` : `${comMilhar(Math.round(v))} h`)
+  const fmt = (v: number) => (unidade === 'min' ? fmtH(v) : unidade === '%' ? porcento(Math.round(v)) : `${comMilhar(Math.round(v))} h`)
   return (
     <div className="flex items-end gap-3" style={{ height: altura + 36 }}>
       {dados.map((d) => {
@@ -176,7 +177,7 @@ export function ColunasEmpilhadas({ dados, unidade = 'min', altura = 150, onClic
 }
 
 /** Barras horizontais empilhadas por confiança, uma linha por pessoa. */
-export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { dados: (Pilha & { id?: string })[]; unidade?: 'h'; titulo: string; onClicar?: (id: string) => void }) {
+export function LinhasEmpilhadas({ dados, titulo, onClicar }: { dados: (Pilha & { id?: string })[]; titulo: string; onClicar?: (id: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => d.partes.reduce((s, p) => s + p.v, 0)))
   return (
     <ListaComTeto
@@ -197,7 +198,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
             ) : (
               <TextoLinha title={d.rotulo}>{d.rotulo}</TextoLinha>
             )}
-            <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${Math.round(p.v * 10) / 10} ${unidade}`).join(' · ')}>
+            <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${horas(p.v)}`).join(' · ')}>
               <span className="flex h-4 gap-[2px]" style={{ width: `${(tot / max) * 100}%` }}>
                 {d.partes.map((p, i) => {
                   const e = estiloConfianca(p.c)
@@ -206,7 +207,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
               </span>
             </Tooltip>
             <span className="text-right tabular-nums">
-              {Math.round(tot).toLocaleString('pt-BR')} {unidade}
+              {horas(Math.round(tot))}
             </span>
           </div>
         )
@@ -216,7 +217,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
 }
 
 /** Barras horizontais de uma série (os maiores + outros). */
-export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { nome: string; h: number }[]; unidade?: 'h' | 'min' | '%'; destacar?: string; onClicar?: (nome: string) => void }) {
+export function Barras({ dados, destacar, onClicar }: { dados: { nome: string; h: number }[]; destacar?: string; onClicar?: (nome: string) => void }) {
   if (!dados.length) return <p className="text-muted-foreground py-4 text-center text-sm">Nada neste período.</p>
   const max = Math.max(0.1, ...dados.map((d) => d.h))
   return (
@@ -230,11 +231,11 @@ export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { 
           ) : (
             <span title={d.nome} className={cn('truncate', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>{d.nome}</span>
           )}
-          <Tooltip conteudo={`${d.nome}: ${d.h} ${unidade}`}>
+          <Tooltip conteudo={`${d.nome}: ${horas(d.h)}`}>
             <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: `color-mix(in oklab, var(--foreground) ${destacar === d.nome ? 78 : d.nome === 'outros' || d.nome === 'interno' ? 25 : 55}%, transparent)` }} />
           </Tooltip>
           <span className="text-right tabular-nums">
-            {String(d.h).replace('.', ',')} {unidade}
+            {horas(d.h)}
           </span>
         </li>
       ))}
@@ -245,7 +246,7 @@ export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { 
 /** Barras divergentes de margem: prejuízo à esquerda, lucro à direita, ordenadas. */
 export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; /** Sem ele (honorário zero), só o valor. */ pct?: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => Math.abs(d.valor)))
-  const brl = (v: number) => `${v < 0 ? '−' : '+'}R$ ${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
+  const brl = (v: number) => `${v < 0 ? '−' : '+'}${dinheiro(Math.abs(v), 0)}`
   return (
     <ListaComTeto
       itens={dados}
@@ -264,7 +265,7 @@ export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome
             <span className="text-right text-xs tabular-nums">
               <span className={cn('font-medium', d.valor < 0 && 'text-destructive-text')}>
                 {brl(d.valor)}
-                {d.pct != null && ` (${d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}${Math.abs(d.pct)}%)`}
+                {d.pct != null && ` (${variacao(d.pct)})`}
               </span>
               <span className="text-muted-foreground block text-pretty sm:truncate" title={d.detalhe}>{d.detalhe}</span>
             </span>
@@ -352,7 +353,7 @@ export function Capacidade({ dados }: { dados: { id?: string; nome: string; usad
               <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: acima ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 65%, transparent)' }} />
             </span>
             <span className="text-right text-xs tabular-nums">
-              <span className={cn('font-medium', acima && 'text-warning-text')}>{pct}%</span>
+              <span className={cn('font-medium', acima && 'text-warning-text')}>{porcento(pct)}</span>
               <span className="text-muted-foreground"> · {d.usadas}/{comMilhar(d.disponivel)} h</span>
               {d.ausencia > 0 && <span className="text-muted-foreground block">−{comMilhar(d.ausencia)} h de ausência</span>}
             </span>

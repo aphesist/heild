@@ -22,7 +22,8 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { legendaDe, type Par, semPlural, faltam } from '@/lib/plural'
+import { comMilhar, faltam, legendaDe, type Par, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -116,7 +117,7 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
           </button>
         ))}
         <span className="text-muted-foreground ml-auto text-xs">
-          SLA do mês {sla}% · bola fora há {textoHoras(esperaMedia)} em média
+          SLA do mês {porcento(sla)} · bola fora há {textoHoras(esperaMedia)} em média
         </span>
       </div>
 
@@ -508,7 +509,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
               </div>
               <div>
                 <dt>Meta do SLA</dt>
-                <dd className="text-foreground">{f.sla_meta_h} h</dd>
+                <dd className="text-foreground">{comMilhar(f.sla_meta_h)} h</dd>
               </div>
               <div>
                 <dt>SLA começou</dt>

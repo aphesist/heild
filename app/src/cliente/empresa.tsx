@@ -16,6 +16,7 @@ import { FolhaRecibo, usePendencias } from './pendencias'
 import { AreaTexto, Bloco, Campo, Escolha, Faixa, Folha, Linha, Selo, TituloTela, emDias } from './pecas'
 import { registrarPush, validarCertificado } from './simulados'
 import { concorda } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S10-T09 · Empresa (06, 3.9; 2.5; 6; 12.4; 10). Tudo só leitura: mudar dado
@@ -51,7 +52,7 @@ export function Empresa({ ctx }: { ctx: Ctx }) {
       <RevisaoAnual ctx={ctx} />
       {visiveis.map((s) => (
         <button key={s.id} type="button" onClick={() => ctx.ir('empresa', s.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm">
-          <s.icone className="size-5" /> <span className="flex-1">{s.titulo}</span>
+          <s.icone className="size-5" /> <span className="flex-1"><SemQuebra>{s.titulo}</SemQuebra></span>
           <CaretRightIcon className="text-muted-foreground size-4" />
         </button>
       ))}
@@ -167,7 +168,7 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                 <span className="text-muted-foreground block text-xs">
                   {c.papel}
                   {c.app ? ' · usa o app' : ' · sem app'}
-                  {c.alcadaPagamento ? ` · aprova pagamentos até ${c.alcadaPagamento.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}` : ''}
+                  {c.alcadaPagamento ? ` · aprova pagamentos até ${dinheiro(c.alcadaPagamento, 0)}` : ''}
                 </span>
               </span>
               {s ? <Selo tom="atencao">saída avisada</Selo> : ctx.ehSocio && c.nome !== ctx.contato.nome && !ctx.leitura ? (

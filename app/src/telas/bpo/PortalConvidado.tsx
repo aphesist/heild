@@ -16,7 +16,8 @@ import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { NumeroInteiro } from '@/components/compostos/blocos'
-import { legendaDe, plural, semPlural, faltam } from '@/lib/plural'
+import { comMilhar, faltam, legendaDe, plural, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -135,7 +136,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                   <h1 className="text-2xl font-light">Olá, {g.nome.split(' ')[0]}</h1>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     {[
-                      { v: `${c.sla_mes}%`, legenda: 'no prazo este mês' },
+                      { v: porcento(c.sla_mes), legenda: 'no prazo este mês' },
                       { v: compartilhada.filter((f) => f.bola === 'bpo').length, legenda: semPlural('com a equipe') },
                       { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, legenda: semPlural('esperando vocês ou o cliente') },
                       { v: pendentesRt.length, legenda: ['revisão para aprovar', 'revisões para aprovar'] as const },
@@ -268,7 +269,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                 <section className="bg-surface shadow-cartao flex flex-col gap-2 rounded-cartao p-4 text-sm">
                   <h2 className="text-sm font-medium">Relatório e SLA</h2>
                   <span>
-                    SLA do mês: <strong className="font-medium">{c.sla_mes}%</strong> no prazo (contrato: {c.contrato.sla_h} h por pedido completo)
+                    SLA do mês: <strong className="font-medium">{porcento(c.sla_mes)}</strong> no prazo (contrato: {comMilhar(c.contrato.sla_h)} h por pedido completo)
                   </span>
                   <ul className="flex flex-col gap-1.5" aria-label="Relatórios do mês">
                     {c.entregas.length === 0 && <li className="text-muted-foreground">O relatório do mês chega aqui até o dia 5.</li>}
@@ -298,7 +299,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                       {c.volume.itens.map((i) => (
                         <li key={i.unidade} className="flex gap-2">
                           <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
-                          <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+                          <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
                         </li>
                       ))}
                     </ul>

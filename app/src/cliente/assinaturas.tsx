@@ -48,7 +48,7 @@ export function Assinaturas({ ctx }: { ctx: Ctx }) {
           <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className="min-w-0 flex-1 basis-44">
-              <span className="block text-sm font-medium">{a.titulo}</span>
+              <span className="block text-sm font-medium"><SemQuebra>{a.titulo}</SemQuebra></span>
               <span className="text-muted-foreground block text-xs">
                 {rotuloNivel[a.nivel]} · {a.origem}
                 {a.prazo && a.situacao === 'aguardando' ? ` · até ${a.prazo.slice(0, 5)}` : ''}
@@ -121,7 +121,7 @@ function DetalheAssinatura({ a, ctx }: { a: DocAssinar; ctx: Ctx }) {
           <span className="text-muted-foreground text-xs">{textos.produto}</span>
           <span className="text-muted-foreground text-xs">{a.enviadoEm}</span>
         </header>
-        <h2 className="text-base font-medium">{a.titulo}</h2>
+        <h2 className="text-base font-medium"><SemQuebra>{a.titulo}</SemQuebra></h2>
         <p className="text-sm leading-relaxed">{a.texto}</p>
         <p className="text-muted-foreground text-xs">
           {ctx.clienteNome} · {ctx.contato.nome} ({ctx.contato.papel})

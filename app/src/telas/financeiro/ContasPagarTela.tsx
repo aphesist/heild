@@ -14,6 +14,7 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Pagi
 import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
+import { porcento } from '@/lib/numeros'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 const rotuloSituacao: Record<ContaPagarFin['situacao'], string> = { capturada: 'capturada', classificada: 'classificada', aguardando_aprovacao: 'a aprovar', aprovada: 'aprovada', agendada: 'agendada no banco', paga: 'paga', contestada: 'contestada', cancelada: 'descartada' }
@@ -151,7 +152,7 @@ export function ContasPagarTela() {
                         <span className="min-w-0 flex-1 basis-56">
                           <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {semQuebrarCodigo(rotuloOrigem[c.origem])}
+                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${porcento(r.percentual)}`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {semQuebrarCodigo(rotuloOrigem[c.origem])}
                             {c.aprovador_nome && ` · aprovada por ${c.aprovador_nome}`}
                           </span>
                           {c.alerta && (
@@ -409,7 +410,7 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
         <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRateio((xs) => [...xs, { centro_custo_id: 'cc-fiscal', percentual: 0 }])}>
           <PlusIcon /> Ratear com outro centro
         </Button>
-        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {soma}% {soma !== 100 && '(precisa dar 100%)'}</p>
+        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {porcento(soma)} {soma !== 100 && '(precisa dar 100%)'}</p>
       </section>
     </GavetaFormulario>
   )

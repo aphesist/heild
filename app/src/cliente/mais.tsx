@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, BookOpenTextIcon, BuildingsIcon, CalendarBlankIcon, CaretRightIcon, ChartBarIcon, ChatCircleDotsIcon, ListChecksIcon, PenNibIcon, PlayCircleIcon, SealCheckIcon, SignOutIcon, SparkleIcon, StorefrontIcon, WalletIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -69,7 +70,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
   if (aberto)
     return (
       <div className="flex flex-col gap-3">
-        <TituloTela voltar={() => ctx.ir('passos')}>{aberto.titulo}</TituloTela>
+        <TituloTela voltar={() => ctx.ir('passos')}><SemQuebra>{aberto.titulo}</SemQuebra></TituloTela>
         <p className="text-muted-foreground text-xs">
           {aberto.assunto} · {comMilhar(aberto.minutos)} min · publicado pelo escritório em {aberto.publicadoEm}
         </p>
@@ -115,7 +116,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
           <button key={p.id} type="button" onClick={() => ctx.ir('passos', p.id)} className="hover:bg-sunken/50 -mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm">
             <BookOpenTextIcon className="text-muted-foreground size-5 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block">{p.titulo}</span>
+              <span className="block"><SemQuebra>{p.titulo}</SemQuebra></span>
               <span className="text-muted-foreground block text-xs">
                 {p.assunto} · {comMilhar(p.minutos)} min{p.video ? ' · com vídeo' : ''}
               </span>

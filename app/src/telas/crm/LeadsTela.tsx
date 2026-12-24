@@ -16,6 +16,7 @@ import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, 
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { comMilhar, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -545,7 +546,7 @@ function Metricas() {
                 </span>
                 <span className="text-muted-foreground text-right text-xs tabular-nums">
                   {c.n}
-                  {i > 0 && m.conversao[i - 1].n > 0 && ` · ${Math.round((c.n / m.conversao[i - 1].n) * 100)}%`}
+                  {i > 0 && m.conversao[i - 1].n > 0 && ` · ${porcento(Math.round((c.n / m.conversao[i - 1].n) * 100))}`}
                 </span>
               </li>
             ))}

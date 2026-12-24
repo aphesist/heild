@@ -12,6 +12,7 @@ import { plural } from '@/telas/financeiro/comum'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Blocos novos de Configurações › Assinatura (S09-T10): pacotes de área com
@@ -167,7 +168,7 @@ export function PlanosIa() {
             <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-40">{u.nome}</span>
               <span className="text-muted-foreground w-44 text-xs tabular-nums">
-                5 h: {Math.round((uso5 / pl.janela5h) * 100)}% · 7 dias: {Math.round((uso7 / pl.janela7d) * 100)}%
+                5 h: {porcento(Math.round((uso5 / pl.janela5h) * 100))} · 7 dias: {porcento(Math.round((uso7 / pl.janela7d) * 100))}
               </span>
               <span className="w-36">
                 <CampoEscolha

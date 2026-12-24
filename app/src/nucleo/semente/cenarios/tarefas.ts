@@ -2,6 +2,7 @@ import type { Fotografia, StatusTarefa, Tarefa } from '../../modelo/entidades'
 import type { Cenario } from '../cenario'
 import { montador } from '../comum'
 import { data, HOJE, maisDias, opcional, texto, valor } from './fin-bpo'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Tarefas e trilha nos cenários do Lab. As listas de tarefas por cliente e
@@ -55,7 +56,7 @@ export function cenarioTarefas(foto: Fotografia, base: Fotografia, c: Cenario, e
       add('cartao_aprovacao', {
         id: `cn-s04-ct${i}`,
         ferramenta: 'aprovacao.decidir',
-        argumentos: { Cliente: texto(c, 'Padaria Pão Quente ME', i), Atividade: 'FIS-009 · PGDAS-D', Valor: valor(c, i, 1_240).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), Competência: '10/2026' },
+        argumentos: { Cliente: texto(c, 'Padaria Pão Quente ME', i), Atividade: 'FIS-009 · PGDAS-D', Valor: dinheiro(valor(c, i, 1_240)), Competência: '10/2026' },
         resumo_humano: texto(c, 'FIS-009 · Transmitir PGDAS-D: pronto para concluir', i),
         pedido_por_tipo: 'integrante',
         pedido_por_id: 'Fiscal',

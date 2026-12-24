@@ -5,7 +5,7 @@ import type { Transacao } from '../banco/banco'
 import type { NomeTabela, Registro, RegistroTela } from '../modelo/entidades'
 import { ErroPermissao } from '../permissoes/autorizar'
 import { nomeDoAtor } from '../permissoes/perfil'
-import { concorda, plural, type Par } from '@/lib/plural'
+import { comMilhar, concorda, type Par, plural } from '@/lib/plural'
 import { soLendo } from '@/lib/so-leitura'
 import { gravarPreferencia, lerPreferencia } from '@/lib/preferencias'
 import type { PontoDesfazer } from './pontos-desfazer.gerado'
@@ -357,7 +357,7 @@ function frase(voltou: number, ficaram: Sobrou[], coisa?: Par): string | null {
     ...parte(resto.filter((x) => x.saiu), 'não existe mais', 'não existem mais'),
     ...(consumidas.length ? [`${quem(consumidas)} ${concorda(consumidas.length, 'ficou como está', 'ficaram como estão')} (${porque(consumidas)})`] : []),
   ]
-  return `${coisa ? `${plural(voltou, ...coisa)} ` : `${voltou.toLocaleString('pt-BR')} `}${concorda(voltou, 'voltou', 'voltaram')}; ${partes.join('; ')}.`
+  return `${coisa ? `${plural(voltou, ...coisa)} ` : `${comMilhar(voltou)} `}${concorda(voltou, 'voltou', 'voltaram')}; ${partes.join('; ')}.`
 }
 
 /** Por que não volta: "já foi enviado", ou a regra que fechou a linha. */

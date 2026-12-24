@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowClockwiseIcon, BankIcon, ChatCircleIcon, CheckIcon, ClockCountdownIcon, FileTextIcon, PlugsConnectedIcon, ScalesIcon, ShieldCheckIcon, WarningIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -15,7 +16,8 @@ import { ErroServico, servicos } from '@/servicos'
 import { FluxoMensal } from '@/telas/financeiro/pecas'
 import { agoraBpo, aprovadoresPara, contaAberta, dataHora, diasAte, quando, useEmpresaBpo } from '@/telas/bpo/dados'
 import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
-import { concorda, plural } from '@/lib/plural'
+import { comMilhar, concorda, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /*
  * S08 · Contrato C10: as telas do BPO no app do cliente (S08-T10). Continua
@@ -24,7 +26,7 @@ import { concorda, plural } from '@/lib/plural'
  * entidades do BPO (lote, conta, alçada, fila), como a pessoa do cliente.
  */
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v, 0)
 
 /** Lote com as contas, no formato que o Início do app usa (`itens` com `valor`). */
 export type LoteApp = BpoLote & { itens: { conta: string; fornecedor: string; valor: number; vencimento: string; alerta?: string | null }[] }
@@ -263,7 +265,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
           {total <= teto ? (
             <>
               <span>
-                “{l.titulo}: {brl(total)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
+                “<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
               </span>
               <CampoTexto aria-label="Código de uso único" mono valor={zap.digitado} onMudar={(v) => setZap({ ...zap, digitado: v.replace(/\D/g, '').slice(0, 6) })} placeholder="000000" />
               <div className="flex gap-1.5">
@@ -277,7 +279,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
             </>
           ) : (
             <>
-              <span>“{l.titulo}: {brl(total)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
+              <span>“<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
               <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setZap(null)}>
                 Abrir no app
               </Button>
@@ -425,7 +427,7 @@ function ExtratoVolumeApp({ ctx }: { ctx: Ctx }) {
         {v.itens.map((i) => (
           <li key={i.unidade} className="flex gap-2">
             <span className="min-w-0 flex-1">{i.unidade}</span>
-            <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+            <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
           </li>
         ))}
       </ul>

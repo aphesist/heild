@@ -1,5 +1,4 @@
 import type { SetorIntegrante } from '@/theme/tipos'
-import { comMilhar } from '@/lib/plural'
 
 /**
  * Dados do Timesheet (subplano 05). Fictícios, coerentes com o resto do lab:
@@ -44,11 +43,6 @@ export interface SessaoTs {
 export const min = (h: string) => {
   const [a, b] = h.split(':').map(Number)
   return a * 60 + b
-}
-export const fmtH = (m: number) => {
-  const h = Math.floor(m / 60)
-  const r = Math.round(m % 60)
-  return h ? `${comMilhar(h)}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
 }
 
 export const sessoesDia: SessaoTs[] = [

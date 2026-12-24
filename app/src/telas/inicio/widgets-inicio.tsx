@@ -28,6 +28,7 @@ import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { comArtigo, comMilhar, plural, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 const ordemPrazo = (p?: string) => {
   const m = p?.match(/^(\d{2})\/(\d{2})/)
@@ -195,9 +196,9 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const catalogo: DefWidget[] = [
     ind('ind-atrasadas', 'Atrasadas', WarningIcon, String(atrasadas.length), quebra(atrasadas) ?? (atrasadas[0] ? `${atrasadas[0].codigo}${atrasadas.length > 1 ? ` e mais ${atrasadas.length - 1}` : ''}` : 'nada atrasado'), atrasadas.length ? 'atencao' : 'bom', () => irObrigacoes()),
     ind('ind-hoje', 'Vencem hoje', CalendarBlankIcon, String(hoje.length), hoje.map((t) => t.codigo).join(', ') || 'nada vence hoje', undefined, () => irObrigacoes()),
-    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
+    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${porcento(Math.round((entregues / doMes.length) * 100))} · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
     ind('ind-conversas', 'Conversas sem resposta', PaperPlaneTiltIcon, String(semResposta.length), semResposta[0] ? `a mais antiga: ${semResposta[0].pessoa.nome}` : 'tudo respondido', semResposta.length ? 'atencao' : 'bom', () => nav.irPara({ modulo: 'crm', aba: 'conversas' })),
-    ind('ind-horas', 'Horas da semana', TimerIcon, `${comMilhar(Math.round(horasSemana))}h`, `${Math.round(horasEstimadas)}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
+    ind('ind-horas', 'Horas da semana', TimerIcon, `${comMilhar(Math.round(horasSemana))}h`, `${comMilhar(Math.round(horasEstimadas))}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
     {
       id: 'medidor',
       titulo: 'Obrigações do mês',
@@ -422,7 +423,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <span className="flex justify-between">
                   <TextoLinha>{nome}</TextoLinha>
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                    {plural(c.tarefas, 'tarefa', 'tarefas')} · {c.horas.toLocaleString('pt-BR')} h
+                    {plural(c.tarefas, 'tarefa', 'tarefas')} · {comMilhar(c.horas)} h
                   </span>
                 </span>
                 <span className="bg-sunken h-1.5 overflow-hidden rounded-full" role="meter" aria-valuemin={0} aria-valuemax={40} aria-valuenow={c.horas} aria-label={`Carga de ${nome}`}>

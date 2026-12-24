@@ -1,6 +1,6 @@
 // Regra das siglas: o texto escrito direto na tela que tem sigla com hífen ("NFS-e", "e-CAC", a lista fechada de
 // src/lib/siglas.json) ou código de atividade ("FIS-019") passa por <SemQuebra> (src/lib/siglas.tsx), para não quebrar
-// no hífen. Lê a árvore do código. Quem já faz isso por dentro está em JA_CUIDA: a legenda, o título e a descrição do
+// no hífen. Vale também para `{t.atividade_id}` e `{t.titulo}`, que vêm do dado e costumam trazer um dos dois. Lê a árvore do código. Quem já faz isso por dentro está em JA_CUIDA: a legenda, o título e a descrição do
 // kit, e o que nunca quebra linha.
 //
 // Uso: node scripts/regra-siglas.cjs [--corrigir]   (roda também em `npm run build`)
@@ -20,6 +20,9 @@ function textos(n) {
   if (n.type === 'ConditionalExpression') return [...textos(n.consequent), ...textos(n.alternate)]
   if (n.type === 'LogicalExpression') return textos(n.right)
   if (n.type === 'Literal' && typeof n.value === 'string') return [{ no: n, texto: n.value }]
+  // `{t.atividade_id}` é sempre um código, e o título de tarefa, aviso ou documento costuma trazer sigla: vêm do dado.
+  if (n.type === 'MemberExpression' && ['atividade_id', 'titulo'].includes(n.property.name)) return [{ no: n, texto: 'FIS-000' }]
+  if (n.type === 'TemplateLiteral' && n.expressions.some((e) => e.type === 'MemberExpression' && e.property.name === 'atividade_id')) return [{ no: n, texto: 'FIS-000' }]
   return []
 }
 
@@ -28,7 +31,7 @@ const FLEXIVEL = /^<(?:Button|Badge|Rotulo)\b|\b(?:inline-)?flex\b/
 const solto = (n) => (n?.type === 'JSXText' ? !!n.value.trim() || !n.value.includes('\n') : n?.type === 'JSXExpressionContainer' && n.expression.type !== 'JSXEmptyExpression' && n.expression.type !== 'LogicalExpression')
 
 const achados = []
-for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => /\.tsx$/.test(a) && !a.startsWith('lab/') && CODIGO.test(f))) {
+for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => /\.tsx$/.test(a) && !a.startsWith('lab/') && (CODIGO.test(f) || /atividade_id|\.titulo/.test(f)))) {
   const trocas = []
   andar(arvore, (e, acima) => {
     if (e.type !== 'JSXElement' && e.type !== 'JSXFragment') return
@@ -54,6 +57,7 @@ for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => /\.tsx$/.test
   if (process.argv.includes('--corrigir') && trocas.length) {
     let novo = fonte
     for (const [i, fim, por] of trocas.sort((a, b) => b[0] - a[0])) novo = novo.slice(0, i) + por + novo.slice(fim)
+    novo = novo.replace(/(?<![$=])\{(<SemQuebra>\{[^{}]*\}<\/SemQuebra>)\}/g, '$1') // sem chaves em volta do elemento
     const tem = novo.match(/import \{([^}]*)\} from '@\/lib\/siglas'/)
     if (tem) novo = novo.replace(tem[0], tem[1].includes('SemQuebra') ? tem[0] : `import {${tem[1].trimEnd().replace(/,$/, '')}, SemQuebra } from '@/lib/siglas'`)
     else novo = novo.replace(/^import /m, `import { SemQuebra } from '@/lib/siglas'\nimport `)

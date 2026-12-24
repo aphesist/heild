@@ -18,19 +18,19 @@ import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
-import { faltam, plural } from '@/lib/plural'
+import { comMilhar, faltam, plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
-const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
-export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v).replace('-', '−')
-/** Margem em %, com o limite que ainda diz alguma coisa: "−3.703.629.900%" não cabe nem informa. */
-export const pct = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }).replace('-', '−')}%`)
+export const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0).replace('-', '−')
+/** Margem em %, com o teto de `porcento`. */
+export const pct = (v: number) => porcento(v, 1)
 /** Com sinal, para ajustes: +1.200 ou −1.200. */
-export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toLocaleString('pt-BR')}`
+export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${comMilhar(Math.abs(v))}`
 /** Milhares compactos para eixos: R$ 198 mil. */
-export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
+export const mil = (v: number) => `R$ ${comMilhar(Math.round(v / 1000))} mil`
 
 /** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
 export { plural }
@@ -116,7 +116,7 @@ export function ListaRolavel({ children, principal, rente, className }: { childr
       </AreaRolagem>
       {conta && (
         <p data-conta-lista="" className={cn('text-muted-foreground pt-1 text-xs tabular-nums pointer-coarse:pt-4.5', rente && 'px-4 pb-3 sm:px-5')}>
-          {conta.ate.toLocaleString('pt-BR')} de {conta.total.toLocaleString('pt-BR')}
+          {comMilhar(conta.ate)} de {comMilhar(conta.total)}
         </p>
       )}
     </>
@@ -343,7 +343,7 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
           <span className="truncate" title={d.nome}>{d.nome}</span>
           <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
           <span className="text-right tabular-nums">
-            {brl(d.h)} <span className="text-muted-foreground text-xs">{Math.round((d.h / total) * 100)}%</span>
+            {brl(d.h)} <span className="text-muted-foreground text-xs">{porcento(Math.round((d.h / total) * 100))}</span>
           </span>
         </li>
       ))}

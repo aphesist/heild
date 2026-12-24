@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowSquareOutIcon, CalculatorIcon, ScalesIcon, SealCheckIcon } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import type { RespostaLegal } from '@/dados/tipos'
@@ -58,7 +59,7 @@ export function CartaoRespostaLegal({ resposta: r, className }: { resposta: Resp
         <Secao titulo="Cálculo" icone={<CalculatorIcon />}>
           <div className="bg-sunken flex flex-col gap-2 rounded-md px-3 py-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="text-muted-foreground text-xs">{r.calculo.titulo}</span>
+              <span className="text-muted-foreground text-xs"><SemQuebra>{r.calculo.titulo}</SemQuebra></span>
               <strong className="text-base font-semibold tabular-nums">{r.calculo.resultado}</strong>
             </div>
             <p className="text-muted-foreground text-xs">{r.calculo.formula}</p>

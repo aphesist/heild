@@ -17,6 +17,7 @@ import { BarraCaixa, FichaEmpresa, NovaEmpresaBpo, useEquipeBpo } from './FichaE
 import { explicarAudit, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { gravarS08a } from './perfil-s08a'
 import { concorda, faltam, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 interface Decisao {
   id: string
@@ -222,9 +223,9 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
         <div className={cn('grid grid-cols-2 gap-4', veMargem && !empresa ? 'sm:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4')}>
           <Numero valor={decisoes.length} rotulo={['precisa de decisão', 'precisam de decisão']} detalhe={`${decisoes.filter((d) => d.cor === 'vermelho').length} para hoje`} />
           <Numero valor={aguardando.length} rotulo={['lote com o cliente', 'lotes com o cliente']} detalhe={brl(aguardando.reduce((s, l) => s + l.total, 0))} />
-          <Numero valor={`${sla}%`} rotulo="SLA do mês" detalhe={risco.length ? `${risco.length} na fila em risco` : 'no prazo combinado'} />
+          <Numero valor={porcento(sla)} rotulo="SLA do mês" detalhe={risco.length ? `${risco.length} na fila em risco` : 'no prazo combinado'} />
           <Numero valor={<ContagemCores lista={lista} />} rotulo="auditoria contínua" detalhe="em dia · atenção · agir hoje" />
-          {veMargem && !empresa && <Numero valor={`${margem}%`} rotulo="margem do BPO" detalhe="honorário menos horas × custo-hora" />}
+          {veMargem && !empresa && <Numero valor={porcento(margem)} rotulo="margem do BPO" detalhe="honorário menos horas × custo-hora" />}
         </div>
       </Caixa>
 
@@ -685,7 +686,7 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                         <span className="text-muted-foreground min-w-36 text-xs">
                           {e.lotesAbertos.length === 0 ? 'nenhum lote' : `${plural(e.lotesAbertos.length, 'lote', 'lotes')}`} com o cliente
                           <span className="block">
-                            {e.fila.length} na fila · SLA {e.perfil.sla.mes}%
+                            {e.fila.length} na fila · SLA {porcento(e.perfil.sla.mes)}
                           </span>
                         </span>
                         <span className="flex items-center justify-end gap-1">

@@ -2,7 +2,7 @@ import { CheckCircleIcon, WarningCircleIcon, WarningIcon } from '@phosphor-icons
 import { useNavegacao } from '@/ambiente/loja'
 import { useNotas } from '@/dados/s02/notas'
 import { cn } from '@/lib/utils'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * Saúde da captura no cabeçalho da aba Notas (S02-A55; 03, 6.3 e ad. 17):
@@ -16,7 +16,7 @@ export function SaudeCaptura({ clienteId, className }: { clienteId: string; clas
   const nav = useNavegacao()
   if (e.pf) return <span className={cn('text-muted-foreground text-xs', className)}>Pessoa física: sem captura de notas</span>
   const c = e.captura
-  const nsu = c.nsu ? ` · NSU ${c.nsu.toLocaleString('pt-BR')}` : ''
+  const nsu = c.nsu ? ` · NSU ${comMilhar(c.nsu)}` : ''
   if (c.situacao === 'sem_configuracao')
     return (
       <span className={cn('bg-sunken text-muted-foreground inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs', className)}>

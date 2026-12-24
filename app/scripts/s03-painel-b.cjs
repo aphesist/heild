@@ -116,6 +116,9 @@ const { chromium } = require('playwright')
   const cart = widget('Visão do integrante')
   ok((await cart.innerText()).includes('PGDAS-D de outubro'), 'Carteira: visão do integrante com prontos e de fora')
   ok(await cart.getByRole('button', { name: /Transmitir em lote/ }).count(), 'S03-A07: transmitir em lote (Administrador)')
+  // Só quem está pronto entra: quem tem pré-requisito ou está parado (c2 e c3) fica de fora, com o porquê.
+  const textoLote = await cart.innerText()
+  ok(/2 de fora/.test(textoLote) && /aguardando 3 notas sem XML/.test(textoLote) && /receita R\$ 3\.120 abaixo das notas/.test(textoLote), 'S03-A07: cliente parado fica fora do lote e a tabela diz por quê')
 
   // 4. Contábil com cliente
   await ir('#/painel/contabil?cliente=c1')

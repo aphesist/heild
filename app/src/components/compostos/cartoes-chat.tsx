@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
 import { OQueClienteRecebe } from './ao-cliente'
 import { CartaoRascunho } from './cartao-rascunho'
@@ -269,7 +270,7 @@ export function CartaoTabela({ cartao, onVerNaAba, className }: { cartao: Por<'t
     <div className={cn('bg-card overflow-hidden rounded-xl border', className)}>
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
         <TableIcon className="text-muted-foreground size-4" />
-        <span className="text-sm font-medium">{cartao.titulo}</span>
+        <span className="text-sm font-medium"><SemQuebra>{cartao.titulo}</SemQuebra></span>
         {cartao.total != null && <Badge variant="secondary">{cartao.total}</Badge>}
         {onVerNaAba && (
           <Button size="sm" variant="link" className="ml-auto h-auto px-0" onClick={onVerNaAba}>

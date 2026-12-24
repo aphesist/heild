@@ -23,7 +23,7 @@ import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural, semPlural } from '@/lib/plural'
+import { comMilhar, plural, semPlural } from '@/lib/plural'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -464,7 +464,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
             </span>
             {e.caixa - total < 0 && <span className="text-destructive-text block text-xs">O saldo não cobre o lote: o cliente vê o aviso no cartão.</span>}
             {modo.motivo && <span className="text-warning-text block text-xs">{modo.motivo}</span>}
-            {foraSla && <span className="text-warning-text block text-xs">Sai com menos de {regrasSlaDe(e).lote_antes_h} h antes do vencimento: conta como desvio do SLA.</span>}
+            {foraSla && <span className="text-warning-text block text-xs">Sai com menos de {comMilhar(regrasSlaDe(e).lote_antes_h)} h antes do vencimento: conta como desvio do SLA.</span>}
             {limite && <span className="text-destructive-text block text-xs">{limite}</span>}
             {faltaQuem && <span className="text-destructive-text block text-xs">A reforçada pede duas pessoas e a ficha tem {podem.length}: marque mais um aprovador na Configuração (vale com o aceite do sócio).</span>}
           </span>
@@ -489,8 +489,8 @@ export function passosEscalonamento(e: EmpresaVista, l?: BpoLote) {
   const aprovador = esc.aprovador || 'o aprovador da ficha'
   return [
     { quando: e.perfil.janela.abertura, texto: `abre a janela; o cartão vai a ${aprovador}` },
-    { quando: `+${esc.lembrete_h} h (${soma(esc.lembrete_h)})`, texto: `lembrete a ${aprovador}` },
-    { quando: `+${esc.substituto_h} h (${soma(esc.substituto_h)})`, texto: esc.substituto ? `vai ao substituto, ${esc.substituto}` : 'sem substituto cadastrado: alerta ao Gestor do BPO' },
+    { quando: `+${comMilhar(esc.lembrete_h)} h (${soma(esc.lembrete_h)})`, texto: `lembrete a ${aprovador}` },
+    { quando: `+${comMilhar(esc.substituto_h)} h (${soma(esc.substituto_h)})`, texto: esc.substituto ? `vai ao substituto, ${esc.substituto}` : 'sem substituto cadastrado: alerta ao Gestor do BPO' },
     { quando: vespera, texto: `alerta ao Gestor do BPO e a ${esc.socio || 'o sócio'} com a lista do que vence` },
     { quando: 'vencido', texto: 'só alerta (Gestor e sócio); nunca paga sozinho; auditoria vermelha: “vencido sem aprovação”' },
   ]

@@ -19,6 +19,7 @@ import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -514,7 +515,7 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       )}
       {pend && <CartaoPendente id={pend} />}
       {estado.estudos.reforma !== 'enviado' && !pend && (
-        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${Number(margem) * 100}%. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl0(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl0(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
+        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${porcento(Number(margem) * 100)}. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl0(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl0(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
           Gerar relatório
         </BotaoNivel>
       )}

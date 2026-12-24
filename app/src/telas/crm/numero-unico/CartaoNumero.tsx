@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsClockwiseIcon, CheckCircleIcon, DotsThreeIcon, FlowArrowIcon, LinkBreakIcon, PlugsIcon, QrCodeIcon, SealCheckIcon, ShieldCheckIcon, ShieldWarningIcon, StarIcon, WarningIcon, WhatsappLogoIcon, type Icon } from '@phosphor-icons/react'
 import { ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -226,7 +227,7 @@ export function SeletorModo({ valor, onMudar, desabilitado }: { valor: ModoCanal
             <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border', valor === o.valor ? 'border-foreground' : 'border-muted-foreground')}>
               {valor === o.valor && <span className="bg-foreground size-2 rounded-full" />}
             </span>
-            {o.titulo}
+            <SemQuebra>{o.titulo}</SemQuebra>
           </span>
           <span className="text-muted-foreground text-xs text-pretty">{o.texto}</span>
         </button>

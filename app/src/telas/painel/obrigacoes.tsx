@@ -46,6 +46,7 @@ import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { plural, semPlural, faltam } from '@/lib/plural'
 import { Contagem } from '@/components/compostos/blocos'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Obrigações e Prazos (03, 6.2 e ad. "Obrigações dinâmica por setor", 14/11):
@@ -322,7 +323,7 @@ function GavetaRecibo({ item, onFechar }: { item: ItemObrigacao; onFechar: () =>
   )
 }
 
-const moeda = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const moeda = (n: number) => dinheiro(n)
 
 /** S02-A46: multa estimada com a origem dos números (motor de cálculo M3, simulado). */
 function GavetaMulta({ item, onFechar }: { item: ItemObrigacao; onFechar: () => void }) {

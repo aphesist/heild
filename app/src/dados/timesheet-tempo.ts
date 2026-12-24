@@ -8,6 +8,7 @@
  */
 
 import { comMilhar } from '@/lib/plural'
+import { duracao, horas } from '@/lib/numeros'
 export const HOJE_TS = '2026-11-18'
 export const FUSO = 'America/Sao_Paulo'
 const OFFSET = '-03:00'
@@ -49,15 +50,11 @@ export const duracaoMin = (s: { inicio: string; fim?: string | null }) => (s.fim
 export const somaMin = (xs: { inicio: string; fim?: string | null }[]) => xs.reduce((t, x) => t + duracaoMin(x), 0)
 
 /** "7h20", "35 min". */
-export const fmtH = (m: number) => {
-  const h = Math.floor(m / 60)
-  const r = Math.round(m % 60)
-  return h ? `${comMilhar(h)}h${r ? String(r).padStart(2, '0') : ''}` : `${r} min`
-}
-/** Horas com uma casa ("31,5 h"); de mil em diante, inteiras ("19.997 h"). */
-export const fmtHoras = (m: number) => `${(m / 60).toLocaleString('pt-BR', { maximumFractionDigits: m >= 60_000 ? 0 : 1 })} h`
+export const fmtH = duracao
+/** Minutos escritos em horas ("31,5 h"); de mil em diante, inteiras ("19.997 h"). */
+export const fmtHoras = (m: number) => horas(m / 60)
 /** Tempo de máquina: minutos até duas horas ("95 min"), depois horas. */
-export const fmtMaquina = (m: number) => (m < 120 ? `${Math.round(m)} min` : fmtHoras(m))
+export const fmtMaquina = (m: number) => (m < 120 ? `${comMilhar(Math.round(m))} min` : fmtHoras(m))
 
 /** Agora, no dia da demonstração, com a hora do relógio (a captura ao vivo usa isto). */
 export function agoraDemo(t = Date.now()) {

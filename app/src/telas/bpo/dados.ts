@@ -7,6 +7,7 @@ import type { BpoAlcada, BpoConexaoErp, BpoConfiguracao, BpoConta, BpoContaBanca
 import { useTabela } from '@/nucleo/react'
 import { HOJE_BPO, pesosPadrao } from '@/nucleo/semente/s08'
 import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /**
  * S08 · Leitura do BPO para as telas: cada empresa montada a partir das
@@ -128,8 +129,7 @@ export const dataHora = (isoData?: string | null) => (isoData ? `${quando(format
 export function agoraBpo() {
   return `${HOJE_BPO}T${formatoHora.format(new Date())}:00-03:00`
 }
-const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
-export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v)
+export const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])
 export const contaAberta = (c: BpoConta) => c.tipo === 'pagar' && abertas.has(c.etapa)
@@ -158,7 +158,7 @@ export function calcularAudit(e: Omit<EmpresaVista, 'audit'>, cfg?: BpoConfigura
   // Atraso: extrato com mais de dois dias sem conciliar (o do dia e o de ontem são a rotina).
   const velhas = e.transacoes.filter((t) => diasAte(t.data) < -2)
   if (velhas.length) add('conciliacao_atrasada', `${plural(velhas.length, 'lançamento', 'lançamentos')} do extrato sem conciliar desde ${dataCurta(velhas[0].data)}`)
-  if (e.perfil.sla.mes < e.perfil.sla.meta) add('sla_abaixo_meta', `SLA do mês em ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%)`)
+  if (e.perfil.sla.mes < e.perfil.sla.meta) add('sla_abaixo_meta', `SLA do mês em ${porcento(e.perfil.sla.mes)} (meta ${porcento(e.perfil.sla.meta)})`)
   for (const l of e.lotes.filter((x) => x.situacao === 'recusado')) add('lote_recusado', `o cliente recusou “${l.titulo}”: ${l.motivo ?? ''}`)
   for (const l of e.lotesAbertos.filter((x) => diasAte(x.expira_em) <= 0)) add('lote_vence_hoje', `cartão de ${brl(l.total)} vence hoje às ${hora(l.expira_em)}`)
   for (const f of e.fornecedores.filter((x) => x.risco !== 'recorrente' && e.contas.some((c) => c.contraparte === x.nome && contaAberta(c)))) add('fornecedor_novo', `${f.risco === 'novo' ? 'fornecedor novo' : 'dados bancários alterados'}: ${f.nome}`)

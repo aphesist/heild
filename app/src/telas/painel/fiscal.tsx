@@ -1116,7 +1116,7 @@ function CarteiraFiscal() {
     const principal = f.declaracoes.find((d) => d.nome === 'PGDAS-D' || d.nome === 'DCTFWeb')
     const guias = f.guias.filter((g) => g.valor > 0).map((g) => guiaAtual(g, e))
     const tx = principal ? e.transmitidas[principal.id] : undefined
-    const fora = principal && !tx ? principal.falta : undefined
+    const fora = principal && !tx ? (principal.falta ?? principal.parado) : undefined
     return { c, p, f, e, principal, tx, fora, guias, novas: [...e.caixasExtras, ...f.caixas].filter((m) => !e.abertas[m.id]).length }
   })
   const pgdas = linhas.filter((l) => l.principal?.nome === 'PGDAS-D' && !l.tx)

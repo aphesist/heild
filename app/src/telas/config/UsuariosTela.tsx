@@ -27,7 +27,7 @@ import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAces
 import { descricaoDoPapel, EditorVinculos, FichaPessoa, nomeSetor, rotuloPapel, textoDosSetores } from './equipe-ficha'
 import { perfilApoio } from './usuarios-s09'
 import { useFimDaEspera } from '@/telas/login/fim-da-espera'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 const LOTE = 50
 
@@ -318,7 +318,7 @@ export function UsuariosTela() {
           </ul>
           {pessoas.length > teto && (
             <Button data-leitura-livre size="sm" variant="ghost" className="self-start rounded-full" onClick={() => setTeto((t) => t + LOTE)}>
-              Mostrar mais ({(pessoas.length - teto).toLocaleString('pt-BR')})
+              Mostrar mais ({comMilhar(pessoas.length - teto)})
             </Button>
           )}
         </Caixa>

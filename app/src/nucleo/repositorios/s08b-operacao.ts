@@ -8,6 +8,7 @@ import { contextoAtual } from './contexto'
 import { repos } from './index'
 import { registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S08b · A operação do BPO (Fila e Rotinas; subplano 10, 3.0, 3.5, 3.10 e
@@ -26,7 +27,7 @@ import { plural } from '@/lib/plural'
  *   BPO; reabrir só o Administrador, com motivo (10, 3.10).
  */
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v, 0)
 const regras = <K extends 'bpo_documento'>(r: RegrasEntidade<K>) => r
 
 /** O "hoje" da demonstração do BPO (DECISOES, S08): registros da operação levam o dia 18/11 com a hora do relógio. */

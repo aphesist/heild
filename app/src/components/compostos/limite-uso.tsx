@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip } from '@/components/ui/tooltip'
 import type { LimiteUso } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
+import { porcento } from '@/lib/numeros'
 
 /** Faixa de alerta: até 79% normal, 80 a 94% atenção, 95% ou mais esgotando. */
 function tom(usado: number) {
@@ -49,7 +50,7 @@ export function BotaoLimiteUso({ limites, plano, onVerTudo, className, tamanhoAn
         conteudo={
           <span className="flex flex-col">
             <span>
-              {maior.usado}% do {maior.rotulo.toLowerCase()}
+              {porcento(maior.usado)} do {maior.rotulo.toLowerCase()}
             </span>
             <span className="opacity-70">Renova {maior.renova}</span>
           </span>
@@ -58,7 +59,7 @@ export function BotaoLimiteUso({ limites, plano, onVerTudo, className, tamanhoAn
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label={`Limites de uso: ${maior.usado}% do ${maior.rotulo.toLowerCase()}`}
+            aria-label={`Limites de uso: ${porcento(maior.usado)} do ${maior.rotulo.toLowerCase()}`}
             className={cn('hover:bg-raised flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors', className)}
           >
             <Anel usado={maior.usado} tamanho={tamanhoAnel} />
@@ -78,7 +79,7 @@ export function BotaoLimiteUso({ limites, plano, onVerTudo, className, tamanhoAn
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="truncate">{l.rotulo}</span>
                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                  Renova {l.renova} · <span className="text-foreground">{l.usado}%</span>
+                  Renova {l.renova} · <span className="text-foreground">{porcento(l.usado)}</span>
                 </span>
               </div>
               <div className="bg-sunken h-1.5 overflow-hidden rounded-full" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={l.usado} aria-label={l.rotulo}>

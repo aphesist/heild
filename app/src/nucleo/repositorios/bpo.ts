@@ -5,6 +5,7 @@ import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { faltam, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Repositórios do BPO (S08; subplano 10, 3.5 a 3.12 e 4). As regras que o
@@ -21,7 +22,7 @@ import { faltam, plural } from '@/lib/plural'
 
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porCliente = (r: { cliente_id?: Id | null }) => ({ cliente_id: r.cliente_id ?? null })
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v, 0)
 
 /** Quem age é Gestor do BPO (gestão no setor) ou Administrador. */
 export function ehGestorBpo(ctx: Contexto = contextoAtual()) {

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { WarningIcon, CheckIcon, ClockIcon, PlayIcon, SparkleIcon, ProhibitIcon, BuildingsIcon, EyeIcon } from '@phosphor-icons/react'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -92,7 +93,7 @@ export function CartaoTarefa({
           <div className="text-muted-foreground mb-1 flex items-center gap-2 text-xs">
             <span className="shrink-0 font-mono whitespace-nowrap">{tarefa.codigo}</span>·<span className="truncate">{tarefa.cliente}</span>
           </div>
-          <div className="text-sm font-medium">{tarefa.titulo}</div>
+          <div className="text-sm font-medium"><SemQuebra>{tarefa.titulo}</SemQuebra></div>
         </div>
         <StatusTarefaBadge tarefa={tarefa} />
       </div>

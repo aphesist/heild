@@ -6,6 +6,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { comMilhar } from '@/lib/plural'
 
 /**
  * Contrato de transbordo das listas dos widgets (PADRAO_DE_INTERFACE.md, 3):
@@ -59,7 +60,7 @@ export function ListaComTeto<T>({
       </ul>
       {itens.length > limite && (
         <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setAberta(true)}>
-          Ver todos ({itens.length.toLocaleString('pt-BR')})
+          Ver todos ({comMilhar(itens.length)})
         </Button>
       )}
       {aberta && (
@@ -68,7 +69,7 @@ export function ListaComTeto<T>({
             <SheetHeader>
               <SheetTitle>
                 {/* plural: o total vem depois do título, e a descrição embaixo é outra frase */}
-                {titulo} · {itens.length.toLocaleString('pt-BR')}
+                {titulo} · {comMilhar(itens.length)}
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>
@@ -102,7 +103,7 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
       </ul>
       {itens.length > limite && (
         <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setAberta(true)}>
-          Ver todos ({itens.length.toLocaleString('pt-BR')})
+          Ver todos ({comMilhar(itens.length)})
         </Button>
       )}
       {aberta && (
@@ -111,7 +112,7 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
             <SheetHeader>
               <SheetTitle>
                 {/* plural: o total vem depois do título, e a descrição embaixo é outra frase */}
-                {titulo || 'Todos'} · {itens.length.toLocaleString('pt-BR')}
+                {titulo || 'Todos'} · {comMilhar(itens.length)}
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>

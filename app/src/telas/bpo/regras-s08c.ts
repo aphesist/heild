@@ -5,6 +5,7 @@ import type { BpoConfiguracao, BpoConta, BpoLote, Evento } from '@/nucleo/modelo
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { aprovadoresPara, brl, dataCurta, diasAte, hojeBpo, type EmpresaVista } from './dados'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * S08c · Regras e simulações das telas Aprovações (S08-T05) e Configuração
@@ -128,7 +129,8 @@ export function excecoesDa(c: BpoConta, e: EmpresaVista): Excecao[] {
   const historico = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && (x.etapa === 'paga' || x.etapa === 'liberada' || x.etapa === 'aprovada'))
   if (historico.length) {
     const media = historico.reduce((s, x) => s + x.valor, 0) / historico.length
-    if (c.valor > media * 1.3) r.push({ tipo: 'acima_media', texto: `valor ${Math.round((c.valor / media - 1) * 100)}% acima da média do fornecedor (${brl(media)})` })
+    const vezes = c.valor / media
+    if (vezes > 1.3) r.push({ tipo: 'acima_media', texto: vezes > 10 ? `valor mais de dez vezes a média do fornecedor (${brl(media)})` : `valor ${porcento(Math.round((vezes - 1) * 100))} acima da média do fornecedor (${brl(media)})` })
   }
   const abertas = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && !['cancelada', 'recusada', 'paga'].includes(x.etapa))
   if (abertas.some((x) => x.valor === c.valor)) r.push({ tipo: 'duplicidade', texto: 'duplicidade suspeita: mesmo fornecedor e mesmo valor em aberto' })

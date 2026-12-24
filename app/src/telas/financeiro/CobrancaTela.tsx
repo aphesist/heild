@@ -19,6 +19,7 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Nume
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
+import { paraCampo, porcento } from '@/lib/numeros'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
@@ -348,7 +349,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
           max={{ parcelas: fin.politica.acordo_parcelas_max, desconto: fin.politica.acordo_desconto_max }}
           onFechar={() => setModal(null)}
           onPreparar={(parcelas, desconto, primeira, fora) => {
-            cartao('acordo', { tipo: 'acordo', cobranca_id: c.id, parcelas, desconto, primeira }, `Acordo de ${parcelas}×${desconto ? ` com ${desconto}% de desconto` : ''}`, [{ rotulo: 'Total', valor: brl(c.valor * (1 - desconto / 100), true) }, { rotulo: 'Parcelas', valor: `${parcelas} a partir de ${dataCurta(primeira)}` }, { rotulo: 'Política', valor: fora ? 'fora (pede o Administrador)' : 'dentro' }], `Montei a proposta de acordo (FIN-009). ${fora ? 'Ela passa da política, então o cartão é do Administrador.' : 'Está dentro da política.'}`, fora ? 'administrador' : 'gestor', 'cobranca.propor_acordo')
+            cartao('acordo', { tipo: 'acordo', cobranca_id: c.id, parcelas, desconto, primeira }, `Acordo de ${parcelas}×${desconto ? ` com ${porcento(desconto)} de desconto` : ''}`, [{ rotulo: 'Total', valor: brl(c.valor * (1 - desconto / 100), true) }, { rotulo: 'Parcelas', valor: `${parcelas} a partir de ${dataCurta(primeira)}` }, { rotulo: 'Política', valor: fora ? 'fora (pede o Administrador)' : 'dentro' }], `Montei a proposta de acordo (FIN-009). ${fora ? 'Ela passa da política, então o cartão é do Administrador.' : 'Está dentro da política.'}`, fora ? 'administrador' : 'gestor', 'cobranca.propor_acordo')
             setModal(null)
             loja.toast('Proposta de acordo pronta para aprovar (topo da aba).')
           }}
@@ -517,7 +518,7 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
           <span className="tabular-nums">{brl(c.valor, true)}</span>
         </li>
         <li className="flex justify-between">
-          <span>Multa ({fin.politica?.multa}%)</span>
+          <span>Multa ({porcento(fin.politica?.multa)})</span>
           <span className="tabular-nums">{brl(calc.multa, true)}</span>
         </li>
         <li className="flex justify-between">
@@ -547,7 +548,7 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
 
 /** S07-A16 · Pagamento fora do provedor: baixa manual com comprovante. */
 function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () => void; onSalvar: (valor: number, data: string, comprovante: string) => void }) {
-  const [valor, setValor] = useState(String(c.valor).replace('.', ','))
+  const [valor, setValor] = useState(paraCampo(c.valor))
   const [data, setData] = useState(HOJE)
   const [comprovante, setComprovante] = useState<string | null>(null)
   return (
@@ -567,7 +568,7 @@ function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () =>
 }
 
 function Substituir({ c, onFechar, onPreparar }: { c: Cobranca; onFechar: () => void; onPreparar: (valor: number, venc: string, motivo: string) => void }) {
-  const [valor, setValor] = useState(String(c.valor).replace('.', ','))
+  const [valor, setValor] = useState(paraCampo(c.valor))
   const [venc, setVenc] = useState(somarDias(HOJE, 5))
   const [motivo, setMotivo] = useState('')
   return (
@@ -588,9 +589,9 @@ function Acordo({ c, max, onFechar, onPreparar }: { c: Cobranca; max: { parcelas
   const fora = parcelas > max.parcelas || desconto > max.desconto
   const total = c.valor * (1 - desconto / 100)
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${plural(max.parcelas, 'parcela', 'parcelas')} e ${max.desconto}% de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
+    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${plural(max.parcelas, 'parcela', 'parcelas')} e ${porcento(max.desconto)} de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
       <Deslizante rotulo="Parcelas" valor={parcelas} onMudar={setParcelas} min={1} max={12} formatar={(v) => `${v}×`} />
-      <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => `${v}%`} />
+      <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => porcento(v)} />
       <Campo rotulo="Primeira parcela">{(id) => <CampoEscolha id={id} valor={primeira} onMudar={setPrimeira} opcoes={[3, 5, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Nota tom={fora ? 'alerta' : 'neutro'}>
         {parcelas}× {brl(total / parcelas, true)} = {brl(total, true)}

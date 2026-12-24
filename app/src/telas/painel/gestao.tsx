@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import {
   ArrowRightIcon,
   ArrowsClockwiseIcon,
@@ -44,6 +45,7 @@ import type { CtxAba, WidgetsAba } from './tipos'
 import { EscolhaCurta } from './ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { concorda, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Gestão (S04-T02; 03, 6.9): equipe, carteira, permissões, produtividade,
@@ -384,7 +386,7 @@ function Ia({ t }: { t: TamanhoWidget }) {
     <div className="flex h-full flex-col gap-3">
       <div className="flex items-end gap-4">
         <div className="flex flex-col">
-          <span className="font-heading text-3xl font-light tabular-nums">{pct(aprovados)}%</span>
+          <span className="font-heading text-3xl font-light tabular-nums">{porcento(pct(aprovados))}</span>
           <span className="text-muted-foreground text-xs">cartões aprovados sem edição</span>
         </div>
         <div className="flex flex-col">
@@ -394,13 +396,13 @@ function Ia({ t }: { t: TamanhoWidget }) {
       </div>
       {t !== 'M' && (
         <>
-          <div className="flex h-2 overflow-hidden rounded-full" aria-label={`${pct(aprovados)}% aprovados, ${pct(editados)}% editados, ${pct(recusados)}% recusados`}>
+          <div className="flex h-2 overflow-hidden rounded-full" aria-label={`${porcento(pct(aprovados))} aprovados, ${porcento(pct(editados))} editados, ${porcento(pct(recusados))} recusados`}>
             <span className="bg-success h-full" style={{ width: `${pct(aprovados)}%` }} />
             <span className="bg-warning h-full" style={{ width: `${pct(editados)}%` }} />
             <span className="bg-destructive h-full" style={{ width: `${pct(recusados)}%` }} />
           </div>
           <p className="text-muted-foreground text-xs">
-            {pct(aprovados)}% aprovados · {pct(editados)}% editados · {pct(recusados)}% recusados · 318 ações feitas sozinhas · tempo humano médio de aprovação 2 min
+            {porcento(pct(aprovados))} aprovados · {porcento(pct(editados))} editados · {porcento(pct(recusados))} recusados · 318 ações feitas sozinhas · tempo humano médio de aprovação 2 min
           </p>
           {/* Lado a lado só quando os pedidos (cartões altos) não passam muito da lista de uma linha. */}
           <div className={cn('grid items-start gap-3', t === 'XL' && g.promocoes.length * 2 <= g.sozinho.length + 2 && '@3xl:grid-cols-2')}>
@@ -932,7 +934,7 @@ function Pauta() {
           <span className="text-muted-foreground text-xs">Gerada em {diaMes(g.pauta.gerada_em)} pelo Assistente</span>
           {g.pauta.itens.map((i) => (
             <div key={i.titulo}>
-              <span className="font-medium">{i.titulo}</span>
+              <span className="font-medium"><SemQuebra>{i.titulo}</SemQuebra></span>
               <ul className="text-muted-foreground list-disc pl-4 text-xs">
                 {i.linhas.map((l) => (
                   <li key={l}>{l}</li>

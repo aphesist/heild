@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, WarningIcon } from '@phosphor-icons/react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -327,7 +328,7 @@ function ItemCalendario({ t, compacto, cor, nomeSetor, movel, reprogramando, onR
           )}
           {t.atrasada && <WarningIcon className="text-destructive ml-auto size-3 shrink-0" aria-label="atrasada" />}
         </span>
-        {!compacto && <span title={t.titulo} className={cn('text-foreground font-medium text-ellipsis [overflow-wrap:normal]', temDado(t.titulo) ? 'text-pretty' : 'line-clamp-2')}>{t.titulo}</span>}
+        {!compacto && <span title={t.titulo} className={cn('text-foreground font-medium text-ellipsis [overflow-wrap:normal]', temDado(t.titulo) ? 'text-pretty' : 'line-clamp-2')}><SemQuebra>{t.titulo}</SemQuebra></span>}
         {!compacto && t.prazoLegal && t.prazoLegal !== t.prazo && <span className="text-muted-foreground text-xs">prazo legal {t.prazoLegal}</span>}
         {!compacto && t.status !== 'a_fazer' && <span className="text-muted-foreground text-xs">{rotuloStatus[t.status]}</span>}
       </button>

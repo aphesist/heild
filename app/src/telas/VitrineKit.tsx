@@ -17,6 +17,7 @@ import { agora, repos } from '@/nucleo/repositorios'
 import { catalogoServicos, servicos, type Resultado } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { plural } from '@/lib/plural'
+import { SemQuebra } from '@/lib/siglas'
 
 /**
  * Vitrine viva do kit de interação e dos serviços simulados (#/kit). Tudo
@@ -173,7 +174,7 @@ function QuadroTarefas() {
                     <BotaoAcoes acoes={acoes(t)} rotulo={`Ações de ${t.titulo}`} />
                   </div>
                   <p className="text-muted-foreground pl-6 text-xs">
-                    {nomeCliente(t.cliente_id)} · <span className="font-mono">{t.atividade_id}</span>
+                    {nomeCliente(t.cliente_id)} · <span className="font-mono"><SemQuebra>{t.atividade_id}</SemQuebra></span>
                     {t.prazo_interno ? ` · ${t.prazo_interno.slice(8, 10)}/${t.prazo_interno.slice(5, 7)}` : ''}
                   </p>
                 </div>
@@ -309,7 +310,7 @@ function Obrigacoes() {
             <span className="min-w-0 flex-1">
               <span className={cn('block', o.cancelada_em && 'line-through')}>{o.nome}</span>
               <span className="text-muted-foreground block text-xs">
-                <span className="font-mono">{o.atividade_id}</span> · {rotuloSetorCurto[o.gera_tarefa_para_setor as SetorIntegrante] ?? o.gera_tarefa_para_setor} · dia {o.regra_prazo.dia}
+                <span className="font-mono"><SemQuebra>{o.atividade_id}</SemQuebra></span> · {rotuloSetorCurto[o.gera_tarefa_para_setor as SetorIntegrante] ?? o.gera_tarefa_para_setor} · dia {o.regra_prazo.dia}
                 {o.cancelada_motivo ? ` · cancelada: ${o.cancelada_motivo}` : ''}
               </span>
             </span>

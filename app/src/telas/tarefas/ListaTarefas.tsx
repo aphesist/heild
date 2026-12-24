@@ -4,7 +4,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { TextoLinha, temDado } from '@/components/compostos/texto-linha'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
 import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
@@ -245,7 +245,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           <>
         <Celula coluna={colunasTarefas[2]} className="text-muted-foreground text-xs">
           <TextoLinha title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
-            <span className="font-mono">{t.atividade_id}</span> {nomeCurtoAtividade(t.atividade_id)}
+            <span className="font-mono"><SemQuebra>{t.atividade_id}</SemQuebra></span> {nomeCurtoAtividade(t.atividade_id)}
           </TextoLinha>
         </Celula>
         <Celula coluna={colunasTarefas[3]} className={cn('text-xs tabular-nums', atrasadaE(t) ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
@@ -358,9 +358,9 @@ export function PorResponsavel({ tarefas, setor, gere }: { tarefas: TarefaE[]; s
           }}
           render={(t) => (
             <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="bg-card flex w-full cursor-pointer flex-col gap-1 rounded-md border px-2.5 py-2 text-left text-xs">
-              <span className={cn('text-sm', !temDado(t.titulo) && 'line-clamp-2')} title={t.titulo}>{t.titulo}</span>
+              <span className={cn('text-sm', !temDado(t.titulo) && 'line-clamp-2')} title={t.titulo}><SemQuebra>{t.titulo}</SemQuebra></span>
               <span className="text-muted-foreground flex items-center gap-1">
-                <span className="font-mono">{t.atividade_id}</span> · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
+                <span className="font-mono"><SemQuebra>{t.atividade_id}</SemQuebra></span> · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
                 <span className="ml-auto">
                   <StatusE t={t} />
                 </span>

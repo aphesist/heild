@@ -21,6 +21,7 @@ import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
 import { concorda } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S10-T02 · Início (06, 3.2). Blocos vazios somem; sem nada, "tudo em dia"
@@ -156,7 +157,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
             <div key={a.id} className="flex items-center gap-2 text-sm">
               <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block">{a.titulo}</span>
+                <span className="block"><SemQuebra>{a.titulo}</SemQuebra></span>
                 <span className="text-muted-foreground block text-xs">
                   {a.origem}
                   {a.prazo ? ` · até ${a.prazo.slice(0, 5)}` : ''}
@@ -178,8 +179,8 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
             <div key={l.id} className="flex items-center gap-2 text-sm">
               <SealCheckIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block">{l.titulo}</span>
-                <span className="text-muted-foreground block text-xs">{l.itens.reduce((t, i) => t + i.valor, 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })} · preparado pelo escritório</span>
+                <span className="block"><SemQuebra>{l.titulo}</SemQuebra></span>
+                <span className="text-muted-foreground block text-xs">{dinheiro(l.itens.reduce((t, i) => t + i.valor, 0), 0)} · preparado pelo escritório</span>
               </span>
               <Button size="sm" className="rounded-full" onClick={() => ctx.ir('aprovacoes')}>
                 Ver
@@ -288,7 +289,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               <li key={c.id} className="flex gap-2 text-sm">
                 <MegaphoneIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                 <span>
-                  <span className="block font-medium">{c.titulo}</span>
+                  <span className="block font-medium"><SemQuebra>{c.titulo}</SemQuebra></span>
                   <span className="text-muted-foreground block text-xs">{c.texto}</span>
                 </span>
               </li>

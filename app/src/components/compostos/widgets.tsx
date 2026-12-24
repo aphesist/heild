@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao, type Destino } from '@/ambiente/loja'
 import { WarningIcon, ArrowRightIcon, CheckIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react'
@@ -9,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useTamanhoWidget } from '@/components/widgets/widget'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /** Conteúdo de um indicador (KPI): número grande; com espaço, o detalhe em texto. */
 export function ConteudoIndicador({ indicador: i }: { indicador: Indicador }) {
@@ -37,7 +39,7 @@ export function Medidor({ rotulo, valor, total }: { rotulo: string; valor: numbe
         <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{valor}</strong>{' '}
           <span className="text-muted-foreground">
-            de {total} · {pct}%
+            de {total} · {porcento(pct)}
           </span>
         </span>
       </div>
@@ -78,7 +80,7 @@ export function CalendarioSemana({ dias, itens, hoje, colunas = 5 }: { dias: { d
                     {i.atrasada && <WarningIcon className="text-destructive ml-auto size-3 shrink-0" aria-label="atrasada" />}
                   </span>
                   <span className="text-foreground line-clamp-2 font-medium">
-                    {i.titulo}
+                    <SemQuebra>{i.titulo}</SemQuebra>
                     {i.quantidade ? <span className="text-muted-foreground font-normal"> × {i.quantidade}</span> : null}
                   </span>
                 </button>

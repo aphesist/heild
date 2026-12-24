@@ -3,7 +3,7 @@ import { integranteDoSetor } from '@/ambiente/fluxos'
 import type { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { agoraCurto, estadoNotas, mudarNotas, type EstadoNotas } from '@/dados/s02/notas'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Loja = ReturnType<typeof useLoja>
 
@@ -52,7 +52,7 @@ export function aplicarCaptura(clienteId: string, novos: number, origem: 'força
       })
       return { ...e, fluxos, captura: { situacao: e.captura.situacao === 'atencao' ? 'atencao' : 'ok', ultima: agoraCurto(), nsu, motivo: e.captura.situacao === 'atencao' ? e.captura.motivo : undefined }, rodadas: [{ quando: agoraCurto(), novos, nsu, origem, por }, ...e.rodadas].slice(0, 8) }
     },
-    `Captura ${origem} (${nomeCliente(clienteId)}): ${plural(novos, 'documento novo', 'documentos novos')}, NSU ${(estadoNotas(clienteId).captura.nsu + novos).toLocaleString('pt-BR')} (NFE-004)`,
+    `Captura ${origem} (${nomeCliente(clienteId)}): ${plural(novos, 'documento novo', 'documentos novos')}, NSU ${comMilhar(estadoNotas(clienteId).captura.nsu + novos)} (NFE-004)`,
   )
 }
 

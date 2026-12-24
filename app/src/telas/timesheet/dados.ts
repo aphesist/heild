@@ -12,6 +12,7 @@ import { agora } from '@/nucleo/repositorios/repositorio'
 import { ID_ANDRADE } from '@/nucleo/semente'
 import { sementeS06 } from '@/nucleo/semente/s06'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 export type PapelTs = 'colaborador' | 'gestor' | 'admin'
 export type PacoteFiltro = 'todos' | PacoteTimesheet
@@ -123,9 +124,9 @@ export interface LinhaRent {
   horasExtra?: number
 }
 
-export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
-/** Porcentagem inteira; acima de mil, só a ordem de grandeza, como no Financeiro. */
-export const pctTxt = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${Math.round(v)}%`.replace('-', '−'))
+export const brl = (v: number) => dinheiro(v, 0)
+/** Porcentagem inteira, com o teto de `porcento`. */
+export const pctTxt = (v: number) => porcento(v, 0)
 
 /* ---------- Hook principal ---------- */
 

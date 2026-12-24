@@ -30,7 +30,8 @@ import { servicos } from '@/servicos'
 import { Ficha } from '../config/comum-s09'
 import { MolduraTelaCheia } from '../config/telas-cheias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { comArtigo, concorda, plural, semPlural } from '@/lib/plural'
+import { comArtigo, comMilhar, concorda, plural, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 type Aba = 'achados' | 'clientes' | 'estrutura' | 'padroes' | 'orgaos' | 'dicionario'
 
@@ -131,7 +132,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
             ) : fase === 'lendo' ? (
               <div className="flex w-full flex-col gap-2" role="status">
                 <span className="text-sm">
-                  Lendo a lista… {progresso.lidas.toLocaleString('pt-BR')} de {plural(progresso.total, 'item', 'itens')}
+                  Lendo a lista… {comMilhar(progresso.lidas)} de {plural(progresso.total, 'item', 'itens')}
                 </span>
                 <span className="bg-sunken h-2 w-full overflow-hidden rounded-full">
                   <span className="bg-foreground/70 block h-full rounded-full transition-[width]" style={{ width: `${(progresso.lidas / progresso.total) * 100}%` }} />
@@ -311,7 +312,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                         <span key={j} className="flex flex-col gap-0.5 text-xs">
                           <span className="flex justify-between gap-2">
                             <code>{j}</code>
-                            <span className="tabular-nums">{pct}%</span>
+                            <span className="tabular-nums">{porcento(pct)}</span>
                           </span>
                           <span className="bg-sunken h-1.5 overflow-hidden rounded-full">
                             <span className="bg-foreground/60 block h-full rounded-full" style={{ width: `${pct}%` }} />

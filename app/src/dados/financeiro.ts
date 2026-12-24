@@ -4,6 +4,7 @@
  * Rentabilidade do Timesheet; o resto da carteira entra agregado.
  */
 
+import { dinheiro } from '@/lib/numeros'
 export type FormaPagamento = 'boleto' | 'pix' | 'pix_automatico' | 'debito'
 export const rotuloForma: Record<FormaPagamento, string> = { boleto: 'Boleto', pix: 'Pix', pix_automatico: 'Pix Automático', debito: 'Débito' }
 
@@ -705,7 +706,7 @@ export function faturasDoCenario(cenario: 'contabil_bpo' | 'bpo_puro'): Fatura[]
         nfse: 'emitida',
         ...(vencida ? { diasAtraso: 2, etapaRegua: 'D+3 cordial amanhã' } : {}),
         ...(!vencida && i % 2 ? { pagaEm: '16/11' } : {}),
-        historico: [{ quando: '01/11 06:10', texto: `Cobrança gerada: BPO financeiro ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }],
+        historico: [{ quando: '01/11 06:10', texto: `Cobrança gerada: BPO financeiro ${dinheiro(valor)}` }],
       } satisfies Fatura
     })
 }

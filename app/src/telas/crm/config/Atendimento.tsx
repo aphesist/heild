@@ -7,7 +7,7 @@ import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interru
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
 import { useHorarioEscritorio } from '../numero-unico/horario'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** "seg a sex" quando os dias são seguidos; senão, a lista. */
 const resumoDias = (d: string[]) => {
@@ -169,7 +169,7 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
   )
 }
 
-const fmtMin = (m: number) => (m < 60 ? `${m} min` : `${m / 60} h`)
+const fmtMin = (m: number) => (m < 60 ? `${comMilhar(m)} min` : `${comMilhar(m / 60)} h`)
 
 const fmtDias = (d: number) => `${plural(d, 'dia útil', 'dias úteis')}`
 const validarEtiqueta = (v: string) => (!v.startsWith('Etiqueta #') || v.trim().length < 11 ? 'Comece com “Etiqueta #” e o nome da etiqueta.' : null)

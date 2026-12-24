@@ -1,4 +1,5 @@
 import { ErroServico, type Resultado } from './tipos'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Motor das respostas simuladas: espera uma latência plausível (a tela
@@ -51,4 +52,4 @@ export const ficticio = {
   id: (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
 }
 
-export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+export const brl = (v: number) => dinheiro(v)

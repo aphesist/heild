@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { useNumeroInteiro } from '@/hooks/useNumeroInteiro'
-import { type Legenda, type Unidade, type ValorComLegenda, comMilhar, legendaDe, unidadeDe } from '@/lib/plural'
+import { comMilhar, type Legenda, legendaDe, type Unidade, unidadeDe, type ValorComLegenda } from '@/lib/plural'
 import { cn } from '@/lib/utils'
 
 /** Caixa padrão de bloco de tela (mesma camada dos widgets: superfície sobre o fundo). */
@@ -81,10 +81,10 @@ export function BarraUso({ rotulo, usado, total, unidade }: { rotulo: string; us
       <div className="flex flex-wrap justify-between gap-x-3 text-sm">
         <span className="min-w-0">{semQuebrarCodigo(rotulo)}</span>
         <span className="whitespace-nowrap tabular-nums">
-          {usado.toLocaleString('pt-BR')}
+          {comMilhar(usado)}
           {unidadeDe(usado, unidade)}{' '}
           <span className="text-muted-foreground">
-            de {total.toLocaleString('pt-BR')}
+            de {comMilhar(total)}
             {unidadeDe(total, unidade)}
           </span>
         </span>

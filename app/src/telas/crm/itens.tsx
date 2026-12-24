@@ -100,7 +100,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
           <span className="text-muted-foreground ml-auto text-xs">cartão · {item.hora}</span>
         </div>
         <div>
-          <div className="text-sm font-medium">{item.titulo}</div>
+          <div className="text-sm font-medium"><SemQuebra>{item.titulo}</SemQuebra></div>
           <p className="text-muted-foreground text-xs">{item.detalhe}</p>
         </div>
         {item.ao_cliente && !item.decidido && <OQueClienteRecebe envio={item.ao_cliente} />}

@@ -22,6 +22,7 @@ import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { comArtigo, plural, faltam } from '@/lib/plural'
+import { decimal, dinheiro, porcento } from '@/lib/numeros'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -385,7 +386,7 @@ function GerarRelatorio({ nome, onFechar, onGerar }: { nome: string; onFechar: (
 export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: number; teto: number; rotulo: string; semAviso?: boolean }) {
   const pct = Math.round((usado / teto) * 100)
   const perto = pct >= 80
-  const fmt = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+  const fmt = (n: number) => dinheiro(n, 0)
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
@@ -393,7 +394,7 @@ export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: num
         <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{fmt(usado)}</strong>{' '}
           <span className="text-muted-foreground">
-            de {fmt(teto)} · {pct}%
+            de {fmt(teto)} · {porcento(pct)}
           </span>
         </span>
       </div>
@@ -445,7 +446,7 @@ export function Confianca({ valor }: { valor: number }) {
         <span className="bg-sunken h-1.5 w-12 overflow-hidden rounded-full" aria-hidden>
           <span className="block h-full rounded-full" style={{ width: `${valor * 100}%`, background: baixa ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 60%, transparent)' }} />
         </span>
-        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{valor.toFixed(2).replace('.', ',')}</span>
+        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{decimal(valor, 2)}</span>
       </span>
     </Tooltip>
   )

@@ -24,6 +24,7 @@ import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { comMilhar, concorda, faltam, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 const rotuloModoContato: Record<Subinquilino['modo_contato'], string> = { invisivel: 'invisível (o cliente final não vê o BPO)', marca: 'com a marca do contratante', direto: 'direto (o BPO fala em nome próprio)' }
@@ -93,7 +94,7 @@ function SemContratantes() {
   )
 }
 
-const slaTexto = (c: ContratanteVista) => (c.situacao === 'entrada' && !c.fila.length ? '—' : `${c.sla_mes}%`)
+const slaTexto = (c: ContratanteVista) => (c.situacao === 'entrada' && !c.fila.length ? '—' : porcento(c.sla_mes))
 const margemTexto = (c: ContratanteVista) => (c.honorario_mes > 0 ? pct(c.margem) : '—')
 const rotuloSituacao: Record<Subinquilino['situacao'], string> = { ativo: 'ativo', entrada: 'em entrada', saida: 'em saída' }
 
@@ -117,7 +118,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Numero valor={contratantes.length} rotulo={['contratante', 'contratantes']} detalhe={`${contratantes.filter((c) => c.situacao === 'entrada').length} em entrada · ${contratantes.filter((c) => c.situacao === 'saida').length} em saída`} />
           <Numero valor={empresas} rotulo={['empresa atendida', 'empresas atendidas']} detalhe="clientes finais nos departamentos contratados" />
-          <Numero valor={`${sla}%`} rotulo="SLA do mês" />
+          <Numero valor={porcento(sla)} rotulo="SLA do mês" />
           <Numero valor={contratantes.reduce((s, c) => s + c.emRisco, 0)} rotulo={['item em risco', 'itens em risco']} detalhe="bola conosco, prazo até amanhã" />
         </div>
       </Caixa>
@@ -409,7 +410,7 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
       {c.situacao === 'saida' && <PassosContratante c={c} tipo="saida" />}
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Numero valor={slaTexto(c)} rotulo="SLA do mês" detalhe={`meta do contrato: ${c.contrato.sla_h} h`} />
+          <Numero valor={slaTexto(c)} rotulo="SLA do mês" detalhe={`meta do contrato: ${comMilhar(c.contrato.sla_h)} h`} />
           <Numero valor={c.bolaBpo} rotulo={semPlural('com o BPO')} detalhe={`${c.emRisco} em risco`} />
           <Numero valor={c.bolaContratante} rotulo={semPlural('com o contratante ou o cliente final')} detalhe="SLA pausado" />
           <Numero valor={revisoes.length} rotulo={['revisão do responsável técnico', 'revisões do responsável técnico']} detalhe={c.transferencia === 'parcial' ? 'transferência parcial: o RT revisa' : 'transferência total'} />
@@ -868,7 +869,7 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
           const atrasados = c.fila.filter((f) => f.bola === 'bpo' && diasAte(f.prazo) < 0).length
           return (
             <Caixa key={c.id}>
-              <TituloBloco descricao={`SLA ${slaTexto(c)} · contrato ${c.contrato.sla_h} h`}>{c.nome}</TituloBloco>
+              <TituloBloco descricao={`SLA ${slaTexto(c)} · contrato ${comMilhar(c.contrato.sla_h)} h`}>{c.nome}</TituloBloco>
               <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
                 <li>do lado do contratante: {plural(foraBpo, 'item', 'itens')} com a bola fora (SLA pausado)</li>
                 <li>do BPO: {atrasados ? `${plural(atrasados, 'item', 'itens')} depois do prazo do contrato` : 'nenhum item atrasado'}</li>
@@ -957,7 +958,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
               <li key={i.unidade} className="flex gap-2">
                 <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
                 {/* plural: linha de extrato: a unidade é o nome da linha, e o preço é outra coluna */}
-                <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+                <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
                 <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
               </li>
             ))}
@@ -1042,7 +1043,7 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
                   <ul className="text-muted-foreground grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3" aria-label={`Margem de ${c.nome} por departamento`}>
                     {margemPorDepto(c).map((d) => (
                       <li key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {d.horas.toLocaleString('pt-BR')} h · {brl(d.honorario)}
+                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {comMilhar(d.horas)} h · {brl(d.honorario)}
                       </li>
                     ))}
                   </ul>
@@ -1214,7 +1215,7 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
                   />
                 </Propriedade>
                 <Propriedade rotulo="SLA">
-                  <ValorEditavel rotulo="SLA por pedido completo" valor={c.contrato.sla_h} config={{ tipo: 'numero', min: 1, max: 720, unidade: 'h' }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { sla_h: n } }, `SLA de ${n} h`)} /> por pedido completo
+                  <ValorEditavel rotulo="SLA por pedido completo" valor={c.contrato.sla_h} config={{ tipo: 'numero', min: 1, max: 720, unidade: 'h' }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { sla_h: n } }, `SLA de ${comMilhar(n)} h`)} /> por pedido completo
                 </Propriedade>
                 <Propriedade rotulo="Preço">
                   <ValorEditavel rotulo="Preço por empresa ativa" valor={c.contrato.preco_empresa} config={{ tipo: 'dinheiro', min: 1 }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { preco_empresa: n } }, `${brl(n)} por empresa ativa`)} /> por empresa ativa

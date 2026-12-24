@@ -16,6 +16,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { abasInternas, modulosLaterais, type IdModulo } from '../modulos'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha } from './comum-s09'
+import { comMilhar } from '@/lib/plural'
 
 /** Pessoas na matriz antes do "Ver todas". */
 const TETO_PESSOAS = 15
@@ -192,7 +193,7 @@ export function PermissoesTela() {
           )}
           {matriz.length > TETO_PESSOAS && (
             <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setTodas(!todas)}>
-              {todas ? 'Mostrar menos' : `Ver todas (${matriz.length.toLocaleString('pt-BR')})`}
+              {todas ? 'Mostrar menos' : `Ver todas (${comMilhar(matriz.length)})`}
             </Button>
           )}
           <p className="text-muted-foreground flex items-start gap-1.5 text-xs">

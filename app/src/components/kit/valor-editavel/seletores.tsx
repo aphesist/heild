@@ -10,6 +10,7 @@ import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
 import { SeletorCor } from './seletor-cor'
 import { SeletorHora } from './seletor-hora'
 import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, PropsSeletor } from './tipos'
+import { decimal, porcento } from '@/lib/numeros'
 
 /**
  * Os seletores do ValorEditavel, um por tipo de dado. Todos recebem o valor
@@ -209,7 +210,7 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const c = config as Extract<ConfigValor, { tipo: 'numero' | 'dinheiro' }>
   const dinheiro = c.tipo === 'dinheiro'
   const passo = c.tipo === 'numero' ? (c.passo ?? 1) : 1
-  const fmt = (n: number) => (dinheiro ? n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(n))
+  const fmt = (n: number) => (dinheiro ? decimal(n, 2) : String(n))
   const [texto, setTexto] = useState(typeof valor === 'number' ? fmt(valor) : '')
   const [erro, setErro] = useState<string | null>(null)
   const ler = (t: string) => Number(t.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, ''))
@@ -412,7 +413,7 @@ function SeletorPlano({ config, valor, rotulo, aplicar }: PropsSeletor) {
           role="slider"
           tabIndex={0}
           aria-label={rotulo}
-          aria-valuetext={`${Math.round(p.x * 100)}% ${c.eixoX[1]}, ${Math.round(p.y * 100)}% ${c.eixoY[1]}`}
+          aria-valuetext={`${porcento(Math.round(p.x * 100))} ${c.eixoX[1]}, ${porcento(Math.round(p.y * 100))} ${c.eixoY[1]}`}
           onKeyDown={teclas}
           onPointerDown={(e) => {
             ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)

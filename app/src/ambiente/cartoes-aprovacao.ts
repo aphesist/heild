@@ -3,7 +3,7 @@ import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { CartaoAprovacao, Cliente } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * Cartões de aprovação vistos fora do chat (central de aprovações, fase 6).
@@ -75,7 +75,7 @@ function textoDe(k: string, v: unknown): string | null {
   if (v === null || v === undefined || v === '') return null
   if (k === 'setor' && typeof v === 'string') return rotuloSetorCurto[v as SetorIntegrante] ?? v
   if (typeof v === 'string') return v
-  if (typeof v === 'number') return v.toLocaleString('pt-BR')
+  if (typeof v === 'number') return `${comMilhar(v)}`
   if (typeof v === 'boolean') return v ? 'sim' : 'não'
   if (Array.isArray(v) && v.every((x) => ['string', 'number'].includes(typeof x))) {
     if (!v.length) return null
@@ -154,7 +154,7 @@ export function expiraDaLinha(c: CartaoAprovacao, agora = Date.now()): string | 
   if (Number.isNaN(ms)) return undefined
   if (ms <= 0) return 'expira hoje'
   const h = Math.round(ms / 36e5)
-  return h < 24 ? `expira em ${Math.max(1, h)} h` : `expira em ${plural(Math.round(h / 24), 'dia', 'dias')}`
+  return h < 24 ? `expira em ${comMilhar(Math.max(1, h))} h` : `expira em ${plural(Math.round(h / 24), 'dia', 'dias')}`
 }
 
 /* ---------- Quem decide ---------- */

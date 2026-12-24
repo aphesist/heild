@@ -1,6 +1,7 @@
 import type { Icon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
-import { unidadeDe, type Unidade } from '@/lib/plural'
+import { comMilhar, type Unidade, unidadeDe } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Tipos do ValorEditavel (fase 6, PADRAO_DE_INTERFACE.md): o valor aparece no
@@ -68,7 +69,7 @@ export interface PropsSeletor {
   aplicar: (v: QualquerValor, fechar?: boolean) => void
 }
 
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (n: number) => dinheiro(n)
 const ddmmaaaa = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
 
 /** O texto que o valor mostra no lugar (e que o leitor de tela lê). */
@@ -90,7 +91,7 @@ export function textoDoValor(config: ConfigValor, valor: QualquerValor | null | 
       return `${a}–${b}${unidadeDe(b, config.unidade)}`
     }
     case 'numero':
-      return `${(valor as number).toLocaleString('pt-BR')}${unidadeDe(valor as number, config.unidade)}`
+      return `${comMilhar(valor as number)}${unidadeDe(valor as number, config.unidade)}`
     case 'dinheiro':
       return brl(valor as number)
     case 'data':

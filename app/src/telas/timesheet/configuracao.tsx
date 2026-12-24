@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../painel/ajustes'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
 import { comMilhar, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
 function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
@@ -362,7 +363,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
     <GavetaAjustes largura="lg" onFechar={onFechar} titulo="Configurações do Timesheet" descricao="Valem para o escritório inteiro. Clique num valor sublinhado para mudar; grava na hora e vira evento.">
       <GrupoAjustes titulo="Registro do tempo">
         <Ajuste rotulo="Modo de espera sem ação" ajuda="Vale só no Painel com cliente e no CRM, onde o tempo é registrado sozinho; não desloga. Curto demais corta o tempo de quem está no core; longo demais conta tempo parado. De 2 a 5.">
-          <ValorEditavel rotulo="Modo de espera" valor={ts.escritorio?.inatividade_min ?? 3} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} onMudar={(v) => gravar(`modo de espera em ${v} min`, {}, v)} />
+          <ValorEditavel rotulo="Modo de espera" valor={ts.escritorio?.inatividade_min ?? 3} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} onMudar={(v) => gravar(`modo de espera em ${comMilhar(v)} min`, {}, v)} />
         </Ajuste>
         <Ajuste rotulo="Itens de confirmação por dia" ajuda="Acima disso vira apontamento manual com outro nome. O resto fica como sem classificação. De 4 a 12.">
           <ValorEditavel rotulo="Itens de confirmação por dia" valor={c.itens_dia} config={{ tipo: 'numero', min: 4, max: 12 }} formatar={(v) => `até ${v}`} onMudar={(v) => gravar(`até ${plural(v, 'item', 'itens')} de confirmação por dia`, { itens_dia: v })} />
@@ -389,7 +390,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
           />
         </Ajuste>
         <Ajuste rotulo="Meta de cobertura automática" ajuda="Alterdata com extensão: 80%; Domínio sem API: 70%; Contmatic: 60% (05, 11.1).">
-          <ValorEditavel rotulo="Meta de cobertura automática" valor={c.meta_cobertura} config={{ tipo: 'numero', min: 50, max: 95, passo: 5, unidade: '%' }} formatar={(v) => `${v}%`} onMudar={(v) => gravar(`meta de cobertura em ${v}%`, { meta_cobertura: v })} />
+          <ValorEditavel rotulo="Meta de cobertura automática" valor={c.meta_cobertura} config={{ tipo: 'numero', min: 50, max: 95, passo: 5, unidade: '%' }} formatar={(v) => porcento(v)} onMudar={(v) => gravar(`meta de cobertura em ${porcento(v)}`, { meta_cobertura: v })} />
         </Ajuste>
         <Ajuste rotulo="Valor-hora de cobrança (Jurídico)" ajuda="Distinto do custo-hora: é o preço da hora na pré-fatura. O advogado e o Gestor veem; o custo-hora continua só do Administrador.">
           <ValorEditavel rotulo="Valor-hora de cobrança" valor={c.valor_hora_cobranca} config={{ tipo: 'dinheiro', min: 0 }} onMudar={(v) => gravar(`valor-hora de cobrança em ${brl(v)}`, { valor_hora_cobranca: v })} />
@@ -429,7 +430,7 @@ function TemposPadraoEditor({ lista, onMudar }: { lista: Tempos; onMudar: (oQue:
               onMudar={(v) => muda(t, { atividade_id: v || null }, `atividade de “${t.nome}”`)}
             />
           </div>
-          <ValorEditavel className="tabular-nums" rotulo={`Minutos do tempo padrão ${i + 1}`} valor={t.minutos} config={{ tipo: 'numero', min: 1, max: 480, passo: 5, unidade: 'min' }} onMudar={(v) => muda(t, { minutos: v }, `“${t.nome}” em ${v} min`)} />
+          <ValorEditavel className="tabular-nums" rotulo={`Minutos do tempo padrão ${i + 1}`} valor={t.minutos} config={{ tipo: 'numero', min: 1, max: 480, passo: 5, unidade: 'min' }} onMudar={(v) => muda(t, { minutos: v }, `“${t.nome}” em ${comMilhar(v)} min`)} />
           <Button type="button" size="icon-sm" variant="ghost" className="-my-1.5 rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => tirar(t)}>
             <XIcon />
           </Button>

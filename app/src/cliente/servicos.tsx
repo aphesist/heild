@@ -17,8 +17,9 @@ import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
+import { dinheiro, paraCampo, porcento, variacao } from '@/lib/numeros'
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (v: number) => dinheiro(v)
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
 
 /** Estado do serviço nesta empresa (ficha do cliente, editável pelo escritório). */
@@ -197,7 +198,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         }
         loja.mensagemTime('i-notas', {
           autor: { tipo: 'integrante', setor: 'notas' },
-          texto: `${ctx.contato.nome} emitiu pelo app a NFS-e ${numero} da ${ctx.clienteNome}: ${brl(v)} para ${tomador} (${sv.codigo}, ISS ${sv.iss}%)${substitui ? `, substituindo a ${substitui}` : ''}. Já entrou na apuração de 11/2026.`,
+          texto: `${ctx.contato.nome} emitiu pelo app a NFS-e ${numero} da ${ctx.clienteNome}: ${brl(v)} para ${tomador} (${sv.codigo}, ISS ${porcento(sv.iss)})${substitui ? `, substituindo a ${substitui}` : ''}. Já entrou na apuração de 11/2026.`,
         })
         loja.avisar({ para: [resp], tipo: 'cliente', setor: 'notas', titulo: `NFS-e ${numero} emitida pelo app`, detalhe: `${ctx.clienteNome} · ${brl(v)} · ${tomador}`, destino: { modulo: 'inicio', aba: 'time', integrante: 'i-notas' } })
         registrar(`Emitiu a NFS-e ${numero} de ${brl(v)} para ${tomador}`)
@@ -235,7 +236,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         <input aria-label="Valor" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor (R$)" className={campo} />
         <input aria-label="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Descrição na nota (opcional)" className={campo} />
         <p className="text-muted-foreground flex items-start gap-1 text-xs">
-          <LockSimpleIcon className="mt-0.5 size-3 shrink-0" /> Travado pelo escritório: {sv.codigo}, ISS {sv.iss}%{v ? ` (${brl((v * sv.iss) / 100)})` : ''}, retenções e IBS/CBS pela regra do cadastro. Emite com o {cert}.
+          <LockSimpleIcon className="mt-0.5 size-3 shrink-0" /> Travado pelo escritório: {sv.codigo}, ISS {porcento(sv.iss)}{v ? ` (${brl((v * sv.iss) / 100)})` : ''}, retenções e IBS/CBS pela regra do cadastro. Emite com o {cert}.
         </p>
         {erro && <EstadoErro titulo="O emissor não respondeu" descricao={erro} onTentar={() => setErro(null)} />}
         {!conferir ? (
@@ -285,7 +286,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
                     onClick={() => {
                       setSubstitui(n.numero)
                       setTomador(cad.tomadores.find((t) => t.nome === n.tomador)?.nome ?? cad.tomadores[0].nome)
-                      setValor(String(n.valor).replace('.', ','))
+                      setValor(paraCampo(n.valor))
                       setConferir(false)
                     }}
                   >
@@ -420,7 +421,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
               {parcial}
               {escrevendo?.id !== m.id && m.cartao && (
                 <span className="bg-sunken mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-2 text-xs">
-                  <span className="font-medium">{m.cartao.titulo}</span>
+                  <span className="font-medium"><SemQuebra>{m.cartao.titulo}</SemQuebra></span>
                   {m.cartao.linhas.map(([r, v]) => (
                     <span key={r} className="flex gap-2">
                       <span className="text-muted-foreground min-w-0 flex-1">{r}</span>
@@ -530,8 +531,8 @@ function PainelSocio({ ctx }: { ctx: Ctx }) {
       <div className="grid grid-cols-2 gap-2">
         {(
           [
-            ['Faturamento 10/2026', brl(p.faturamento), `${varia >= 0 ? '+' : ''}${varia.toFixed(1).replace('.', ',')}% sobre setembro`],
-            ['Impostos do mês', brl(p.impostos), `${((p.impostos / p.faturamento) * 100).toFixed(1).replace('.', ',')}% do faturamento`],
+            ['Faturamento 10/2026', brl(p.faturamento), `${variacao(varia, 1, 1)} sobre setembro`],
+            ['Impostos do mês', brl(p.impostos), `${porcento((p.impostos / p.faturamento) * 100, 1, 1)} do faturamento`],
             ['Folha', brl(p.folha), 'salários e encargos'],
             ['Resultado', brl(p.resultado), 'antes do pró-labore'],
           ] as const

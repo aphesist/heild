@@ -24,6 +24,8 @@ import { textoCaptura, usePedirBpo } from './integrantes'
 import { explicarAudit, usePedirS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, slaPadrao, type SlaTermos } from './perfil-s08a'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { comMilhar } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /** Passos da implantação (10, 3.3); a lista mora em `ImplantacaoBpo.tsx` (S08a). */
 export const passosOnboarding = passosImplantacao
@@ -268,7 +270,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                   <Propriedade rotulo="A pagar em aberto">{`${plural(e.contas.filter(contaAberta).length, 'conta', 'contas')} · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
                   <Propriedade rotulo="Lotes com o cliente">{e.lotesAbertos.length ? e.lotesAbertos.map((l) => `${brl(l.total)} (expira ${quando(l.expira_em.slice(0, 10))})`).join(' · ') : 'nenhum'}</Propriedade>
                   <Propriedade rotulo="Fila">{`${plural(e.fila.length, 'item', 'itens')} · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
-                  <Propriedade rotulo="SLA do mês">{`${perfil.sla.mes}% (meta ${perfil.sla.meta}%)`}</Propriedade>
+                  <Propriedade rotulo="SLA do mês">{`${porcento(perfil.sla.mes)} (meta ${porcento(perfil.sla.meta)})`}</Propriedade>
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" className="rounded-full" onClick={() => (onFechar(), onIr(clienteId, 'aprovacoes'))}>
@@ -348,9 +350,9 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                 <ValorEditavel rotulo="Caixa mínimo" valor={perfil.caixa_minimo} config={{ tipo: 'dinheiro', min: 0 }} formatar={brl} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`caixa mínimo: ${brl(n)}`, () => ({ caixa_minimo: n }))} />
               </Propriedade>
               <Propriedade rotulo="SLA">
-                meta <ValorEditavel rotulo="Meta de SLA" valor={perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => `${n}%`} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`meta de SLA: ${n}%`, (p) => ({ sla: { ...p.sla, meta: n } }))} /> no prazo · conta capturada em{' '}
-                <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conta capturada em ${n} h`, undefined, { captura_h: n })} /> · lote{' '}
-                <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_h_antes} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: lote ${n} h antes do vencimento`, undefined, { lote_h_antes: n })} /> antes do vencimento · conciliação até o dia{' '}
+                meta <ValorEditavel rotulo="Meta de SLA" valor={perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => porcento(n)} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`meta de SLA: ${porcento(n)}`, (p) => ({ sla: { ...p.sla, meta: n } }))} /> no prazo · conta capturada em{' '}
+                <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conta capturada em ${comMilhar(n)} h`, undefined, { captura_h: n })} /> · lote{' '}
+                <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_h_antes} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: lote ${comMilhar(n)} h antes do vencimento`, undefined, { lote_h_antes: n })} /> antes do vencimento · conciliação até o dia{' '}
                 <ValorEditavel rotulo="Conciliação até o dia" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conciliação até o dia ${n}`, undefined, { conciliacao_dia: n })} /> · relatório até o dia{' '}
                 <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: relatório até o dia ${n}`, undefined, { relatorio_dia: n })} />
               </Propriedade>

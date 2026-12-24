@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type PointerSensorOptions, type UniqueIdentifier } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { ArrowCounterClockwiseIcon, ArrowDownIcon, ArrowsOutSimpleIcon, ArrowUpIcon, CheckIcon, DotsSixIcon, DotsThreeIcon, EyeSlashIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react'
@@ -466,7 +467,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
                 <li key={d.id} className="bg-surface shadow-cartao rounded-cartao flex flex-col gap-2 p-3">
                   <div className="flex items-center gap-2">
                     {Icone && <Icone className="text-muted-foreground size-5" aria-hidden />}
-                    <span className="flex-1 text-sm font-medium">{d.titulo}</span>
+                    <span className="flex-1 text-sm font-medium"><SemQuebra>{d.titulo}</SemQuebra></span>
                   </div>
                   <p className="text-muted-foreground text-xs">{d.descricao}</p>
                   <div className="flex flex-wrap gap-1.5">
@@ -574,7 +575,7 @@ function ItemSortavel({
         </button>
       }
     >
-      <RotuloMenu>{def.titulo}</RotuloMenu>
+      <RotuloMenu><SemQuebra>{def.titulo}</SemQuebra></RotuloMenu>
       <ItemMenu icone={<ArrowUpIcon />} desabilitado={primeiro} onClick={() => onMover(-1)}>
         Mover para antes
       </ItemMenu>

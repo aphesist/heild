@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BrainIcon, CheckCircleIcon, LockSimpleIcon, TrashIcon, WarningIcon, XCircleIcon, MinusCircleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useJobs, type ResultadoJob } from '@/ambiente/jobs-s01'
@@ -16,6 +17,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /*
  * Gavetas do integrante no Time (S01-A29 a A32; 02, 5, 6.4, 7.1 e 11.2; 01, 9).
@@ -264,7 +266,7 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
           />
         </Ajuste>
         <Ajuste rotulo="Teto de uso por dia" ajuda="Passou, ele espera a próxima janela (o chat continua).">
-          <ValorEditavel rotulo="Teto de uso por dia" valor={c.limiteDia} desabilitado={celular} config={{ tipo: 'numero', min: 10, max: 100, passo: 10, unidade: '%' }} formatar={(v) => `${v}% do seu limite`} onMudar={(v) => mudar(`teto de ${v}% por dia`, { limiteDia: v })} />
+          <ValorEditavel rotulo="Teto de uso por dia" valor={c.limiteDia} desabilitado={celular} config={{ tipo: 'numero', min: 10, max: 100, passo: 10, unidade: '%' }} formatar={(v) => `${porcento(v)} do seu limite`} onMudar={(v) => mudar(`teto de ${porcento(v)} por dia`, { limiteDia: v })} />
         </Ajuste>
       </GrupoAjustes>
       <section className="flex flex-col gap-2">
@@ -329,14 +331,14 @@ export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integ
               <div className="flex items-start gap-3">
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                    {j.titulo}
+                    <SemQuebra>{j.titulo}</SemQuebra>
                     <Badge variant="outline">{j.tipo === 'agendado' ? 'agendado' : 'gatilho'}</Badge>
                     {j.sugerido && !j.ativo && <Badge variant="destaque">sugerido</Badge>}
                   </span>
                   <span className="text-muted-foreground block text-xs">{j.regra}</span>
                   <span className="text-muted-foreground block text-xs">
                     {j.quando}
-                    {veCusto && ` · custo estimado R$ ${j.custo.toFixed(2).replace('.', ',')} por execução`}
+                    {veCusto && ` · custo estimado ${dinheiro(j.custo)} por execução`}
                   </span>
                 </span>
                 <Interruptor

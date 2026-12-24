@@ -576,7 +576,7 @@ function Processos({ t }: { t: TamanhoWidget }) {
               <button type="button" onClick={() => setAberto(p)} className={cn('flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-2 text-left', p.situacao === 'exigencia' ? 'bg-warning/10' : 'bg-raised hover:bg-sunken')}>
                 <IconeSituacao s={p.situacao === 'concluido' ? 'ok' : p.situacao === 'exigencia' ? 'atencao' : 'neutro'} className="mt-0.5" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm">{p.titulo}</span>
+                  <span className="block text-sm"><SemQuebra>{p.titulo}</SemQuebra></span>
                   <span className="text-muted-foreground block text-xs">
                     {p.orgao} · {p.etapa}
                     {p.prazo ? ` · ${p.prazo}` : ''} · {feitos}/{plural(p.checklist.length, 'passo', 'passos')}
@@ -1044,7 +1044,9 @@ function AcessosCarteira() {
         <tr key={a.id}>
           <td className="py-1.5 pr-2">{nome(a.cliente_id)}</td>
           <td className="text-muted-foreground py-1.5 pr-2">
-            {a.orgao} · {a.servico}
+            <SemQuebra>
+              {a.orgao} · {a.servico}
+            </SemQuebra>
           </td>
           <td className="py-1.5 pr-2 text-right tabular-nums">{a.pedida_em ? `${plural(diasEntre(a.pedida_em, HOJE_DEMO), 'dia', 'dias')}` : '—'}</td>
           <td className="py-1.5 text-right tabular-nums">{a.cobrancas ?? 0}</td>

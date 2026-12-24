@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { BotaoLimpar, classeItem, moverNaGrade } from './comum'
 import type { ConfigValor, PropsSeletor } from './tipos'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /** Matiz de 0 a 359; saturação e brilho de 0 a 1. */
 interface Hsv {
@@ -41,7 +42,7 @@ function hexDe({ h, s, v }: Hsv): string {
 export const Amostra = ({ cor, className }: { cor: string; className?: string }) => <span className={cn('shadow-contorno inline-block size-5 shrink-0 rounded-full', className)} style={{ background: cor }} aria-hidden />
 
 const limitar = (n: number) => Math.max(0, Math.min(1, n))
-const pct = (n: number) => `${Math.round(n * 100)}%`
+const pct = (n: number) => porcento(Math.round(n * 100))
 
 /** Qualquer cor: área de saturação e brilho, faixa de matiz e o código. Tudo anda também pelo teclado. */
 function CorLivre({ valor, rotulo, aplicar, limpar, focar }: { valor: string | null; rotulo: string; aplicar: PropsSeletor['aplicar']; limpar?: string; focar: boolean }) {

@@ -14,6 +14,8 @@ import { Caixa, CabecalhoTs, TimesheetVazio } from './comum'
 import { pendentesDe, useTimesheet, type PapelTs } from './dados'
 import { Pergunta } from './graficos'
 import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
+import { SemQuebra } from '@/lib/siglas'
 
 const primeiroNome = (n: string) => n.split(' ').slice(0, 2).join(' ').replace(/ (Ltda|ME|S\.A\.|Eireli)$/, '')
 
@@ -54,7 +56,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const noDia = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= i.dia).length
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
   const expirados = resolvidos.filter((i) => i.situacao === 'expirado')
-  const pct = (n: number) => (resolvidos.length ? `${Math.round((n / resolvidos.length) * 100)}%` : '—')
+  const pct = (n: number) => (resolvidos.length ? porcento(Math.round((n / resolvidos.length) * 100)) : '—')
 
   if (ts.vazio) return <TimesheetVazio />
 
@@ -154,8 +156,11 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                     <div className="flex flex-col gap-1.5 text-sm">
                       <span className="wrap-anywhere">{a.texto.replace(/^Foi você\? /, '')}</span>
                       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        <ClockIcon className="size-3.5" /> {rotuloDia(a.dia)} {hm(a.inicio)}
-                        {a.sugestao?.atividade_id && ` · ${a.sugestao.atividade_id}`}
+                        <ClockIcon className="size-3.5" />
+                        <SemQuebra>
+                          {rotuloDia(a.dia)} {hm(a.inicio)}
+                          {a.sugestao?.atividade_id && ` · ${a.sugestao.atividade_id}`}
+                        </SemQuebra>
                       </span>
                       {a.atribuido_a ? (
                         <Badge variant={a.situacao === 'confirmado' ? 'sucesso' : 'outline'}>

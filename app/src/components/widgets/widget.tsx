@@ -8,6 +8,7 @@ import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { dimensoes, type DefWidget, type TamanhoWidget } from './tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { comMilhar } from '@/lib/plural'
 
 const ContextoTamanho = createContext<TamanhoWidget>('M')
 
@@ -177,7 +178,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
         {transborda && !editando && (
           <footer className="mt-auto flex shrink-0 justify-end">
             <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setTudo(true)}>
-              Ver tudo{n > 1 ? ` (${n.toLocaleString('pt-BR')})` : ''}
+              Ver tudo{n > 1 ? ` (${comMilhar(n)})` : ''}
             </Button>
           </footer>
         )}

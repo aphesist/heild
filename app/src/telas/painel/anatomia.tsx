@@ -18,7 +18,8 @@ import { useRegistro, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { correcoesDe } from './societario/dados'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { type Legenda, semPlural } from '@/lib/plural'
+import { comMilhar, type Legenda, semPlural } from '@/lib/plural'
+import { SemQuebra } from '@/lib/siglas'
 
 /**
  * Peças da anatomia comum das abas do Painel (03, 5; S02-T01) que leem o banco:
@@ -93,12 +94,12 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
   // A tarefa da semente conta pelo dia da demonstração; a que a pessoa acabou de iniciar, pelo relógio.
   const agora = diaDe(t.status_desde) > HOJE_TS ? Date.now() : Date.parse(agoraDemo())
   const min = Math.max(5, Math.round((agora - Date.parse(t.status_desde)) / 60000) % 600)
-  const tempo = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`
+  const tempo = min >= 60 ? `${comMilhar(Math.floor(min / 60))}h${String(min % 60).padStart(2, '0')}` : `${comMilhar(min)} min`
   return (
     <div className="bg-surface shadow-contorno rounded-campo flex w-fit max-w-full items-center gap-2 py-1 pr-1 pl-3 text-xs">
       <TimerIcon className="size-3.5 shrink-0" />
       <button type="button" className="min-w-0 cursor-pointer text-left text-pretty hover:underline" onClick={() => fluxos.abrirTarefa(t.id)}>
-        trabalhando em: <strong className="font-medium">{t.atividade_id}</strong> · {t.titulo} · {tempo}
+        trabalhando em: <strong className="font-medium"><SemQuebra>{t.atividade_id}</SemQuebra></strong> · <SemQuebra>{t.titulo}</SemQuebra> · {tempo}
       </button>
       <Button
         size="sm"

@@ -1937,3 +1937,13 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `dados/tipos.ts` (campo opcional `aoCliente` no cartão), `components/compostos/cartoes-chat.tsx` (mostra o campo e o que falta), `components/compostos/ao-cliente.tsx` (novo) e `ambiente/aprovacoes.tsx` (preenche o campo e o lote).
 - **Outros módulos:** basta preencher `aoCliente` no cartão. A lista dos que ainda não preenchem está em `entregas/WF-CRM.md`.
 - **Situação:** proposta.
+
+#### 2026-12-24 · WF-QA-A · Cada tipo de número se escreve de um jeito só, e a porcentagem tem teto
+
+- **Decisão:** inteiro, dinheiro, porcentagem, duração, decimal e tamanho de arquivo têm uma conta cada (`src/lib/{plural,numeros,tamanho}.ts`), e o build recusa a feita à mão. Porcentagem acima de mil diz "acima de 999%" ou "abaixo de −999%".
+- **Por quê o teto:** "−32787%" de margem não é uma medida: é o que sobra quando a receita é quase zero. A pessoa precisa saber que está muito fora, e o valor em reais, ao lado, diz quanto. No aviso de conta a pagar acima da média, passou de dez vezes, a frase vira "valor mais de dez vezes a média do fornecedor".
+- **O que não muda:** ano, código, CNPJ, CEP e telefone são nome, e não quantidade: seguem sem ponto. O valor no código Pix e na planilha exportada segue o formato deles.
+- **Telas e ações:** todas as que mostram número.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/numeros.ts` (novo), `scripts/regra-numeros.mjs` (novo), `package.json`.
+- **Situação:** a conta única é pedido da coordenação; o teto e a frase são proposta desta trilha.
