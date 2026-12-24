@@ -99,6 +99,33 @@ describe('base de perguntas do escritório', () => {
     expect(await admin`select 1 from evento where escritorio_id = ${s.esc} and ferramenta like 'base_perguntas.%' and resultado = 'ok'`).toHaveLength(4)
   })
 
+  it('a aprovação vale para o texto exato que a pessoa leu: mudado por qualquer porta não sai, e de volta ao aprovado vale a que ele tinha', async () => {
+    const s = await semear(admin)
+    const p = (await usar(s, 'u-ana', 'salvar', BOLETO)).dados
+    const redacao = 'cadê o meu boleto?'
+    await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 1 })
+    await usar(s, 'u-admin', 'guardar_variante', { id: p.id, texto: redacao })
+    const situacao = async () => (await usar(s, 'u-ana', 'listar')).dados.perguntas[0]
+    const { aprovada } = await situacao()
+    expect((await situacao()).variantes).toMatchObject([{ aprovada: expect.anything() }])
+    expect((await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO, resposta: 'Peça por aqui.' })).dados.situacao).toBe('rascunho')
+    expect((await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO })).dados).toMatchObject({ situacao: 'aprovada', aprovada })
+    // Direto no banco, com a aprovação do outro texto ao lado: não vale na lista nem sai.
+    const trocar = (de: string, para: string) => admin`update memoria_setor set valor = replace(valor::text, ${de}, ${para})::jsonb where escritorio_id = ${s.esc} and chave = 'faq'`
+    await trocar(BOLETO.resposta, 'Fica no app, em Financeiro › Contas.')
+    expect((await situacao()).situacao).toBe('rascunho')
+    await semProposta(s, (await perguntaNaConversa(s, COMO)).doc)
+    await trocar('Financeiro › Contas.', 'Financeiro › Boletos.')
+    expect((await situacao()).situacao).toBe('aprovada')
+    // A outra redação é da pergunta: mudou a pergunta, precisa de quem a aprove de novo.
+    await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO, pergunta: 'Como pago o boleto?' })
+    expect((await situacao()).variantes.every((v: { aprovada?: unknown }) => !v.aprovada)).toBe(true)
+    // De antes do hash, a aprovação não diz que texto era.
+    await usar(s, 'u-ana', 'salvar', { id: p.id, ...BOLETO })
+    await admin`update memoria_setor set valor = jsonb_set(valor, '{0,aprovada}', (valor->0->'aprovada') - 'hash') where escritorio_id = ${s.esc} and chave = 'faq'`
+    expect((await situacao()).situacao).toBe('rascunho')
+  })
+
   it('pergunta que pede dado do cliente não se aprova; repetida não entra; tirada não vale', async () => {
     const s = await semear(admin)
     const vence = (await usar(s, 'u-ana', 'salvar', { pergunta: 'Quando vence a guia do mês?', resposta: 'Sempre no mesmo dia.' })).dados

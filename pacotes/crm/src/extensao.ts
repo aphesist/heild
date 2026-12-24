@@ -17,6 +17,7 @@ import { ferramentasDeConversa } from './ferramentas/conversas.ts'
 import { ferramentasDeFluxo } from './ferramentas/fluxos.ts'
 import { ferramentasDeLead } from './ferramentas/leads.ts'
 import { ferramentasDeMensagem } from './ferramentas/mensagens.ts'
+import { ferramentasDeServico } from './ferramentas/servicos.ts'
 import { CONFIG_PADRAO, decidirCartaoDoCrm, type ConfigCrm, type DepsCrm, type FerramentaCrm } from './nucleo.ts'
 import { processarSaidas } from './saida.ts'
 import { saidaDosIntegrantes } from './saida-integrantes.ts'
@@ -31,7 +32,7 @@ import { metaEmailRegistrar, triarEmail } from './triar-email.ts'
 export interface OpcoesCrm extends Pick<DepsCrm, 'assinatura'>, Partial<Pick<DepsCrm, 'segredos' | 'armazem' | 'buscar' | 'hosts_internos' | 'resolver' | 'agora' | 'transcrever'>> {
   adaptadores?: AdaptadorCanal[]
   config?: Partial<ConfigCrm>
-  /** De quanto em quanto tempo cada laço roda (ms). */
+  /** De quanto em quanto tempo cada laço roda (ms). `Infinity`: não roda, nem a primeira volta. */
   laco?: { mensagens_ms?: number; tempos_ms?: number; canais_ms?: number }
 }
 export interface ExtensaoCrm extends ExtensaoProcessos {
@@ -94,6 +95,7 @@ export async function registrarFilasDoCrm(boss: DepsCrm['boss'], d: DepsCrm, o: 
 
   /** Um laço que não morre: erro vira linha de log e a volta seguinte tenta de novo. */
   const laco = (nome: string, ms: number, volta: () => Promise<number>) => {
+    if (ms === Infinity) return
     lacos.push(
       (async () => {
         while (!parado) {
@@ -162,7 +164,7 @@ export function extensaoCrm(o: OpcoesCrm): ExtensaoCrm {
         segredos: o.segredos ?? segredosDoAmbiente(), armazem: o.armazem ?? armazemLocal(), buscar: o.buscar, hosts_internos: o.hosts_internos, resolver: o.resolver, transcrever: o.transcrever, agora: o.agora ?? (() => new Date()), config: { ...CONFIG_PADRAO, ...o.config },
       }
       ext.deps = d
-      const todas = [...ferramentasDeCanal(d), ...ferramentasDeFluxo(d), ...ferramentasDeConversa(d), ...ferramentasDeMensagem(d), ...ferramentasDeLead(d)]
+      const todas = [...ferramentasDeCanal(d), ...ferramentasDeFluxo(d), ...ferramentasDeConversa(d), ...ferramentasDeMensagem(d), ...ferramentasDeLead(d), ...ferramentasDeServico(d)]
       ferramentas = new Map(todas.map((f) => [f.meta.nome, f]))
       d.ferramentas = ferramentas
       return todas.map((f) => f.definicao)

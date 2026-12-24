@@ -410,7 +410,7 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
   - *"Não consegui":* a resposta da pessoa entra no lugar da resposta da IA, e os validadores a conferem.
   - Depois de qualquer um dos três, o procedimento segue e para no cartão do ato dele, que é refeito e comparado. O passo que envia a um órgão só sai com esse cartão. A mensagem ao cliente só dispensa o cartão quando o Administrador pôs a categoria em envio automático e o cliente está entre os pilotos: aí quem autorizou foi essa escolha, e não um destes cartões.
 
-**A aprovação que cai** (migração `20261224100000_mcp_aprovacao_que_cai.sql`). O cofre lê só o cartão, e continua assim: nenhuma leitura nova foi aberta ao papel dele. Quem perde o acesso marca o próprio cartão.
+**A aprovação que cai** (migração `20261224150000_mcp_aprovacao_que_cai.sql`). O cofre lê só o cartão, e continua assim: nenhuma leitura nova foi aberta ao papel dele. Quem perde o acesso marca o próprio cartão.
 
 - **Na perda, na mesma transação.** Gatilhos do banco marcam `decisao_revogada_em` nas decisões daquela pessoa cujo ato ainda não saiu, quando ela perde a conta, o papel, o setor, o cliente da carteira ou uma liberação, quando ganha um bloqueio, quando o escritório passa a limitar por carteira e quando a assinatura perde o módulo. Encurtar um prazo conta como perda. Ganhar acesso não derruba nada, nem perder um de dois vínculos que dão o mesmo.
 - **Não se desfaz.** Só as funções da migração escrevem a marca; a API, o worker e o cofre não a põem nem a tiram. Recuperar o acesso não devolve a aprovação: é preciso pedir de novo.

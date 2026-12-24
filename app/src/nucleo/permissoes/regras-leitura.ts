@@ -182,6 +182,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_nonce: 'agente: números já usados',
   // CRM (BE-E6): lidas pelas ferramentas de conversa, canal, fluxo e modelo, com o setor e a carteira conferidos nelas
   contato_cliente: 'crm: por quais clientes a pessoa responde; lida por identidade.resolver',
+  pessoa_nome_confirmado: 'crm: o nome de contato que alguém da equipe confirmou; dele o banco calcula o que o cliente lê',
   canal: 'crm: números e caixas; lida por canal.listar',
   aceite_risco_whatsapp: 'crm: aceite do risco, com IP e navegador; lida por whatsapp_web.clausula_risco',
   ritmo_canal: 'crm: envios por janela, para o ritmo',
@@ -193,6 +194,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   mensagem_versao: 'crm: texto anterior da mensagem que mudou (prova)',
   webhook_recebido: 'crm: corpo bruto do que o canal mandou',
   entrega_mensagem: 'crm: fila de saída; lida por mensagem.listar e canal.saude',
+  interesse_servico: 'crm: serviço extra que o cliente pediu; lida por servico_extra.interesses e servico_extra.meus_interesses',
   // MCP aberto (BE-MCP)
   mcp_escritorio: 'MCP aberto: configuração do escritório, lida pela gestão dele',
   mcp_conector: 'MCP aberto: conectores cadastrados, lidos pela gestão dele',

@@ -147,7 +147,7 @@ describe('a perda de acesso derruba a aprovação que ainda não saiu', () => {
 
 describe('ao entrar, a migração marca uma vez as decisões de quem já tinha perdido o acesso', () => {
   const passada = () => {
-    const m = readFileSync(new URL('../../../app/supabase/migrations/20261224100000_mcp_aprovacao_que_cai.sql', import.meta.url), 'utf8')
+    const m = readFileSync(new URL('../../../app/supabase/migrations/20261224150000_mcp_aprovacao_que_cai.sql', import.meta.url), 'utf8')
     const comando = m.slice(m.indexOf('-- passada única: início'), m.indexOf('-- passada única: fim'))
     // Os outros testes usam o mesmo banco ao mesmo tempo: aqui ela só alcança este escritório.
     const so_este = comando.replace('where c.status in', `where c.escritorio_id = '${s.esc}' and c.status in`)

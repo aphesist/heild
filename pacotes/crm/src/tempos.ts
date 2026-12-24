@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { comEscritorio, contextoDeIntegrante, ErroHeild, enfileirar, integranteDoSetor } from '@heild/processos'
 import { CONECTORES, type MidiaExterna } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarResponsavel, responsavelValido } from './atendimento.ts'
-import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, encerrarSessao, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
+import { avancarFluxo, avisarDaConversa, responsavelValido } from './atendimento.ts'
+import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, encerrarSessao, lerCanal, mudarSituacao, quemAvisar, triagemDo } from './canal.ts'
 import { clienteArquivado, lerConversa, semProva, type Conversa } from './conversa.ts'
 import { FILA_TRIAR, guardarItens } from './entrada.ts'
 import { ErroConector } from './externo.ts'
@@ -42,7 +42,7 @@ export async function vencerEsperas(d: DepsCrm): Promise<number> {
       await tx`update conversa set aguardando_ate = null, status = ${espera ? (responsavel_id ? 'em_atendimento' : 'nova') : c.status}, responsavel_id = ${responsavel_id} where id = ${c.id}`
       if (!espera) return
       await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.retomar', ferramenta: 'conversa.retomar', nivel: 'executar', resultado: 'ok', texto: 'A espera da conversa venceu', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id })
-      await avisarResponsavel(tx, { ...c, responsavel_id }, 'Conversa de volta: a espera venceu')
+      await avisarDaConversa(tx, c, await quemAvisar(tx, [responsavel_id], c), 'Conversa de volta: a espera venceu')
     }),
   )
 }
@@ -210,7 +210,7 @@ export const FILA_LEMBRETE = 'crm.lembrete'
 export async function lembrar(d: DepsCrm, j: { escritorio_id: string; conversa_id: string; texto: string; pediu: string | null }) {
   await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
     const c = await lerConversa(tx, j.conversa_id)
-    await avisar(tx, c.escritorio_id, [(await responsavelValido(tx, c)) ?? j.pediu], { categoria: 'conversa', prioridade: 'alta', titulo: 'Lembrete da conversa', corpo: j.texto, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
+    await avisar(tx, c.escritorio_id, await quemAvisar(tx, [(await responsavelValido(tx, c)) ?? j.pediu], c), { categoria: 'conversa', prioridade: 'alta', titulo: 'Lembrete da conversa', corpo: j.texto, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
   })
 }
 
@@ -226,7 +226,7 @@ export async function tarefaEncerrada(d: DepsCrm, j: { escritorio_id: string; ta
       const responsavel_id = await responsavelValido(tx, c)
       await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, aguardando_ate = null where id = ${c.id}`
       await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.retomar', ferramenta: 'conversa.retomar', nivel: 'executar', resultado: 'ok', texto: 'A tarefa que a conversa esperava terminou', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, tarefa_id: j.tarefa_id } })
-      await avisarResponsavel(tx, { ...c, responsavel_id }, 'Conversa de volta: a tarefa terminou', String(t.titulo))
+      await avisarDaConversa(tx, c, await quemAvisar(tx, [responsavel_id], c), 'Conversa de volta: a tarefa terminou', String(t.titulo))
     }
   })
 }
