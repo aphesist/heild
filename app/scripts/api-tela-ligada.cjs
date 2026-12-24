@@ -409,8 +409,16 @@ let pagina = null
     await visivel(convite, 8000)
     return aviso.join(' | ')
   }
+  /** O aviso do que não entrou fica até a pessoa fechar. */
+  const naTela = p.getByText(/^Não foi gravado:/)
+  const fecharRecusa = async () => {
+    await naTela.first().locator('xpath=ancestor::*[.//button[@aria-label="Fechar notificação"]][1]').getByRole('button', { name: 'Fechar notificação' }).click()
+    return (await sumiu(naTela, 3000)) && (await naTela.count()) === 0
+  }
   ok(/Não foi gravado: Este convite não pode sair\./.test(await recusar('REGRA_DE_NEGOCIO', 'Este convite não pode sair.')) && (await convite.count()) === 1, 'recusa por regra: a tela diz o motivo e o convite volta')
   await espera(6500)
+  ok((await naTela.count()) === 1, 'a recusa não some sozinha')
+  ok(await fecharRecusa(), 'a pessoa fecha o aviso da recusa')
   const deSistema = await recusar('USE_FERRAMENTA_TIPADA', 'convite.situacao não se grava pela porta genérica')
   ok(/ainda não funciona por esta tela/.test(deSistema) && !/porta genérica|convite\./.test(deSistema), 'recusa de sistema: a pessoa lê uma frase comum, sem nome de tabela')
   // As duas recusas provocadas também vão ao console, com o texto técnico: não são defeito desta tela.
@@ -423,7 +431,7 @@ let pagina = null
   let soltarLeitura
   const presa = new Promise((r) => (soltarLeitura = r))
   let naEspera = 0
-  await espera(6500)
+  await fecharRecusa()
   await p.route(/\/v1\/ferramentas\/evento\.listar$/, async (rota) => {
     naEspera++
     await presa
