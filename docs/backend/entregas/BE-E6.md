@@ -756,6 +756,18 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 
 O aviso é refeito do registro de eventos. Isso protege contra o cartão adulterado, **não contra quem escreve no próprio registro**: o papel do worker no banco consegue gravar um evento `identidade.confirmar` em nome de uma pessoa e trocar a identidade. Para ele, o endereço passa por confirmado. É a mesma condição da seção "Nona leitura do delta": antes de ligar um provedor de verdade, a mensagem só sai pelo cofre, com prova de origem assinada pela API e conferida por quem guarda a credencial.
 
+### Testes deste PR
+
+| Suíte | Resultado |
+| --- | --- |
+| CRM | 558 de 558, em três rodadas completas seguidas |
+| API | 662 de 662 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
+| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 59, 98, 90, 154, 80, 170 e 22 (1 pulado, que já era), todos verdes |
+| Tela, modo `api` | 22 de 22 roteiros, 1160 checagens |
+| Tela, modo `local` | 17 de 17 roteiros, 817 checagens |
+
+Cada uma das 35 correções foi retirada, uma por vez, e o teste dela caiu.
+
 ### O que ficou para depois
 
 - **Abrir o anexo antes de aprovar:** o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
