@@ -97,14 +97,13 @@ export function anexoDoEnvio(a: ArgumentosEnvio): string | undefined {
 /** Valores de exemplo, para mostrar como a mensagem sai. */
 export const exemploEnvio: Omit<ArgumentosEnvio, 'categoria'> = { tipo: 'enviar_modelo', conversa_id: '', cliente_id: 'c2', nome: 'João', pergunta: 'enviar_documentos', guia: 'DAS', competencia: '10/2026', valor: 1284.1, vencimento: '2026-11-20', documento: 'o extrato do banco', servico: 'Alteração contratual', funcionario: 'Carla Dias', canal: 'whatsapp' }
 
-/** As linhas do cartão: só o que a mensagem da categoria usa, cada valor editável no lugar. */
-export function argumentosDoEnvio(args: ArgumentosEnvio, para: string): ArgumentoCartao[] {
+/** As linhas do cartão: só o que a mensagem da categoria usa, cada valor editável no lugar. Quem recebe e o texto vêm de `aoClienteDoCartao`. */
+export function argumentosDoEnvio(args: ArgumentosEnvio): ArgumentoCartao[] {
   const cat = categoriasEnvio.find((x) => x.id === args.categoria)
-  if (!cat) return [{ rotulo: 'Para', valor: para }]
+  if (!cat) return []
   const m = modeloDe(args) ?? cat
   const usa = (k: string) => new RegExp(`\\{${k}\\}`).test(`${m.modelo} ${m.anexo ?? ''}`)
   return [
-    { rotulo: 'Para', valor: para },
     ...(usa('resposta') ? [{ rotulo: 'Pergunta', valor: perguntaAprovada(args.pergunta)?.pergunta ?? '', campo: 'pergunta', bruto: args.pergunta, editavel: { tipo: 'escolha' as const, opcoes: lerPerguntas().filter((x) => x.aprovada).map((x) => ({ valor: x.id, rotulo: x.pergunta })) } }] : []),
     ...(usa('guia') ? [{ rotulo: 'Guia', valor: args.guia!, campo: 'guia', bruto: args.guia, editavel: { tipo: 'escolha' as const, opcoes: ['DAS', 'ISS', 'ICMS', 'PIS/COFINS', 'FGTS', 'INSS'].map((v) => ({ valor: v, rotulo: v })) } }] : []),
     ...(usa('competencia') ? [{ rotulo: 'Competência', valor: args.competencia!, campo: 'competencia', bruto: args.competencia, editavel: { tipo: 'competencia' as const } }] : []),

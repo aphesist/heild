@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Caixa } from '@/components/compostos/blocos'
+import { PainelAprovacoes, type ItemAprovacao } from '@/ambiente/aprovacoes'
+import type { FiltroAprovacoes } from '@/ambiente/cartoes-aprovacao'
 import { useLoja } from '@/ambiente/loja'
 import { Carregando, EstadoErro, EstadoVazio } from '@/components/kit'
 import type { ConversaCrm, ItemConversa } from '@/dados/crm'
+import type { AoCliente } from '@/dados/tipos'
 import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { numerosDoCenario, perguntasDoCenario } from '@/nucleo/semente/cenarios/crm'
 import { ConversasTela } from '@/telas/crm/ConversasTela'
@@ -16,7 +19,7 @@ import { AceiteDoRisco, QrDemonstracao } from '@/telas/crm/numero-unico/Conectar
 import { ConstrutorFluxo, ProblemasDoFluxo } from '@/telas/crm/numero-unico/ConstrutorFluxo'
 import { BasePerguntasVista } from '@/telas/crm/numero-unico/BasePerguntas'
 import { LinhaCategoriaEnvio, SEM_PERGUNTAS } from '@/telas/crm/numero-unico/EnvioPorCategoria'
-import { argumentosDoEnvio, categoriasEnvio, envioInicial, exemploEnvio, modoDe, type ArgumentosEnvio } from '@/telas/crm/numero-unico/envio'
+import { anexoDoEnvio, argumentosDoEnvio, categoriasEnvio, envioInicial, exemploEnvio, modoDe, textoDoEnvio, type ArgumentosEnvio } from '@/telas/crm/numero-unico/envio'
 import { conferirFluxo, fluxoDePartida, type FluxoAtendimento } from '@/telas/crm/numero-unico/fluxo'
 import { AvisoForaDoAr, ConversaAnterior, FaixaNumero } from '@/telas/crm/numero-unico/PecasConversa'
 import { exemplosDePerguntas, type PerguntaFrequente } from '@/telas/crm/numero-unico/perguntas'
@@ -175,8 +178,62 @@ function FichaCartaoEnvio({ p }: { p: ParamsLab }) {
   const nome = p.texto === 'curto' ? 'João' : textoDe(p.texto, 0, 'detalhe')
   const args: ArgumentosEnvio = { ...exemploEnvio, categoria: p.variante, nome, ...(p.texto === 'numeros' ? { valor: 12345678901.23 } : {}), ...(p.texto === 'curto' ? {} : { documento: textoDe(p.texto, 3), servico: textoDe(p.texto, 4), funcionario: textoDe(p.texto, 1, 'detalhe') }) }
   const status: CartaoAprovacao['status'] = p.estado === 'selecionado' ? 'aprovado' : p.estado === 'erro' ? 'expirado' : p.estado === 'desabilitado' ? 'recusado' : 'pendente'
-  const linha = { id: `lab-envio-${p.variante}`, escritorio_id: 'lab', criado_em: '2026-11-18T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', ferramenta: 'mensagem.enviar_modelo', argumentos: args as unknown as Record<string, unknown>, resumo_humano: `Enviar a ${nome}: ${categoriasEnvio.find((c) => c.id === p.variante)?.nome.toLowerCase()}`, pedido_por_tipo: 'integrante', pode_aprovar: [], status, extras: { expira: 'expira em 2 dias', argumentos_exibidos: argumentosDoEnvio(args, `${nome}, Metalúrgica Andrade Ltda`) } } as unknown as CartaoAprovacao
-  return <CartaoEnvioVista linha={linha} nomeCliente={() => 'Metalúrgica Andrade Ltda'} podeDecidir={p.estado !== 'sem-permissao'} travado={p.estado === 'so-leitura' ? (p.variante === 'resposta_factual' ? 'aprovar a resposta na base de perguntas' : 'confirmar o remetente') : undefined} onDecidir={nada} />
+  const linha = { id: `lab-envio-${p.variante}`, escritorio_id: 'lab', criado_em: '2026-11-18T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', ferramenta: 'mensagem.enviar_modelo', argumentos: args as unknown as Record<string, unknown>, resumo_humano: `Enviar a ${nome}: ${categoriasEnvio.find((c) => c.id === p.variante)?.nome.toLowerCase()}`, pedido_por_tipo: 'integrante', pode_aprovar: [], status, extras: { expira: 'expira em 2 dias', argumentos_exibidos: argumentosDoEnvio(args) } } as unknown as CartaoAprovacao
+  const anexo = anexoDoEnvio(args)
+  const falta = p.estado !== 'so-leitura' ? undefined : p.variante === 'resposta_factual' ? 'aprovar a resposta na base de perguntas' : 'confirmar o remetente'
+  const aoCliente: AoCliente = { para: `${nome}, Metalúrgica Andrade Ltda`, canal: 'whatsapp', endereco: '+55 11 90000-0000', texto: `*Fiscal (IA):*\n${textoDoEnvio(args)}`, anexos: anexo ? [{ nome: anexo, tipo: 'guia', competencia: args.competencia }] : undefined, falta }
+  return <CartaoEnvioVista linha={linha} aoCliente={aoCliente} nomeCliente={() => 'Metalúrgica Andrade Ltda'} podeDecidir={p.estado !== 'sem-permissao'} onDecidir={nada} />
+}
+
+/** Mensagem com o tamanho exato, em parágrafos, terminando em "fim da mensagem." (para conferir que o fim aparece). */
+function mensagemDe(n: number, p: ParamsLab, i: number): string {
+  const fim = ' fim da mensagem.'
+  let t = 'Oi, João!'
+  for (let k = i; t.length < n; k++) t += `${k % 4 === 3 ? '\n\n' : ' '}${textoDe(p.texto === 'curto' ? 'longo' : p.texto, k)}.`
+  return t.slice(0, n - fim.length).trimEnd() + fim
+}
+
+/** A central de aprovações só com envios a clientes: a mensagem inteira e o anexo antes dos botões. */
+function FichaCentralEnvios({ p }: { p: ParamsLab }) {
+  const [saiu, setSaiu] = useState<string[]>([])
+  const [filtro, setFiltro] = useState<FiltroAprovacoes>({})
+  const curto = p.texto === 'curto'
+  const itens = Array.from({ length: p.estado === 'vazio' ? 0 : quantos(p.itens, 8) }, (_, i): ItemAprovacao => {
+    const nome = curto ? 'João Batista' : textoDe(p.texto, i, 'detalhe')
+    const email = i % 2 === 1
+    return {
+      setor: i % 3 === 2 ? 'dp' : 'fiscal',
+      clienteId: null,
+      origem: 'banco',
+      corrigido: false,
+      cartao: {
+        tipo: 'aprovacao',
+        id: `lab-central-${i}`,
+        resumo: `Enviar a ${nome}: guia emitida`,
+        expiraEm: 'expira em 2 dias',
+        argumentos: argumentosDoEnvio({ ...exemploEnvio, categoria: 'guia_emitida', ...(p.texto === 'numeros' ? { valor: 12345678901.23 } : {}) }),
+        aoCliente: {
+          para: `${nome}, Metalúrgica Andrade Ltda`,
+          canal: email ? 'email' : 'whatsapp',
+          endereco: email ? (curto ? 'joao@padaria.example' : 'joao.batista.do.financeiro.da.matriz.e.das.filiais@metalurgica-andrade.example') : '+55 11 90000-0000',
+          assunto: email ? (curto ? 'Guia de outubro' : textoDe(p.texto, i)) : undefined,
+          texto: mensagemDe(Number(p.variante) || 60, p, i),
+          anexos: [{ nome: curto ? 'DAS 10-2026.pdf' : `${textoDe(p.texto, i)}.pdf`, tipo: 'guia', competencia: '10/2026' }, ...(i % 3 === 0 ? [{ nome: 'DAS_10-2026_METALURGICA_ANDRADE_LTDA_MATRIZ_E_FILIAIS_12345678000190_segunda_via_com_juros_e_multa.pdf', tipo: 'guia', competencia: '10/2026' }] : [])],
+          falta: p.estado === 'so-leitura' ? 'confirmar o remetente' : undefined,
+        },
+      },
+    }
+  }).filter((i) => !saiu.includes(i.cartao.id))
+  return (
+    // A folha de verdade: o mesmo cabeçalho, a mesma largura e a altura da tela (menos a margem da ficha).
+    <div data-vitrine className="bg-popover text-popover-foreground shadow-campo rounded-cartao flex h-[calc(100dvh-3rem)] w-full max-w-lg min-w-0 flex-col border">
+      <div className="flex flex-col gap-1 border-b p-4">
+        <p className="font-semibold">Aprovações</p>
+        <p className="text-muted-foreground text-sm">Tudo o que os integrantes prepararam e espera a sua decisão. Decidir aqui vale no chat, no sino e na Visão geral.</p>
+      </div>
+      <PainelAprovacoes itens={itens} filtro={filtro} onFiltro={setFiltro} onDecidir={(i) => setSaiu((x) => [...x, i.cartao.id])} nomeCliente={() => undefined} />
+    </div>
+  )
 }
 
 /* ---------- Na conversa: a faixa do número, quem fala, a conversa anterior ---------- */
@@ -281,6 +338,7 @@ export const fichasCrm: FichaLab[] = [
   { id: 'crm-categoria', nome: 'Linha de categoria de envio', grupo, descricao: 'Cartão, automático ou desligado por tipo de mensagem, com a mensagem de exemplo. O seletor desce para a linha de baixo quando falta largura.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'cada', rotulo: 'Cada uma no seu modo' }, { valor: 'automatico', rotulo: 'Automático' }, { valor: 'desligado', rotulo: 'Desligado' }, { valor: 'sem-pilotos', rotulo: 'Sem clientes-piloto' }, { valor: 'sem-perguntas', rotulo: 'Sem pergunta aprovada' }] }, render: (p) => <FichaCategorias p={p} /> },
   { id: 'crm-perguntas', nome: 'Base de perguntas frequentes', grupo, descricao: 'Pergunta e resposta escritas e aprovadas pelo escritório, editadas no lugar. Mudar o texto volta a rascunho; só Gestor ou Administrador aprova; o que pede dado do cliente não pode ser aprovado. Até 8 na tela; acima disso, busca e “Ver todos”. Textos longos quebram. Só leitura = escreve, mas não aprova; sem permissão = só vê.', eixos: { estados: ['padrao', 'vazio', 'carregando', 'erro', 'so-leitura', 'sem-permissao'], itens: true, texto: true }, render: (p) => <FichaPerguntas key={`${p.itens}-${p.texto}-${p.estado}`} p={p} /> },
   { id: 'crm-cartao-envio', nome: 'Cartão de envio ao cliente', grupo, descricao: 'A aprovação de um envio: a mensagem como o cliente recebe e os valores editáveis no lugar. Selecionado = aprovado; erro = passou do prazo; desabilitado = recusado; só leitura = falta confirmar o remetente ou, na pergunta frequente, aprovar a resposta.', eixos: { estados: ['padrao', 'selecionado', 'erro', 'desabilitado', 'sem-permissao', 'so-leitura'], texto: true, variantes: curta }, render: (p) => <FichaCartaoEnvio p={p} /> },
+  { id: 'crm-central', nome: 'Envios na central de aprovações', grupo, descricao: 'O que chega ao cliente, inteiro, antes dos botões: para quem e por onde, o assunto, a mensagem e cada anexo. O cartão cresce com o texto; nada corta nem rola por dentro. Só leitura = falta confirmar o remetente: explica e só deixa recusar.', eixos: { estados: ['padrao', 'vazio', 'so-leitura'], itens: true, texto: true, variantes: [{ valor: '60', rotulo: '60 caracteres' }, { valor: '600', rotulo: '600 caracteres' }, { valor: '3000', rotulo: '3.000 caracteres' }] }, render: (p) => <FichaCentralEnvios key={`${p.variante}-${p.itens}-${p.texto}`} p={p} /> },
   { id: 'crm-conversa', nome: 'Faixa do número e quem fala', grupo, descricao: 'Por qual número a conversa corre, quem repassou e por quê, e quem escreveu cada mensagem. Erro = número fora do ar; só leitura = conversa anterior, do outro setor.', eixos: { estados: ['padrao', 'erro', 'so-leitura'], itens: true, texto: true, variantes: [{ valor: 'integrante', rotulo: 'Repassada pelo integrante' }, { valor: 'triagem', rotulo: 'Em triagem' }, { valor: 'menu', rotulo: 'No chatbot' }, { valor: 'aguardando_abertura', rotulo: 'Fora do horário' }, { valor: 'pessoa', rotulo: 'Transferida por uma pessoa' }] }, render: (p) => <FichaConversa p={p} /> },
   { id: 'crm-remetente', nome: 'E-mail sem remetente confirmado', grupo, descricao: 'O aviso no alto da conversa, o selo da lista e a marca em cada mensagem. O aviso diz o que significa e o que fica travado; confirmar pede uma conversa por outro contato. Endereço longo quebra; o selo da lista trunca. Só leitura e sem permissão = sem o botão.', eixos: { estados: ['padrao', 'so-leitura', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'nao-confirmado', rotulo: 'Não confirmado' }, { valor: 'confirmado-depois', rotulo: 'Confirmado depois' }, { valor: 'confirmado', rotulo: 'Confirmado' }, { valor: 'nao-e-contato', rotulo: 'Não é contato' }, { valor: 'nao-e-contato-depois', rotulo: 'Não é contato, confirmado' }] }, render: (p) => <FichaRemetente key={p.variante} p={p} /> },
   { id: 'crm-na-fila', nome: 'Aviso na fila', grupo, descricao: 'Aviso automático fora das 8h às 20h: aparece na conversa já, com a hora em que sai e, se não for hoje, o dia. A linha quebra quando falta largura.', eixos: { estados: ['padrao'], itens: true, texto: true, variantes: [{ valor: 'hoje', rotulo: 'Sai hoje' }, { valor: 'amanha', rotulo: 'Sai amanhã' }, { valor: 'saiu', rotulo: 'Já saiu' }] }, render: (p) => <FichaNaFila p={p} /> },

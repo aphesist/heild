@@ -203,7 +203,7 @@ export function BoletimMensal({ onAgendar }: { onAgendar: (c: Comunicado) => voi
       </header>
       {estado !== 'nada' && (
         <>
-          <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={9} aria-label="Rascunho do boletim" className="bg-raised shadow-contorno w-full resize-y rounded-md px-3 py-2 text-sm outline-none" readOnly={estado === 'escrevendo'} />
+          <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={Math.max(9, texto.split('\n').length + 1)} aria-label="Rascunho do boletim" className="field-sizing-content bg-raised shadow-contorno w-full resize-y rounded-md px-3 py-2 text-sm outline-none" readOnly={estado === 'escrevendo'} />
           {estado === 'pronto' && (
             <div className="flex flex-wrap items-center gap-2">
               <SeloDemonstracao fonte="Integrante (IA)" />

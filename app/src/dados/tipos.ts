@@ -131,6 +131,21 @@ export interface ArgumentoCartao {
   bruto?: import('@/components/kit/valor-editavel').QualquerValor
 }
 
+/** O que chega ao cliente quando a pessoa aprova: aparece inteiro antes do botão, onde quer que se aprove. */
+export interface AoCliente {
+  /** Quem recebe: a pessoa e a empresa. */
+  para: string
+  canal: 'whatsapp' | 'email' | 'app'
+  /** O número ou o e-mail. */
+  endereco?: string
+  assunto?: string
+  /** A mensagem como sai, com quem fala. */
+  texto: string
+  anexos?: { nome: string; tipo: string; competencia?: string }[]
+  /** O que impede aprovar agora ("confirmar o remetente"): o cartão explica e só deixa recusar. */
+  falta?: string
+}
+
 export type Cartao =
   | {
       tipo: 'aprovacao'
@@ -139,6 +154,8 @@ export type Cartao =
       argumentos?: ArgumentoCartao[]
       expiraEm?: string
       lote?: number
+      /** A aprovação manda algo a um cliente. */
+      aoCliente?: AoCliente
     }
   /** Passagem a outro integrante; com `de` e `em`, anima a passagem (orb de quem passa até o de quem recebe). */
   | { tipo: 'encaminhamento'; id: string; para: SetorIntegrante; pedido: string; resposta?: string; de?: SetorIntegrante; em?: number }

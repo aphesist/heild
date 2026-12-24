@@ -37,6 +37,46 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `bas
 
 **Roteiros sem depender do tempo:** `scripts/lib/esperas.cjs` espera o resultado em vez de contar milissegundos, aciona pelo teclado o que os avisos podem cobrir e desloca só a data. O `clock.install` do Playwright atrasava os cronômetros da página, e os avisos demoravam a sair.
 
+## Quarto PR (o que chega ao cliente, inteiro, antes de aprovar)
+
+O cartão que manda algo a um cliente mostra para quem vai (nome, canal, número ou e-mail), o assunto, a mensagem inteira e cada anexo com nome, tipo e competência, e só depois os botões. Vale na conversa, na central de aprovações e na confirmação do "Aprovar os N". Corrigir um valor muda a mensagem na hora. A regra e os motivos estão no DECISOES.
+
+- **Peça:** `components/compostos/ao-cliente.tsx` (`OQueClienteRecebe`). O cartão a mostra quando recebe `aoCliente` (`dados/tipos.ts`).
+- **CRM:** `aoClienteDoCartao` (`numero-unico/motor.ts`) monta o texto com a mesma função que envia; o que se lê é o que sai.
+- **Também corrigidos:** o reenvio por outro canal, a proposta ao lead e o rascunho do boletim, que rolava por dentro.
+- **Teste:** blocos `central` e `reenvio` do `s05b`. **Ficha:** "Envios na central de aprovações" (`crm-central`), com 60, 600 e 3.000 caracteres.
+
+### Outros módulos: cartões que mandam algo ao cliente sem mostrar a mensagem
+
+Para cada um, basta preencher `aoCliente` ao criar o cartão. Caminhos a partir de `app/src/`.
+
+| Módulo | Onde | O que sai | O que falta |
+| --- | --- | --- | --- |
+| Fiscal | `telas/painel/fiscal.tsx:599` | guias | destinatário, mensagem; anexos só como valores |
+| Fiscal | `telas/painel/fiscal.tsx:610` | cobrança de guia (também `s03/gatilhos.tsx:71`) | destinatário e mensagem |
+| Fiscal | `telas/painel/fiscal.tsx:950` | resumo do mês | **texto cortado em 90 caracteres no próprio dado**; o inteiro está em `dados.texto` |
+| Contábil | `telas/painel/contabil.tsx:235` | cobrança de documentos | a mensagem existe em `dados.texto` e não aparece; destinatário |
+| Contábil | `telas/painel/contabil.tsx:475` | pergunta sobre lançamentos | o mesmo |
+| Contábil | `telas/painel/contabil.tsx:838` | relatório e declaração | destinatário e mensagem |
+| Consultoria | `telas/painel/consultoria.tsx:176`, `:450`, `:513` | parecer e estudos | destinatário e mensagem |
+| DP | `telas/painel/dp.tsx:253`, `:470`, `:760`, `:969` | contrato, pacote da folha, simulado e termo | destinatário (só "contato do assunto folha") e mensagem |
+| Notas | `telas/painel/notas/blocos.tsx:146` | orientação de autXML | a mensagem existe em `acao.texto` e não aparece; destinatário |
+| Societário | `telas/painel/societario.tsx:478`, `:948`, `:1071` | contrato para assinar, régua de certificados, pedido de acessos | destinatários e mensagem de cada um |
+| Obrigações | `telas/painel/obrigacoes.tsx:1037` | cobrança de pré-requisitos em lote | destinatários e mensagem de cada um |
+| Documentos | `telas/painel/documentos-aba.tsx:118` | documento | destinatário e mensagem |
+| Painel | `telas/painel/trilha/index.tsx:491` | dossiê ao sucessor | endereço do sucessor e mensagem |
+| Arquivos | `telas/arquivos/acoes-documento.tsx:336` | documento | endereço, mensagem e tipo do anexo |
+| Implantação | `telas/implantacao/ImplantacaoTela.tsx:475` | campanha de acessos | destinatários e mensagem |
+| BPO | `telas/bpo/ImplantacaoBpo.tsx:311`, `:376` | convite do app | endereço e mensagem |
+| Financeiro | `telas/financeiro/CobrancaTela.tsx:292`, `:297` | cobrança firme (D+10) e aviso formal (D+30) | destinatário por nome e mensagem; o texto do cartão manda "pré-visualizar", e não há prévia |
+| Financeiro | `telas/financeiro/ContratosTela.tsx:180`, `:672`, `:756`, `:995` | aditivo, proposta de avulso (dois lugares) e cartas de reajuste | destinatários e mensagem |
+| Financeiro | `telas/financeiro/CobrancaTela.tsx:69`, `:212`, `:338`, `:349`; `ContratosTela.tsx:830` | cobranças do mês, substituição, acordo e avulsa | a conferir com o módulo: a aprovação emite a cobrança, e o aviso ao cliente vem junto |
+| App do cliente | `cliente/motor.ts:47`, `:71`, `:93`, `:114` | simulado, declaração, termo, reenvio | endereço e mensagem |
+| App do cliente | `cliente/motor.ts:134` | resposta no app | a mensagem aparece; falta a empresa |
+| Demonstração | `dados/simulacao.ts:267`, `:418`, `:571`, `:622`; `dados/exemplo.ts:618`, `:794` | prévias da folha, guias, PGDAS-D com a guia, assinatura | mensagem (os textos estão em `ambiente/efeitos.tsx`) |
+
+**Lugares que aprovam sem mostrar o cartão**, e portanto também sem a mensagem, seja qual for o módulo: o sino (`ambiente/interface.tsx:286`), a Visão geral, com o lote (`telas/inicio/widgets-inicio.tsx:269`) e cada aviso (`:281`), e os pendentes do Painel (`telas/painel/anatomia.tsx:185`). Os envios do CRM não passam por eles. Sugestão: quando o cartão manda algo a um cliente, trocar "Aprovar" por "Ver e aprovar", que abre a central nele.
+
 ## Onde está o código
 
 - `app/src/telas/crm/numero-unico/`: regras puras (`canais`, `fluxo`, `triagem`, `horario`, `envio`, `perguntas`, `clausula`), o motor que as liga à loja (`motor`) e as telas.
@@ -62,11 +102,14 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `bas
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 288 de 288, três vezes seguidas; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.100 verificações, nenhuma falha, com o `wireframe` (`5ee0bbd`) já juntado |
+| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 301 de 301; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
+| Suíte completa (os 20 roteiros `fundacao-fumaca` e `s01` a `s10`), modo local, sobre o `wireframe` em `bfb6492` | 20 de 20, 1.296 verificações, nenhuma falha |
+| Ficha `crm-central`, com 60, 600 e 3.000 caracteres e anexo de nome longo, e as outras fichas de cartão e conversa do CRM, cinco larguras | 267 casos, 0 achados |
+| A central de verdade em 390, 768, 1024, 1080 e 1440, com resposta de 60, 600 e 3.000 caracteres vinda da base | nas 15, a mensagem inteira antes do botão e nada cortado. Em 4, a régua acusa o esmaecido da lista no vão entre os cartões seguintes, de outros setores; depende de onde a rolagem para |
 | `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.670 casos, 0 achados |
 | `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 768, 1024 e 1440, quatro variantes | 80 casos, 0 achados |
 | Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro (rodada do segundo PR) | 228 telas, em seis larguras, 0 achados |
+| As telas do CRM de novo neste PR, em 390, 768, 1024 e 1440, quatro variantes | 64 casos, 0 achados |
 | `ui-lab-qa.cjs --variantes=cen:…`, as quatro telas do CRM com 0, 1, 15, 50 e 200 itens e textos e valores extremos, em 390 e 1440 | 40 casos, 0 achados |
 | `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |
 

@@ -1,4 +1,5 @@
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
+import { OQueClienteRecebe } from './ao-cliente'
 import { CartaoRascunho } from './cartao-rascunho'
 import { ArrowsLeftRightIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
 import { useState, useEffect, useRef } from 'react'
@@ -121,6 +122,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           Você corrigiu {alteracoes.map((x) => `${x.rotulo.toLowerCase()} (${x.de} → ${x.para})`).join(', ')}. Assinatura dos argumentos: <code className="font-mono">{original}</code> → <code className="font-mono">{atual}</code>.
         </p>
       )}
+      {cartao.aoCliente && !decidido && <OQueClienteRecebe envio={cartao.aoCliente} />}
       {!decidido && comComentario && etapa !== 'botoes' && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={idNota} className="text-xs font-medium">
@@ -153,8 +155,18 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length ? 'Aprovar com a correção' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
-          {comComentario && etapa === 'botoes' && (
+          {cartao.aoCliente?.falta ? (
+            // Aprovar não passaria: o cartão diz o que falta e só deixa recusar.
+            <>
+              <span className="min-w-0 text-xs wrap-anywhere">Espera {cartao.aoCliente.falta}.</span>
+              <Button size="sm" variant="ghost" onClick={() => (comComentario ? setEtapa('recusando') : decidir('recusar'))}>
+                <XIcon /> Recusar
+              </Button>
+            </>
+          ) : (
+            <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length ? 'Aprovar com a correção' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
+          )}
+          {comComentario && etapa === 'botoes' && !cartao.aoCliente?.falta && (
             <Button size="sm" variant="link" className="text-muted-foreground px-1" onClick={() => setEtapa('comentando')}>
               <ChatCircleTextIcon /> Comentar
             </Button>

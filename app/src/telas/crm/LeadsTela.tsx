@@ -6,6 +6,7 @@ import { repos } from '@/nucleo/repositorios'
 import { ArrowClockwiseIcon, EyeIcon, LinkSimpleIcon, SparkleIcon } from '@phosphor-icons/react'
 import { ChatCircleTextIcon, CheckIcon, FileTextIcon, HandshakeIcon, PlusIcon, SignatureIcon, WarningIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -178,6 +179,10 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
   const proposta = docs.find((d) => d.tipo === 'proposta')
   const contrato = docs.find((d) => d.tipo === 'contrato')
   const atualizarDoc = (tipo: 'proposta' | 'contrato', patch: Partial<NonNullable<Lead['documentos']>[number]>) => onAtualizar({ documentos: (l.documentos ?? []).map((d) => (d.tipo === tipo ? { ...d, ...patch } : d)) })
+  // O número informado ao criar, o da conversa dele ou, para quem chegou só com o número, o nome.
+  const ehNumero = (x?: string) => !!x && x.replace(/\D/g, '').length >= 10
+  const numero = [l.telefone, loja.conversas.find((c) => c.id === l.conversaId)?.pessoa.contato, l.nome].find(ehNumero)
+  const quemRecebe = [...new Set([l.contato.split(' · ')[0], l.nome])].filter((x) => !ehNumero(x) && x !== 'WhatsApp').join(', ') || 'lead ainda sem nome'
   const parado = /há (\d+) dias/.exec(l.desde)
   const semContato = l.etapa !== 'perdido' && l.etapa !== 'implantacao' && !!parado && Number(parado[1]) >= 3
   const fecharContrato = () => {
@@ -305,7 +310,12 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
                     size="sm"
                     className="rounded-full"
                     onClick={async () => {
-                      if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: `${d.nome} sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.`, acao: 'Aprovar e enviar' }))) return
+                      if (!(await confirmar({ titulo: 'Enviar a proposta ao lead?', descricao: (
+                        <span className="flex flex-col gap-2">
+                          <span>A proposta sai pelo WhatsApp do Gestão e Atendimento, com o seu nome. A IA nunca envia proposta sozinha.</span>
+                          <OQueClienteRecebe envio={{ para: quemRecebe, canal: 'whatsapp', endereco: numero, texto: '', anexos: [{ nome: d.nome, tipo: 'proposta' }] }} />
+                        </span>
+                      ), acao: 'Aprovar e enviar' }))) return
                       atualizarDoc('proposta', { situacao: 'enviado' })
                       window.setTimeout(() => atualizarDoc('proposta', { situacao: 'visto', visto: 'visto 2 vezes · agora' }), 3500)
                     }}
@@ -564,6 +574,7 @@ function NovoLead({ onFechar, onCriar }: { onFechar: () => void; onCriar: (l: Le
           id: `l${Date.now()}`,
           nome: nome.trim(),
           contato: `${pessoa || 'contato'}${origem === 'indicação' && indicadoPor ? ` · indicação de ${indicadoPor}` : ''}`,
+          telefone: telefone.trim(),
           origem,
           etapa: 'lead',
           responsavel,
