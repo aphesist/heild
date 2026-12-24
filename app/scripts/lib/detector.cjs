@@ -756,6 +756,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'dado-cru', 'plural', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'colunas-desalinhadas', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'dado-cru', 'plural', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }

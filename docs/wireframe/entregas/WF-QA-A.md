@@ -181,6 +181,8 @@ Quatro pontos impediam, duas provas não pegavam a classe e algumas exceções e
 
 **Pedidos que entraram junto:** avisos do escritório no app do cliente com "Ver todos (N)"; a rotina marcada como feita fica no lugar até a pessoa sair da lista.
 
+**O widget que piscava.** "Time agora" vazio trocava de desenho 60 vezes por segundo: o "Ver tudo" entrava, o corpo encolhia, o conteúdo de altura cheia encolhia junto e passava a caber, o "Ver tudo" saía, e tudo recomeçava. A conta do transbordo agora é sempre feita sem o rodapé (`components/widgets/widget.tsx`), e a regra nova `pisca` acusa o caso no código anterior (4 casos) e nenhum no novo.
+
 **Frente de widgets.** A medição com as regras novas achou nove widgets com defeito, todos corrigidos na raiz: no tamanho P, a palavra do título que não cabe ao lado do ícone desce inteira ("Comprovaçã/o"); a linha mínima do corpo cresceu; na tabela de documentos a coluna do nome tem largura mínima; "IE" e "IM" não se partem.
 
 ## Contagem

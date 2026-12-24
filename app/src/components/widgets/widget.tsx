@@ -79,11 +79,14 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
     const el = corpo.current
     if (!el || !ativo) return
     const medir = () => {
-      // Contra a altura sem o rodapé: medido com ele na tela, "Ver tudo" encolhia o corpo e se justificava para sempre, mesmo com tudo cabendo.
+      // Sempre sem o rodapé na conta: com ele, o corpo encolhe e "Ver tudo" se justificava para sempre; e conteúdo de altura
+      // cheia encolhe junto, "cabia", o rodapé saía e voltava a cada quadro. A área recuada também mede com a altura inteira.
       const rodape = el.parentElement?.querySelector<HTMLElement>(':scope > footer')
-      const doRodape = rodape ? rodape.offsetHeight + (parseFloat(getComputedStyle(el.parentElement!).rowGap) || 0) : 0
-      // A área recuada (o corte sobre um texto) mede menos do que tem: a conta é com a altura inteira.
-      const transborda = semRecuo(el, () => el.scrollHeight > el.clientHeight + doRodape + 4)
+      const rolado = el.scrollTop
+      if (rodape) rodape.style.display = 'none'
+      const transborda = semRecuo(el, () => el.scrollHeight > el.clientHeight + 4)
+      if (rodape) rodape.style.removeProperty('display')
+      if (el.scrollTop !== rolado) el.scrollTo({ top: rolado, behavior: 'instant' })
       let n = 0
       // N é o total de verdade: o `data-total` da lista, ou os itens mais o "e mais N" da lista compacta.
       for (const lista of el.querySelectorAll<HTMLElement>('ul, ol, tbody, [role="table"]')) {
@@ -100,6 +103,8 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
     medir()
     const ro = new ResizeObserver(medir)
     ro.observe(el)
+    // A caixa também: se ela cresce no quadro em que o rodapé entra, o corpo fica do mesmo tamanho e não avisa.
+    if (el.parentElement) ro.observe(el.parentElement)
     if (el.firstElementChild) ro.observe(el.firstElementChild)
     const mo = new MutationObserver(medir)
     mo.observe(el, { childList: true, subtree: true })
@@ -159,7 +164,8 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
         {/* No toque, o alvo de 44px dos botões passa até 10px da última linha: esse respiro o acomoda sem contar como transbordo. */}
         <AreaRolagem ref={corpo} data-corpo-widget className={cn('@container flex-1 pointer-coarse:-mb-2.5 pointer-coarse:pb-2.5', editando && 'pointer-events-none')}>
           {dados.estado === 'pronto' ? (
-            <div data-conteudo-widget className="contents">
+            // O corpo sem nada para ver sai da altura: o respiro de uma lista vazia empurrava o estado vazio para fora.
+            <div data-conteudo-widget className={vazio ? 'h-0 overflow-hidden' : 'contents'}>
               {def.conteudo(usado)}
             </div>
           ) : (

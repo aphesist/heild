@@ -204,18 +204,46 @@ async function novoContexto(navegador, largura, extra = {}) {
 }
 
 /**
+ * Com a tela parada, nada entra e sai do lugar sozinho. Conta, em doze quadros, as peças que cada elemento
+ * pôs E tirou: duas idas e voltas são uma conta que se desfaz a si mesma ("Ver tudo" que entra, encolhe o corpo,
+ * faz caber e sai). Uma foto só pega isso por sorte: cai na metade boa.
+ */
+async function pisca() {
+  const contas = new Map()
+  const mo = new MutationObserver((l) => {
+    for (const { target, addedNodes, removedNodes } of l) {
+      const c = contas.get(target) ?? { pos: 0, tirou: 0, peca: null }
+      const de = (nos) => [...nos].filter((n) => n.nodeType === 1)
+      c.pos += de(addedNodes).length
+      c.tirou += de(removedNodes).length
+      c.peca = de(addedNodes)[0] ?? de(removedNodes)[0] ?? c.peca
+      contas.set(target, c)
+    }
+  })
+  mo.observe(document.body, { childList: true, subtree: true })
+  for (let i = 0; i < 12; i++) await new Promise((r) => requestAnimationFrame(() => r()))
+  mo.disconnect()
+  const nome = (e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 50)}"`
+  return [...contas].filter(([, c]) => c.pos >= 2 && c.tirou >= 2).map(([alvo, c]) => {
+    const r = alvo.getBoundingClientRect()
+    return { regra: 'pisca', detalhe: `${nome(c.peca)} entra e sai sem parar em ${nome(alvo)} (${c.pos} e ${c.tirou} vezes em 12 quadros)`, caixa: [r.x, r.y, r.width, r.height].map(Math.round) }
+  })
+}
+
+/**
  * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
  * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
  */
 async function medirParado(p, opcoes) {
   const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
+  const piscando = await p.evaluate(pisca)
   let achados = await p.evaluate(detectar, opcoes)
   for (let i = 0; i < 2 && achados.some(avisos); i++) {
     await espera(p, 300)
     await assentar(p)
     achados = await p.evaluate(detectar, opcoes)
   }
-  return achados
+  return [...achados, ...piscando]
 }
 
 /**
