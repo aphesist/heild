@@ -152,6 +152,9 @@ create index documento_por_hash on public.documento (escritorio_id, cliente_id, 
 -- "Este arquivo é igual ao anexo de algum e-mail?", pelo SHA-256.
 create index documento_anexo_por_hash on public.documento (escritorio_id, hash_sha256) where mensagem_id is not null;
 create index documento_por_tarefa on public.documento (escritorio_id, tarefa_id) where tarefa_id is not null;
+-- A pessoa do cliente também pode recusar a ciência que o escritório pediu (com o motivo em `extras`).
+alter table public.registro_entrega drop constraint registro_entrega_acao_check;
+alter table public.registro_entrega add constraint registro_entrega_acao_check check (acao in ('visto','baixado','enviado_whatsapp','enviado_email','confirmado','ciencia_recusada'));
 create index registro_entrega_por_documento on public.registro_entrega (escritorio_id, documento_id, em desc);
 
 -- 3. Envio: o pedido de URL pré-assinada, antes do documento existir -------------------------

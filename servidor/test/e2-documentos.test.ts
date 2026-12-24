@@ -224,6 +224,47 @@ describe('visibilidade e app do cliente', () => {
     for (const [nome, e] of [['documento.registrar_entrega', { acao: 'confirmado' }], ['documento.registrar_entrega', { acao: 'visto' }], ['documento.assinar_ciencia', {}], ['documento.listar_entregas', {}]] as const) expect((await ferramenta(m.app, outra, nome, { documento_id: holerite, ...e })).corpo.codigo, nome).toBe('NAO_ENCONTRADO')
   })
 
+  it('o escritório pede a ciência, a pessoa recusa com motivo, e pode declarar depois', async () => {
+    const pessoa = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Célia Fictícia', email: 'celia.ciencia@exemplo.test', papel: 'financeiro' })
+    const outra = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Colega Fictícia', email: 'colega.ciencia@exemplo.test', papel: 'financeiro' })
+    type D = { id: string; tipo: string; ciencia: Record<string, unknown> | null }
+    const listar = async (t: string, e = {}) => (await ferramenta(m.app, t, 'documento.listar_no_app', { limite: 100, ...e }, { chave: null })).corpo.dados.documentos as D[]
+    const id = (await listar(pessoa.token)).find((d) => d.tipo === 'guia')!.id
+    const ciencia = async (t: string) => (await ferramenta(m.app, t, 'documento.obter', { documento_id: id }, { chave: null })).corpo.dados.ciencia
+    const espera = async (t: string) => (await listar(t, { ciencia: 'aguardando' })).map((d) => d.id)
+    const recusar = (t: string, motivo = 'Os números não conferem') => ferramenta(m.app, t, 'documento.recusar_ciencia', { documento_id: id, motivo })
+    const pedir = () => ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: id, avisar_por_email: false, pedir_ciencia: { prazo: '2030-01-31' } })
+    // Sem pedido não há o que recusar.
+    expect(await ciencia(pessoa.token)).toBeNull()
+    expect((await recusar(pessoa.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    expect((await pedir()).status).toBe(200)
+    expect(await ciencia(pessoa.token)).toEqual({ situacao: 'aguardando', pedida_em: expect.any(String), prazo: '2030-01-31', respondida_em: null, motivo: null })
+    expect(await espera(pessoa.token)).toEqual([id])
+    const r = await recusar(pessoa.token)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await recusar(pessoa.token, 'Outro motivo')).corpo.dados.entrega_id).toBe(r.corpo.dados.entrega_id)
+    expect(await ciencia(pessoa.token)).toMatchObject({ situacao: 'recusada', motivo: 'Os números não conferem', respondida_em: expect.any(String) })
+    expect(await espera(pessoa.token)).toEqual([])
+    // Cada pessoa responde por si, e a resposta de uma não chega à outra.
+    expect(await ciencia(outra.token)).toMatchObject({ situacao: 'aguardando', motivo: null })
+    expect(await espera(outra.token)).toEqual([id])
+    // O escritório fica sabendo, com o motivo no registro.
+    const linhas = (await ferramenta(m.app, adm, 'documento.listar_entregas', { documento_id: id }, { chave: null })).corpo.dados.entregas as Record<string, unknown>[]
+    expect(linhas.find((x) => x.acao === 'ciencia_recusada')).toMatchObject({ nome: 'Célia Fictícia', motivo: 'Os números não conferem', ciencia: false })
+    const [nt] = await banco()`select corpo from notificacao where escritorio_id = ${ESC} and titulo = 'Ciência recusada pelo cliente'`
+    expect(nt!.corpo).toContain('Célia Fictícia')
+    // Pedida de novo, volta a esperar; declarada, não se recusa mais.
+    expect((await pedir()).status).toBe(200)
+    expect(await ciencia(pessoa.token)).toMatchObject({ situacao: 'aguardando', motivo: null })
+    expect((await recusar(pessoa.token)).corpo.dados.entrega_id).not.toBe(r.corpo.dados.entrega_id)
+    expect((await ferramenta(m.app, pessoa.token, 'documento.assinar_ciencia', { documento_id: id })).status).toBe(200)
+    expect(await ciencia(pessoa.token)).toMatchObject({ situacao: 'declarada', motivo: null })
+    expect((await recusar(pessoa.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    // Fora da área dela, o documento não existe; e a equipe não responde pelo cliente.
+    expect((await ferramenta(m.app, pessoa.token, 'documento.recusar_ciencia', { documento_id: holerite, motivo: 'não quero' })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    expect((await recusar(adm)).corpo.codigo).toBe('NEGADO')
+  })
+
   it('muitas mudanças ao mesmo tempo no mesmo documento: nenhuma trava a outra', async () => {
     const pasta = (await doc(holerite)).arq.pasta as string
     const rs = await Promise.all(
@@ -344,6 +385,36 @@ describe('visibilidade e app do cliente', () => {
     expect((await banco()`select situacao, motivo, extras from servico_avulso where escritorio_id = ${ESC} and id = ${id}`)[0]).toMatchObject({ situacao: 'cancelado', motivo: 'Está caro', extras: { recusa: { por: 'Sofia Fictícia', login_id: expect.any(String) } } })
     expect((await recusar(socio.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect((await ferramenta(m.app, socio.token, 'servico_avulso.autorizar', { servico_avulso_id: id, valor_centavos: 35000 })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  })
+
+  it('o contato de duas empresas só mexe na que está aberta', async () => {
+    const dupla = { nome: 'Duda Fictícia', email: 'duda.dupla@exemplo.test', papel: 'socio' as const }
+    const { token } = await convidarEAceitar(m, adm, { cliente_id: 'c2', ...dupla })
+    expect((await ferramenta(m.app, adm, 'conta_cliente.convidar', { cliente_id: 'c5', ...dupla })).status).toBe(200)
+    // Na outra empresa dela: um pedido, a conversa dele e um avulso à espera.
+    await banco()`insert into conversa (escritorio_id, id, cliente_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em, etiquetas) values (${ESC}, 'cv-dupla', 'c5', 'fiscal', 'nova', 'chat_app', now(), '{}')`
+    await banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, origem, quem_conclui, status, status_desde, prioridade, risco, checklist, conversa_id, extras) values (${ESC}, 'tk-dupla', 'c5', 'fiscal', 'FIS-036', 'Certidão', 'pedido_cliente', 'agente_prepara_pessoa_conclui', 'a_fazer', now(), 'normal', false, '[]', 'cv-dupla', '{"pedido":{"tipo":"certidao"}}')`
+    await banco()`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao) values (${ESC}, 'sa-dupla', 'c5', 'Avulso da outra', 100, 'manual', 'proposto')`
+    const d5 = (await enviar(m, adm, 'das-10-2026.pdf', { cliente_id: 'c5' })).envio_id
+    const documento_id = (await ferramenta(m.app, adm, 'documento.registrar', { envio_id: d5 })).corpo.dados.documento_id
+    await pronto(documento_id)
+    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id, avisar_por_email: false, pedir_ciencia: {} })).status).toBe(200)
+    const tentar = async (t: string) => {
+      const r: Record<string, string> = {}
+      for (const [k, nome, e] of [
+        ['pedido', 'conversa.escrever_no_app', { pedido_id: 'tk-dupla', corpo: 'Oi' }], ['conversa', 'conversa.escrever_no_app', { conversa_id: 'cv-dupla', corpo: 'Oi' }],
+        ['ciencia', 'documento.recusar_ciencia', { documento_id, motivo: 'não quero' }], ['avulso', 'servico_avulso.recusar', { servico_avulso_id: 'sa-dupla' }],
+      ] as const) { const x = (await ferramenta(m.app, t, nome, e)).corpo; r[k] = x.codigo ?? x.resultado }
+      return r
+    }
+    const nada = { pedido: 'NAO_ENCONTRADO', conversa: 'NAO_ENCONTRADO', ciencia: 'NAO_ENCONTRADO', avulso: 'NAO_ENCONTRADO' }
+    expect(await tentar(token)).toEqual(nada)
+    // Quem não tem nada com a outra empresa também não acha.
+    expect(await tentar(rh.token)).toEqual(nada)
+    // Trocando de empresa, vale: a recusa acima era da empresa, não da ferramenta.
+    const troca = await ferramenta(m.app, token, 'sessao.trocar_empresa', { cliente_id: 'c5' })
+    expect(troca.status).toBe(200)
+    expect(await tentar(troca.corpo.dados.token)).toEqual({ pedido: 'ok', conversa: 'ok', ciencia: 'ok', avulso: 'ok' })
   })
 
   it('baixa o mês num zip com manifesto', async () => {

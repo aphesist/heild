@@ -15,7 +15,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `CAMPOS_DO_CLIENTE` em `app/src/nucleo/permissoes/leitura.ts`; `servidor/src/executor/recorte.ts` (áreas do login e documento) e `cliente.ts` (o que ele grava) |
 
-São 55 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
+São 56 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
 ## 2. Falhas que já existiam e foram fechadas
 
@@ -573,7 +573,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.241 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
-No CI, os três últimos rodam no trabalho `leitor`, ao lado do `verificar`: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com os dois verdes.**
+No CI, os três últimos rodam no trabalho `leitor`, ao lado do `verificar`, em todo PR para o `backend`, sem filtro de arquivo: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com os dois verdes.**
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
@@ -656,6 +656,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
 | Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.marcar_do_escritorio`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
 | Entregas | `documento.enviar_cliente`, `.registrar_entrega`, `.listar_entregas`, `.assinar_ciencia`. No app do cliente, abrir e baixar por `documento.obter_link` já anotam "visto" e "baixado"; o "Recebi" é `documento.registrar_entrega {acao: 'confirmado'}`; "novo", "visto" e "baixado" vêm de `minha_entrega`, em `documento.listar_no_app` e `documento.obter`; a linha do tempo do documento é `documento.listar_entregas`, só com o que a própria pessoa fez |
+| Ciência | O escritório pede com `documento.enviar_cliente {pedir_ciencia: {prazo?}}`; num documento já enviado, pede de novo. No app, `documento.listar_no_app {ciencia: 'aguardando'}` traz os que esperam a pessoa, e `ciencia {situacao, pedida_em, prazo, respondida_em, motivo}` vem em cada documento e em `documento.obter` (`aguardando`, `declarada` ou `recusada`; nulo quando ninguém pediu). Ela responde com `documento.assinar_ciencia` ou `documento.recusar_ciencia {motivo}`. Cada pessoa responde por si. Quem recusou ainda pode declarar; quem declarou não recusa. A recusa avisa o setor, e o motivo fica em `documento.listar_entregas`. A versão nova do documento não herda o pedido |
 | Configurações › Armazenamento | `armazenamento.configurar`, `armazenamento.obter`, `raiox.rodar`, `raiox.obter`, `raiox.ver_nomes`, `raiox.decidir`, `documento.confirmar_origem`, `documento.resolver_conflito` |
 | Acesso do cliente | `conta_cliente.convidar`, `.listar`, `.reenviar_convite`, `.revogar` |
 | Tela do convite (`/convite#<token>`) | `POST /v1/app-cliente/convite/ver` e `/aceitar`. Depois, entrar pelo Supabase com o e-mail e a senha; na demonstração, o `token` vem na resposta |
@@ -702,10 +703,11 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 - convidar ou retirar alguém da própria empresa (`s10:convites`): o sócio pede (`acesso_novo`, `acesso_retirar`), e quem muda o acesso é o escritório, por `conta_cliente.*`;
 - mudar o cadastro da empresa e autorizar o uso do certificado (`cliente.atualizar`, `s10:empresa`): a mudança de cadastro vira pedido, por `pedido.abrir`;
 - contestar cobrança (`fin.faturas.*`): precisa de ferramenta do Financeiro (#64);
-- assinar documento (`s10:assin`), falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
+- assinatura avançada ou com certificado (`s10:assin`): depende de um conector de assinatura, e a tela a esconde com login próprio. A ciência simples já tem ferramenta;
+- falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
 - do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
 
-**O nome da conversa.** `conversa.responder` é a resposta do escritório, da BE-E6 (#67). A ferramenta do cliente, que tinha o mesmo nome, passou a `conversa.escrever_no_app` (proposta à coordenação).
+**O nome da conversa.** `conversa.responder` é a resposta do escritório, da BE-E6 (#67). A ferramenta do cliente, que tinha o mesmo nome, passou a `conversa.escrever_no_app` (decisão da coordenação). A regra da conversa é uma só, da BE-E6: quando #67 e #68 estiverem no `backend`, `conversa.escrever_no_app` passa a chamar a entrada do CRM para "mensagem do cliente chegou" (status, prévia, hora e aviso a quem atende), em vez de gravar por conta própria. Quem entrar depois faz o encaixe.
 
 **A conversa é da empresa, não da pessoa.** O servidor manda a quem tem a área de conversa todas as da empresa nos setores que o login vê, e a tela só esconde as dos colegas. Se a conversa deve ser de cada um, com o sócio vendo tudo, o recorte precisa mudar no servidor. É decisão do dono.
 

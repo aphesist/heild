@@ -185,15 +185,33 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   /** O que é desta pessoa no registro de entrega: o login dela ou, na demonstração sem login, o nome. O que outra pessoa da empresa abriu não vai. */
   const minhas = (tx: Tx, a: AtorCliente) => (a.login_id ? tx`and r.extras ->> 'login_id' = ${a.login_id}` : tx`and r.extras ->> 'login_id' is null and r.extras ->> 'nome' = ${a.nome}`)
   type MinhaEntrega = { visto: string | null; baixado: string | null; confirmado: string | null }
-  /** Quando ela viu, baixou e confirmou cada documento, no conteúdo de agora: a versão que mudou volta a ser nova. */
-  async function minhasEntregas(tx: Tx, a: AtorCliente, ids: string[]): Promise<Map<string, MinhaEntrega>> {
-    const ls = ids.length
-      ? await tx`select r.documento_id as id, max(r.em) filter (where r.acao = 'visto') as visto, max(r.em) filter (where r.acao = 'baixado') as baixado, max(r.em) filter (where r.acao = 'confirmado') as confirmado
-          from registro_entrega r join documento d on d.escritorio_id = r.escritorio_id and d.id = r.documento_id and d.hash_sha256 = r.hash_no_momento where r.documento_id = any(${ids}) ${minhas(tx, a)} group by r.documento_id`
+  type MinhaCiencia = { situacao: 'aguardando' | 'declarada' | 'recusada'; pedida_em: string | null; prazo: string | null; respondida_em: string | null; motivo: string | null }
+  type DoCliente = { minha_entrega: MinhaEntrega; ciencia: MinhaCiencia | null }
+  /**
+   * Quando ela viu, baixou e confirmou cada documento, e o que respondeu à ciência que o escritório pediu, no
+   * conteúdo de agora: a versão que mudou volta a ser nova. A recusa vale para o pedido que ela respondeu.
+   */
+  async function doCliente(tx: Tx, a: AtorCliente, ds: L[]): Promise<Map<string, DoCliente>> {
+    const ls = ds.length
+      ? await tx`select r.documento_id as id, max(r.em) filter (where r.acao = 'visto') as visto, max(r.em) filter (where r.acao = 'baixado') as baixado, max(r.em) filter (where r.acao = 'confirmado') as confirmado,
+          max(r.em) filter (where r.extras ->> 'ciencia' = 'true') as declarada, max(r.em) filter (where r.acao = 'ciencia_recusada') as recusada, (array_agg(r.extras ->> 'motivo' order by r.em desc) filter (where r.acao = 'ciencia_recusada'))[1] as motivo
+          from registro_entrega r join documento d on d.escritorio_id = r.escritorio_id and d.id = r.documento_id and d.hash_sha256 = r.hash_no_momento where r.documento_id = any(${ds.map((d) => String(d.id))}) ${minhas(tx, a)} group by r.documento_id`
       : []
-    return new Map(ls.map((l) => [String(l.id), { visto: iso(l.visto), baixado: iso(l.baixado), confirmado: iso(l.confirmado) }]))
+    const por = new Map(ls.map((l) => [String(l.id), l]))
+    return new Map(ds.map((d) => {
+      const l = por.get(String(d.id))
+      const pedida = d.extras?.ciencia_pedida as { em: string; prazo: string | null } | undefined
+      const recusou = Boolean(pedida && l?.recusada && new Date(l.recusada) >= new Date(pedida.em))
+      const situacao = l?.declarada ? 'declarada' : recusou ? 'recusada' : 'aguardando'
+      return [String(d.id), {
+        minha_entrega: { visto: iso(l?.visto), baixado: iso(l?.baixado), confirmado: iso(l?.confirmado) },
+        ciencia: pedida || l?.declarada ? { situacao, pedida_em: pedida?.em ?? null, prazo: pedida?.prazo ?? null, respondida_em: iso(l?.declarada ?? (recusou ? l?.recusada : null)), motivo: situacao === 'recusada' ? l!.motivo : null } : null,
+      }]
+    }))
   }
-  const SEM_ENTREGA: MinhaEntrega = { visto: null, baixado: null, confirmado: null }
+  /** O que ainda espera a ciência desta pessoa: a mesma conta de `doCliente`, no SQL, para a página vir cheia. */
+  const esperaCiencia = (tx: Tx, a: AtorCliente) => tx`and d.extras -> 'ciencia_pedida' ->> 'em' is not null and not exists (select 1 from registro_entrega r where r.escritorio_id = d.escritorio_id and r.documento_id = d.id and r.hash_no_momento = d.hash_sha256 ${minhas(tx, a)}
+    and (r.extras ->> 'ciencia' = 'true' or (r.acao = 'ciencia_recusada' and r.em >= (d.extras -> 'ciencia_pedida' ->> 'em')::timestamptz)))`
 
   /** O cliente abriu ou baixou: fica quem, quando e com qual hash, no registro de entrega e na cadeia. */
   async function anotarEntrega(tx: Tx, ctx: ContextoExec, a: AtorCliente, doc: L, baixou: boolean) {
@@ -252,11 +270,11 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     descricao: 'O documento com o que o leitor achou (campos, extrato), a miniatura e, para a equipe, onde ele está. `texto: true` traz o texto lido, em partes.',
     entrada: z.object({ documento_id: Id, texto: z.boolean().default(false), a_partir_de: z.number().int().min(0).max(5_000_000).default(0) }),
     executar: async (e, ctx, a) => {
-      const { doc, arq, suspeita, entrega } = await em(ctx, async (tx) => {
+      const { doc, arq, suspeita, dele } = await em(ctx, async (tx) => {
         const v = await ver(tx, ctx, a, 'documento.obter', e.documento_id)
         // O cliente não sabe dos e-mails do escritório; e, confirmado o remetente, o aviso some.
         const [m] = !a && v.arq.suspeita_mensagem_id ? await tx`select id as mensagem_id, conversa_id, extras from mensagem where id = ${v.arq.suspeita_mensagem_id}` : []
-        return { ...v, suspeita: m && semProva(m.extras) ? (m as unknown as Suspeita) : null, entrega: a ? ((await minhasEntregas(tx, a, [v.doc.id])).get(v.doc.id) ?? SEM_ENTREGA) : null }
+        return { ...v, suspeita: m && semProva(m.extras) ? (m as unknown as Suspeita) : null, dele: a ? (await doCliente(tx, a, [v.doc])).get(String(v.doc.id)) : null }
       })
       const l = arq.leitura as L | null
       let texto: { trecho: string; proximo: number | null } | null = null
@@ -266,7 +284,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         texto = { trecho: t.slice(e.a_partir_de, e.a_partir_de + 20_000), proximo: t.length > e.a_partir_de + 20_000 ? e.a_partir_de + 20_000 : null }
       }
       return ok({
-        ...compacto(doc, arq, a), ...(entrega ? { minha_entrega: entrega } : {}), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, ...situacaoDaLeitura(arq), paginas: l?.paginas ?? null, campos: l?.campos ?? null,
+        ...compacto(doc, arq, a), ...dele, motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, ...situacaoDaLeitura(arq), paginas: l?.paginas ?? null, campos: l?.campos ?? null,
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(suspeita ? { aviso: avisoSemProva(suspeita) } : {}),
@@ -290,20 +308,20 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   })
 
   const Filtros = z.object({ tipo: TipoDocumentoEsquema.optional(), competencia: Competencia.optional(), busca: z.string().trim().min(2).max(200).optional(), tarefa_id: Id.optional(), cursor: Cursor, limite: Limite })
-  async function listar(ctx: ContextoExec, a: AtorCliente | null, nome: string, e: z.output<typeof Filtros> & { cliente_id?: string; conferencia?: string; arquivados?: boolean }) {
+  async function listar(ctx: ContextoExec, a: AtorCliente | null, nome: string, e: z.output<typeof Filtros> & { ciencia?: 'aguardando'; cliente_id?: string; conferencia?: string; arquivados?: boolean }) {
     const filtro = assinatura(nome, e)
     const depois = decodificar(e.cursor, filtro)
     const comp = e.competencia ? competenciaIso(e.competencia)! : null
-    const [ls, entregas] = await em(ctx, async (tx) => {
+    const [ls, dele] = await em(ctx, async (tx) => {
       const ls = (await tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde, a.id_externo, a.chave_entrega, a.entrega_expira_em, a.chave_processamento, a.processamento_expira_em, a.busca_erro, a.gravacao from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where true ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
         ${comp ? tx`and d.competencia in (${comp}, ${competenciaDaTela(comp)})` : tx``} ${e.tarefa_id ? tx`and d.tarefa_id = ${e.tarefa_id}` : tx``} ${e.conferencia ? tx`and a.conferencia = ${e.conferencia}` : tx``}
-        ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
+        ${a && e.ciencia ? esperaCiencia(tx, a) : tx``} ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
         order by d.criado_em desc, d.id desc limit ${e.limite + 1}`) as unknown as L[]
-      return [ls, a ? await minhasEntregas(tx, a, ls.map((d) => String(d.id))) : null] as const
+      return [ls, a ? await doCliente(tx, a, ls) : null] as const
     })
     const { pagina, proxima } = comCursor(ls, e.limite, filtro)
-    return ok({ documentos: pagina.map((d) => ({ ...compacto(d, d.estado ? d : null, a), ...(entregas ? { minha_entrega: entregas.get(String(d.id)) ?? SEM_ENTREGA } : {}) })), ...proxima })
+    return ok({ documentos: pagina.map((d) => ({ ...compacto(d, d.estado ? d : null, a), ...dele?.get(String(d.id)) })), ...proxima })
   }
   def({
     nome: 'documento.listar',
@@ -315,7 +333,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       return listar(ctx, null, 'documento.listar', e)
     },
   })
-  def({ nome: 'documento.listar_no_app', descricao: 'Os documentos que a pessoa do cliente vê: das pastas visíveis, nas áreas dela, e os que ela enviou.', entrada: Filtros, so: 'cliente', executar: (e, ctx, a) => listar(ctx, a, 'documento.listar_no_app', e) })
+  def({ nome: 'documento.listar_no_app', descricao: 'Os documentos que a pessoa do cliente vê: das pastas visíveis, nas áreas dela, e os que ela enviou. `ciencia: aguardando` traz só os que esperam a ciência dela.', entrada: Filtros.extend({ ciencia: z.literal('aguardando').optional() }), so: 'cliente', executar: (e, ctx, a) => listar(ctx, a, 'documento.listar_no_app', e) })
 
   def({
     nome: 'documento.listar_entregas',
@@ -331,7 +349,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         return tx`select r.*, to_char(r.em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando from registro_entrega r where r.documento_id = ${e.documento_id} ${a ? minhas(tx, a) : tx``} ${depois ? tx`and (em, id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``} order by em desc, id desc limit ${e.limite + 1}`
       })) as unknown as L[]
       const { pagina, proxima } = comCursor(ls, e.limite, filtro)
-      return ok({ entregas: pagina.map((x) => ({ id: x.id, acao: x.acao, em: iso(x.em), pessoa_id: x.pessoa_id, nome: x.extras?.nome ?? null, ciencia: Boolean(x.extras?.ciencia), hash_no_momento: x.hash_no_momento })), ...proxima })
+      return ok({ entregas: pagina.map((x) => ({ id: x.id, acao: x.acao, em: iso(x.em), pessoa_id: x.pessoa_id, nome: x.extras?.nome ?? null, ciencia: Boolean(x.extras?.ciencia), motivo: x.extras?.motivo ?? null, hash_no_momento: x.hash_no_momento })), ...proxima })
     },
   })
 

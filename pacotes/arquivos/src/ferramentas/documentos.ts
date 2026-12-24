@@ -635,7 +635,10 @@ definirEscrita({
 definirEscrita({
   nome: 'documento.enviar_cliente',
   descricao: 'Publica o documento no app do cliente e avisa por e-mail quem tem acesso à área. Irreversível: feito por integrante, vira cartão de aprovação.',
-  entrada: z.object({ documento_id: Id, avisar_por_email: z.boolean().default(true) }),
+  entrada: z.object({
+    documento_id: Id, avisar_por_email: z.boolean().default(true),
+    pedir_ciencia: z.object({ prazo: z.iso.date().optional() }).strict().optional().describe('Pede que a pessoa declare ciência no app. Num documento já enviado, pede de novo a quem recusou.'),
+  }),
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO', 'EXIGE_APROVACAO'],
   executar: (e, c) => {
     const d = c.documento(e.documento_id)
@@ -646,16 +649,19 @@ definirEscrita({
     if (ESPERA_DONO.includes(arq.conferencia)) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     const resposta = respondeu(d, c)
     exigirLido([{ ...d, extras: { ...d.extras, ...resposta } }])
+    const extras = { ...resposta, ...(e.pedir_ciencia ? { ciencia_pedida: { em: agora(), por: c.quem, prazo: e.pedir_ciencia.prazo ?? null } } : {}) }
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { extras: resposta, ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { ...resposta, visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
+      const r = reposicionar(tx, d, arq, { extras, ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { ...extras, visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
       if (e.avisar_por_email) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: d.escritorio_id, modelo: 'documento_disponivel', referencia: `${d.id}:${novoIdPadrao('av')}`, documento_ids: [d.id] } })
-      c.evento(tx, { texto: `enviou ${nomeNaTrilha(d)} ao cliente`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256, email: e.avisar_por_email } })
+      c.evento(tx, { texto: `enviou ${nomeNaTrilha(d)} ao cliente${e.pedir_ciencia ? ' e pediu a ciência' : ''}`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256, email: e.avisar_por_email, ...(e.pedir_ciencia ? { ciencia_ate: e.pedir_ciencia.prazo ?? null } : {}) } })
       return { ...r, avisado_por_email: e.avisar_por_email }
     })
   },
 })
 
 /* ---------- Do cliente ---------- */
+
+const idDaCiencia = (d: Linha, c: ChamadaEscrita) => `re${resumo(`ciencia\u0000${d.id}\u0000${d.hash_sha256}\u0000${c.quem}`)}`
 
 definirEscrita({
   nome: 'documento.assinar_ciencia',
@@ -666,13 +672,38 @@ definirEscrita({
   executar: (e, c) => {
     const d = c.documento(e.documento_id)
     if (!/^[0-9a-f]{64}$/.test(d.hash_sha256)) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência.')
-    // Uma ciência por pessoa e versão do conteúdo: repetir devolve a mesma.
-    const id = `re${resumo(`ciencia\u0000${d.id}\u0000${d.hash_sha256}\u0000${c.quem}`)}`
+    // Uma ciência por pessoa e versão do conteúdo: repetir devolve a mesma. Quem recusou ainda pode declarar.
+    const id = idDaCiencia(d, c)
     const antes = obter('registro_entrega', id)
     if (antes) return { entrega_id: id, em: antes.em, hash: d.hash_sha256 }
     return bancoAtual().transacao((tx) => {
       gravarEntrega(tx, c, d, 'confirmado', { id, pessoa_id: pessoaDoLogin(c), extras: { ciencia: true, declaracao: 'Li e estou ciente' } })
       c.evento(tx, { nome: 'documento.ciencia', texto: `declarou ciência de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256 } })
+      return { entrega_id: id, em: agora(), hash: d.hash_sha256 }
+    })
+  },
+})
+
+definirEscrita({
+  nome: 'documento.recusar_ciencia',
+  descricao: 'A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa.',
+  entrada: z.object({ documento_id: Id, motivo: z.string().trim().min(3).max(500) }),
+  so: 'cliente',
+  erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
+  executar: (e, c) => {
+    const d = c.documento(e.documento_id)
+    const pedida = d.extras?.ciencia_pedida as { em: string } | undefined
+    if (!pedida) throw erro('REGRA_DE_NEGOCIO', 'O escritório não pediu ciência deste documento.')
+    if (!/^[0-9a-f]{64}$/.test(d.hash_sha256)) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência.')
+    if (obter('registro_entrega', idDaCiencia(d, c))) throw erro('REGRA_DE_NEGOCIO', 'Você já declarou ciência deste documento.')
+    // Uma recusa por pessoa, conteúdo e pedido: se o escritório pede de novo, dá para recusar de novo.
+    const id = `re${resumo(`recusa\u0000${d.id}\u0000${d.hash_sha256}\u0000${c.quem}\u0000${pedida.em}`)}`
+    const antes = obter('registro_entrega', id)
+    if (antes) return { entrega_id: id, em: antes.em, hash: d.hash_sha256 }
+    return bancoAtual().transacao((tx) => {
+      gravarEntrega(tx, c, d, 'ciencia_recusada', { id, pessoa_id: pessoaDoLogin(c), extras: { motivo: e.motivo } })
+      avisarSetor(tx, d, setorDoDocumento(d) ?? setoresDaTroca(d.tipo, d.tipo)[0]!, 'Ciência recusada pelo cliente', `${c.cliente!.nome} recusou declarar ciência de ${nomeNaTrilha(d)}. O motivo está nas entregas do documento.`)
+      c.evento(tx, { texto: `recusou declarar ciência de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256 } })
       return { entrega_id: id, em: agora(), hash: d.hash_sha256 }
     })
   },

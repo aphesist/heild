@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "c18f38d7ff170279",
+  "catalogo_hash": "265b3d8947f337ac",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -5202,6 +5202,18 @@
           "avisar_por_email": {
             "default": true,
             "type": "boolean"
+          },
+          "pedir_ciencia": {
+            "description": "Pede que a pessoa declare ciência no app. Num documento já enviado, pede de novo a quem recusou.",
+            "type": "object",
+            "properties": {
+              "prazo": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -5507,7 +5519,7 @@
     {
       "name": "documento_listar_no_app",
       "nome": "documento.listar_no_app",
-      "description": "Os documentos que a pessoa do cliente vê: das pastas visíveis, nas áreas dela, e os que ela enviou.",
+      "description": "Os documentos que a pessoa do cliente vê: das pastas visíveis, nas áreas dela, e os que ela enviou. `ciencia: aguardando` traz só os que esperam a ciência dela.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5556,6 +5568,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "ciencia": {
+            "type": "string",
+            "const": "aguardando"
           }
         },
         "additionalProperties": false
@@ -5842,6 +5858,51 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_recusar_ciencia",
+      "nome": "documento.recusar_ciencia",
+      "description": "A pessoa do cliente recusa a ciência que o escritório pediu, com o motivo, e o escritório é avisado. Ela ainda pode declarar depois; a ciência já declarada não se recusa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "documento_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "documento_registrar",
