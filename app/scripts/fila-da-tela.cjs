@@ -606,8 +606,11 @@ const { randomUUID } = require('crypto')
       ok((await mostra(p, mensagem, 30000)) && pedidos === 1, `${como}: a restauração não aconteceu (${pedidos} pedido)`)
       ok((await guardadas(p)).some((x) => x.includes(texto)), `${como}: o que estava por mandar continua guardado`)
       presa = false
+      // Resetar tira a pessoa da tela: o que é dela espera por ela.
       await p.reload()
-      ok(await ate(() => gravou(texto), 60000), `${como}: e entra depois`)
+      await pronto(p)
+      await entrar(p, /Fernanda/)
+      ok(await ate(() => gravou(texto), 60000), `${como}: e vai quando ela entra de novo`)
       await p.context().close()
     }
 

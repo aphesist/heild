@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { salvarContas, usePersistente } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import type { AdaptadorApi } from '@/nucleo/banco/api'
@@ -7,6 +7,7 @@ import { subinquilinos as subIniciais, type UsuarioCfg } from '@/dados/configura
 import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { AceitarConvite } from './login/AceitarConvite'
+import { useConfirmar } from '@/components/kit'
 import { Marca } from '@/components/compostos/marca'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -250,6 +251,8 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
           )}
         </div>
 
+        <GuardadoNoNavegador />
+
         <section className="mt-12 flex w-full max-w-3xl flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-muted-foreground text-xs">Contas desta demonstração</h2>
@@ -291,6 +294,39 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
       <footer className="text-muted-foreground flex items-center justify-center gap-1.5 px-4 pb-4 text-center text-xs">
         <LockKeyIcon className="size-3.5 shrink-0" /> painel.{dominio} · conexão protegida
       </footer>
+    </div>
+  )
+}
+
+/** Modo api: o que alguém fez neste navegador e ainda não foi enviado. Não diz de quem é, nem o quê; quem quiser apaga. */
+function GuardadoNoNavegador() {
+  const confirmar = useConfirmar()
+  const [quantas, setQuantas] = useState(0)
+  useEffect(() => {
+    const api = banco.adaptador as Partial<AdaptadorApi>
+    if (!api.guardadasNoNavegador) return
+    let vivo = true
+    const contar = () => void api.guardadasNoNavegador!().then((n) => vivo && setQuantas(n))
+    contar()
+    const relogio = window.setInterval(contar, 2000)
+    return () => {
+      vivo = false
+      window.clearInterval(relogio)
+    }
+  }, [])
+  if (!quantas) return null
+  const apagar = async () => {
+    const certo = await confirmar({ titulo: 'Apagar o que ficou por enviar?', descricao: 'O que foi feito neste navegador e ainda não chegou ao escritório se perde, e quem fez não é avisado.', acao: 'Apagar', perigo: true })
+    if (!certo) return
+    await (banco.adaptador as AdaptadorApi).apagarGuardadas()
+    setQuantas(0)
+  }
+  return (
+    <div className="text-muted-foreground mt-6 flex w-full max-w-sm flex-col items-center gap-2 text-center text-sm">
+      <p>Há algo feito neste navegador que ainda não foi enviado. Vai quando quem fez entrar de novo, e é apagado depois de 7 dias.</p>
+      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void apagar()}>
+        Apagar agora
+      </Button>
     </div>
   )
 }

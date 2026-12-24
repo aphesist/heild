@@ -17,6 +17,11 @@ export const ARMAZENAMENTO_CHEIO = 'O armazenamento deste navegador está cheio.
 /** O servidor respondeu várias vezes que não conseguiu, e a escrita saiu da fila. */
 export const desistiu = (oque?: string) => `o servidor tentou várias vezes e não conseguiu gravar ${oque ?? 'a sua última mudança'}. Confira e faça de novo.`
 
+/** A ação esperava a fila, e outra conta entrou neste navegador antes de ela sair. */
+export const OUTRA_CONTA_ENTROU = 'outra conta entrou neste navegador antes de o seu pedido sair. Confira e faça de novo.'
+/** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
+export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
+
 /** A sessão caiu com o pedido já mandado e sem resposta: dizer "não foi gravado" poderia ser falso, e refazer duplicaria. */
 const sessaoCaiuNoMeio = (oque?: string) => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. Saia, entre de novo e confira antes de refazer.`
 

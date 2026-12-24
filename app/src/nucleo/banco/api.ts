@@ -5,7 +5,7 @@ import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao } from './recusa'
+import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, OUTRA_CONTA_ENTROU, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -55,6 +55,9 @@ type AtorComando =
   | { tipo: 'pessoa_cliente'; cliente_id: string | null; nome: string }
   | { tipo: 'sistema' }
 
+/** Quem fez a escrita. `sem_pessoa`: não havia ninguém na tela (o sistema da demonstração, na entrada). */
+type Autor = AtorComando & { sem_pessoa?: true }
+
 type Comando =
   | { tipo: 'ferramenta'; ferramenta: string; entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }
   | { tipo: 'operacao'; operacao: string; argumentos: unknown[]; ids: { p: string; id: string }[] }
@@ -64,7 +67,11 @@ interface ItemFila {
   escritorio: Id
   chave: string
   comando: Comando
-  ator: AtorComando
+  /** Quem fez, decidido na hora em que fez. É com a credencial dessa conta que a escrita sai, e com nenhuma outra. */
+  ator: Autor
+  /** A sessão da tela em que foi feita, e quando. */
+  sessao?: string
+  feita_em?: number
   /** As linhas que o comando mudou na tela (`tabela id`): enquanto ele espera, a versão do servidor não passa por cima. */
   toca?: string[]
   /** O que era, para a pessoa ("a tarefa Fechar a folha"): só se diz quando a escrita não entra. */
@@ -115,6 +122,8 @@ const naTelaDoItem = (x: ItemFila) =>
 const ABA = novaChaveDe('aba')
 const PREFIXO_FILA = 'heild:fila-api:'
 const PREFIXO_ABA = 'heild:aba:'
+/** Quanto uma escrita que não saiu fica no navegador depois que a aba de quem fez fechou, ou que outra conta entrou. */
+const DIAS_GUARDADA = 7
 const chaveFila = (escritorioId: Id, aba = ABA) => `${PREFIXO_FILA}${escritorioId}:${aba}`
 function novaChaveDe(p: string) {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
@@ -150,8 +159,6 @@ function guardarFila(escritorioId: Id, fila: ItemFila[]) {
     if (primeira) aoEncher()
   }
 }
-/** O que ainda falta mandar (a recusada só espera o aviso). */
-const porMandar = (escritorioId: Id) => lerFila(escritorioId).filter((x) => !x.recusa)
 /** As filas do escritório que não são desta aba (a sem aba no nome é de antes desta versão). */
 function filasDeOutras(escritorioId: Id): { chave: string; aba: string | null }[] {
   try {
@@ -168,23 +175,62 @@ function esquecerFilas(escritorioId: Id) {
   guardarFila(escritorioId, [])
   for (const { chave } of filasDeOutras(escritorioId)) window.localStorage.removeItem(chave)
 }
-/** Traz para esta aba o que ficou das que fecharam. Uma aba por vez, para duas não adotarem a mesma fila. */
-async function adotarFilas(escritorioId: Id) {
-  if (!filasDeOutras(escritorioId).length) return
+/** Uma aba por vez mexe no que ficou das que fecharam. */
+async function comTrava(f: () => Promise<void>) {
   await abaAberta
-  const adotar = async () => {
-    const abertas = new Set(travas ? ((await travas.query()).held ?? []).map((t) => t.name) : [])
+  if (travas) await travas.request('heild:adotar-fila', f)
+  else await f()
+}
+const abasAbertas = async () => new Set(travas ? ((await travas.query()).held ?? []).map((t) => t.name) : [])
+/** Traz para esta aba o que ficou das que fecharam, se é de quem está nela. O das outras contas continua lá, à espera delas. */
+async function adotarFilas(escritorioId: Id, minha: (x: ItemFila) => boolean) {
+  if (!filasDeOutras(escritorioId).length) return
+  await comTrava(async () => {
+    const abertas = await abasAbertas()
     for (const { chave, aba } of filasDeOutras(escritorioId)) {
       if (aba && abertas.has(`${PREFIXO_ABA}${aba}`)) continue
       const deixada = guardada(chave)
+      const minhas = deixada.filter(minha)
+      if (deixada.length && !minhas.length) continue
+      const alheias = deixada.filter((x) => !minhas.includes(x))
       // Sai antes de entrar: com o armazenamento quase cheio, as duas cópias não caberiam.
       window.localStorage.removeItem(chave)
+      if (alheias.length) window.localStorage.setItem(chave, JSON.stringify(alheias))
       // O que ela deixou é mais antigo do que o que esta aba acabou de fazer.
-      guardarFila(escritorioId, [...deixada, ...lerFila(escritorioId)])
+      guardarFila(escritorioId, [...minhas, ...lerFila(escritorioId)])
     }
+  })
+}
+/** As filas deste navegador, de qualquer escritório, que nenhuma outra aba aberta está cuidando. */
+async function filasSemAba(): Promise<string[]> {
+  const abertas = await abasAbertas()
+  return Object.keys(window.localStorage).filter((k) => k.startsWith(PREFIXO_FILA) && (k.endsWith(`:${ABA}`) || !abertas.has(`${PREFIXO_ABA}${k.slice(PREFIXO_FILA.length).split(':')[1]}`)))
+}
+/** O que passou do prazo à espera de quem fez: o conteúdo é apagado, e fica só o aviso, sem ele, para se a pessoa voltar. */
+async function apagarVencidas() {
+  try {
+    if (!Object.keys(window.localStorage).some((k) => k.startsWith(PREFIXO_FILA))) return
+    await comTrava(async () => {
+      for (const chave of await filasSemAba()) {
+        if (chave.endsWith(`:${ABA}`)) continue
+        const vencida = (x: ItemFila) => Date.now() - (x.feita_em ?? Date.now()) > DIAS_GUARDADA * 86_400_000
+        const itens = guardada(chave)
+        const ficam = itens.flatMap((x): ItemFila[] => {
+          // De antes de a fila anotar quando foi: o prazo conta de agora.
+          if (!vencida(x)) return [{ ...x, feita_em: x.feita_em ?? Date.now() }]
+          if (x.silenciosa) return []
+          const pessoa = passouDoPrazo(new Date(x.feita_em!).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), DIAS_GUARDADA)
+          return [{ escritorio: x.escritorio, chave: x.chave, ator: x.ator, feita_em: x.feita_em, comando: { tipo: 'linhas', gravar: [], remover: [] }, recusa: { tecnica: 'passou do prazo no navegador', pessoa, ...(x.enviado || x.semResposta || x.recusa?.talvez ? { talvez: true } : {}) } }]
+        })
+        // Um aviso por dia e pessoa basta.
+        const unicos = [...new Map(ficam.map((x) => [x.recusa?.tecnica === 'passou do prazo no navegador' ? `${JSON.stringify(x.ator)} ${x.recusa.pessoa} ${x.recusa.talvez}` : x.chave, x])).values()]
+        window.localStorage.removeItem(chave)
+        if (unicos.length) window.localStorage.setItem(chave, JSON.stringify(unicos))
+      }
+    })
+  } catch (e) {
+    console.warn('[heild] não conferi o prazo do que está guardado:', e)
   }
-  if (travas) await travas.request('heild:adotar-fila', adotar)
-  else await adotar()
 }
 
 /** Resposta de uma consulta paginada (ferramenta de lista). */
@@ -248,10 +294,14 @@ export interface AdaptadorApi extends Adaptador {
   simulacao(): boolean
   /** A conta de quem está na tela deixou de valer: os dados já saíram, falta a sessão sair. */
   aoPerderConta(ouvinte: () => void): () => void
-  /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
   /** Como se chama uma linha para a pessoa ("o item Conferir a folha"). */
   definirNomes(nome: (tabela: NomeTabela, id: Id) => string | undefined): void
+  /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
   definirLeitor(quem: () => AtorComando): void
+  /** Quantas escritas (ou avisos não lidos) estão guardadas neste navegador à espera de quem fez. */
+  guardadasNoNavegador(): Promise<number>
+  /** Apaga o que `guardadasNoNavegador` conta: não vai mais, e quem fez não é avisado. */
+  apagarGuardadas(): Promise<void>
   /** A pessoa da tela mudou: se a sessão é outra, a memória esvazia agora. */
   quemEstaNaTela(): void
   /**
@@ -281,7 +331,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const tirarDaFila = (escritorio: Id, chaves: string[]) => guardarFila(escritorio, lerFila(escritorio).filter((x) => !chaves.includes(x.chave)))
   /** O comando não vai mais, e a pessoa tem de saber. O que ele levava sai: guardar o aviso não pode ocupar mais que a escrita. */
   const guardarAviso = (item: ItemFila, tecnica: string, dita: RecusaDita, itens?: RecusaDita[]) => {
-    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(itens ? { itens } : {}) } }
+    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, ...(item.feita_em ? { feita_em: item.feita_em } : {}), comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(itens ? { itens } : {}) } }
     trocarNaFila(aviso)
   }
   const recusar = (item: ItemFila, tecnica: string, dita: RecusaDita) => {
@@ -357,6 +407,43 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const guardada = pessoaGuardada(escritorio)
     return guardada && !semConta.has(`${escritorio}|${guardada}`) ? guardada : null
   }
+  /** A conta de quem faz. No app, a mesma pessoa pode ter várias empresas, e nem toda escrita diz de qual é: vale o nome da ficha. */
+  const contaDe = (a: Autor) => (a.sem_pessoa ? null : a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.nome}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
+  /** Quem fez, dito agora: "sistema" e integrante sem dono são de quem está na tela, e não de quem estiver quando sair. */
+  const autorDe = (escritorio: Id, ator: AtorComando): Autor => {
+    if (contaDe(ator)) return ator
+    const pessoa = pessoaDaTela(escritorio)
+    if (ator.tipo === 'integrante') return pessoa ? { ...ator, dono_usuario_id: pessoa } : { ...ator, sem_pessoa: true }
+    return pessoa ? { tipo: 'pessoa', usuario_id: pessoa } : { ...ator, sem_pessoa: true }
+  }
+  const nomeDaSessao = () => `${ABA} ${sessao}`
+  /** É da conta que está nesta aba? (Quem abriu o app do cliente pelo sistema continua com a própria sessão aberta.) */
+  const daMao = (x: ItemFila): boolean => {
+    const conta = contaDe(x.ator)
+    return !conta || conta === contaDe(atorLeitor()) || conta === pessoaGuardada(x.escritorio) || conta === pessoaDaTela(x.escritorio)
+  }
+  /**
+   * A regra da fila: a escrita só sai com a credencial de quem fez, e só enquanto não há outra conta na tela. Vale o que
+   * foi feito nesta sessão, o que é da conta que está aqui, e, depois do "Sair", o que ela acabou de deixar nesta aba.
+   */
+  const podeSair = (x: ItemFila): boolean => banco?.escritorioId === x.escritorio && (x.sessao === nomeDaSessao() || daMao(x) || donaDaTela(x.escritorio) === ENTRADA)
+  /** O que ainda falta mandar por esta aba (a recusada só espera o aviso, e a de outra conta espera por ela). */
+  const porMandar = (escritorio: Id) => lerFila(escritorio).filter((x) => !x.recusa && podeSair(x))
+  /** Outra conta entrou: o que a anterior deixou sai da fila desta aba, e fica guardado até ela voltar, nesta ou em outra. */
+  const separarAsAlheias = (escritorio: Id) => {
+    if (banco?.escritorioId !== escritorio || semArmazenamento.has(escritorio)) return
+    const fila = lerFila(escritorio)
+    const alheias = fila.filter((x) => !podeSair(x))
+    if (!alheias.length) return
+    const chave = chaveFila(escritorio, novaChaveDe('g'))
+    try {
+      window.localStorage.setItem(chave, JSON.stringify(alheias))
+      guardarFila(escritorio, fila.filter((x) => !alheias.includes(x)))
+    } catch {
+      // Sem lugar para a cópia: continua na desta aba, que também não a manda.
+      window.localStorage.removeItem(chave)
+    }
+  }
   const donaDaTela = (escritorio: Id): string => {
     const pessoa = pessoaDaTela(escritorio)
     if (pessoa) return `pessoa ${pessoa}`
@@ -364,8 +451,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return quem.tipo === 'pessoa_cliente' ? (quem.cliente_id ? `cliente ${quem.cliente_id} ${quem.nome}` : 'escritório') : ENTRADA
   }
   /** Token de demonstração para quem age (cacheado por pessoa). */
-  const token = (escritorio: Id, ator: AtorComando): Promise<string> => {
-    const pedido =
+  const token = (escritorio: Id, ator: Autor): Promise<string> => {
+    const pedido = ator.sem_pessoa
+      ? { escritorio_id: escritorio, papel: 'administrador' }
+      :
       ator.tipo === 'pessoa'
         ? { escritorio_id: escritorio, usuario_id: ator.usuario_id }
         : ator.tipo === 'integrante' && ator.dono_usuario_id
@@ -398,7 +487,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
   // Integrante age sempre como integrante, em nome do dono; sem dono no contexto (motor da
   // demonstração), em nome da pessoa da sessão. O servidor faz a interseção (R4).
-  const cabecalhosDe = async (escritorio: Id, ator: AtorComando) => ({
+  const cabecalhosDe = async (escritorio: Id, ator: Autor) => ({
     authorization: `Bearer ${await token(escritorio, ator).catch((e: { codigo?: string; status?: number }) => {
       // Token vencido de uma conta desativada: a recusa vem do login, e não do pedido.
       conferirConta(escritorio, ator, { status: e.status ?? 0, json: { codigo: e.codigo } })
@@ -411,7 +500,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * Um pedido em nome de alguém. O token de demonstração vale 12 horas: com a aba aberta mais que isso, o
    * servidor responde 401 antes de olhar o pedido. Aí troca o token e pede de novo, uma vez.
    */
-  const pedirComo = async (escritorio: Id, ator: AtorComando, metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, extras: Record<string, string> = {}, sinal?: AbortSignal) => {
+  const pedirComo = async (escritorio: Id, ator: Autor, metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, extras: Record<string, string> = {}, sinal?: AbortSignal) => {
     const cabecalhos = await cabecalhosDe(escritorio, ator)
     const r = await chamar(metodo, caminho, corpo, { ...cabecalhos, ...extras }, sinal)
     if (r.status !== 401) return conferirConta(escritorio, ator, r)
@@ -420,8 +509,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   /** Conta arquivada ou desativada com a tela aberta: o que ela tinha lido sai do navegador, e ela sai. */
   const ouvintesConta = new Set<() => void>()
-  const conferirConta = <R extends { status: number; json: Record<string, unknown> }>(escritorio: Id, ator: AtorComando, r: R): R => {
-    if (r.json?.codigo !== 'CONTA_INATIVA') return r
+  const conferirConta = <R extends { status: number; json: Record<string, unknown> }>(escritorio: Id, ator: Autor, r: R): R => {
+    if (r.json?.codigo !== 'CONTA_INATIVA' || ator.sem_pessoa) return r
     // Uma leitura que cruzou com a desativação já tirou a pessoa da tela: quem lê agora é o sistema, ainda com a
     // credencial dela. Sem largar essa credencial, toda leitura seguinte seria recusada.
     const pessoa = ator.tipo === 'pessoa' ? ator.usuario_id : ator.tipo === 'integrante' ? ator.dono_usuario_id : ator.tipo === 'sistema' ? (ultimaPessoa.get(escritorio) ?? pessoaGuardada(escritorio)) : null
@@ -570,7 +659,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }
   }
   /** O servidor está de pé e lendo o banco? Só assim a falha é da escrita, e não dele. */
-  const servidorResponde = async (escritorio: Id, ator: AtorComando) => {
+  const servidorResponde = async (escritorio: Id, ator: Autor) => {
     const desde = versoes.get(escritorio)
     if (desde === undefined) return false
     return (await pedirComo(escritorio, ator, 'GET', `/v1/sincronizar?classes=1&desde=${desde}`).catch(() => null))?.status === 200
@@ -579,9 +668,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** Manda a fila do escritório, em ordem. O que o servidor confirmou sai; o recusado sai e é anotado. */
   const esvaziarFila = async (escritorio: Id) => {
     const minha = geracao.get(escritorio) ?? 0
-    await adotarFilas(escritorio)
+    separarAsAlheias(escritorio)
+    await adotarFilas(escritorio, daMao)
     for (;;) {
-      const proximo = porMandar(escritorio)[0]
+      // Olha de novo a cada uma: a conta pode ter trocado enquanto a anterior ia.
+      const proximo = lerFila(escritorio).find((x) => !x.recusa && podeSair(x))
       if (!proximo || (geracao.get(escritorio) ?? 0) !== minha) return
       // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
       if (proximo.vence && Date.now() > proximo.vence) {
@@ -663,10 +754,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** O aviso é de quem escreveu: outra pessoa no mesmo navegador (ou a tela de entrada) não o lê, e ele a espera voltar. */
   const deOutraPessoa = (x: ItemFila) => {
     const quem = atorLeitor()
-    // No app, a mesma pessoa pode ter várias empresas, e nem toda escrita diz de qual é: quem a identifica é o nome da ficha.
-    const conta = (a: AtorComando) => (a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.nome}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
-    const daTela = quem.tipo === 'sistema' ? pessoaGuardada(x.escritorio) : conta(quem)
-    return !!conta(x.ator) && conta(x.ator) !== daTela
+    const daTela = quem.tipo === 'sistema' ? pessoaGuardada(x.escritorio) : contaDe(quem)
+    return !!contaDe(x.ator) && contaDe(x.ator) !== daTela
   }
   /**
    * A verdade é a do servidor: relê o escritório, desfaz o otimista recusado e devolve o que dizer à pessoa.
@@ -744,7 +833,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   /** A fila de quem acabou de abrir a tela (a dela e a da página anterior): aparece, e só então vai. */
   const enviarAoAbrir = async (escritorio: Id) => {
-    await adotarFilas(escritorio)
+    separarAsAlheias(escritorio)
+    await adotarFilas(escritorio, daMao)
     mostrarPendentes(escritorio)
     try {
       await enviarFila(escritorio)
@@ -771,7 +861,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (banco?.escritorioId !== escritorio) return
       emSerie(async () => {
         const tinha = lerFila(escritorio).length
-        await adotarFilas(escritorio)
+        await adotarFilas(escritorio, daMao)
         // Nada veio: a desta aba já tem a própria nova tentativa.
         if (lerFila(escritorio).length > tinha) await enviarAoAbrir(escritorio)
       })
@@ -1032,7 +1122,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** A primeira leitura da sessão, até conseguir. Enquanto ela não vem, a tela diz que está abrindo. */
   const lerParaASessao = async (escritorio: Id) => {
     const de = sessao
-    const minhas = porMandar(escritorio).some((x) => !deOutraPessoa(x))
+    const minhas = [lerFila(escritorio), ...filasDeOutras(escritorio).map((f) => guardada(f.chave))].flat().some((x) => !x.recusa && !deOutraPessoa(x))
     const envio = emSerie(() => enviarAoAbrir(escritorio)).catch(() => undefined)
     // O que ela deixou por mandar vai antes, para já vir na leitura. O que é de outra pessoa não a faz esperar.
     if (minhas) await envio
@@ -1140,6 +1230,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
     async carregar(escritorioId) {
       encerrarSessao(escritorioId)
+      await apagarVencidas()
       await emSerie(() => enviarFila(escritorioId)).catch((e) => {
         console.error('[heild] fila da API não saiu:', e)
         anotarQueNaoSaiu(e)
@@ -1198,8 +1289,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         console.warn(`[heild] ação do integrante ${ator.integrante_id}, que não é deste escritório, ignorada (${rotuloDe(comando)}).`)
         return
       }
+      const autor = autorDe(escritorio, ator)
       if (ator.tipo === 'pessoa') ultimaPessoa.set(escritorio, ator.usuario_id)
-      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator, ...(toca?.length ? { toca } : {}), ...mais }])
+      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator: autor, sessao: nomeDaSessao(), feita_em: Date.now(), ...(toca?.length ? { toca } : {}), ...mais }])
     },
 
     async chamarFerramenta<T>(ferramenta: string, entrada: Record<string, unknown>, opcoes: OpcoesChamada = {}): Promise<RespostaFerramenta<T>> {
@@ -1208,11 +1300,19 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       garantirFluxo(escritorio)
       let r: { status: number; json: Record<string, unknown> } | null = null
       // Quem age é quem pediu, mesmo que outra pessoa entre enquanto isto espera a fila.
-      const quem: AtorComando = opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : atorLeitor()
+      const quem: Autor = opcoes.usuarioId ? { tipo: 'pessoa', usuario_id: opcoes.usuarioId } : opcoes.escreve ? autorDe(escritorio, atorLeitor()) : atorLeitor()
       const de = sessao
+      const pedida: ItemFila = { escritorio, chave: opcoes.chave ?? novaChave(), comando: { tipo: 'ferramenta', ferramenta, entrada: {}, ids: [] }, ator: quem, sessao: nomeDaSessao(), feita_em: Date.now() }
       const mandar = async () => {
         opcoes.sinal?.throwIfAborted()
-        r = await pedirComo(escritorio, quem, 'POST', `/v1/ferramentas/${ferramenta}`, entrada, opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}, opcoes.sinal)
+        // Esperou a fila, e agora há outra conta na tela: não sai em nome de ninguém, e quem pediu lê isso quando voltar.
+        if (opcoes.escreve && !opcoes.usuarioId && !podeSair(pedida)) {
+          guardarFila(escritorio, [...lerFila(escritorio), pedida])
+          guardarAviso(pedida, 'outra conta entrou antes de sair', { pessoa: OUTRA_CONTA_ENTROU })
+          separarAsAlheias(escritorio)
+          throw new ErroAdaptador('api', 'Outra conta entrou antes de o pedido sair.')
+        }
+        r = await pedirComo(escritorio, quem, 'POST', `/v1/ferramentas/${ferramenta}`, entrada, opcoes.escreve ? { 'idempotency-key': pedida.chave } : {}, opcoes.sinal)
       }
       // Na mesma série da fila: o que a tela já mandou chega antes, e nada passa na frente.
       if (opcoes.escreve && !opcoes.foraDaFila)
@@ -1263,6 +1363,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     },
 
     quemEstaNaTela: conferirSessao,
+
+    async guardadasNoNavegador() {
+      const daAba = `:${ABA}`
+      return (await filasSemAba().catch(() => [])).flatMap((k) => guardada(k).filter((x) => !x.silenciosa && !(k.endsWith(daAba) && !filaParada && !x.recusa))).length
+    },
+    async apagarGuardadas() {
+      await comTrava(async () => (await filasSemAba()).forEach((k) => window.localStorage.removeItem(k)))
+    },
 
     definirNomes(nome) {
       nomeDe = nome

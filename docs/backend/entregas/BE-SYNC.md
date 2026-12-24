@@ -675,9 +675,40 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 - **De quem entra** fica só o que diz quem ela é: a conta, os vínculos, as exceções e a carteira dela.
 - **Recarregar a página** faz uma leitura inteira, e não duas: a primeira já é a da pessoa guardada.
 - **O app do cliente** lê com o acesso do escritório até ter login próprio. Por isso, abrir o app a partir do sistema não muda a sessão.
-- **Exceção:** a escrita que ainda não saiu, e o aviso de recusa que a pessoa não leu, continuam no armazenamento do navegador. Sem isso ela perderia o que fez. A tela da outra pessoa não os mostra, mas quem abrir as ferramentas do navegador os encontra.
 
-**A conta seguinte viu algo da anterior?** Não vi acontecer. Na troca direta, com 87 textos que só a Administradora lê, nenhum apareceu para um Membro no código anterior, em início, painel, clientes, CRM, tempo, financeiro e arquivos. As linhas estavam na memória, e a tela não as mostrava. BPO, configurações e o app do cliente ficaram fora dessa conta.
+**A escrita que ainda não saiu.** Cada uma leva, desde que foi feita, a conta, o escritório, a sessão e a hora. Só sai com a credencial dessa conta, e não sai com outra conta na tela. "Sistema" e integrante sem dono são de quem estava na tela quando agiram; antes, eram de quem estivesse quando a escrita saía.
+
+| Caso | O que acontece |
+| --- | --- |
+| Saiu, e ninguém entrou | O que ela deixou nesta aba termina de sair, em nome dela. Se a página recarrega, espera por ela |
+| A mesma pessoa volta, nesta ou em outra aba | Vai com a conta dela, e ela lê o que não entrou |
+| Outra conta entra | Não sai, não aparece, e a outra não a lê pela tela. A que já estava a caminho termina, em nome de quem fez |
+| Conta desativada | Recusada pelo servidor, vira aviso para a dona. Se não chegou a sair, vale o prazo abaixo |
+| Outro escritório aberto | Espera, e só vai para o escritório em que foi feita |
+
+- **Prazo:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
+- **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela não diz de quem é nem o que é.
+- **Decisão de cartão, pedido e resposta ao Assistente** que esperavam a fila quando outra conta entrou não vão depois. A pessoa lê que não foram e refaz: a decisão pode já não ser a mesma.
+- **Portas provadas, esperando juntas:** fila tipada, operação, "sistema", integrante sem dono, decisão, pedido e lacuna. O app não envia arquivo à parte (manda o nome, na linha ou no pedido) e não usa `validar_apenas`.
+- **Banco de demonstração da nuvem:** pode ter autor trocado em decisão de cartão, pedido ao Assistente, lacuna e escrita do "sistema", se alguém trocou de conta com a fila andando. Não foi consultado. A linha gravada não diz quem estava antes, e por isso não dá para separar as erradas. Lá só há dados de exemplo.
+
+**Condição do piloto:** a escrita pendente fica em claro no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
+
+**O que sobra no navegador depois de sair**
+
+| Chave | Por quê |
+| --- | --- |
+| `heild:sessao-escritorio` (da aba) | De que escritório era a última sessão. É a única que sobrou no caso medido |
+| `heild:fila-api:*` | Só se há escrita por enviar ou aviso não lido |
+| `heild:revogar-extensao` | Id de quem saiu, até o servidor confirmar que a extensão foi revogada |
+| `heild:escritorio-ativo`, `ui-lab:tema:*`, `ui-lab:lateral-aberta`, `ui-lab:widgets:*`, `ui-lab:demonstracao-escondida` | Escritório de exemplo escolhido, tema e arrumação da tela |
+| `heild:s01:modo:<conta>`, `heild:s01:recentes:<conta>` | Preferência de cada conta. A segunda tem os ids dos últimos clientes abertos, sem nome |
+| `ui-lab:s10:sessao`, `ui-lab:s10:empresa:<nome>` | Quem abriu o app do cliente e em que empresa, até ele ter login próprio. O nome da pessoa do cliente fica na chave |
+| `heild:trabalhos-daqui`, `s09:contexto` (da aba) | Ids dos pedidos feitos nesta aba, e o lugar de trabalho escolhido |
+
+IndexedDB e cache do navegador ficam vazios, e não há service worker.
+
+**A conta seguinte viu algo da anterior?** Não vi acontecer na tela, mas os dados estavam na memória do navegador dela. Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
 O teste é `app/scripts/troca-de-sessao.cjs`. Ele olha a memória da página a cada mudança, pelo depurador do Chromium, nos quatro caminhos e com leituras e escritas presas até a outra pessoa estar na tela. No código anterior, seis checagens falham. O `identidade-da-sessao` monta as duas ordens em que a leitura cruza com a desativação.
 
