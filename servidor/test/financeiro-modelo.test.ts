@@ -1017,10 +1017,10 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       retidoCerto.set(r.id, Math.min(livre, Math.max(0, era! - cobriu - escrito.get(r.id)!)))
     }
   }
-  /** A baixa que a marca largou, e voltou, é a que a pessoa escreveu. Já devolvida com o valor que ficou de outra marca, continua com ele: foi o que saiu. */
-  const voltou = async (antes: ReturnType<typeof dinheiro>[]) => {
+  /** A baixa que a marca largou, e voltou, é a que a pessoa escreveu. Já devolvida com o valor que ficou de outra marca, a marca que cai não o muda: foi o que saiu. */
+  const voltou = async (antes: ReturnType<typeof dinheiro>[], trocada = false) => {
     const ligadas = new Set((await recebimentos()).filter((r) => r.id_externo).map((r) => r.id))
-    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id) && !(r.situacao === 'estornado' && presa.has(r.id))) for (const m of [presa, retidoCerto]) m.delete(r.id)
+    for (const r of antes) if (escrito.has(r.id) && r.id_externo && !ligadas.has(r.id) && (trocada || r.situacao !== 'estornado' || !presa.has(r.id))) for (const m of [presa, retidoCerto]) m.delete(r.id)
   }
   /** Quem respondeu errado troca a resposta: a baixa volta a ser a que a pessoa escreveu, e o que o provedor disse volta a ser outro, ou o contrário. */
   const trocar = async () => {
@@ -1030,7 +1030,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     trilha.push(`  troca a resposta para ${resposta}`)
     const antes = ((await recebimentos()) as Record<string, any>[]).map(dinheiro)
     if (!(await tentar(await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: r.id, resposta, motivo: 'Modelo' })))) return
-    await voltou(antes)
+    await voltou(antes, true)
     feito(`trocar para ${resposta}`)
   }
   /** Um dinheiro lançado à mão numa parcela do acordo. */

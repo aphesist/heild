@@ -2473,6 +2473,8 @@ describe('terceira leitura: um cenário por item', () => {
   it('10ª, 4. o cartão do sistema mostra a mensagem inteira, o boleto e para quem vai; o que muda até a decisão vira outro cartão, sem alarme', async () => {
     await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
+    // Duas conversas do cliente, com um milissegundo entre elas: a fila e a API escolhem a mesma.
+    const [recente] = await adm`update conversa set ultima_mensagem_em = (select max(ultima_mensagem_em) + interval '1 millisecond' from conversa where escritorio_id = ${ESC} and cliente_id = 'c2') where escritorio_id = ${ESC} and id = 'cv9' returning id`
     const longo = `Olá. ${'Segue o lembrete da mensalidade. '.repeat(20)}Confira o valor antes de pagar.`
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'inteiro', dias: 0, canal: 'whatsapp', tom: 'formal', texto: longo, quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
     const erros = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -2488,6 +2490,7 @@ describe('terceira leitura: um cenário por item', () => {
       const boleto = async () => (await emissoes(c.id)).find((x) => x.situacao === 'emitida')!.linha_digitavel as string
       const antes = await boleto()
       for (const x of [longo, antes, 'na conversa com']) expect(primeiro.resumo_humano).toContain(x)
+      expect(primeiro.argumentos.congelado.conversa_id).toBe(recente!.id)
       // O que só a tela leria, fora da assinatura, não acompanha um cartão que sai.
       const { criado_em: _c, atualizado_em: _a, versao_linha: _v, ...certo } = primeiro
       const falso = { ...certo, id: `extras-${c.id}`, extras: { ...certo.extras, argumentos_tela: [{ rotulo: 'Valor', valor: 'R$ 1,00' }] } }

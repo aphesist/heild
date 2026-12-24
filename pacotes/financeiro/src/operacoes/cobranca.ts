@@ -718,7 +718,11 @@ export const cobrancas = {
 }
 
 const nomeDoCliente = (c: Reg) => String(exigirLinha('cliente', c.cliente_id, 'o cliente').nome)
-const conversaDe = (cliente_id: string) => banco().lerPor('conversa', 'cliente_id', cliente_id).sort((a, b) => String(b.ultima_mensagem_em).localeCompare(String(a.ultima_mensagem_em)))[0]
+/** A mais recente. A fila lê a hora como data, e a API, como texto: as duas têm de escolher a mesma, também com milissegundos de diferença ou nenhum. */
+const conversaDe = (cliente_id: string) => {
+  const hora = (c: Reg) => new Date(c.ultima_mensagem_em ?? 0).getTime()
+  return banco().lerPor('conversa', 'cliente_id', cliente_id).sort((a, b) => hora(b) - hora(a) || (a.id < b.id ? -1 : 1))[0]
+}
 const mensagemAoCliente = (cv: Reg, c: Reg, corpo: string): Reg => ({
   id: novoId('ms'), conversa_id: cv.id, direcao: 'saida', canal: canalDe(cv.canal_resposta_atual), autor_tipo: 'usuario', autor_id: pessoaAtual(), corpo, extras: { tipo: 'mensagem_padronizada', categoria: CATEGORIA_COBRANCA, modo: 'cartao', cobranca_id: c.id },
 })

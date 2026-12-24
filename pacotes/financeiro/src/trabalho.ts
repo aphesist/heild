@@ -1207,7 +1207,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
     await registrar('aviso à gestão')
     return 1
   }
-  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc limit 1`
+  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc, id limit 1`
   const [pc] = await tx`select case when e.id is not null then e.linha_digitavel when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.linha_digitavel end as linha_digitavel, case when e.id is not null then e.pix_copia_cola when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.pix_copia_cola end as pix_copia_cola, e.url from parcela p left join emissao_cobranca e on e.escritorio_id = p.escritorio_id and e.parcela_id = p.id and e.situacao = 'emitida' where p.cobranca_id = ${c.id} and p.situacao = 'aberta' order by p.numero limit 1`
   const modo = p.quem === 'gestor' ? (cfg.modo === 'desligado' ? 'desligado' : 'cartao') : cfg.modo
   const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
