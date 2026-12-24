@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CheckIcon, ChecksIcon, ClockIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { negritoWhatsApp, OQueClienteRecebe } from '@/components/compostos/ao-cliente'
@@ -206,7 +207,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
       )}
       {item.devolvido && (
         <div className="text-destructive-text flex items-center gap-1.5 text-xs">
-          <WarningCircleIcon className="size-3.5" /> e-mail voltou: {item.devolvido}
+          <WarningCircleIcon className="size-3.5" /> <SemQuebra>e-mail voltou: {item.devolvido}</SemQuebra>
           {onReenviar && (
             <button type="button" className="text-primary-text cursor-pointer underline-offset-2 hover:underline" onClick={() => onReenviar(item.id)}>
               preparar reenvio por WhatsApp
@@ -257,7 +258,7 @@ function Farol({ item, onReenviar }: { item: Extract<ItemConversa, { tipo: 'mens
       {rotulo}
       {cor === 'vermelho' && onReenviar && (
         <button type="button" className="text-primary-text cursor-pointer underline-offset-2 hover:underline" onClick={() => onReenviar(item.id)}>
-          preparar reenvio por e-mail
+          <SemQuebra>preparar reenvio por e-mail</SemQuebra>
         </button>
       )}
     </span>

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowRightIcon, CaretDownIcon, CircleNotchIcon, EnvelopeSimpleIcon, FileTextIcon, LinkIcon, MagnifyingGlassIcon, PaperclipIcon, ReceiptIcon, TrashIcon, WarningIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { BotaoAcoes, SeloDemonstracao, SePode, useAcao, useConfirmar, type AcaoMenu } from '@/components/kit'
@@ -78,7 +79,7 @@ export function CaixaDocumentos({ empresas, mostrarEmpresa, onEscolher }: { empr
       </TituloBloco>
       {verTodos === 0 ? (
         <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
-          <PaperclipIcon className="shrink-0" /> Nenhum documento esperando: o que chegar pelo app, WhatsApp, e-mail ou DDA aparece aqui antes de virar conta.
+          <PaperclipIcon className="shrink-0" /> <SemQuebra>Nenhum documento esperando: o que chegar pelo app, WhatsApp, e-mail ou DDA aparece aqui antes de virar conta.</SemQuebra>
         </p>
       ) : (
         <ListaRolavel principal>

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -13,6 +14,7 @@ import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
+import { Contagem } from '@/components/compostos/blocos'
 import { comArtigo, plural } from '@/lib/plural'
 
 /**
@@ -257,20 +259,10 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
       </div>
       {c.status === 'enviado' ? (
         <div className="grid grid-cols-4 gap-2">
-          {[
-            ['entregues', c.entregues],
-            ['lidas', c.lidas],
-            ['respostas', c.respostas],
-            ['falharam', c.falhas],
-          ].map(([r, v]) => (
-            <div key={r as string} className="flex flex-col">
-              <span className={cn('font-heading text-2xl font-light tabular-nums', r === 'falharam' && (v as number) > 0 && 'text-destructive-text')}>{v as number}</span>
-              <span className="text-muted-foreground text-xs">
-                {r as string}
-                {r !== 'falharam' && ` · ${pct(v as number)}%`}
-              </span>
-            </div>
-          ))}
+          <Contagem valor={c.entregues ?? 0} legenda={['entregue', 'entregues']} detalhe={`${pct(c.entregues)}%`} />
+          <Contagem valor={c.lidas ?? 0} legenda={['lida', 'lidas']} detalhe={`${pct(c.lidas)}%`} />
+          <Contagem valor={c.respostas ?? 0} legenda={['resposta', 'respostas']} detalhe={`${pct(c.respostas)}%`} />
+          <Contagem valor={c.falhas ?? 0} legenda={['falhou', 'falharam']} className={c.falhas ? 'text-destructive-text' : undefined} />
         </div>
       ) : (
         <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
@@ -287,7 +279,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
           <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${comArtigo(c.falhas ?? 0, ['ao', 'aos'], ['contato', 'contatos'])} em que o WhatsApp falhou.`}>
-            {c.falhas === 1 ? 'Reenviar por e-mail' : `Reenviar por e-mail aos ${c.falhas}`}
+            {c.falhas === 1 ? <SemQuebra>{'Reenviar por e-mail'}</SemQuebra> : `Reenviar por e-mail aos ${c.falhas}`}
           </BotaoFeito>
         )}
       </div>
@@ -387,7 +379,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </ul>
         )}
         <p className="text-muted-foreground text-xs">
-          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {plural(pessoas, 'pessoa', 'pessoas')} com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
+          → {plural(nClientes, 'cliente', 'clientes')} · {plural(pessoas, 'pessoa', 'pessoas')} com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
         </p>
       </Linha>
       <Linha rotulo="Modelo">
@@ -407,7 +399,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </span>
           <label className="flex cursor-pointer items-center gap-2">
             <input type="checkbox" checked={emailSemOptIn} onChange={(e) => setEmailSemOptIn(e.target.checked)} className="accent-foreground size-4" />
-            <EnvelopeSimpleIcon className="size-4" /> e-mail para {pessoas - optIn === 1 ? 'quem está' : `os ${pessoas - optIn}`} sem opt-in
+            <EnvelopeSimpleIcon className="size-4" /> <SemQuebra>e-mail para {pessoas - optIn === 1 ? 'quem está' : `os ${pessoas - optIn}`} sem opt-in</SemQuebra>
           </label>
           <OpcaoPdfPendencias ligado={pdf} onMudar={setPdf} />
         </div>
@@ -449,7 +441,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
       {aprovando ? (
         <div className="bg-sunken flex flex-col gap-2 rounded-lg p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
-            <ShieldCheckIcon className="size-4" /> Enviar para {total} {total === 1 ? 'pessoa' : 'pessoas'}? Não dá para desfazer.
+            <ShieldCheckIcon className="size-4" /> Enviar para {plural(total, 'pessoa', 'pessoas')}? Não dá para desfazer.
           </p>
           <p className="text-muted-foreground text-xs">Respostas abrem conversa no Fiscal, etiquetadas com o comunicado. Quem responder "PARAR" sai da lista.</p>
           <div className="flex gap-2">

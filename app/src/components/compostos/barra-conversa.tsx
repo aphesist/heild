@@ -7,6 +7,7 @@ import { Tooltip } from '@/components/ui/tooltip'
 import type { Conversa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 interface Props {
   atual: Conversa
@@ -61,7 +62,7 @@ export function BarraConversa({ atual, historico, contexto, onAbrir, onNova, onL
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{c.titulo}</span>
                         <span className="text-muted-foreground block text-xs">
-                          {c.quando} · {c.mensagens.length} {c.mensagens.length === 1 ? 'mensagem' : 'mensagens'}
+                          {c.quando} · {plural(c.mensagens.length, 'mensagem', 'mensagens')}
                         </span>
                       </span>
                       {c.id === atual.id && <CheckIcon className="size-4 shrink-0" />}

@@ -45,7 +45,7 @@ import { EscolhaCurta } from './ajustes'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { Contagem as NumeroContado } from '@/components/compostos/blocos'
 import { plural } from '@/lib/plural'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 
 const contar = plural
 
@@ -140,7 +140,7 @@ function SemEmpregados({ id, pf }: { id: string; pf: boolean }) {
             if (t) fluxos.abrirTarefa(t.id)
           }}
         >
-          Abrir DP-105
+          <SemQuebra>Abrir DP-105</SemQuebra>
         </Button>
       }
     />
@@ -164,6 +164,7 @@ function quadro(id: string): DefWidget {
           <NumeroContado valor={d.ativos} legenda={['ativo', 'ativos']} className="text-4xl" />
           {t !== 'P' && (
             <div className="flex flex-wrap gap-1.5">
+              {/* plural: proporção ("1 de 2"); o selo ao lado é outro */}
               <Selo feito={d.cotaPcd.tem >= d.cotaPcd.exigida}>cota PCD {d.cotaPcd.tem >= d.cotaPcd.exigida ? 'ok' : `${d.cotaPcd.tem} de ${d.cotaPcd.exigida}`}</Selo>
               <Selo feito={d.aprendizes.tem >= d.aprendizes.exigida} alerta={d.aprendizes.tem < d.aprendizes.exigida}>
                 aprendizes {d.aprendizes.tem} de {d.aprendizes.exigida}
@@ -180,7 +181,7 @@ function quadro(id: string): DefWidget {
                   </li>
                 ))}
               </ul>
-              <p className="text-muted-foreground text-xs">Ponto: {semQuebrarCodigo(d.ponto)} · pasta por empregado em Arquivos (DP-060)</p>
+              <p className="text-muted-foreground text-xs">Ponto: {semQuebrarCodigo(d.ponto)} <SemQuebra>· pasta por empregado em Arquivos (DP-060)</SemQuebra></p>
             </>
           )}
         </div>
@@ -773,7 +774,7 @@ function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
                 </span>
               </span>
               <Selo feito={s.status === 'respondido'} alerta={s.status === 'enviado'}>
-                {s.status === 'enviado' ? `aguardando o cliente · ${s.cobrancas} cobr.` : s.status}
+                {s.status === 'enviado' ? `aguardando o cliente · ${plural(s.cobrancas, 'cobrança', 'cobranças')}` : s.status}
               </Selo>
             </div>
             {s.linhas && (

@@ -13,7 +13,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { useAparencia } from '@/hooks/useAparencia'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
@@ -219,7 +219,7 @@ export function MenuConfigurar({ onAbrir }: { onAbrir: (m: ModalConfig) => void 
         Provedor de cobrança
       </ItemMenu>
       <ItemMenu icone={<ReceiptIcon />} detalhe={p?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} onClick={() => onAbrir('nfse')}>
-        NFS-e do escritório
+        <SemQuebra>NFS-e do escritório</SemQuebra>
       </ItemMenu>
       <ItemMenu icone={<GavelIcon />} detalhe="régua, aviso formal, pausa, acordo" onClick={() => onAbrir('politica')}>
         Política de inadimplência

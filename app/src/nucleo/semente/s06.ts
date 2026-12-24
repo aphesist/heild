@@ -6,6 +6,7 @@ import { dh, diasUteis, HOJE_TS, minHora, somarDias } from '@/dados/timesheet-te
 import { artefatosSemPessoa, calibracao, conectores, custoHora as custoProt, dominios, filaSemEquivalente, mapasDepartamento, mapasResponsavel, rentabilidade as rentProt, sessoesPorUsuario, type SessaoTs } from '@/dados/timesheet'
 import { empresasBpo } from '@/dados/bpo'
 import type { Cliente, ItemConfirmacao, SessaoTrabalho, Tabelas, Tarefa, Usuario } from '../modelo/entidades'
+import { plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 type SemReg<T> = Omit<T, 'escritorio_id' | 'criado_em' | 'atualizado_em'>
@@ -109,9 +110,9 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
   const evidenciaPadrao = (m: Molde, cliente: string | null, r: () => number) => {
     const [at, , origem] = m
     const nome = cliente ?? 'fila do setor'
-    if (origem === 'plataforma') return [`tarefa ${at} aberta (${nome})`, `${2 + Math.floor(r() * 9)} ações na plataforma`]
+    if (origem === 'plataforma') return [`tarefa ${at} aberta (${nome})`, `${plural(2 + Math.floor(r() * 9), 'ação', 'ações')} na plataforma`]
     if (origem === 'crm') return [`assumiu conversa de ${nome} no CRM`, `etiqueta "${rotuloAtividade(at).toLowerCase()}"`]
-    if (origem === 'extensao') return [`${10 + Math.floor(r() * 60)} pulsos no portal com o CNPJ de ${nome}`, `tarefa ${at} aberta`]
+    if (origem === 'extensao') return [`${plural(10 + Math.floor(r() * 60), 'pulso', 'pulsos')} no portal com o CNPJ de ${nome}`, `tarefa ${at} aberta`]
     if (origem === 'core') return [`tarefa ${at} aberta`, `core: "${rotuloAtividade(at)}" concluída (vira evidência, não sessão nova)`]
     return [`arquivo de ${rotuloAtividade(at)} salvo na pasta de ${nome}`, `duração padrão do cliente, aparada às sessões vizinhas`]
   }

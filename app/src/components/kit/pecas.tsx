@@ -1,7 +1,8 @@
 import { CheckCircleIcon, InfoIcon, MagnifyingGlassIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
-import { useId, type ComponentProps, type ReactNode } from 'react'
+import { useId, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
+import { comMilhar, legendaDe, type Legenda } from '@/lib/plural'
 
 /**
  * Peças pequenas que as telas faziam à mão de vários jeitos (INVENTARIO_UI.md,
@@ -47,11 +48,13 @@ export function Aviso({ tom = 'neutro', icone, acao, children, className }: { to
  * quando é contexto, PADRAO_DE_INTERFACE.md, 6). Com `onClick`, vira filtro
  * (aria-pressed). O estado vai com palavra no rótulo ou no detalhe, nunca só na cor.
  */
-export function Kpi({ valor, rotulo, detalhe, tamanho = 'grande', tom = 'neutro', pressionado, onClick, className }: { valor: ReactNode; rotulo: ReactNode; detalhe?: ReactNode; tamanho?: 'grande' | 'medio'; tom?: 'neutro' | 'atencao' | 'erro'; pressionado?: boolean; onClick?: () => void; className?: string }) {
+/** Contagem (`number`) pede a legenda que concorda; valor já escrito leva o rótulo como texto. */
+type PropsKpi = { valor: number; rotulo: Legenda } | { valor: string | ReactElement; rotulo: ReactNode }
+export function Kpi({ valor, rotulo, detalhe, tamanho = 'grande', tom = 'neutro', pressionado, onClick, className }: PropsKpi & { detalhe?: ReactNode; tamanho?: 'grande' | 'medio'; tom?: 'neutro' | 'atencao' | 'erro'; pressionado?: boolean; onClick?: () => void; className?: string }) {
   const corpo = (
     <>
-      <span className={cn('font-heading min-w-0 font-light tabular-nums leading-none', tamanho === 'grande' ? 'text-4xl' : 'text-2xl', tom === 'atencao' && 'text-warning-text', tom === 'erro' && 'text-destructive-text')}>{valor}</span>
-      <span className="text-muted-foreground min-w-0 text-xs text-pretty">{semQuebrarCodigo(rotulo)}</span>
+      <span className={cn('font-heading min-w-0 font-light tabular-nums leading-none', tamanho === 'grande' ? 'text-4xl' : 'text-2xl', tom === 'atencao' && 'text-warning-text', tom === 'erro' && 'text-destructive-text')}>{comMilhar(valor)}</span>
+      <span className="text-muted-foreground min-w-0 text-xs text-pretty">{semQuebrarCodigo(legendaDe<ReactNode>(valor, rotulo))}</span>
       {detalhe && <span className="text-muted-foreground min-w-0 text-xs text-pretty">{detalhe}</span>}
     </>
   )

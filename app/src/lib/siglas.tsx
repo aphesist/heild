@@ -26,3 +26,9 @@ export function semQuebrarCodigo(no: ReactNode): ReactNode {
   if (!Array.isArray(no) || !no.some((f) => typeof f === 'string' && temCodigo(f))) return no
   return Children.map(no, (f) => (typeof f === 'string' ? partir(f) : f))
 }
+
+/**
+ * O texto escrito direto numa tela (`<p>…</p>`): a regra das siglas, no build, pede este elemento onde há código. É um
+ * elemento só, para o texto não virar várias colunas dentro de um botão ou de uma linha flexível.
+ */
+export const SemQuebra = ({ children }: { children: ReactNode }) => <span className="min-w-0">{semQuebrarCodigo(children)}</span>

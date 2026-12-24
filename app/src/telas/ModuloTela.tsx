@@ -30,6 +30,7 @@ import { refEspacoChat, useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import { ListaMensagens } from './ListaMensagens'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 interface Props {
   /** Módulo (Painel, CRM...). */
@@ -123,7 +124,7 @@ export function GavetaChat({ nomeUsuario, integrantes: iniciais, onAbrirIntegran
     <JanelaFlutuante />
     <Sheet open={chat.aberto} onOpenChange={chat.setAberto}>
       <SheetTrigger asChild>
-        <Button ref={refEspacoChat} className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-[calc(var(--desvio-campo,0px)+1rem)] sm:bottom-[calc(var(--desvio-campo,0px)+1.5rem)]')} size="lg" aria-label={`Chat${contador.total ? `, ${contador.total} não lidas` : ''}`}>
+        <Button ref={refEspacoChat} className={cn('absolute right-4 bottom-4 z-10 rounded-full shadow-lg max-md:hidden sm:right-6 sm:bottom-6', acima && 'bottom-[calc(var(--desvio-campo,0px)+1rem)] sm:bottom-[calc(var(--desvio-campo,0px)+1.5rem)]')} size="lg" aria-label={`Chat${contador.total ? `, ${plural(contador.total, 'não lida', 'não lidas')}` : ''}`}>
           <ChatCircleIcon /> Chat
           <Contador valor={contador.total} />
         </Button>

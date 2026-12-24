@@ -235,6 +235,27 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 
 **Junção do `0c6eb31c` (PR 89, WF-CRM).** No lote da central valem as duas mudanças: o `ResumoDoLote` dela e o título com um só cartão ("Aprovar o cartão do Fiscal?"). Em `CartaoEnvio.tsx`, a peça `OQueClienteRecebe` substitui a prévia antiga. Os cinco casos de `rolagem-sem-esmaecido` da ficha `crm-central` (e os da `central-aprovacoes`) não se repetem com o recuo do corte deste branch: 512 casos em volta deles, 0 achados. `#/interna/conversas` com 50 e 200 itens: 20 casos, 0.
 
+### 11. Releitura do `1621abaf`
+
+| # | Ponto | Como ficou | O que pega a classe |
+| --- | --- | --- | --- |
+| 1 | Editar o fluxo, publicar e "Desfazer" dizia "Já estava como antes." com a mudança no ar | depois de publicar, enviar, aprovar ou fechar, o Desfazer recusa, diz o ato e não mexe em nada. O núcleo descobre pelo estado da própria coisa, ou pela linha onde o ato mora (tema publicado, mês fechado) | `nucleo/banco/consumo.ts`; a vigia do `qa-desfazer.cjs` envia a coisa depois de toda ação; dez pares feitos em tela, exigidos pelo inventário (`depois`) |
+| 2 | O teto do mês dizia um conector a mais | o aviso conta conectores; a linha do teto vai junto sem contar (`coisa` e `acompanha`) | `nucleo-desfazer.cjs` grava o teto de verdade, em cinco casos |
+| 3 | "1200 itens" sem o ponto | `Numero`, `Contagem`, `Kpi`, unidade e `plural` escrevem o milhar | detector, regra `milhar` |
+| 4 | Contagem com palavra fixa escondida atrás de uma variável | a regra pergunta ao TypeScript o tipo de cada expressão ao lado de um texto; `Kpi` só aceita o par ou `semPlural` | `regra-concordancia.mjs`, no build, com os seus próprios casos; a régua das telas roda com 0, 1 e 2 itens por padrão |
+
+**A regra decidida pela coordenação:** dentro de uma linha é tudo ou nada; entre linhas, volta o que pode; a recusa diz o campo que mudou depois. O nome de cada campo está em `nucleo/repositorios/rotulos.ts`, e campo sem nome falha na prova.
+
+**Os menores, no mesmo commit:**
+
+- `painel/contabil` saiu da lista de telas "sem outro campo": o fluxo abre a competência, que mora na mesma linha das chegadas, e prova com ela.
+- A volta que o núcleo fabrica tem marca que só ele põe. Objeto forçado com `any` lança erro quando o aviso é criado, e não quando a pessoa clica. `conferir` e `nomear` rodam sem poder gravar; a regra do build também olha as funções passadas pelo nome.
+- A memória do que nasceu com uma edição é limpa quando os dados são recarregados, e o "Desfazer" de antes recusa dizendo isso. Transação que falha no fim não deixa a memória adiantada. O aviso que a ação criou sai mesmo quando tudo já tinha voltado à mão.
+- Sigla em texto solto: 70 trechos passaram para `<SemQuebra>`, e a `regra-siglas.cjs` (nova, no build) recusa os próximos.
+- A folha do app do cliente e a lateral do visualizador de documentos ganharam `pe-aviso`.
+
+**O que a prova nova achou, além do pedido:** "faltam 1", "empresas ativas 1" e "revisões do responsável técnico 1" no BPO; "em 0 dias" no lugar de "hoje" nas obrigações; e, dentro da própria regra nova, uma pergunta reaprovada que se lia como "aprovada depois" quando alguém desfazia a segunda aprovação.
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -351,8 +372,12 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `lib/{siglas.json,siglas.tsx,preferencias.ts}`, `nucleo/repositorios/pontos-desfazer.gerado.ts`, `scripts/lib/singulares.cjs`, `scripts/prova-plural.cjs` (novos) | siglas, ids dos pontos e concordância (seção 10) |
 | `components/ui/{card,dialog,formulario,sheet}.tsx`, `components/kit/{estados,pecas,lista-com-teto}.tsx`, `components/widgets/{grade,widget}.tsx`, `components/compostos/{blocos,painel-aba,texto-linha}.tsx` | sigla inteira, `Contagem` e o pé das gavetas (seção 10) |
 | `telas/{bpo,financeiro,crm,config,raio-x,implantacao,arquivos}`, `cliente/{ClienteApp,MolduraCliente,bpo}.tsx`, `ambiente/{aprovacoes,conta,efeitos-s09,interface,loja}` | frase com número, id do ponto e pé do aviso; nada na estrutura dos cartões (seção 10) |
+| `nucleo/banco/{banco,diario,consumo}.ts`, `nucleo/repositorios/{desfazer,index,repositorio,rotulos}.ts`, `lib/{so-leitura,preferencias}.ts`, `ambiente/loja.tsx` | o ato que consome a edição, a marca da volta e a leitura sem gravação (seção 11) |
+| `lib/{plural.ts,siglas.tsx}`, `components/compostos/{blocos,painel-aba,visualizador-documento}.tsx`, `components/kit/pecas.tsx`, `components/kit/valor-editavel/{tipos.ts,seletores.tsx}`, `telas/painel/Tabela.tsx` | milhar, par na legenda e `SemQuebra` (seção 11) |
+| cerca de 90 telas de todos os módulos | só a frase ao lado de um número e o `<SemQuebra>` em volta do texto; nada de estrutura (seção 11) |
+| `package.json`, `scripts/regra-{concordancia.mjs,siglas.cjs}`, `scripts/lib/{concordancia-tipos.mjs,casos-concordancia/}` (novos) | as duas regras novas no build (seção 11) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
-| `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"); nenhuma verificação saiu |
+| `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
 
 ## O que falta
 
@@ -367,7 +392,7 @@ cd app
 npm run build && npx vite preview --port 6300 --strictPort
 export URL_APP=http://localhost:6300/ NODE_PATH=$(npm root -g)
 # a rodada final inteira (cerca de uma hora)
-node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1080,1440 --variantes=demo,escuro,cen:i0,cen:i1,cen:i200,cen:i15.tl.ve,cen:i50.ts:escuro
+node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1080,1440 --variantes=demo,escuro,cen:i0,cen:i1,cen:i2,cen:i200,cen:i15.tl.ve,cen:i50.ts:escuro
 node scripts/ui-lab-qa.cjs /tmp/qa --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --variantes=demo,horizonte,membro,escuro
 node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --larguras=390,1024,1440 --variantes=cen:i0,cen:i1,cen:i3,cen:i15.tl.ve.dv.oa,cen:i15.ts:escuro,cen:i50,cen:i200.tl.ve.dv.oa
 node scripts/nucleo-desfazer.cjs

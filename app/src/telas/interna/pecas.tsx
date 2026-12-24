@@ -51,6 +51,7 @@ import { repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /* ---------- Presença e autor ---------- */
 
@@ -445,7 +446,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         {e.ia?.demonstracao && <SeloDemonstracao fonte="Integrante (IA)" />}
         {!!respostas.length && acoes.onFio && (
           <button type="button" onClick={() => acoes.onFio?.(m)} className="text-primary-text flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium underline-offset-2 hover:underline">
-            <ArrowBendUpLeftIcon className="size-3.5 -scale-x-100" /> {respostas.length} {respostas.length === 1 ? 'resposta' : 'respostas'} · última {quando(respostas.at(-1)!.criado_em)}
+            <ArrowBendUpLeftIcon className="size-3.5 -scale-x-100" /> {plural(respostas.length, 'resposta', 'respostas')} · última {quando(respostas.at(-1)!.criado_em)}
           </button>
         )}
         {vistoPor && vistoPor.length > 0 && <span className="text-muted-foreground text-xs">visto por {vistoPor.join(', ')}</span>}

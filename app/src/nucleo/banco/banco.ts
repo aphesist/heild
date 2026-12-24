@@ -2,6 +2,7 @@ import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/en
 import type { Adaptador, Alteracao } from './adaptador'
 import { Diario, type Mudanca } from './diario'
 import { fotografiaVazia } from './navegador'
+import { exigirEscrita } from '@/lib/so-leitura'
 
 /**
  * O banco do escritório ativo, em memória, com gravação no adaptador.
@@ -37,6 +38,8 @@ export class Banco {
   private ouvintesErro = new Set<(mensagem: string) => void>()
   private pendentes = new Map<NomeTabela, { gravar: Map<Id, Registro>; remover: Set<Id> }>()
   private relogio: ReturnType<typeof setTimeout> | null = null
+  /** Muda quando a fotografia inteira é outra (abrir, trocar de escritório, restaurar): o "Desfazer" de antes não vale mais. */
+  geracao = 0
   /** Muda a cada escrita: serve de versão para `useSyncExternalStore`. */
   versao = 0
 
@@ -118,6 +121,7 @@ export class Banco {
     const tabela = <T extends NomeTabela>(t: T) => (novas.get(t) ?? this.foto[t]) as Registro[]
     const tx: Transacao = {
       gravar: (t, linhaRecebida) => {
+        exigirEscrita()
         // Toda linha é do escritório aberto (o evento nasce sem ele no registrarEvento).
         const linha = linhaRecebida.escritorio_id ? linhaRecebida : { ...linhaRecebida, escritorio_id: this.escritorioId ?? '' }
         const atual = tabela(t)
@@ -127,6 +131,7 @@ export class Banco {
         marcas.push([t, linha, null])
       },
       remover: (t, id) => {
+        exigirEscrita()
         novas.set(t, tabela(t).filter((r) => r.id !== id))
         marcas.push([t, null, id])
       },
@@ -233,6 +238,7 @@ export class Banco {
     // Tabela nova (versão mais nova do código) entra vazia em fotografia antiga.
     this.foto = { ...fotografiaVazia(), ...foto }
     this.indices.clear()
+    this.geracao++
     this.versao++
     this.avisar(new Set(Object.keys(this.foto) as NomeTabela[]))
   }

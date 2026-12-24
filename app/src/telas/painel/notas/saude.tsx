@@ -2,6 +2,7 @@ import { CheckCircleIcon, WarningCircleIcon, WarningIcon } from '@phosphor-icons
 import { useNavegacao } from '@/ambiente/loja'
 import { useNotas } from '@/dados/s02/notas'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 /**
  * Saúde da captura no cabeçalho da aba Notas (S02-A55; 03, 6.3 e ad. 17):
@@ -27,7 +28,7 @@ export function SaudeCaptura({ clienteId, className }: { clienteId: string; clas
       <span role="status" className={cn('bg-destructive/12 text-foreground inline-flex w-fit items-start gap-1.5 rounded-lg px-2.5 py-1 text-xs', className)}>
         <WarningCircleIcon weight="fill" className="mt-px size-3.5 shrink-0" />
         <span>
-          captura parada{c.dias ? ` há ${c.dias} ${c.dias === 1 ? 'dia' : 'dias'}` : ''}: {c.motivo}{' '}
+          captura parada{c.dias ? ` há ${plural(c.dias, 'dia', 'dias')}` : ''}: {c.motivo}{' '}
         {/certificado/.test(c.motivo ?? '') && (
           <button type="button" className="cursor-pointer font-medium underline underline-offset-2" onClick={() => nav.irPara({ modulo: 'painel', aba: 'societario', cliente: clienteId })}>
             renovar no Societário

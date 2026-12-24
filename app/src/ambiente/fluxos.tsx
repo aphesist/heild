@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CheckCircleIcon, FileTextIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { definirItemDaRota, hashParaDestino, rotaAtual, useHash } from '@/nucleo/rotas'
@@ -378,7 +379,7 @@ function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () =
         <div>
           <dt className="text-muted-foreground text-xs">Certificado</dt>
           <dd className="flex items-center gap-1">
-            <ShieldCheckIcon className="text-success size-4" /> e-CNPJ do escritório (procuração)
+            <ShieldCheckIcon className="text-success size-4" /> <SemQuebra>e-CNPJ do escritório (procuração)</SemQuebra>
           </dd>
         </div>
         <div>

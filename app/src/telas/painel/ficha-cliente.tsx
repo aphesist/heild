@@ -21,7 +21,7 @@ import { novoId, registrar, type PontoDesfazer } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { Contagem } from '@/components/compostos/blocos'
-import { type Par } from '@/lib/plural'
+import { type Par, plural } from '@/lib/plural'
 
 /**
  * S02-T05 · Ficha do cliente (01, ad. 22; 04, 5.4; REVISAO, 4): o lugar de
@@ -595,7 +595,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
             <li key={s} className="flex items-center gap-2 py-1.5 text-sm">
               <span className="min-w-0 flex-1">{rotuloSetorCurto[s] ?? s}</span>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {x.abertas} {x.abertas === 1 ? 'aberta' : 'abertas'} · {x.total} no total
+                {plural(x.abertas, 'aberta', 'abertas')} · {x.total} no total
               </span>
               {vejo(s) ? (
                 <Button type="button" size="sm" variant="ghost" className="h-7 rounded-full px-2" aria-label={`Abrir conversa do ${rotuloSetorCurto[s]}`} onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: x.primeira })}>
@@ -659,7 +659,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
             )}
           </>
         ) : (
-          <p className="text-muted-foreground text-sm">{emAberto.length ? `${emAberto.length} ${emAberto.length === 1 ? 'fatura em aberto' : 'faturas em aberto'}; valores no Financeiro.` : 'Sem honorário em aberto.'}</p>
+          <p className="text-muted-foreground text-sm">{emAberto.length ? `${plural(emAberto.length, 'fatura em aberto', 'faturas em aberto')}; valores no Financeiro.` : 'Sem honorário em aberto.'}</p>
         )}
       </div>
     </section>

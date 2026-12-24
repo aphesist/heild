@@ -8,6 +8,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, comoAtor, repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo } from './dados'
+import { plural } from '@/lib/plural'
 
 /**
  * S08d · Trabalho simulado dos integrantes nas telas de gestão do BPO
@@ -75,7 +76,7 @@ function aplicar(integrante: IntegranteS08d, ef: EfeitoS08d) {
   comoAtor(ctxDe(integrante), () => {
     if (ef.tipo === 'redistribuir') {
       const itens = proporRedistribuicao(banco.ler('bpo_item_fila'), ef.capacidade)
-      const resumo = itens.length ? `Sugiro passar ${itens.length} item${itens.length > 1 ? 's' : ''} para equilibrar a semana. Os de prazo mais curto ficam com quem já está neles.` : 'A carga está equilibrada: não sugiro mudanças esta semana.'
+      const resumo = itens.length ? `Sugiro passar ${plural(itens.length, 'item', 'itens')} para equilibrar a semana. Os de prazo mais curto ficam com quem já está neles.` : 'A carga está equilibrada: não sugiro mudanças esta semana.'
       repos.telas.lembrar(CHAVE_REDISTRIBUICAO, { em: agoraBpo(), por: nomeIntegranteS08d[integrante], itens, resumo } satisfies PropostaRedistribuicao, null)
     }
     if (ef.tipo === 'relatorio_contratante') {

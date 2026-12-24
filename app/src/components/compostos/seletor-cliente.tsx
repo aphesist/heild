@@ -171,7 +171,7 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
         <AreaRolagem as="ul" role="listbox" aria-label="Clientes" className="max-h-[min(26rem,60vh)] p-1">
           {!busca && (
             <>
-              <Opcao ativo={selecionado === null} onClick={() => escolher(null)} titulo={carteira ? 'Todos os meus' : 'Todos'} descricao={`Visão de carteira · ${clientes.length} ${clientes.length === 1 ? 'cliente' : 'clientes'}`} icone={<BriefcaseIcon />} />
+              <Opcao ativo={selecionado === null} onClick={() => escolher(null)} titulo={carteira ? 'Todos os meus' : 'Todos'} descricao={`Visão de carteira · ${plural(clientes.length, 'cliente', 'clientes')}`} icone={<BriefcaseIcon />} />
               {favoritosVisiveis.length > 0 && <Secao icone={<StarIcon weight="fill" />}>Favoritos</Secao>}
               {favoritosVisiveis.map((c) => opcaoCliente(c, `f-${c.id}`))}
               {recentesVisiveis.length > 0 && <Secao icone={<ClockCounterClockwiseIcon />}>Recentes neste aparelho</Secao>}

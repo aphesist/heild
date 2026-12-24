@@ -1,5 +1,6 @@
 import type { Trabalho } from './loja'
 import type { Integrante, Mensagem, Tarefa } from '@/dados/tipos'
+import { plural } from '@/lib/plural'
 
 /** Cartões que ainda pedem decisão no chat do integrante (aprovação ou aviso com decisão, sem registro na loja). */
 export function cartoesPendentes(mensagens: Mensagem[], decisoes: Record<string, string>) {
@@ -22,7 +23,6 @@ export function filaDe(i: Integrante, trabalhos: Trabalho[], tarefas: Tarefa[]) 
   return rodando + comEle
 }
 
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 /**
  * O integrante como ele está agora na demonstração (pedido do usuário, 8/11/2026:

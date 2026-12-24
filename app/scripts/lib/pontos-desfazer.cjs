@@ -5,6 +5,10 @@
 // Ponto novo: ponha o nome aqui com o roteiro que chega a ele e rode `node scripts/regra-desfazer.cjs --gerar`, que
 // escreve o tipo `PontoDesfazer`. Nome que não está aqui não compila; nome sem roteiro, repetido ou sem uso falha no
 // build; roteiro que não passa pelo ponto falha no qa-desfazer. `motivo` é para o que não tem o que provar.
+//
+// `depois` são os atos que, na mesma tela, consomem o que o ponto edita (publicar, aprovar, concluir): cada um tem um
+// fluxo em PARES (qa-desfazer.cjs) que faz a edição, faz o ato de verdade, clica no "Desfazer" da edição e confere que
+// ele recusa dizendo "já foi …" e não mexe em nada. Sem o ato na tela, a vigia prova o mesmo mudando a situação da linha.
 module.exports = {
   'armazenamento/manutencao': { roteiro: 'qa-desfazer' },
   'arquivos/no-app': { roteiro: 'qa-desfazer' },
@@ -28,11 +32,11 @@ module.exports = {
   'crm/contato/vincular': { roteiro: 's05b-crm-numero-unico' },
   'crm/desbloquear': { roteiro: 'qa-desfazer' },
   'crm/envio/modo': { roteiro: 'qa-desfazer' },
-  'crm/fluxo/descartar': { roteiro: 'qa-desfazer' },
+  'crm/fluxo/descartar': { roteiro: 'qa-desfazer', depois: ['publicar o fluxo'] },
   'crm/pergunta/aprovar': { roteiro: 'qa-desfazer' },
-  'crm/pergunta/criar': { roteiro: 'qa-desfazer' },
-  'crm/pergunta/exemplos': { roteiro: 'qa-desfazer' },
-  'crm/pergunta/mudar': { roteiro: 'qa-desfazer' },
+  'crm/pergunta/criar': { roteiro: 'qa-desfazer', depois: ['aprovar a pergunta'] },
+  'crm/pergunta/exemplos': { roteiro: 'qa-desfazer', depois: ['aprovar a pergunta'] },
+  'crm/pergunta/mudar': { roteiro: 'qa-desfazer', depois: ['aprovar a pergunta'] },
   'crm/pergunta/tirar': { roteiro: 'qa-desfazer' },
   'crm/sla/apagar': { roteiro: 'qa-desfazer' },
   'equipe/codigo/revogar': { roteiro: 's09c-equipe-contas' },
@@ -72,15 +76,15 @@ module.exports = {
   'societario/acesso/revogar': { roteiro: 'qa-desfazer' },
   'societario/credencial/criar': { roteiro: 'qa-desfazer' },
   'tarefa/concluir': { roteiro: 'qa-desfazer' },
-  'tarefa/reatribuir': { roteiro: 'qa-desfazer' },
-  'tema/rascunho/descartar': { roteiro: 'qa-desfazer' },
+  'tarefa/reatribuir': { roteiro: 'qa-desfazer', depois: ['concluir a tarefa'] },
+  'tema/rascunho/descartar': { roteiro: 'qa-desfazer', depois: ['publicar o tema'] },
   'timesheet/artefatos': { roteiro: 'qa-desfazer' },
   'timesheet/ausencia/cancelar': { roteiro: 'qa-desfazer' },
   'timesheet/benchmark': { roteiro: 'qa-desfazer' },
   'timesheet/extensao': { roteiro: 'qa-desfazer' },
   'timesheet/faturavel': { roteiro: 'qa-desfazer' },
   'timesheet/tempo-padrao/tirar': { roteiro: 'qa-desfazer' },
-  'valor/editavel': { roteiro: 'qa-edicao' },
+  'valor/editavel': { roteiro: 'qa-edicao', depois: ['publicar o fluxo', 'publicar o tema', 'concluir a tarefa', 'enviar o resumo fiscal'] },
   'widgets/adicionar': { roteiro: 'qa-grade' },
   'widgets/arrastar': { roteiro: 'qa-grade' },
   'widgets/esconder': { roteiro: 'qa-grade' },

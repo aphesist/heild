@@ -4,6 +4,7 @@ import { ErroRegra } from '../permissoes/autorizar'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { plural } from '@/lib/plural'
 
 /**
  * Repositórios do BPO (S08; subplano 10, 3.5 a 3.12 e 4). As regras que o
@@ -133,7 +134,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     const id = novoId('lt')
     const cartaoId = `ca-${id}`
     const venc = [...contas].sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0].vencimento
-    const titulo = `Pagar ${contas.length} conta${contas.length > 1 ? 's' : ''} · vence ${venc.slice(8, 10)}/${venc.slice(5, 7)}`
+    const titulo = `Pagar ${plural(contas.length, 'conta', 'contas')} · vence ${venc.slice(8, 10)}/${venc.slice(5, 7)}`
     const conferiu = [...new Set(contas.flatMap((c) => c.conferencias.map((x) => x.nome)))].join(', ')
     const preparou = [...new Set(contas.map((c) => c.digitado_por_nome))].join(' e ')
     const lote = this.criar(

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { arranjar, dimensoes, MODULO_PX, modulosPorCelula, tamanhoValido, vao, VAO_PX, type DefWidget, type ItemGrade, type Posicao, type TamanhoWidget } from './tipos'
 import { Widget } from './widget'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Colunas pela largura do contêiner, com célula de no mínimo ~150px
@@ -589,7 +590,7 @@ function ItemSortavel({
       <ItemMenu icone={<EyeSlashIcon />} onClick={onRemover}>
         Esconder
       </ItemMenu>
-      <ItemMenu icone={<PlusIcon />} desabilitado={!escondidos} detalhe={escondidos ? `${escondidos} ${escondidos === 1 ? 'escondido' : 'escondidos'} na galeria` : 'todos já estão na tela'} onClick={onGaleria}>
+      <ItemMenu icone={<PlusIcon />} desabilitado={!escondidos} detalhe={escondidos ? `${plural(escondidos, 'escondido', 'escondidos')} na galeria` : 'todos já estão na tela'} onClick={onGaleria}>
         Adicionar widget
       </ItemMenu>
     </Menu>

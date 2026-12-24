@@ -215,7 +215,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
 }
 
 /** Barras horizontais de uma série (os maiores + outros). */
-export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { nome: string; h: number }[]; unidade?: string; destacar?: string; onClicar?: (nome: string) => void }) {
+export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { nome: string; h: number }[]; unidade?: 'h' | 'min' | '%'; destacar?: string; onClicar?: (nome: string) => void }) {
   if (!dados.length) return <p className="text-muted-foreground py-4 text-center text-sm">Nada neste período.</p>
   const max = Math.max(0.1, ...dados.map((d) => d.h))
   return (

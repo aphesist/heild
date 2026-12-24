@@ -69,9 +69,9 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
           integrante: 'i-bpo',
           titulo: `Capturar as contas novas do ${e.erp.provedor}`,
           cliente: e.nome,
-          inicio: `Recebi ${r.dados.novas.length} conta${r.dados.novas.length > 1 ? 's' : ''} nova${r.dados.novas.length > 1 ? 's' : ''} do ${e.erp.provedor}. Vou ler, checar duplicidade e o fornecedor.`,
+          inicio: `Recebi ${plural(r.dados.novas.length, 'conta nova', 'contas novas')} do ${e.erp.provedor}. Vou ler, checar duplicidade e o fornecedor.`,
           etapas: ['Lendo as contas novas do espelho', 'Checando duplicidade e o cadastro do fornecedor', 'Deixando em “para conferir”'],
-          fim: { texto: textoCaptura(r.dados.novas, e.erp.provedor), aviso: `Contas a Pagar capturou ${r.dados.novas.length} conta${r.dados.novas.length > 1 ? 's' : ''} de ${e.nome}` },
+          fim: { texto: textoCaptura(r.dados.novas, e.erp.provedor), aviso: `Contas a Pagar capturou ${plural(r.dados.novas.length, 'conta', 'contas')} de ${e.nome}` },
           efeito: { tipo: 'capturar', clienteId: e.clienteId, novas: r.dados.novas },
         })
       else loja.toast(arquivo ? `Arquivo do ${e.erp.provedor} importado: ${plural(arquivo.dados.linhas, 'linha', 'linhas')}, ${plural(arquivo.dados.baixasParaLancar, 'baixa', 'baixas')} para lançar à mão` : `${e.erp.provedor} sincronizado: ${plural(r?.dados.lidos ?? 0, 'registro lido', 'registros lidos')}, nada novo`)

@@ -6,7 +6,9 @@
 //      na mesma linha entra também um campo de verdade, que a ação não tocou;
 //   2. desfaz as duas, nas duas ordens, e a linha inteira tem de ser a de antes, sem chave sobrando;
 //   3. mexe no que a ação criou e confere que o desfazer o deixa lá e avisa;
-//   4. repõe o banco, e o roteiro segue sem saber.
+//   4. depois da ação, a coisa é enviada (a situação dela muda) e o desfazer recusa dizendo "já foi enviado", sem mexer;
+//   5. todo campo que a ação muda tem nome para a recusa dizer (src/nucleo/repositorios/rotulos.ts);
+//   6. repõe o banco, e o roteiro segue sem saber.
 // Ação que oferece "Desfazer" e não gravou nada é falha.
 // Escreve uma linha por ação em $QA_DESFAZER (jsonl). Ver scripts/qa-desfazer.cjs.
 const fs = require('fs')
@@ -84,6 +86,32 @@ const naPagina = () => {
     }
     return null
   }
+  /**
+   * Envia a coisa que a ação mexeu: a situação dela, que a ação não tocou, vira "enviado". Numa lista com id, a coisa é
+   * o item. Devolve onde, ou nada quando a coisa não tem situação.
+   */
+  const SITUACAO = ['situacao', 'status', 'etapa']
+  function enviar(antes, depois, caminho) {
+    if (Array.isArray(depois)) {
+      const de = new Map((Array.isArray(antes) ? antes : []).filter((x) => objeto(x) && x.id).map((x) => [x.id, x]))
+      for (const x of depois) if (objeto(x) && x.id && (!de.has(x.id) || !mesmo(de.get(x.id), x))) {
+        const r = enviar(de.get(x.id) ?? x, x, `${caminho}[]`)
+        if (r) return r
+      }
+      return null
+    }
+    if (!objeto(depois)) return null
+    const k = SITUACAO.find((k) => typeof depois[k] === 'string' && (!objeto(antes) || antes[k] === depois[k]))
+    if (k) {
+      depois[k] = 'enviado'
+      return `${caminho}.${k}`
+    }
+    if (objeto(antes)) for (const [k, v] of Object.entries(depois)) if (!mesmo(antes[k], v)) {
+      const r = enviar(antes[k], v, `${caminho}.${k}`)
+      if (r) return r
+    }
+    return null
+  }
   const passo = (v, c) => (typeof c === 'object' ? (Array.isArray(v) ? v.find((x) => x?.id === c.id) : undefined) : v?.[c])
   const valorEm = (linha, caminho) => caminho.reduce(passo, linha)
   /** A linha com o campo de verdade de volta ao que era, para comparar o resto. */
@@ -143,7 +171,7 @@ const naPagina = () => {
     }
   }
 
-  function provarLinhas({ mudancas, banco, desfazer, anotarOutra, repor: valeDeNovo }, r) {
+  function provarLinhas({ mudancas, banco, desfazer, anotarOutra, semRotulo, repor: valeDeNovo }, r) {
     r.linhas = mudancas.map((m) => `${m.tabela}:${m.id}`)
     if (!mudancas.length) return void r.falhas.push('a ação ofereceu "Desfazer" e não gravou nada')
     const eventos = banco.ler('evento').length
@@ -232,6 +260,22 @@ const naPagina = () => {
         if (!dito) r.falhas.push(`${criadas[0].tabela}:${criadas[0].id}: ficou, e o desfazer não avisou`)
         repor()
       }
+      // 4. O ato que consome a edição: a mesma coisa é enviada depois, e o desfazer diz isso.
+      r.consome = []
+      for (const m of mudancas) {
+        if (!m.depois || m.tabela === 'notificacao') continue
+        const linha = structuredClone(m.depois)
+        const onde = enviar(deTela(m) ? (m.antes ? m.antes.valor : m.inicial) : m.antes, deTela(m) ? linha.valor : linha, '')
+        if (!onde) continue
+        r.consome.push(`${m.tabela}${deTela(m) ? `:${m.id}` : ''}${onde}`)
+        banco.transacao((tx) => tx.gravar(m.tabela, linha))
+        const dito = tentar(desfazer)
+        if (!/[Ii]sto já foi enviado/.test(dito ?? '')) r.falhas.push(`${m.tabela}:${m.id}${onde}: enviado depois da ação, e o desfazer disse: ${dito ?? 'nada (voltou tudo)'}`)
+        else if (inteira(banco.obter(m.tabela, m.id)) !== inteira(linha)) r.falhas.push(`${m.tabela}:${m.id}${onde}: enviado depois da ação, e o desfazer mexeu nele`)
+        repor()
+      }
+      // 5. O campo que mudou tem nome.
+      for (const c of semRotulo?.() ?? []) r.falhas.push(`campo sem nome para a recusa dizer: ${c} (src/nucleo/repositorios/rotulos.ts)`)
       // O grupo que nasceu com a ação e recusa se alguém mexer nele: certo só para o que é uma coisa só.
       r.nasceram = [...new Set(r.nasceram)]
       r.reais = [...new Set(r.reais)]

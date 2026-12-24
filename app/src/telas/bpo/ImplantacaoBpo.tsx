@@ -295,7 +295,7 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
                 className="rounded-full"
                 onClick={() => {
                   gravarS08a(perfil.id, (s) => ({ ...s, convites: (s.convites ?? []).map((c) => (c.situacao === 'enviado' ? { ...c, situacao: 'aceito' as const, aceito_em: agoraBpo() } : c)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${enviados.map((c) => c.nome).join(' e ')} ${concorda(enviados.length, 'entrou', 'entraram')} no app de ${nome}` })
-                  onConcluir(`${enviados.length} pessoa${enviados.length > 1 ? 's' : ''} no app`)
+                  onConcluir(`${plural(enviados.length, 'pessoa', 'pessoas')} no app`)
                 }}
               >
                 Simular o primeiro acesso
@@ -441,11 +441,11 @@ function PassoFornecedores({ e, nome, feito, pode, onAba, onConcluir }: { e?: Em
   const trabalhando = useTrabalhandoS08a('listar_fornecedores', e?.clienteId)
   const fs = e?.fornecedores ?? []
   const pendentes = fs.filter((f) => !f.dados_bancarios_confirmados_em)
-  if (feito) return <Feito>{`${fs.length} fornecedor${fs.length === 1 ? '' : 'es'} com dados bancários confirmados por segundo canal.`}</Feito>
+  if (feito) return <Feito>{`${plural(fs.length, 'fornecedor', 'fornecedores')} com dados bancários confirmados por segundo canal.`}</Feito>
   return (
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs">
-        {fs.length === 0 ? 'Nenhum fornecedor ainda.' : `${fs.length} fornecedor${fs.length === 1 ? '' : 'es'}; ${pendentes.length ? `${pendentes.length} a confirmar por segundo canal` : 'todos confirmados'}.`} O integrante lista; quem confirma dado bancário é uma pessoa (troca de conta é a fraude mais comum).
+        {fs.length === 0 ? 'Nenhum fornecedor ainda.' : `${plural(fs.length, 'fornecedor', 'fornecedores')}; ${pendentes.length ? `${pendentes.length} a confirmar por segundo canal` : 'todos confirmados'}.`} O integrante lista; quem confirma dado bancário é uma pessoa (troca de conta é a fraude mais comum).
       </p>
       <div className="flex flex-wrap gap-2">
         {e && e.erp.efetiva !== 'desconectada' && (

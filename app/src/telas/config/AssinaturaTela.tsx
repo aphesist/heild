@@ -13,7 +13,7 @@ import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/config
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { plural } from '@/telas/financeiro/comum'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
@@ -107,7 +107,7 @@ export function AssinaturaTela() {
               <div className="flex flex-col gap-3">
                 <BarraUso rotulo="Usuários" usado={a.uso.usuarios} total={plano.usuarios} />
                 <BarraUso rotulo="Clientes" usado={a.uso.clientes} total={plano.clientes} />
-                <BarraUso rotulo="Armazenamento" usado={a.uso.gb} total={plano.gb} unidade=" GB" />
+                <BarraUso rotulo="Armazenamento" usado={a.uso.gb} total={plano.gb} unidade="GB" />
                 <BarraUso rotulo="Uso de IA no mês (milhões de tokens)" usado={a.uso.tokens} total={parseInt(plano.tokens)} />
               </div>
               <p className="text-muted-foreground text-xs">A 90% de qualquer limite você recebe um aviso. Uso de IA acima do plano é cobrado à parte, com teto que você define em Integrantes › Limites.</p>
@@ -215,7 +215,7 @@ export function AssinaturaTela() {
           }}
         >
           <ul className="text-muted-foreground list-disc pl-5 text-sm">
-            <li>Convites para as pessoas dos clientes, pelo WhatsApp ou e-mail.</li>
+            <li><SemQuebra>Convites para as pessoas dos clientes, pelo WhatsApp ou e-mail.</SemQuebra></li>
             <li>Pastas visíveis ao cliente já configuradas em Armazenamento.</li>
             <li>Ícone, nome e cores do app saem do Tema.</li>
           </ul>
@@ -284,7 +284,7 @@ function Encerrar({ onFechar }: { onFechar: () => void }) {
     >
       {pedido ? (
         <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
-          Pedido registrado. A exportação completa fica pronta em até 24 h e chega ao e-mail dos administradores. Até 01/03/2027, o escritório funciona só para leitura. Dá para desistir até lá.
+          <SemQuebra>Pedido registrado. A exportação completa fica pronta em até 24 h e chega ao e-mail dos administradores. Até 01/03/2027, o escritório funciona só para leitura. Dá para desistir até lá.</SemQuebra>
         </p>
       ) : (
         <>

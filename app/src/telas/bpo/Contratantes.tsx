@@ -19,11 +19,11 @@ import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cn
 import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
-import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
+import { BlocoAssinatura, margemPorDepto, nomeUnidade, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { semPlural } from '@/lib/plural'
+import { semPlural, concorda } from '@/lib/plural'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 const rotuloModoContato: Record<Subinquilino['modo_contato'], string> = { invisivel: 'invisível (o cliente final não vê o BPO)', marca: 'com a marca do contratante', direto: 'direto (o BPO fala em nome próprio)' }
@@ -251,12 +251,12 @@ function MaeSemConteudo({ contratantes, titulo, onContexto }: { contratantes: Co
             <ul className="text-muted-foreground flex flex-col gap-1 text-sm">
               {(['bpo', 'contratante', 'cliente_final'] as BolaBpo[]).map((b) => (
                 <li key={b} className="flex gap-2">
-                  <span className="flex-1">bola {rotuloBola[b].replace('com ', '')}</span>
+                  <span className="flex-1">{concorda(c.fila.filter((f) => f.bola === b).length, 'item', 'itens')} {rotuloBola[b].replace('bola ', '')}</span>
                   <span className="text-foreground tabular-nums">{c.fila.filter((f) => f.bola === b).length}</span>
                 </li>
               ))}
               <li className="flex gap-2">
-                <span className="flex-1">revisões do responsável técnico</span>
+                <span className="flex-1">{concorda(c.fila.filter((f) => f.tipo === 'revisao').length, 'revisão', 'revisões')} do responsável técnico</span>
                 <span className="text-foreground tabular-nums">{c.fila.filter((f) => f.tipo === 'revisao').length}</span>
               </li>
             </ul>
@@ -488,7 +488,7 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
       onFechar={onFechar}
       titulo={`Importar empresas · ${c.nome}`}
       descricao="Cole da planilha do contratante, uma empresa por linha: nome; CNPJ; regime. Depois o BPO pede as credenciais e levanta as pendências."
-      acao={`Importar ${novas.length} empresa${novas.length === 1 ? '' : 's'}`}
+      acao={`Importar ${plural(novas.length, 'empresa', 'empresas')}`}
       acaoDesabilitada={novas.length === 0 || deptos.length === 0}
       largura="lg"
       onAcao={() => {
@@ -955,7 +955,8 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
           <ul className="flex flex-col gap-1 text-sm">
             {v.itens.map((i) => (
               <li key={i.unidade} className="flex gap-2">
-                <span className="flex-1">{i.unidade}</span>
+                <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
+                {/* plural: linha de extrato: a unidade é o nome da linha, e o preço é outra coluna */}
                 <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
                 <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
               </li>
@@ -1236,7 +1237,7 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
                   {c.transferencia === 'parcial' ? ': o contratante mantém a responsabilidade técnica (revisão obrigatória)' : ': anuência do cliente final anexada'}
                 </Propriedade>
                 <Propriedade rotulo="Aviso prévio">
-                  <ValorEditavel rotulo="Aviso prévio" valor={c.contrato.aviso_previo_dias} config={{ tipo: 'numero', min: 0, max: 365, unidade: 'dias' }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { aviso_previo_dias: n } }, `aviso prévio de ${plural(n, 'dia', 'dias')}`)} />
+                  <ValorEditavel rotulo="Aviso prévio" valor={c.contrato.aviso_previo_dias} config={{ tipo: 'numero', min: 0, max: 365, unidade: ['dia', 'dias'] }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { aviso_previo_dias: n } }, `aviso prévio de ${plural(n, 'dia', 'dias')}`)} />
                 </Propriedade>
                 <Propriedade rotulo="Suboperadores (LGPD)">
                   <ValorEditavel

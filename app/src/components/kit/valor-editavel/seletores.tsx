@@ -3,6 +3,7 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
+import { unidadeDe } from '@/lib/plural'
 import { cn } from '@/lib/utils'
 import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
@@ -180,13 +181,12 @@ function SeletorIntervalo({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const c = config as Extract<ConfigValor, { tipo: 'intervalo' }>
   const [par, setPar] = useState<[number, number]>(Array.isArray(valor) && typeof valor[0] === 'number' ? (valor as [number, number]) : [c.min, c.max])
   const id = useId()
-  const un = c.unidade ? ` ${c.unidade}` : ''
   const polo = (i: 0 | 1, v: number) => setPar((p) => (i === 0 ? [Math.min(v, p[1]), p[1]] : [p[0], Math.max(v, p[0])]))
   return (
     <div className="flex flex-col gap-3 p-1">
       <p className="text-center font-medium tabular-nums" aria-live="polite">
         {par[0]}–{par[1]}
-        {un}
+        {unidadeDe(par[1], c.unidade)}
       </p>
       {(['de', 'até'] as const).map((r, i) => (
         <label key={r} htmlFor={`${id}-${i}`} className="flex items-center gap-3 text-sm">
@@ -240,7 +240,7 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
         <label className="bg-raised shadow-contorno flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 pointer-coarse:h-11">
           {dinheiro && <span className="text-muted-foreground text-sm">R$</span>}
           <input autoFocus inputMode="decimal" aria-label={rotulo} aria-invalid={!!erro} value={texto} onChange={(e) => (setTexto(e.target.value), setErro(null))} className="min-w-0 flex-1 bg-transparent text-right text-sm tabular-nums outline-none" />
-          {c.tipo === 'numero' && c.unidade && <span className="text-muted-foreground text-sm">{c.unidade}</span>}
+          {c.tipo === 'numero' && c.unidade && <span className="text-muted-foreground text-sm">{unidadeDe(Number(texto.replace(',', '.')) || 0, c.unidade).trim()}</span>}
         </label>
         {!dinheiro && (
           <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Mais ${passo}`} onClick={() => somar(passo)}>

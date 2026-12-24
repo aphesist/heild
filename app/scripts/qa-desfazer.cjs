@@ -101,9 +101,18 @@ const provarBotao = async (p, { ponto, nome, tabela, id, fazer, mudar, desfazer 
 
 /** Telas em que a linha que a ação mexe não tem outro campo que uma pessoa mude, e por quê. */
 const SEM_OUTRO_CAMPO = {
-  '#/painel/contabil': 'as recebidas são só ids marcados, guardados na primeira vez',
   '#/interna/conversas': 'do grupo, só o nome se muda; as pessoas ficam em linhas próprias',
   '#/financeiro/caixa': 'excluir o cenário tira a linha inteira',
+}
+
+/** Arrasta um cartão para a coluna de outra pessoa. */
+const reatribuirNoQuadro = async (p, qual = /^Arrastar/) => {
+  await clicar(p.getByRole('tab', { name: 'Por responsável' }).first(), 700)
+  const colunas = p.locator('section:has(> header), section[aria-label]').filter({ has: p.getByRole('list') })
+  const pega = p.getByRole('button', { name: qual }).first()
+  const dona = await pega.evaluate((x) => x.closest('section').getAttribute('aria-label'))
+  const nomes = await colunas.evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
+  await arrastar(p, pega, colunas.nth(nomes.findIndex((n) => n && n !== dona && n !== 'Sem responsável')))
 }
 
 /** Um fluxo por ponto: a rota, e o caminho até a ação. */
@@ -241,7 +250,11 @@ const FLUXOS = {
     await p.getByLabel(/^Novo prazo interno de/).first().fill('2026-11-27')
     await clicar(botao(p, 'ok', true), 500)
   }],
-  'contábil: documento chegou': ['#/painel/contabil?cliente=c1', async (p) => clicar(botao(p, /^Marcar .* como chegou$/))],
+  'contábil: documento chegou': ['#/painel/contabil?cliente=c1', async (p) => {
+    // A competência aberta mora na mesma linha das chegadas: é o campo que outra pessoa muda no meio.
+    await clicar(botao(p, 'Abrir competência', true))
+    await clicar(botao(p, /^Marcar .* como chegou$/))
+  }],
   'painel: forçar no app': ['#/painel/fiscal?cliente=c1&sub=documentos', async (p) => noMenu(p, /^Ações de/, /^Forçar/)],
   'ficha: app do contato e protocolo de devolução': ['#/painel/cliente?cliente=c1', async (p) => {
     await clicar(botao(p, 'Adicionar ou editar na ficha'), 900)
@@ -310,14 +323,7 @@ const FLUXOS = {
     await noMenu(p, /^Ações de Marcos Andrade/, 'Revogar acesso', 500)
     await confirmar(p, 'Revogar acesso')
   }],
-  'tarefas: reatribuir no quadro': ['#/painel/fiscal?sub=tarefas', async (p) => {
-    await clicar(p.getByRole('tab', { name: 'Por responsável' }).first(), 700)
-    const colunas = p.locator('section:has(> header), section[aria-label]').filter({ has: p.getByRole('list') })
-    const pega = p.getByRole('button', { name: /^Arrastar/ }).first()
-    const dona = await pega.evaluate((x) => x.closest('section').getAttribute('aria-label'))
-    const nomes = await colunas.evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
-    await arrastar(p, pega, colunas.nth(nomes.findIndex((n) => n && n !== dona && n !== 'Sem responsável')))
-  }],
+  'tarefas: reatribuir no quadro': ['#/painel/fiscal?sub=tarefas', (p) => reatribuirNoQuadro(p)],
   'timesheet: ausência': ['#/timesheet/equipe', async (p) => {
     await clicar(botao(p, /^Cancelar a ausência/), 500)
     await confirmar(p, 'Cancelar ausência')
@@ -395,6 +401,147 @@ const FLUXOS = {
   'início: receber uma pendência': ['#/inicio/visao', async (p) => clicar(botao(p, /^Marcar recebida/))],
 }
 
+/**
+ * A edição e o ato que a consome, na tela de verdade (os pares de `depois`, no
+ * inventário): [ponto, ato, rota, a edição, o ato, o que o aviso diz, o que confere quando só uma parte fica].
+ */
+const editarFluxo = async (p, texto) => {
+  if (!(await botao(p, /Texto de falar com uma pessoa/).count())) await clicar(p.getByRole('tab', { name: 'Fluxo do chatbot' }).first(), 800)
+  await clicar(botao(p, /Texto de falar com uma pessoa/))
+  await p.locator('textarea').last().fill(texto)
+  await p.keyboard.press('Control+Enter')
+  await p.waitForTimeout(500)
+}
+const publicarFluxo = (p) => clicar(botao(p, 'Publicar', true), 600)
+const publicarTema = async (p) => {
+  await clicar(botao(p, /^Publicar versão/), 600)
+  await motivo(p, 'Prova do desfazer')
+  await confirmar(p, 'Publicar')
+}
+const abrirBase = async (p) => {
+  await clicar(botao(p, /base de perguntas|perguntas frequentes/i), 700)
+  if (await botao(p, /exemplos/i).count()) await clicar(botao(p, /exemplos/i), 500)
+}
+const concluirATarefa = async (p) => {
+  // Marcar uma tira da lista de abertas: sempre a primeira.
+  const abertas = p.getByRole('dialog').getByRole('checkbox', { checked: false })
+  for (let i = await abertas.count(); i > 0; i--) await clicar(abertas.first(), 250)
+  await clicar(p.getByRole('toolbar', { name: 'Ações da tarefa' }).getByRole('button', { name: 'Concluir', exact: true }), 400)
+  await clicar(p.getByRole('group', { name: 'Concluir' }).getByRole('button', { name: 'Concluir', exact: true }), 700)
+}
+const PARES = [
+  ['valor/editavel', 'publicar o fluxo', '#/crm/numeros', (p) => editarFluxo(p, 'Texto do par.'), publicarFluxo, 'publicado'],
+  ['crm/fluxo/descartar', 'publicar o fluxo', '#/crm/numeros', async (p) => {
+    await editarFluxo(p, 'Texto descartado.')
+    await clicar(botao(p, 'Descartar', true), 500)
+  }, async (p) => {
+    await editarFluxo(p, 'Outro texto, que vai ao ar.')
+    await publicarFluxo(p)
+  }, 'publicado'],
+  ['valor/editavel', 'publicar o tema', '#/config/tema', async (p) => {
+    await clicar(botao(p, /^Nome do integrante do/), 400)
+    await p.keyboard.press('Control+A')
+    await p.keyboard.type('Nome do par')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(500)
+  }, publicarTema, 'publicado'],
+  ['tema/rascunho/descartar', 'publicar o tema', '#/config/tema', async (p) => {
+    await p.getByLabel('Nome do produto', { exact: true }).fill('Nome descartado')
+    await p.waitForTimeout(400)
+    await clicar(botao(p, 'Descartar', true))
+  }, async (p) => {
+    await p.getByLabel('Nome do produto', { exact: true }).fill('Nome que vai ao ar')
+    await p.waitForTimeout(400)
+    await publicarTema(p)
+  }, 'publicado'],
+  ['crm/pergunta/mudar', 'aprovar a pergunta', '#/config/integrantes', async (p) => {
+    await abrirBase(p)
+    await clicar(p.locator('[data-pergunta]').first().getByRole('button', { name: /Resposta/ }).first())
+    await p.locator('textarea').last().fill('Resposta do par.')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForTimeout(500)
+  }, (p) => clicar(p.locator('[data-pergunta]').filter({ hasText: 'Resposta do par.' }).getByRole('button', { name: 'Aprovar', exact: true }).first(), 500), 'aprovado'],
+  ['crm/pergunta/criar', 'aprovar a pergunta', '#/config/integrantes', async (p) => {
+    await abrirBase(p)
+    await clicar(botao(p, /^(?:Nova|Escrever|Adicionar).*pergunta/i), 500)
+    const gaveta = p.locator('[role=dialog]').last()
+    await gaveta.getByLabel(/^Pergunta/).fill('Pergunta do par?')
+    await gaveta.getByLabel(/^Resposta/).fill('Resposta nova do par.')
+    await confirmar(p, 'Salvar rascunho')
+  }, (p) => clicar(p.locator('[data-pergunta]').filter({ hasText: 'Pergunta do par?' }).getByRole('button', { name: 'Aprovar', exact: true }).first(), 500), 'aprovado'],
+  ['valor/editavel', 'concluir a tarefa', '#/painel/fiscal?tarefa=t5', async (p) => {
+    await clicar(p.getByRole('dialog').getByRole('button', { name: /^Prazo interno/ }).first(), 400)
+    await p.locator('input[type=date]').last().fill('2026-11-27')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(600)
+  }, concluirATarefa, 'concluído'],
+  ['tarefa/reatribuir', 'concluir a tarefa', '#/painel/fiscal?sub=tarefas', (p) => reatribuirNoQuadro(p, /^Arrastar .*(?:caixa postal|FIS-019|Ler)/), async (p) => {
+    await p.goto(`${base}#/painel/fiscal?sub=tarefas&tarefa=t5`)
+    await p.waitForTimeout(700)
+    await concluirATarefa(p)
+  }, 'concluído'],
+  ['crm/pergunta/exemplos', 'aprovar a pergunta', '#/config/integrantes', async (p) => {
+    await clicar(botao(p, /base de perguntas|perguntas frequentes/i), 700)
+    const tirar = p.getByRole('button', { name: /^Tirar da base/ })
+    for (let i = await tirar.count(); i > 0; i--) await clicar(tirar.first(), 400)
+    await clicar(botao(p, /exemplos/i), 500)
+  }, (p) => clicar(botao(p, 'Aprovar', true), 500), 'aprovado', async (p) => {
+    // São três coisas: a aprovada fica, e as outras duas voltam.
+    const n = await p.locator('[data-pergunta]').count()
+    if (n !== 1 || !(await p.locator('[data-pergunta][data-situacao=aprovada]').count())) throw new Error(`devia ficar só a pergunta aprovada, ficaram ${n}`)
+  }],
+  // O envio passa pela aprovação: com o pedido feito, o texto já foi com ele.
+  ['valor/editavel', 'enviar o resumo fiscal', '#/painel/fiscal?cliente=c1', async (p) => {
+    await clicar(botao(p, /^Resumo do mês/))
+    await p.locator('textarea').last().fill('Resumo do par.')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForTimeout(500)
+  }, (p) => clicar(botao(p, /^Enviar resumo/), 700), 'enviado'],
+]
+/** O banco inteiro, sem o que não é conteúdo: a recusa não pode ter mudado nada. */
+const bancoInteiro = (p) => p.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k]) => /^heild:banco:/.test(k) && !/:(?:evento|sessao_trabalho|pulso\w*)$/.test(k)).sort())))
+async function provarPares() {
+  const falhas = []
+  const feitos = new Set()
+  const b = await chromium.launch()
+  for (const [ponto, ato, rota, editar, consumir, dito, sobra] of PARES) {
+    const nome = `${ponto} → ${ato}`
+    feitos.add(nome)
+    if (!so.test(nome)) continue
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'pt-BR', reducedMotion: 'reduce' })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(6000)
+    try {
+      await entrar(p, base)
+      await p.goto(base + rota)
+      await p.waitForTimeout(1500)
+      await editar(p)
+      const desfazer = await p.getByRole('button', { name: 'Desfazer', exact: true }).last().elementHandle()
+      await consumir(p)
+      await p.waitForTimeout(400)
+      const antes = await bancoInteiro(p)
+      await desfazer.dispatchEvent('click')
+      await p.waitForTimeout(500)
+      const avisos = await p.locator('body').innerText()
+      if (!new RegExp(`[Ii]sto já foi ${dito}`).test(avisos)) throw new Error(`o "Desfazer" não disse "já foi ${dito}"${/Já estava como antes/.test(avisos) ? ': disse "Já estava como antes."' : ''}`)
+      if (sobra) await sobra(p)
+      else if ((await bancoInteiro(p)) !== antes) throw new Error('recusou e mesmo assim mudou o banco')
+      console.log(`ok    ${nome}`)
+    } catch (e) {
+      falhas.push(`${nome}: ${e.message.split('\n').slice(0, 2).join(' ').slice(0, 300)}`)
+      console.log(`FALHA ${falhas.at(-1)}`)
+      if (process.env.QA_PRINT) await p.screenshot({ path: path.join(process.env.QA_PRINT, `par-${nome.replace(/[^\p{L}]+/gu, '-')}.png`) })
+    }
+    await ctx.close()
+  }
+  await b.close()
+  // O inventário e os fluxos dizem os mesmos pares.
+  const nomeados = Object.entries(PONTOS).flatMap(([n, x]) => (x.depois ?? []).map((a) => `${n} → ${a}`))
+  for (const n of nomeados) if (!feitos.has(n)) falhas.push(`${n}: está no inventário e não tem fluxo em PARES`)
+  for (const n of feitos) if (!nomeados.includes(n)) falhas.push(`${n}: tem fluxo em PARES e não está em \`depois\`, no inventário`)
+  return falhas
+}
+
 async function proprios() {
   const falhas = []
   const b = await chromium.launch()
@@ -424,7 +571,7 @@ async function proprios() {
 }
 
 ;(async () => {
-  const falhas = await proprios()
+  const falhas = [...(await provarPares()), ...(await proprios())]
   if (!soProprios) {
     const roteiros = [...new Set(Object.values(PONTOS).flatMap((x) => (x.roteiro && x.roteiro !== 'qa-desfazer' ? [x.roteiro] : [])))].sort()
     for (const r of roteiros) {

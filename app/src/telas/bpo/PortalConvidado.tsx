@@ -10,12 +10,13 @@ import type { Contexto } from '@/nucleo/permissoes'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { ConversaContratante, estadoRevisao, rotuloDepto } from './Contratantes'
 import { agoraBpo, hojeBpo, quando, useContratantes } from './dados'
-import { GavetaContestacao, qtdUnidade } from './GestaoBpo'
+import { GavetaContestacao, nomeUnidade, qtdUnidade } from './GestaoBpo'
 import { useVariaveisContratante } from './ModuloBpo'
 import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { concorda, plural } from '@/lib/plural'
+import { NumeroInteiro } from '@/components/compostos/blocos'
+import { legendaDe, plural, semPlural, faltam } from '@/lib/plural'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -134,14 +135,14 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                   <h1 className="text-2xl font-light">Olá, {g.nome.split(' ')[0]}</h1>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     {[
-                      { v: `${c.sla_mes}%`, r: 'no prazo este mês' },
-                      { v: compartilhada.filter((f) => f.bola === 'bpo').length, r: 'com a equipe' },
-                      { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, r: 'esperando vocês ou o cliente' },
-                      { v: pendentesRt.length, r: concorda(pendentesRt.length, 'revisão para aprovar', 'revisões para aprovar') },
-                    ].map((x) => (
-                      <div key={x.r} className="bg-surface shadow-cartao flex flex-col rounded-cartao p-3">
-                        <span className="text-2xl font-light tabular-nums">{x.v}</span>
-                        <span className="text-muted-foreground text-xs">{x.r}</span>
+                      { v: `${c.sla_mes}%`, legenda: 'no prazo este mês' },
+                      { v: compartilhada.filter((f) => f.bola === 'bpo').length, legenda: semPlural('com a equipe') },
+                      { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, legenda: semPlural('esperando vocês ou o cliente') },
+                      { v: pendentesRt.length, legenda: ['revisão para aprovar', 'revisões para aprovar'] as const },
+                    ].map((x, i) => (
+                      <div key={i} className="bg-surface shadow-cartao flex flex-col rounded-cartao p-3">
+                        <NumeroInteiro valor={x.v} className="text-2xl" />
+                        <span className="text-muted-foreground text-xs">{legendaDe<string>(x.v, x.legenda)}</span>
                       </div>
                     ))}
                   </div>
@@ -203,7 +204,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                             <span className="block">{f.texto}</span>
                             <span className="text-muted-foreground block text-xs">
                               {f.cliente_final} · prazo {quando(f.prazo)}
-                              {f.faltando.length > 0 && ` · falta ${f.faltando.join(', ')}`}
+                              {f.faltando.length > 0 && ` · ${faltam(f.faltando)}`}
                             </span>
                             <span className="text-muted-foreground block text-xs">{slaDe(f).texto}</span>
                           </span>
@@ -296,7 +297,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                     <ul className="flex flex-col gap-1" aria-label="Extrato de volume">
                       {c.volume.itens.map((i) => (
                         <li key={i.unidade} className="flex gap-2">
-                          <span className="flex-1">{i.unidade}</span>
+                          <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
                           <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
                         </li>
                       ))}
@@ -338,7 +339,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
           onFechar={() => setContestar(false)}
           aoRegistrar={(x) => {
             const v = c.volume!
-            const ok = como(() => executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'contestado', contestacoes: [...v.contestacoes, { id: `ct${Date.now().toString(36)}`, ...x, por: g?.nome ?? 'convidado', situacao: 'aberta' }] }, { ferramenta: 'bpo.volume.contestar', texto: `${g?.nome} contestou o volume de ${c.nome}: ${x.quantidade} ${x.unidade} (${x.motivo})` }), { sucesso: 'Contestação enviada; a fatura espera a resposta' }))
+            const ok = como(() => executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'contestado', contestacoes: [...v.contestacoes, { id: `ct${Date.now().toString(36)}`, ...x, por: g?.nome ?? 'convidado', situacao: 'aberta' }] }, { ferramenta: 'bpo.volume.contestar', texto: `${g?.nome} contestou o volume de ${c.nome}: ${qtdUnidade(x.quantidade, x.unidade)} (${x.motivo})` }), { sucesso: 'Contestação enviada; a fatura espera a resposta' }))
             if (ok) avisarBpo(`${c.nome} contestou o extrato de volume`, 'volume')
             return !!ok
           }}

@@ -149,7 +149,7 @@ export function efeitoCartaoS08a(loja: ReturnType<typeof useLoja>, cartao: strin
   }
   const enviados = (extrasS08a(p).convites ?? []).filter((v) => v.situacao === 'preparado').map((v) => v.nome)
   gravarS08a(p.id, (x) => ({ ...x, convites: (x.convites ?? []).map((v) => (v.situacao === 'preparado' ? { ...v, situacao: 'enviado' as const, enviado_em: agoraBpo() } : v)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} aprovou: convite do app enviado a ${enviados.join(' e ')}` })
-  loja.avisar({ para: [], tipo: 'cliente', setor: 'bpo_financeiro', titulo: `Convite do app enviado a ${enviados.length} pessoa${enviados.length > 1 ? 's' : ''} de ${nome}`, detalhe: 'aguardando o primeiro acesso', destino: { modulo: 'bpo', aba: 'carteira', cliente: c.clienteId } })
+  loja.avisar({ para: [], tipo: 'cliente', setor: 'bpo_financeiro', titulo: `Convite do app enviado a ${plural(enviados.length, 'pessoa', 'pessoas')} de ${nome}`, detalhe: 'aguardando o primeiro acesso', destino: { modulo: 'bpo', aba: 'carteira', cliente: c.clienteId } })
   loja.toast(`Convite enviado a ${enviados.join(' e ')}. O passo fecha quando entrarem no app.`)
   return true
 }

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowClockwiseIcon, CalendarCheckIcon, CheckIcon, CopyIcon, FileArrowUpIcon, HandCoinsIcon, LinkIcon, MagnifyingGlassIcon, PauseIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
@@ -153,8 +154,8 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
                         </span>
                       </span>
                       <span className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">
-                        {plural(servicosLinha, 'serviço', 'serviços')}, {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
-                        {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
+                        {plural(servicosLinha, 'serviço', 'serviços')}, {plural(notas.filter((n) => n.situacao === 'emitida').length, 'NFS-e', 'NFS-e')}
+                        {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> <SemQuebra>· NFS-e rejeitada</SemQuebra></span>}
                         {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
                       </span>
                       <span className="text-right md:col-start-3">
@@ -213,7 +214,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
           )}
           {lote.situacao === 'preparado' && cartaoS07 && <Nota>O cartão do lote está no topo da aba e no chat do Financeiro.</Nota>}
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}
-          {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : 'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</Nota>}
+          {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : <SemQuebra>{'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</SemQuebra>}</Nota>}
           {decidido === 'recusar' && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
         </div>
         <div data-pilha className="flex min-w-0 flex-col gap-4">
@@ -386,7 +387,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         </ul>
       </section>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-sm font-medium">NFS-e ({fin.politica?.nfse.nfse_por_servico ? 'uma por serviço' : 'vários itens na mesma nota'})</h3>
+        <h3 className="text-sm font-medium"><SemQuebra>NFS-e (</SemQuebra>{fin.politica?.nfse.nfse_por_servico ? 'uma por serviço' : 'vários itens na mesma nota'})</h3>
         <ul className="flex flex-col gap-1.5 text-sm">
           {notas.map((n) => (
             <li key={n.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2">
@@ -413,7 +414,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
               )}
             </li>
           ))}
-          {!notas.length && <li className="text-muted-foreground">Sem NFS-e (reembolso sai com recibo).</li>}
+          {!notas.length && <li className="text-muted-foreground"><SemQuebra>Sem NFS-e (reembolso sai com recibo).</SemQuebra></li>}
         </ul>
       </section>
       {parcelas.length > 1 && (
@@ -837,7 +838,7 @@ function Provedor({ fin }: { fin: Fin }) {
       )}
       {estado.s === 'erro' && <EstadoErro titulo="O provedor não respondeu" descricao={estado.erro} onTentar={convidar} />}
       <p className="text-muted-foreground text-xs">
-        <PauseIcon className="mr-1 inline size-3" />O cliente pode cancelar o Pix Automático quando quiser (FIN-010). Trocar de provedor fica em Configurar, sem perder as autorizações.
+        <PauseIcon className="mr-1 inline size-3" /><SemQuebra>O cliente pode cancelar o Pix Automático quando quiser (FIN-010). Trocar de provedor fica em Configurar, sem perder as autorizações.</SemQuebra>
       </p>
     </Caixa>
   )

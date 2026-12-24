@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { useState, type ReactNode } from 'react'
@@ -57,6 +58,7 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
             const alerta = e.migracao_aberta && f.paridade !== f.qtd
             return t === 'L' ? (
               <div key={f.tipo} className="bg-raised flex min-w-0 items-baseline gap-2 rounded-md px-3 py-1.5">
+                {/* plural: o tipo de documento é o nome da coluna ("NF-e emitidas"), e não a contagem */}
                 <span className="font-heading text-xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <span className="min-w-0 flex-1">
                   <TextoLinha className="text-muted-foreground text-xs">{f.tipo}</TextoLinha>
@@ -66,6 +68,7 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
             ) : (
               <div key={f.tipo} className="bg-raised flex min-w-0 flex-col justify-between rounded-md px-3 py-2">
                 <TextoLinha className="text-muted-foreground text-xs">{f.tipo}</TextoLinha>
+                {/* plural: o tipo de documento é o nome da coluna ("NF-e emitidas"), e não a contagem */}
                 <span className="font-heading text-2xl font-light tabular-nums">{fmt(f.qtd)}</span>
                 <TextoLinha className={cn('text-xs', alerta ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{e.migracao_aberta ? `${f.fonte} · ${paridade}` : f.fonte}</TextoLinha>
               </div>
@@ -275,7 +278,7 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
       cliente: nome,
       clienteId,
       etapas: ['Registrando a ciência da operação na SEFAZ', 'Baixando os XMLs completos'],
-      texto: `Dei ciência de ${semCiencia.length} ${semCiencia.length === 1 ? 'resumo' : 'resumos'} e baixei os XMLs completos. A conclusão (confirmar ou desconhecer) fica para vocês até ${e.prazo_manifestacao.replace('conclusão até ', '')}.`,
+      texto: `Dei ciência de ${plural(semCiencia.length, 'resumo', 'resumos')} e baixei os XMLs completos. A conclusão (confirmar ou desconhecer) fica para vocês até ${e.prazo_manifestacao.replace('conclusão até ', '')}.`,
       aoTerminar: () =>
         mudarNotas(
           clienteId,
@@ -595,7 +598,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
       cliente: nome,
       clienteId,
       etapas: ['Juntando XMLs, eventos e PDFs da competência', 'Gerando o manifesto', 'Calculando o hash SHA-256 do pacote'],
-      texto: `Pacote de guarda de ${comp} pronto: ${fmt(arquivos)} arquivos, manifesto e hash ${hash}. Ficou na pasta Notas / Guarda.`,
+      texto: `Pacote de guarda de ${comp} pronto: ${plural(arquivos, 'arquivo', 'arquivos')}, manifesto e hash ${hash}. Ficou na pasta Notas / Guarda.`,
       aoTerminar: () => {
         mudarNotas(
           clienteId,
@@ -855,7 +858,7 @@ function AtendimentoEmissao({ clienteId, t }: { clienteId: string; t: TamanhoWid
       {pode.documento && (
         <div className="mt-auto flex flex-wrap gap-1.5">
           <Button size="sm" variant="outline" className={botaoAcao} onClick={() => setGaveta('nfse')}>
-            <FileArrowUpIcon /> NFS-e de prefeitura
+            <FileArrowUpIcon /> <SemQuebra>NFS-e de prefeitura</SemQuebra>
           </Button>
           <Button size="sm" variant="outline" className={botaoAcao} onClick={() => setGaveta('zip')}>
             <FileZipIcon /> Abrir .zip do cliente
@@ -933,7 +936,7 @@ function EntradaSaida({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
       <Linha
         inicio={<IconeSituacao s={e.entrada.retroativa === 'feita' ? 'ok' : 'atencao'} />}
         titulo="Captura retroativa (90 dias)"
-        detalhe={e.entrada.retroativa === 'feita' ? `${fmt(e.entrada.xmls ?? 0)} XMLs · ${e.entrada.quando}` : e.entrada.retroativa === 'rodando' ? 'o integrante está capturando…' : 'roda ao receber o certificado A1 (NFE-101)'}
+        detalhe={e.entrada.retroativa === 'feita' ? `${plural(e.entrada.xmls ?? 0, 'XML', 'XMLs')} · ${e.entrada.quando}` : e.entrada.retroativa === 'rodando' ? 'o integrante está capturando…' : 'roda ao receber o certificado A1 (NFE-101)'}
         fim={
           e.entrada.retroativa === 'pendente' && pode.capturar ? (
             <Button size="sm" variant="ghost" className={botaoAcao} onClick={retroativa}>

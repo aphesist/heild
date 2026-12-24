@@ -8,6 +8,7 @@ import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import type { Tarefa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 /**
  * Pendências por cliente (CTB-201; 03, 4.1; S01-A48 e A49): o que o cliente
@@ -61,7 +62,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
         <li key={g.cliente} className="flex flex-col gap-1.5 border-b py-3 last:border-0">
           <div className="flex items-baseline justify-between gap-2">
             <TextoLinha className="text-sm font-medium">{g.cliente}</TextoLinha>
-            <span className={cn('shrink-0 text-xs', g.dias >= 5 ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{g.dias ? `há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}` : 'hoje'}</span>
+            <span className={cn('shrink-0 text-xs', g.dias >= 5 ? 'text-warning-text font-medium' : 'text-muted-foreground')}>{g.dias ? `há ${plural(g.dias, 'dia', 'dias')}` : 'hoje'}</span>
           </div>
           <ul className="flex flex-col gap-1">
             {g.itens.map((t) => {
@@ -70,7 +71,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
                 <li key={t.id} className="flex items-center gap-2">
                   <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="text-muted-foreground hover:text-foreground min-w-0 flex-1 cursor-pointer text-left text-xs underline-offset-2 hover:underline">
                     <TextoLinha>{t.codigo} · {t.titulo}
-                    {cobrancas > 0 && ` · ${cobrancas} ${cobrancas === 1 ? 'cobrança' : 'cobranças'}`}</TextoLinha>
+                    {cobrancas > 0 && ` · ${plural(cobrancas, 'cobrança', 'cobranças')}`}</TextoLinha>
                   </button>
                   {!compacta && (
                     <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => receber(t)} aria-label={`Marcar recebida: ${t.titulo}`}>

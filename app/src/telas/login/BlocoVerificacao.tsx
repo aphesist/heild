@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { desligarVerificacao, exigeSegundoFator, extrasDaConta, gerarCodigosRecuperacao, salvarVerificacao } from '@/nucleo/repositorios/equipe'
 import { useEscritorio, useRegistro } from '@/nucleo/react'
 import { CodigosRecuperacao, ConfigurarVerificacao } from './VerificacaoDuasEtapas'
+import { plural } from '@/lib/plural'
 
 /**
  * O estado da verificação em duas etapas de uma conta, com o que se pode fazer
@@ -38,7 +39,7 @@ export function BlocoVerificacao({ ligada, obrigatoria, ligadaEm, codigosRestant
           <p className="text-muted-foreground text-xs text-pretty">{detalhe}</p>
           {propria && ligada && codigosRestantes !== undefined && (
             <p className={poucos ? 'text-warning-text text-xs' : 'text-muted-foreground text-xs'} data-codigos-restantes={codigosRestantes ?? 'nenhum'}>
-              {codigosRestantes === null ? 'Nenhum código de recuperação gerado ainda: gere e guarde.' : codigosRestantes === 0 ? 'Nenhum código de recuperação sobrando: gere novos.' : `${codigosRestantes} ${codigosRestantes === 1 ? 'código de recuperação sobrando' : 'códigos de recuperação sobrando'}.`}
+              {codigosRestantes === null ? 'Nenhum código de recuperação gerado ainda: gere e guarde.' : codigosRestantes === 0 ? 'Nenhum código de recuperação sobrando: gere novos.' : `${plural(codigosRestantes, 'código de recuperação sobrando', 'códigos de recuperação sobrando')}.`}
             </p>
           )}
         </div>

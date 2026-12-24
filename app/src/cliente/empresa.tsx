@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, BuildingsIcon, CaretRightIcon, CertificateIcon, CheckCircleIcon, DeviceMobileIcon, FingerprintIcon, KeyIcon, ReceiptIcon, ScrollIcon, ShieldCheckIcon, SignOutIcon, UsersIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
@@ -117,7 +118,7 @@ function Dados({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                 ctx.ir('pedidos', id)
               }}
             >
-              Abrir pedido (SOC-002)
+              <SemQuebra>Abrir pedido (SOC-002)</SemQuebra>
             </Button>
           }
         >
@@ -189,7 +190,7 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                   {c.nome} <span className="text-muted-foreground text-xs">· {c.papel}</span>
                 </span>
                 <span className="text-muted-foreground block text-xs">
-                  {c.situacao === 'expirado' ? `venceu em ${c.expiraEm}` : `vale até ${c.expiraEm}`} · {c.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}
+                  {c.situacao === 'expirado' ? `venceu em ${c.expiraEm}` : `vale até ${c.expiraEm}`} · {c.canal === 'whatsapp' ? 'WhatsApp' : <SemQuebra>{'e-mail'}</SemQuebra>}
                   {c.reenvios ? ` · reenviado ${c.reenvios}×` : ''}
                 </span>
               </span>
@@ -467,7 +468,7 @@ function FolhaEnvioCertificado({ ctx, onFechar, onOk }: { ctx: Ctx; onFechar: ()
       {passo === 'pronto' && res && (
         <>
           <p className="flex items-center gap-2 text-sm">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> Validado: a senha abre o arquivo, o CNPJ confere e vale até {res.validade}. Cadeia ICP-Brasil ok.
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> <SemQuebra>Validado: a senha abre o arquivo, o CNPJ confere e vale até {res.validade}. Cadeia ICP-Brasil ok.</SemQuebra>
           </p>
           <SeloDemonstracao fonte={res.fonte} />
           <Button variant="outline" className="rounded-full" onClick={onFechar}>
@@ -726,7 +727,7 @@ function PreferenciasAviso({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
             {ligando ? 'Ligando…' : 'Permitir avisos neste aparelho'}
           </Button>
         ) : (
-          <p className="text-muted-foreground text-xs">Sem o app instalado ou sem permissão, os avisos vão pelo WhatsApp (com o seu aceite) e, por último, pelo e-mail.</p>
+          <p className="text-muted-foreground text-xs"><SemQuebra>Sem o app instalado ou sem permissão, os avisos vão pelo WhatsApp (com o seu aceite) e, por último, pelo e-mail.</SemQuebra></p>
         )}
       </Bloco>
       <Bloco titulo="Por onde chega cada aviso">

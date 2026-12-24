@@ -27,6 +27,7 @@ import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 type Por<T extends Cartao['tipo']> = Extract<Cartao, { tipo: T }>
 
@@ -104,7 +105,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         {/* O prazo fica à direita; onde não cabe, desce para baixo do resumo, alinhado a ele. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-0.5">
           <div className="min-w-0 grow basis-32">
-            <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
+            <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${plural(cartao.lote, 'item', 'itens')}` : ''}</div>
             <div className="text-sm font-medium break-words">{cartao.resumo}</div>
           </div>
           {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}

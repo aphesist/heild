@@ -23,6 +23,7 @@ import { useSessao } from './sessao'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useMedia } from '@/hooks/useMedia'
 import { refAlturaAvisos } from '@/lib/desvio-campo'
+import { plural, type Par } from '@/lib/plural'
 
 /**
  * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord.
@@ -209,7 +210,7 @@ const iconeCategoria: Record<Notificacao['categoria'], Icon> = {
   cliente: UserCircleIcon,
 }
 const rotuloCategoria: Record<Notificacao['categoria'], string> = { aprovacao: 'Aprovação', tarefa: 'Tarefa', pendencia: 'Pendência', conversa: 'Conversa', documento: 'Documento', prazo: 'Prazo', agente: 'Time', sistema: 'Sistema', cliente: 'Cliente' }
-const plural: Partial<Record<Notificacao['categoria'], [string, string]>> = { documento: ['documento', 'documentos'], conversa: ['conversa', 'conversas'], tarefa: ['tarefa', 'tarefas'], pendencia: ['pendência', 'pendências'], prazo: ['prazo', 'prazos'] }
+const nomesDoGrupo: Partial<Record<Notificacao['categoria'], Par>> = { documento: ['documento', 'documentos'], conversa: ['conversa', 'conversas'], tarefa: ['tarefa', 'tarefas'], pendencia: ['pendência', 'pendências'], prazo: ['prazo', 'prazos'] }
 
 /** Avisos visíveis para a conta atual. */
 export function useAvisosDaConta() {
@@ -254,7 +255,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
   const lista = meus.filter((n) => (filtro === 'todos' || !lido(n)) && (categoria === 'todas' || n.categoria === categoria))
   const linhas = useMemo<Linha[]>(() => {
     const porChave = new Map<string, Notificacao[]>()
-    for (const n of lista) if (n.cliente_id && plural[n.categoria]) porChave.set(`${n.categoria}:${n.cliente_id}`, [...(porChave.get(`${n.categoria}:${n.cliente_id}`) ?? []), n])
+    for (const n of lista) if (n.cliente_id && nomesDoGrupo[n.categoria]) porChave.set(`${n.categoria}:${n.cliente_id}`, [...(porChave.get(`${n.categoria}:${n.cliente_id}`) ?? []), n])
     const feitos = new Set<string>()
     const out: Linha[] = []
     for (const n of lista) {
@@ -383,12 +384,12 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
                     <Icone className="text-muted-foreground mt-0.5 size-5 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className={cn('block text-sm', novos > 0 && 'font-medium')}>
-                        {l.itens.length} {plural[cat]![1]} de {nomeCliente(l.itens[0].cliente_id) ?? 'um cliente'}
+                        {plural(l.itens.length, ...nomesDoGrupo[cat]!)} de {nomeCliente(l.itens[0].cliente_id) ?? 'um cliente'}
                       </span>
                       <span className="text-muted-foreground block text-xs">{aberta ? 'toque para recolher' : l.itens.slice(0, 2).map((n) => n.titulo).join(' · ')}</span>
                     </span>
                   </button>
-                  {novos > 0 && <span className="bg-destructive mt-1.5 size-2 shrink-0 rounded-full" aria-label={`${novos} não lidos`} />}
+                  {novos > 0 && <span className="bg-destructive mt-1.5 size-2 shrink-0 rounded-full" aria-label={plural(novos, 'não lido', 'não lidos')} />}
                   <Tooltip conteudo="Descartar o grupo">
                     <button type="button" aria-label="Descartar o grupo" onClick={() => descartar(l.itens.map((n) => n.id))} className="text-muted-foreground hover:text-foreground hover:bg-sunken flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full">
                       <XIcon className="size-3.5" />

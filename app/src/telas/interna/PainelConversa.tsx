@@ -17,6 +17,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { CampoInterno, DialogoVersoes, DialogoVirarTarefa, Mensagem, PontoPresenca, type AcoesMensagem } from './pecas'
 import { DetalhesConversa } from './DetalhesConversa'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 interface Props {
   conversa: ConversaInterna
@@ -110,7 +111,7 @@ export function PainelConversa({ conversa, compacto, destaque, investigacao, onV
           {silenciada && <BellSlashIcon className="text-muted-foreground size-3.5 shrink-0" aria-label="silenciada" />}
         </h2>
         <p className="text-muted-foreground truncate text-xs">
-          {rotuloTipo[conversa.tipo]} · {membros.length} {membros.length === 1 ? 'pessoa' : 'pessoas'}
+          {rotuloTipo[conversa.tipo]} · {plural(membros.length, 'pessoa', 'pessoas')}
           {conversa.tipo === 'pessoal' && ' · integrantes não leem, salvo se chamados'}
         </p>
       </div>
@@ -232,7 +233,7 @@ function Fio({ raiz, respostas, conversa, acoes, destaque, somenteLeitura, onFec
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b px-3 py-2">
-        <span className="flex-1 text-sm font-medium">Fio · {respostas.length} {respostas.length === 1 ? 'resposta' : 'respostas'}</span>
+        <span className="flex-1 text-sm font-medium">Fio · {plural(respostas.length, 'resposta', 'respostas')}</span>
         {respostas.length >= 3 && !resumo && (
           <Button
             size="sm"

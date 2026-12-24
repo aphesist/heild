@@ -13,6 +13,7 @@
 //   lista-sem-teto         mais de 60 linhas de uma vez esticando a página, ou mais de 12 num card do app do cliente, sem "Ver todos (N)" nem rolagem própria
 //   plural                 "(s)" em texto visível; "1" com plural ("1 dias", "São 1"), número de 2 em diante ou 0 com singular
 //                          ("2 rejeitado"), artigo com "1" ("o 1 cartão"); lê também o número e a legenda em elementos vizinhos
+//   milhar                 inteiro de quatro algarismos ou mais sem o ponto ("2466 lançamentos"); ano, documento e código ficam de fora
 //   botao-editar           botão "Editar" numa tela: o valor se edita no lugar, a ficha se "abre"
 //   corte-livre            `data-corte-livre` fora de prévia de mensagem (só `data-corte-livre="mensagem"` vale)
 //   texto-espremido        numa linha flex, o texto vira coluna estreita enquanto os vizinhos ficam inteiros
@@ -698,7 +699,7 @@ function detectar(opcoes) {
 
   // Contagem que não concorda: "3 conta(s)", "1 dias". Lê o texto como a pessoa lê (o React parte "1 dias" em dois nós).
   const PARENTESES = /\p{L}{3,}\((?:s|es|ões|ns|is)\)/u
-  const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais|status|bônus|ônus|país|campus|corpus|viés|revés|ás|jus|invés)(?!\p{L}))\p{Ll}{2,}s(?!\p{L})/u
+  const UM = /(?<![\d.,:/\-+−]|\d )1 (?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|mês|três|após|atrás|ms|lápis|ônibus|atlas|gás|pires|vírus|reais|status|bônus|ônus|país|campus|corpus|viés|revés|ás|jus|invés)(?!\p{L}))(?:\p{Ll}+-)?\p{Ll}{2,}s(?!\p{L})/u
   // O verbo também concorda: "1 esperam você". Nome no singular que termina igual (item, mensagem) fica de fora.
   const UM_VERBO = /(?<![\d.,:/\-+−]|\d )1 (?!(?:item|nuvem|ordem|homem|jovem|em|sem|bem|quem|também|além|ontem|\p{Ll}*gem)(?!\p{L}))(?:\p{Ll}{2,}(?:am|em|êm)|são|vão|estão)(?!\p{L})/u
   // A sigla no plural conta ("1 XMLs"); "1 de 5 pastas casaram": quem casou foi uma.
@@ -713,12 +714,24 @@ function detectar(opcoes) {
   // "2 rejeitado", "0 decisão": o singular conhecido é o que o próprio código passa a `plural` e `concorda`. Só no
   // começo de um pedaço: "Lote 4 enviado" e "competência 11 fechada" são nome, não contagem.
   const singulares = (opcoes && opcoes.singulares) || []
-  const VARIOS = singulares.length ? new RegExp(`(?:^|[·,;:—] |[(·—]| e )(?:0|[2-9]|[1-9]\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+) (?:${singulares.join('|')})(?![\\p{L}-])`, 'u') : null
+  // Verbo no singular depois do número: "2 ficou sem conferir".
+  const VERBO_DE_UM = 'está|ficou|foi|espera|esperava|falta|falhou|precisa|chegou|entrou|saiu|passou|voltou|venceu|vai|tem|mudou|sobrou|virou|veio'
+  // O número que é nome da coisa: "Lote 4 enviado", "competência 11 fechada". Lista fechada.
+  const E_NOME = 'nsu|lote|competência|passo|etapa|fase|versão|parcela|página|dia|dias|nível|regra|nota|número|nº|anexo|trimestre|item|linha|opção|série|semana|quadro|bloco|coluna|e|a|às|das|até|modelo|fatura|contrato|pedido|conta|agência|protocolo|nfs-e|nf-e|v|ano|de'
+  const DE_DOIS = '(?:0|[2-9]|[1-9]\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+)'
+  const VARIOS = singulares.length
+    ? new RegExp(`(?:(?:^|(?<!\\d)[·,;:—(] ?|(?<=\\d)[,;:] | e )|(?<!(?:^|[^\\p{L}])(?:${E_NOME}))(?<=\\p{L}) )${DE_DOIS} (?:${singulares.join('|')}|${VERBO_DE_UM})(?![\\p{L}-])`, 'iu')
+    : null
+  // "Falta 2 documentos", "Existe 3 contas": o verbo antes do número também concorda.
+  const VERBO_ANTES = /(?:^|[\s(“])(?:[Ff]alta|[Rr]esta|[Ss]obra|[Ee]xiste|[Cc]hegou|[Ee]ntrou|[Ss]aiu|[Ff]icou|[Ff]oi|É) (?:[2-9]|[1-9]\d{1,2}) (?!(?:h|min|dias?|horas?|semanas?|mês|meses|de|vezes|x)(?!\p{L}))\p{Ll}/u
+  // "São 1", "Faltam 1" e mais nada; "Nenhum itens", "Nenhuma pendências".
+  const VERBO_E_UM = /(?:^|[\s(“])(?:[Ss]ão|[Ff]altam|[Rr]estam|[Ss]obram|[Ff]oram|[Ee]xistem|[Cc]hegaram|[Ee]ntraram|[Ss]aíram|[Ee]stão) 1(?=$|[.;!?)”]| [·—])/u
+  const NENHUM = /(?:^|[\s(“])[Nn]enhuma? (?!(?:status|bônus|ônus|lápis|mês|país|viés|atlas|vírus|campus|dos|das|mais|gás)(?!\p{L}))(?:\p{Ll}+-)?\p{Ll}{2,}s(?!\p{L})/u
   const naoConcorda = (t) => {
-    const m = t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE) || t.match(UM_SIGLA) || t.match(UM_DE) || t.match(UM_LISTA) || t.match(ARTIGO_UM) || t.match(ARTIGO_A) || (VARIOS && t.match(VARIOS))
+    const m = t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE) || t.match(UM_SIGLA) || t.match(UM_DE) || t.match(UM_LISTA) || t.match(ARTIGO_UM) || t.match(ARTIGO_A) || t.match(VERBO_ANTES) || t.match(VERBO_E_UM) || t.match(NENHUM) || (VARIOS && t.match(VARIOS))
     return m ? m[0].trim() : null
   }
-  for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em')) {
+  for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em, text, caption, legend, b')) {
     if (el.closest('[contenteditable], [data-previa-mensagem], [data-corte-livre="mensagem"]') || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
     const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
     const m = t.length < 400 && naoConcorda(t)
@@ -726,21 +739,47 @@ function detectar(opcoes) {
   }
   // O número e a legenda em elementos vizinhos ("1" grande e "divergências" embaixo): lê os dois juntos. A legenda
   // começa em minúscula; com maiúscula é título ao lado de um passo ou de uma posição ("1 Dados da empresa").
-  for (const el of document.querySelectorAll('span, strong, b, em, p, div, dd')) {
+  const CELULA = 'td, th, [role=cell], [role=gridcell], [role=columnheader], [role=radio], option, time, li'
+  for (const el of document.querySelectorAll('span, strong, b, em, p, div, dd, dt, text, tspan')) {
     const n = (el.textContent ?? '').trim()
-    if (n.length > 7 || !/^\d{1,3}(?:\.\d{3})*$/.test(n) || el.closest('td, th, svg, option, [role=grid], [role=gridcell], [role=radiogroup], time') || !visivel(el)) continue
+    if (n.length > 7 || !/^\d{1,3}(?:\.\d{3})*$/.test(n) || el.closest('option, time, [role=radio]') || !visivel(el)) continue
     let no = el
     // Sobe enquanto ele é o único texto de quem o contém.
-    while (no.parentElement && no.parentElement !== document.body && (no.parentElement.textContent ?? '').trim() === n) no = no.parentElement
-    if (no !== el && el.children.length) continue
+    while (no.parentElement && no.parentElement !== document.body && !no.matches(CELULA) && (no.parentElement.textContent ?? '').trim() === n) no = no.parentElement
+    // O número é a célula inteira: a célula ao lado é outra coluna, com o próprio cabeçalho.
+    if ((no !== el && el.children.length) || no.matches(CELULA)) continue
+    // A legenda em cima ("respostas" e, embaixo, "1") também é o nome do que se conta.
+    let a = no.previousSibling
+    while (a && (a.nodeType === 8 || !(a.textContent ?? '').trim())) a = a.previousSibling
+    const emCima = a?.nodeType === 1 && !a.matches('button, a, [role=button]') ? a.textContent.trim().replace(/\s+/g, ' ') : ''
+    if (/^\p{Ll}[\p{L} -]{2,40}$/u.test(emCima)) {
+      const x = naoConcorda(`${n} ${emCima}`)
+      if (x) add('plural', `"${x}" (legenda antes do número) em "${emCima} ${n}"`, no)
+    }
     let v = no.nextSibling
     while (v && (v.nodeType === 8 || !(v.textContent ?? '').trim() || (v.nodeType === 1 && (v.matches('svg, .sr-only') || cs(v).display === 'none')))) v = v.nextSibling
     // Botão ao lado do número é outra coisa, não a legenda dele.
     if (!v || (v.nodeType === 1 && v.matches('button, a, [role=button]'))) continue
-    const legenda = (v.nodeType === 1 ? v.innerText ?? '' : v.textContent).trim().split('\n')[0].replace(/\s+/g, ' ').slice(0, 90)
+    const legenda = ((v.nodeType === 1 ? v.innerText : null) ?? v.textContent).trim().split('\n')[0].replace(/\s+/g, ' ').slice(0, 90)
     if (!/^\p{Ll}/u.test(legenda) && !/^\p{Lu}{2,}s(?!\p{L})/u.test(legenda)) continue
     const m = naoConcorda(`${n} ${legenda}`)
     if (m) add('plural', `"${m}" (número e legenda) em "${n} ${legenda.slice(0, 70)}"`, no)
+  }
+
+  // Inteiro de quatro algarismos ou mais sem o ponto do milhar: "2466 lançamentos". Fica de fora o que é nome, e não
+  // quantidade: ano, documento, código, telefone, CEP (lista fechada, pela palavra antes ou pela letra de código).
+  const SEM_PONTO = /(?<![\d.,/\-–:#+()\p{L}*•]|[+#] |\d )\d{4,}(?![\d./\-–:\p{L}*•]|,\d| \d)/gu
+  const NUMERO_E_NOME = /(?:nº|n\.º|no|nf|nfs?-e|nfc-e|ct-e|mdf-e|nota|notas|protocolo|série|cep|cnae|cnpj|cpf|crc|oab|cst|csosn|cfop|ncm|cbo|rubrica|darf|receita|código|códigos|cod|ramal|conta|agência|ag|cc|recibo|chave|lote|pedido|final|porta|inscrição|matrícula|norma|lei|decreto|portaria|instrução|in|convênio|artigo|tabela|evento|s|r|id|nsu|nire|intimação|notificação|ofício|auto|versão|registro|boleto|fatura|documento|processo|tarefa|banco|em|de|desde|até|ano|e|janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s*$/iu
+  const doc = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (doc.nextNode()) {
+    const el = doc.currentNode.parentElement
+    if (!el || !/\d{4}/.test(doc.currentNode.textContent) || el.closest('code, .font-mono, script, style, [contenteditable], [data-previa-mensagem], [data-corte-livre="mensagem"], input, textarea') || !visivel(el)) continue
+    const t = (el.textContent ?? '').replace(/\s+/g, ' ')
+    for (const m of t.matchAll(SEM_PONTO)) {
+      const antes = t.slice(Math.max(0, m.index - 24), m.index)
+      if (/^(?:19|20)\d\d$/.test(m[0]) || NUMERO_E_NOME.test(antes)) continue
+      add('milhar', `"${m[0]}" sem o ponto do milhar em "${t.slice(Math.max(0, m.index - 30), m.index + 40).trim()}"`, el)
+    }
   }
 
   // Botão "Editar" numa tela: valor se edita no lugar; o que abre a ficha diz "Abrir ficha".
@@ -807,6 +846,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'dado-cru', 'plural', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'dado-cru', 'plural', 'milhar', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }

@@ -794,6 +794,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             ['Júnior', 0.7],
           ].map(([c, f]) => (
             <div key={c as string} className="bg-sunken rounded-md px-3 py-2 text-sm">
+              {/* plural: é o nome do cargo; o valor embaixo é em reais */}
               <div className="text-muted-foreground text-xs">{c as string}</div>
               <div className="font-medium tabular-nums">{brl(Math.round(valor * (f as number)))}/h</div>
             </div>

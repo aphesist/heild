@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CaretRightIcon, CheckCircleIcon, FingerprintIcon, PenNibIcon, SealCheckIcon, UploadSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
@@ -180,7 +181,7 @@ function DetalheAssinatura({ a, ctx }: { a: DocAssinar; ctx: Ctx }) {
           )}
           {a.nivel === 'qualificada' && (
             <Bloco titulo="Assinar com o seu certificado">
-              <p className="text-sm">Este documento pede assinatura com certificado ICP-Brasil. Baixe, assine no seu emissor ou com o token A3 e mande o arquivo assinado aqui.</p>
+              <p className="text-sm"><SemQuebra>Este documento pede assinatura com certificado ICP-Brasil. Baixe, assine no seu emissor ou com o token A3 e mande o arquivo assinado aqui.</SemQuebra></p>
               <Button
                 className="rounded-full"
                 onClick={() => {

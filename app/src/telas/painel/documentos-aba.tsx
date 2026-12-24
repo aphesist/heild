@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { useContext, useMemo, useState } from 'react'
 import { EyeIcon, EyeSlashIcon, FileTextIcon, SealQuestionIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
@@ -17,6 +18,7 @@ import type { DocumentoAba } from '@/dados/painel'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { VazioWidget } from '@/components/widgets/widget'
+import { plural } from '@/lib/plural'
 
 /**
  * D. Documentos da aba (03, 5 D; S02-A06 a A11): os mesmos arquivos de
@@ -152,12 +154,12 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
           </Button>
         }
       >
-        Nenhum documento desta aba. Os que chegam pelo app, e-mail ou portal entram aqui sozinhos.
+        <SemQuebra>Nenhum documento desta aba. Os que chegam pelo app, e-mail ou portal entram aqui sozinhos.</SemQuebra>
       </VazioWidget>
     )
   const filaAviso = fila.length > 0 && (
     <button type="button" onClick={() => setOrigem(fila[0])} className="bg-warning/10 flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs">
-      <SealQuestionIcon className="text-warning size-4 shrink-0" /> {fila.length} {fila.length === 1 ? 'arquivo da nuvem sem origem' : 'arquivos da nuvem sem origem'}: confirmar quem enviou
+      <SealQuestionIcon className="text-warning size-4 shrink-0" /> {plural(fila.length, 'arquivo da nuvem sem origem', 'arquivos da nuvem sem origem')}: confirmar quem enviou
     </button>
   )
   if (compacto)

@@ -1,4 +1,5 @@
 import type { Id, NomeTabela, Registro } from '../modelo/entidades'
+import { atoDepois } from './consumo'
 
 /**
  * Diário de uma ação: o que ela gravou, linha por linha, com o antes e o depois.
@@ -137,10 +138,15 @@ export class MudouDepois extends Error {
   readonly saiu: boolean
   /** As partes que mudaram, quando dá para dizer quais. */
   readonly partes: Ficou[]
-  constructor(saiu = false, partes: Ficou[] = []) {
+  /** O ato que consumiu a edição ("publicado", "enviado"). */
+  readonly ato?: string
+  /** Por onde se chega ao que mudou, de fora para dentro: é com ele que a recusa diz o campo. */
+  readonly caminho: string[] = []
+  constructor(saiu = false, partes: Ficou[] = [], ato?: string) {
     super(saiu ? 'Isto foi excluído depois, então nada voltou.' : 'Isto mudou de novo depois, então nada voltou. Acerte pelo próprio campo.')
     this.saiu = saiu
     this.partes = partes
+    this.ato = ato
   }
 }
 
@@ -165,6 +171,8 @@ export interface Ficou {
   chave: string
   item: unknown
   saiu: boolean
+  ato?: string
+  caminho?: string[]
 }
 export interface Volta {
   valor: unknown
@@ -190,10 +198,31 @@ export function escolhaUnica(pares: [unknown, unknown][]): boolean {
   return [...ligou].some((k) => desligou.has(k))
 }
 
+/** Quantas coisas a ação mudou: entrada de mapa e item de lista contam um a um; os campos de uma coisa só contam como uma. */
+function quantas(antes: unknown, depois: unknown, como: ComoVoltar): number {
+  if (como.inteiro) return 1
+  if (objeto(antes) && objeto(depois)) {
+    const mudou = [...new Set([...Object.keys(antes), ...Object.keys(depois)])].filter((k) => !NAO_E_CONTEUDO.has(k) && !igual(antes[k], depois[k]))
+    const mapa = como.mapas && mudou.every((k) => [antes[k], depois[k]].every((v) => vazio(v) || objeto(v))) && !escolhaUnica(mudou.map((k) => [antes[k], depois[k]]))
+    if (mapa || mudou.length === 1) return Math.max(1, mudou.reduce((s, k) => s + quantas(antes[k], depois[k], como), 0))
+    return 1
+  }
+  if (Array.isArray(antes) && Array.isArray(depois) && comId([...antes, ...depois])) {
+    const de = (xs: unknown[]) => new Map(xs.map((x) => [(x as { id: string }).id, x]))
+    const [a, d] = [de(antes), de(depois)]
+    return Math.max(1, [...new Set([...a.keys(), ...d.keys()])].filter((id) => !igual(a.get(id), d.get(id))).length)
+  }
+  return 1
+}
+
 const parada = (atual: unknown): Volta => ({ valor: atual, voltou: 0, ficaram: [] })
 /** Junta as partes: se nada voltou e algo ficou, a recusa sobe para quem contém. */
 function fechar(v: Volta): Volta {
-  if (!v.voltou && v.ficaram.length) throw new MudouDepois(v.ficaram.every((x) => x.saiu), v.ficaram)
+  if (!v.voltou && v.ficaram.length) {
+    const e = new MudouDepois(v.ficaram.every((x) => x.saiu), v.ficaram, v.ficaram.find((x) => x.ato)?.ato)
+    if (v.ficaram.length === 1) e.caminho.push(...(v.ficaram[0].caminho ?? []))
+    throw e
+  }
   return v
 }
 
@@ -210,7 +239,7 @@ export function voltarParte(antes: unknown, depois: unknown, atual: unknown, com
   if (igual(antes, depois)) return parada(devolverChaves(antes, depois, atual))
   // Iguais no conteúdo, mas com uma chave vazia a mais ou a menos: olha por dentro, para não trazê-la de volta.
   const porDentro = (objeto(antes) && objeto(depois) && objeto(atual)) || (Array.isArray(antes) && Array.isArray(depois) && Array.isArray(atual) && comId([...antes, ...depois, ...atual]))
-  if (igual(atual, depois) && !(porDentro && !mesmasChaves(atual, depois))) return { valor: antes, voltou: 1, ficaram: [] }
+  if (igual(atual, depois) && !(porDentro && !mesmasChaves(atual, depois))) return { valor: antes, voltou: quantas(antes, depois, como), ficaram: [] }
   if (igual(atual, antes)) {
     if (como.inteiro) throw new MudouDepois()
     return parada(atual)
@@ -223,6 +252,11 @@ export function voltarParte(antes: unknown, depois: unknown, atual: unknown, com
   if (objeto(antes) && objeto(depois) && objeto(atual)) {
     const mudou = [...new Set([...Object.keys(antes), ...Object.keys(depois)])].filter((k) => k !== 'atualizado_em' && !(k in antes === k in depois && igual(antes[k], depois[k]) && mesmasChaves(antes[k], depois[k])))
     // Contador de versão que as duas ações subiram: também não é conteúdo, e versão não volta.
+    // A coisa foi publicada, enviada, aprovada ou fechada depois da edição: nada nela volta. Num estado de tela, o que a
+    // ação mudou dentro de um item de lista é do item, e a situação de quem o contém não conta.
+    const doItem = como.mapas && mudou.every((k) => Array.isArray(depois[k]) && Array.isArray(antes[k]) && comId([...(antes[k] as unknown[]), ...(depois[k] as unknown[])]))
+    const ato = doItem ? undefined : atoDepois(depois, atual)
+    if (ato) throw new MudouDepois(false, [], ato)
     const chaves = mudou.filter((k) => !(k === 'versao' && typeof atual[k] === 'number' && !igual(atual[k], depois[k])))
     const partes = chaves.filter((k) => !NAO_E_CONTEUDO.has(k) && !igual(antes[k], depois[k]))
     const mapa = como.mapas && !como.inteiro && partes.every((k) => [antes[k], depois[k], atual[k]].every((v) => vazio(v) || objeto(v))) && !escolhaUnica(partes.map((k) => [antes[k], depois[k]]))
@@ -243,12 +277,17 @@ export function voltarParte(antes: unknown, depois: unknown, atual: unknown, com
         // A marca de leitura volta quando dá; quando não dá, não é motivo para recusar.
         if (NAO_E_CONTEUDO.has(k)) continue
         // Um campo só: a recusa é da coisa inteira. Entradas de um mapa: esta fica, as outras voltam.
+        e.caminho.unshift(k)
         if (!mapa || partes.length === 1) throw e
-        total.ficaram.push({ chave: k, item: atual[k] ?? antes[k], saiu: vazio(atual[k]) })
+        total.ficaram.push({ chave: k, item: atual[k] ?? antes[k], saiu: !e.ato && vazio(atual[k]), ato: e.ato, caminho: e.caminho })
         continue
       }
       // Dentro de uma coisa só, parte que fica segura o resto.
-      if (v.ficaram.length && !mapa && partes.length > 1) throw new MudouDepois()
+      if (v.ficaram.length && !mapa && partes.length > 1) {
+        const e = new MudouDepois(false, [], v.ficaram.find((x) => x.ato)?.ato)
+        e.caminho.push(k, ...(v.ficaram[0].caminho ?? []))
+        throw e
+      }
       if (v.valor === undefined && !(k in antes)) delete r[k]
       else r[k] = v.valor
       total.voltou += v.voltou
@@ -326,9 +365,10 @@ function voltarLista(antes: unknown[], depois: unknown[], atual: unknown[], como
     const [a, d, t] = [de(antes), de(depois), de(atual)]
     const inteiro = como.inteiro || escolhaUnica(antes.flatMap((x) => (d.has(idDe(x)) ? [[x, d.get(idDe(x))] as [unknown, unknown]] : [])))
     const total: Volta = { valor: [], voltou: 0, ficaram: [] }
-    const fica = (x: unknown, saiu = false) => {
-      if (inteiro) throw new MudouDepois(saiu)
-      total.ficaram.push({ chave: idDe(x), item: x, saiu })
+    const fica = (x: unknown, saiu = false, e?: MudouDepois) => {
+      const ato = e?.ato ?? (saiu ? undefined : atoDepois(d.get(idDe(x)), x))
+      if (inteiro) throw e ?? new MudouDepois(saiu, [], ato)
+      total.ficaram.push({ chave: idDe(x), item: x, saiu, ato, caminho: e?.caminho })
     }
     const r = atual.flatMap((x) => {
       const id = idDe(x)
@@ -353,7 +393,7 @@ function voltarLista(antes: unknown[], depois: unknown[], atual: unknown[], como
         return [v.valor]
       } catch (e) {
         if (!(e instanceof MudouDepois)) throw e
-        fica(x, e.saiu)
+        fica(x, e.saiu, e)
         return [x]
       }
     })

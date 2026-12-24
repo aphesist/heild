@@ -21,7 +21,7 @@ import { DocumentosDaAba } from '@/telas/painel/documentos-aba'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { comArtigo, plural } from '@/lib/plural'
+import { comArtigo, plural, faltam } from '@/lib/plural'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -176,7 +176,7 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
             <div className="text-muted-foreground text-xs">
               {p.cliente && !ctx.cliente && `${p.cliente} · `}
               {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
-              {!p.orgao && ` · ${p.cobrancas} ${p.cobrancas === 1 ? 'cobrança' : 'cobranças'}`}
+              {!p.orgao && ` · ${plural(p.cobrancas, 'cobrança', 'cobranças')}`}
             </div>
           </div>
           {!p.orgao && (
@@ -258,7 +258,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
                 type="button"
                 disabled={!!a.falta}
                 onClick={() => executar(a)}
-                title={a.falta ? `${a.rotulo}: falta ${a.falta}` : `${a.rotulo} · ${a.nivel}`}
+                title={a.falta ? `${a.rotulo}: ${faltam(a.falta)}` : `${a.rotulo} · ${a.nivel}`}
                 className="hover:bg-accent/60 flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed"
               >
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{a.falta ? <WarningIcon className="text-warning" /> : iconeNivel[a.nivel]}</span>
@@ -266,7 +266,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
                   <TextoLinha className={cn(a.falta && 'text-muted-foreground')}>{a.rotulo}</TextoLinha>
                   {carteira ? <TextoLinha className="text-muted-foreground text-xs">{plural(carteira, 'cliente', 'clientes')} da carteira</TextoLinha> : null}
                 </span>
-                {a.falta ? <Badge variant="destaque">falta {a.falta}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
+                {a.falta ? <Badge variant="destaque">{faltam(a.falta)}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
               </button>
             </li>
           ))}
@@ -426,7 +426,7 @@ export function Contagem({ dias, rotulo }: { dias: number; rotulo: string }) {
   // Prazo inválido não vira "NaN dias"; vencido diz que venceu (nunca "-5 dias"); o selo trunca, com o texto no título.
   const valido = Number.isFinite(dias)
   const urgente = valido && dias <= 3
-  const quando = !valido ? '' : dias === 0 ? 'vence hoje' : dias < 0 ? `venceu há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+  const quando = !valido ? '' : dias === 0 ? 'vence hoje' : dias < 0 ? `venceu há ${plural(-dias, 'dia', 'dias')}` : plural(dias, 'dia', 'dias')
   const texto = quando ? `${quando} · ${rotulo}` : rotulo
   return (
     <span title={texto} className={cn('flex w-fit max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', urgente ? 'bg-destructive/12 text-foreground' : 'bg-sunken')}>

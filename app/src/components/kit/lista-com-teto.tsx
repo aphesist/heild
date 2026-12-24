@@ -67,6 +67,7 @@ export function ListaComTeto<T>({
           <SheetContent className="gap-0 sm:max-w-xl">
             <SheetHeader>
               <SheetTitle>
+                {/* plural: o total vem depois do título, e a descrição embaixo é outra frase */}
                 {titulo} · {itens.length.toLocaleString('pt-BR')}
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
@@ -109,6 +110,7 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
           <SheetContent className="gap-0 sm:max-w-xl">
             <SheetHeader>
               <SheetTitle>
+                {/* plural: o total vem depois do título, e a descrição embaixo é outra frase */}
                 {titulo || 'Todos'} · {itens.length.toLocaleString('pt-BR')}
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}

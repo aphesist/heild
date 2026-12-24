@@ -10,7 +10,7 @@ import type { BpoEntrega } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { brl, dataHora, diasAte, quando, type ContratanteVista, type EmpresaVista } from './dados'
 import { useVariaveisContratante } from './ModuloBpo'
-import { plural } from '@/lib/plural'
+import { plural, faltam } from '@/lib/plural'
 
 /**
  * S08d · O relatório mensal como folha (10, 7.4): o da empresa BPO com a marca
@@ -178,7 +178,7 @@ export function useConteudoContratante(c: ContratanteVista) {
     const pendentes = c.fila.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final')
     const atrasadosBpo = c.fila.filter((f) => f.bola === 'bpo' && diasAte(f.prazo) < 0)
     const desvios = [
-      ...pendentes.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): ${f.faltando.length ? `falta ${f.faltando.join(', ')}` : f.bola === 'contratante' ? 'aguardando vocês' : 'aguardando o cliente final'}`, de: 'contratante' as const })),
+      ...pendentes.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): ${f.faltando.length ? faltam(f.faltando) : f.bola === 'contratante' ? 'aguardando vocês' : 'aguardando o cliente final'}`, de: 'contratante' as const })),
       ...atrasadosBpo.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): passou do prazo do contrato`, de: 'bpo' as const })),
       ...((c.extras?.desvios as { texto: string; de: 'bpo' | 'contratante' }[] | undefined) ?? []),
     ]

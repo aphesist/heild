@@ -12,6 +12,7 @@ import { nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './c
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
+import { plural } from '@/lib/plural'
 
 /**
  * S10-T11 · Central de avisos do app (sino) e push agrupado (06, 10). Os
@@ -149,7 +150,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
       </TituloTela>
       {pref.resumoDiario.ligado && hoje.length > 0 && (
         <p className="bg-sunken rounded-lg px-3 py-2 text-xs">
-          Resumo de hoje (às {pref.resumoDiario.hora}): {hoje.length} {hoje.length === 1 ? 'novidade' : 'novidades'}, {hoje.filter((a) => a.categoria === 'conversa').length} na conversa. Urgente chega na hora, mesmo no silêncio.
+          Resumo de hoje (às {pref.resumoDiario.hora}): {plural(hoje.length, 'novidade', 'novidades')}, {hoje.filter((a) => a.categoria === 'conversa').length} na conversa. Urgente chega na hora, mesmo no silêncio.
         </p>
       )}
       <Chips rotulo="Filtrar avisos">
@@ -189,7 +190,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
                 <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}
                   {a.prioridade === 'urgente' && <Selo tom="erro">urgente</Selo>}
-                  {(a.quantidade ?? 0) > 1 && <Selo>{a.quantidade} itens</Selo>}
+                  {(a.quantidade ?? 0) > 1 && <Selo>{plural(a.quantidade ?? 0, 'item', 'itens')}</Selo>}
                   {a.silenciado && <Selo>silenciado</Selo>}
                 </span>
               </span>

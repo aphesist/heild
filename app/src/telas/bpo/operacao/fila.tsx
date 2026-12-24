@@ -22,7 +22,7 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { legendaDe, type Par, semPlural } from '@/lib/plural'
+import { legendaDe, type Par, semPlural, faltam } from '@/lib/plural'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -359,7 +359,7 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           {mostrarEmpresa && `${e.nome} · `}
           {f.codigo} · {rotuloCanal[f.canal]} · {f.responsavel_nome}
           {f.detalhe && ` · ${f.detalhe}`}
-          {notas > 0 && ` · ${notas} anotaç${notas > 1 ? 'ões' : 'ão'}`}
+          {notas > 0 && ` · ${plural(notas, 'anotação', 'anotações')}`}
         </TextoLinha>
         <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
           {sla.texto}
@@ -724,7 +724,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
               visibilidade: interno ? 'interna_bpo' : 'compartilhada',
               extras: interno ? { pedido_por: usuario.nome } : undefined,
             }),
-          { sucesso: faltando.length && !interno ? `Pedido aberto: falta ${faltando.join(', ')} (o integrante pede ao cliente)` : 'Pedido completo: o SLA começou' },
+          { sucesso: faltando.length && !interno ? `Pedido aberto: ${faltam(faltando)} (o integrante pede ao cliente)` : 'Pedido completo: o SLA começou' },
         )
         if (item && item.faltando.length && !interno)
           pedir({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${item.texto}`, cliente: empresa.nome, inicio: `O pedido chegou sem ${item.faltando.join(' e ')}. Vou pedir ao cliente pelo mesmo canal.`, etapas: ['Conferindo a completude do pedido', 'Escrevendo ao cliente o que falta'], fim: { texto: `Pedi ao cliente: ${item.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: item.id } })
@@ -776,7 +776,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
       <Campo rotulo="Responsável">{(id) => <CampoEscolha id={id} valor={r.responsavel} onMudar={(v) => setR((x) => ({ ...x, responsavel: v }))} opcoes={[{ valor: '', rotulo: `O analista da empresa (${empresa?.perfil.analista_nome ?? '—'})` }, ...equipe.map((u) => ({ valor: u.nome, rotulo: u.nome }))]} />}</Campo>
       <Interruptor ligado={r.anexo} onMudar={(v) => setR((x) => ({ ...x, anexo: v }))} rotulo="Veio com o boleto ou a nota" />
       <p className={cn('rounded-md px-3 py-2 text-xs', faltando.length && !interno ? 'bg-warning/10' : 'bg-success/10')}>
-        {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: falta ${faltando.join(', ')}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
+        {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: ${faltam(faltando)}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
       </p>
     </GavetaFormulario>
   )

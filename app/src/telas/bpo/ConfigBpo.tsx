@@ -570,7 +570,7 @@ function PesosAudit() {
   return (
     <Caixa>
       <TituloBloco
-        descricao={`Critérios fixos do sistema; os pesos são premissa a validar no piloto. Hoje: ${cores.verde} em dia, ${cores.amarelo} atenção, ${cores.vermelho} agir hoje.`}
+        descricao={`Critérios fixos do sistema; os pesos são premissa a validar no piloto. Hoje, em dia: ${cores.verde}; atenção: ${cores.amarelo}; agir hoje: ${cores.vermelho}.`}
         acao={
           pode && (
             <Button size="sm" variant="ghost" className="rounded-full" onClick={() => salvar({ pesos: pesosPadrao, limiar_amarelo: 3, limiar_vermelho: 8 }, 'Restaurou os pesos e limiares padrão da auditoria')}>
@@ -584,11 +584,11 @@ function PesosAudit() {
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span>
           Atenção a partir de{' '}
-          <ValorEditavel rotulo="Limiar de atenção" valor={amarelo} config={{ tipo: 'numero', min: 1, max: vermelho - 1, unidade: 'pontos' }} desabilitado={!pode || !config} className="tabular-nums" onMudar={(n) => gravar({ limiar_amarelo: n }, 'Ajustou o limiar de atenção da auditoria')} />
+          <ValorEditavel rotulo="Limiar de atenção" valor={amarelo} config={{ tipo: 'numero', min: 1, max: vermelho - 1, unidade: ['ponto', 'pontos'] }} desabilitado={!pode || !config} className="tabular-nums" onMudar={(n) => gravar({ limiar_amarelo: n }, 'Ajustou o limiar de atenção da auditoria')} />
         </span>
         <span>
           Agir hoje a partir de{' '}
-          <ValorEditavel rotulo="Limiar de agir hoje" valor={vermelho} config={{ tipo: 'numero', min: amarelo + 1, max: 60, unidade: 'pontos' }} desabilitado={!pode || !config} className="tabular-nums" onMudar={(n) => gravar({ limiar_vermelho: n }, 'Ajustou o limiar de agir hoje da auditoria')} />
+          <ValorEditavel rotulo="Limiar de agir hoje" valor={vermelho} config={{ tipo: 'numero', min: amarelo + 1, max: 60, unidade: ['ponto', 'pontos'] }} desabilitado={!pode || !config} className="tabular-nums" onMudar={(n) => gravar({ limiar_vermelho: n }, 'Ajustou o limiar de agir hoje da auditoria')} />
         </span>
       </div>
       <ul className="grid items-end gap-x-8 gap-y-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Pesos da auditoria">

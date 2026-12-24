@@ -18,7 +18,7 @@ import {
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -200,7 +200,7 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
                       </span>
                       {c.estado !== 'desconectado' && (
                         <span className="text-muted-foreground block text-xs">
-                          última execução {tempoRelativo(c.ultima_execucao)} · fila {c.fila} · erros {c.erros}
+                          última execução {tempoRelativo(c.ultima_execucao)} · fila {c.fila} · {plural(c.erros, 'erro', 'erros')}
                         </span>
                       )}
                       {c.tom !== 'ok' && c.estado !== 'desconectado' && (
@@ -336,7 +336,7 @@ function Conectar({ c, onFechar }: { c: SaudeConector; onFechar: () => void }) {
           </li>
           <li className="flex gap-2">
             <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">2</span>
-            <span>Assine com o e-CNPJ do escritório no portal da Receita (área de autorizações do SERPRO).</span>
+            <span><SemQuebra>Assine com o e-CNPJ do escritório no portal da Receita (área de autorizações do SERPRO).</SemQuebra></span>
           </li>
           <li className="flex gap-2">
             <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">3</span>
@@ -455,7 +455,7 @@ function Cofre() {
             pode && (
               <span className="flex flex-wrap gap-1">
                 <Button size="sm" className="rounded-full" onClick={() => setVinculando('ecnpj_escritorio')}>
-                  <CertificateIcon /> Vincular e-CNPJ do escritório
+                  <CertificateIcon /> <SemQuebra>Vincular e-CNPJ do escritório</SemQuebra>
                 </Button>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => setVinculando('a1_cliente')}>
                   <PlusIcon /> Nova credencial
@@ -618,7 +618,7 @@ function Vincular({ tipo: tipoInicial, onFechar, onVincular }: { tipo: TipoCrede
           <Campo rotulo="Senha do certificado">{(id) => <CampoTexto id={id} tipo="password" valor={senha} onMudar={setSenha} />}</Campo>
         </>
       )}
-      {tipo.startsWith('procuracao') && <p className="text-muted-foreground text-xs">A procuração é cadastrada pelo cliente no e-CAC; aqui registramos o vínculo e a validade para o monitoramento.</p>}
+      {tipo.startsWith('procuracao') && <p className="text-muted-foreground text-xs"><SemQuebra>A procuração é cadastrada pelo cliente no e-CAC; aqui registramos o vínculo e a validade para o monitoramento.</SemQuebra></p>}
     </GavetaFormulario>
   )
 }
@@ -744,14 +744,14 @@ function Custo() {
       for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
       if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
       registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
-    }, { nomear: (id) => mudam.find((c) => c.id === id)?.nome })
+    }, { nomear: (id) => mudam.find((c) => c.id === id)?.nome, coisa: ['conector', 'conectores'], acompanha: { 's09:conectores:teto': 'o teto do mês' } })
   }
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <Caixa>
         <TituloBloco descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua.">Custo do mês por conector</TituloBloco>
-        <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} unidade="" />
+        <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} />
         <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
           Teto do mês
           <ValorEditavel key={recusas} rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />

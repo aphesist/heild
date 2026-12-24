@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { AndroidLogoIcon, AppleLogoIcon, BellRingingIcon, ChatCircleDotsIcon, CheckCircleIcon, DeviceMobileIcon, DownloadSimpleIcon, FileTextIcon, ListChecksIcon, MegaphoneIcon, PaperclipIcon, PenNibIcon, ReceiptIcon, SealCheckIcon, ShareIcon, ShieldCheckIcon, SparkleIcon, WalletIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
@@ -261,7 +262,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
       )}
 
       {novos.length > 0 && (
-        <Bloco titulo={`Chegou para você (${novos.length} ${novos.length === 1 ? 'novo' : 'novos'})`} acao={<button type="button" className="text-muted-foreground cursor-pointer text-xs" onClick={() => ctx.ir('documentos')}>ver todos</button>}>
+        <Bloco titulo={`Chegou para você (${plural(novos.length, 'novo', 'novos')})`} acao={<button type="button" className="text-muted-foreground cursor-pointer text-xs" onClick={() => ctx.ir('documentos')}>ver todos</button>}>
           {novos.slice(0, 4).map((d) => (
             <button
               key={d.id}
@@ -313,7 +314,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
 
       {outras.length > 0 && (
         <p className="text-muted-foreground text-xs">
-          Outras empresas: {pendOutras > 0 ? `${pendOutras} ${pendOutras === 1 ? 'pendência' : 'pendências'} em ` : ''}
+          Outras empresas: {pendOutras > 0 ? `${plural(pendOutras, 'pendência', 'pendências')} em ` : ''}
           {outras.map((o) => loja.clientes.find((c) => c.id === o.clienteId)?.nome).join(', ')} (troque no topo).
         </p>
       )}
@@ -396,7 +397,7 @@ function Instalar({ ctx }: { ctx: Ctx }) {
           </Button>
         }
       >
-        Instale o app na tela do celular. Até lá, os avisos chegam por WhatsApp ou e-mail.
+        <SemQuebra>Instale o app na tela do celular. Até lá, os avisos chegam por WhatsApp ou e-mail.</SemQuebra>
       </Faixa>
       {aberto && (
         <Folha titulo="Instalar o app" onFechar={() => setAberto(false)}>

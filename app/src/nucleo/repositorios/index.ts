@@ -11,7 +11,7 @@ import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type R
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
 
 export * from './contexto'
-export { anotando, devolverPreferencia, devolverTodas, type Devolver, type OpcoesDesfazer } from './desfazer'
+export { anotando, desfazerAgora, devolverPreferencia, devolverTodas, exigirVolta, type Devolver, type OpcoesDesfazer } from './desfazer'
 export type { PontoDesfazer } from './pontos-desfazer.gerado'
 export { retoques } from '../banco/diario'
 export * from './repositorio'

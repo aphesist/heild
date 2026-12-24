@@ -98,8 +98,8 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
       }
     }
     selecao.limpar()
-    if (feitas) loja.toast(`${feitas} conta${feitas > 1 ? 's' : ''} conferida${feitas > 1 ? 's' : ''} por ${usuario.nome}`)
-    if (recusadas.length) loja.toastErro(`${recusadas.length} ficou sem conferir. ${recusadas[0]}`)
+    if (feitas) loja.toast(`${plural(feitas, 'conta conferida', 'contas conferidas')} por ${usuario.nome}`)
+    if (recusadas.length) loja.toastErro(`${plural(recusadas.length, 'conta ficou', 'contas ficaram')} sem conferir. ${recusadas[0]}`)
   }
 
   const sugerirLote = () => {
@@ -116,7 +116,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
         cliente: e.nome,
         inicio: `Vou juntar ${contaIds.length === 1 ? 'a conta já conferida' : `as ${contaIds.length} contas já conferidas`} de ${e.nome} na janela das ${e.perfil.janela.abertura}. Não confiro, não mando e não aprovo.`,
         etapas: ['Lendo as contas conferidas', 'Checando a janela e o limite da alçada', 'Pondo no próximo lote'],
-        fim: { texto: `Lote sugerido para ${e.nome}: ${contaIds.length} conta${contaIds.length > 1 ? 's' : ''}. O Gestor do BPO confere o total e manda ao cliente.`, aviso: `Contas a Pagar sugeriu o lote de ${e.nome}` },
+        fim: { texto: `Lote sugerido para ${e.nome}: ${plural(contaIds.length, 'conta', 'contas')}. O Gestor do BPO confere o total e manda ao cliente.`, aviso: `Contas a Pagar sugeriu o lote de ${e.nome}` },
         efeito: { tipo: 'sugerir_lote', clienteId: e.clienteId, contaIds },
       })
   }
@@ -150,7 +150,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
 
       <Caixa>
         <div className="grid grid-cols-2 items-start gap-4 lg:grid-cols-4">
-          <Numero valor={capturadas.length} rotulo={semPlural('para conferir')} detalhe={`${capturadas.filter(({ c }) => !motivoDe(c)).length} você pode conferir`} />
+          <Numero valor={capturadas.length} rotulo={semPlural('para conferir')} detalhe={`você pode conferir ${capturadas.filter(({ c }) => !motivoDe(c)).length}`} />
           <Numero valor={lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'conferida' || c.etapa === 'em_lote').length, 0)} rotulo={['conferida, esperando lote', 'conferidas, esperando lote']} />
           <Numero valor={brl(comCliente)} rotulo={`com o cliente em ${plural(abertos.length, 'lote', 'lotes')}`} />
           <Numero valor={vencendoSem.length} rotulo={['vence até amanhã sem aprovação', 'vencem até amanhã sem aprovação']} detalhe={vencendoSem.length ? 'só alerta, nunca execução' : 'nada perto de vencer'} />
@@ -293,7 +293,7 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
         </span>
         <span className="text-muted-foreground block text-xs">
           vence {quando(c.vencimento)} · via {semQuebrarCodigo(c.origem)} · digitou {c.digitado_por_nome}
-          {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`} · {c.conferencias.length} de {precisa} conferência{precisa > 1 ? 's' : ''}
+          {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`} · {c.conferencias.length} de {plural(precisa, 'conferência', 'conferências')}
         </span>
         {motivo && <span className="text-muted-foreground block text-xs">{motivo}</span>}
         {vencida && (
@@ -386,7 +386,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
   const enviar = async () => {
     const ok = await confirmar({
       titulo: `Mandar o lote de ${brl(total)} a ${e.nome}?`,
-      descricao: `${noLote.length} conta${noLote.length > 1 ? 's' : ''} conferida${noLote.length > 1 ? 's' : ''}. ${reforcada ? `Aprovação reforçada${excecoes.length && total <= e.faixa2 ? ' por exceção' : ''} (duas pessoas: ${podem.map((p) => p.nome).join(' e ') || 'ninguém marcado na ficha'}).` : `Quem aprova: ${podem.map((p) => p.nome).join(' ou ') || 'ninguém com alçada para o total'}.`} ${modo.motivo ?? ''} ${total <= teto ? 'Pode ser aprovado pelo WhatsApp com código de uso único.' : 'Acima do teto do WhatsApp: só no app, com segundo fator.'} Vira cartão no app; se ninguém responder, o escalonamento avisa (nunca paga sozinho).`,
+      descricao: `${plural(noLote.length, 'conta conferida', 'contas conferidas')}. ${reforcada ? `Aprovação reforçada${excecoes.length && total <= e.faixa2 ? ' por exceção' : ''} (duas pessoas: ${podem.map((p) => p.nome).join(' e ') || 'ninguém marcado na ficha'}).` : `Quem aprova: ${podem.map((p) => p.nome).join(' ou ') || 'ninguém com alçada para o total'}.`} ${modo.motivo ?? ''} ${total <= teto ? 'Pode ser aprovado pelo WhatsApp com código de uso único.' : 'Acima do teto do WhatsApp: só no app, com segundo fator.'} Vira cartão no app; se ninguém responder, o escalonamento avisa (nunca paga sozinho).`,
       acao: 'Mandar ao cliente',
     })
     if (ok !== true) return
@@ -449,7 +449,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
       {noLote.length > 0 && (
         <div className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
           <span className="min-w-0 flex-1 basis-60">
-            Lote: {noLote.length} conta{noLote.length > 1 ? 's' : ''} · <span className="tabular-nums">{brl(total)}</span>
+            Lote: {plural(noLote.length, 'conta', 'contas')} · <span className="tabular-nums">{brl(total)}</span>
             <span className="text-muted-foreground block text-xs">
               saldo {brl(e.caixa)} · depois {brl(e.caixa - total)} · {reforcada ? `aprovação reforçada (2 pessoas)${excecoes.length && total <= e.faixa2 ? ' por exceção' : ''}` : '1 aprovador com alçada'} · {modo.modo === 'M2' ? `M2, por API até ${brl(e.perfil.teto_m2 ?? 0)}` : 'M1, o cliente libera no banco'}
             </span>

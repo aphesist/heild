@@ -8,6 +8,7 @@ import { agora, comoAtor, repos } from '@/nucleo/repositorios'
 import type { ContaLidaDoErp } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo, brl } from './dados'
+import { plural } from '@/lib/plural'
 
 /**
  * S08 · Os integrantes do BPO trabalhando de verdade na demonstração: a tela
@@ -111,4 +112,4 @@ export function usePedirBpo() {
 }
 
 export const textoCaptura = (novas: ContaLidaDoErp[], provedor: string) =>
-  novas.length ? `Li o ${provedor} e capturei ${novas.length} conta${novas.length > 1 ? 's' : ''} nova${novas.length > 1 ? 's' : ''} (${brl(novas.reduce((s, n) => s + n.valor, 0))}). Ficaram em “para conferir”: quem digitou não confere, e eu não confiro.` : `Li o ${provedor}: nenhuma conta nova desde a última sincronização.`
+  novas.length ? `Li o ${provedor} e capturei ${plural(novas.length, 'conta nova', 'contas novas')} (${brl(novas.reduce((s, n) => s + n.valor, 0))}). Ficaram em “para conferir”: quem digitou não confere, e eu não confiro.` : `Li o ${provedor}: nenhuma conta nova desde a última sincronização.`

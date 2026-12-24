@@ -664,7 +664,7 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                   <div className="text-muted-foreground text-xs font-normal">
                     pró-labore {brl0(m.proLabore)}
                     {m.devolucao ? ` · devol. ${brl0(m.devolucao)}` : ''}
-                    {m.suspeita ? ` · ${m.suspeita} dúvida` : ''}
+                    {m.suspeita ? ` · ${plural(m.suspeita, 'dúvida', 'dúvidas')}` : ''}
                   </div>
                 )}
               </td>

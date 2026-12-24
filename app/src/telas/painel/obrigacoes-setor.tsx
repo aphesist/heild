@@ -13,7 +13,7 @@ import { useTabela } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import type { CtxAba } from './tipos'
-import { plural } from '@/lib/plural'
+import { plural, faltam } from '@/lib/plural'
 
 /**
  * Contrato C1 (S02): bloco "Obrigações do setor" (03, ad. 14/11). Cada aba de
@@ -106,8 +106,8 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
                   </TextoLinha>
                   <TextoLinha className="text-muted-foreground text-xs">
                     {clienteId ? '' : `${o.cliente} · `}{[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
-                    {dias !== undefined && dias >= 0 && dias <= 7 ? ` · em ${dias} ${dias === 1 ? 'dia' : 'dias'}` : ''}
-                    {o.falta ? ` · falta ${o.falta}` : ''}
+                    {dias !== undefined && dias >= 0 && dias <= 7 ? ` · ${dias ? `em ${plural(dias, 'dia', 'dias')}` : 'hoje'}` : ''}
+                    {o.falta ? ` · ${faltam(o.falta)}` : ''}
                   </TextoLinha>
                 </span>
                 <SeloStatusObrigacao status={o.status} />
@@ -118,7 +118,7 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
       </ul>
       <p className="text-muted-foreground mt-auto text-xs">
         {abertas.length > limite ? `mais ${plural(abertas.length - limite, 'aberta', 'abertas')} · ` : ''}
-        {entregues} {entregues === 1 ? 'entregue' : 'entregues'} com recibo
+        {plural(entregues, 'entregue', 'entregues')} com recibo
       </p>
     </div>
   )

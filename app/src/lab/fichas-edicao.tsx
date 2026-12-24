@@ -38,9 +38,9 @@ function configDoTipo(t: TipoLab, p: ParamsLab): { config: ConfigValor; valor: Q
     case 'entidade':
       return { rotulo: 'Cliente', config: { tipo: 'entidade', buscar: 'Buscar cliente ou CNPJ', opcoes: p.estado === 'vazio' ? [] : exemplo.clientes.slice(0, Math.max(1, n)).map((c, i) => ({ valor: c.id, rotulo: i === 0 ? textoDe(p.texto, 0, 'rotulo') : c.nome, detalhe: c.documento })), ...estado }, valor: semValor ? null : exemplo.clientes[0].id }
     case 'intervalo':
-      return { rotulo: 'Idade das crianças', config: { tipo: 'intervalo', min: 0, max: 17, unidade: 'anos' }, valor: semValor ? null : [3, 9] }
+      return { rotulo: 'Idade das crianças', config: { tipo: 'intervalo', min: 0, max: 17, unidade: ['ano', 'anos'] }, valor: semValor ? null : [3, 9] }
     case 'numero':
-      return { rotulo: 'Pessoas no jantar', config: { tipo: 'numero', min: 1, max: 40, unidade: 'pessoas' }, valor: semValor ? null : 6 }
+      return { rotulo: 'Pessoas no jantar', config: { tipo: 'numero', min: 1, max: 40, unidade: ['pessoa', 'pessoas'] }, valor: semValor ? null : 6 }
     case 'dinheiro':
       return { rotulo: 'Valor da guia', config: { tipo: 'dinheiro', min: 0 }, valor: semValor ? null : p.texto === 'numeros' ? 12345678901.23 : 2840.12 }
     case 'data':
@@ -250,7 +250,7 @@ function FichaLacunas({ p }: { p: ParamsLab }) {
   const longo = p.texto === 'longo' || p.texto === 'muito-longo'
   const partes: ParteRascunho[] = [
     longo ? 'Oi, Rita! Para o jantar de fim de ano do escritório, que vai ser na sexta depois do fechamento, reservei uma mesa para ' : 'O jantar é para ',
-    { lacuna: { id: 'pessoas', pergunta: 'quantas pessoas', config: { tipo: 'numero', min: 1, max: 60, unidade: 'pessoas' } } },
+    { lacuna: { id: 'pessoas', pergunta: 'quantas pessoas', config: { tipo: 'numero', min: 1, max: 60, unidade: ['pessoa', 'pessoas'] } } },
     ', a pessoa homenageada gosta de ',
     { lacuna: { id: 'comida', pergunta: 'qual comida', config: { tipo: 'multipla', opcoes: [{ valor: 'pizza', rotulo: 'Pizza', icone: PizzaIcon }, { valor: 'peixe', rotulo: 'Peixe', icone: FishIcon }, { valor: 'vegetariana', rotulo: 'Vegetariana', icone: LeafIcon }, { valor: 'churrasco', rotulo: 'Churrasco', icone: ForkKnifeIcon }] } } },
     ' e o brinde soa como ',

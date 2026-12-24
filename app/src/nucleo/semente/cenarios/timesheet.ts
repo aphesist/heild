@@ -4,6 +4,7 @@ import type { ConfiancaSessao, Fotografia, ItemConfirmacao, OrigemSessao, Sessao
 import type { Cenario } from '../cenario'
 import { completarEquipe } from './equipe-base'
 import { opcional, recomecar, texto, valor } from './fin-bpo'
+import { plural } from '@/lib/plural'
 
 /**
  * Timesheet nos cenários do Lab: `itens` sessões no dia de quem abre (u1, a
@@ -61,7 +62,7 @@ export function cenarioTimesheet(foto: Fotografia, base: Fotografia, c: Cenario,
       inicio: dh(dia, hh(de)),
       fim: dh(dia, hh(Math.min(1439, de + dur))),
       confianca,
-      evidencias: [texto(c, 'tarefa aberta na plataforma', i), `${2 + (i % 9)} ações na plataforma`],
+      evidencias: [texto(c, 'tarefa aberta na plataforma', i), `${plural(2 + (i % 9), 'ação', 'ações')} na plataforma`],
       pacote: pacoteDaAtividade(at.id),
       fora_da_jornada: de < 480 || de + dur > 1080,
       descricao: origem === 'manual' ? opcional(c, texto(c, 'Ligação com o cliente sobre o alvará', i)) : null,

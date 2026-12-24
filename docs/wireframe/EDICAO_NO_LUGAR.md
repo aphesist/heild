@@ -21,8 +21,10 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 
 "Desfazer" põe de volta **o registro inteiro** como estava. Antes, chamava o mesmo `onMudar` com o valor antigo, e a regra da ação rodava de novo: mudar o início do lançamento empurrava o fim, e desfazer gravava um horário que nunca existiu; responsável fora das opções não voltava.
 
-- `anotando(ponto, oQue, fazer)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve o que as repõe. **A regra é uma só:** volta tudo o que ainda está como a ação deixou; o que mudou depois para outra coisa fica como está, e o aviso diz o quê; se nada pode voltar, ele diz que nada voltou. Várias linhas voltam numa transação só. A regra inteira está no [DECISOES](DECISOES.md), "A regra única do Desfazer".
-- O aviso só aceita o `desfazer` que sai daqui. Uma função escrita à mão não compila e, forçada com `as any`, não executa.
+- `anotando(ponto, oQue, fazer)` (`nucleo/repositorios/desfazer.ts`) roda a ação, anota toda linha que ela gravou e devolve o que as repõe. **A regra é uma só:** volta tudo o que ainda está como a ação deixou; o que mudou depois para outra coisa fica como está, e o aviso diz o quê; se nada pode voltar, ele diz que nada voltou e o porquê: o campo que mudou, ou o ato que veio depois ("já foi publicado"). Dentro de uma linha é tudo ou nada; entre linhas, volta o que pode. Várias linhas voltam numa transação só. A regra inteira está no [DECISOES](DECISOES.md), "A regra única do Desfazer".
+- O aviso só aceita o `desfazer` que sai daqui. Uma função escrita à mão não compila; objeto forçado com `as any` lança erro na hora em que o aviso é criado. Quem precisa executar a volta fora do aviso usa `desfazerAgora(volta)`.
+- **O aviso conta o que a pessoa vê:** `coisa: ['conector', 'conectores']` diz o que contar, e `acompanha: { 'id-da-linha': 'o teto do mês' }` diz a linha que vai junto sem contar.
+- `conferir` e `nomear` só leem. Se tentarem gravar, o núcleo barra.
 - O `ValorEditavel` já usa. Ação de tela: `loja.fazerComDesfazer('tarefa/prazo', 'Prazo mudado', () => …)` ou `executar(ação, { sucesso, desfazer: 'tarefa/prazo' })`. **Não escreva a edição inversa à mão.**
 - **Diga o que a tela mostrava antes da primeira gravação.** Estado de tela: `repos.tela.lembrar(chave, valor, inicial)`, com `inicial` obrigatório. Grupo de configuração que ainda só existe no padrão: `atualizar(id, patch, { padrao: { configuracao: … } })`. Sem isso, a primeira gravação leva o grupo inteiro, e desfazer um campo levaria os outros.
 - **Nada de cópia de antes** (`.reverter(antes)`, `() => setX(antes)`): regravar a cópia apaga o que mudou no meio. A `regra-desfazer.cjs` barra no build.
@@ -113,6 +115,11 @@ O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se 
 1. dê a ele um **id próprio** (`tarefa/prazo`) em `scripts/lib/pontos-desfazer.cjs`, com o roteiro que o prova, e rode `node scripts/regra-desfazer.cjs --gerar`. O tipo `PontoDesfazer` sai dali: id que não existe não compila, id repetido em dois lugares ou sem roteiro para o build;
 2. use `loja.fazerComDesfazer(id, texto, () => ação)` ou `executar(ação, { sucesso, desfazer: id })`; a volta nunca se escreve à mão;
 3. se a ação grava uma entrada que ainda não existia, diga do que ela parte: o valor inicial no `lembrar`, `padrao` no `atualizar`, ou `retoques()` quando o mapa guarda só o que mudou por cima de um padrão. Sem isso a prova falha com "nasceu com a ação".
+
+4. se a ação muda um campo novo, dê o nome dele em `nucleo/repositorios/rotulos.ts`: é o que a recusa diz;
+5. se na mesma tela há um ato que consome a edição (publicar, enviar, aprovar, concluir), escreva-o em `depois`, no inventário, e o fluxo em `PARES`, no `qa-desfazer.cjs`. Um sem o outro falha.
+
+Além dos pares em tela, a vigia muda a situação da coisa para "enviado" depois de toda ação e confere que o "Desfazer" recusa sem mexer.
 
 Para conferir um roteiro qualquer com a mesma vigia: `QA_DESFAZER=/tmp/provas.jsonl node --require ./scripts/lib/vigia-desfazer.cjs scripts/<roteiro>.cjs`.
 

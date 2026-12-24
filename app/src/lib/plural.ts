@@ -29,3 +29,20 @@ export function legendaDe<T>(valor: unknown, legenda: Legenda | T): string | T {
   if (typeof legenda === 'object' && legenda !== null && 'mesma' in legenda) return legenda.mesma
   return Array.isArray(legenda) && typeof valor === 'number' ? concorda(valor, legenda[0] as string, legenda[1] as string) : (legenda as T)
 }
+
+/** Unidade de um valor: a sigla, que não muda, ou o par da palavra (`['dia', 'dias']`). Palavra solta não entra: "1 dias". */
+export type Unidade = '%' | 'h' | 'min' | 'GB' | Par
+/** A unidade já com o espaço e concordando: `unidadeDe(1, ['dia', 'dias'])` = " dia". Sem unidade, nada. */
+export const unidadeDe = (valor: number, unidade?: Unidade) => (!unidade ? '' : unidade === '%' ? '%' : ` ${typeof unidade === 'string' ? unidade : concorda(Math.abs(valor), unidade[0], unidade[1])}`)
+/** Contagem com o ponto do milhar; o que já é texto ou elemento passa como está. */
+export const comMilhar = <T,>(valor: T) => (typeof valor === 'number' ? valor.toLocaleString('pt-BR') : valor)
+
+/**
+ * O que falta, com o verbo concordando: `faltam('3 compras sem XML')` = "faltam 3 compras sem XML", `faltam('o recibo')`
+ * = "falta o recibo", `faltam(['CPF', 'RG'])` = "faltam CPF, RG".
+ */
+export const faltam = (oQue: string | readonly string[], verbo: Par = ['falta', 'faltam']) => {
+  const itens = typeof oQue === 'string' ? [oQue] : oQue
+  const varios = itens.length > 1 || /^(?:os|as|dois|duas|[2-9]|[1-9]\d)(?!\p{L})/u.test(itens[0] ?? '')
+  return `${varios ? verbo[1] : verbo[0]} ${itens.join(', ')}`
+}

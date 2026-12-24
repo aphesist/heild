@@ -205,7 +205,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
       <div className={cn('flex flex-col gap-2 border-b px-4 py-3', !itens.length && 'hidden')}>
         <p className="text-sm">
-          {visiveis.length === 0 ? 'Nada esperando você' : `${visiveis.length} ${visiveis.length === 1 ? 'cartão espera' : 'cartões esperam'} você`}, de{' '}
+          {visiveis.length === 0 ? 'Nada esperando você' : `${plural(visiveis.length, 'cartão espera', 'cartões esperam')} você`}, de{' '}
           <ValorEditavel rotulo="Cliente" valor={filtro.cliente ?? 'todos'} config={{ tipo: 'entidade', buscar: 'Buscar cliente', opcoes: opcoesCliente, outra: false }} desfazer={false} onMudar={(v) => onFiltro({ ...filtro, cartao: undefined, cliente: v === 'todos' ? undefined : String(v) })} />
           .
         </p>

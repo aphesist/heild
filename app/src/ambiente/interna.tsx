@@ -10,6 +10,7 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
+import { plural } from '@/lib/plural'
 
 /**
  * Comunicação interna (subplano 11), o que as outras sessões usam (contrato C8
@@ -191,7 +192,6 @@ export function useDigitando(conversa: Id | null | undefined) {
 
 /** O "hoje" dos prazos é o da demonstração, não o relógio da máquina. */
 const hojeIso = () => HOJE_TS
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 function tarefasAbertas(setor?: string): Tarefa[] {
   return repos.tarefas.listar((t) => (!setor || setor === 'geral' || t.setor_id === setor) && t.status !== 'concluida' && t.status !== 'cancelada')

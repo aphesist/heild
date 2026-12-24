@@ -104,7 +104,7 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
         </p>
         <div role="radiogroup" aria-labelledby={`${id}-h`} onKeyDown={andar(6)} className="grid grid-cols-6 gap-0.5">
           {Array.from({ length: 24 }, (_, h) => (
-            <button key={h} type="button" role="radio" aria-checked={h === hora} aria-label={`${h} ${h === 1 ? 'hora' : 'horas'}`} tabIndex={h === (hora !== null && horaVale(hora) ? hora : primeiraHora) ? 0 : -1} disabled={!horaVale(h)} onClick={() => por(h * 60 + (minuto ?? 0))} className={classe(h === hora)}>
+            <button key={h} type="button" role="radio" aria-checked={h === hora} aria-label={`${plural(h, 'hora', 'horas')}`} tabIndex={h === (hora !== null && horaVale(hora) ? hora : primeiraHora) ? 0 : -1} disabled={!horaVale(h)} onClick={() => por(h * 60 + (minuto ?? 0))} className={classe(h === hora)}>
               {dd(h)}
             </button>
           ))}

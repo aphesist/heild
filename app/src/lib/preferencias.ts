@@ -1,3 +1,5 @@
+import { exigirEscrita } from './so-leitura'
+
 /** Preferência do navegador (barra aberta, arranjo dos widgets): onde fica e quem está lendo. A tela usa `usePreferencia`. */
 const leitores = new Map<string, Set<(v: unknown) => void>>()
 
@@ -12,6 +14,7 @@ export function lerPreferencia<T>(chave: string, padrao: T): T {
 
 /** Grava e avisa quem está na tela lendo a chave (um "Desfazer" depois de sair e voltar). `null` tira a preferência. */
 export function gravarPreferencia(chave: string, valor: unknown) {
+  exigirEscrita()
   try {
     if (valor === null) window.localStorage.removeItem(chave)
     else window.localStorage.setItem(chave, JSON.stringify(valor))

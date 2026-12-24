@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { concorda, plural } from '@/lib/plural'
 import { ArrowLeftIcon, ClockCounterClockwiseIcon, KeyIcon, LockKeyIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
@@ -120,7 +121,7 @@ export function PrimeiroAcesso({ emailInicial = '', escritorio, politica, contas
     <div className="flex min-w-0 flex-col gap-4 text-sm" data-primeiro-acesso={passo}>
       <p className="text-muted-foreground text-pretty">
         {passo === 0 || !conta
-          ? 'Use o e-mail do trabalho e o código que o Administrador do escritório entregou. O código vale uma vez, por 48 horas.'
+          ? <SemQuebra>{'Use o e-mail do trabalho e o código que o Administrador do escritório entregou. O código vale uma vez, por 48 horas.'}</SemQuebra>
           : `${conta.email} entra como ${rotuloPapel[conta.papel]}${conta.vinculos.length ? ` em ${conta.vinculos.map((v) => `${rotuloSetorCurto[v.setor]}${v.modo === 'gestao' ? ' (gestão)' : ''}`).join(', ')}` : ''}.`}
       </p>
       <Passos passos={PASSOS_PRIMEIRO_ACESSO} atual={passo} />

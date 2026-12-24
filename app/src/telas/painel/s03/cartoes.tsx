@@ -22,7 +22,7 @@ import {
   type EstadoContabil,
   type EstadoFiscal,
 } from './estado'
-import { concorda, plural } from '@/lib/plural'
+import { plural } from '@/lib/plural'
 
 /**
  * O integrante prepara; uma pessoa decide (01, 6.4). Cada cartão da S03 tem id
@@ -252,8 +252,8 @@ export function useEfeitosS03() {
         })
         loja.lembrar('s03:fiscal:carteira', {}, (x: Record<string, unknown>) => ({ ...(x ?? {}), loteTransmitido: hojeCurto() }))
         loja.registrar(quem, `Aprovou${sufixo} a transmissão do PGDAS-D 10/2026 em lote: ${plural(itens.length, 'cliente', 'clientes')} (FIS-009)`)
-        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${itens.length} PGDAS-D ${concorda(itens.length, 'transmitido', 'transmitidos')}`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
-        loja.toast(`${itens.length} PGDAS-D ${concorda(itens.length, 'transmitido', 'transmitidos')}. Os DAS saem pela régua de cada cliente.`)
+        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
+        loja.toast(`${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}. Os DAS saem pela régua de cada cliente.`)
         return true
       }
       case 'fiscal.guia.enviar': {

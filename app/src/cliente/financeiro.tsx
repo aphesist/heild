@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsClockwiseIcon, BarcodeIcon, CheckCircleIcon, FileTextIcon, PauseCircleIcon, QrCodeIcon, WalletIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
@@ -144,7 +145,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
                 })}
               </ul>
             )}
-            {!f.linhas && f.nfse === 'emitida' && <p className="text-muted-foreground text-xs">NFS-e emitida pelo escritório para este serviço.</p>}
+            {!f.linhas && f.nfse === 'emitida' && <p className="text-muted-foreground text-xs"><SemQuebra>NFS-e emitida pelo escritório para este serviço.</SemQuebra></p>}
             {contestada && (
               <Faixa tom="atencao" icone={<PauseCircleIcon weight="fill" />}>
                 {f.linhas && f.linhas.length > 1 ? 'Pausa parcial: o item contestado fica em espera; o resto segue a cobrança normal.' : 'Contestação em análise: a cobrança desta fatura está pausada.'} Motivo: “{contestada.motivo}” ({contestada.em}).
@@ -185,7 +186,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
       <Button variant="outline" className="rounded-full" onClick={() => setInforme(true)}>
         <FileTextIcon /> Informe anual de pagamentos e retenções
       </Button>
-      <p className="text-muted-foreground text-xs">Um pagamento por mês. Cada serviço tem a sua NFS-e do escritório.</p>
+      <p className="text-muted-foreground text-xs"><SemQuebra>Um pagamento por mês. Cada serviço tem a sua NFS-e do escritório.</SemQuebra></p>
 
       {pagar && <FolhaPagar f={pagar} ctx={ctx} onFechar={() => setPagar(null)} onSegundaVia={(v) => {
         setEstado((e) => ({ ...e, segundasVias: { ...e.segundasVias, [pagar.id]: { valor: v.total, vencimento: v.vencimento, em: agoraTexto() } } }))
@@ -344,7 +345,7 @@ function FolhaInforme({ ctx, mensal, onFechar }: { ctx: Ctx; mensal: number; onF
         </Button>
       }
     >
-      <p className="text-muted-foreground text-xs">Pagamentos ao escritório e retenções na fonte em {inf.ano}, para a contabilidade da empresa (GES-008).</p>
+      <p className="text-muted-foreground text-xs">Pagamentos ao escritório e retenções na fonte em {inf.ano}<SemQuebra>, para a contabilidade da empresa (GES-008).</SemQuebra></p>
       <table className="w-full text-xs">
         <tbody>
           {inf.pagamentos.map((p) => (

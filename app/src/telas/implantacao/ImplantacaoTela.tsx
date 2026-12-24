@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckCircleIcon, CheckIcon, CircleIcon, EnvelopeSimpleIcon, MagnifyingGlassIcon, PaletteIcon, SkipForwardIcon, SpinnerIcon, UploadSimpleIcon, UserPlusIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useEscritorioCfg, useSetoresCfg } from '@/ambiente/configuracoes'
@@ -417,7 +418,7 @@ function PassoCanais({ onFeito }: { onFeito: () => void }) {
           <EnvelopeSimpleIcon className="size-5" /> E-mail do escritório (lê entrada, enviados e anexos): {email.rotulo}
           {!email.funcionando && (
             <Button size="sm" variant="outline" className="rounded-full" disabled={ligando === 'email'} onClick={() => void ligar('email')}>
-              {ligando === 'email' ? 'Conectando…' : 'Conectar e-mail'}
+              {ligando === 'email' ? 'Conectando…' : <SemQuebra>{'Conectar e-mail'}</SemQuebra>}
             </Button>
           )}
         </li>

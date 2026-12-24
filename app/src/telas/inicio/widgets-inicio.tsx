@@ -422,7 +422,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 <span className="flex justify-between">
                   <TextoLinha>{nome}</TextoLinha>
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                    {c.tarefas} {c.tarefas === 1 ? 'tarefa' : 'tarefas'} · {c.horas.toLocaleString('pt-BR')} h
+                    {plural(c.tarefas, 'tarefa', 'tarefas')} · {c.horas.toLocaleString('pt-BR')} h
                   </span>
                 </span>
                 <span className="bg-sunken h-1.5 overflow-hidden rounded-full" role="meter" aria-valuemin={0} aria-valuemax={40} aria-valuenow={c.horas} aria-label={`Carga de ${nome}`}>

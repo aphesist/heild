@@ -126,7 +126,7 @@ export function DialogoAudit({ e, aberto, onFechar, onIr }: { e: EmpresaVista; a
             <CircleIcon weight="fill" className="size-3" style={{ color: corAudit[e.audit.cor] }} /> {e.nome}: {rotuloCor[e.audit.cor]}
           </DialogTitle>
           <DialogDescription>
-            {e.audit.pontos} ponto{e.audit.pontos === 1 ? '' : 's'} na auditoria contínua. Os critérios são fixos; o Gestor do BPO ajusta os pesos em Configuração. Recalcula a cada sincronização do ERP e uma vez por dia.
+            {plural(e.audit.pontos, 'ponto', 'pontos')} na auditoria contínua. Os critérios são fixos; o Gestor do BPO ajusta os pesos em Configuração. Recalcula a cada sincronização do ERP e uma vez por dia.
           </DialogDescription>
         </DialogHeader>
         {e.audit.motivos.length === 0 ? (

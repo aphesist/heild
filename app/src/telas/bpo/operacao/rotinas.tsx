@@ -22,6 +22,7 @@ import { COMPETENCIA_FECHAMENTO, docAberto, rotuloCompetencia, useDocumentosBpo 
 import { SecaoFechamento } from './fechamento'
 import { CHAVE_SECAO_ROTINAS } from './fila'
 import { SecaoConciliacao, SecaoLancamentos, SecaoPagar, SecaoReceber } from './secoes'
+import { legendaDe, semPlural, type Legenda } from '@/lib/plural'
 
 type Secao = 'hoje' | 'pagar' | 'receber' | 'conciliacao' | 'lancamentos' | 'fechamento'
 const integranteDaSecao: Record<Secao, string> = { hoje: 'i-bpo-conciliacao', pagar: 'i-bpo', receber: 'i-bpo-receber', conciliacao: 'i-bpo-conciliacao', lancamentos: 'i-bpo-conciliacao', fechamento: 'i-bpo-gerencial' }
@@ -265,11 +266,11 @@ function Calendario({ e }: { e: EmpresaVista }) {
 function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher: (id: string | null, aba?: string) => void; onSecao: (s: Secao) => void }) {
   const f = useFrentes(e)
   const ir = (s: Secao) => (onSecao(s), onEscolher(e.clienteId, 'rotinas'))
-  const chips: { s: Secao; n: number; rotulo: string }[] = [
-    { s: 'pagar', n: f.pagar, rotulo: 'a conferir ou ler' },
-    { s: 'conciliacao', n: f.conciliacao, rotulo: 'no extrato' },
-    { s: 'lancamentos', n: f.lancamentos, rotulo: 'para lançar no ERP' },
-    { s: 'receber', n: f.receber, rotulo: 'a receber em atraso' },
+  const chips: { s: Secao; n: number; legenda: Legenda }[] = [
+    { s: 'pagar', n: f.pagar, legenda: semPlural('a conferir ou ler') },
+    { s: 'conciliacao', n: f.conciliacao, legenda: semPlural('no extrato') },
+    { s: 'lancamentos', n: f.lancamentos, legenda: semPlural('para lançar no ERP') },
+    { s: 'receber', n: f.receber, legenda: semPlural('a receber em atraso') },
   ]
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm lg:grid lg:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.5fr)_auto]">
@@ -295,7 +296,7 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
           .filter((c) => c.n > 0)
           .map((c) => (
             <button key={c.s} type="button" onClick={() => ir(c.s)} className="bg-sunken/70 hover:bg-sunken cursor-pointer rounded-full px-2.5 py-1 text-xs">
-              <span className="tabular-nums">{c.n}</span> {c.rotulo}
+              <span className="tabular-nums">{c.n.toLocaleString('pt-BR')}</span> {legendaDe(c.n, c.legenda)}
             </button>
           ))}
         <button type="button" onClick={() => ir('fechamento')} className="cursor-pointer">
@@ -321,7 +322,7 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
   const pendentesHoje = empresas.flatMap((e) => e.rotinas.filter((r) => r.ativa && r.cadencia === 'diária' && !r.feita_em).map((r) => ({ e, r })))
   return (
     <PaginaBpo>
-      <CabecalhoBpo integrante="i-bpo-conciliacao" titulo="Rotinas" sub="O dia de cada empresa: o que já foi feito e o que falta, por exceção" status={`${pendentesHoje.length} rotina${pendentesHoje.length === 1 ? '' : 's'} do dia por fazer na carteira`} />
+      <CabecalhoBpo integrante="i-bpo-conciliacao" titulo="Rotinas" sub="O dia de cada empresa: o que já foi feito e o que falta, por exceção" status={`${plural(pendentesHoje.length, 'rotina', 'rotinas')} do dia por fazer na carteira`} />
       <Caixa>
         <TituloBloco descricao="Só as empresas fora do verde ou com algo por fazer hoje. Toque num número para ir direto à seção.">Carteira hoje</TituloBloco>
         {empresas.length === 0 ? (
@@ -339,7 +340,7 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
         )}
         {recolhidas > 0 && (
           <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setTodas(true)}>
-            <CaretDownIcon /> {recolhidas} empresa{recolhidas > 1 ? 's' : ''} em dia com as rotinas
+            <CaretDownIcon /> {plural(recolhidas, 'empresa', 'empresas')} em dia com as rotinas
           </button>
         )}
       </Caixa>

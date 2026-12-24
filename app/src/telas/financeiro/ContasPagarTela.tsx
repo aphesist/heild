@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { ContaPagarFin } from '@/nucleo/modelo/financeiro'
-import { semQuebrarCodigo } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -53,7 +53,7 @@ export function ContasPagarTela() {
       for (const c of contas) repos.contasPagar.atualizar(c.id, { situacao: 'agendada', aprovador_id: usuario.id, aprovador_nome: usuario.nome, alerta: null }, { ferramenta: 'conta_pagar.aprovar', texto: `${usuario.nome} aprovou e agendou ${c.fornecedor} (${brl(c.valor, true)}); liberação final no banco` })
       return true
     })
-    if (ok) executar(() => undefined, { sucesso: `${contas.length} ${contas.length === 1 ? 'conta agendada' : 'contas agendadas'} · ${brl(total, true)}. A liberação final sai no banco, com o seu token.` })
+    if (ok) executar(() => undefined, { sucesso: `${plural(contas.length, 'conta agendada', 'contas agendadas')} · ${brl(total, true)}. A liberação final sai no banco, com o seu token.` })
     selecao.limpar()
   }
   const pedirAprovacao = (c: ContaPagarFin) =>
@@ -94,7 +94,7 @@ export function ContasPagarTela() {
               <PlusIcon /> Conta a pagar
             </Button>
             <Button size="sm" variant="outline" className="rounded-full" disabled={integrante.fazendo('dda')} onClick={buscarDda}>
-              <ReceiptIcon /> {integrante.fazendo('dda') ? 'Lendo o DDA…' : 'Buscar no DDA e no e-mail agora'}
+              <ReceiptIcon /> {integrante.fazendo('dda') ? 'Lendo o DDA…' : <SemQuebra>{'Buscar no DDA e no e-mail agora'}</SemQuebra>}
             </Button>
           </>
         )}

@@ -105,7 +105,7 @@ export function ArmazenamentoTela() {
                     </Button>
                   )}
                 </div>
-                {c.cotaGb ? <BarraUso rotulo="Cota da plataforma" usado={c.usadoGb ?? 0} total={c.cotaGb} unidade=" GB" /> : null}
+                {c.cotaGb ? <BarraUso rotulo="Cota da plataforma" usado={c.usadoGb ?? 0} total={c.cotaGb} unidade="GB" /> : null}
                 {c.tipo === 'servidor_local' && c.agente_id && <CartaoAgente agenteId={c.agente_id} onRevogado={() => setConectores((xs) => xs.map((x) => (x.id === c.id ? { ...x, situacao: 'offline', padrao: false } : x)))} />}
               </li>
             ))}

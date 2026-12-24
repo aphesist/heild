@@ -440,12 +440,14 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
           await aviso.dispatchEvent('click')
           await espera(p, 450)
           const fim = await lerBanco(p)
-          const recusou = await p.getByText(/Isto mudou de novo depois/).count()
+          // Depois de um ato que consome a edição (concluir, enviar), recusar é o certo, com o porquê.
+          const consumida = await p.getByText(/[Ii]sto já foi/).count()
+          const recusou = await p.getByText(/então nada voltou|Nada voltou\./).count()
           conta.duas++
           if (recusou) {
             // Recusar só vale quando as duas mexem no mesmo dado; e aí nada pode ter mudado.
             const comum = mesmoPonto(inicio, mudouA, comOsDois)
-            registrar(nomeDuas, diferenca(comOsDois, fim).length ? 'recusou e mesmo assim gravou' : comum ? null : 'recusou desfazer, e as duas mudanças são de dados diferentes', comum ? `mesmo dado: ${comum}` : undefined)
+            registrar(nomeDuas, diferenca(comOsDois, fim).length ? 'recusou e mesmo assim gravou' : comum || consumida ? null : 'recusou desfazer, e as duas mudanças são de dados diferentes', comum ? `mesmo dado: ${comum}` : consumida ? 'a segunda mudança consumiu a primeira' : undefined)
           } else {
             // E a segunda também volta: no fim, tudo como no começo.
             await (await avisoNovo(p)).dispatchEvent('click')

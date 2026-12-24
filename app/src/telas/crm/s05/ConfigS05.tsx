@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsClockwiseIcon, CheckCircleIcon, EnvelopeSimpleIcon, LockSimpleIcon, PlugsConnectedIcon, ProhibitIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -138,7 +139,7 @@ export function CaixasEmail() {
           {conectando?.passo === 1 && (
             <div className="bg-sunken rounded-lg p-4 text-sm">
               <p className="font-medium">Janela do provedor (simulada)</p>
-              <p className="text-muted-foreground text-xs">A Heild quer: ler e-mails e anexos (entrada e enviados). Não envia nem apaga.</p>
+              <p className="text-muted-foreground text-xs"><SemQuebra>A Heild quer: ler e-mails e anexos (entrada e enviados). Não envia nem apaga.</SemQuebra></p>
               <SeloDemonstracao fonte="E-mail (Gmail, Microsoft Graph, IMAP)" />
             </div>
           )}

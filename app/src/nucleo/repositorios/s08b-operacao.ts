@@ -7,6 +7,7 @@ import { ehGestorBpo } from './bpo'
 import { contextoAtual } from './contexto'
 import { repos } from './index'
 import { registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { plural } from '@/lib/plural'
 
 /**
  * S08b · A operação do BPO (Fila e Rotinas; subplano 10, 3.0, 3.5, 3.10 e
@@ -76,7 +77,7 @@ export class RepositorioDocumentosBpo extends Repositorio<'bpo_documento'> {
     const d = this.exigir(id)
     if (d.situacao !== 'recebido' && d.situacao !== 'lido') throw new ErroRegra('Este documento já foi tratado.')
     const checagens = this.checar(d.cliente_id, leitura, id)
-    return this.atualizar(id, { situacao: 'lido', leitura, checagens, lido_por: nomeDoAtor(ctx.ator) }, { ...op, ferramenta: 'conta_pagar.ler_documento', texto: `${nomeDoAtor(ctx.ator)} leu ${d.nome_arquivo}: ${leitura.fornecedor}, ${brl(leitura.valor)}, vence ${leitura.vencimento.slice(8, 10)}/${leitura.vencimento.slice(5, 7)}${checagens[0].tipo === 'ok' ? '' : ` (${checagens.length} ponto${checagens.length > 1 ? 's' : ''} de atenção)`}` })
+    return this.atualizar(id, { situacao: 'lido', leitura, checagens, lido_por: nomeDoAtor(ctx.ator) }, { ...op, ferramenta: 'conta_pagar.ler_documento', texto: `${nomeDoAtor(ctx.ator)} leu ${d.nome_arquivo}: ${leitura.fornecedor}, ${brl(leitura.valor)}, vence ${leitura.vencimento.slice(8, 10)}/${leitura.vencimento.slice(5, 7)}${checagens[0].tipo === 'ok' ? '' : ` (${plural(checagens.length, 'ponto', 'pontos')} de atenção)`}` })
   }
 
   /**
@@ -321,9 +322,9 @@ export const fechamentoOperacao = {
     const rasc = !!rascunhoDe(rel) || !!rel?.extras?.rascunho
     const aprovado = !!rel?.extras?.aprovado_em || rel?.situacao === 'enviado'
     return [
-      { chave: 'extrato', ok: semConciliar === 0, texto: semConciliar ? `${semConciliar} linha${semConciliar > 1 ? 's' : ''} do extrato do mês sem conciliar` : 'Extrato do mês conciliado', secao: 'conciliacao' },
-      { chave: 'baixas', ok: paraLancar === 0, texto: paraLancar ? `${paraLancar} baixa${paraLancar > 1 ? 's' : ''} do mês para lançar no ERP (modo arquivo)` : 'Baixas do mês no ERP', secao: 'lancamentos' },
-      { chave: 'contas', ok: aConferir === 0, texto: aConferir ? `${aConferir} conta${aConferir > 1 ? 's' : ''} do mês sem conferência` : 'Contas do mês conferidas', secao: 'pagar' },
+      { chave: 'extrato', ok: semConciliar === 0, texto: semConciliar ? `${plural(semConciliar, 'linha', 'linhas')} do extrato do mês sem conciliar` : 'Extrato do mês conciliado', secao: 'conciliacao' },
+      { chave: 'baixas', ok: paraLancar === 0, texto: paraLancar ? `${plural(paraLancar, 'baixa', 'baixas')} do mês para lançar no ERP (modo arquivo)` : 'Baixas do mês no ERP', secao: 'lancamentos' },
+      { chave: 'contas', ok: aConferir === 0, texto: aConferir ? `${plural(aConferir, 'conta', 'contas')} do mês sem conferência` : 'Contas do mês conferidas', secao: 'pagar' },
       { chave: 'rascunho', ok: rasc, texto: rasc ? 'Relatório gerencial rascunhado pelo Gerencial' : 'Falta o rascunho do relatório gerencial (o Gerencial escreve)', secao: 'fechamento' },
       { chave: 'aprovado', ok: aprovado, texto: aprovado ? `Rascunho revisado${rel?.extras?.aprovado_por ? ` por ${String(rel.extras.aprovado_por)}` : ''}` : 'Falta o Gestor revisar o rascunho', secao: 'fechamento' },
     ]

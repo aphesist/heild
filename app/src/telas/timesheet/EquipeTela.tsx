@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowSquareOutIcon, CheckIcon, LockSimpleIcon, PlugsConnectedIcon, PlusIcon, SpinnerIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
@@ -161,7 +162,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
     ...(fila.length ? [{ item: `${plural(fila.length, 'tipo', 'tipos')} de tarefa do core sem equivalente`, impacto: 'alto' }] : []),
     ...(concluidasSemSessao ? [{ item: `${plural(concluidasSemSessao, 'tarefa concluída', 'tarefas concluídas')} sem sessão (fez e só marcou)`, impacto: 'médio' }] : []),
     ...porAtividadeEst.filter((a) => a.pct > 50).map((a) => ({ item: `${a.atividade} com ${a.pct}% estimado`, impacto: 'médio' })),
-    ...(pausadas.length ? [{ item: `${pausadas.length} ${pausadas.length === 1 ? 'pessoa com a extensão pausada agora' : 'pessoas com a extensão pausada agora'} (direito delas; só a contagem)`, impacto: 'baixo' }] : []),
+    ...(pausadas.length ? [{ item: `${plural(pausadas.length, 'pessoa com a extensão pausada agora', 'pessoas com a extensão pausada agora')} (direito delas; só a contagem)`, impacto: 'baixo' }] : []),
   ]
   const porIntegrante = [...new Set(agentes.map((a) => `${a.ator_id}|${a.usuario_dono_id}`))].map((k) => {
     const [ator, dono] = k.split('|')
@@ -684,7 +685,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       <TextoLinha title={f.nome}>
                         {f.nome}
                       </TextoLinha>
-                      <span className="text-muted-foreground shrink-0 tabular-nums">{f.min ? `${fmtHoras(f.min)} em ${f.n} ${f.n === 1 ? 'vez' : 'vezes'}` : '—'}</span>
+                      <span className="text-muted-foreground shrink-0 tabular-nums">{f.min ? `${fmtHoras(f.min)} em ${plural(f.n, 'vez', 'vezes')}` : '—'}</span>
                     </div>
                   )}
                 />
@@ -696,7 +697,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   <span className="text-muted-foreground tabular-nums">{fmtH(agentesFora.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina</span>
                 </span>
               </div>
-              <p className="text-muted-foreground text-xs">Agregado do período, para tratar a política (GES-053), não a pessoa. Não substitui o ponto.</p>
+              <p className="text-muted-foreground text-xs"><SemQuebra>Agregado do período, para tratar a política (GES-053), não a pessoa. Não substitui o ponto.</SemQuebra></p>
             </Caixa>
           </div>
         </div>

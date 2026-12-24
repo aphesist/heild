@@ -1,5 +1,6 @@
 import type { Icon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { unidadeDe, type Unidade } from '@/lib/plural'
 
 /**
  * Tipos do ValorEditavel (fase 6, PADRAO_DE_INTERFACE.md): o valor aparece no
@@ -26,8 +27,8 @@ export interface EstadoOpcoes {
 export type ConfigValor =
   | ({ tipo: 'escolha'; opcoes: Opcao[]; outra?: boolean } & EstadoOpcoes)
   | ({ tipo: 'multipla'; opcoes: Opcao[]; outra?: boolean } & EstadoOpcoes)
-  | { tipo: 'intervalo'; min: number; max: number; passo?: number; unidade?: string }
-  | { tipo: 'numero'; min?: number; max?: number; passo?: number; unidade?: string; limpar?: string }
+  | { tipo: 'intervalo'; min: number; max: number; passo?: number; unidade?: Unidade }
+  | { tipo: 'numero'; min?: number; max?: number; passo?: number; unidade?: Unidade; limpar?: string }
   | { tipo: 'dinheiro'; min?: number; max?: number; limpar?: string }
   /** `limpar`: rótulo do botão que tira a data ("Sem prazo", "Fora do paralelo"); sem ele, não se limpa. O valor vira ''. */
   | { tipo: 'data'; limpar?: string }
@@ -86,10 +87,10 @@ export function textoDoValor(config: ConfigValor, valor: QualquerValor | null | 
       return (valor as string[]).map(rotuloDe).join(', ')
     case 'intervalo': {
       const [a, b] = valor as [number, number]
-      return `${a}–${b}${config.unidade ? ` ${config.unidade}` : ''}`
+      return `${a}–${b}${unidadeDe(b, config.unidade)}`
     }
     case 'numero':
-      return `${(valor as number).toLocaleString('pt-BR')}${config.unidade ? ` ${config.unidade}` : ''}`
+      return `${(valor as number).toLocaleString('pt-BR')}${unidadeDe(valor as number, config.unidade)}`
     case 'dinheiro':
       return brl(valor as number)
     case 'data':

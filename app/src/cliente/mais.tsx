@@ -8,6 +8,7 @@ import { bibliotecaPassos } from './dados'
 import { useAssinaturas, usePedidosExtra } from './estado'
 import { Bloco, Chip, Chips, TituloTela } from './pecas'
 import { useServicos } from './servicos'
+import { plural } from '@/lib/plural'
 
 /** "Mais" do menu inferior: o resto do app, só o que o papel vê. */
 export function Mais({ ctx, onSair }: { ctx: Ctx; onSair: () => void }) {
@@ -109,7 +110,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
         ))}
       </Chips>
       {lista.length === 0 && <EstadoVazio compacto icone={BookOpenTextIcon} titulo="Nenhum passo a passo" />}
-      <Bloco titulo={`${lista.length} ${lista.length === 1 ? 'tutorial' : 'tutoriais'}`}>
+      <Bloco titulo={`${plural(lista.length, 'tutorial', 'tutoriais')}`}>
         {lista.map((p) => (
           <button key={p.id} type="button" onClick={() => ctx.ir('passos', p.id)} className="hover:bg-sunken/50 -mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm">
             <BookOpenTextIcon className="text-muted-foreground size-5 shrink-0" />

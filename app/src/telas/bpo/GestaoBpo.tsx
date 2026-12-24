@@ -74,12 +74,16 @@ export function margemPorDepto(c: ContratanteVista) {
 
 /** "1 lançamento", "3 admissões": a quantidade com a unidade do extrato no número certo. */
 export function qtdUnidade(q: number, unidade: string) {
-  if (q !== 1) return `${q.toLocaleString('pt-BR')} ${unidade}`
-  return `1 ${unidade
-    .split(' ')
-    .map((w) => w.replace(/ões$/, 'ão').replace(/ns$/, 'm').replace(/s$/, ''))
-    .join(' ')}`
+  return `${q.toLocaleString('pt-BR')} ${nomeUnidade(q, unidade)}` // plural: nomeUnidade já concorda com a quantidade
 }
+/** Só o nome da unidade, concordando com a quantidade que aparece ao lado. */
+export const nomeUnidade = (q: number, unidade: string) =>
+  q !== 1
+    ? unidade
+    : unidade
+        .split(' ')
+        .map((w) => w.replace(/ões$/, 'ão').replace(/ns$/, 'm').replace(/s$/, ''))
+        .join(' ')
 
 export const rotuloDeptoG: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 
@@ -257,7 +261,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                 <span className="min-w-0 flex-1">
                   {a}
                   <span className="text-muted-foreground block text-xs">
-                    {deles.length} empresa{deles.length > 1 ? 's' : ''} · {plural(deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0), 'desvio', 'desvios')} do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
+                    {plural(deles.length, 'empresa', 'empresas')} · {plural(deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0), 'desvio', 'desvios')} do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
                   </span>
                 </span>
                 <span className={cn('tabular-nums', s < meta && 'text-destructive-text')}>
@@ -508,7 +512,7 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
           <div className="flex flex-col">
             <dt className="text-muted-foreground text-xs">Pacote BPO Financeiro</dt>
             <dd>
-              {incluidas.length} empresa{incluidas.length === 1 ? '' : 's'} incluída{incluidas.length === 1 ? '' : 's'} · {brl(390)} + {incluidas.length} × {brl(65)} = <span className="tabular-nums">{brl(390 + incluidas.length * 65)}</span>
+              {plural(incluidas.length, 'empresa incluída', 'empresas incluídas')} · {brl(390)} + {incluidas.length} × {brl(65)} = <span className="tabular-nums">{brl(390 + incluidas.length * 65)}</span>
             </dd>
             <dd className="text-muted-foreground text-xs">Conta a partir do paralelo{implantando ? `; ${implantando} em implantação ainda não conta` : ''}. Empresa com BPO e contabilidade conta uma vez na faixa de clientes.</dd>
           </div>
@@ -517,10 +521,10 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
           <div className="flex flex-col">
             <dt className="text-muted-foreground text-xs">Modo BPO entre escritórios</dt>
             <dd>
-              {ativos.length} contratante{ativos.length === 1 ? '' : 's'} · {brl(490)} + {ativos.length} × {brl(120)} = <span className="tabular-nums">{brl(490 + ativos.length * 120)}</span>
+              {plural(ativos.length, 'contratante', 'contratantes')} · {brl(490)} + {ativos.length} × {brl(120)} = <span className="tabular-nums">{brl(490 + ativos.length * 120)}</span>
             </dd>
             <dd className="text-muted-foreground text-xs">
-              {plural(finais, 'cliente final soma', 'clientes finais somam')} na faixa de clientes; {convidados} convidado{convidados === 1 ? '' : 's'} sem preço por usuário (teto de abuso, não cobrança).
+              {plural(finais, 'cliente final soma', 'clientes finais somam')} na faixa de clientes; {plural(convidados, 'convidado', 'convidados')} sem preço por usuário (teto de abuso, não cobrança).
             </dd>
           </div>
         )}
@@ -579,7 +583,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   const [contestando, setContestando] = useState<EmpresaVista | null>(null)
 
   const registrarContestacao = (e: EmpresaVista, c: { unidade: string; quantidade: number; motivo: string }) =>
-    executar(() => repos.bpo.volumes.atualizar(e.volume!.id, { situacao: 'contestado', contestacoes: [...e.volume!.contestacoes, { id: `ct${Date.now().toString(36)}`, ...c, por: usuario.nome, situacao: 'aberta' }] }, { texto: `Contestação no volume de ${e.nome}: ${c.quantidade} ${c.unidade} (${c.motivo})` }), { sucesso: 'Contestação registrada: a fatura espera a decisão' })
+    executar(() => repos.bpo.volumes.atualizar(e.volume!.id, { situacao: 'contestado', contestacoes: [...e.volume!.contestacoes, { id: `ct${Date.now().toString(36)}`, ...c, por: usuario.nome, situacao: 'aberta' }] }, { texto: `Contestação no volume de ${e.nome}: ${qtdUnidade(c.quantidade, c.unidade)} (${c.motivo})` }), { sucesso: 'Contestação registrada: a fatura espera a decisão' })
   const decidir = async (e: EmpresaVista, v: BpoVolume, id: string, situacao: 'aceita' | 'recusada') => {
     let motivo: string | undefined
     if (situacao === 'recusada') {
@@ -663,7 +667,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                         <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={() => setAberto((x) => (x === e.clienteId ? null : e.clienteId))} aria-expanded={aberto === e.clienteId}>
                           <span className="block truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {plural(e.perfil.volume.conciliacoes, 'conciliação', 'conciliações')} · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
+                            {e.perfil.volume.faixa} · {plural(e.perfil.volume.contas, 'conta', 'contas')} · {plural(e.perfil.volume.conciliacoes, 'conciliação', 'conciliações')} · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
                           </span>
                           <span className="text-muted-foreground block text-xs">
                             {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
@@ -692,9 +696,9 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                           <ul className="flex flex-col gap-1">
                             {v.itens.map((i) => (
                               <li key={i.unidade} className="flex gap-2">
-                                <span className="flex-1">{i.unidade}</span>
+                                <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
                                 <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade)}</span>}
+                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade).toLocaleString('pt-BR')}</span>}
                               </li>
                             ))}
                             {glosaDe(v) > 0 && (
@@ -1023,7 +1027,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                       const usado = empresas.filter((e) => e.perfil.analista_nome === p).reduce((s, e) => s + e.perfil.horas_mes, 0) + contratantes.reduce((s, c) => s + c.fila.filter((f) => f.responsavel_nome === p).length * 1.5, 0)
                       return (
                         <li key={p} className="flex flex-col gap-1">
-                          <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade=" h" />
+                          <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade="h" />
                           {gestor ? (
                             <span className="text-muted-foreground flex items-center gap-1 text-xs">
                               capacidade no mês, em horas:

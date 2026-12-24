@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import {
   BankIcon,
   CalculatorIcon,
@@ -152,10 +153,10 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       <div className="mt-auto flex flex-wrap items-center gap-2 text-xs">
         {transmitida ? (
           <Rotulo tom="ok">
-            <CheckIcon weight="bold" className="text-success size-3" /> PGDAS-D transmitido · recibo {transmitida.recibo}
+            <CheckIcon weight="bold" className="text-success size-3" /> <SemQuebra>PGDAS-D transmitido · recibo {transmitida.recibo}</SemQuebra>
           </Rotulo>
         ) : (
-          <span className="text-muted-foreground">PGDAS-D {COMPETENCIA}: {s.parado ? `parado: ${s.parado}` : estado.conferido ? 'conferido, pronto para transmitir' : 'preparado, aguardando a conferência (FIS-004)'}</span>
+          <span className="text-muted-foreground"><SemQuebra>PGDAS-D</SemQuebra> {COMPETENCIA}: {s.parado ? `parado: ${s.parado}` : estado.conferido ? 'conferido, pronto para transmitir' : <SemQuebra>{'preparado, aguardando a conferência (FIS-004)'}</SemQuebra>}</span>
         )}
       </div>
     </div>
@@ -235,7 +236,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{m.assunto}</span>
                   <span className="text-muted-foreground block text-xs">
-                    {m.orgao} · recebida {ddmm(m.recebida)} · {ciencia ? `aberta em ${ddmm(ciencia)} (ciência dada)` : dias >= 0 ? `ciência tácita em ${ddmm(tacita)} (${dias} ${dias === 1 ? 'dia' : 'dias'})` : `ciência tácita em ${ddmm(tacita)}`}
+                    {m.orgao} · recebida {ddmm(m.recebida)} · {ciencia ? `aberta em ${ddmm(ciencia)} (ciência dada)` : dias >= 0 ? `ciência tácita em ${ddmm(tacita)} (${plural(dias, 'dia', 'dias')})` : `ciência tácita em ${ddmm(tacita)}`}
                   </span>
                 </span>
                 <Rotulo tom={m.classificacao === 'informativo' || m.classificacao === 'comunicado' ? 'neutro' : 'atencao'}>{m.classificacao}</Rotulo>
@@ -746,7 +747,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
           <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
             {x.pagas} de {plural(x.total, 'paga', 'pagas')} · {brl(x.parcela)}/mês ·{' '}
             <span className={cn(x.atrasadas && 'text-warning-text font-medium')}>
-              {x.atrasadas} atrasada{x.atrasadas === 1 ? '' : 's'} ({x.risco})
+              {plural(x.atrasadas, 'atrasada', 'atrasadas')} ({x.risco})
             </span>
           </span>
         </li>
@@ -940,7 +941,7 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
       </p>
       {tamanho !== 'M' && (
         <div className="text-muted-foreground text-xs">
-          Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”
+          <SemQuebra>Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”</SemQuebra>
         </div>
       )}
       {pend && <CartaoPendente id={pend} />}
@@ -1136,7 +1137,7 @@ function CarteiraFiscal() {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 grow basis-40 text-sm">
-          PGDAS-D de outubro de <strong className="font-medium">{prontos.length} {prontos.length === 1 ? 'cliente pronto' : 'clientes prontos'}</strong>
+          <SemQuebra>PGDAS-D de outubro de</SemQuebra> <strong className="font-medium">{plural(prontos.length, 'cliente pronto', 'clientes prontos')}</strong>
           {deFora.length ? `; ${deFora.length} de fora` : ''}.
         </p>
         {pode && prontos.length > 0 && (
@@ -1154,7 +1155,7 @@ function CarteiraFiscal() {
             </td>
             <td className="py-1.5 pr-2">
               {!l.principal ? (
-                <span className="text-muted-foreground text-xs">{l.p.tipo === 'pf' ? 'carnê-leão · IRPF' : l.p.tipo === 'mei' ? 'DAS-MEI (sem declaração mensal)' : '—'}</span>
+                <span className="text-muted-foreground text-xs">{l.p.tipo === 'pf' ? 'carnê-leão · IRPF' : l.p.tipo === 'mei' ? <SemQuebra>{'DAS-MEI (sem declaração mensal)'}</SemQuebra> : '—'}</span>
               ) : l.tx ? (
                 <Rotulo tom="ok">
                   <CheckIcon weight="bold" className="text-success size-3" /> {l.principal.nome} transmitida

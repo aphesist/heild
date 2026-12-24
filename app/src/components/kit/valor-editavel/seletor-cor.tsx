@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { BotaoLimpar, classeItem, moverNaGrade } from './comum'
 import type { ConfigValor, PropsSeletor } from './tipos'
+import { plural } from '@/lib/plural'
 
 /** Matiz de 0 a 359; saturação e brilho de 0 a 1. */
 interface Hsv {
@@ -109,7 +110,7 @@ function CorLivre({ valor, rotulo, aplicar, limpar, focar }: { valor: string | n
           max={359}
           value={cor.h}
           aria-label={`${rotulo}: matiz`}
-          aria-valuetext={`matiz ${cor.h} graus`}
+          aria-valuetext={`matiz ${plural(cor.h, 'grau', 'graus')}`}
           onChange={(e) => por({ h: Number(e.target.value) })}
           className="deslizante-matiz relative h-full w-full cursor-pointer appearance-none bg-transparent outline-none"
         />

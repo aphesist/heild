@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Peças do app do cliente (S10). Tudo com as camadas e tokens do tema, para a
@@ -13,7 +14,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
  */
 
 /** "1 dia", "3 dias". */
-export const emDias = (n: number) => `${n} ${n === 1 ? 'dia' : 'dias'}`
+export const emDias = (n: number) => `${plural(n, 'dia', 'dias')}`
 
 export function Bloco({ titulo, acao, children, className, id }: { titulo: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
@@ -116,7 +117,7 @@ export function Folha({ titulo, onFechar, children, rodape, rotulo }: { titulo: 
             <XIcon className="size-4" />
           </button>
         </header>
-        <AreaRolagem className="flex flex-col gap-3 px-4 pt-1 pb-4">{children}</AreaRolagem>
+        <AreaRolagem className="flex flex-col gap-3 px-4 pt-1 pe-aviso">{children}</AreaRolagem>
         {rodape && <div className="flex flex-col gap-2 border-t px-4 pt-3 pb-4">{rodape}</div>}
       </div>
     </div>

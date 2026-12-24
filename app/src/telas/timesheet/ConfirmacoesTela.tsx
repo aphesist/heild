@@ -118,7 +118,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                       )
                     })}
                   </ul>
-                  {fora.length > 0 && <p className="text-muted-foreground text-xs">Mais {fora.length} {fora.length === 1 ? 'intervalo ficou' : 'intervalos ficaram'} como sem classificação (limite de {ts.cfg.itens_dia} por dia). Não é falta sua: é lacuna da captura.</p>}
+                  {fora.length > 0 && <p className="text-muted-foreground text-xs">Mais {plural(fora.length, 'intervalo ficou', 'intervalos ficaram')} como sem classificação (limite de {ts.cfg.itens_dia} por dia). Não é falta sua: é lacuna da captura.</p>}
                 </Caixa>
               )
             })}

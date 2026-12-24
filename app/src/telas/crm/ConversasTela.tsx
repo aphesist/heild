@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import type { ContatoCliente } from '@/ambiente/clientes'
 import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
@@ -299,6 +300,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     <span className="flex items-center gap-1.5 text-xs">
                       <IconeCanal canal={c.canal} className="text-muted-foreground" />
                       <span data-corte-livre="mensagem" className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
+                      {/* plural: selo de não lidas; a linha de baixo é o responsável */}
                       {c.naoLidas ? <span className="bg-destructive text-destructive-foreground flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums">{c.naoLidas}</span> : null}
                     </span>
                     <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -330,7 +332,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
             onMover={(ids, destino) => {
               const itens = aberta.itens.filter((i) => 'id' in i && ids.includes(i.id))
               const nomeDestino = conversas.find((x) => x.id === destino)
-              atualizar(aberta.id, (x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && ids.includes(i.id) ? { ...i, movidaPara: `${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]}` } : i)), marco(`${ids.length} ${ids.length === 1 ? 'mensagem movida' : 'mensagens movidas'} para ${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]} por ${usuario.nome}`)] }))
+              atualizar(aberta.id, (x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && ids.includes(i.id) ? { ...i, movidaPara: `${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]}` } : i)), marco(`${plural(ids.length, 'mensagem movida', 'mensagens movidas')} para ${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]} por ${usuario.nome}`)] }))
               atualizar(destino, (x) => ({ ...x, itens: [...x.itens, marco(`chegou de outra conversa da mesma pessoa, movida por ${usuario.nome}`), ...itens.map((i) => ({ ...i, id: `${'id' in i ? i.id : 'm'}-mv` }) as ItemConversa)] }))
               loja.toast('Mensagem movida para a conversa certa.', { modulo: 'crm', aba: 'conversas', conversa: destino }, 'Abrir')
             }}
@@ -795,7 +797,7 @@ function Conversa({
                   }, 1500)
                 }}
               >
-                Ler a caixa de e-mail agora
+                <SemQuebra>Ler a caixa de e-mail agora</SemQuebra>
               </ItemMenu>
               {podeGerirConv && (
                 <ItemMenu icone={<DownloadSimpleIcon />} detalhe="prova de autorização ou disputa · fica registrado" onClick={() => exportarConversa(c, eu)}>

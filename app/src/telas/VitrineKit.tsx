@@ -251,7 +251,7 @@ function ConversaInterna() {
               <span className="font-medium">{nome(m.autor_id)}</span>
               {m.editada_em && (
                 <button type="button" className="text-muted-foreground cursor-pointer underline-offset-2 hover:underline" onClick={() => setVersoes(versoes === m.id ? null : m.id)}>
-                  editada · {m.versoes.length} {m.versoes.length === 1 ? 'versão anterior' : 'versões anteriores'}
+                  editada · {plural(m.versoes.length, 'versão anterior', 'versões anteriores')}
                 </button>
               )}
               <BotaoAcoes

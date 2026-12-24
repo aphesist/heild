@@ -201,7 +201,7 @@ export function IntegrantesTela() {
                         {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
                       </span>
                       <span className="text-muted-foreground block text-xs">
-                        {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
+                        {m.setores} · de {m.autor} · {plural(m.instancias, 'pessoa usa', 'pessoas usam')}
                       </span>
                     </span>
                   </div>

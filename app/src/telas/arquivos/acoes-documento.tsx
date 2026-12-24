@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsLeftRightIcon, CheckCircleIcon, PrinterIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useState } from 'react'
@@ -114,7 +115,7 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
                     <CampoEscolha rotulo={i === 0 ? 'Versão da esquerda' : 'Versão da direita'} valor={valor as string} onMudar={set as (x: string) => void} opcoes={versoes.map((x) => ({ valor: String(x.versao), rotulo: `v${x.versao} · ${x.quando} · ${x.por}` }))} />
                     <p className="text-muted-foreground text-xs">
                       {vv.origem}
-                      {vv.mudanca ? ` · ${vv.mudanca}` : ''} · SHA-256 {vv.hash}
+                      {vv.mudanca ? ` · ${vv.mudanca}` : ''} <SemQuebra>· SHA-256</SemQuebra> {vv.hash}
                     </p>
                     <PaginaDocumento d={{ ...d, versao: vv.versao, hash: vv.hash }} />
                   </div>

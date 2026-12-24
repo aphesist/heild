@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
@@ -629,7 +630,7 @@ function Comunicacoes() {
   const cad = cadastroDomicilio[cliente.id] ?? { cadastrado: false, ultima_leitura: '—' }
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground text-xs">{cad.cadastrado ? `Cadastrado no Domicílio Judicial · última leitura ${cad.ultima_leitura} (sem dar ciência)` : 'Ainda sem cadastro no Domicílio Judicial: o Societário pede ao cliente (SOC-007).'}</p>
+      <p className="text-muted-foreground text-xs">{cad.cadastrado ? `Cadastrado no Domicílio Judicial · última leitura ${cad.ultima_leitura} (sem dar ciência)` : <SemQuebra>{'Ainda sem cadastro no Domicílio Judicial: o Societário pede ao cliente (SOC-007).'}</SemQuebra>}</p>
       {lista.length === 0 ? (
         <p className="text-sm">Nenhuma comunicação nova.</p>
       ) : (

@@ -71,7 +71,7 @@ export function useForcarCaptura() {
         etapas: ['Consultando a distribuição de DF-e pelo NSU', 'Baixando resumos e XMLs novos', 'Lendo o ADN (NFS-e do padrão nacional)', 'Conferindo sequência, canceladas e paridade'],
         seg: 1,
         texto: `Pronto: ${plural(total, 'documento novo', 'documentos novos')}${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}`,
-        aviso: livres.length > 1 ? `Captura em lote: ${total} documentos novos` : undefined,
+        aviso: livres.length > 1 ? `Captura em lote: ${plural(total, 'documento novo', 'documentos novos')}` : undefined,
         aoTerminar: () => {
           r.dados.forEach((x) => aplicarCaptura(x.c, x.novos, origem, origem === 'forçada' ? usuario.nome : 'Notas'))
           comLacuna.forEach(lacuna)

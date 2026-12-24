@@ -22,6 +22,7 @@ import { opcoesResponsavel } from './FichaTarefa'
 import { acoesTarefa, atrasadaE, cartaoPendenteE, diaMes, diasNoStatus, HOJE_ISO, nomeClienteE, prazoE, responsavelE, rotuloOrigem, useClientesE, useTarefasE, type TarefaE } from './modelo'
 import { FiltroSelect, ResponsavelDe, StatusE } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 export type VisaoLista = 'lista' | 'responsavel' | 'calendario' | 'revisao'
 
@@ -431,7 +432,7 @@ export function FilaRevisao({ tarefas }: { tarefas: TarefaE[] }) {
               let n = 0
               for (const id of sels) if (executar(() => acoesTarefa.aprovarRevisao(id))) n++
               sel.limpar()
-              if (n) executar(() => null, { sucesso: `${n} ${n === 1 ? 'tarefa aprovada' : 'tarefas aprovadas'} com o seu nome` })
+              if (n) executar(() => null, { sucesso: `${plural(n, 'tarefa aprovada', 'tarefas aprovadas')} com o seu nome` })
             },
           },
         ]}

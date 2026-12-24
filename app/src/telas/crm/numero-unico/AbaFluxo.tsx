@@ -19,6 +19,7 @@ import { CHAVE_FLUXOS, lerFluxos } from './motor'
 import { SimuladorFluxo } from './SimuladorFluxo'
 import { useTemIntegrante } from './useTemIntegrante'
 import { agoraCrm, dataDoMomento, useMomento } from './relogio'
+import { plural } from '@/lib/plural'
 
 const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
 
@@ -137,7 +138,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
 
       {m.entraram > 0 && (
         <p className="text-muted-foreground text-sm">
-          {m.entraram} {m.entraram === 1 ? 'conversa passou' : 'conversas passaram'} pelo fluxo: {m.roteadas} {m.roteadas === 1 ? 'chegou' : 'chegaram'} ao setor pelo menu, {m.pediramPessoa} {m.pediramPessoa === 1 ? 'pediu' : 'pediram'} uma pessoa e {m.expiraram + m.foraDoMenu} {m.expiraram + m.foraDoMenu === 1 ? 'saiu' : 'saíram'} sem escolher{m.maisEscolhida ? `. Mais escolhida: ${m.maisEscolhida}` : ''}.
+          {plural(m.entraram, 'conversa passou', 'conversas passaram')} pelo fluxo: {plural(m.roteadas, 'chegou', 'chegaram')} ao setor pelo menu, {plural(m.pediramPessoa, 'pediu', 'pediram')} uma pessoa e {plural(m.expiraram + m.foraDoMenu, 'saiu', 'saíram')} sem escolher{m.maisEscolhida ? `. Mais escolhida: ${m.maisEscolhida}` : ''}.
         </p>
       )}
 

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
@@ -208,7 +209,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                 setPasso('enviado')
               }}
             >
-              <p className="text-muted-foreground text-sm">Mandamos um código para o seu e-mail. Ele vale por 30 minutos.</p>
+              <p className="text-muted-foreground text-sm"><SemQuebra>Mandamos um código para o seu e-mail. Ele vale por 30 minutos.</SemQuebra></p>
               <Campo rotulo="E-mail">{(id) => <CampoTexto id={id} tipo="email" valor={email} onMudar={setEmail} />}</Campo>
               <Button type="submit" className="rounded-full" disabled={!email}>
                 Enviar código
@@ -230,7 +231,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                 } else setErro('Digite os 6 números que chegaram no e-mail.')
               }}
             >
-              <p className="text-muted-foreground">Se {email} tiver conta aqui, chega um código de 6 números em instantes (vale 30 minutos). Por segurança, não dizemos se o e-mail existe.</p>
+              <p className="text-muted-foreground">Se {email} <SemQuebra>tiver conta aqui, chega um código de 6 números em instantes (vale 30 minutos). Por segurança, não dizemos se o e-mail existe.</SemQuebra></p>
               <Campo rotulo="Código do e-mail" erro={erro ?? undefined} ajuda="Na demonstração, qualquer sequência de 6 números segue.">
                 {(id) => <CampoTexto id={id} valor={codigoEmail} onMudar={(v) => setCodigoEmail(v.replace(/\D/g, '').slice(0, 6))} mono placeholder="000000" />}
               </Campo>

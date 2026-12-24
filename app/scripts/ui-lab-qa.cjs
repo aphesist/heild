@@ -19,7 +19,7 @@
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
 //     --casos=<arquivo.json>     (Lab: só estes casos, [{ ficha, estado, itens, texto, variante, tema, densidade, largura }])
 //     --larguras=390,1440        (padrão: 390,768,1024,1080,1440,1920)
-//     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
+//     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro,cen:i0,cen:i1,cen:i2: com 0, 1 e 2 itens a concordância aparece)
 //     --itens=i0,i1,i2           (widgets; padrão: 0, 1, 2, 3, 15, 50 e 200 itens)
 //     --variantes=cen:i50,cen:i15.tl.ve:escuro   telas reais com um cenário de dados (semente/cenario.ts): abre o
 //                                escritório `esc-cenario:<nome>` só em memória, com a moldura e as rotas de verdade
@@ -55,7 +55,7 @@ const filtro = opcao('filtro', '') ? new RegExp(opcao('filtro', '')) : null
 const base = process.env.URL_APP || 'http://localhost:6300/'
 const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1080: { h: 810 }, 1440: { h: 900 }, 1920: { h: 1080 } }
 const larguras = opcao('larguras', '390,768,1024,1080,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
-const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro').split(',')
+const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro,cen:i0,cen:i1,cen:i2').split(',')
 const escreverDoc = process.argv.includes('--doc')
 const temas = ['fabrica', 'horizonte', 'verde-campo', 'condesp', 'requinte']
 

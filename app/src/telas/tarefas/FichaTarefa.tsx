@@ -279,7 +279,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <StatusE t={t} />
           <span className="text-muted-foreground text-xs">
-            {rotuloStatusLongo[t.status]} há {diasNoStatus(t)} {diasNoStatus(t) === 1 ? 'dia' : 'dias'}
+            {rotuloStatusLongo[t.status]} há {plural(diasNoStatus(t), 'dia', 'dias')}
           </span>
           {cartoes.some((c) => c.status === 'pendente') || cartaoPendenteLegado ? <Badge variant="destaque">cartão aguardando aprovação</Badge> : null}
           {!!t.extras?.servico_extra && (

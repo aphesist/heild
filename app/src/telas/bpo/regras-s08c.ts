@@ -220,7 +220,7 @@ export function avancarEscalonamento(e: EmpresaVista, l: BpoLote, avisar: (a: Om
   } else if (passo === 3) {
     const proximo = [...itens].sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0]
     texto = `Véspera do vencimento (${dataCurta(proximo?.vencimento)}): alerta ao Gestor do BPO e a ${socio} com a lista: ${itens.map((c) => `${c.contraparte} ${brl(c.valor)}`).join('; ')}`
-    avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Véspera: ${e.nome} ainda sem aprovação`, detalhe: `${itens.length} conta${itens.length > 1 ? 's' : ''}, ${brl(l.total)} · alerta também a ${socio}`, destino })
+    avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Véspera: ${e.nome} ainda sem aprovação`, detalhe: `${plural(itens.length, 'conta', 'contas')}, ${brl(l.total)} · alerta também a ${socio}`, destino })
   } else {
     texto = `Venceu sem aprovação: só alerta ao Gestor do BPO e a ${socio}. Nada foi pago; a empresa fica vermelha na auditoria`
     avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Vencido sem aprovação: ${e.nome}`, detalhe: 'nunca paga sozinho; as contas voltam para um lote novo', destino })

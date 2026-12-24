@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BookOpenTextIcon, ChartLineUpIcon, CheckCircleIcon, LockSimpleIcon, PaperPlaneTiltIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
@@ -258,7 +259,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         )}
         {ultima && (
           <p className="flex flex-wrap items-center gap-2 text-xs">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> NFS-e {ultima.numero} autorizada · chave {ultima.chave.slice(0, 12)}… <SeloDemonstracao fonte={ultima.fonte} />
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> <SemQuebra>NFS-e {ultima.numero} autorizada · chave {ultima.chave.slice(0, 12)}…</SemQuebra> <SeloDemonstracao fonte={ultima.fonte} />
           </p>
         )}
       </Bloco>
@@ -269,7 +270,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
                 <span className={cn('block', n.situacao === 'cancelada' && 'line-through text-muted-foreground grayscale')}>
-                  NFS-e {n.numero} · {brl(n.valor)}
+                  <SemQuebra>NFS-e</SemQuebra> {n.numero} · {brl(n.valor)}
                 </span>
                 <span className="text-muted-foreground block text-xs">
                   {n.tomador} · {n.data} · {n.situacao}

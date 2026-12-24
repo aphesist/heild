@@ -5,7 +5,7 @@ import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { legendaDe, plural, type ValorComLegenda } from '@/lib/plural'
+import { type ValorComLegenda, comMilhar, legendaDe, plural } from '@/lib/plural'
 
 /**
  * Tabela compacta dos widgets do Painel: rola de lado e para baixo dentro da caixa quando não cabe.
@@ -51,7 +51,7 @@ export function Numero({ valor, legenda, alerta }: ValorComLegenda<string, React
   return (
     // O número e a legenda não encolhem por causa do texto ao lado (o texto do lado é que quebra ou corta).
     <div className="flex h-full max-w-full shrink-0 flex-col justify-end">
-      <span className={cn('font-heading text-4xl font-light tabular-nums', alerta && 'text-warning-text')}>{valor}</span>
+      <span className={cn('font-heading text-4xl font-light tabular-nums', alerta && 'text-warning-text')}>{comMilhar(valor)}</span>
       <span className="text-muted-foreground text-xs">{semQuebrarCodigo(legendaDe<ReactNode>(valor, legenda))}</span>
     </div>
   )
@@ -70,7 +70,7 @@ export function IconeSituacao({ s, className }: { s: Situacao; className?: strin
 export function Dias({ dias }: { dias: number }) {
   return (
     <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs whitespace-nowrap tabular-nums', dias < 0 ? 'bg-destructive/12 text-foreground' : dias <= 30 ? 'bg-warning/15' : 'bg-sunken text-muted-foreground')}>
-      {dias < 0 ? `vencido há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${plural(dias, 'dia', 'dias')}`}
+      {dias < 0 ? `vencido há ${plural(-dias, 'dia', 'dias')}` : plural(dias, 'dia', 'dias')}
     </span>
   )
 }

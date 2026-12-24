@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { useState } from 'react'
 import { FileZipIcon, SparkleIcon } from '@phosphor-icons/react'
 import { integranteDoSetor } from '@/ambiente/fluxos'
@@ -215,7 +216,7 @@ export function GavetaRegistrarNfse({ clienteId, onFechar }: { clienteId: string
               </div>
             ))}
           </dl>
-          {lido.campos.tipo !== 'nfse' && <p className="text-warning-text text-xs">Isto não parece uma NFS-e ({lido.campos.tipo}). Confira o arquivo antes de registrar.</p>}
+          {lido.campos.tipo !== 'nfse' && <p className="text-warning-text text-xs"><SemQuebra>Isto não parece uma NFS-e (</SemQuebra>{lido.campos.tipo}). Confira o arquivo antes de registrar.</p>}
         </div>
       )}
     </GavetaFormulario>
@@ -237,7 +238,7 @@ export function GavetaAbrirZip({ clienteId, onFechar }: { clienteId: string; onF
       onFechar={onFechar}
       titulo="Abrir .zip do cliente"
       descricao="Cada arquivo de dentro vira um documento com a origem do zip. Nomes que o Windows estragou (acentos) saem corrigidos."
-      acao={`Registrar ${marcados.length} ${marcados.length === 1 ? 'documento' : 'documentos'}`}
+      acao={`Registrar ${plural(marcados.length, 'documento', 'documentos')}`}
       acaoDesabilitada={!marcados.length}
       onAcao={() => {
         const nome = nomeCliente(clienteId)

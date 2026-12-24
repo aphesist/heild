@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useConectores, useEstadoConector, type IdConector } from '@/dados/conectores'
 import { cn, textoDoNo } from '@/lib/utils'
-import { plural } from '@/lib/plural'
+import { plural, faltam } from '@/lib/plural'
 
 export type Nivel = 'preparar' | 'executar com aprovação' | 'executar' | 'só pessoa'
 
@@ -50,10 +50,10 @@ export function BotaoNivel({
   if (ferramenta && !d.permitido) return null
   if (falta)
     return (
-      <Tooltip conteudo={`Falta ${falta}`}>
+      <Tooltip conteudo={faltam(falta, ['Falta', 'Faltam'])}>
         <span>
           <Button size="sm" variant="outline" disabled className={cn('rounded-full', className)}>
-            <WarningIcon /> falta {falta}
+            <WarningIcon /> {faltam(falta)}
           </Button>
         </span>
       </Tooltip>

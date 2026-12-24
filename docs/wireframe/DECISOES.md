@@ -1906,12 +1906,25 @@ Formato de cada registro:
 
 - **Decisão:** o Desfazer devolve tudo o que ainda está como a ação deixou. O que voltou sozinho ao valor de antes não é conflito. O que mudou depois para outra coisa fica como está, e o aviso diz o quê ("8 voltaram; Portal da NF-e mudou depois e ficou como está"). Se nada pode voltar, diz que nada voltou. Tudo numa transação só.
 - **O que é uma coisa:** a linha, o item com id de uma lista ou a entrada de um mapa. Dentro de uma coisa é tudo ou nada; entre coisas, volta o que pode. Escolha única (um entre vários) volta inteira ou não volta.
+- **A recusa diz o campo** que mudou depois ("O prazo interno mudou depois, então nada voltou nesta tarefa"). Todo campo que uma ação com "Desfazer" muda tem nome em `nucleo/repositorios/rotulos.ts`.
+- **O aviso conta o que a pessoa vê.** O teto do mês que desconecta 14 conectores diz "14 conectores", não "15 voltaram" por causa da linha do teto.
 - **O que nasceu com a edição** (o rascunho, a marca de "alterado") some quando o conteúdo volta ao original, em qualquer ordem de desfazer.
 - **Por quê:** a mesma situação recusava num lugar, devolvia a metade em outro, e o desfazer de várias ações juntas podia parar no meio.
 - **Telas e ações:** todo aviso com "Desfazer", todo valor editável e a arrumação dos widgets.
 - **Impacto no plano:** o servidor deve seguir a mesma regra. Substitui a parte "se foi no mesmo ponto, o Desfazer recusa" da decisão de 23/12.
 - **Arquivos compartilhados:** `nucleo/banco/diario.ts`, `nucleo/repositorios/desfazer.ts`, `hooks/usePreferencia.ts`, `components/widgets/grade.tsx`.
 - **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-QA-A · Depois do ato que consome a edição, o "Desfazer" recusa e diz por quê
+
+- **Decisão:** publicar, enviar, aprovar ou fechar leva a edição junto. Depois disso, o "Desfazer" da edição não mexe em nada e diz "Isto já foi publicado, então nada voltou. Para mudar, edite e publique de novo." Nunca diz que já estava como antes.
+- **Como o sistema sabe:** pela própria coisa. A situação dela virou "enviado", "aprovado" ou "fechado", ganhou o carimbo do ato, ou nasceu uma versão publicada. Quando o ato mora em outra linha (o tema publicado, o mês fechado do BPO, do Timesheet e do Financeiro), a regra olha essa linha. Desfeito o ato ou reaberto o mês, a edição volta a poder ser desfeita.
+- **Entre coisas:** a que foi consumida fica, as outras voltam. Aprovar o fluxo de um número não impede desfazer o de outro.
+- **Por quê:** editar o fluxo do chatbot, publicar e clicar em "Desfazer" dizia "Já estava como antes." com a mudança no ar.
+- **Telas e ações:** todo aviso com "Desfazer". Os pares que têm a edição e o ato na mesma tela estão no inventário (`depois`, em `scripts/lib/pontos-desfazer.cjs`): publicar o fluxo, publicar o tema, aprovar a pergunta frequente, concluir a tarefa, enviar o resumo fiscal.
+- **Impacto no plano:** o servidor deve seguir a mesma regra.
+- **Arquivos compartilhados:** `nucleo/banco/{consumo,diario}.ts`, `nucleo/repositorios/{desfazer,rotulos}.ts`.
+- **Situação:** pedido da coordenação. **Proposta** desta trilha: concluir, agendar, conciliar, faturar, assinar e protocolar também contam como ato, e o pedido de aprovação conta como envio.
 
 #### 2026-12-24 · WF-CRM · O que chega ao cliente aparece inteiro antes do botão de aprovar
 

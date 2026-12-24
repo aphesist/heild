@@ -285,6 +285,8 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 **Na releitura do `0dcd8137`** nasceram três regras: a contagem concorda com a legenda também quando as duas estão em elementos vizinhos (o "1" grande em cima de "divergências"); sigla com hífen não quebra; o aviso com "Desfazer" não cobre o fim da página nem da gaveta. As medições no código final, com o commit de cada uma, estão em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), "Contagem".
 
+**Na releitura do `1621abaf`** entraram o ponto do milhar e a contagem que só o tipo revela (`regra-concordancia.mjs`), a sigla em texto solto (`regra-siglas.cjs`) e, por padrão, as telas com 0, 1 e 2 itens. O que mudou e as medições, com o commit de cada uma, estão em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 11 e "Contagem".
+
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
 - O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.

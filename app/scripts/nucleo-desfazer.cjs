@@ -27,7 +27,7 @@ const path = require('path')
       f()
       return false
     } catch (e) {
-      return /(?:mudou de novo|foi excluído) depois, então nada voltou/.test(e.message)
+      return /(?:mudou(?: de novo)?|mudaram|foi excluído) depois, então nada voltou/.test(e.message)
     }
   }
   try {
@@ -37,8 +37,10 @@ const path = require('path')
     // A volta é um objeto fechado: aqui vira função, para as provas ficarem curtas. Devolve o que o aviso diria.
     const anotando = (fazer, oQue, opcoes) => {
       const r = nucleo.anotando('lab/aviso', oQue, fazer, opcoes)
-      return { ...r, volta: r.desfazer, desfazer: () => r.desfazer.agora() }
+      return { ...r, volta: r.desfazer, desfazer: () => nucleo.desfazerAgora(r.desfazer) }
     }
+    const prefs = await vite.ssrLoadModule('/src/lib/preferencias.ts')
+    const avisoDoQa = { id: 'av-qa', escritorio_id: 'esc-andrade', criado_em: '', atualizado_em: '', destinatario_tipo: 'todos', destinatario_ids: [], categoria: 'sistema', prioridade: 'normal', titulo: 'QA', publicada_por_tipo: 'sistema', lida_por: [], quando: 'agora' }
     const { semAMudanca, voltarParte } = await vite.ssrLoadModule('/src/nucleo/banco/diario.ts')
     const { definirEstadoConector, estadoConector } = await vite.ssrLoadModule('/src/dados/conectores.ts')
     const { gravarGestao, lerGestao } = await vite.ssrLoadModule('/src/telas/painel/gestao/estado.ts')
@@ -190,19 +192,161 @@ const dito = duas.desfazer()
     col.atualizar('v1', { nome: 'V1 de novo' })
     let escritas = 0
     const parar = banco.assinar(() => escritas++)
-    const ditas = nucleo.devolverTodas(varias).agora()
+    const ditas = nucleo.desfazerAgora(nucleo.devolverTodas(varias))
     parar()
     ok(col.obter('v1').nome === 'V1 de novo' && col.obter('v2').nome === JSON.parse(antesDasDuas)[1].nome && escritas === 1 && /1 voltou; V1 de novo mudou depois/.test(ditas), `duas ações num aviso, a primeira já mudada: a outra volta, numa transação só ("${ditas}")`)
 
-    // Fotografia forçada para dentro do tipo: não executa.
+    // Volta forçada para dentro do tipo: o núcleo guarda as que fabricou, e recusa o que não está lá, sem executar.
     let fingiu = 0
     const foto = () => void fingiu++
-    for (const [nome, f] of [['as any', foto], ['Object.assign', Object.assign(foto, anotando(() => col.atualizar('v2', { nota: 'x' }), 'x').volta)], ['objeto parecido', { agora: undefined, ...anotando(() => col.atualizar('v2', { nota: 'y' }), 'y').volta }]]) {
-      let executou = true
-      try { f.agora() } catch { executou = false }
-      ok(!executou && fingiu === 0, `volta escrita à mão (${nome}): não executa`)
+    const deVerdade = () => anotando(() => col.atualizar('v2', { nota: `n${fingiu}${Math.random()}` }), 'x').volta
+    const Classe = deVerdade().constructor
+    for (const [nome, f] of [['as any', foto], ['objeto com agora', { desfazer: null, agora: foto }], ['Object.assign', Object.assign(foto, deVerdade())], ['cópia da verdadeira', { ...deVerdade(), agora: foto }], ['Object.create', Object.create(deVerdade(), { agora: { value: foto } })], ['new pela classe da verdadeira', new Classe(foto)]]) {
+      const recusou = (g) => { try { g(); return false } catch (e) { return /não veio do núcleo/.test(e.message) } }
+      ok(recusou(() => nucleo.desfazerAgora(f)) && recusou(() => nucleo.exigirVolta(f)) && recusou(() => nucleo.devolverTodas([f])) && fingiu === 0, `volta escrita à mão (${nome}): o aviso, o desfazer e o devolverTodas recusam`)
     }
-    ok(nucleo.devolverTodas([foto]).agora() === 'Já estava como antes.' && fingiu === 0, 'volta escrita à mão dentro de devolverTodas: não executa')
+    // `conferir` e `nomear` só leem: o que gravar por ali lança, e nada muda.
+    for (const [nome, opcoes] of [['conferir', { conferir: () => col.atualizar('v2', { nome: 'pela porta dos fundos' }) }], ['conferir que mexe em preferência', { conferir: () => prefs.gravarPreferencia('qa', 1) }]]) {
+      const x = anotando(() => col.atualizar('v1', { nota: nome }), nome, opcoes)
+      let dito = ''
+      try { x.desfazer() } catch (e) { dito = e.message }
+      ok(/só confere/.test(dito) && col.obter('v1').nota === nome && col.obter('v2').nome !== 'pela porta dos fundos', `${nome} que grava: recusa, e nada muda`)
+    }
+    {
+      const x = anotando(() => { definirEstadoConector(nove[0], { fila: 5 }); definirEstadoConector(nove[1], { fila: 5 }) }, 'fila', { nomear: (k) => { col.atualizar('v2', { nome: 'pela porta dos fundos' }); return k } })
+      definirEstadoConector(nove[0], { fila: 6 })
+      let dito = ''
+      try { x.desfazer() } catch (e) { dito = e.message }
+      ok(/só confere/.test(dito) && estadoConector(nove[1]).fila === 5 && col.obter('v2').nome !== 'pela porta dos fundos', 'nomear que grava: recusa, e nada muda')
+    }
+
+    // O teto de verdade: os conectores, o valor do teto e o aviso no sino. O aviso conta conectores.
+    const oTeto = (novo, estado = 'pausado_teto') => {
+      const quais = nove.filter((id) => estadoConector(id).estado !== estado)
+      return anotando(() => {
+        repos.telas.lembrar('s09:conectores:teto', novo, 500)
+        for (const id of quais) definirEstadoConector(id, { estado })
+        banco.transacao((tx) => tx.gravar('notificacao', { ...avisoDoQa, id: `av-teto-${novo}` }))
+      }, 'teto', { nomear: (id) => (nove.includes(id) ? `Conector ${nove.indexOf(id)}` : undefined), coisa: ['conector', 'conectores'], acompanha: { 's09:conectores:teto': 'o teto do mês' } })
+    }
+    const tetoGravado = () => banco.obter('registro_tela', 's09:conectores:teto')?.valor
+    const aoComeco = () => { nove.forEach((id, i) => definirEstadoConector(id, { estado: eram[i] })); banco.transacao((tx) => tx.obter('registro_tela', 's09:conectores:teto') && tx.remover('registro_tela', 's09:conectores:teto')) }
+    const dizer = (f) => { try { return f() } catch (e) { return `recusa: ${e.message}` } }
+    aoComeco()
+    let tt = oTeto(100)
+    ok(tt.desfazer() === null && tetoGravado() === undefined && nove.every((id, i) => estadoConector(id).estado === eram[i]) && !banco.obter('notificacao', 'av-teto-100'), 'teto de verdade: volta tudo (conectores, valor e aviso)')
+    tt = oTeto(101)
+    definirEstadoConector(nove[8], { estado: 'desconectado' })
+    let d1 = dizer(tt.desfazer)
+    ok(d1 === '8 conectores voltaram; Conector 8 mudou depois e ficou como está.' && tetoGravado() === undefined, `teto, um desconectado depois: conta os conectores que a pessoa vê ("${d1}")`)
+    aoComeco()
+    tt = oTeto(102)
+    nove.forEach((id) => definirEstadoConector(id, { estado: 'outro estado' }))
+    d1 = dizer(tt.desfazer)
+    ok(d1 === 'recusa: 9 conectores mudaram depois, então nada voltou.' && tetoGravado() === 102, `teto, os 9 mudados: nada volta, nem o teto ("${d1}")`)
+    aoComeco()
+    tt = oTeto(103)
+    nove.forEach((id, i) => definirEstadoConector(id, { estado: eram[i] }))
+    d1 = dizer(tt.desfazer)
+    ok(d1 === null && tetoGravado() === undefined && !banco.obter('notificacao', 'av-teto-103'), 'teto, os 9 retomados à mão: volta o teto, e o aviso que a ação criou sai')
+    tt = oTeto(104)
+    repos.telas.lembrar('s09:conectores:teto', 90, 500)
+    d1 = dizer(tt.desfazer)
+    ok(d1 === '9 conectores voltaram; o teto do mês mudou depois e ficou como está.' && tetoGravado() === 90, `teto mudado de novo: os conectores voltam, e o aviso diz do teto ("${d1}")`)
+    aoComeco()
+
+    // Depois do ato que consome a edição (publicar, enviar, aprovar, fechar), o desfazer dela recusa e diz o porquê.
+    const consome = (nome, editar, ato, atual, dito) => {
+      const e = anotando(editar, nome)
+      ato()
+      const antes = JSON.stringify(atual())
+      const r = dizer(e.desfazer)
+      ok(r?.startsWith('recusa: ') && dito.test(r) && !/Já estava/.test(r) && JSON.stringify(atual()) === antes, `${nome}: recusa dizendo o porquê, e nada muda ("${r}")`)
+    }
+    const fluxoDe = (r, versoes) => ({ versoes: versoes ?? [{ versao: 1, fluxo: { t: 'a' }, publicado_em: '2026-01-01' }], rascunho: r })
+    const oFluxo = () => banco.obter('registro_tela', 'prova.fluxo')?.valor
+    const versao2 = [{ versao: 1, fluxo: { t: 'a' }, publicado_em: '2026-01-01' }, { versao: 2, fluxo: { t: 'b' }, publicado_em: '2026-11-18' }]
+    const editaFluxo = (r) => () => repos.telas.lembrar('prova.fluxo', { ...oFluxo(), n1: fluxoDe(r, oFluxo()?.n1?.versoes) }, { n1: fluxoDe({ t: 'a' }) })
+    const publicaFluxo = () => repos.telas.lembrar('prova.fluxo', { ...oFluxo(), n1: fluxoDe(null, versao2) }, { n1: fluxoDe({ t: 'a' }) })
+    for (const [nome, base] of [['fluxo que nunca foi gravado', undefined], ['fluxo já publicado', { n1: fluxoDe(null) }], ['fluxo com rascunho aberto', { n1: fluxoDe({ t: 'z' }) }]]) {
+      banco.transacao((tx) => (base ? tx.gravar('registro_tela', { id: 'prova.fluxo', valor: base }) : tx.obter('registro_tela', 'prova.fluxo') && tx.remover('registro_tela', 'prova.fluxo')))
+      consome(`${nome}: editar, publicar e desfazer a edição`, editaFluxo({ t: 'b' }), publicaFluxo, oFluxo, /Isto já foi publicado, então nada voltou/)
+    }
+    {
+      banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.fluxo', valor: { n1: fluxoDe(null), n2: fluxoDe(null) } }))
+      const e = anotando(editaFluxo({ t: 'b' }), 'fluxo')
+      repos.telas.lembrar('prova.fluxo', { ...oFluxo(), n2: fluxoDe(null, versao2) })
+      ok(dizer(e.desfazer) === null && oFluxo().n1.rascunho === null && oFluxo().n2.versoes.length === 2, 'publicar o fluxo de outro número não impede desfazer este')
+      const pub = anotando(publicaFluxo, 'publicar')
+      const e2 = anotando(editaFluxo({ t: 'c' }), 'fluxo')
+      ok(dizer(e2.desfazer) === null && oFluxo().n1.rascunho === null, 'editar depois de publicar: desfaz a edição, e a versão publicada fica')
+      const antesDoAto = anotando(editaFluxo({ t: 'd' }), 'fluxo')
+      const p2 = anotando(() => repos.telas.lembrar('prova.fluxo', { ...oFluxo(), n1: fluxoDe(null, [...versao2, { versao: 3, fluxo: { t: 'd' }, publicado_em: '2026-11-19' }]) }), 'publicar')
+      ok(dizer(p2.desfazer) === null && dizer(antesDoAto.desfazer) === null && oFluxo().n1.rascunho === null, 'desfeito o ato, a edição volta a poder ser desfeita')
+      void pub
+    }
+    const [tk] = repos.tarefas.listar((x) => x.status === 'a_fazer')
+    consome('tarefa: mudar o título, concluir e desfazer o título', () => repos.tarefas.atualizar(tk.id, { titulo: 'Título antes de concluir' }), () => banco.transacao((tx) => tx.gravar('tarefa', { ...banco.obter('tarefa', tk.id), status: 'concluida' })), () => repos.tarefas.obter(tk.id), /Isto já foi concluído, então nada voltou nesta tarefa/)
+    const listaDe = () => banco.obter('registro_tela', 'prova.lista')?.valor
+    const naLista = (id, patch) => repos.telas.lembrar('prova.lista', { ...listaDe(), itens: listaDe().itens.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+    banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.lista', valor: { previa: 'gerada', itens: [{ id: 'a', texto: 'um', status: 'rascunho' }, { id: 'b', texto: 'dois', status: 'rascunho' }] } }))
+    consome('comunicado: mudar o texto, enviar e desfazer o texto', () => naLista('a', { texto: 'um mudado' }), () => naLista('a', { status: 'enviado' }), listaDe, /Isto já foi enviado, então nada voltou/)
+    {
+      const e = anotando(() => naLista('b', { texto: 'dois mudado' }), 'texto')
+      repos.telas.lembrar('prova.lista', { ...listaDe(), previa: 'enviada' })
+      ok(dizer(e.desfazer) === null && listaDe().itens[1].texto === 'dois', 'a situação de quem contém o item não é a do item: enviar a prévia não impede desfazer o termo')
+      const dois = anotando(() => { naLista('a', { nota: 'x' }); naLista('b', { nota: 'x' }) }, 'dois')
+      naLista('b', { status: 'aprovado' })
+      const r = dizer(dois.desfazer)
+      ok(r === '1 voltou; uma parte ficou como está (isto já foi aprovado).' && listaDe().itens[0].nota === undefined && listaDe().itens[1].nota === 'x', `duas coisas, uma já aprovada: a outra volta, e o aviso diz o porquê ("${r}")`)
+      const criado = anotando(() => repos.telas.lembrar('prova.lista', { ...listaDe(), itens: [...listaDe().itens, { id: 'c', texto: 'três', status: 'rascunho' }] }), 'criar')
+      naLista('c', { status: 'enviado' })
+      ok(/já foi enviado/.test(dizer(criado.desfazer)) && listaDe().itens.length === 3, 'criar, enviar e desfazer a criação: recusa, dizendo que já foi enviado')
+    }
+    const pf = (m) => repos.telas.lembrar('prova.base', listaBase().map((x) => ({ ...x, ...m })))
+    const listaBase = () => banco.obter('registro_tela', 'prova.base').valor
+    banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.base', valor: [{ id: 'p1', pergunta: 'P', resposta: 'R' }] }))
+    consome('pergunta: mudar, aprovar e desfazer a mudança', () => pf({ resposta: 'R2' }), () => pf({ aprovada: { por: 'QA', em: 'agora', texto: 'R2' } }), listaBase, /Isto já foi aprovado, então nada voltou/)
+    {
+      // A pergunta reaprovada: mexer em outra coisa dela, ou desfazer a segunda aprovação, não é aprovar de novo.
+      const ap = (em, texto) => ({ por: 'QA', em, texto })
+      banco.transacao((tx) => tx.gravar('registro_tela', { id: 'prova.base', valor: [{ id: 'p1', pergunta: 'P', resposta: 'R2', aprovada: ap('2026-11-03T10:00:00Z', 'R') }] }))
+      const reaprovar = anotando(() => pf({ aprovada: ap('2026-11-18T10:00:00Z', 'R2') }), 'aprovar')
+      const nota = anotando(() => pf({ nota: 'x' }), 'nota')
+      ok(dizer(reaprovar.desfazer) === null && dizer(nota.desfazer) === null && listaBase()[0].aprovada.texto === 'R' && listaBase()[0].nota === undefined, 'desfeita a segunda aprovação, a primeira volta e a mudança feita depois dela ainda se desfaz')
+      const mudou = anotando(() => pf({ resposta: 'R3' }), 'mudar')
+      pf({ aprovada: { ...ap('2026-11-03T10:00:00Z', 'R'), visto: true } })
+      ok(dizer(mudou.desfazer) === null && listaBase()[0].resposta === 'R2', 'um campo novo dentro da aprovação que já existia não é outra aprovação')
+      const antesDela = anotando(() => pf({ resposta: 'R4' }), 'mudar')
+      pf({ aprovada: ap('2026-11-19T10:00:00Z', 'R4') })
+      ok(/Isto já foi aprovado/.test(dizer(antesDela.desfazer)) && listaBase()[0].resposta === 'R4', 'aprovada antes, mudada e aprovada de novo: a mudança não volta')
+    }
+    const [cor1, cor2] = ['#111111', '#222222']
+    consome('tema: mudar a cor, publicar e desfazer a cor', () => repos.telas.lembrar('cfg.tema.rascunho.qa', { cor: cor2 }, { cor: cor1 }), () => repos.telas.lembrar('cfg.tema.publicado.qa', { cor: cor2 }), () => banco.obter('registro_tela', 'cfg.tema.rascunho.qa').valor, /Isto já foi publicado/)
+    {
+      const e = anotando(() => repos.telas.lembrar('cfg.tema.rascunho.qa', { cor: cor1 }, { cor: cor1 }), 'cor')
+      ok(dizer(e.desfazer) === null && banco.obter('registro_tela', 'cfg.tema.rascunho.qa').valor.cor === cor2, 'tema: mudar a cor depois de publicado: volta')
+    }
+
+    // Tudo ou nada dentro da linha, e a recusa diz qual campo mudou depois.
+    const [tz] = repos.tarefas.listar((x) => x.status === 'a_fazer' && x.id !== tk.id)
+    const dupla = anotando(() => repos.tarefas.atualizar(tz.id, { titulo: 'Os dois', prazo_interno: '2026-12-10' }), 'dois campos')
+    repos.tarefas.atualizar(tz.id, { prazo_interno: '2026-12-20' })
+    const rDupla = dizer(dupla.desfazer)
+    ok(/^recusa: O prazo interno mudou depois, então nada voltou nesta tarefa\./.test(rDupla) && repos.tarefas.obter(tz.id).titulo === 'Os dois', `dois campos na mesma linha, um mudado depois: nada volta, e a recusa diz qual ("${rDupla}")`)
+
+    // A transação que não vai até o fim não deixa rastro: o desfazer continua valendo.
+    {
+      banco.transacao((tx) => tx.obter('registro_tela', 'prova.fluxo') && tx.remover('registro_tela', 'prova.fluxo'))
+      const e = anotando(editaFluxo({ t: 'b' }), 'fluxo')
+      const original = banco.transacao
+      banco.transacao = function (f) { return original.call(this, (tx) => { f(tx); throw new Error('caiu no fim') }) }
+      const caiu = dizer(e.desfazer)
+      banco.transacao = original
+      const segue = anotando(editaFluxo({ t: 'c' }), 'fluxo')
+      segue.desfazer()
+      ok(/caiu no fim/.test(caiu) && oFluxo().n1.rascunho.t === 'b' && dizer(e.desfazer) === null && oFluxo() === undefined, 'a transação falhou no fim: nada mudou, e desfazer de novo ainda devolve tudo')
+    }
 
     // Papéis do contato no app: cada serviço tem o seu padrão, e o grupo nasce com a primeira escolha.
     const contatosDe = () => repos.clientes.obter(cli.id).extras.ficha.contatos
@@ -222,7 +366,7 @@ const dito = duas.desfazer()
     const nova = anotando(() => repos.tarefas.criar({ titulo: 'Tarefa do QA', cliente_id: cli.id, setor_id: 'fiscal', atividade_id: 'FIS-001', origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', prioridade: 'normal', checklist: [], risco: false, ordem: 0 }), 'tarefa')
     repos.tarefas.atualizar(nova.resultado.id, { titulo: 'Tarefa mexida' })
     ok(recusa(nova.desfazer) && !!repos.tarefas.obter(nova.resultado.id), 'tarefa criada e editada depois: recusa e fica')
-    const aviso = { id: 'av-qa', escritorio_id: 'esc-andrade', criado_em: '', atualizado_em: '', destinatario_tipo: 'todos', destinatario_ids: [], categoria: 'sistema', prioridade: 'normal', titulo: 'QA', publicada_por_tipo: 'sistema', lida_por: [], quando: 'agora' }
+    const aviso = avisoDoQa
     const av = anotando(() => { repos.clientes.atualizar(cli.id, { nome: 'Com aviso' }); banco.transacao((tx) => tx.gravar('notificacao', aviso)) }, 'aviso')
     banco.transacao((tx) => tx.gravar('notificacao', { ...aviso, lida_por: ['u1'] }))
     av.desfazer()
@@ -277,6 +421,13 @@ const dito = duas.desfazer()
       ok(s.faturavel === true && repos.sessoes.editarManual(s.id, { atividade_id: 'INT-REUNIAO' }).faturavel === false, 'trocar para atividade interna: deixa de ser faturável')
       ok(repos.sessoes.editarManual(s.id, { faturavel: true }).faturavel === false, 'ligar "Faturável" em atividade interna: o núcleo não aceita')
     })
+
+    // Restaurar a demonstração: o "Desfazer" que ficou na tela não mexe nos dados novos, e o que nasceu antes não conta.
+    const velho = anotando(() => repos.tarefas.atualizar(tz.id, { titulo: 'Antes de restaurar' }), 'título')
+    await banco.restaurar(() => escritorioDeExemplo('esc-andrade').semente())
+    const doNovo = repos.tarefas.obter(tz.id).titulo
+    const rVelho = dizer(velho.desfazer)
+    ok(/recarregados depois disto/.test(rVelho) && repos.tarefas.obter(tz.id).titulo === doNovo, `restaurar e desfazer o de antes: recusa ("${rVelho}")`)
   } catch (e) {
     ok(false, e.stack)
   } finally {

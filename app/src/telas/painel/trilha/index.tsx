@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowSquareOutIcon, CheckCircleIcon, CircleDashedIcon, CircleHalfIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, EyeIcon, FileArchiveIcon, LockSimpleIcon, PaperPlaneTiltIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
@@ -306,7 +307,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                   <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>
                     {i.item} <span className="text-muted-foreground text-xs">({i.marco})</span>
                   </span>
-                  <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? `recebido ${diaMes(i.recebido_em)}` : `pedido ${diaMes(i.pedido_em)}${i.cobrancas ? ` · ${i.cobrancas} cobr.` : ''}`}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? `recebido ${diaMes(i.recebido_em)}` : `pedido ${diaMes(i.pedido_em)}${i.cobrancas ? ` · ${plural(i.cobrancas, 'cobrança', 'cobranças')}` : ''}`}</span>
                 </div>
               )}
             />
@@ -358,7 +359,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 <div className="flex items-center gap-2">
                   <input type="checkbox" className="accent-primary size-4 shrink-0" aria-label={`Recebido do contador anterior: ${i.item}`} checked={!!i.recebido_em} onChange={(e) => atualizar({ anterior: estado.anterior.map((x, j) => (j === k ? { ...x, recebido_em: e.target.checked ? HOJE_ISO : undefined } : x)) })} />
                   <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>{i.item}</span>
-                  <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? 'recebido' : `${i.cobrancas} cobr.`}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? 'recebido' : `${plural(i.cobrancas, 'cobrança', 'cobranças')}`}</span>
                 </div>
               )}
             />
@@ -376,7 +377,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           </p>
         </Secao>
         <Secao titulo="Captura retroativa e pasta antiga">
-          <p className="text-sm">{a1Recebido || estado.capturaXml ? `Janela de 90 dias: captura retroativa de ${(estado.capturaXml ?? 1240).toLocaleString('pt-BR')} XMLs.` : 'A janela de 90 dias começa quando o A1 chega (NFE-101).'}</p>
+          <p className="text-sm">{a1Recebido || estado.capturaXml ? `Janela de 90 dias: captura retroativa de ${plural(estado.capturaXml ?? 1240, 'XML', 'XMLs')}.` : <SemQuebra>{'A janela de 90 dias começa quando o A1 chega (NFE-101).'}</SemQuebra>}</p>
           {usuario.papel === 'administrador' && (
             <Button
               size="sm"
@@ -409,7 +410,7 @@ function PassarAtivo({ c, tarefas }: { c: ClienteE; tarefas: TarefaE[] }) {
   const pendente = repos.cartoes.listar((x) => x.status === 'pendente' && x.extras?.acao === 'ciclo.mudar' && (x.extras?.dados as { cliente?: string })?.cliente === c.id).length > 0
   return (
     <div className="bg-raised flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
-      <span className="min-w-0 grow basis-40">{b.length ? `Para passar a ativo: ${b.join('; ')}.` : 'O primeiro fechamento de cada setor terminou: o cliente pode passar a ativo (GES-106).'}</span>
+      <span className="min-w-0 grow basis-40">{b.length ? `Para passar a ativo: ${b.join('; ')}.` : <SemQuebra>{'O primeiro fechamento de cada setor terminou: o cliente pode passar a ativo (GES-106).'}</SemQuebra>}</span>
       <Button size="sm" className="rounded-full" disabled={pendente} onClick={() => executar(() => pedirMudanca(c, 'ativo', b.length ? `com pendência: ${b.join('; ')}` : 'implantação concluída'), { sucesso: 'Cartão criado para o Gestor aprovar' })}>
         {pendente ? 'Cartão aguardando aprovação' : 'Passar a ativo'}
       </Button>
@@ -492,7 +493,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
       </Secao>
       <div className="grid gap-5 md:grid-cols-2">
         <Secao titulo={`Obrigações remanescentes · ${remanescentes.length}`}>
-          <p className="text-muted-foreground text-xs">Geradas do calendário até o corte. Encerrar fica bloqueado até zerar (SOC-107, FIS-108, DP-106, CTB-109).</p>
+          <p className="text-muted-foreground text-xs"><SemQuebra>Geradas do calendário até o corte. Encerrar fica bloqueado até zerar (SOC-107, FIS-108, DP-106, CTB-109).</SemQuebra></p>
           <ul className="flex flex-col gap-0.5 text-sm">
             {remanescentes.slice(0, 8).map((t) => (
               <li key={t.id} className="truncate">
@@ -542,7 +543,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
               </AreaRolagem>
             </>
           ) : (
-            <p className="text-muted-foreground text-sm">Pacotes por setor, índice com manifesto (lista e hash) e termo de entrega (CIC-003).</p>
+            <p className="text-muted-foreground text-sm"><SemQuebra>Pacotes por setor, índice com manifesto (lista e hash) e termo de entrega (CIC-003).</SemQuebra></p>
           )}
         </Secao>
         <Secao titulo="Revogações e desligamentos">
@@ -614,7 +615,7 @@ function PosDesligamento({ c }: { c: ClienteE }) {
   return (
     <div className="bg-sunken flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
       <span className="min-w-0 grow basis-40">
-        Encerrado em {diaMes(c.estado_ciclo_desde)}; retenção até {Number(c.estado_ciclo_desde.slice(0, 4)) + 5}. Pedido do ex-cliente ou do sucessor vira tarefa sem reabrir o cliente (CIC-007).
+        Encerrado em {diaMes(c.estado_ciclo_desde)}; retenção até {Number(c.estado_ciclo_desde.slice(0, 4)) + 5}<SemQuebra>. Pedido do ex-cliente ou do sucessor vira tarefa sem reabrir o cliente (CIC-007).</SemQuebra>
       </span>
       <Button
         size="sm"

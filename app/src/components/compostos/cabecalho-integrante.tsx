@@ -10,6 +10,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { useMedia } from '@/hooks/useMedia'
 import { rotuloDoEstado } from '@/lib/integrante'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
 
 interface Props {
   integrante: Integrante
@@ -69,12 +70,12 @@ export function CabecalhoIntegrante({ integrante: it, contexto, limite, onPausar
           <Tooltip conteudo="O que está fazendo agora e as tarefas do Painel com ele que ainda não terminaram">
             <span>
               <Meta icone={<SpinnerGapIcon className={cn(it.estado === 'trabalhando' && 'animate-spin')} />}>
-                fila: {it.fila} {it.fila === 1 ? 'item' : 'itens'}
+                fila: {plural(it.fila, 'item', 'itens')}
               </Meta>
             </span>
           </Tooltip>
           <span className={cn(it.pendentes > 0 && 'text-foreground font-medium')}>
-            {it.pendentes} {it.pendentes === 1 ? 'cartão pendente' : 'cartões pendentes'}
+            {plural(it.pendentes, 'cartão pendente', 'cartões pendentes')}
           </span>
           {contexto && <span>contexto: {contexto}</span>}
           {limite && (

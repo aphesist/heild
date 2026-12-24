@@ -53,6 +53,7 @@ export function FaixaCicloDeVida({ cliente, className }: { cliente: Cliente; cla
         <span>
           <strong className="font-medium">{rotuloCiclo[c.estado_ciclo][0].toUpperCase() + rotuloCiclo[c.estado_ciclo].slice(1)}</strong>
           {trilha ? ` (${moldes[trilha.molde].nome.split(' (')[0]})` : ''} · desde {diaMes(c.estado_ciclo_desde)}
+          {/* plural: o número é o ano */}
           {encerrado ? ` · só leitura, retenção até ${Number(c.estado_ciclo_desde.slice(0, 4)) + 5}` : ''}
           {trilha && !encerrado ? ` · ${feitas} de ${plural(filhas.length, 'passo', 'passos')} · corte ${trilha.saida?.corte ?? trilha.corte}` : ''}
         </span>

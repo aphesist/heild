@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { AndroidLogoIcon, AppleLogoIcon, ArrowLeftIcon, ChatCircleTextIcon, EnvelopeSimpleIcon, EnvelopeOpenIcon, FingerprintIcon, KeyIcon, LockSimpleIcon, ShareIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -82,7 +83,7 @@ export function EntradaApp({ pessoas, onEntrar }: { pessoas: PessoaApp[]; onEntr
       {passo.p === 'contato' && (
         <>
           <h1 className="text-2xl font-light tracking-tight">Entrar</h1>
-          <p className="text-muted-foreground text-sm">Use o WhatsApp ou o e-mail que o escritório tem de você. Mandamos um código de 6 números. Não tem senha para lembrar.</p>
+          <p className="text-muted-foreground text-sm"><SemQuebra>Use o WhatsApp ou o e-mail que o escritório tem de você. Mandamos um código de 6 números. Não tem senha para lembrar.</SemQuebra></p>
           <input aria-label="WhatsApp ou e-mail" value={contato} onChange={(e) => setContato(e.target.value)} placeholder="+55 11 9…  ou  voce@empresa.com.br" className={classeCampo} />
           <Button className="rounded-full" disabled={!achado} onClick={() => achado && setPasso({ p: 'codigo', alvo: alvoDe(achado) })}>
             Receber código
@@ -90,7 +91,7 @@ export function EntradaApp({ pessoas, onEntrar }: { pessoas: PessoaApp[]; onEntr
           {achado && <EntradasRapidas pessoa={achado.nome} onSenha={() => setPasso({ p: 'senha', alvo: alvoDe(achado) })} onEntrar={onEntrar} />}
           {contato.trim().length > 5 && !achado && (
             <Faixa tom="erro" icone={<WarningCircleIcon weight="fill" />}>
-              Não achamos esse contato na ficha da sua empresa. Peça o convite ao escritório: ele cadastra o seu WhatsApp ou e-mail e manda o link.
+              <SemQuebra>Não achamos esse contato na ficha da sua empresa. Peça o convite ao escritório: ele cadastra o seu WhatsApp ou e-mail e manda o link.</SemQuebra>
             </Faixa>
           )}
           <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-sm underline-offset-2 hover:underline" onClick={() => setPasso({ p: 'convites' })}>
@@ -197,7 +198,7 @@ function ConviteCartao({ c, empresa, onAbrir, onPedirNovo }: { c: ConviteApp; em
         {c.nome} <span className="text-muted-foreground font-normal">· {c.papel}</span>
       </span>
       <span className="text-muted-foreground text-xs">
-        {empresa} · por {c.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'} ({c.destino}) · enviado em {c.enviadoEm.slice(0, 5)}
+        {empresa} · por {c.canal === 'whatsapp' ? 'WhatsApp' : <SemQuebra>{'e-mail'}</SemQuebra>} ({c.destino}) · enviado em {c.enviadoEm.slice(0, 5)}
       </span>
       {c.situacao === 'pendente' && (
         <>
@@ -296,7 +297,7 @@ function PassoCodigo({ alvo, onVoltar, onOk, onBloqueado, primeiroAcesso, onEntr
       <Voltar onClick={onVoltar} />
       <h1 className="text-2xl font-light tracking-tight">{primeiroAcesso ? 'Confirme que é você' : 'Código'}</h1>
       <p className="text-muted-foreground text-sm">
-        Enviamos para {alvo.destino} ({alvo.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}). Vale por 10 minutos.
+        Enviamos para {alvo.destino} ({alvo.canal === 'whatsapp' ? 'WhatsApp' : <SemQuebra>{'e-mail'}</SemQuebra>}). Vale por 10 minutos.
       </p>
       {erroEnvio && (
         <Faixa
@@ -316,7 +317,7 @@ function PassoCodigo({ alvo, onVoltar, onOk, onBloqueado, primeiroAcesso, onEntr
         <div className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
           {alvo.canal === 'whatsapp' ? <ChatCircleTextIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" /> : <EnvelopeSimpleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
           <span className="min-w-0 flex-1">
-            <span className="text-muted-foreground block text-xs">Mensagem recebida no {alvo.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}</span>
+            <span className="text-muted-foreground block text-xs">Mensagem recebida no {alvo.canal === 'whatsapp' ? 'WhatsApp' : <SemQuebra>{'e-mail'}</SemQuebra>}</span>
             Seu código de acesso é <strong className="font-mono font-medium tracking-wider">{envio.codigo}</strong>. Não passe a ninguém.
           </span>
           <SeloDemonstracao fonte={envio.fonte} />
@@ -497,7 +498,7 @@ function PassoInstalar({ alvo, onPronto }: { alvo: Alvo; onPronto: (a: AcessoPes
       <Button variant="ghost" className="rounded-full" onClick={() => fim(null, true)}>
         Agora não
       </Button>
-      <p className="text-muted-foreground text-xs">Sem instalar, os avisos chegam por WhatsApp ou e-mail, como hoje.</p>
+      <p className="text-muted-foreground text-xs"><SemQuebra>Sem instalar, os avisos chegam por WhatsApp ou e-mail, como hoje.</SemQuebra></p>
     </>
   )
 }

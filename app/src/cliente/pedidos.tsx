@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CaretRightIcon, ChatCircleDotsIcon, CheckCircleIcon, FileTextIcon, ListChecksIcon, PlusIcon, SparkleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useTabela } from '@/nucleo/react'
@@ -274,8 +275,8 @@ function DetalhePedido({ t, ctx }: { t: Tarefa; ctx: Ctx }) {
 
       {extra?.avulso && (
         <Bloco titulo={`Serviço avulso: ${brl(extra.avulso.valor)}`} acao={extra.avulso.autorizado ? <Selo tom="ok">autorizado</Selo> : extra.avulso.recusado ? <Selo>recusado</Selo> : <Selo tom="atencao">precisa de você</Selo>}>
-          <p className="text-xs">Este pedido está fora do que o contrato cobre (tabela de avulsos do escritório). Autorizado, entra na próxima fatura em linha separada, com a NFS-e do serviço.</p>
-          {extra.avulso.autorizado && <p className="text-muted-foreground text-xs">Autorizado por {extra.avulso.autorizado.por} em {extra.avulso.autorizado.em} (registro de autorização, GES-036).</p>}
+          <p className="text-xs"><SemQuebra>Este pedido está fora do que o contrato cobre (tabela de avulsos do escritório). Autorizado, entra na próxima fatura em linha separada, com a NFS-e do serviço.</SemQuebra></p>
+          {extra.avulso.autorizado && <p className="text-muted-foreground text-xs">Autorizado por {extra.avulso.autorizado.por} em {extra.avulso.autorizado.em} <SemQuebra>(registro de autorização, GES-036).</SemQuebra></p>}
           {!extra.avulso.autorizado && !extra.avulso.recusado && !ctx.leitura && (ctx.ehSocio ? (
             <div className="flex gap-2">
               <Button size="sm" className="rounded-full" onClick={() => decidirAvulso(true)}>

@@ -19,7 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
-import { comArtigo, plural } from '@/lib/plural'
+import { type Legenda, comArtigo, legendaDe, plural, semPlural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -42,12 +42,12 @@ function EstadoServico({ estado, onTentar }: { estado: { carregando?: string; er
 
 /* ---------- Contas a pagar: captura do ERP e conferência ---------- */
 
-const grupos: { rotulo: string; etapas: BpoConta['etapa'][] }[] = [
-  { rotulo: 'para conferir', etapas: ['capturada'] },
-  { rotulo: 'conferidas, para o lote', etapas: ['conferida', 'em_lote'] },
-  { rotulo: 'com o cliente', etapas: ['aguardando_cliente'] },
-  { rotulo: 'aprovadas e liberadas', etapas: ['aprovada', 'liberada'] },
-  { rotulo: 'pagas (baixa no extrato)', etapas: ['paga'] },
+const grupos: { legenda: Legenda; etapas: BpoConta['etapa'][] }[] = [
+  { legenda: semPlural('para conferir'), etapas: ['capturada'] },
+  { legenda: ['conferida, para o lote', 'conferidas, para o lote'], etapas: ['conferida', 'em_lote'] },
+  { legenda: semPlural('com o cliente'), etapas: ['aguardando_cliente'] },
+  { legenda: ['aprovada e liberada', 'aprovadas e liberadas'], etapas: ['aprovada', 'liberada'] },
+  { legenda: ['paga (baixa no extrato)', 'pagas (baixa no extrato)'], etapas: ['paga'] },
 ]
 
 export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir }) {
@@ -100,8 +100,8 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
           {grupos.map((g, i) => {
             const n = contas.filter((c) => g.etapas.includes(c.etapa)).length
             return (
-              <button key={g.rotulo} type="button" aria-pressed={grupo === i} onClick={() => setGrupo(grupo === i ? null : i)} className={cn('bg-sunken/60 flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs', grupo === i && 'bg-foreground text-background')}>
-                <span className="tabular-nums">{n}</span> {g.rotulo}
+              <button key={i} type="button" aria-pressed={grupo === i} onClick={() => setGrupo(grupo === i ? null : i)} className={cn('bg-sunken/60 flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs', grupo === i && 'bg-foreground text-background')}>
+                <span className="tabular-nums">{n.toLocaleString('pt-BR')}</span> {legendaDe(n, g.legenda)}
               </button>
             )
           })}
@@ -321,7 +321,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
       const n = conciliacaoOperacao.importarExtrato(e.clienteId, proximoExtrato(e, tTrans), 'Open Finance (demonstração)')
       for (const b of e.bancos.filter((x) => x.via === 'open_finance' || x.via === 'api_banco')) repos.bpo.bancos.atualizar(b.id, { saldo_em: agoraBpo() }, { ferramenta: 'extrato.buscar', texto: `Saldo de ${b.nome} relido` })
       setEstado({ demo: r.fonte })
-      loja.toast(n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} no extrato de ${e.nome}` : `Extrato de ${e.nome} em dia: nada novo desde a última leitura`)
+      loja.toast(n ? `${plural(n, 'lançamento novo', 'lançamentos novos')} no extrato de ${e.nome}` : `Extrato de ${e.nome} em dia: nada novo desde a última leitura`)
     } catch (err) {
       setEstado({ erro: err instanceof ErroServico ? err.message : 'O banco não respondeu.' })
     }
@@ -385,7 +385,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                     cliente: e.nome,
                     inicio: 'Vou casar o extrato com o espelho do ERP pelas regras aprovadas; o que não casar fica para você conferir.',
                     etapas: ['Lendo o extrato do dia', 'Casando por regra aprovada (Pix por valor e CNPJ, crédito do provedor)', 'Separando o que precisa de conferência'],
-                    fim: { texto: `Conciliei ${seguras.length} lançamento${seguras.length > 1 ? 's' : ''} por regra em ${e.nome}. O resto ficou para conferir.`, aviso: `Conciliação de ${e.nome} feita` },
+                    fim: { texto: `Conciliei ${plural(seguras.length, 'lançamento', 'lançamentos')} por regra em ${e.nome}. O resto ficou para conferir.`, aviso: `Conciliação de ${e.nome} feita` },
                     efeito: { tipo: 'conciliar', clienteId: e.clienteId },
                   })
                 }

@@ -102,7 +102,7 @@ export function PendenciasClientes({ itens, onCobrar: cobrarFora }: { itens: Pen
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{p.cliente}</div>
             <div className="text-muted-foreground truncate text-xs">
-              {p.item} · há {plural(p.dias, 'dia', 'dias')} · {p.cobrancas} {p.cobrancas === 1 ? 'cobrança' : 'cobranças'}
+              {p.item} · há {plural(p.dias, 'dia', 'dias')} · {plural(p.cobrancas, 'cobrança', 'cobranças')}
             </div>
           </div>
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => onCobrar?.(p)}>

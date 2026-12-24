@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
@@ -43,7 +44,7 @@ import { SeloStatusObrigacao } from './obrigacoes-setor'
 import { FeitoPor } from './anatomia'
 import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural, semPlural } from '@/lib/plural'
+import { plural, semPlural, faltam } from '@/lib/plural'
 import { Contagem } from '@/components/compostos/blocos'
 
 /**
@@ -343,11 +344,11 @@ function GavetaMulta({ item, onFechar }: { item: ItemObrigacao; onFechar: () => 
         </tr>
         <tr>
           <td className="py-1.5 pr-2">Juros de mora</td>
-          <td className="text-muted-foreground py-1.5 pr-2 text-xs">Selic acumulada · {meses} {meses === 1 ? 'mês' : 'meses'} (índice simulado)</td>
+          <td className="text-muted-foreground py-1.5 pr-2 text-xs">Selic acumulada · {plural(meses, 'mês', 'meses')} (índice simulado)</td>
           <td className="py-1.5 text-right tabular-nums">{dias > 0 ? moeda(juros) : '·'}</td>
         </tr>
       </Tabela>
-      <p className="text-muted-foreground text-xs">{dias > 0 ? `Atrasada há ${dias} ${dias === 1 ? 'dia' : 'dias'} (prazo legal ${ddmm(item.legal)}).` : `Ainda no prazo (legal ${ddmm(item.legal)}): o valor é o que incide se passar.`} A redução por pagamento espontâneo entra no FIS-040.</p>
+      <p className="text-muted-foreground text-xs">{dias > 0 ? `Atrasada há ${plural(dias, 'dia', 'dias')} (prazo legal ${ddmm(item.legal)}).` : `Ainda no prazo (legal ${ddmm(item.legal)}): o valor é o que incide se passar.`} <SemQuebra>A redução por pagamento espontâneo entra no FIS-040.</SemQuebra></p>
     </GavetaFormulario>
   )
 }
@@ -570,7 +571,7 @@ function Calendario({ tamanho }: { tamanho: TamanhoWidget }) {
                 </Tooltip>
               )}
               {o.eventual && <span className="text-muted-foreground ml-1.5 text-xs">eventual</span>}
-              {o.falta && <span className="text-warning-text block text-xs">falta {o.falta}</span>}
+              {o.falta && <span className="text-warning-text block text-xs">{faltam(o.falta)}</span>}
               {o.feitoPor && <FeitoPor refId={o.id} quem={o.feitoPor} className="flex w-fit" />}
             </td>
             <td className="py-1.5 pr-2">
@@ -789,7 +790,7 @@ function Prorrogacoes({ tamanho }: { tamanho: TamanhoWidget }) {
     const afetadas = repos.tarefas.listar((t) => t.origem === 'obrigacao' && t.origem_ref === p.regra_id && t.competencia === p.competencia && t.status !== 'concluida' && t.status !== 'cancelada')
     afetadas.forEach((t) => repos.tarefas.atualizar(t.id, { prazo_legal: p.para, extras: { ...t.extras, prorrogada: { de: t.prazo_legal, fonte: p.fonte } } }, { ferramenta: 'obrigacao.prorrogar', texto: `${usuario.nome} confirmou a prorrogação de ${p.regra} ${p.competencia}: prazo legal de ${ddmm(t.prazo_legal)} para ${ddmm(p.para)} (${p.fonte})` }))
     colProrrogacoes.atualizar(p.id, { situacao: 'confirmada', confirmada_por: usuario.nome }, { texto: `${usuario.nome} confirmou a prorrogação de ${p.regra} ${p.competencia} para ${ddmm(p.para)}` })
-    loja.toast(`${p.regra}: prazo legal agora ${ddmm(p.para)} em ${afetadas.length} ${afetadas.length === 1 ? 'obrigação' : 'obrigações'}. As já entregues ficam como estavam.`)
+    loja.toast(`${p.regra}: prazo legal agora ${ddmm(p.para)} em ${plural(afetadas.length, 'obrigação', 'obrigações')}. As já entregues ficam como estavam.`)
   }
   const visiveis = tamanho === 'M' ? lista.filter((p) => p.situacao === 'detectada').slice(0, 1) : lista
   return (
@@ -856,7 +857,7 @@ function GavetaRegrasUf({ clienteId, onFechar }: { clienteId: string; onFechar: 
           repos.tarefas.atualizar(t.id, { extras: { ...t.extras, regerada: true, ...(sai ? { dispensada: true, dispensada_motivo: 'não se aplica mais pelo perfil' } : {}) } }, { ferramenta: 'obrigacao.editar_regra_uf', texto: `Regerada por mudança de perfil: ${t.titulo}` })
           if (sai) repos.tarefas.mudarStatus(t.id, 'concluida', { ferramenta: 'obrigacao.editar_regra_uf' })
         })
-        loja.toast(`Perfil versionado. ${futuras.length} ${futuras.length === 1 ? 'obrigação futura regerada' : 'obrigações futuras regeradas'} (selo “regerada”).`)
+        loja.toast(`Perfil versionado. ${plural(futuras.length, 'obrigação futura regerada', 'obrigações futuras regeradas')} (selo “regerada”).`)
         onFechar()
       }}
     >
@@ -1028,11 +1029,11 @@ function AcoesCarteira() {
         onClick={() =>
           trabalhar({
             setor: 'gestao_atendimento',
-            titulo: `Cobrar ${faltando.length} pré-requisitos da carteira`,
+            titulo: `Cobrar ${plural(faltando.length, 'pré-requisito', 'pré-requisitos')} da carteira`,
             atividade: 'FIS-046',
             etapas: ['Separando o que falta por cliente', 'Escolhendo o contato de cada assunto', 'Montando a mensagem da régua'],
             texto: `Preparei ${plural(faltando.length, 'cobrança', 'cobranças')}, uma por cliente, com o item certo. Aprove para eu enviar.`,
-            cartao: { acao: { tipo: 'obrigacoes.cobrar_lote', itens: faltando.map((i) => ({ id: i.id, cliente: i.cliente, setor: i.setor, falta: i.falta })) }, resumo: `Cobrar ${faltando.length} pré-requisitos`, argumentos: [['Clientes', String(new Set(faltando.map((i) => i.cliente)).size)]] },
+            cartao: { acao: { tipo: 'obrigacoes.cobrar_lote', itens: faltando.map((i) => ({ id: i.id, cliente: i.cliente, setor: i.setor, falta: i.falta })) }, resumo: `Cobrar ${plural(faltando.length, 'pré-requisito', 'pré-requisitos')}`, argumentos: [['Clientes', String(new Set(faltando.map((i) => i.cliente)).size)]] },
           })
         }
       >
@@ -1061,6 +1062,6 @@ registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem }) => {
     const t = repos.tarefas.obter(i.id)
     if (t && t.status !== 'aguardando_cliente' && t.status !== 'concluida' && t.status !== 'cancelada') repos.tarefas.mudarStatus(i.id, 'aguardando_cliente')
   })
-  loja.registrar(quem, `Aprovou a cobrança em lote de ${itens.length} pré-requisitos`)
+  loja.registrar(quem, `Aprovou a cobrança em lote de ${plural(itens.length, 'pré-requisito', 'pré-requisitos')}`)
   loja.toast(`${plural(itens.length, 'cobrança enviada', 'cobranças enviadas')} pela régua, cada uma ao contato do assunto.`, { modulo: 'crm', aba: 'conversas' }, 'Ver no CRM')
 })

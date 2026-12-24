@@ -215,6 +215,11 @@ export class Repositorio<K extends NomeTabela> {
     return autorizar(ctx, ferramenta, this.regras.alvo?.(linha) ?? {}).permitido
   }
 
+  /** Por que esta linha, como está, não aceita mais mudança (a competência fechada), ou nada. O "Desfazer" pergunta antes. */
+  impedimento(linha: Tabelas[K]): string | null {
+    return this.regras.validar?.(linha) ?? null
+  }
+
   protected exigir(id: Id): Tabelas[K] {
     const r = this.obter(id)
     if (!r) throw new ErroRegra(`Não encontrei ${this.regras.artigo} ${id}.`)

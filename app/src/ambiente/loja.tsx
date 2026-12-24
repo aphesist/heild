@@ -38,7 +38,7 @@ import {
   type Consulta,
 } from '@/nucleo/mapeadores'
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
-import { agora, anotando, comoAtor, contextoAtual, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer, type PontoDesfazer } from '@/nucleo/repositorios'
+import { agora, anotando, comoAtor, contextoAtual, desfazerAgora, exigirVolta, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer, type PontoDesfazer } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
 /**
@@ -830,14 +830,15 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
 
 
   const valor = useMemo<Loja>(() => {
-    const toastDesfazer: Loja['toastDesfazer'] = (texto, desfazer) =>
+    const toastDesfazer: Loja['toastDesfazer'] = (texto, desfazer) => {
+      exigirVolta(desfazer)
       toast(texto, undefined, undefined, undefined, {
         acao: {
           rotulo: 'Desfazer',
           executar: () => {
             try {
               // Alguma parte mudou depois e ficou: a pessoa fica sabendo qual.
-              const ficou = desfazer.agora()
+              const ficou = desfazerAgora(desfazer)
               if (ficou) toast(ficou)
             } catch (e) {
               toast(e instanceof Error ? e.message : String(e), undefined, undefined, undefined, { erro: true })
@@ -845,6 +846,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
           },
         },
       })
+    }
     const fichaDe = (id?: string) => (id ? ((tCliente.find((c) => c.id === id)?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[id] : undefined)) : undefined)
     return {
       estado,

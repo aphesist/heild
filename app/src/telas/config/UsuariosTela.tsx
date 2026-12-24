@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowCounterClockwiseIcon, EyeIcon, KeyIcon, ShieldCheckIcon, UserPlusIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useEscritorioCfg } from '@/ambiente/configuracoes'
@@ -26,6 +27,7 @@ import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAces
 import { descricaoDoPapel, EditorVinculos, FichaPessoa, nomeSetor, rotuloPapel, textoDosSetores } from './equipe-ficha'
 import { perfilApoio } from './usuarios-s09'
 import { useFimDaEspera } from '@/telas/login/fim-da-espera'
+import { plural } from '@/lib/plural'
 
 const LOTE = 50
 
@@ -163,7 +165,7 @@ export function UsuariosTela() {
     if (convite)
       return (
         <div className="bg-raised shadow-contorno flex min-w-0 flex-col gap-2 rounded-lg p-4 text-sm">
-          <p className="text-pretty">Convite por e-mail {venceu(convite.expira_em) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
+          <p className="text-pretty"><SemQuebra>Convite por e-mail</SemQuebra> {venceu(convite.expira_em) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => reenviar(convite)}>
               Reenviar convite
@@ -190,7 +192,7 @@ export function UsuariosTela() {
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Equipe"
-          sub={`${ativos} ${ativos === 1 ? 'ativo' : 'ativos'}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
+          sub={`${plural(ativos, 'ativo', 'ativos')}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
           acao={
             <div className="flex flex-wrap items-center gap-2">
               {limite > 0 && ativos > limite && <Badge variant="destaque">{ativos - limite} acima do plano</Badge>}
@@ -285,7 +287,7 @@ export function UsuariosTela() {
                   <Pessoa
                     nome={nomeDe(u)}
                     foto={extras(u).foto}
-                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${u.excecoes.length} ${u.excecoes.length === 1 ? 'exceção' : 'exceções'}` : ''].filter(Boolean).join(' · ')}
+                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${plural(u.excecoes.length, 'exceção', 'exceções')}` : ''].filter(Boolean).join(' · ')}
                     quando={u.ultimoAcesso}
                     onAbrir={() => setFicha(u.id)}
                     selos={

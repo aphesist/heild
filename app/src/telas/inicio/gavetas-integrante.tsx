@@ -350,13 +350,14 @@ export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integ
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="flex gap-0.5" aria-label={`Últimos resultados: ${ok} ok de ${j.resultados.length}`}>
+                <span className="flex gap-0.5" aria-label={`Últimos resultados: ${ok} de ${j.resultados.length} sem erro`}>
                   {j.resultados.slice(0, 30).map((r, i) => {
                     const I = iconeResultado[r.resultado]
                     return <I key={i} className={cn('size-3.5', corResultado[r.resultado])} weight="fill" aria-hidden />
                   })}
                 </span>
                 <Button type="button" size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => setAberto(aberto === j.id ? null : j.id)}>
+                  {/* plural: aqui há dois ou mais: com um, é "o último" */}
                   {aberto === j.id ? 'esconder' : j.resultados.length === 1 ? 'o último' : `últimos ${Math.min(30, j.resultados.length)}`}
                 </Button>
                 <Button

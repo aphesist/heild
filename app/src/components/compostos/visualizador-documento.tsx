@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsLeftRightIcon, CaretRightIcon, CloudSlashIcon, CopyIcon, DownloadSimpleIcon, EyeIcon, EyeSlashIcon, FolderOpenIcon, LockSimpleIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PrinterIcon, ReceiptIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { ReactNode } from 'react'
@@ -142,7 +143,7 @@ export function PaginaDocumento({ d, className }: { d: Documento; className?: st
         <Conteudo d={d} />
       </div>
       <footer className="flex justify-between border-t border-black/10 pt-1.5 font-mono text-[8.5px] text-black/45">
-        <span>SHA-256 {d.hash}…</span>
+        <span><SemQuebra>SHA-256</SemQuebra> {d.hash}…</span>
         <span>v{d.versao}</span>
       </footer>
     </div>
@@ -240,7 +241,7 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
                 <PaginaDocumento d={d} />
               )}
             </AreaRolagem>
-            <AreaRolagem as="aside" className="flex flex-col gap-4 border-t p-4 lg:border-t-0 lg:border-l">
+            <AreaRolagem as="aside" className="flex flex-col gap-4 border-t p-4 pe-aviso lg:border-t-0 lg:border-l">
               {d.s09?.semOrigem && (
                 <div className="bg-warning/15 flex flex-col gap-2 rounded-md p-3 text-sm">
                   <span className="flex items-start gap-1.5">

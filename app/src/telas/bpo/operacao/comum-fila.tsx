@@ -5,13 +5,14 @@ import { repos } from '@/nucleo/repositorios'
 import { filaOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { diasAte, quando } from '../dados'
 import { useEquipeBpo } from '../FichaEmpresa'
+import { faltam } from '@/lib/plural'
 
 export const rotuloBola: Record<BolaBpo, string> = { bpo: 'conosco', cliente: 'com o cliente', contratante: 'com o contratante', cliente_final: 'com o cliente final', terceiro: 'com terceiro' }
 
 /** Estado do SLA do item (10, 4.3): começa com o pedido completo; pausa quando a bola está fora. */
 export function slaDe(f: BpoItemFila) {
   if (f.situacao === 'resolvido') return { texto: 'Resolvido', tom: 'ok' as const }
-  if (f.faltando.length) return { texto: `SLA não começou: falta ${f.faltando.join(', ')}`, tom: 'neutro' as const }
+  if (f.faltando.length) return { texto: `SLA não começou: ${faltam(f.faltando)}`, tom: 'neutro' as const }
   if (f.bola !== 'bpo') return { texto: `SLA pausado (bola ${rotuloBola[f.bola]})`, tom: 'neutro' as const }
   const d = diasAte(f.prazo)
   return d < 0 ? { texto: `SLA estourado (prazo ${quando(f.prazo)})`, tom: 'erro' as const } : d === 0 ? { texto: `SLA corre: vence hoje (meta ${f.sla_meta_h} h)`, tom: 'atencao' as const } : { texto: `SLA corre (meta ${f.sla_meta_h} h, prazo ${quando(f.prazo)})`, tom: 'ok' as const }

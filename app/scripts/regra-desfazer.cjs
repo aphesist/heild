@@ -1,13 +1,13 @@
 // Regra do desfazer: todo "Desfazer" devolve só o que a ação levou, e o que mudou depois fica. A volta sai do diário
 // da ação, nunca de uma cópia de antes regravada. Quem garante primeiro é o tipo (`Devolver` só nasce em
-// repositorios/desfazer.ts, e quem executa lê um campo privado); esta regra fecha o que o tipo não vê. Lê a árvore
+// repositorios/desfazer.ts, que guarda as que fabricou: o aviso recusa as outras); esta regra fecha o que o tipo não vê. Lê a árvore
 // do código, em src/ inteiro (o núcleo também):
 //   1. `.reverter(` fora de repositorios/desfazer.ts: regrava a linha por cima;
 //   2. o que se entrega a `toastDesfazer` e a `devolverTodas` vem de `anotando`, `devolverTodas` ou
 //      `devolverPreferencia`, sem `as`, sem função escrita à mão e sem `Object.assign`;
 //   3. `as Devolver` e `as PontoDesfazer`: furam o tipo;
 //   4. `anotandoValor` (a volta de um valor que só vive na tela) fora do ValorEditavel;
-//   5. `conferir` que grava: é para conferir;
+//   5. `conferir` ou `nomear` que grava, escrito ali ou pelo nome (quando roda, o núcleo também barra: `soLendo`);
 //   6. `return` de uma função que grava, num arquivo do núcleo (`return () => banco…`): é uma volta à mão.
 // E o inventário (lib/pontos-desfazer.cjs): cada nome tem um roteiro que o prova e aparece no código uma vez só; o
 // ponto de cada ação está escrito ali mesmo, ou chega num parâmetro `ponto`; todo botão "Desfazer" próprio tem o seu
@@ -46,7 +46,9 @@ for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => a !== DONO &&
   }
   // De onde veio cada nome declarado no arquivo.
   const origem = new Map()
+  const declaradas = new Map()
   andar(arvore, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id) declaradas.set(n.id.name, [n])
     if (n.type !== 'VariableDeclarator' || !n.init) return
     const guardar = (nome) => origem.set(nome, [...(origem.get(nome) ?? []), n.init])
     if (n.id.type === 'Identifier') guardar(n.id.name)
@@ -88,7 +90,9 @@ for (const { arquivo, fonte, arvore, linha } of arquivos((f, a) => a !== DONO &&
     if (n.type === 'Property' && !n.method) {
       const chave = n.key.name ?? n.key.value
       if (chave === 'desfazer' && ehFuncao(n.value)) acusar(n, 'volta escrita à mão')
-      if (chave === 'conferir' && ehFuncao(n.value) && GRAVA.test(texto(n.value.body))) acusar(n, 'conferir grava')
+      // Com nome (`conferir: voltar`), vale a função declarada no arquivo. O que vem de fora, o núcleo barra quando roda.
+      const funcoes = ehFuncao(n.value) ? [n.value] : n.value?.type === 'Identifier' ? [...(origem.get(n.value.name) ?? []).filter(ehFuncao), ...(declaradas.get(n.value.name) ?? [])] : []
+      if (/^(?:conferir|nomear)$/.test(chave) && funcoes.some((f) => GRAVA.test(texto(f.body)))) acusar(n, `${chave} grava`)
     }
     if (n.type === 'ReturnStatement' && arquivo.startsWith('nucleo/repositorios/') && ehFuncao(n.argument) && GRAVA.test(texto(n.argument.body))) acusar(n, 'devolve uma volta escrita à mão')
   })

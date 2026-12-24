@@ -292,7 +292,7 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
         .map((p) => (
           <li key={p.id} className={cn('flex items-start gap-3 rounded-md px-2 py-1.5 text-sm', !p.ativo && 'text-muted-foreground grayscale')}>
             <span className="bg-sunken w-12 shrink-0 rounded-full py-0.5 text-center text-xs font-medium tabular-nums">
-              <ValorEditavel rotulo="Dias em relação ao vencimento (negativo é antes)" valor={p.dias} config={{ tipo: 'numero', min: -10, max: 60, unidade: 'dias' }} formatar={rotuloDia} desabilitado={!editavel} onMudar={(n) => mudar(p, { dias: n }, `agora em ${rotuloDia(n)}`)} />
+              <ValorEditavel rotulo="Dias em relação ao vencimento (negativo é antes)" valor={p.dias} config={{ tipo: 'numero', min: -10, max: 60, unidade: ['dia', 'dias'] }} formatar={rotuloDia} desabilitado={!editavel} onMudar={(n) => mudar(p, { dias: n }, `agora em ${rotuloDia(n)}`)} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block">
@@ -357,22 +357,22 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
           </Propriedade>
           {formal && (
             <Propriedade rotulo="Aviso formal">
-              em <ValorEditavel rotulo="Aviso formal em" valor={formal.dias} config={{ tipo: 'numero', min: 15, max: 60, passo: 5, unidade: 'dias' }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('formal', n)} />
+              em <ValorEditavel rotulo="Aviso formal em" valor={formal.dias} config={{ tipo: 'numero', min: 15, max: 60, passo: 5, unidade: ['dia', 'dias'] }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('formal', n)} />
             </Propriedade>
           )}
           {pausa && (
             <Propriedade rotulo="Pausa parcial">
-              em <ValorEditavel rotulo="Pausa parcial em" valor={pausa.dias} config={{ tipo: 'numero', min: 30, max: 90, passo: 5, unidade: 'dias' }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('pausa', n)} />
+              em <ValorEditavel rotulo="Pausa parcial em" valor={pausa.dias} config={{ tipo: 'numero', min: 30, max: 90, passo: 5, unidade: ['dia', 'dias'] }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('pausa', n)} />
               <span className="text-muted-foreground block text-xs">Reativa sozinha quando o pagamento é confirmado.</span>
             </Propriedade>
           )}
           <Propriedade rotulo={'"Pago" informado'}>
-            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: 'dias úteis' }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${plural(n, 'dia útil', 'dias úteis')}`)} />
+            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: ['dia útil', 'dias úteis'] }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${plural(n, 'dia útil', 'dias úteis')}`)} />
             <span className="text-muted-foreground block text-xs">O botão pago do app não baixa: só pausa até o extrato ou o webhook confirmar (09, 5.3).</span>
           </Propriedade>
           <Propriedade rotulo="Acordo">
             desconto até <ValorEditavel rotulo="Desconto máximo no acordo" valor={politica.acordo_desconto_max} config={{ tipo: 'numero', min: 0, max: 30, unidade: '%' }} formatar={pct} className="tabular-nums" onMudar={(n) => gravar({ acordo_desconto_max: n }, `desconto máximo no acordo ${pct(n)}`)} /> em até{' '}
-            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: 'parcelas' }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${plural(n, 'parcela', 'parcelas')}`)} />
+            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: ['parcela', 'parcelas'] }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${plural(n, 'parcela', 'parcelas')}`)} />
           </Propriedade>
         </dl>
         <section className="flex flex-col gap-2">

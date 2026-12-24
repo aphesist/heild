@@ -16,7 +16,7 @@ import { rotuloSituacaoPerfil, useBpo } from './bpo/dados'
 import { FichaEmpresa, NovaEmpresaBpo } from './bpo/FichaEmpresa'
 import { useEfeitosS08a } from './bpo/integrantes-s08a'
 import type { Cliente } from '@/dados/tipos'
-import { semPlural } from '@/lib/plural'
+import { semPlural, plural } from '@/lib/plural'
 
 type Pacote = 'contabil' | 'bpo'
 const rotuloPacote: Record<Pacote, string> = { contabil: 'Contabilidade', bpo: 'BPO financeiro' }
@@ -146,7 +146,7 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                           {sit === 'sem_bpo' && e?.perfil.situacao === 'encerrado' && <Badge variant="secondary">BPO encerrado</Badge>}
                         </span>
                         <span className="text-muted-foreground w-40 text-xs">
-                          {ficha?.contatos.length ?? 0} contato{(ficha?.contatos.length ?? 0) === 1 ? '' : 's'} · {ficha?.contatos.filter((x) => x.app).length ?? 0} no app
+                          {plural(ficha?.contatos.length ?? 0, 'contato', 'contatos')} · {ficha?.contatos.filter((x) => x.app).length ?? 0} no app
                           {e && sit !== 'sem_bpo' && <span className="block">ERP: {e.erp.provedor}</span>}
                         </span>
                         <span className="flex flex-wrap gap-1">

@@ -1,4 +1,5 @@
 // S03: gatilhos do Painel B no painel Demonstração (o integrante acorda e trabalha como no produto).
+import { SemQuebra } from '@/lib/siglas'
 import { LightningIcon } from '@phosphor-icons/react'
 import { useLoja } from '@/ambiente/loja'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
@@ -92,7 +93,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
         <LightningIcon className="size-3.5" /> Gatilhos do Painel B (Fiscal, Contábil)
       </span>
       <button type="button" className={btn} onClick={mensagemCaixa}>
-        Mensagem nova no e-CAC (Metalúrgica)
+        <SemQuebra>Mensagem nova no e-CAC (Metalúrgica)</SemQuebra>
       </button>
       <button type="button" className={btn} onClick={extratoChegou}>
         Extrato chega pelo WhatsApp (Metalúrgica)
@@ -104,7 +105,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
         Sócio passa de R$ 50 mil de lucro no mês
       </button>
       <button type="button" className={btn} onClick={jobPgdas}>
-        Job do dia 8: PGDAS-D da carteira
+        <SemQuebra>Job do dia 8: PGDAS-D da carteira</SemQuebra>
       </button>
       <button type="button" className={btn} onClick={() => definirEstadoConector('integra_contador', { estado: integra.funcionando ? 'fora_do_ar' : 'ativo', mensagem: undefined })}>
         Integra Contador: {integra.funcionando ? 'derrubar (simular fora do ar)' : 'religar'}

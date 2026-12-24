@@ -6,6 +6,7 @@ import { banco } from '@/nucleo/banco'
 import type { BpoAlcada, BpoConexaoErp, BpoConfiguracao, BpoConta, BpoContaBancaria, BpoConvidado, BpoEntrega, BpoFornecedor, BpoItemFila, BpoLote, BpoPerfil, BpoRotina, BpoTransacao, BpoVolume, SituacaoErp, Subinquilino } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { HOJE_BPO, pesosPadrao } from '@/nucleo/semente/s08'
+import { plural } from '@/lib/plural'
 
 /**
  * S08 · Leitura do BPO para as telas: cada empresa montada a partir das
@@ -156,7 +157,7 @@ export function calcularAudit(e: Omit<EmpresaVista, 'audit'>, cfg?: BpoConfigura
   if (e.bancos.length && e.caixa < e.perfil.caixa_minimo) add('caixa_abaixo_minimo', `caixa abaixo do mínimo (${brl(e.caixa)} de ${brl(e.perfil.caixa_minimo)})`)
   // Atraso: extrato com mais de dois dias sem conciliar (o do dia e o de ontem são a rotina).
   const velhas = e.transacoes.filter((t) => diasAte(t.data) < -2)
-  if (velhas.length) add('conciliacao_atrasada', `${velhas.length} lançamento${velhas.length > 1 ? 's' : ''} do extrato sem conciliar desde ${dataCurta(velhas[0].data)}`)
+  if (velhas.length) add('conciliacao_atrasada', `${plural(velhas.length, 'lançamento', 'lançamentos')} do extrato sem conciliar desde ${dataCurta(velhas[0].data)}`)
   if (e.perfil.sla.mes < e.perfil.sla.meta) add('sla_abaixo_meta', `SLA do mês em ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%)`)
   for (const l of e.lotes.filter((x) => x.situacao === 'recusado')) add('lote_recusado', `o cliente recusou “${l.titulo}”: ${l.motivo ?? ''}`)
   for (const l of e.lotesAbertos.filter((x) => diasAte(x.expira_em) <= 0)) add('lote_vence_hoje', `cartão de ${brl(l.total)} vence hoje às ${hora(l.expira_em)}`)

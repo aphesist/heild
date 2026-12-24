@@ -7,6 +7,7 @@ import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interru
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
 import { useHorarioEscritorio } from '../numero-unico/horario'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { plural } from '@/lib/plural'
 
 /** "seg a sex" quando os dias são seguidos; senão, a lista. */
 const resumoDias = (d: string[]) => {
@@ -170,7 +171,7 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
 
 const fmtMin = (m: number) => (m < 60 ? `${m} min` : `${m / 60} h`)
 
-const fmtDias = (d: number) => `${d} ${d === 1 ? 'dia útil' : 'dias úteis'}`
+const fmtDias = (d: number) => `${plural(d, 'dia útil', 'dias úteis')}`
 const validarEtiqueta = (v: string) => (!v.startsWith('Etiqueta #') || v.trim().length < 11 ? 'Comece com “Etiqueta #” e o nome da etiqueta.' : null)
 
 /** Prazos de resposta (SLA) por setor e por etiqueta (04, 4.6). Os prazos mudam no lugar; a gaveta só cria regra nova. */
@@ -212,7 +213,7 @@ export function Sla() {
                 <ValorEditavel rotulo={`Primeira resposta · ${r.onde}`} valor={r.respostaMin} config={{ tipo: 'numero', min: 5, passo: 5, unidade: 'min' }} formatar={fmtMin} onMudar={(v) => mudar(r.id, { respostaMin: Math.round(v) })} />
               </td>
               <td className="py-2.5 pr-3 tabular-nums">
-                {r.resolucaoDias == null ? 'etapa do funil' : <ValorEditavel rotulo={`Resolução · ${r.onde}`} valor={r.resolucaoDias} config={{ tipo: 'numero', min: 1, unidade: 'dias úteis' }} formatar={fmtDias} onMudar={(v) => mudar(r.id, { resolucaoDias: Math.max(1, Math.round(v)) })} />}
+                {r.resolucaoDias == null ? 'etapa do funil' : <ValorEditavel rotulo={`Resolução · ${r.onde}`} valor={r.resolucaoDias} config={{ tipo: 'numero', min: 1, unidade: ['dia útil', 'dias úteis'] }} formatar={fmtDias} onMudar={(v) => mudar(r.id, { resolucaoDias: Math.max(1, Math.round(v)) })} />}
               </td>
               <td className="py-2.5 text-right">
                 {r.tipo === 'etiqueta' && (
