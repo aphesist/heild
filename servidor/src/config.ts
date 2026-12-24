@@ -180,6 +180,13 @@ export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 
   if (!c.chaveDoCartao) throw new Error('Defina HEILD_CARTAO_CHAVE_PRIVADA (Ed25519 em base64, DER PKCS8; docs/backend/entregas/BE-E4A.md diz como sortear o par): sem ela o worker e o cofre recusam todo cartão, porque ninguém assina a decisão.')
 }
 
+/** O worker, na partida: tem o segredo dos cartões do sistema, e não aceita o dos cartões de pessoa, que é só da API. A chave privada do selo, quem recusa é `seloDoWorker`. */
+export function exigirSegredosDoWorker(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartaoSistema'>, ambiente: { HEILD_SEGREDO_CARTAO?: string }): void {
+  if (c.demonstracao && !c.foraDoLocal) return
+  if (ambiente.HEILD_SEGREDO_CARTAO) throw new Error('Tire HEILD_SEGREDO_CARTAO do worker: com ele se assinaria cartão em nome de uma pessoa. Ele é só da API; o worker usa HEILD_SEGREDO_CARTAO_SISTEMA.')
+  exigirSegredoDoSistema(c)
+}
+
 /** O segredo dos cartões que o sistema pede: é o que o worker da régua (E7-B) tem de ter. O dos cartões de pessoa e a chave do selo são da API, e nele não entram. */
 export function exigirSegredoDoSistema(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartaoSistema'>): void {
   if (c.demonstracao && !c.foraDoLocal) return

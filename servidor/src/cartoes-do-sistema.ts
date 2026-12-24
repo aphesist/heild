@@ -3,7 +3,7 @@ import { extensaoFinanceiro, type PortaCartoes } from '@heild/financeiro'
 import type { Tx } from './banco/pg.ts'
 // Pelas operações que ele registra na carga: o cartão guarda uma delas.
 import './b2.ts'
-import { config, exigirSegredoDoSistema, foraDoLocal, modoDemonstracao } from './config.ts'
+import { config, exigirSegredosDoWorker, foraDoLocal, modoDemonstracao } from './config.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { cancelarCartoesDoSistema, vencerCartoesDoSistema } from './executor/cancelar-cartao.ts'
 import { ErroApi } from './executor/erro.ts'
@@ -55,7 +55,7 @@ export function cartoesDoSistema(nome: string): PortaCartoes {
  */
 export function financeiroDoWorker(url: string, env: NodeJS.ProcessEnv = process.env) {
   const ambiente = { ...env, HEILD_PG_URL_ADMIN: url }
-  exigirSegredoDoSistema({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartaoSistema: config.segredoCartaoSistema })
+  exigirSegredosDoWorker({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartaoSistema: config.segredoCartaoSistema }, env)
   // As portas da cobrança e da nota entram aqui quando as conexões delas forem ligadas (BE-E7B.md).
   return extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })
 }

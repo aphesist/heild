@@ -70,7 +70,7 @@ O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEnd
 
 No Resultado e no orçado, o Gestor do Financeiro não vê distribuição, vê o que é pago a pessoas somado em `Pessoal` e não vê o que entra no custo-hora. Na rentabilidade, não vê as horas (09, 10.6).
 
-As cinco permissões são as do catálogo da BE-SYNC. As nove tabelas novas são só do servidor (`TABELAS_DO_SERVIDOR`): não vão na sincronização, não avisam o SSE, e a porta genérica não as conhece. Só as ferramentas acima as leem.
+As cinco permissões são as do catálogo da BE-SYNC. As dez tabelas novas são só do servidor (`TABELAS_DO_SERVIDOR`): não vão na sincronização, não avisam o SSE, e a porta genérica não as conhece. Só as ferramentas acima as leem.
 
 ## 2. O que o adaptador `api` da tela precisa chamar
 
@@ -165,7 +165,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: os ids das primeiras linhas de um filtro, sem travar (`achar`), e colunas vazias no filtro (`nulas`). É o que lista as outras baixas e cobranças do mesmo valor.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
-- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa de `HEILD_SEGREDO_CARTAO_SISTEMA`, o mesmo da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredoDoSistema`).
+- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa de `HEILD_SEGREDO_CARTAO_SISTEMA`, o mesmo da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio, nem se receber `HEILD_SEGREDO_CARTAO` ou a chave privada do selo, que são só da API (`exigirSegredosDoWorker`, `seloDoWorker`).
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3).
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, as linhas de uma lista de ids, numa volta só, só para mostrar, sem travar.
@@ -471,7 +471,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
-| Leitura fechada por padrão | As nove tabelas em `TABELAS_DO_SERVIDOR`, sem o gatilho de aviso (`mudanca`). `ATE_ENTRAR_NO_CATALOGO` saiu |
+| Leitura fechada por padrão | As dez tabelas em `TABELAS_DO_SERVIDOR`, sem o gatilho de aviso (`mudanca`). `ATE_ENTRAR_NO_CATALOGO` saiu |
 | Porta genérica | Vale a da fundação. `HEILD_FINANCEIRO_ESTRITO` e `operacaoGenericaDoFinanceiro` saíram |
 | Cartão só por `pedirAprovacao`, com setor e cliente | Já era. O alvo vai em `argumentos.alvo`, e os eventos de pedir, cancelar e expirar levam o setor, o cliente e a ferramenta do cartão. O texto do pedido não repete o resumo |
 | Estado só pela marca | O cancelamento usa `cancelarCartao`; a expiração, `naDecisaoDoCartao`. Os dois passam a deixar evento na trilha |
@@ -515,6 +515,8 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 - **Provedores.** `conferido` saiu: vale o `a_confirmar` do contrato. Os testes conferem cada pedido pela mesma regra do cofre.
 - Todo worker local, o dos testes também, pede `HEILD_WORKER_LOCAL=1`.
 - As duas portas de webhook convivem: a daqui é `/v1/webhooks/cobranca/:endereco`, e a dos conectores, `/v1/webhooks/:conector/:chave`.
+
+**Com a leva 3 da fundação (fd85f09, #86):** as escritas de pessoa do Financeiro passam pelo executor e já param no prazo do pedido. As duas que gravam fora dele, `faturamento.preparar_lote` e `extrato.importar`, passaram a usar `comEscritorioNoPrazo`. A mesma chave com o primeiro pedido em andamento responde 409 (`PEDIDO_EM_ANDAMENTO`), e impasse do banco responde 503, para a tela repetir.
 
 **Com o Timesheet (ef095cf, #83):** as tabelas `custo_hora` e `fechamento_timesheet` são as dele; `custo_hora.apurar` lê a fotografia do mês fechado (seção 18). Os roteiros `s06` e `s06b`, que falhavam antes, passam. A migração desta entrega foi renomeada para depois das dele; se outra entrar antes do merge, muda de novo.
 
@@ -595,5 +597,5 @@ Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segred
 
 **Para saber:**
 
-- **Custo da hora.** Num mês que o Timesheet já fechou, `custo_hora.apurar` lê o valor da fotografia do fechamento, e as horas produtivas da definição que existia quando ela foi tirada: uma definição nova que valha desde antes não muda mês fechado (combinado com a BE-E7A; `financeiro-custo-hora.test.ts`). Limite: enquanto o mês não fecha, o Administrador ainda pode mudar `horas_produtivas` de uma definição passada pela operação genérica `custosHora.atualizar`. A trava no banco é da BE-E7A.
+- **Custo da hora.** Num mês que o Timesheet já fechou, `custo_hora.apurar` lê o valor da fotografia do fechamento, e as horas produtivas da definição que existia quando ela foi tirada: uma definição nova que valha desde antes não muda mês fechado (combinado com a BE-E7A; `financeiro-custo-hora.test.ts`). E a definição já usada num mês fechado não muda mais: o banco recusa (trava da BE-E7A, `20261223200000_e7a_custo_hora_usado.sql`).
 - **Crédito retido que já foi usado.** O que só a marca criou e já pagou cobrança, ou já voltou ao cliente, não se desfaz: o aviso diz quanto foi, e uma pessoa decide.

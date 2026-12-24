@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Ferramenta } from '@heild/dominio'
-import { comEscritorio, definirFerramenta, ErroRegra, metadadosDoCatalogo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Tx } from '@heild/processos'
+import { comEscritorio, comEscritorioNoPrazo, definirFerramenta, ErroRegra, metadadosDoCatalogo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Tx } from '@heild/processos'
 import { novoId } from './banco-pedido.ts'
 import { atrasadoAntesDe, comPrazo, deReais, dia, emReais, hoje, paraReais, percentual, somar, somarDias, somarMeses } from './dinheiro.ts'
 import { Comp, Data, Id } from './entradas.ts'
@@ -71,7 +71,8 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       nome, versao: 1, descricao_modelo: descricao, entrada, exposta_mcp: o.mcp ?? true, recorte: SETOR,
       meta: { ...permissaoDeLeitura(o.permissao ?? ABA[nome] ?? 'financeiro.ler'), nome, nivel: o.nivel ?? 'ler' },
       alvo: (e: L) => ({ setor_id: SETOR, cliente_id: typeof e.cliente_id === 'string' ? e.cliente_id : null }),
-      executar: async (e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(b.sql, ctx.escritorio_id, (tx) => executar(tx, e as z.output<E>, ctx)) }),
+      // A que grava (o lote preparado, o extrato) para no prazo do pedido, como a escrita do executor.
+      executar: async (e, ctx) => ({ resultado: 'ok', dados: await (o.nivel && o.nivel !== 'ler' ? comEscritorioNoPrazo : comEscritorio)(b.sql, ctx.escritorio_id, (tx) => executar(tx, e as z.output<E>, ctx)) }),
     }) as unknown as DefinicaoFerramenta
 
   return [

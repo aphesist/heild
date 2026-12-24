@@ -5,14 +5,14 @@ import type { FastifyInstance } from 'fastify'
 import { digitosDoCnpj } from '@heild/dominio'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { colunasDaDecisao, comEscritorio, criarProcessos, FornecedorDemonstracao, seloConfere, type DecisaoDoCartao, type Processos } from '@heild/processos'
+import { colunasDaDecisao, comEscritorio, criarProcessos, FornecedorDemonstracao, prazoDoPedido, seloConfere, type DecisaoDoCartao, type Processos } from '@heild/processos'
 import { agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
 import { ErroConector } from '@heild/conectores'
 import { LIMITES } from '../src/limites.ts'
 import { AsaasSimulado, EfiSimulado, InterSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
-import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { comPrazoDoPedido, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
 import { definirRelogioDosCartoes } from '../src/executor/relogio.ts'
 import { cartoesDoSistema } from '../src/cartoes-do-sistema.ts'
@@ -731,6 +731,27 @@ describe('régua', () => {
     expect(r.stderr).toContain('HEILD_SEGREDO_CARTAO_SISTEMA')
     // Com ele, passa das conferências: para na espera do banco, que não existe, e não por falta de segredo.
     expect(subir({ HEILD_SEGREDO_CARTAO_SISTEMA: 's'.repeat(40) }, 12_000).stderr).not.toContain('Defina HEILD_')
+    // E não sobe com o que é só da API: o segredo dos cartões de pessoa e a chave que assina a decisão.
+    const privada = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+    for (const [nome, valor] of [['HEILD_SEGREDO_CARTAO', 'p'.repeat(40)], ['HEILD_CARTAO_CHAVE_PRIVADA', privada]] as const) {
+      const dela = subir({ HEILD_SEGREDO_CARTAO_SISTEMA: 's'.repeat(40), [nome]: valor }, 25_000)
+      expect([dela.status, dela.stderr]).toEqual([1, expect.stringContaining(`Tire ${nome} d`)])
+      expect(dela.stderr).not.toContain(valor)
+    }
+  })
+  it('preparar o lote e importar o extrato param no prazo do pedido: se ele acaba no meio, nada fica gravado', async () => {
+    const conta = async () => (await sqlAdmin()`select (select count(*)::int from lote_faturamento where escritorio_id = ${ESC} and competencia = '2028-03') as lotes, (select count(*)::int from lancamento where escritorio_id = ${ESC}) as linhas`)[0]
+    const antes = await conta()
+    // O tempo acaba na última gravação da transação, antes de confirmar.
+    const eventos = { gravar: async () => void (prazoDoPedido()!.ate = 0) }
+    const defs = extensaoFinanceiro().ferramentas!({ sql: sqlApi(), eventos } as never)
+    const ctx = { escritorio_id: ESC, ator: { tipo: 'sistema', nome: 'Teste' }, origem: 'tela' }
+    for (const [nome, e] of [['faturamento.preparar_lote', { competencia: '2028-03' }], ['extrato.importar', { conta_id: 'bc-inter', ofx: `<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261120<TRNAMT>12.34<FITID>${chave('prazo')}<MEMO>Prazo</STMTTRN></BANKTRANLIST></OFX>` }]] as const) {
+      const d = defs.find((x) => x.nome === nome)!
+      const erro = await new Promise((ok) => comPrazoDoPedido({ inicio: Date.now(), livre: () => false }, () => void Promise.resolve(d.executar(e as never, ctx as never)).then(() => ok('gravou'), ok)))
+      expect(erro, nome).toMatchObject({ codigo: 'SERVICO_INDISPONIVEL' })
+      expect(await conta(), nome).toEqual(antes)
+    }
   })
   it('pelo integrante, o cartão segue a mesma alçada: o dono, que é quem pede, fica de fora', async () => {
     const pelaFabia = { integrante: 'i-financeiro' }
