@@ -336,7 +336,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
               <Propriedade rotulo="Modo de execução">{e ? `${e.erp.provedor} · ${rotuloModoErp[e.erp.modo]}` : 'ERP ainda não conectado'}</Propriedade>
               <Propriedade rotulo="Modo de pagamento">{`${rotuloModoPagamento[perfil.modo_pagamento]}${perfil.modo_pagamento === 'M2' && perfil.teto_m2 ? ` · teto ${brl(perfil.teto_m2)}` : ''}`}</Propriedade>
               <Propriedade rotulo="Alçada">
-                {e?.alcada ? `faixa 1 até ${brl(e.alcada.faixa1)} · faixa 2 até ${brl(e.alcada.faixa2)} · aceita por ${e.alcada.aceito_por ?? 'sócio'}` : 'padrão do plano (faixa 1 até R$ 2.000, faixa 2 até R$ 20.000), sem aceite'}
+                {e?.alcada ? `faixa 1 até ${brl(e.alcada.faixa1)} · faixa 2 até ${brl(e.alcada.faixa2)} · aceita por ${e.alcada.aceito_por ?? 'sócio'}` : 'padrão do plano (faixa 1 até R$ 2.000,00, faixa 2 até R$ 20.000,00), sem aceite'}
                 {e?.proposta && <span className="text-muted-foreground block text-xs">proposta de {e.proposta.proposta_por_nome} aguardando o aceite do sócio no app</span>}
               </Propriedade>
               <Propriedade rotulo="Responsável (confere)">

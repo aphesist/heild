@@ -22,7 +22,7 @@ import { dinheiro } from '@/lib/numeros'
 
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porCliente = (r: { cliente_id?: Id | null }) => ({ cliente_id: r.cliente_id ?? null })
-const brl = (v: number) => dinheiro(v, 0)
+const brl = (v: number) => dinheiro(v)
 
 /** Quem age é Gestor do BPO (gestão no setor) ou Administrador. */
 export function ehGestorBpo(ctx: Contexto = contextoAtual()) {

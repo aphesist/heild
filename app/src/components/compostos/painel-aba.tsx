@@ -389,7 +389,7 @@ function GerarRelatorio({ nome, onFechar, onGerar }: { nome: string; onFechar: (
 export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: number; teto: number; rotulo: string; semAviso?: boolean }) {
   const pct = Math.round((usado / teto) * 100)
   const perto = pct >= 80
-  const fmt = (n: number) => dinheiro(n, 0)
+  const fmt = (n: number) => dinheiro(n)
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">

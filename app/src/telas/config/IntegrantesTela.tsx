@@ -147,7 +147,7 @@ export function IntegrantesTela() {
                   <ValorEditavel rotulo="Uso de IA por mês" valor={limites.tokensMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['2 mi por usuário', '4 mi por usuário', '8 mi por usuário', 'sem teto (dentro do plano)']), outra: false }} onMudar={(v) => mudarLimites({ tokensMes: v })} />
                 </Propriedade>
                 <Propriedade rotulo="Custo por mês">
-                  <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90 por usuário', 'R$ 180 por usuário', 'R$ 360 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
+                  <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90,00 por usuário', 'R$ 180,00 por usuário', 'R$ 360,00 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
                 </Propriedade>
                 <Propriedade rotulo="Integrantes próprios">
                   até <ValorEditavel rotulo="Integrantes próprios por pessoa" valor={limites.integrantesPorUsuario} config={{ tipo: 'numero', min: 0, max: 8 }} className="tabular-nums" onMudar={(v) => mudarLimites({ integrantesPorUsuario: v })} /> por pessoa

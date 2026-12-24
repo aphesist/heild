@@ -105,10 +105,10 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
-          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
-          <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
-          <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
+          <Numero valor={brl(soma(doMes), false)} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
+          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')), false)} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
+          <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')), false)} rotulo="a vencer" />
+          <Numero valor={brl(soma(vencidas), false)} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
           <Numero valor={pixAuto} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
         </div>
       </Caixa>

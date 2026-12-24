@@ -45,7 +45,7 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
     <div className="flex flex-col gap-3">
       <div className="flex items-end gap-2">
         <span className="flex min-w-0 flex-1 flex-col">
-          <NumeroInteiro valor={brl(disponivel)} className="text-2xl sm:text-3xl" />
+          <NumeroInteiro valor={brl(disponivel, false)} className="text-2xl sm:text-3xl" />
           <span className="text-muted-foreground text-xs">disponível nas contas · {brl(aPagar30)} a pagar nos próximos 30 dias</span>
         </span>
         {acao}

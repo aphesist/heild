@@ -29,6 +29,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | --- | --- |
 | `texto-cortado` | texto cortado pela própria caixa ou por uma de fora sem reticências; ou com reticências e sem `title` |
 | `casas-demais` | porcentagem com mais de três casas ("33,333333%"): resultado de conta que ninguém arredondou |
+| `sem-centavos` | valor em reais sem os centavos fora de resumo. Indicador, gráfico, análise e projeção se declaram com `data-resumo`; "R$ 5 mil" passa |
 | `sobreposicao` | dois irmãos que se cobrem; a caixa de cada um soma o que vaza dele (como a tag "aguard. cliente" sobre "manual · 2 d"), sem os absolutos de propósito |
 | `rolagem-sem-esmaecido` | área que rola sem a máscara de esmaecer, ou com conteúdo abaixo (ou à direita) e o esmaecido parado em zero |
 | `rolagem-lateral` | a página rola de lado; ou o conteúdo é mais largo que a área que só rola para baixo, e o que passa some |

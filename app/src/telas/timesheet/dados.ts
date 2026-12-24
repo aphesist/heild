@@ -124,7 +124,8 @@ export interface LinhaRent {
   horasExtra?: number
 }
 
-export const brl = (v: number) => dinheiro(v, 0)
+/** Com os centavos; `false` só em resumo (indicador, gráfico, análise), dentro de `data-resumo`. */
+export const brl = (v: number, centavos = true) => dinheiro(v, centavos ? 2 : 0)
 /** Porcentagem inteira, com o teto de `porcento`. O `Math.round` é o mesmo dos gráficos: o texto e a barra ao lado dizem o mesmo número. */
 export const pctTxt = (v: number) => porcento(Math.round(v))
 

@@ -2003,3 +2003,12 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum. O Supabase não muda.
 - **Arquivos compartilhados:** `nucleo/banco/*`, `nucleo/semente/versao.ts`.
 - **Situação:** a conferência é pedido da coordenação; a versão da semente é proposta.
+
+#### 2026-12-24 · WF-QA-A · Valor em reais mostra os centavos; só o resumo arredonda
+
+- **Decisão:** conta, fatura, cobrança, pagamento, guia, alçada e linha de extrato mostram os centavos. Indicador, gráfico, análise e projeção podem arredondar, declarados com `data-resumo`, e esse número nunca é usado para decidir nem para pagar.
+- **Por quê:** o lote do BPO pedia aprovação de R$ 102 para uma conta de R$ 101,60.
+- **Telas e ações:** BPO, Financeiro, Painel, Timesheet, Configurações e app do cliente (menos as faturas, que são da WF-CRM).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`; regra `sem-centavos` na régua.
+- **Situação:** proposta desta trilha, aprovada pela coordenação como regra.

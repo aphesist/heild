@@ -180,7 +180,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               <SealCheckIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block"><SemQuebra>{l.titulo}</SemQuebra></span>
-                <span className="text-muted-foreground block text-xs">{dinheiro(l.itens.reduce((t, i) => t + i.valor, 0), 0)} · preparado pelo escritório</span>
+                <span className="text-muted-foreground block text-xs">{dinheiro(l.itens.reduce((t, i) => t + i.valor, 0))} · preparado pelo escritório</span>
               </span>
               <Button size="sm" className="rounded-full" onClick={() => ctx.ir('aprovacoes')}>
                 Ver

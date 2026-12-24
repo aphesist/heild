@@ -492,11 +492,23 @@ Quantos apareceram na primeira passada com o console ligado (117 rotas a 1440, e
 
 **A semente nova chega a quem já tinha o banco.** Não chegava: quem abriu a demonstração antes ficava com os dados velhos. A semente ganhou versão (`semente/versao.ts`). Ao abrir, entram as linhas novas e as corrigidas que ninguém tocou; o que a pessoa mudou fica, e o que ela apagou não volta. Vale para os adaptadores locais; o Supabase não muda.
 
-**Centavos no pagamento.** O lote do BPO e a aprovação no app do cliente mostravam valores arredondados: a conta de R$ 101,60 aparecia como R$ 102 na hora de aprovar. Nesses dois lugares, conta e total saem ao centavo. As listas de conta das Rotinas e da ficha do BPO e a fatura do app do cliente ainda arredondam: registrado para decidir.
+**Centavos no pagamento.** O lote do BPO e a aprovação no app do cliente mostravam valores arredondados: a conta de R$ 101,60 aparecia como R$ 102 na hora de aprovar. Nesses dois lugares, conta e total saem ao centavo. Virou regra para o sistema todo (seção 16).
 
 **Também mudou.** A múltipla escolha curta abre com o foco no "Pronto". O detector acusa porcentagem com mais de três casas ("33,333333%"). O Lab tem a ficha "Campo de número".
 
 **`app/src/nucleo` não mudou só texto.** Nas duas últimas entregas mudaram a leitura do tamanho em bytes, a semente (a conferência do Café Central), o texto do histórico do BPO e, nesta, a situação "encerrado", a versão da semente e o cliente encerrado dos cenários.
+
+### 16. Centavos em todo valor, e a comanda que esquecia
+
+**A regra dos centavos.** Conta, fatura, cobrança, pagamento, guia, alçada e linha de extrato mostram os centavos. Arredonda só o resumo: indicador, gráfico, análise e projeção, e o número ali não decide nem paga nada.
+
+- **Na origem.** As funções de dinheiro do BPO, do Financeiro, do Timesheet, do Painel e do histórico do BPO arredondavam por padrão. Agora o padrão é com centavos, e o resumo pede o contrário.
+- **O resumo se declara.** `data-resumo` marca o indicador do kit, as barras, as tabelas de rentabilidade e resultado, o orçamento e a projeção de caixa.
+- **A régua cobra.** A regra `sem-centavos` acusa valor em reais sem centavos fora de `data-resumo`; "R$ 5 mil" e "R$ 78 milhões" passam. Na demonstração a 1440 ela acusava 332 valores. Ela confia na marca: não vê um botão de aprovar dentro de um bloco marcado. Isso foi conferido à mão, e por isso ficaram ao centavo os estudos da Consultoria (que vão ao cliente), o honorário na ficha do contrato, o custo-hora e o saldo da conciliação.
+- **App do cliente:** o lote no Início, a alçada das pessoas e a parte de BPO inteira: a proposta de alçada que o sócio aceita mostrava os limites arredondados. As faturas do app são da WF-CRM.
+- **A semente subiu para a versão 3**, com 21 textos que traziam o valor arredondado.
+
+**O valor da comanda sumia.** O valor dito para a comanda em Contratos ficava só na tela: ao sair, perdia-se. Agora vai para a tarefa e desfaz como os outros. Quem achou foi o roteiro de edição, que passou a alcançar também o WhatsApp do lead.
 
 ## Contagem
 
@@ -638,11 +650,12 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `lib/carteira.ts` (novo), `dados/tipos.ts`, `nucleo/mapeadores/index.ts`, `components/compostos/{painel-aba,seletor-cliente}.tsx`, `cliente/empresa.tsx` | cliente encerrado (seção 15) |
 | `nucleo/semente/versao.ts` (novo), `nucleo/banco/{adaptador,banco,navegador}.ts`, `nucleo/semente/cenario.ts`, `scripts/nucleo-desfazer.cjs`, `scripts/lib/digital-semente.json` (novo) | versão da semente (seção 15) |
 | `ambiente/efeitos-s09.ts`, `telas/bpo/*`, `telas/financeiro/*`, `telas/timesheet/*`, `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/assinatura-s09.tsx`, `cliente/{servicos,bpo}.tsx` | campo de número, importações e centavos no lote (seção 15) |
+| `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`, `components/compostos/painel-aba.tsx`, `telas/{bpo,financeiro,timesheet,painel}/*`, `telas/{ClientesTela,crm/LeadsTela,config/AssinaturaTela,config/IntegrantesTela}.tsx`, `cliente/{inicio,empresa,bpo}.tsx`, `nucleo/repositorios/{bpo,s08b-operacao,index}.ts`, `nucleo/semente/*`, `dados/*`, `scripts/lib/detector.cjs` | centavos (seção 16) |
 | comentário `// numero:` em cerca de 15 arquivos, entre eles `telas/crm/{s05/ConfigS05.tsx,numero-unico/fluxo.ts}` | exceção com o motivo, para a regra (seção 15) |
 
 ## O que falta
 
-- **Listas do BPO e fatura do app do cliente** mostram o valor da conta sem centavos (seção 15). Recomendação: ao centavo em toda conta e fatura; arredondado só em resumo.
+- **Faturas, parcelas, 2ª via e juros no app do cliente:** o centavo ali vem com a fonte única das faturas, no PR da WF-CRM.
 - **Lote do PGDAS-D:** o aviso diz "recibos na pasta de cada um", mas o lote não cria os documentos; o cartão do cliente cria.
 
 - **Frente de widgets inteira** com as regras novas (ver Testes).

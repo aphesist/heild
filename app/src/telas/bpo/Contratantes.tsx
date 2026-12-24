@@ -1034,13 +1034,13 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
       <CabecalhoBpo integrante={null} titulo="Rentabilidade e capacidade" sub="Margem por contratante e por departamento: honorário pelas empresas atendidas em cada departamento, horas pela fila dele (Timesheet com o filtro de contratante)" />
       <Caixa className="gap-0">
         <ListaRolavel principal>
-          <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
+          <ul data-resumo className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
             {contratantes.map((c) => (
               <li key={c.id} className="flex flex-col gap-1.5 py-3">
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate font-medium" title={c.nome}>{c.nome}</span>
                   <span className="text-muted-foreground text-xs tabular-nums">
-                    {comMilhar(c.horas_mes)} h · {brl(c.honorario_mes)}
+                    {comMilhar(c.horas_mes)} h · {brl(c.honorario_mes, false)}
                   </span>
                   <span className={cn('w-12 text-right tabular-nums', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>{margemTexto(c)}</span>
                 </span>
@@ -1048,7 +1048,7 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
                   <ul className="text-muted-foreground grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3" aria-label={`Margem de ${c.nome} por departamento`}>
                     {margemPorDepto(c).map((d) => (
                       <li key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {comMilhar(d.horas)} h · {brl(d.honorario)}
+                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {comMilhar(d.horas)} h · {brl(d.honorario, false)}
                       </li>
                     ))}
                   </ul>

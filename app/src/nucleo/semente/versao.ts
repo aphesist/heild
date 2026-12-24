@@ -7,7 +7,7 @@ import type { Fotografia, Id, NomeTabela, Registro } from '../modelo/entidades'
  * Mudou a semente? Some 1 aqui, descreva em MUDANCAS e atualize a digital em `scripts/lib/digital-semente.json`
  * (`node scripts/nucleo-desfazer.cjs` acusa quando falta).
  */
-export const VERSAO_SEMENTE = 2
+export const VERSAO_SEMENTE = 3
 
 interface Mudanca {
   /** Linhas que não existiam. Entram juntas ou não entram: se a pessoa já criou uma delas, o conjunto fica como ela deixou. */
@@ -24,6 +24,21 @@ const MUDANCAS: Record<number, Mudanca> = {
       ['mensagem_integrante', 'd1'],
       ['notificacao', 'av4'],
       ...['cb-c5-10', 'cb-c1-10', 'cb-c3-10', 'cb-c5-11', 'cb-c1-11', 'cb-c2-11', 'cb-c8-11', 'cb-c10-11'].map((id): [NomeTabela, Id] => ['cobranca', id]),
+    ],
+  },
+  3: {
+    // Valor de conta, lote e cobrança com os centavos no texto.
+    corrigidas: [
+      ['tarefa', 'tb1'],
+      ['conversa', 'cv9'],
+      ['mensagem', 'cv9:cv9-m1'],
+      ...['ca-lt1', 'ca-lt2', 'ca-lt3'].map((id): [NomeTabela, Id] => ['cartao_aprovacao', id]),
+      ...['f2', 'fi1', 'fi2', 'bp1', 'br2'].map((id): [NomeTabela, Id] => ['mensagem_integrante', id]),
+      ['item_fila', 'rot-r-bpo-lembrete'],
+      ...['fq1', 'fq2', 'fq9'].map((id): [NomeTabela, Id] => ['bpo_item_fila', id]),
+      ['lote_faturamento', 'lf-2026-12'],
+      ['bpo_documento', 'bd-hortifruti'],
+      ...['ch-c5-ad4', 'ch-c1-ad3', 'ch-c3-ad2', 'ch-c2-ad2'].map((id): [NomeTabela, Id] => ['aditivo', id]),
     ],
   },
 }

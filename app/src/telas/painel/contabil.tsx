@@ -32,7 +32,7 @@ import { Carregando, EstadoErro, Quadro, SeloDemonstracao, useConfirmar, usePode
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { brl, brl0, COMPETENCIA, contabilS03, etapasFechamento, fiscalS03, pct, perfilS03, type ContabilS03, type EtapaFechamento, type SaidaSocio } from '@/dados/painel-s03'
+import { brl, COMPETENCIA, contabilS03, etapasFechamento, fiscalS03, pct, perfilS03, type ContabilS03, type EtapaFechamento, type SaidaSocio } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
 import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
@@ -135,8 +135,8 @@ function travasDe(d: ContabilS03) {
   const r = d.dre
   return [
     { id: 'faturamento', rotulo: 'Faturamento zerado', aberta: r.faturamento === 0, detalhe: 'nenhuma receita no período' },
-    { id: 'lucro', rotulo: 'Lucro maior que o faturamento', aberta: r.lucro > r.faturamento, detalhe: `lucro ${brl0(r.lucro)} × faturamento ${brl0(r.faturamento)}` },
-    { id: 'outras', rotulo: '“Outras receitas” altas', aberta: r.faturamento > 0 && r.outrasReceitas / r.faturamento > 0.2, detalhe: `${brl0(r.outrasReceitas)} (${r.faturamento ? pct(r.outrasReceitas / r.faturamento, 0) : '—'} do faturamento)` },
+    { id: 'lucro', rotulo: 'Lucro maior que o faturamento', aberta: r.lucro > r.faturamento, detalhe: `lucro ${brl(r.lucro)} × faturamento ${brl(r.faturamento)}` },
+    { id: 'outras', rotulo: '“Outras receitas” altas', aberta: r.faturamento > 0 && r.outrasReceitas / r.faturamento > 0.2, detalhe: `${brl(r.outrasReceitas)} (${r.faturamento ? pct(r.outrasReceitas / r.faturamento, 0) : '—'} do faturamento)` },
     { id: 'balancete', rotulo: 'Balancete que não fecha', aberta: r.balanceteDiferenca !== 0, detalhe: r.balanceteDiferenca ? `diferença de ${brl(r.balanceteDiferenca)} entre débito e crédito` : 'débito = crédito' },
   ]
 }
@@ -660,12 +660,12 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
               <td key={m.mes} className={cn('py-1.5 pr-2 text-right tabular-nums', m.lucro > 50_000 && 'text-warning-text font-medium')}>
                 <div className="flex items-center justify-end gap-1">
                   {travado(m.mes) && <LockSimpleIcon className="text-muted-foreground size-3" aria-label="trimestre travado depois do REINF" />}
-                  {brl0(m.lucro)}
+                  {brl(m.lucro)}
                 </div>
                 {tamanho === 'XL' && (
                   <div className="text-muted-foreground text-xs font-normal">
-                    pró-labore {brl0(m.proLabore)}
-                    {m.devolucao ? ` · devol. ${brl0(m.devolucao)}` : ''}
+                    pró-labore {brl(m.proLabore)}
+                    {m.devolucao ? ` · devol. ${brl(m.devolucao)}` : ''}
                     {m.suspeita ? ` · ${plural(m.suspeita, 'dúvida', 'dúvidas')}` : ''}
                   </div>
                 )}
@@ -778,7 +778,7 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
         <ul className="text-muted-foreground text-xs">
           {d.imobilizado.map((i, k) => (
             <li key={`${k}-${i.item}`}>
-              Imobilizado: {i.item} · {brl0(i.valor)} · depreciação {i.depreciacao}
+              Imobilizado: {i.item} · {brl(i.valor)} · depreciação {i.depreciacao}
             </li>
           ))}
           <li>Inventário: {perfilS03(cliente).atividade === 'comercio' || perfilS03(cliente).atividade === 'industria' ? semQuebrarCodigo('contagem de 31/12 agendada (CTB-046)') : 'não se aplica'}</li>

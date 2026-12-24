@@ -152,7 +152,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
         <div className="grid grid-cols-2 items-start gap-4 lg:grid-cols-4">
           <Numero valor={capturadas.length} rotulo={semPlural('para conferir')} detalhe={`você pode conferir ${capturadas.filter(({ c }) => !motivoDe(c)).length}`} />
           <Numero valor={lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'conferida' || c.etapa === 'em_lote').length, 0)} rotulo={['conferida, esperando lote', 'conferidas, esperando lote']} />
-          <Numero valor={brl(comCliente)} rotulo={`com o cliente em ${plural(abertos.length, 'lote', 'lotes')}`} />
+          <Numero valor={brl(comCliente, false)} rotulo={`com o cliente em ${plural(abertos.length, 'lote', 'lotes')}`} />
           <Numero valor={vencendoSem.length} rotulo={['vence até amanhã sem aprovação', 'vencem até amanhã sem aprovação']} detalhe={vencendoSem.length ? 'só alerta, nunca execução' : 'nada perto de vencer'} />
         </div>
       </Caixa>

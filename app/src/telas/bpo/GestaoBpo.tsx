@@ -648,7 +648,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0)} rotulo={['lançamento', 'lançamentos']} detalhe={plural(lista.reduce((s, e) => s + glosaDe(e.volume), 0), 'glosado', 'glosados')} />
               <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo={['pagamento preparado', 'pagamentos preparados']} />
-              <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0))} rotulo="honorário BPO no mês" />
+              <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0), false)} rotulo="honorário BPO no mês" />
               <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo={semPlural('acima da faixa')} detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
             </div>
           </Caixa>
@@ -937,17 +937,17 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                   <span className="text-right">margem</span>
                 </div>
                 <ListaRolavel principal>
-                  <ul className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
+                  <ul data-resumo className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
                     {linhas.map(({ e, custoHoras, variaveis, receita, margem }) => (
                       <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem]">
                         <span className="truncate" title={e.nome}>{e.nome}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(receita)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(receita, false)}</span>
                         <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{comMilhar(e.perfil.horas_mes)} h</span>
-                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(custoHoras)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(variaveis)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(custoHoras, false)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(variaveis, false)}</span>
                         <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : pct(margem)}</span>
                         <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
-                          {brl(receita)} · {comMilhar(e.perfil.horas_mes)} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
+                          {brl(receita, false)} · {comMilhar(e.perfil.horas_mes)} h ({brl(custoHoras, false)}) · variáveis {brl(variaveis, false)}
                         </span>
                       </li>
                     ))}

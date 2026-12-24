@@ -210,7 +210,7 @@ export function AssinaturaTela() {
           onFechar={() => setModal(null)}
           titulo={`Adicionar ${modulos.find((m) => m.id === modulo)!.nome}`}
           descricao="Entra na próxima fatura, proporcional aos dias do mês. Aparece no menu na hora para quem tiver permissão."
-          acao="Adicionar por R$ 290/mês"
+          acao="Adicionar por R$ 290,00/mês"
           onAcao={() => {
             setModulos((xs) => xs.map((x) => (x.id === modulo ? { ...x, contratado: true } : x)))
             setModal(null)

@@ -168,7 +168,7 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                 <span className="text-muted-foreground block text-xs">
                   {c.papel}
                   {c.app ? ' · usa o app' : ' · sem app'}
-                  {c.alcadaPagamento ? ` · aprova pagamentos até ${dinheiro(c.alcadaPagamento, 0)}` : ''}
+                  {c.alcadaPagamento ? ` · aprova pagamentos até ${dinheiro(c.alcadaPagamento)}` : ''}
                 </span>
               </span>
               {s ? <Selo tom="atencao">saída avisada</Selo> : ctx.ehSocio && c.nome !== ctx.contato.nome && !ctx.leitura ? (

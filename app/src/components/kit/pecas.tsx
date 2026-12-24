@@ -60,11 +60,15 @@ export function Kpi({ valor, rotulo, detalhe, tamanho = 'grande', tom = 'neutro'
   )
   if (onClick)
     return (
-      <button type="button" aria-pressed={pressionado} onClick={onClick} className={cn('flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lg p-3 text-left transition-colors', pressionado ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60', className)}>
+      <button type="button" data-resumo aria-pressed={pressionado} onClick={onClick} className={cn('flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lg p-3 text-left transition-colors', pressionado ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60', className)}>
         {corpo}
       </button>
     )
-  return <div className={cn('flex min-w-0 flex-col gap-1', className)}>{corpo}</div>
+  return (
+    <div data-resumo className={cn('flex min-w-0 flex-col gap-1', className)}>
+      {corpo}
+    </div>
+  )
 }
 
 /* ---------- Busca ---------- */

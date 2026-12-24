@@ -24,7 +24,8 @@ import { dinheiro, porcento } from '@/lib/numeros'
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
-export const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0).replace('-', '−')
+/** Com os centavos; `false` só em resumo (indicador, gráfico, análise), dentro de `data-resumo`. */
+export const brl = (v: number, centavos = true) => dinheiro(v, centavos ? 2 : 0).replace('-', '−')
 /** Margem em %, com o teto de `porcento`. */
 export const pct = (v: number) => porcento(v, 1)
 /** Com sinal, para ajustes: +1.200 ou −1.200. */
@@ -337,13 +338,13 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
   const max = Math.max(1, ...dados.map((d) => d.h))
   const total = Math.max(1, dados.reduce((s, d) => s + d.h, 0))
   return (
-    <ul className="flex flex-col gap-2">
+    <ul data-resumo className="flex flex-col gap-2">
       {dados.map((d, i) => (
         <li key={`${i}-${d.nome}`} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
           <span className="truncate" title={d.nome}>{d.nome}</span>
-          <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
+          <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h, false)}`} />
           <span className="text-right tabular-nums">
-            {brl(d.h)} <span className="text-muted-foreground text-xs">{porcento(Math.round((d.h / total) * 100))}</span>
+            {brl(d.h, false)} <span className="text-muted-foreground text-xs">{porcento(Math.round((d.h / total) * 100))}</span>
           </span>
         </li>
       ))}

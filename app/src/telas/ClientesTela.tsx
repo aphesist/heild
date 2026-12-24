@@ -21,7 +21,7 @@ import { dinheiro } from '@/lib/numeros'
 
 type Pacote = 'contabil' | 'bpo'
 const rotuloPacote: Record<Pacote, string> = { contabil: 'Contabilidade', bpo: 'BPO financeiro' }
-const brl = (v: number) => dinheiro(v, 0)
+const brl = (v: number) => dinheiro(v)
 const soDigitos = (v: string) => v.replace(/\D/g, '')
 
 /**

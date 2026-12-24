@@ -316,7 +316,7 @@ export const sozinhoFiscal = [
 
 export const perguntasPromocao = [{ id: 'pp1', integrante: 'Fiscal', atividade: 'FIS-021 · Emitir DARF de parcelamento', base: '34 cartões, 96% aprovados sem edição', reversivel: true }]
 
-export const limitesUsuario = { tokensMes: '4 mi por usuário', custoMes: 'R$ 180 por usuário', integrantesPorUsuario: 3, jobsForaHorario: 'só com aprovação', concorrencia: 2 }
+export const limitesUsuario = { tokensMes: '4 mi por usuário', custoMes: 'R$ 180,00 por usuário', integrantesPorUsuario: 3, jobsForaHorario: 'só com aprovação', concorrencia: 2 }
 
 export const modelosIntegrante = [
   { id: 'mi1', nome: 'Vigia do ISS', autor: 'Fernanda Lima', versao: 2, instancias: 3, setores: 'Fiscal, Notas' },
@@ -352,9 +352,9 @@ export const modulosAssinatura = [
 ]
 
 export const planos = [
-  { id: 'essencial', nome: 'Essencial', preco: 'R$ 890/mês', usuarios: 5, clientes: 80, gb: 25, tokens: '10 mi' },
-  { id: 'escritorio', nome: 'Escritório', preco: 'R$ 1.690/mês', usuarios: 12, clientes: 200, gb: 50, tokens: '30 mi' },
-  { id: 'rede', nome: 'Rede', preco: 'R$ 3.400/mês', usuarios: 40, clientes: 600, gb: 200, tokens: '100 mi' },
+  { id: 'essencial', nome: 'Essencial', preco: 'R$ 890,00/mês', usuarios: 5, clientes: 80, gb: 25, tokens: '10 mi' },
+  { id: 'escritorio', nome: 'Escritório', preco: 'R$ 1.690,00/mês', usuarios: 12, clientes: 200, gb: 50, tokens: '30 mi' },
+  { id: 'rede', nome: 'Rede', preco: 'R$ 3.400,00/mês', usuarios: 40, clientes: 600, gb: 200, tokens: '100 mi' },
 ]
 
 export const assinatura = {

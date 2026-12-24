@@ -118,7 +118,7 @@ const { chromium } = require('./lib/navegador.cjs')
   ok(await cart.getByRole('button', { name: /Transmitir em lote/ }).count(), 'S03-A07: transmitir em lote (Administrador)')
   // Só quem está pronto entra: quem tem pré-requisito ou está parado (c2 e c3) fica de fora, com o porquê.
   const textoLote = await cart.innerText()
-  ok(/2 de fora/.test(textoLote) && /aguardando 3 notas sem XML/.test(textoLote) && /receita R\$ 3\.120 abaixo das notas/.test(textoLote), 'S03-A07: cliente parado fica fora do lote e a tabela diz por quê')
+  ok(/2 de fora/.test(textoLote) && /aguardando 3 notas sem XML/.test(textoLote) && /receita R\$ 3\.120,00 abaixo das notas/.test(textoLote), 'S03-A07: cliente parado fica fora do lote e a tabela diz por quê')
 
   // 4. Contábil com cliente
   await ir('#/painel/contabil?cliente=c1')

@@ -17,7 +17,7 @@ export function Caixa({ children, className, ...props }: { children: ReactNode; 
 export function NumeroInteiro({ valor, className }: { valor: ReactNode; className?: string }) {
   const numero = useNumeroInteiro<HTMLSpanElement>(valor)
   return (
-    <span ref={numero} className={cn('font-heading block min-w-0 font-light tabular-nums', className)}>
+    <span ref={numero} data-resumo className={cn('font-heading block min-w-0 font-light tabular-nums', className)}>
       {comMilhar(valor)}
     </span>
   )
@@ -29,7 +29,7 @@ export type PropsNumero = ComRotulo<ValorComLegenda<string | ReactElement>> & { 
 /** Número com rótulo, para faixas de resumo. Contagem pede o par: `rotulo={['divergência', 'divergências']}`. */
 export function Numero({ valor, rotulo, detalhe }: PropsNumero) {
   return (
-    <div className="flex min-w-0 flex-col">
+    <div data-resumo className="flex min-w-0 flex-col">
       <NumeroInteiro valor={valor} className="text-2xl sm:text-3xl" />
       <span className="text-muted-foreground text-xs">{semQuebrarCodigo(legendaDe<string>(valor, rotulo))}</span>
       {detalhe && <span className="text-muted-foreground text-xs">{semQuebrarCodigo(detalhe)}</span>}

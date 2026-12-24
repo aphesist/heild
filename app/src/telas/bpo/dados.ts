@@ -131,7 +131,8 @@ export function agoraBpo() {
 }
 /** O item da fila é desta empresa: pelo id gravado no pedido; o pedido antigo só tem o nome. */
 export const daEmpresaFinal = (item: BpoItemFila, empresa: { id: string; nome: string }) => (item.extras?.cliente_final_id ? item.extras.cliente_final_id === empresa.id : item.cliente_final === empresa.nome)
-export const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0)
+/** Com os centavos; `false` só em resumo (indicador, gráfico, análise), dentro de `data-resumo`. */
+export const brl = (v: number, centavos = true) => dinheiro(v, centavos ? 2 : 0)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])
 export const contaAberta = (c: BpoConta) => c.tipo === 'pagar' && abertas.has(c.etapa)

@@ -111,7 +111,7 @@ export const notasDetalhe = {
   completude: [
     { item: 'Buracos na sequência de saídas', valor: 'nenhum', situacao: 'ok' as Situacao },
     { item: 'Compras sem XML (só no extrato)', valor: '3 · R$ 7.410,00', situacao: 'atencao' as Situacao },
-    { item: 'Receita das notas × declarada', valor: 'R$ 1.284.300 × R$ 1.284.300', situacao: 'ok' as Situacao },
+    { item: 'Receita das notas × declarada', valor: 'R$ 1.284.300,00 × R$ 1.284.300,00', situacao: 'ok' as Situacao },
     { item: 'Notas canceladas fora do prazo', valor: '1', situacao: 'atencao' as Situacao },
   ],
   tributaria: [
@@ -290,7 +290,7 @@ const notasPorCliente: Record<string, Partial<DetalheNotas>> = {
       { tipo: 'Saídas (NFC-e)', qtd: 1290, fonte: 'SEFAZ · autXML', paridade: 1290 },
     ],
     completude: [
-      { item: 'Receita das notas × declarada', valor: 'R$ 34.600 × R$ 31.480', situacao: atencao },
+      { item: 'Receita das notas × declarada', valor: 'R$ 34.600,00 × R$ 31.480,00', situacao: atencao },
       { item: 'Notas canceladas', valor: '2 · aguardando o cliente', situacao: atencao },
     ],
     tributaria: [],

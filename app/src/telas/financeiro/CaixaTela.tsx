@@ -87,8 +87,8 @@ export function CaixaTela() {
             <Campo rotulo="Saídas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-999_999} max={999_999} nome="Saídas" valor={livre.s} onMudar={(v) => setLivre({ ...livre, s: v })} />}</Campo>
           </div>
         )}
-        <p className="text-muted-foreground text-sm">
-          {p.texto} Sobra projetada nos meses à frente: <strong className="text-foreground font-medium">{brl(sobra * 1000)}</strong>.
+        <p data-resumo className="text-muted-foreground text-sm">
+          {p.texto} Sobra projetada nos meses à frente: <strong className="text-foreground font-medium">{brl(sobra * 1000, false)}</strong>.
         </p>
         {pode && preset !== 'base' && (
           <span className="flex flex-wrap items-end gap-2">
@@ -121,7 +121,7 @@ export function CaixaTela() {
                         entradas {comSinal(c.ajuste_entradas)} mil/mês · saídas {comSinal(c.ajuste_saidas)} mil/mês · por {c.autor}
                       </span>
                     </span>
-                    <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(s * 1000)}</span>
+                    <span data-resumo className="shrink-0 whitespace-nowrap tabular-nums">{brl(s * 1000, false)}</span>
                     {pode && (
                       <Button
                         size="icon-sm"

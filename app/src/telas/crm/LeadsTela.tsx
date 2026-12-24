@@ -432,7 +432,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
               icone={<FileTextIcon />}
               titulo="Gerar proposta"
               nivel="preparar · a IA rascunha da qualificação e da tabela; sai sempre por pessoa"
-              onClick={() => onMover('proposta', { valor: l.valor ?? 'R$ 2.400/mês', proxima: 'rascunho aguardando sua revisão', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'proposta'), { nome: `Proposta ${l.nome}.pdf`, tipo: 'proposta', situacao: 'rascunho' }] })}
+              onClick={() => onMover('proposta', { valor: l.valor ?? 'R$ 2.400,00/mês', proxima: 'rascunho aguardando sua revisão', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'proposta'), { nome: `Proposta ${l.nome}.pdf`, tipo: 'proposta', situacao: 'rascunho' }] })}
             />
           )}
           {l.etapa === 'proposta' && <Acao icone={<SignatureIcon />} titulo="Aceite recebido: gerar contrato" nivel="preparar · assinatura por fornecedor externo" onClick={() => onMover('contrato', { proxima: 'assinatura pendente', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'contrato'), { nome: `Contrato de prestação ${l.nome}.pdf`, tipo: 'contrato', situacao: 'rascunho' }] })} />}

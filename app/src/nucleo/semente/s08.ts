@@ -208,7 +208,7 @@ export function sementeS08(foto: Fotografia, add: Add, completo = true) {
       id: `ca-${l.id}`,
       ferramenta: 'pagamento_lote.aprovar',
       argumentos: { lote_id: l.id, cliente_id: l.clienteId, total },
-      resumo_humano: `${l.titulo} (${dinheiro(total, 0)})`,
+      resumo_humano: `${l.titulo} (${dinheiro(total)})`,
       pedido_por_tipo: 'usuario',
       pedido_por_id: 'u8',
       pode_aprovar: podem,

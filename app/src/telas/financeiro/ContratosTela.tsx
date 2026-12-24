@@ -122,7 +122,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Numero valor={brl(receita)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${plural(fin.contratos.length, 'contrato', 'contratos')} de exemplo + ${agregado.clientes} da carteira` : undefined} />
+          <Numero valor={brl(receita, false)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${plural(fin.contratos.length, 'contrato', 'contratos')} de exemplo + ${agregado.clientes} da carteira` : undefined} />
           <Numero valor={fin.contratos.length + agregado.clientes} rotulo={['cliente com contrato estruturado', 'clientes com contrato estruturado']} detalhe={`${fin.semContrato.length + agregado.semContrato} sem contrato: honorário não informado`} />
           <Numero valor={estouradas.length} rotulo={['passou da faixa contratada', 'passaram da faixa contratada']} detalhe="notas, funcionários ou lançamentos" />
           <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={[`reajuste em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`, `reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`]} detalhe={plural(comunicados.length, 'carta já enviada', 'cartas já enviadas')} />

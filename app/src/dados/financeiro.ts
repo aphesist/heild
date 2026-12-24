@@ -322,7 +322,7 @@ const faturasBase: Fatura[] = [
     forma: 'boleto',
     situacao: 'a_vencer',
     nfse: 'emitida',
-    historico: [{ quando: '01/11 06:10', texto: 'Cobrança gerada: contabilidade R$ 1.100 + folha R$ 800 (a parcela do acordo vai à parte)' }],
+    historico: [{ quando: '01/11 06:10', texto: 'Cobrança gerada: contabilidade R$ 1.100,00 + folha R$ 800,00 (a parcela do acordo vai à parte)' }],
   },
   {
     id: 'f1',
@@ -382,7 +382,7 @@ const faturasBase: Fatura[] = [
     situacao: 'em_acordo',
     nfse: 'emitida',
     diasAtraso: 29,
-    etapaRegua: 'acordo: 2 parcelas de R$ 475, a 1ª paga em 11/11',
+    etapaRegua: 'acordo: 2 parcelas de R$ 475,00, a 1ª paga em 11/11',
     historico: [
       { quando: '20/10', texto: 'Vencida sem pagamento' },
       { quando: '30/10', texto: 'D+10: cobrança firme enviada' },
@@ -574,8 +574,8 @@ export const regrasPropostas = [
 ]
 
 export const divergencias = [
-  { id: 'dv1', texto: 'R$ 1.480 de um pagador desconhecido (PIX REC 12.345.678)', sugestao: 'Metalúrgica Andrade (fatura f1) ou Transportes Rota Sul (f2)?', conta: 'Inter PJ' },
-  { id: 'dv2', texto: 'Padaria Pão Quente pagou R$ 2.019,40 por uma fatura de R$ 1.900', sugestao: 'juros e multa de 6 dias: baixar a diferença como receita financeira', conta: 'Inter PJ' },
+  { id: 'dv1', texto: 'R$ 1.480,00 de um pagador desconhecido (PIX REC 12.345.678)', sugestao: 'Metalúrgica Andrade (fatura f1) ou Transportes Rota Sul (f2)?', conta: 'Inter PJ' },
+  { id: 'dv2', texto: 'Padaria Pão Quente pagou R$ 2.019,40 por uma fatura de R$ 1.900,00', sugestao: 'juros e multa de 6 dias: baixar a diferença como receita financeira', conta: 'Inter PJ' },
 ]
 
 export const consentimentosOpenFinance = [
@@ -603,8 +603,8 @@ export const planoContas = [
 export const limiteAprovacao = { administrador: Infinity, gestor: 5_000 } as const
 
 export const alcadas = [
-  { ate: 'R$ 5.000', quem: 'Gestor com o setor Financeiro' },
-  { ate: 'R$ 10.000', quem: 'Administrador' },
+  { ate: 'R$ 5.000,00', quem: 'Gestor com o setor Financeiro' },
+  { ate: 'R$ 10.000,00', quem: 'Administrador' },
   { ate: 'acima', quem: 'Administrador + segundo sócio' },
 ]
 
@@ -659,7 +659,7 @@ export const socios = [
 ]
 
 export const comissoes = [
-  { pessoa: 'Bruno Costa', base: 'receita nova recebida: R$ 3.900 (Clínica Sorriso)', regra: '50% do 1º honorário', valor: 1_950 },
+  { pessoa: 'Bruno Costa', base: 'receita nova recebida: R$ 3.900,00 (Clínica Sorriso)', regra: '50% do 1º honorário', valor: 1_950 },
   { pessoa: 'Sindicato da Indústria', base: 'indicação da Metalúrgica Andrade', regra: '5% ao mês por 12 meses', valor: 375 },
   { pessoa: 'Equipe (PLR)', base: 'provisão do 2º semestre: retenção 98%, captura 91%', regra: '1/6 do PLR previsto', valor: 2_400 },
 ]

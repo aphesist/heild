@@ -57,7 +57,7 @@ export function cenarioFinanceiro(foto: Fotografia, base: Fotografia, c: Cenario
     const itens: ItemContrato[] = SERVICOS.slice(0, i % 10 === 0 ? 8 : 1 + (i % 4)).map((s, k) =>
       add('item_contrato', { id: `${id}-i${k}`, contrato_id: id, servico: s, descricao: texto(c, `${servicos[s].rotulo} mensal`, k), setor_id: servicos[s].setor, valor: valor(c, i + k, 850), tipo_cobranca: k % 2 ? 'por_faixa' : 'fixo', faixa: opcional(c, k % 2 ? 'até 150 notas por mês' : null), vigente_de: '2026-01', vigente_ate: null, ordem: k + 1 }),
     )
-    if (i % 6 === 1) add('aditivo', { id: `cn-ad${i}`, contrato_id: id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: '2027-01', resumo: 'Reajuste anual pelo IPCA (4,62%)', diff: [{ campo: 'Honorário', antes: 'R$ 2.900', depois: 'R$ 3.034' }], versao_para: 5, comunicado_em: `${HOJE}T09:00:00-03:00` })
+    if (i % 6 === 1) add('aditivo', { id: `cn-ad${i}`, contrato_id: id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: '2027-01', resumo: 'Reajuste anual pelo IPCA (4,62%)', diff: [{ campo: 'Honorário', antes: 'R$ 2.900,00', depois: 'R$ 3.034,00' }], versao_para: 5, comunicado_em: `${HOJE}T09:00:00-03:00` })
 
     for (const comp of ['2026-11', '2026-10'] as const) {
       // A ordem mistura todas as situações; outubro é quase todo pago, como num escritório de verdade.

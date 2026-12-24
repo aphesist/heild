@@ -8,7 +8,7 @@ import { Carregando, EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CampoArea, CampoEscolha, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { baseLegal, brl0, cenariosReforma, consultoriaS03, HOJE, ddmm, pct, perfilS03, type PerguntaS03 } from '@/dados/painel-s03'
+import { baseLegal, brl, cenariosReforma, consultoriaS03, HOJE, ddmm, pct, perfilS03, type PerguntaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
 import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
@@ -433,7 +433,7 @@ function PlanejamentoBloco({ cliente }: { cliente: Cliente }) {
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <SeloFase fase={4} />
-        <span className="text-muted-foreground text-xs">Receita {brl0(perfil.receitaMensal * 12)}/ano · folha {brl0(perfil.folhaMensal * 13)}/ano (escrituração e folha)</span>
+        <span className="text-muted-foreground text-xs">Receita {brl(perfil.receitaMensal * 12)}/ano · folha {brl(perfil.folhaMensal * 13)}/ano (escrituração e folha)</span>
       </div>
       <Tabela colunas={[{ rotulo: 'Regime' }, { rotulo: 'Imposto no ano', direita: true }, { rotulo: 'Origem do número' }]} minimo={460}>
         {k.regimes.map((r) => (
@@ -442,18 +442,18 @@ function PlanejamentoBloco({ cliente }: { cliente: Cliente }) {
               {r.regime}
               {r.regime === atual && <span className="text-muted-foreground text-xs"> · atual</span>}
             </td>
-            <td className="py-1.5 pr-2 text-right tabular-nums">{r.aplicavel ? brl0(r.imposto) : '—'}</td>
+            <td className="py-1.5 pr-2 text-right tabular-nums">{r.aplicavel ? brl(r.imposto) : '—'}</td>
             <td className="text-muted-foreground py-1.5 text-xs">{r.observacao}</td>
           </tr>
         ))}
       </Tabela>
-      {melhor && melhor.regime !== atual && <p className="text-sm">Indicação (M3 números, M1 regra): avaliar {melhor.regime}, economia estimada de {brl0((k.regimes.find((r) => r.regime === atual)?.imposto ?? 0) - melhor.imposto)} no ano.</p>}
+      {melhor && melhor.regime !== atual && <p className="text-sm">Indicação (M3 números, M1 regra): avaliar {melhor.regime}, economia estimada de {brl((k.regimes.find((r) => r.regime === atual)?.imposto ?? 0) - melhor.imposto)} no ano.</p>}
       {pend && <CartaoPendente id={pend} />}
       {estado.estudos.planejamento === 'enviado' ? (
         <Rotulo tom="ok">comparativo enviado ao cliente</Rotulo>
       ) : (
         !pend && (
-          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:planejamento', texto: `Comparativo de regimes de ${cliente.nome} pronto, com a origem de cada número. Aprova o envio?`, resumo: `Enviar comparativo de regimes · ${cliente.nome}`, argumentos: k.regimes.filter((r) => r.aplicavel).map((r) => ({ rotulo: r.regime, valor: brl0(r.imposto) })), dados: { estudo: 'planejamento', titulo: 'Comparativo de regimes 2027' } })}>
+          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:planejamento', texto: `Comparativo de regimes de ${cliente.nome} pronto, com a origem de cada número. Aprova o envio?`, resumo: `Enviar comparativo de regimes · ${cliente.nome}`, argumentos: k.regimes.filter((r) => r.aplicavel).map((r) => ({ rotulo: r.regime, valor: brl(r.imposto) })), dados: { estudo: 'planejamento', titulo: 'Comparativo de regimes 2027' } })}>
             Enviar comparativo
           </BotaoNivel>
         )
@@ -497,8 +497,8 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
             <td className="py-1 pr-2 tabular-nums">{c.ano}</td>
             <td className="py-1 pr-2 tabular-nums">{porcento(c.cbs * 100)}</td>
             <td className="py-1 pr-2 tabular-nums">{porcento(c.ibs * 100)}</td>
-            <td className={cn('py-1 pr-2 text-right tabular-nums', c.carga > c.atual && 'text-warning-text')}>{brl0(c.carga)}</td>
-            <td className="text-muted-foreground py-1 pr-2 text-right tabular-nums">{brl0(c.atual)}</td>
+            <td className={cn('py-1 pr-2 text-right tabular-nums', c.carga > c.atual && 'text-warning-text')}>{brl(c.carga)}</td>
+            <td className="text-muted-foreground py-1 pr-2 text-right tabular-nums">{brl(c.atual)}</td>
             <td className="py-1 text-right">
               <BotaoNivel compacto nivel="executar" ferramenta="consultoria.simular" setor="consultor" variante="ghost" className="h-6 px-2 text-xs" onClick={() => simular(c.ano)}>
                 Calculadora
@@ -511,12 +511,12 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       {erro && <EstadoErro className="py-2" descricao={erro} onTentar={() => simular(ano)} />}
       {oficial && !carregando && (
         <p className="flex flex-wrap items-center gap-2 text-xs">
-          {ano}: CBS + IBS pela calculadora {brl0(oficial.total)} × nosso cálculo {brl0(novoSo)} · divergência {pct(novoSo ? Math.abs(oficial.total - novoSo) / novoSo : 0)} <SeloDemonstracao fonte={oficial.fonte} />
+          {ano}: CBS + IBS pela calculadora {brl(oficial.total)} × nosso cálculo {brl(novoSo)} · divergência {pct(novoSo ? Math.abs(oficial.total - novoSo) / novoSo : 0)} <SeloDemonstracao fonte={oficial.fonte} />
         </p>
       )}
       {pend && <CartaoPendente id={pend} />}
       {estado.estudos.reforma !== 'enviado' && !pend && (
-        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${porcento(Number(margem) * 100)}. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl0(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl0(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
+        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${porcento(Number(margem) * 100)}. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
           Gerar relatório
         </BotaoNivel>
       )}
@@ -536,7 +536,7 @@ function RecuperacaoBloco({ cliente }: { cliente: Cliente }) {
           <span className="min-w-0 flex-1">
             <TextoLinha>{c.oportunidade}</TextoLinha>
             <span className="text-muted-foreground block text-xs">
-              até {brl0(c.valor)} (5 anos) · {c.etapa}
+              até {brl(c.valor)} (5 anos) · {c.etapa}
             </span>
           </span>
           <SeloFase fase={4} />

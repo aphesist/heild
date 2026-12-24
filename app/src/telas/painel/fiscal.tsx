@@ -31,7 +31,7 @@ import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode, ValorE
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, GavetaFormulario, Passos } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { brl, brl0, COMPETENCIA, ddmm, diasAte, fiscalS03, HOJE, pct, perfilS03, somarDias, type DeclaracaoS03, type GuiaS03 } from '@/dados/painel-s03'
+import { brl, COMPETENCIA, ddmm, diasAte, fiscalS03, HOJE, pct, perfilS03, somarDias, type DeclaracaoS03, type GuiaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
 import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
@@ -147,7 +147,7 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
           ))}
           <tr>
             <td colSpan={4} className="text-muted-foreground py-1.5 text-xs">
-              Alíquota efetiva = (RBT12 {brl0(s.rbt12)} × {pct(s.aliquota.nominal)} − {brl0(s.aliquota.deduzir)}) ÷ RBT12 · LC 123/2006, art. 18
+              Alíquota efetiva = (RBT12 {brl(s.rbt12)} × {pct(s.aliquota.nominal)} − {brl(s.aliquota.deduzir)}) ÷ RBT12 · LC 123/2006, art. 18
             </td>
           </tr>
         </Tabela>
@@ -991,7 +991,7 @@ function CreditosBloco({ cliente }: { cliente: Cliente }) {
           <span className="min-w-0 flex-1">
             <span className="block">{c.tributo}</span>
             <span className="text-muted-foreground block text-xs">
-              estimado {brl0(c.valor)} · {c.origem}
+              estimado {brl(c.valor)} · {c.origem}
             </span>
           </span>
           <SeloFase fase={c.fase} />

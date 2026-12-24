@@ -17,7 +17,7 @@ import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { porcento, variacao } from '@/lib/numeros'
 
-const sinal = (v: number) => (v < 0 ? `−${brl(-v)}` : brl(v))
+const sinal = (v: number) => (v < 0 ? `−${brl(-v, false)}` : brl(v, false))
 
 /**
  * S07-T07 · Financeiro › Resultado (FIN-006, 007, 008, 012; GES-010, 011):
@@ -94,9 +94,9 @@ export function ResultadoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(semContratos ? 0 : indicadores.mrr)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `${variacao(indicadores.mrrVar)} no mês`} />
+          <Numero valor={brl(semContratos ? 0 : indicadores.mrr, false)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `${variacao(indicadores.mrrVar)} no mês`} />
           <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo={['cliente', 'clientes']} detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
-          <Numero valor={semContratos ? '—' : brl(indicadores.ticket)} rotulo="ticket médio" />
+          <Numero valor={semContratos ? '—' : brl(indicadores.ticket, false)} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
           <Numero valor={tot.receita ? porcento(Math.round((resultadoMes / tot.receita) * 1000) / 10) : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
         </div>
@@ -107,7 +107,7 @@ export function ResultadoTela() {
           Que setor dá resultado?
         </Pergunta>
         <AreaRolagem eixo="x" className="-mx-1 px-1">
-          <table className="w-full min-w-[640px] text-sm">
+          <table data-resumo className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-muted-foreground text-left text-xs">
                 <th className="py-2 font-normal">Centro de custo</th>
@@ -124,10 +124,10 @@ export function ResultadoTela() {
               {linhas.map((l, i) => (
                 <tr key={`${i}-${l.centro}`}>
                   <td className="py-2">{l.centro}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita)}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal)}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.operacao)}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(l.rateio))}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.operacao, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(l.rateio), false)}</td>
                   <td className={cn('py-2 pl-3 text-right whitespace-nowrap tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.receita ? porcento(Math.round((l.resultado / l.receita) * 100)) : '—'}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{comMilhar(l.horas)} h</td>
@@ -135,10 +135,10 @@ export function ResultadoTela() {
               ))}
               <tr className="font-medium">
                 <td className="py-2">Total</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita)}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal)}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.operacao)}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(tot.rateio))}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.operacao, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(tot.rateio), false)}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{sinal(Math.round(tot.resultado))}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.receita ? porcento(Math.round((tot.resultado / tot.receita) * 100)) : '—'}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{comMilhar(tot.horas)} h</td>
@@ -197,14 +197,14 @@ export function ResultadoTela() {
                 <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
               )}
               {verOrcamento && !semContratos && (
-                <ul className="flex flex-col gap-2 text-sm">
+                <ul data-resumo className="flex flex-col gap-2 text-sm">
                   {orcamento.map((o, i) => {
                     const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
                     return (
                       <li key={`${i}-${o.nome}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
                         <span>{o.nome}</span>
-                        <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado)}<span className="sm:hidden"> orçado</span></span>
-                        <span className="text-right tabular-nums">{brl(o.realizado)}</span>
+                        <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado, false)}<span className="sm:hidden"> orçado</span></span>
+                        <span className="text-right tabular-nums">{brl(o.realizado, false)}</span>
                         <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{variacao(pct)}</span>
                       </li>
                     )
@@ -305,7 +305,7 @@ export function ResultadoTela() {
                       return (
                         <li key={c.id} className="flex justify-between gap-3">
                           <span className="min-w-0 truncate" title={c.nome}>{c.nome}</span>
-                          <span className={cn('shrink-0 whitespace-nowrap tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
+                          <span data-resumo className={cn('shrink-0 whitespace-nowrap tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
                         </li>
                       )
                     })}

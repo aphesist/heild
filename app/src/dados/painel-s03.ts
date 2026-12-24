@@ -45,7 +45,6 @@ export function sorteio(seed: string) {
 }
 
 export const brl = (v: number) => dinheiro(v)
-export const brl0 = (v: number) => dinheiro(v, 0)
 export const pct = (v: number, casas = 1) => porcento(v * 100, casas, casas)
 export const ddmm = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '—')
 export const ddmmaaaa = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
@@ -318,7 +317,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
         { rotulo: p.atividade === 'comercio' ? 'Revenda de mercadorias' : p.atividade === 'industria' ? 'Venda de produção própria' : 'Prestação de serviços', anexo: `Anexo ${anexo}`, receita: receitaMes - parteST, origem: `${plural(s.entre(40, 380), 'nota', 'notas')} de saída (captura)` },
         ...(parteST ? [{ rotulo: 'Revenda com ICMS-ST', anexo: 'Anexo I (sem ICMS)', receita: parteST, origem: 'CFOP 5405 nas notas' }] : []),
       ],
-      parado: p.id === 'c2' ? 'receita R$ 3.120 abaixo das notas, aguardando o cliente' : p.id === 'c3' ? 'aguardando 3 notas sem XML' : undefined,
+      parado: p.id === 'c2' ? 'receita R$ 3.120,00 abaixo das notas, aguardando o cliente' : p.id === 'c3' ? 'aguardando 3 notas sem XML' : undefined,
     }
   }
   let mei: FiscalS03['mei']
@@ -466,7 +465,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
     resumoMes:
       p.tipo === 'pf'
         ? `Oi! Resumo de outubro: carnê-leão de ${brl(guias[0]?.valor ?? 0)} vence em 30/11 e a 7ª quota do IRPF em 28/11. Os recibos de outubro já estão aqui.`
-        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl0(rec)}, ${plural(guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length, 'guia gerada, que soma', 'guias geradas, que somam')} ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
+        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl(rec)}, ${plural(guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length, 'guia gerada, que soma', 'guias geradas, que somam')} ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
     trimestresReinf,
     pf,
     creditos,
@@ -720,10 +719,10 @@ function consultoriaS03Base(p: PerfilS03): ConsultoriaS03 {
   ]
   const rbt12 = p.receitaMensal * 12
   const vigilancia: ConsultoriaS03['vigilancia'] = [
-    { id: id('v1'), aviso: 'LC 214/2025: CBS de 2027 confirmada', numeros: `carga estimada sobe ${pct(s.entre(4, 16) / 1000)} sobre ${brl0(p.receitaMensal)}/mês`, regra: 'LC 214/2025, arts. 343 a 346', nivel: 'atencao' },
-    ...(p.tipo === 'simples' ? [{ id: id('v2'), aviso: rbt12 > 3_600_000 * 0.8 ? 'Perto do sublimite estadual' : 'Sublimite com folga', numeros: `RBT12 ${brl0(rbt12)} de ${brl0(3_600_000)}`, regra: 'LC 123/2006, art. 19', nivel: (rbt12 > 3_600_000 * 0.8 ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
+    { id: id('v1'), aviso: 'LC 214/2025: CBS de 2027 confirmada', numeros: `carga estimada sobe ${pct(s.entre(4, 16) / 1000)} sobre ${brl(p.receitaMensal)}/mês`, regra: 'LC 214/2025, arts. 343 a 346', nivel: 'atencao' },
+    ...(p.tipo === 'simples' ? [{ id: id('v2'), aviso: rbt12 > 3_600_000 * 0.8 ? 'Perto do sublimite estadual' : 'Sublimite com folga', numeros: `RBT12 ${brl(rbt12)} de ${brl(3_600_000)}`, regra: 'LC 123/2006, art. 19', nivel: (rbt12 > 3_600_000 * 0.8 ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
     ...(p.tipo !== 'pf' && p.tipo !== 'mei' && p.socios.length ? [{ id: id('v3'), aviso: 'Retenção de 10% sobre lucros acima de R$ 50 mil/mês', numeros: p.id === 'c1' || p.id === 'c5' ? 'há sócio recebendo acima de R$ 50 mil no mês' : 'nenhum sócio acima do limite', regra: 'Lei 15.270/2025', nivel: (p.id === 'c1' || p.id === 'c5' ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
-    ...(p.tipo === 'mei' ? [{ id: id('v4'), aviso: 'Limite anual do MEI', numeros: `${brl0(p.receitaMensal * 10.4)} de ${brl0(81_000)} no ano`, regra: 'LC 123/2006, art. 18-A, § 1º', nivel: 'atencao' as const }] : []),
+    ...(p.tipo === 'mei' ? [{ id: id('v4'), aviso: 'Limite anual do MEI', numeros: `${brl(p.receitaMensal * 10.4)} de ${brl(81_000)} no ano`, regra: 'LC 123/2006, art. 18-A, § 1º', nivel: 'atencao' as const }] : []),
   ]
   const segundaOpiniao = p.tipo === 'pf' || p.tipo === 'mei' ? [] : [
     { id: id('so1'), tarefa: p.tipo === 'simples' ? 'FIS-009 · PGDAS-D 10/2026' : 'FIS-019 · DCTFWeb 10/2026', resultado: (p.id === 'c1' ? 'divergência' : 'confere') as 'confere' | 'divergência', nota: p.id === 'c1' ? 'A contribuição declarada difere do eSocial em R$ 1.214,30; a DCTFWeb não deve sair antes do ajuste.' : 'Apuração confere com as notas e a folha.', citacao: p.id === 'c1' ? 'IN RFB 2.005/2021, art. 19' : '—' },

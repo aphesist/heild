@@ -114,10 +114,10 @@ export function VisaoFinTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(mrr)} rotulo="receita recorrente (MRR)" detalhe={plural(fin.contratos.length + agregado.clientes, 'contrato', 'contratos')} />
+          <Numero valor={brl(mrr, false)} rotulo="receita recorrente (MRR)" detalhe={plural(fin.contratos.length + agregado.clientes, 'contrato', 'contratos')} />
           <Numero valor={churn} rotulo="churn no mês" detalhe={plural(encerrados, 'saída', 'saídas')} />
           <Numero valor={porcento(inadimplencia, 1, 1)} rotulo="inadimplência" detalhe={plural(vencidas.length, 'fatura vencida', 'faturas vencidas')} />
-          <Numero valor={brl(caixaHoje)} rotulo="caixa hoje" detalhe={fin.contasBancarias.map((b) => b.banco).filter((v, i, a) => a.indexOf(v) === i).join(' e ')} />
+          <Numero valor={brl(caixaHoje, false)} rotulo="caixa hoje" detalhe={fin.contasBancarias.map((b) => b.banco).filter((v, i, a) => a.indexOf(v) === i).join(' e ')} />
           <Numero valor={brl(fechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora" detalhe={fechado ? `fechamento de ${rotuloCompetencia(fechado.competencia)}` : 'proposto'} />
         </div>
       </Caixa>

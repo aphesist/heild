@@ -3,7 +3,8 @@
 import { gruposDeNota, linhasDoContrato, notaDoGrupo, PROXIMA_COMPETENCIA, servicos as tabServicos } from '@/telas/financeiro/dominio'
 import type { Fotografia, Tabelas } from '../modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato, LinhaCobranca, PassoRegua, PoliticaFinanceira, ServicoContrato } from '../modelo/financeiro'
-import { comMilhar, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
+import { plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 
@@ -115,7 +116,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     itensDe[m.id] = m.itens.map(([servico, descricao, valor, faixa], k) =>
       add('item_contrato', { id: `${m.id}-i${k + 1}`, contrato_id: m.id, servico, descricao, setor_id: tabServicos[servico].setor, valor, tipo_cobranca: faixa ? 'por_faixa' : 'fixo', faixa: faixa ?? null, vigente_de: m.desde, vigente_ate: null, ordem: k + 1 }),
     )
-    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: `R$ ${comMilhar(m.itens.reduce((s, i) => s + i[2], 0))}` }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
+    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: dinheiro(m.itens.reduce((s, i) => s + i[2], 0)) }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
   }
 
   // Contas bancárias do escritório (titular: escritório).
@@ -261,7 +262,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
       { cliente_id: 'c6', motivo: 'só avulso (IRPF retificadora): sai em cobrança própria' },
       { cliente_id: 'c4', motivo: 'NFS-e de novembro rejeitada: corrigir o código do serviço antes' },
     ],
-    mudancas: ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450) em cobrança própria'],
+    mudancas: ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450,00) em cobrança própria'],
     cartao_id: 'fik1',
     agregado: { clientes: 134, valor: +(203_120 - demoTotal).toFixed(2) },
   })

@@ -79,7 +79,7 @@ const casos = {
     const visao = await cart.innerText()
     ok(/1 cliente pronto/.test(visao) && /2 de fora/.test(visao) && /\(1\)/.test(await doLote().innerText()), 'Fiscal: a demonstração abre com 1 pronto e 2 de fora')
     ok((await tabela('evento')).some((e) => /Aprovou a conferência fiscal de 10\/2026 · Café Central/.test(e.texto) && e.ator_nome && e.criado_em), 'Fiscal: o histórico diz quem conferiu o Café Central, e quando')
-    ok(/aguardando 3 notas sem XML/.test(await linha('Loja Bela Vista').innerText()) && /receita R\$ 3\.120 abaixo das notas/.test(await linha('Padaria').innerText()), 'Fiscal: cada um dos dois de fora diz o seu motivo')
+    ok(/aguardando 3 notas sem XML/.test(await linha('Loja Bela Vista').innerText()) && /receita R\$ 3\.120,00 abaixo das notas/.test(await linha('Padaria').innerText()), 'Fiscal: cada um dos dois de fora diz o seu motivo')
     await ir('#/painel/fiscal?cliente=c7')
     await p.locator('[data-desfazer="botao/fiscal/conferencia"]').first().click()
     await espera()

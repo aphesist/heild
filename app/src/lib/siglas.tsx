@@ -29,7 +29,13 @@ const partir = (texto: string): ReactNode =>
 export function semQuebrarCodigo(no: ReactNode): ReactNode {
   if (typeof no === 'string') return partir(no)
   if (!Array.isArray(no) || !no.some((f) => typeof f === 'string' && temCodigo(f))) return no
-  return Children.map(no, (f) => (typeof f === 'string' ? partir(f) : f))
+  // `{n} NFS-e` chega em dois pedaços: juntos, o número fica no texto da frase, e não solto ao lado de um elemento.
+  const juntos = no.reduce<ReactNode[]>((xs, f) => {
+    const antes = xs.at(-1)
+    if ((typeof f === 'string' || typeof f === 'number') && typeof antes === 'string') return [...xs.slice(0, -1), antes + f]
+    return [...xs, typeof f === 'number' ? String(f) : f]
+  }, [])
+  return Children.map(juntos, (f) => (typeof f === 'string' ? partir(f) : f))
 }
 
 /**

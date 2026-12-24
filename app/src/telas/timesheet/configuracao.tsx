@@ -768,7 +768,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             {(id) => <CampoNumero id={id} tipo="horas" min={1} max={99_999} nome="Horas" valor={horas} onMudar={setHoras} className="w-32" />}
           </Campo>
           <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
-            {brl(total)} ÷ {comMilhar(horas)} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
+            {brl(total)} ÷ {comMilhar(horas)} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500,00 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
           </p>
         </>
       ) : (

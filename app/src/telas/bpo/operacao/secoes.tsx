@@ -251,9 +251,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
         Contas a receber e cobrança
       </TituloBloco>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0))} rotulo="a receber" detalhe={plural(abertas.length, 'título', 'títulos')} />
-        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0))} rotulo="em atraso" detalhe={plural(atrasadas.length, 'título', 'títulos')} />
-        <Numero valor={brl(recebidas.reduce((s, c) => s + c.valor, 0))} rotulo="recebido no mês" detalhe="baixa no extrato" />
+        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0), false)} rotulo="a receber" detalhe={plural(abertas.length, 'título', 'títulos')} />
+        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0), false)} rotulo="em atraso" detalhe={plural(atrasadas.length, 'título', 'títulos')} />
+        <Numero valor={brl(recebidas.reduce((s, c) => s + c.valor, 0), false)} rotulo="recebido no mês" detalhe="baixa no extrato" />
       </div>
       {lista.length === 0 ? (
         <EstadoVazio compacto titulo="Nenhum título a receber" descricao={`Os títulos vêm do ${e.erp.provedor} na sincronização.`} />

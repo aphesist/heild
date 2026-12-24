@@ -27,7 +27,7 @@ import { dinheiro } from '@/lib/numeros'
  *   BPO; reabrir só o Administrador, com motivo (10, 3.10).
  */
 
-const brl = (v: number) => dinheiro(v, 0)
+const brl = (v: number) => dinheiro(v)
 const regras = <K extends 'bpo_documento'>(r: RegrasEntidade<K>) => r
 
 /** O "hoje" da demonstração do BPO (DECISOES, S08): registros da operação levam o dia 18/11 com a hora do relógio. */
