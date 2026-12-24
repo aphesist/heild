@@ -567,6 +567,7 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 | 5 | Linha com nome de total que sumia sem aviso | Contada e dita; "o saldo não confere" vale para o extrato inteiro |
 | 6 | `atestado de capacidade tecnica.pdf` fechava como folha | Atestado de capacidade, regularidade, conclusão, visita, conformidade ou idoneidade não é de pessoal |
 | 6 | Extrato do banco com marca-d'água grande era tratado como digitalização, e saía todo marcado | Vale como OCR só o texto invisível ou coberto pela imagem. O escrito à vista por cima dela é do banco |
+| — | Pedido da coordenação com o #88: `servico_avulso.autorizar` conferir o sócio | Autorizar e recusar são só do sócio, como na tela. O pedido ligado ao avulso começa no mesmo comando |
 | — | Achado nesta rodada: duas varreduras da mesma pasta ao mesmo tempo (a do relógio e a pedida por alguém) batiam na chave única, e uma das duas falhava. Aparecia como teste intermitente | A segunda espera a página da primeira |
 
 **Certas sem marca, por formato** (60 meses de 30 lançamentos em cada casa; em por cento). As colunas são o que vem no fim da descrição:
@@ -581,10 +582,10 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 | Sem saldo nenhum, valor só com o menos | 52 | 0 |
 
 - Sem o D/C, o valor que só traz o menos deixa o crédito sem sinal, e o dia com dois créditos não prova nenhum. É o mesmo número do `36668fcc`. Com o número curto e o saldo no fim do dia, o `36668fcc` só deixava 13 a 14.
-- Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00 com o ponto perdido. Vai todo para conferência, também como no `36668fcc`.
+- Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00 com o ponto perdido. Vai todo para conferência, também como no `36668fcc`. Pela mesma razão, `BOLETO 16030 4,16` pode ser 160.304,16: o valor abaixo de dez reais depois de um documento de quatro ou cinco algarismos também vai.
 - O teste guarda um piso por formato (`PISOS`, em `test_extrato_gerador.py`).
 
-**Danos combinados, medido:** nenhum valor errado sem marca, nenhuma linha sumida sem aviso e nenhum saldo final errado em 3,2 milhões de linhas lidas, em texto nativo e em imagem, num sorteio que não foi usado para acertar a regra. Até três linhas por extrato levam de um a três danos cada: espaço no meio, letra no lugar de algarismo (parecida ou não), outro separador, sem o ponto, D/C colado, valor zerado. Os sorteios anteriores, usados para acertar, começaram em 121 erros por 62 mil linhas no `ef3be91b`. O teste roda 4.800 extratos desses a cada vez.
+**Danos combinados, medido:** nenhum valor errado sem marca, nenhuma linha sumida sem aviso e nenhum saldo final errado em 3,2 milhões de linhas lidas, em texto nativo e em imagem, num sorteio que não foi usado para acertar a regra. Até três linhas por extrato levam de um a três danos cada: espaço no meio, letra no lugar de algarismo (parecida ou não), outro separador, sem o ponto, D/C colado, valor zerado. Os sorteios anteriores, usados para acertar, começaram em 121 erros por 62 mil linhas no `ef3be91b`. A linha enorme com dinheiro (mais de mil letras) sumia sem ser contada, e agora conta. O teste roda 4.800 extratos desses a cada vez.
 
 **O custo do limiar fraco.** Dos 50 comuns da revisão, o leitor confirmava 28 sozinho e confirma **13**; os outros 15 esperam a equipe dizer o tipo antes de chegar a quem tem acesso parcial. Nos cinco conjuntos juntos (297 comuns), eram 145 e ficaram 54. Dos 268 de pessoal, nenhum é confirmado. O que mais passa a esperar: extrato de banco (cita salário, vale ou nome de gente), contrato com CPF dos sócios, recibo e nota para pessoa física, balancete e DRE com a linha de salários.
 
@@ -610,7 +611,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | --- | --- | --- |
 | Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 189 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.241 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.382 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 No CI, os três últimos rodam no trabalho `leitor`, ao lado do `verificar`, em todo PR para o `backend`, sem filtro de arquivo: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com os dois verdes.**
@@ -678,6 +679,10 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **Sincronização:** a leitura em fila e a mudança que confirma fora de ordem são da BE-SYNC; o corte das entregas de documento de pessoal vale nas duas.
   - **Cartão:** o resumo traz o que a E2 diz do documento e, sem documento, a frase da ação da BE-E4A.
   - A migração da E2 passou a `20261223220000`.
+- **BE-E4A (#87) e fundação (#88).** Quinta e sexta junções, sobre o `136d453d` e o `29cab568`:
+  - **O que o cliente faz andar:** fica a regra da fundação (só a tarefa que espera por ele, nunca a arquivada), com uma exceção: o pedido do avulso que o sócio aceita no mesmo comando (`servidor/src/executor/cliente.ts`).
+  - **Registro que nasce no mesmo pedido:** a conferência é uma só, a da fundação, e continua exigindo que o documento ligado seja da vista dele.
+  - **Roteiro `app-conta-do-cliente`:** a lista do que falta ganhou `documentos.criar NEGADO`, a declaração que a demonstração gera no lugar do escritório. A porta genérica só aceita do cliente o documento que ele enviou.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
