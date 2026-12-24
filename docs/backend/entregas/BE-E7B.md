@@ -700,9 +700,10 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - M12: a contestação que o cliente vê é a que ele fez.
 - Passos novos: trocar a resposta (nos dois sentidos), baixa no acordo, contestar, substituir a cobrança, e o dia do pagamento sorteado, perto ou longe da baixa.
 
-**O que o modelo rodou.** 200 roteiros da marca em dinheiro por semente, no modelo final:
+**O que o modelo rodou.** 200 roteiros da marca em dinheiro por semente:
 
-- As da leitura: 912, 916 e 58001 a 58010. As que já tinham falhado: 41002, 41004, 61003, 61005, 71003, 71005 e 71008. Novas: 81001 a 81024. **FALTA_VOLUME**
+- As da leitura: 912, 916 e 58001 a 58010. As que já tinham falhado: 41002, 41004, 58006, 61003, 61005, 71003, 71005 e 71008. Novas: 81001 a 81024.
+- Todas passam. 912, 916 e as 58001 a 58010 (menos a 58006) rodaram antes dos três últimos ajustes na conta do modelo, que vieram de 71003, 71005 e 71008; o código do Financeiro não mudou depois.
 - Os três caminhos (acordo, retido e correção da marca) se revezam por número de roteiro, em vez de sorteio: só no sorteio, o modelo quase não chegava aos defeitos repostos.
 - **Prova inversa:** cada um dos quatro defeitos, posto de volta no código, faz o modelo falhar em 100 roteiros.
 
