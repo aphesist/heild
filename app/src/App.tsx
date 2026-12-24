@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { LojaProvider } from '@/ambiente/loja'
 import { PainelLab, type Visao } from '@/ambiente/PainelLab'
-import { SessaoProvider, useSessaoBruta } from '@/ambiente/sessao'
+import { EsperaSessao, SessaoProvider, useSessaoBruta } from '@/ambiente/sessao'
 import { LoginTela } from '@/telas/LoginTela'
 import { VincularExtensao } from '@/telas/extensao/VincularTela'
 import { Plataforma } from '@/telas/Plataforma'
 import { MolduraCliente } from '@/cliente/MolduraCliente'
-import { BancoProvider, EsperaSessao, useBanco } from '@/nucleo/react'
+import { BancoProvider, useBanco } from '@/nucleo/react'
 import type { Contexto } from '@/nucleo/permissoes'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import { temas } from '@/theme/temas'
@@ -90,11 +90,14 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
         <LojaProvider>
           <ConfirmarProvider>
             <EsperaSessao>
+            {/* A confirmação aberta é da página: some com ela, e não fica para quem entra depois. */}
+            <ConfirmarProvider>
             {pagina === 'lab' ? (
               <Suspense fallback={null}>
                 <UiLab />
               </Suspense>
             ) : pagina === 'kit' ? <VitrineKit /> : pagina === 'extensao' ? <Extensao hash={hash} /> : visao === 'escritorio' ? <Escritorio onAlternarModo={() => setModo((m) => (m === 'claro' ? 'escuro' : 'claro'))} /> : <MolduraCliente pessoa={pessoaApp} onPessoa={setPessoaApp} onEscritorio={() => setVisao('escritorio')} />}
+            </ConfirmarProvider>
             </EsperaSessao>
             {!lab && <FaixaVerComo />}
             {!lab && pagina !== 'extensao' && <PainelLab temaId={temaId} onTema={setTemaId} modo={modo} onModo={setModo} visao={visao} onVisao={setVisao} pessoaApp={pessoaApp} onPessoaApp={setPessoaApp} onReiniciar={reiniciarTudo} />}

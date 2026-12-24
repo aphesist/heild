@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extrasDe, falasInternas, pareceUmPedido, type Anexo, type Citacao, type ExtrasMensagem, type Mencao } from '@/dados/interna'
+import { banco } from '@/nucleo/banco'
 import type { ConversaInterna, Id, MensagemInterna, Participacao, Tarefa } from '@/nucleo/modelo/entidades'
 import type { Contexto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
@@ -247,6 +248,10 @@ export function resumoDoFio(raiz: MensagemInterna, respostas: MensagemInterna[],
 /* ---------- Escritas ---------- */
 
 const resumosDoDia = new Set<string>()
+banco.aoTrocarSessao(() => {
+  digitando = {}
+  resumosDoDia.clear()
+})
 
 /** Linha pelo id ou erro com frase pronta (o `exigir` do repositório é interno a ele). */
 function exigir<T>(r: { obter: (id: Id) => T | undefined }, id: Id): T {

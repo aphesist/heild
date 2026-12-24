@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Carregando } from '@/components/kit/estados'
+import { Button } from '@/components/ui/button'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
 import { PRAZO_DE_ESCOAR_MS, type AdaptadorApi } from '@/nucleo/banco/api'
@@ -93,8 +95,8 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     }
   })
   const [verComo, setVerComo] = useState<VerComo | null>(null)
-  /** A conta foi desativada com a tela aberta: a tela de entrada diz por que a pessoa saiu. */
-  const [perdeuConta, setPerdeuConta] = useState(false)
+  /** O servidor deixou de aceitar a conta: a tela de entrada diz por que a pessoa saiu. */
+  const [perdeuConta, setPerdeuConta] = useState<string | null>(null)
   const [falhouRevogar, setFalhouRevogar] = useState(false)
   /** Modo api: a sessão acaba depois de mandar o que falta. `para`: quem entra no lugar (`null`, ninguém). */
   const [encerrando, setEncerrando] = useState<{ para: string | null } | null>(null)
@@ -118,11 +120,11 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
   }, [id])
   useEffect(() => {
     const api = banco.adaptador as Partial<AdaptadorApi>
-    return api.aoPerderConta?.(() => {
+    return api.aoPerderConta?.((motivo = 'Sua conta não está mais ativa neste escritório. Fale com o Administrador.') => {
       lembrar(null)
       setVerComo(null)
       setId(null)
-      setPerdeuConta(true)
+      setPerdeuConta(motivo)
     })
   }, [])
   const contas = useContas()
@@ -145,7 +147,7 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       permissoes: perfil ? permissoesDoPerfil(perfil) : null,
       contas,
       entrar: (novo) => {
-        setPerdeuConta(false)
+        setPerdeuConta(null)
         if (temServidor && id && id !== novo) setEncerrando({ para: novo })
         else passarPara(novo)
       },
@@ -165,6 +167,9 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       if (!vivo) return
       setVerComo(null)
       lembrar(encerrando.para)
+      // A sessão acaba já, e não só quando a tela se redesenhar com a próxima pessoa.
+      definirContexto(null)
+      api.quemEstaNaTela()
       setId(encerrando.para)
       setEncerrando(null)
     })
@@ -190,7 +195,7 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       {encerrando ? <EnviandoOQueFalta outro={encerrando.para ? 'Trocando de conta' : 'Saindo'} /> : children}
       {perdeuConta && !falhouRevogar && (
         <p role="alert" className="bg-card text-foreground border-destructive fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg border px-3 py-2.5 text-sm">
-          Sua conta não está mais ativa neste escritório. Fale com o Administrador.
+          {perdeuConta}
         </p>
       )}
       {falhouRevogar && (
@@ -199,6 +204,29 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
         </p>
       )}
     </Ctx.Provider>
+  )
+}
+
+/**
+ * Entre uma pessoa e outra (modo `api`), nada aparece até a leitura da que entrou: nem o da anterior, nem uma tela
+ * vazia. A página monta uma vez só, já com a leitura: se montasse antes, o link com que a pessoa abriu se perderia.
+ */
+export function EsperaSessao({ children }: { children: ReactNode }) {
+  const sessao = useContext(Ctx)
+  const trocando = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => banco.trocando,
+  )
+  if (!trocando && !(banco.adaptador as Partial<AdaptadorApi>).outraNaTela?.()) return <>{children}</>
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center">
+      <Carregando rotulo={trocando === 'sem_resposta' ? 'O servidor não respondeu. Tentando de novo' : 'Abrindo o escritório'} />
+      {sessao?.usuario && (
+        <Button variant="outline" onClick={sessao.sair}>
+          Sair
+        </Button>
+      )}
+    </div>
   )
 }
 

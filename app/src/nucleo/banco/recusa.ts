@@ -6,6 +6,12 @@
 /** Recusa que a pessoa não resolve: o texto do servidor fala de tabela, campo e ferramenta, e fica no console. */
 const SO_NO_CONSOLE = new Set(['USE_FERRAMENTA_TIPADA', 'OPERACAO_DESCONHECIDA', 'FERRAMENTA_DESCONHECIDA', 'TABELA_SEM_REGRA', 'ENTRADA_INVALIDA', 'CAMPO_OBRIGATORIO', 'RESTRICAO_DO_BANCO', 'ID_EM_USO', 'CHAVE_REUSADA', 'FALTA_CHAVE_IDEMPOTENCIA', 'DEMONSTRACAO_DESLIGADA', 'ERRO_INTERNO', 'FORA_DO_ESCRITORIO'])
 const DA_SESSAO = new Set(['SEM_SESSAO', 'SESSAO_INVALIDA', 'CONTA_SEM_VINCULO', 'EXIGE_MFA'])
+/** O servidor não aceita a conta de quem está na tela: por que ela saiu, na tela de entrada. */
+export const SEM_ACESSO: Partial<Record<string, string>> = {
+  SESSAO_INVALIDA: 'O servidor não reconheceu a sua sessão. Entre de novo.',
+  EXIGE_MFA: 'Sua conta precisa da verificação em duas etapas para entrar. Entre de novo com o código do aplicativo autenticador.',
+  CONTA_SEM_VINCULO: 'Esta conta não está ligada a um escritório. Fale com o Administrador.',
+}
 /** Diz também o que se perdeu: quem lê isto vai entrar de novo e precisa saber o que refazer. */
 export const sessaoCaiu = (oque?: string) => `o servidor não reconheceu a sua sessão ao gravar ${oque ?? 'a sua última mudança'}. Saia, entre de novo e refaça.`
 export const SEM_RESPOSTA = 'O servidor não respondeu. O que você fez está guardado neste navegador e vai na próxima tentativa.'

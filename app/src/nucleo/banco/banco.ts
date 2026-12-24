@@ -221,6 +221,8 @@ export class Banco {
     this.foto = { ...fotografiaVazia(), ...base }
     this.indices.clear()
     this.trocando = 'lendo'
+    // O aviso que esperava uma tela era de quem saiu.
+    this.semOuvinte = []
     this.aoTrocar.forEach((f) => f())
     this.versao++
     this.avisar(new Set())

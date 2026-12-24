@@ -615,7 +615,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const quemEsta = useSessaoBruta()?.usuario?.id ?? null
   const quemEstava = useRef(quemEsta)
   useEffect(() => {
-    if (quemEstava.current && quemEstava.current !== quemEsta) {
+    if (quemEstava.current !== quemEsta) {
       despacharVolatil({ t: 'esvaziarToasts' })
       // O que a pessoa anterior não leu volta a esperar por ela.
       if (banco.temOuvinte) banco.aoTerOuvinte?.()

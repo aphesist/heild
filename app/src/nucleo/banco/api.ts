@@ -5,7 +5,7 @@ import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
+import { AINDA_GRAVANDO, ARMAZENAMENTO_CHEIO, avisoDeRecusa, desistiu, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -55,8 +55,11 @@ type AtorComando =
   | { tipo: 'pessoa_cliente'; cliente_id: string | null; nome: string }
   | { tipo: 'sistema' }
 
-/** Quem fez a escrita. `sem_pessoa`: não havia ninguém na tela (o sistema da demonstração, na entrada). */
-type Autor = AtorComando & { sem_pessoa?: true }
+/**
+ * Quem fez a escrita. `sem_pessoa`: não havia ninguém na tela (o sistema da demonstração, na entrada). `assina`: no app
+ * do cliente sem empresa dita, a conta da equipe cuja credencial leva a escrita (`null`, a do escritório).
+ */
+type Autor = AtorComando & { sem_pessoa?: true; assina?: string | null }
 
 type Comando =
   | { tipo: 'ferramenta'; ferramenta: string; entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }
@@ -109,8 +112,18 @@ class SessaoAcabou extends ErroAdaptador {
     super('api', 'A sessão de quem pediu acabou: o pedido não saiu.')
   }
 }
+/**
+ * Quem pediu já saiu da tela: não há a quem responder. A chamada não volta, nem com erro, e nada do que viria depois
+ * dela (um aviso, uma escrita) acontece na tela de outra pessoa.
+ */
+const semVolta = () => new Promise<never>(() => undefined)
 /** Quanto o "Sair" e as trocas esperam o que falta mandar, antes de encerrar do mesmo jeito. */
 export const PRAZO_DE_ESCOAR_MS = 5000
+const PRAZO_DE_LEITURA_MS = 30_000
+/** O servidor corta o pedido em 15 s: passado isto, a resposta não vem mais, e a escrita vai de novo com a mesma chave. */
+const PRAZO_DE_ESCRITA_MS = 60_000
+/** O servidor não aceita mais a conta de quem está na tela. Repetir não resolve: a pessoa sai e lê por quê. */
+const semAcesso = (codigo: unknown) => (typeof codigo === 'string' ? SEM_ACESSO[codigo] : undefined)
 /** Na entrada, sem ninguém, a memória só tem o que ela mostra: as contas da demonstração e a marca do escritório. */
 const DA_ENTRADA = new Set<NomeTabela>(['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite'])
 const daEntrada = (x: { tabela: NomeTabela; linha: Registro }) => DA_ENTRADA.has(x.tabela) || (x.tabela === 'registro_tela' && x.linha.id === 'cfg.esc.subs')
@@ -306,7 +319,7 @@ export interface AdaptadorApi extends Adaptador {
   /** O trabalho simulado dos integrantes pode rodar aqui? Quem diz é o servidor; até ele dizer, não. */
   simulacao(): boolean
   /** A conta de quem está na tela deixou de valer: os dados já saíram, falta a sessão sair. */
-  aoPerderConta(ouvinte: () => void): () => void
+  aoPerderConta(ouvinte: (motivo?: string) => void): () => void
   /** Como se chama uma linha para a pessoa ("o item Conferir a folha"). */
   definirNomes(nome: (tabela: NomeTabela, id: Id) => string | undefined): void
   /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
@@ -320,6 +333,8 @@ export interface AdaptadorApi extends Adaptador {
   apagarGuardadas(): Promise<void>
   /** A pessoa da tela mudou: se a sessão é outra, a memória esvazia agora. */
   quemEstaNaTela(): void
+  /** Quem está na tela já não é a dona da memória, e `quemEstaNaTela` ainda não passou: a página dela não pode aparecer. */
+  outraNaTela(): boolean
   /**
    * Demonstração: aceitar o convite (tocar na conta convidada é abrir o link do e-mail). O servidor
    * ativa a conta e devolve o token dela. Na produção, o aceite é o fluxo do Supabase Auth.
@@ -391,6 +406,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   let fluxo: { sessao: number; parar: () => void } | null = null
   aoEncher = () => banco?.avisarErro(ARMAZENAMENTO_CHEIO, true)
 
+  /** Leitura e entrada sem resposta nenhuma: depois disto é falha, e tenta de novo. O servidor corta as dele antes. */
+  const prazoDeLeitura = () => AbortSignal.timeout(PRAZO_DE_LEITURA_MS)
+
   const chamar = async (metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, cabecalhos: Record<string, string> = {}, sinal?: AbortSignal, daSessao?: AbortSignal) => {
     const r = await fetch(`${base}${caminho}`, { method: metodo, headers: { ...(corpo !== undefined ? { 'content-type': 'application/json' } : {}), ...cabecalhos }, body: corpo !== undefined ? JSON.stringify(corpo) : undefined, keepalive: metodo === 'POST' && !sinal && JSON.stringify(corpo ?? '').length < 60_000, signal: sinal && daSessao ? AbortSignal.any([sinal, daSessao]) : (sinal ?? daSessao) })
     const texto = await r.text()
@@ -429,8 +447,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   /** A conta de quem faz. No app, a mesma pessoa pode ter várias empresas, e nem toda escrita diz de qual é: vale o nome da ficha. */
   const contaDe = (a: Autor) => (a.sem_pessoa ? null : a.tipo === 'pessoa' ? a.usuario_id : a.tipo === 'pessoa_cliente' ? `cliente:${a.nome}` : a.tipo === 'integrante' ? a.dono_usuario_id : null)
-  /** Quem fez, dito agora: "sistema" e integrante sem dono são de quem está na tela, e não de quem estiver quando sair. */
+  /** No app do cliente sem empresa dita, a credencial é a do escritório: a da conta que abriu o app. */
+  const semCredencialPropria = (a: Autor) => a.tipo === 'pessoa_cliente' && !a.cliente_id
+  /**
+   * Quem fez, dito agora: "sistema", integrante sem dono e o app do cliente sem empresa vão com a conta que está na
+   * tela, e não com a que estiver quando saírem.
+   */
   const autorDe = (escritorio: Id, ator: AtorComando): Autor => {
+    if (semCredencialPropria(ator)) return { ...ator, assina: pessoaDaTela(escritorio) }
     if (contaDe(ator)) return ator
     const pessoa = pessoaDaTela(escritorio)
     if (ator.tipo === 'integrante') return pessoa ? { ...ator, dono_usuario_id: pessoa } : { ...ator, sem_pessoa: true }
@@ -439,6 +463,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const nomeDaSessao = () => `${ABA} ${sessao}`
   /** É da conta que está nesta aba? (Quem abriu o app do cliente pelo sistema continua com a própria sessão aberta.) */
   const daMao = (x: ItemFila): boolean => {
+    // Sem `assina` (guardada por uma versão anterior), não se sabe com que conta foi feita: não vai com nenhuma.
+    if (semCredencialPropria(x.ator)) return x.ator.assina === pessoaDaTela(x.escritorio)
     const conta = contaDe(x.ator)
     return !conta || conta === contaDe(atorLeitor()) || conta === pessoaGuardada(x.escritorio) || conta === pessoaDaTela(x.escritorio)
   }
@@ -472,8 +498,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   /** Token de demonstração para quem age (cacheado por pessoa). */
   const token = (escritorio: Id, ator: Autor): Promise<string> => {
-    const pedido = ator.sem_pessoa
+    const pedido = ator.sem_pessoa || ator.assina === null
       ? { escritorio_id: escritorio, papel: 'administrador' }
+      : ator.assina
+        ? { escritorio_id: escritorio, usuario_id: ator.assina }
       :
       ator.tipo === 'pessoa'
         ? { escritorio_id: escritorio, usuario_id: ator.usuario_id }
@@ -489,9 +517,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const k = JSON.stringify(pedido)
     let t = tokens.get(k)
     if (!t) {
-      t = chamar('POST', '/v1/auth/demonstracao', pedido).then((r) => {
+      const esquecer = () => tokens.get(k) === t && tokens.delete(k)
+      t = chamar('POST', '/v1/auth/demonstracao', pedido, {}, prazoDeLeitura(), pedidosDaSessao.signal).then((r) => {
         if (r.status !== 200) {
-          tokens.delete(k)
+          esquecer()
           if ('usuario_id' in pedido && ator.tipo !== 'pessoa' && r.json?.codigo === 'CONTA_INATIVA' && !semConta.has(`${escritorio}|${pedido.usuario_id}`)) {
             semConta.add(`${escritorio}|${pedido.usuario_id}`)
             return token(escritorio, ator)
@@ -501,6 +530,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         return String(r.json.token)
       })
       tokens.set(k, t)
+      // Sem resposta, o próximo pedido tenta de novo, em vez de herdar a falha.
+      t.catch(esquecer)
     }
     return t
   }
@@ -523,12 +554,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const pedirComo = async (escritorio: Id, ator: Autor, metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, extras: Record<string, string> = {}, sinal?: AbortSignal) => {
     const de = sessao
     const daSessao = pedidosDaSessao.signal
+    // Restaurar a demonstração é o único pedido sem prazo.
+    const corte = () => (caminho === '/v1/demonstracao/restaurar' ? daSessao : AbortSignal.any([daSessao, AbortSignal.timeout(PRAZO_DE_ESCRITA_MS)]))
     const mandar = async () => {
       if (de !== sessao) throw new SessaoAcabou()
       const cabecalhos = await cabecalhosDe(escritorio, ator)
       // O token pode ter demorado, e a pessoa saiu no meio: com ele, nada mais vai.
       if (de !== sessao) throw new SessaoAcabou()
-      return { cabecalhos, r: await chamar(metodo, caminho, corpo, { ...cabecalhos, ...extras }, sinal, daSessao) }
+      return { cabecalhos, r: await chamar(metodo, caminho, corpo, { ...cabecalhos, ...extras }, sinal, corte()) }
     }
     const { cabecalhos, r } = await mandar()
     if (r.status !== 401) return conferirConta(escritorio, ator, r)
@@ -536,7 +569,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return conferirConta(escritorio, ator, (await mandar()).r)
   }
   /** Conta arquivada ou desativada com a tela aberta: o que ela tinha lido sai do navegador, e ela sai. */
-  const ouvintesConta = new Set<() => void>()
+  const ouvintesConta = new Set<(motivo?: string) => void>()
   const conferirConta = <R extends { status: number; json: Record<string, unknown> }>(escritorio: Id, ator: Autor, r: R): R => {
     if (r.json?.codigo !== 'CONTA_INATIVA' || ator.sem_pessoa) return r
     // Uma leitura que cruzou com a desativação já tirou a pessoa da tela: quem lê agora é o sistema, ainda com a
@@ -691,7 +724,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const servidorResponde = async (escritorio: Id, ator: Autor) => {
     const desde = versoes.get(escritorio)
     if (desde === undefined) return false
-    return (await pedirComo(escritorio, ator, 'GET', `/v1/sincronizar?classes=1&desde=${desde}`).catch(() => null))?.status === 200
+    return (await pedirComo(escritorio, ator, 'GET', `/v1/sincronizar?classes=1&desde=${desde}`, undefined, {}, prazoDeLeitura()).catch(() => null))?.status === 200
   }
 
   /** Manda a fila do escritório, em ordem. O que o servidor confirmou sai; o recusado sai e é anotado. */
@@ -774,7 +807,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: x.motivo, oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
         } else tirarDaFila(escritorio, [item.chave])
         const { linhas, removidas } = linhasDaResposta(r.json)
-        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)], de)
+        if ((geracao.get(escritorio) ?? 0) !== minha) continue
+        if (respostaEDaTela(item)) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)], de)
+        else pedirDelta(escritorio)
         if (item.reler) aReler.add(escritorio)
       } else {
         recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, recusaParaPessoa(r.json, item.oque, !!item.semResposta))
@@ -790,8 +825,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const deOutraPessoa = (x: ItemFila) => {
     const quem = atorLeitor()
     const daTela = quem.tipo === 'sistema' ? pessoaGuardada(x.escritorio) : contaDe(quem)
-    return !!contaDe(x.ator) && contaDe(x.ator) !== daTela
+    return !!contaDe(x.ator) && (contaDe(x.ator) !== daTela || (semCredencialPropria(x.ator) && !daMao(x)))
   }
+  /**
+   * A resposta traz linhas lidas com a credencial de quem fez. Só entram na memória se a sessão da tela é dessa conta;
+   * senão, o que a pessoa da tela pode ver chega pela leitura dela.
+   */
+  const respostaEDaTela = (x: ItemFila) => x.sessao === nomeDaSessao() || (contaDe(x.ator) !== null && (`pessoa ${x.ator.assina ?? contaDe(x.ator)}` === dona || !deOutraPessoa(x)))
   /**
    * A verdade é a do servidor: relê o escritório, desfaz o otimista recusado e devolve o que dizer à pessoa.
    * `lido`: quem chama já vai trocar, ou acabou de trocar, a tela inteira.
@@ -919,7 +959,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
   /** Uma página de ferramenta de lista, como quem está na tela. */
   const pagina = async (escritorio: Id, ferramenta: string, entrada: Record<string, unknown>): Promise<PaginaConsulta> => {
-    const r = await pedirComo(escritorio, atorLeitor(), 'POST', `/v1/ferramentas/${ferramenta}`, entrada)
+    const r = await pedirComo(escritorio, atorLeitor(), 'POST', `/v1/ferramentas/${ferramenta}`, entrada, {}, prazoDeLeitura())
     if (r.status !== 200) throw Object.assign(new ErroAdaptador('api', `A consulta ${ferramenta} falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`), { status: r.status, codigo: r.json?.codigo })
     const dados = (r.json.dados ?? {}) as { linhas?: Registro[]; totais?: Record<string, number> }
     const p = (r.json.pagina ?? {}) as { cursor?: string | null; ha_mais?: boolean; total?: number }
@@ -1001,9 +1041,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** `limpo`: o acesso de quem lê mudou; nem o histórico que estava no cache continua. */
   const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null | typeof DE_OUTRA_SESSAO> => {
     const de = sessao
-    const r = await pedirComo(escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2')
+    const r = await pedirComo(escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2', undefined, {}, prazoDeLeitura())
     if (de !== sessao) return DE_OUTRA_SESSAO
-    if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
+    if (r.status !== 200) throw Object.assign(new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`), { status: r.status, codigo: r.json?.codigo })
     let tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
     if (!tabelas.escritorio?.length) return null
     if (dona === ENTRADA) tabelas = soDaEntrada(tabelas)
@@ -1068,11 +1108,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         if (desde === undefined || banco?.escritorioId !== escritorio || sessaoLida !== de) return
         const acesso = acessos.get(escritorio)
         const vista = fotos.get(escritorio)
-        const r = await pedirComo(escritorio, atorLeitor(), 'GET', `/v1/sincronizar?classes=1,2&desde=${desde}${acesso ? `&acesso=${acesso}` : ''}${vista ? `&foto=${vista}` : ''}`)
+        const r = await pedirComo(escritorio, atorLeitor(), 'GET', `/v1/sincronizar?classes=1,2&desde=${desde}${acesso ? `&acesso=${acesso}` : ''}${vista ? `&foto=${vista}` : ''}`, undefined, {}, prazoDeLeitura())
         if (de !== sessao) return
         if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status >= 500 || semCodigo(r)) throw new Error(String(r.status))
-        if (r.status !== 200 || banco?.escritorioId !== escritorio) return
+        if (banco?.escritorioId !== escritorio) return
+        if (r.status !== 200) return perderAcesso(escritorio, r.json?.codigo)
         deltasPerdidos = 0
         if (r.json.completa) {
           // Outro delta pode ter chegado à mesma conclusão antes.
@@ -1080,7 +1121,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           relendoTudo = de
           try {
             // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
-            await emSerie(() => enviarFila(escritorio))
+            // Se ela está presa numa resposta que não vem, a leitura não espera: a conta pode ter caído, e o que falta continua na fila.
+            await Promise.race([emSerie(() => enviarFila(escritorio)), new Promise((r) => setTimeout(r, PRAZO_DE_ESCOAR_MS))])
             const leu = de === sessao && (await reler(escritorio, true))
             if (de !== sessao) return
             await resolverRecusas(escritorio, leu)
@@ -1112,6 +1154,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         if (de !== sessao) return
         // Login recusado não melhora com espera: quem trata é a escrita ou a próxima leitura.
         const { status, codigo } = e as { status?: number; codigo?: string }
+        perderAcesso(escritorio, codigo)
         if (codigo && status && status >= 400 && status < 500 && status !== 429) console.warn('[heild] delta não veio:', e instanceof Error ? e.message : e)
         else repetirDelta(escritorio, e instanceof Error ? e.message : String(e))
       })
@@ -1126,9 +1169,6 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     pedidosDaSessao.abort()
     filaParada = 0
     pedidosDaSessao = new AbortController()
-    const quem = atorLeitor()
-    // Quem entrou de novo tem conta outra vez.
-    if (quem.tipo === 'pessoa') semConta.delete(`${escritorio}|${quem.usuario_id}`)
     dona = donaDaTela(escritorio)
     esquecerPendencias()
     desfeitas.clear()
@@ -1159,6 +1199,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     )
     void lerParaASessao(escritorio)
   }
+  /** O servidor não aceita mais a conta da tela: ela sai, e lê o motivo na entrada. */
+  const perderAcesso = (escritorio: Id, codigo: unknown) => {
+    const motivo = semAcesso(codigo)
+    const pessoa = pessoaDaTela(escritorio)
+    if (!motivo || !pessoa) return
+    semConta.add(`${escritorio}|${pessoa}`)
+    ouvintesConta.forEach((o) => o(motivo))
+  }
   /** A primeira leitura da sessão, até conseguir. Enquanto ela não vem, a tela diz que está abrindo. */
   const lerParaASessao = async (escritorio: Id) => {
     const de = sessao
@@ -1169,9 +1217,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     while (de === sessao && banco?.escritorioId === escritorio) {
       try {
         if (await reler(escritorio, true)) break
+        if (de === sessao) banco.semResposta()
       } catch (e) {
         console.warn('[heild] não li o escritório para quem entrou:', e instanceof Error ? e.message : e)
-        if (de === sessao) banco.semResposta()
+        if (de !== sessao) return
+        perderAcesso(escritorio, (e as { codigo?: string }).codigo)
+        banco.semResposta()
       }
       await new Promise((r) => setTimeout(r, 2000))
     }
@@ -1180,6 +1231,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     await resolverRecusas(escritorio, true)
     if (!minhas) void envio.then(() => de === sessao && pedirDelta(escritorio))
   }
+  const outraNaTela = () => !!banco?.escritorioId && banco.estado === 'pronto' && dona !== null && donaDaTela(banco.escritorioId) !== dona
   /** Quem está na tela já não é a dona da sessão? A tela avisa ao trocar; o relógio cobre quem não avisou. */
   const conferirSessao = () => {
     const esc = banco?.escritorioId
@@ -1190,7 +1242,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       semConta.add(`${esc}|${guardada}`)
       ouvintesConta.forEach((o) => o())
     }
-    if (donaDaTela(esc) !== dona) outraSessao(esc)
+    if (!outraNaTela()) return
+    // Quem entrou de novo tem conta outra vez.
+    const quem = atorLeitor()
+    if (quem.tipo === 'pessoa') semConta.delete(`${esc}|${quem.usuario_id}`)
+    outraSessao(esc)
   }
   const relogioSessao = typeof window !== 'undefined' ? window.setInterval(conferirSessao, 1000) : null
   void relogioSessao
@@ -1202,7 +1258,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const foto = await sincronizar(escritorio)
         if (foto !== DE_OUTRA_SESSAO) return foto
       } catch (e) {
-        if (de === sessao || vez >= 2) throw e
+        // A conta guardada não entra mais: abre como na entrada, e a tela, ao reconhecê-la, diz por quê.
+        const pessoa = semAcesso((e as { codigo?: string }).codigo) && de === sessao && vez < 2 ? pessoaDaTela(escritorio) : null
+        if (pessoa) {
+          semConta.add(`${escritorio}|${pessoa}`)
+          encerrarSessao(escritorio)
+        } else if (de === sessao || vez >= 2) throw e
       }
     }
   }
@@ -1354,9 +1415,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const de = sessao
       const pedida: ItemFila = { escritorio, chave: opcoes.chave ?? novaChave(), comando: { tipo: 'ferramenta', ferramenta, entrada: {}, ids: [] }, ator: quem, sessao: nomeDaSessao(), feita_em: Date.now(), ...(opcoes.oque ? { oque: opcoes.oque } : {}) }
       /** A sessão de quem pediu acabou no meio: ela lê isso quando voltar. */
-      const avisarQuemPediu = (foi: boolean) => {
+      const avisarQuemPediu = (tecnica: string, dita: RecusaDita) => {
         guardarFila(escritorio, [...lerFila(escritorio), pedida])
-        guardarAviso(pedida, foi ? 'a sessão acabou antes da resposta' : 'a sessão acabou antes de sair', foi ? { pessoa: sessaoCaiuNoMeio(opcoes.oque), talvez: true } : { pessoa: SESSAO_ACABOU_ANTES })
+        guardarAviso(pedida, tecnica, dita)
         separarAsAlheias(escritorio)
       }
       const daFila = !!opcoes.escreve && !opcoes.foraDaFila && !opcoes.usuarioId
@@ -1375,17 +1436,29 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           foi = de === sessao
           await mandar()
         })
-          .catch((e) => {
-            if (daFila && de !== sessao) avisarQuemPediu(foi && !(e instanceof SessaoAcabou))
-            else void resolverRecusas(escritorio)
-            throw e
-          })
           .finally(() => chamadasAndando--)
-      } else await mandar()
-      if (de !== sessao && !opcoes.usuarioId) throw new ErroAdaptador('api', 'Quem pediu já saiu: a resposta não é de quem está na tela.')
+          .catch((e) => {
+            if (!daFila || de === sessao) {
+              void resolverRecusas(escritorio)
+              throw e
+            }
+            if (foi && !(e instanceof SessaoAcabou)) avisarQuemPediu('a sessão acabou antes da resposta', { pessoa: sessaoCaiuNoMeio(opcoes.oque), talvez: true })
+            else avisarQuemPediu('a sessão acabou antes de sair', { pessoa: SESSAO_ACABOU_ANTES })
+            return semVolta()
+          })
+      } else
+        await mandar().catch((e) => {
+          if (de === sessao || opcoes.usuarioId) throw e
+          return semVolta()
+        })
       const { status, json } = r!
-      if (opcoes.escreve) void resolverRecusas(escritorio)
       const deu = status === 200 || status === 202
+      if (de !== sessao && !opcoes.usuarioId) {
+        // A resposta chegou no instante da troca. O que deu certo ela vê feito quando voltar; o que foi recusado, ela lê.
+        if (daFila && !deu) avisarQuemPediu(`${String(json?.codigo ?? status)} · ${String(json?.mensagem ?? '')}`, recusaParaPessoa(json, opcoes.oque))
+        return semVolta()
+      }
+      if (opcoes.escreve) void resolverRecusas(escritorio)
       if (deu) {
         const { linhas, removidas } = linhasDaResposta(json)
         if (linhas.length || removidas.length) aplicar(escritorio, linhas, removidas, de)
@@ -1401,8 +1474,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (!escritorio) throw new ErroAdaptador('api', 'Nenhum escritório aberto.')
       garantirFluxo(escritorio)
       const de = sessao
-      const p = await pagina(escritorio, ferramenta, entrada)
-      if (de !== sessao) throw new ErroAdaptador('api', 'Quem pediu já saiu: a resposta não é de quem está na tela.')
+      const p = await pagina(escritorio, ferramenta, entrada).catch((e) => {
+        if (de === sessao) throw e
+        return semVolta()
+      })
+      if (de !== sessao) return semVolta()
       // As linhas consultadas (visão de tela) entram no cache da classe 3: as telas que leem a tabela as veem.
       const tabela = (Object.entries(LISTA_DA_TABELA).find(([, f]) => f === ferramenta)?.[0] ?? null) as NomeTabela | null
       if (tabela && entrada.visao === 'tela') aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [], de)
@@ -1424,6 +1500,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     },
 
     quemEstaNaTela: conferirSessao,
+    outraNaTela,
 
     async guardadasNoNavegador() {
       const itens = (await filasSemAba().catch(() => [])).flatMap(guardada).filter((x) => !x.silenciosa && contaDe(x.ator))
