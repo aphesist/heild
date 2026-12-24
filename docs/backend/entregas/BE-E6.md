@@ -62,9 +62,9 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET`, `_VERIFY_TOKEN` | API | Assinatura e desafio da Meta |
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
-| `HEILD_SEGREDO_TOKEN` | API, worker | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`). O worker do CRM lê a mesma configuração para assinar o cartão, e pede as duas também |
+| `HEILD_SEGREDO_TOKEN` | Só API | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`). O worker do CRM não precisa dele |
 | `HEILD_SEGREDO_CARTAO` | Só API | Do #58: assina o cartão que nasce. **O worker não sobe com ela no ambiente:** quem a tem assina um cartão em nome de qualquer um |
-| `HEILD_SEGREDO_CARTAO_SISTEMA` | API, worker | Assina o cartão que o sistema pede no worker (a resposta automática que virou cartão). **A mesma nos dois processos**, com 32 caracteres ou mais, e diferente da `HEILD_SEGREDO_CARTAO`. A API só a aceita com o sistema como quem pede e nas operações de `OPERACOES_DO_SISTEMA`: `conversa.responder` e `mensagem.enviar_modelo`. Fora do desenvolvimento, nem a API nem o worker sobem sem ela |
+| `HEILD_SEGREDO_CARTAO_SISTEMA` | API, worker | Assina o cartão que o sistema pede no worker (a resposta automática que virou cartão). **A mesma nos dois processos**, com 32 caracteres ou mais, e diferente da `HEILD_SEGREDO_CARTAO`. A API só a aceita com o sistema como quem pede e nas operações de `OPERACOES_DO_SISTEMA`: `conversa.responder` e `mensagem.enviar_modelo`. Fora do desenvolvimento, nem a API nem o worker sobem sem ela. O mecanismo é o da BE-E7B |
 | `HEILD_CARTAO_CHAVE_PRIVADA` | Só API | Do #65: sela a decisão, também a do cartão do CRM. O worker não sobe com ela no ambiente (`BE-E4A.md`) |
 | `HEILD_CARTAO_CHAVE_PUBLICA` | Worker | Do #65: confere a decisão. Obrigatória fora do desenvolvimento declarado |
 | `HEILD_WORKER_LOCAL=1` | Worker | Declara a máquina de desenvolvimento. Só vale com o banco na própria máquina, sem `NODE_ENV` de produção e sem `HEILD_AMBIENTE` |
@@ -86,19 +86,19 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 455 de 455, em três rodadas completas seguidas |
-| API (`npm test`) | 581 de 581, com 2 pulados, em três rodadas completas seguidas |
-| Motor (`test:b2`) | 55 de 55 |
+| CRM (`test:e6`) | 509 de 509, em três rodadas completas seguidas |
+| API (`npm test`) | 631 de 631, com 2 pulados, em três rodadas completas seguidas |
+| Motor (`test:b2`) | 59 de 59 |
 | Integrantes (`test:b3`) | 214 de 214 |
-| Cofre, conectores e captura de notas | 82, 89 e 116, todos certos |
+| Cofre, conectores e captura de notas | 84, 90 e 154, todos certos |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 19 de 19 rodadas, 891 checagens certas |
-| Tela no modo `local` (`--modo=local`) | 17 de 17 rodadas, 813 checagens certas |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 21 de 21 roteiros, 963 checagens certas |
+| Tela no modo `local` (`--modo=local`) | 17 de 17 roteiros, 816 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `ef095cf4`.** O que mudou está nas seções de junção. A do #83 (Timesheet) só conflitou nos contratos gerados, que foram regenerados; o `executor.ts` juntou sozinho. As duas rodadas da tela são de antes do último ajuste, na leitura da caixa de e-mail, que elas não usam.
+**Sobre o `backend` em `db3729e8`.** O que mudou está nas seções de junção. Na tela, a bateria inteira acusou só o caso novo do `s10-app-cliente`, nos dois modos: um passo anterior do roteiro já encerrava a espera. Mudei o caso de lugar e rodei de novo só esse roteiro, 42 de 42 em cada modo.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
@@ -509,7 +509,7 @@ Testes em `pacotes/crm/testes/decima-primeira-revisao.test.ts`, salvo onde a lin
 | 2. O nome que ele escrevia saía na mensagem automática | O nome fica de fora, em toda saudação, até uma pessoa confirmar (`identidade.confirmar` com `nome`) ou escrever o nome à mão. A marca `nome_de_integrante` deixou de existir. Um teste declara todas as colunas do contato e cai se nascer coluna nova; outro escreve "GOLPE" em todas as de texto e prova que nada chega ao provedor. |
 | 3. O cartão não dizia a quem vai | O resumo traz nome, canal e endereço, no cartão do CRM e no dos procedimentos. Se o contato ou o endereço muda antes de aprovar, o cartão não vale (`DESTINO_MUDOU`). Se o endereço muda depois, a mensagem não sai. O destinatário está nos argumentos, que o selo cobre. |
 | 4. O worker não conferia o selo antes de enviar | Mensagem nascida de cartão só sai depois de o worker conferir a decisão assinada e comparar com ela o texto, quem assina, o assunto, os anexos, o modelo e o destinatário (`pacotes/crm/src/aprovado.ts`). Sem chave, sem cartão ou sem selo, não sai (`CARTAO_SEM_SELO`); diferente do aprovado, também não (`FORA_DO_APROVADO`). |
-| 4. O worker tinha o segredo dos cartões | Agora ele recebe só o `HEILD_SEGREDO_CARTAO_SISTEMA`. O cartão que ele pede sai com o sistema como quem pede e diz, nos argumentos assinados, em nome de que integrante a ação roda. |
+| 4. O worker tinha o segredo dos cartões | Agora ele recebe só o `HEILD_SEGREDO_CARTAO_SISTEMA`. O cartão que ele pede sai com o sistema como quem pede, começa com "Pedido pelo sistema, em nome de …", e o resumo também é assinado. O integrante citado não é prova: ao pedir e ao executar, confere-se que ele existe, está ativo e é do setor da conversa. O resumo também não é prova: ao aprovar, o CRM refaz o que a ação diria agora e recusa se for outro (`CARTAO_ALTERADO`). O contato que uma pessoa confirmou nesse meio só perde o aviso de endereço novo. |
 | 5. A trava da resposta pronta lia o documento | Lê a mensagem do cliente. Sem o texto dela, uma pessoa decide. |
 | 6. Pergunta editada, ou outra mensagem sem resposta | Editada ou apagada antes do envio, a resposta vira cartão. Também vira se há outra mensagem do cliente sem resposta desde a última fala da equipe, mesmo de antes da pergunta. |
 | 7. Desarquivar soltava a que estava a caminho | O gatilho marca também as que estão `enviando` e `em_duvida`. Se ficar provado que não saíram, elas não saem mais. |
@@ -609,7 +609,7 @@ O `backend` em `d7025fc4` está neste branch.
 | --- | --- |
 | Restauração | A `crm_restaurando()` saiu da migração. Os gatilhos usam `heild.em_restauracao()`, que exige a marca e o dono do banco. |
 | Mensagem em conversa de outro setor | A leva 2 aceitava, em `servidor/src/executor/linhas.ts`, a mensagem de quem não tem o setor da conversa. Tirei a exceção: a coordenação decidiu que a recusa fica (`SEM_SETOR`). **Arquivo da BE-SYNC.** |
-| Mensagem simulada na tela | Em `app/src/ambiente/loja.tsx`, `enviarAoCliente` não grava a mensagem simulada quando a pessoa da tela não tem o setor da conversa. É a simulação que se cala, não uma escrita de verdade. Autorizado pela coordenação; o tratamento de vez fica com a leva 3. |
+| Mensagem simulada na tela | Em `app/src/ambiente/loja.tsx`, `enviarAoCliente` não grava a mensagem simulada quando a pessoa da tela não tem o setor da conversa. É a simulação que se cala, não uma escrita de verdade. Autorizado pela coordenação; o tratamento de vez veio na leva 3, que substituiu este. |
 | Campos que o cliente lê | As colunas novas da conversa e do aviso nascem ocultas em `CAMPOS_DO_CLIENTE`. O app do cliente só usa o que já está na lista. A mensagem não vai a ele pela sincronização. |
 | Campos editáveis do cartão | O cartão do CRM diz à tela o que se corrige, em `extras.edicao.editaveis`, como os do motor. |
 
@@ -619,7 +619,7 @@ O `backend` em `d7025fc4` está neste branch.
 
 | Arquivo | O que não é resolução mecânica |
 | --- | --- |
-| `app/supabase/migrations/20261222130000_e6_crm.sql` | Sai a `crm_restaurando()`; os três usos passam a `heild.em_restauracao()`. |
+| `20261222130000_e6_crm.sql` (hoje `20261223220000_e6_crm.sql`) | Sai a `crm_restaurando()`; os três usos passam a `heild.em_restauracao()`. |
 | `app/src/nucleo/repositorios/index.ts` | Em `mensagens`, o alvo do `backend` e o texto do evento sem o corpo, que é meu. |
 | `pacotes/crm/testes/banco-teste.ts` | Veio de `pacotes/processos/scripts/`, e usa o `banco.sh` do `backend`. |
 
@@ -650,6 +650,35 @@ O encaixe dos canais no cofre e em `definirConector` não entrou: está em "O qu
 | `pacotes/processos/src/motor/motor.ts` | A ordem das duas conferências na aprovação. |
 
 Mecânicos, com os dois lados mantidos: `servidor/src/app.ts`, `.github/workflows/backend.yml`, `package.json`, `servidor/package.json`, `servidor/tsconfig.json` e `servidor/vitest.config.ts`. Gerados: `package-lock.json` e `servidor/contratos/*`.
+
+## Junção com a leva 3 da fundação (#86) e o envio em dúvida (#85)
+
+O `backend` em `db3729e8` está neste branch. Testes em `servidor/test/crm.test.ts`, salvo onde a linha diz outro lugar. Retirei cada ponto com teste próprio, um por vez, e conferi que o teste cai.
+
+| Assunto | O que foi feito |
+| --- | --- |
+| Prazo do pedido | A escrita de uma pessoa pelas ferramentas do CRM e a decisão do cartão usam `comEscritorioNoPrazo`: passou do prazo, volta tudo, a resposta é 503 e a mesma chave repete. As seis escritas da base de perguntas e dos pilotos (B3) também. O registro do que já saiu para o fornecedor (ligar, desligar, transcrever) não é cortado. |
+| `cliente.arquivar` e `cliente.fundir` por integrante | Viram cartão, pela fundação. Enquanto ele espera, nada muda no atendimento. Aprovado, os gatilhos do CRM cancelam a fila e, na fusão, levam a conversa para o cliente que fica. |
+| Documento único no cadastro | `lead.fechar_contrato` olha também o cliente arquivado e o fundido, e diz o que fazer com cada um (`acesso.test.ts`). |
+| Mensagem simulada na tela | Vale a do `backend`: a leva 3 cala a simulação por conta própria. |
+| Ordem das migrações | A do CRM passa a ser `20261223220000_e6_crm.sql`, depois da última do `backend` e da reservada ao #64. Ela não redefine função de outra trilha. |
+
+### O status da conversa é efeito da mensagem do cliente
+
+Pedido da coordenação, a partir da BE-SYNC: o app do cliente chamava `conversa.atualizar`, que nunca foi dele. A ferramenta continua fechada a ele.
+
+| Assunto | O que foi feito |
+| --- | --- |
+| Regra | Uma só para WhatsApp, e-mail e app, em `pacotes/crm/src/chegada.ts`, na transação da mensagem. A conversa que esperava o cliente volta a "em atendimento" ou, sem responsável, a "nova". A resolvida reabre. A que espera alguém do escritório continua esperando. E-mail sem prova do remetente não encerra a espera. |
+| App | O executor aplica a regra quando grava a mensagem (`aoChegarDoCliente`, em `servidor/src/executor/executor.ts`), e a resposta já traz a conversa como ficou. |
+| Tela | Saem as três chamadas de `statusConversa` em `app/src/cliente`. Para o modo `local`, `loja.tsx` aplica a mesma regra ao gravar a mensagem. |
+| Testes | WhatsApp em `decima-primeira-revisao.test.ts`, e-mail em `terceira-revisao.test.ts`, app em `servidor/test/crm.test.ts`, e um caso no roteiro `s10-app-cliente`. |
+
+**Falta para o login próprio do cliente (#68):** ao mandar a mensagem, a tela ainda grava junto a prévia e a hora na conversa, e isso é recusado a quem entra com a própria conta. Lá, a tela deve mandar só a mensagem. Fora da demonstração, a porta geral recusa também a mensagem: o app precisa de uma ferramenta própria, que chame a mesma regra.
+
+### O que o merge `16cde554` mudou à mão
+
+`git show 16cde554 --remerge-diff` mostra o conteúdo da tabela acima e a chave do sistema da BE-E7B, no mesmo commit. Mecânicos, com os dois lados mantidos: `pacotes/processos/src/memoria.ts` e as importações de `pacotes/integrantes/src/extensao.ts`. Gerados: `servidor/contratos/*`.
 
 ## Decisões da coordenação já aplicadas
 
@@ -691,7 +720,8 @@ Segui com estas decisões para não parar:
 24. **`identidade.confirmar`** é nome novo: confirma o endereço e, se a pessoa disser, o nome.
 25. **Quem escreve de um endereço não confirmado** recebe o atendimento da hora (saudação, menu, fora do horário), sem o nome do contato. O resto pede uma pessoa.
 26. **O que uma pessoa escreve à mão** sai para endereço não confirmado, sem cartão: ela está vendo a conversa.
-27. **`HEILD_SEGREDO_CARTAO_SISTEMA`** foi implementado aqui, em `servidor/src/executor/assinatura.ts`, porque a BE-E7B ainda não tinha o mecanismo no #64. Quem entrar depois acrescenta as suas operações a `OPERACOES_DO_SISTEMA`.
+27. **Operações do CRM em `OPERACOES_DO_SISTEMA`:** o mecanismo é o da BE-E7B (#64). O cartão do CRM guarda `argumentos.crm`, e não `argumentos.comando`; por isso entrou `operacaoDe`, em `servidor/src/executor/assinatura.ts`, e os nomes levam `crm.` na frente. Quem entrar depois junta as duas listas.
+28. **Conversa que espera alguém do escritório** (`aguardando_interno`) não muda de status quando o cliente escreve, em nenhum canal: quem a tira da espera é a tarefa ou o prazo.
 
 ## O que falta
 
@@ -718,9 +748,11 @@ Segui com estas decisões para não parar:
 
 - `servidor/src/app.ts`: cartão do CRM, dados do pedido (IP, navegador, chave) e registro das rotas. `servidor/src/b2.ts`: extensão e procedimento. Novo: `servidor/src/crm.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as 12 tabelas. `app/src/nucleo/repositorios/index.ts`: o texto do evento da mensagem. Os dois a pedido da coordenação.
-- `app/src/ambiente/loja.tsx` (autorizado pela coordenação) e `servidor/src/executor/linhas.ts`: descritos em "Junção com a leva 2 da fundação". Os dois são da BE-SYNC.
+- `servidor/src/executor/linhas.ts`: descrito em "Junção com a leva 2 da fundação". É da BE-SYNC.
+- `servidor/src/executor/executor.ts`, `app/src/ambiente/loja.tsx`, `app/src/cliente/conversa.tsx`, `app/src/cliente/pendencias.tsx` e `app/scripts/s10-app-cliente.cjs`: o status da conversa, pedido da coordenação.
+- `pacotes/mcp-aberto/testes/ponta-a-ponta.test.ts`: igual ao do #64, com o segredo do sistema.
 - `servidor/test/partida.test.ts`: os casos sem `HEILD_SEGREDO_CARTAO` e sem `HEILD_SEGREDO_CARTAO_SISTEMA`.
-- `servidor/src/executor/assinatura.ts` e `servidor/src/config.ts`: a chave do sistema e a exigência dela na partida. `servidor/src/app.ts`: o log sem consulta. `.github/workflows/backend-nuvem.yml`: o segredo novo, sorteado por execução.
+- `servidor/src/config.ts` e `servidor/test/config.test.ts`: iguais aos do #64 (BE-E7B). `servidor/src/executor/assinatura.ts`: o do #64, com `operacaoDe` e as duas operações do CRM. `servidor/src/app.ts`: o log sem consulta. `.github/workflows/backend-nuvem.yml`: o segredo novo, sorteado por execução.
 - `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `package.json`, `package-lock.json`: o pacote novo.
 - `.github/workflows/backend.yml`: um passo de teste.
 - `pacotes/integrantes` (B3), a pedido da coordenação:
@@ -744,7 +776,7 @@ Segui com estas decisões para não parar:
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
 - `pacotes/processos/src/fila.ts` (BE-E4A): a mensagem de quem esqueceu de publicar cita também a publicação do CRM.
 - `servidor/contratos/*`: gerados pelo script.
-- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e dois gatilhos em tabelas da fundação: um em `documento`, descrito abaixo, e `saiu` em `cliente`, que ao arquivar ou fundir cancela a fila e, ao fundir, leva contatos e conversas.
+- Migração `20261223220000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e dois gatilhos em tabelas da fundação: um em `documento`, descrito abaixo, e `saiu` em `cliente`, que ao arquivar ou fundir cancela a fila e, ao fundir, leva contatos e conversas.
 - **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.
 
 ### O gatilho `remetente_provado` em `documento` (interessa à BE-E2)
