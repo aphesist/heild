@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio } from '@heild/processos'
 import { quemPodeAprovar } from '@heild/dominio'
+import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
+import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
 import { pessoa } from '../../integrantes/testes/ambiente.ts'
 import { chegouPeloApp } from '../src/chegada.ts'
 import { comPais, conferirTexto, problemaDeLink, soMudaONono } from '../src/texto.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem, type Semente } from './ambiente.ts'
+import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, esperar, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem, type Semente } from './ambiente.ts'
 
 /** A segunda parte da entrega: a entrada única, de quem é cada conversa e mensagem, o interesse em serviço e o cartão que segue a conversa. Cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -43,10 +45,16 @@ describe('a mensagem do cliente que chega pelo app', () => {
     await sql`insert into conversa (escritorio_id, id, pessoa_id, cliente_id, setor_id, status, responsavel_id, resolvida_em, canal_resposta_atual, ultima_mensagem_em) values (${c.esc}, ${id}, ${p!.id}, ${o.cliente_id ?? 'c-1'}, 'gestao_atendimento', ${o.status}, ${o.responsavel_id ?? null}, ${o.status === 'resolvida' ? new Date() : null}, 'chat_app', '2020-01-01')`
     const r = await comEscritorio(m.sql, c.esc, async (tx) => {
       const [x] = await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo) values (${c.esc}, ${id}, 'entrada', 'chat_app', 'pessoa', ${p!.id}, ${o.corpo ?? 'Preciso da guia.'}) returning id`
-      return chegouPeloApp(tx, { conversa_id: id, mensagem_id: String(x!.id), antes: o.nasce ? null : o.status })
+      return chegouPeloApp(tx, { conversa_id: id, mensagem_ids: [String(x!.id)], antes: o.nasce ? null : { status: o.status } })
     })
     return { id, r }
   }
+  /** Mais mensagens na mesma conversa, num pedido só. */
+  const outra = (c: C, id: string, status: string, quantas: number, nao_lidas?: number) => comEscritorio(m.sql, c.esc, async (tx) => {
+    const ids: string[] = []
+    for (let n = 0; n < quantas; n++) ids.push(String((await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo) select escritorio_id, id, 'entrada', 'chat_app', 'pessoa', pessoa_id, 'Mais uma.' from conversa where id = ${id} returning id`)[0]!.id))
+    return { ids, r: await chegouPeloApp(tx, { conversa_id: id, mensagem_ids: ids, antes: { status, ...(nao_lidas === undefined ? {} : { nao_lidas }) } }) }
+  })
   it('o servidor grava a prévia e a hora, e avisa quem atende', async () => {
     const c = await cenario()
     const { id } = await chega(c, { status: 'em_atendimento', responsavel_id: 'u-ana' })
@@ -74,6 +82,47 @@ describe('a mensagem do cliente que chega pelo app', () => {
       { titulo: 'Mensagem nova na conversa', destinatario_ids: gere },
       { titulo: 'Mensagem de cliente arquivado', corpo: 'Mandou uma mensagem.', destinatario_ids: gere },
     ])
+  })
+  it('conta as não lidas em cima do que havia; a que nasce começa do zero', async () => {
+    const c = await cenario()
+    const { id } = await chega(c, { status: 'em_atendimento', responsavel_id: 'u-ana' })
+    expect((await lerCv(id)).extras.tela.naoLidas).toBe(1)
+    await outra(c, id, 'em_atendimento', 2)
+    expect((await lerCv(id)).extras.tela.naoLidas).toBe(3)
+    // O pedido já somou por conta própria: vale o que havia antes dele, mais as que chegaram.
+    await outra(c, id, 'em_atendimento', 1, 2)
+    expect((await lerCv(id)).extras.tela.naoLidas).toBe(3)
+    await sql`update conversa set extras = jsonb_set(extras, '{tela,naoLidas}', '0') where id = ${id}`
+    await outra(c, id, 'em_atendimento', 1)
+    expect((await lerCv(id)).extras.tela.naoLidas).toBe(1)
+  })
+  it('na conversa transferida, a mensagem vai para a que continua dela, com o aviso a quem atende agora', async () => {
+    const c = await cenario()
+    const { id } = await chega(c, { status: 'em_atendimento', responsavel_id: 'u-ana' })
+    const um = (await ok(m, c.esc, 'u-admin', 'conversa.transferir', { conversa_ids: [id], setor: 'dp' })).transferidas[0].conversa_id
+    const dois = (await ok(m, c.esc, 'u-admin', 'conversa.transferir', { conversa_ids: [um], setor: 'fiscal', usuario_id: 'u-fiscal' })).transferidas[0].conversa_id
+    await sql`delete from notificacao where escritorio_id = ${c.esc}`
+    // O pedido ainda tenta reabrir a antiga, como a tela fazia.
+    await sql`update conversa set status = 'nova' where id = ${id}`
+    const { r, ids } = await outra(c, id, 'resolvida', 2)
+    expect((await sql`select distinct conversa_id from mensagem where id = any(${ids})`).map((x) => x.conversa_id)).toEqual([dois])
+    expect(await Promise.all([id, um, dois].map(async (x) => { const v = await lerCv(x); return [v.setor_id, v.status, v.motivo_resolucao] }))).toEqual([['gestao_atendimento', 'resolvida', 'transferida'], ['dp', 'resolvida', 'transferida'], ['fiscal', expect.stringMatching(/^(nova|em_atendimento)$/), null]])
+    expect(r).toMatchObject({ reaberta: false, conversa: { id: dois }, conversas: [{ id }, { id: dois }], mensagens: [{ conversa_id: dois }, { conversa_id: dois }] })
+    expect((await lerCv(dois)).extras.tela).toMatchObject({ previa: 'Marina: Mais uma.', naoLidas: 2 })
+    expect(await avisos(c)).toMatchObject([{ titulo: 'Mensagem nova na conversa', destinatario_ids: ['u-fiscal'], setor_id: 'fiscal' }])
+    // A que continua também foi encerrada: é ela que reabre, no setor dela.
+    await ok(m, c.esc, 'u-admin', 'conversa.resolver', { conversa_id: dois })
+    expect((await outra(c, id, 'resolvida', 1)).r).toMatchObject({ reaberta: true, conversa: { id: dois, setor_id: 'fiscal' } })
+    expect((await lerCv(id)).status).toBe('resolvida')
+  })
+  it('a arquivada volta a aparecer; com o responsável fora do escritório, o aviso vai a quem gere o setor', async () => {
+    const c = await cenario()
+    const { id } = await chega(c, { status: 'em_atendimento', responsavel_id: 'u-ana' })
+    await sql`update conversa set arquivado_em = now() where id = ${id}`
+    await sql`update usuario set situacao = 'desativado' where escritorio_id = ${c.esc} and id = 'u-ana'`
+    expect((await outra(c, id, 'em_atendimento', 1)).r!.reaberta).toBe(true)
+    expect(await lerCv(id)).toMatchObject({ arquivado_em: null, status: 'nova', responsavel_id: null })
+    expect((await avisos(c)).at(-1)).toMatchObject({ titulo: 'O cliente voltou a escrever numa conversa encerrada', destinatario_ids: expect.arrayContaining(['u-gestora', 'u-admin']) })
   })
   it('a prévia não guarda o que a tela não mostraria', async () => {
     const c = await cenario()
@@ -309,5 +358,33 @@ describe('o anexo que não se separa de outro', () => {
     await sql`update documento b set nome_arquivo = a.nome_arquivo, tipo = a.tipo, competencia = a.competencia, tamanho_bytes = a.tamanho_bytes, cliente_id = a.cliente_id from documento a where a.id = ${a} and b.id = ${b}`
     await sql`update documento set criado_em = '2026-12-01T15:04:05Z' where id = ${a}`
     expect(await pedir()).toContain('registrado em 01/12/2026 às 12:04:05')
+  })
+})
+
+describe('a pergunta frequente aprovada antes do hash', () => {
+  const semHash = () => exemplosAprovados(BASE_PADRAO).map((p, n) => ({ ...p, aprovada: n < 2 ? { por: p.aprovada.por, nome: p.aprovada.nome, em: p.aprovada.em } : p.aprovada, variantes: n === 0 ? [{ texto: 'outra redação dela', aprovada: { por: 'u-gestora', nome: 'Gestora', em: '2026-11-15T12:00:00.000Z' } }] : [] }))
+  const naBase = (c: C, valor: unknown) => comEscritorio(sql, c.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${c.esc}, 'gestao_atendimento', 'faq', ${tx.json(valor as never)}, 1)`)
+  it('quem gere o setor é avisado uma vez pela migração, com a contagem e o porquê; base sem nenhuma, não', async () => {
+    const [c, nova] = [await cenario(), await cenario()]
+    await naBase(c, semHash())
+    await naBase(nova, exemplosAprovados(BASE_PADRAO))
+    const migracao = await readFile(new URL('../../../app/supabase/migrations/20261224090000_e6_entrada_unica.sql', import.meta.url), 'utf8')
+    await sql.unsafe(migracao.match(/insert into public\.notificacao [\s\S]*?;/)![0])
+    expect(await avisos(nova)).toEqual([])
+    const l = await avisos(c)
+    expect(l).toEqual([expect.objectContaining({ titulo: '2 perguntas frequentes voltaram a rascunho', corpo: expect.stringMatching(/texto exato.*1 redação aprovada também voltou.*uma pessoa responde/), setor_id: 'gestao_atendimento' })])
+    expect(l[0]!.destinatario_ids.toSorted()).toEqual(['u-admin', 'u-gestora'])
+  })
+  it('em rascunho, quem perguntava aquilo não recebe nada sozinho: a pergunta vira cartão para uma pessoa', async () => {
+    const c = await cenario()
+    await sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ envio_ao_cliente: { resposta_factual: 'automatico' }, envio_pilotos: ['c-1'] })} where id = ${c.esc}`
+    await naBase(c, semHash())
+    const v = await conversa(c)
+    const doc = await arquivo(m, sql, c)
+    await sql`update documento set tipo = 'mensagem', mensagem_id = (select id from mensagem where conversa_id = ${v.cv.id} limit 1), metadados = ${sql.json({ texto_extraido: BASE_PADRAO[0]!.pergunta })} where id = ${doc}`
+    const { execucao_id } = await m.motor.iniciar(await pessoa(sql, c.esc, 'u-ana'), 'GES-FAQ-RESPONDER', { cliente_id: 'c-1', documento_id: doc })
+    const ex = await esperar(async () => (await sql`select * from execucao where id = ${execucao_id}`)[0]!, (e) => ['concluida', 'aguardando_cartao', 'falhou', 'cancelada', 'parcial'].includes(e.estado as string))
+    expect([ex.estado, await cartao(String(ex.cartao_id))]).toEqual(['aguardando_cartao', expect.objectContaining({ tipo: 'nao_consegui', status: 'pendente', pode_aprovar: ['u-ana'], resumo_humano: expect.stringContaining('uma pessoa responde') })])
+    expect(await entregasDe(sql, c.esc)).toEqual([])
   })
 })

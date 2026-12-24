@@ -1,13 +1,27 @@
 import type { Tx } from '@heild/processos'
 import { avisarDaConversa, avisarResponsavel, responsavelValido } from './atendimento.ts'
 import { quemAvisar } from './canal.ts'
-import { anotarNaTela, clienteArquivado, type Conversa } from './conversa.ts'
+import { anotarNaTela, clienteArquivado, liberarMudanca, type Conversa } from './conversa.ts'
 
 /** A conversa volta a quem atende: a encerrada reabre, e só fica com quem ainda atende o setor. */
 export async function voltarAoAtendimento(tx: Tx, c: Conversa): Promise<Conversa> {
   const responsavel_id = c.status === 'resolvida' ? await responsavelValido(tx, c) : c.responsavel_id
-  const [r] = await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, resolvida_em = null, motivo_resolucao = null, aguardando_ate = null where id = ${c.id} returning *`
+  const [r] = await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, resolvida_em = null, motivo_resolucao = null, aguardando_ate = null, arquivado_em = null where id = ${c.id} returning *`
   return r as unknown as Conversa
+}
+
+/**
+ * A conversa em que o assunto continua: a transferida é só leitura, e o que o cliente ainda escreve por ela é de quem
+ * o atende agora. Sem nenhuma depois dela, é ela mesma.
+ */
+export async function seguirTransferencia(tx: Tx, c: Conversa): Promise<Conversa> {
+  let atual = c
+  for (let n = 0; n < 20 && atual.status === 'resolvida' && atual.motivo_resolucao === 'transferida'; n++) {
+    const [s] = await tx`select * from conversa where conversa_anterior_id = ${atual.id} order by criado_em desc, id desc limit 1 for update`
+    if (!s) break
+    atual = s as unknown as Conversa
+  }
+  return atual
 }
 
 /**
@@ -38,19 +52,43 @@ export async function avisarChegada(tx: Tx, c: Conversa, m: { titulo: string; te
 /**
  * A entrada única da mensagem do cliente que não vem de um número nem de uma caixa: a do app. O executor a chama para
  * toda mensagem de entrada que grava, por qualquer operação ou ferramenta, na transação dela; quem escreve só grava a
- * mensagem. O status, a prévia e a hora são do servidor, e quem atende é avisado, também quando a conversa reabre.
- * `antes` é o status de quando a mensagem chegou (a tela pode ter mandado o novo junto); nulo, a conversa nasceu com ela.
+ * mensagem. O status, a prévia, a hora e o contador de não lidas são do servidor, e quem atende é avisado, também
+ * quando a conversa reabre. A que foi escrita numa conversa transferida vai para a que continua dela.
+ * `antes` é a conversa de quando as mensagens chegaram (a tela pode ter mandado o status e o contador novos junto);
+ * nulo, ela nasceu com elas.
  */
-export async function chegouPeloApp(tx: Tx, p: { conversa_id: string; mensagem_id: string; antes: string | null }): Promise<{ conversa: Record<string, unknown>; reaberta: boolean } | null> {
+export async function chegouPeloApp(tx: Tx, p: { conversa_id: string; mensagem_ids: string[]; antes: { status: string; nao_lidas?: number } | null }): Promise<{ conversas: Linha[]; mensagens: Linha[]; conversa: Linha; reaberta: boolean } | null> {
   const [atual] = await tx`select * from conversa where id = ${p.conversa_id} for update`
-  const [m] = await tx`select corpo, autor_nome, jsonb_array_length(case when jsonb_typeof(extras->'anexos') = 'array' then extras->'anexos' else '[]'::jsonb end) as anexos from mensagem where id = ${p.mensagem_id}`
-  if (!atual || !m) return null
-  const veio = { ...atual, status: p.antes ?? atual.status } as unknown as Conversa
-  const reaberta = p.antes === 'resolvida'
-  const c = (p.antes === null ? null : await clienteEscreveu(tx, veio)) ?? (atual as unknown as Conversa)
-  const texto = String(m.corpo ?? '').trim() || (m.anexos ? 'Mandou um arquivo.' : 'Mandou uma mensagem.')
-  await anotarNaTela(tx, c.id, m.autor_nome as string | null, texto)
+  if (!atual) return null
+  const escrita = { ...atual, status: p.antes?.status ?? atual.status } as unknown as Conversa
+  let c = p.antes ? await seguirTransferencia(tx, escrita) : escrita
+  const levou = c.id !== escrita.id
+  const conversas: Linha[] = []
+  let mensagens: Linha[] = []
+  if (levou) {
+    // A transferida continua encerrada, ainda que o pedido tenha tentado reabri-la.
+    const [a] = await tx`update conversa set status = 'resolvida', resolvida_em = coalesce(resolvida_em, now()) where id = ${escrita.id} returning *`
+    conversas.push(a!)
+    for (const id of p.mensagem_ids) {
+      await liberarMudanca(tx, id)
+      await tx`update mensagem set conversa_id = ${c.id} where id = ${id}`
+    }
+    mensagens = [...(await tx`select * from mensagem where id = any(${p.mensagem_ids})`)]
+  }
+  const reaberta = p.antes !== null && (c.status === 'resolvida' || c.arquivado_em !== null)
+  // Conversa arquivada não aparece a ninguém: com mensagem nova do cliente, volta como a encerrada.
+  if (p.antes) c = (reaberta ? await voltarAoAtendimento(tx, { ...c, status: 'resolvida' }) : await clienteEscreveu(tx, c)) ?? c
+  const [m] = await tx`select corpo, autor_nome, jsonb_array_length(case when jsonb_typeof(extras->'anexos') = 'array' then extras->'anexos' else '[]'::jsonb end) as anexos from mensagem where id = ${p.mensagem_ids.at(-1)!}`
+  const texto = String(m!.corpo ?? '').trim() || (m!.anexos ? 'Mandou um arquivo.' : 'Mandou uma mensagem.')
+  // Sem `nao_lidas`, o pedido não mexeu na conversa, e o que vale é o que está gravado.
+  const nao_lidas = (p.antes === null ? 0 : ((levou ? undefined : p.antes.nao_lidas) ?? naoLidasDe(c.extras))) + p.mensagem_ids.length
+  await anotarNaTela(tx, c.id, m!.autor_nome as string | null, texto, nao_lidas)
   await avisarChegada(tx, c, { titulo: reaberta ? 'O cliente voltou a escrever numa conversa encerrada' : p.antes === null ? 'Conversa nova pelo app' : 'Mensagem nova na conversa', texto, sem_dono_avisa: true })
   const [conversa] = await tx`select * from conversa where id = ${c.id}`
-  return { conversa: conversa as Record<string, unknown>, reaberta }
+  conversas.push(conversa!)
+  return { conversas, mensagens, conversa: conversa!, reaberta }
 }
+type Linha = Record<string, unknown>
+
+/** Quantas mensagens do cliente a equipe ainda não leu, no contador que a tela mostra e zera. */
+export const naoLidasDe = (extras: unknown) => Number((extras as { tela?: { naoLidas?: unknown } } | null)?.tela?.naoLidas) || 0

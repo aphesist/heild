@@ -4,7 +4,7 @@ import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
-import { avisarChegada, clienteEscreveu, voltarAoAtendimento } from './chegada.ts'
+import { avisarChegada, clienteEscreveu, seguirTransferencia, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
@@ -314,7 +314,9 @@ const arquivoSemDono = async (tx: Tx, contato: Contato, m: Mensagem, e: { duvida
 async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem, semProva = false): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null; fio_alheio?: boolean; citada?: boolean }> {
   const nada = { conversa: null, duvida: false, anterior: null }
   if (m.email) {
-    const [c] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    const [doFio] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    // Transferida, também para outra caixa: a resposta no fio antigo é de quem atende o assunto agora.
+    const c = doFio && ((await seguirTransferencia(tx, doFio as unknown as Conversa)) as Conversa & { resolvida_em: Date | null })
     if (semProva && (!c || c.status === 'resolvida')) {
       const [s] = await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and extras->>'fio_sem_prova' = ${m.email.fio} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
       if (s) return { conversa: s as unknown as Conversa, duvida: false, anterior: null }
@@ -322,7 +324,7 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     }
     if (!c) return nada
     const viva = c.status !== 'resolvida' || new Date(c.resolvida_em ?? c.ultima_mensagem_em) > new Date(Date.now() - REABRIR_DIAS * 86_400_000)
-    return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
+    return viva ? { conversa: c, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
     const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or (case when m.direcao = 'entrada' then c.cliente_id is not null else m.extras->>'cliente_id' is distinct from c.cliente_id end) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
@@ -363,7 +365,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const duvida = await arquivoSemDono(tx, contato, m, escolha)
   let c = escolha.conversa
   const nova = !c
-  if (c?.status === 'resolvida') c = await reabrir(d, tx, c)
+  if (c?.status === 'resolvida' || c?.arquivado_em) c = await reabrir(d, tx, c)
   if (!c) {
     // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id

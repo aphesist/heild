@@ -383,6 +383,20 @@ describe('com a leva 3 da fundação', () => {
     expect(m!.autor_nome).not.toBe('Quem eu quiser')
   })
 
+  it('pela conversa transferida, a mensagem do app vai para a que continua dela, e a resposta diz isso', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-antiga', 'contabil', 'em_atendimento', 'c1', 'chat_app', now())`
+    const t = await ferramenta(app, admin, 'conversa.transferir', { conversa_ids: ['zz-antiga'], setor: 'fiscal' })
+    expect(t.status, JSON.stringify(t.corpo)).toBe(200)
+    const nova = t.corpo.dados.transferidas[0].conversa_id as string
+    const msg = (id: string) => ({ tabela: 'mensagem', linha: { id, conversa_id: 'zz-antiga', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Continuo por aqui.', origem_externa: false } })
+    const r = await operacao(app, cliente, { tipo: 'linhas', gravar: [msg('zz-antiga-m1'), msg('zz-antiga-m2')], remover: [] })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(await adm`select conversa_id from mensagem where escritorio_id = ${ESC} and id in ('zz-antiga-m1', 'zz-antiga-m2')`).toMatchObject([{ conversa_id: nova }, { conversa_id: nova }])
+    expect(await adm`select id, status, (extras->'tela'->>'naoLidas')::int as nao_lidas from conversa where escritorio_id = ${ESC} and id in ('zz-antiga', ${nova}) order by setor_id`).toMatchObject([{ id: 'zz-antiga', status: 'resolvida' }, { id: nova, status: 'nova', nao_lidas: 2 }])
+    expect(r.corpo.linhas.conversa.map((x: { id: string }) => x.id).sort()).toEqual(['zz-antiga', nova].sort())
+  })
+
   it('a tela regrava a mensagem que chegou sem saber de quem ela é: grava, e o que o banco guardou fica; trocar o cliente dela é recusado', async () => {
     const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
     await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-regrava', 'contabil', 'nova', 'c1', 'chat_app', now())`

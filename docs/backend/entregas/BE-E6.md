@@ -729,8 +729,10 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 
 | Item | Como ficou |
 | --- | --- |
-| Entrada única | Toda mensagem do cliente passa pelo mesmo caminho, em `pacotes/crm/src/chegada.ts`: status, prévia, hora e aviso a quem atende. O número e a caixa chamam direto; o app, pelo executor da API, que o aplica a qualquer mensagem de entrada que grava, na transação dela. A operação ou a ferramenta que escreve pelo app só grava a mensagem (vale para `conversa.escrever_no_app`, da BE-E2). |
+| Entrada única | Toda mensagem do cliente passa pelo mesmo caminho, em `pacotes/crm/src/chegada.ts`: status, prévia, hora e aviso a quem atende (e, no app, o contador de não lidas). O número e a caixa chamam direto; o app, pelo executor da API, que o aplica a qualquer mensagem de entrada que grava, na transação dela. A operação ou a ferramenta que escreve pelo app só grava a mensagem (vale para `conversa.escrever_no_app`, da BE-E2). |
 | Aviso na reabertura pelo app | "O cliente voltou a escrever numa conversa encerrada", a quem atende. Sem responsável, avisa quem gere o setor, porque no app não há triagem. Do cliente arquivado também avisa. A tela do cliente deixou de mandar o próprio aviso quando fala com a API: seriam dois. |
+| Conversa transferida | O que o cliente ainda escreve por ela vai para a que continua dela, no setor de agora, e a antiga segue encerrada. Vale no app e na resposta no fio do e-mail, também quando a conversa mudou de caixa. Pelo app, a mensagem é gravada já na nova, e a resposta do servidor leva as duas conversas. No WhatsApp nunca reabriu a antiga; quem escreve ao número de setor de onde saiu abre conversa nova lá, como antes. |
+| Conversa arquivada | Com mensagem nova do cliente pelo app, volta a aparecer, como a encerrada. Quem já não atende o setor não fica como responsável, e o aviso vai a quem o gere. |
 | Quem fala, na conversa que o cliente recebe | `conversa.pessoa_nome` está em `CAMPOS_DO_CLIENTE` e acompanha o cadastro da pessoa. `mensagem.autor_nome` diz quem falou em cada mensagem, no dia em que falou, e não muda. O banco grava as duas; o que vier de fora é ignorado. |
 | De quem é a mensagem que chega | A entrada nova guarda `extras.cliente_id` e `extras.cliente_certo`, como a saída já fazia. **Nulo quer dizer que a conversa não tinha cliente quando ela chegou**, também na mensagem que trouxe o CNPJ. Nas de antes desta migração, a chave falta. A tela regrava a mensagem sem conhecer estas chaves: o banco as mantém, e recusa só quem as muda. |
 | Conversa religada | `conversa.religada` é coluna própria, e não chave de `extras`. O gatilho a marca na mesma gravação que troca o cliente, venha de onde vier, e nada a desmarca. Fundir dois cadastros da mesma empresa não conta. |
@@ -738,7 +740,7 @@ Parte do `backend` com o #67 integrado. Migração `20261224090000_e6_entrada_un
 | Base de perguntas | A aprovação guarda o hash da pergunta com a resposta (e, nas outras redações, da pergunta com a redação). Mudou o texto, por qualquer porta, volta a rascunho e a resposta não sai; voltou ao texto exato, vale a aprovação que ele tinha. |
 | Anexo indistinguível | Havendo outro documento do cliente igual em nome, tipo, competência e tamanho, o cartão mostra também a data e a hora do registro, com segundos. |
 
-**Aprovações de antes do hash não valem:** não dá para saber que texto a pessoa leu. Quem já tinha base aprovada precisa aprovar de novo, uma vez.
+**Aprovações de antes do hash não valem:** não dá para saber que texto a pessoa leu. Quem já tinha base aprovada precisa aprovar de novo, uma vez (aceito pela coordenação). A migração avisa quem gere o setor e o Administrador, uma vez, com quantas voltaram a rascunho e por quê. Enquanto isso, quem pergunta aquilo não recebe nada sozinho: vira o cartão "Não consegui", para uma pessoa responder. A ação desse aviso é `{"tela": "crm.perguntas"}`, nome novo para a tela ligar.
 
 **Religadas de antes:** a migração as reconhece pelo evento `conversa.ligar_cliente` e pelas mensagens que guardam outro cliente. **Não reconhece** a troca feita por fora das ferramentas do CRM (a porta genérica da tela) numa conversa sem mensagem que guarde o cliente anterior.
 
@@ -770,7 +772,7 @@ Cada uma das 35 correções foi retirada, uma por vez, e o teste dela caiu.
 
 ### O que ficou para depois
 
-- **Abrir o anexo antes de aprovar:** o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
+- **Abrir o anexo antes de aprovar** (condição antes do piloto, pela coordenação): o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
 - **O botão do interesse** na tela de Serviços do cliente é da BE-SYNC.
 
 ## Decisões da coordenação já aplicadas

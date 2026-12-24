@@ -27,6 +27,7 @@ export interface Conversa {
   no_fluxo: boolean
   cliente_inferido: boolean
   motivo_resolucao: string | null
+  arquivado_em: Date | null
   extras: Record<string, unknown> | null
 }
 
@@ -69,10 +70,10 @@ export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensa
   return String(r!.id)
 }
 
-/** A linha da conversa na lista da tela: quem falou por último, o começo do que disse e a hora, que são do servidor. */
-export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | null, texto: string) {
+/** A linha da conversa na lista da tela: quem falou por último, o começo do que disse, a hora e, na que chega, quantas não foram lidas. São do servidor. */
+export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | null, texto: string, naoLidas?: number) {
   const previa = cortar(`${quem ? `${quem.split(' ')[0]}: ` : ''}${semDisfarce(texto).replace(/\s+/g, ' ').trim()}`, 200)
-  await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, now()), extras = coalesce(extras, '{}'::jsonb) || jsonb_build_object('tela', coalesce(extras->'tela', '{}'::jsonb) || ${tx.json({ previa })}::jsonb) where id = ${conversa_id}`
+  await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, now()), extras = coalesce(extras, '{}'::jsonb) || jsonb_build_object('tela', coalesce(extras->'tela', '{}'::jsonb) || ${tx.json({ previa, ...(naoLidas === undefined ? {} : { naoLidas }) })}::jsonb) where id = ${conversa_id}`
 }
 
 /** Toda saída diz se responde a quem escreveu ou se é iniciativa do escritório (opt-out, ritmo e teto valem). */

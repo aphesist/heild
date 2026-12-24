@@ -153,3 +153,27 @@ create policy interesse_servico_atualizar on public.interesse_servico for update
 revoke all on public.interesse_servico from anon, authenticated;
 grant select, insert, update on public.interesse_servico to api_executor;
 create trigger tocar before update on public.interesse_servico for each row execute function public.tocar_atualizado_em();
+
+-- 5. Perguntas frequentes -----------------------------------------------------------------
+-- A aprovação passou a guardar o hash do texto que a pessoa leu. A de antes não diz que texto era: não vale, e a
+-- pergunta volta a rascunho. Quem gere o setor é avisado uma vez, aqui, com a contagem.
+insert into public.notificacao (escritorio_id, destinatario_tipo, destinatario_ids, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
+select b.escritorio_id, 'usuario', q.ids, 'gestao_atendimento', 'conversa', 'alta',
+  case when b.perguntas = 1 then '1 pergunta frequente voltou a rascunho' when b.perguntas > 1 then b.perguntas || ' perguntas frequentes voltaram a rascunho'
+    when b.redacoes = 1 then '1 redação de pergunta frequente voltou a rascunho' else b.redacoes || ' redações de perguntas frequentes voltaram a rascunho' end,
+  'A aprovação agora vale para o texto exato que a pessoa leu, e a de antes não guardava qual era.'
+    || case when b.perguntas > 0 and b.redacoes > 0 then ' ' || b.redacoes || case when b.redacoes = 1 then ' redação aprovada também voltou.' else ' redações aprovadas também voltaram.' end else '' end
+    || ' Leia e aprove de novo. Até lá, uma pessoa responde a quem perguntar.',
+  '{"tela": "crm.perguntas"}'::jsonb, 'sistema', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+from (
+  select m.escritorio_id,
+    jsonb_array_length(jsonb_path_query_array(m.valor, '$[*] ? (exists(@.aprovada.em) && !exists(@.aprovada.hash))')) as perguntas,
+    jsonb_array_length(jsonb_path_query_array(m.valor, '$[*].variantes[*] ? (exists(@.aprovada.em) && !exists(@.aprovada.hash))')) as redacoes
+  from public.memoria_setor m where m.setor = 'gestao_atendimento' and m.chave = 'faq' and jsonb_typeof(m.valor) = 'array'
+) b
+cross join lateral (
+  select array_agg(u.id order by u.id) as ids from public.usuario u where u.escritorio_id = b.escritorio_id and u.situacao = 'ativo' and u.arquivado_em is null
+    and (u.papel = 'administrador' or exists (select 1 from public.vinculo_setor v where v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.setor_id = 'gestao_atendimento' and v.modo = 'gestao' and v.arquivado_em is null
+      and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)))
+) q
+where b.perguntas + b.redacoes > 0 and q.ids is not null;

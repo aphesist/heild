@@ -18,9 +18,9 @@ export function modoDaCategoria(configuracao: unknown, categoria: string, client
   return modo === 'automatico' && cliente_id !== null && pilotosDe(configuracao).includes(cliente_id) ? 'automatico' : 'cartao'
 }
 
-/** Há ao menos uma pergunta frequente aprovada pelo escritório (memória do setor)? Rascunho não conta. */
+/** Há ao menos uma pergunta frequente aprovada pelo escritório (memória do setor)? Rascunho não conta, nem a aprovação que não diz de que texto é. */
 export async function temBasePropria(tx: Tx): Promise<boolean> {
-  return (await tx`select 1 from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq' and jsonb_path_exists(valor, '$[*].aprovada.em')`).length > 0
+  return (await tx`select 1 from memoria_setor where setor = 'gestao_atendimento' and chave = 'faq' and jsonb_path_exists(valor, '$[*].aprovada.hash')`).length > 0
 }
 
 /**
