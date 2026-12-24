@@ -232,12 +232,13 @@ const lista = (modo) => async (p) => {
     ok(cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
     if (cabe) continue
     await rolar(n === 9 ? 24 : 2000)
-    await espera(p, 200)
-    const meio = await medir()
+    // A borda muda no quadro seguinte à rolagem, que demora com a máquina cheia: espera o valor, com teto.
+    let meio
+    await ate(async () => ((meio = await medir()), meio.topo > 0 && meio.fim > 0))
     ok(meio.topo > 0 && meio.fim > 0, `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
     await rolar(-1)
-    await espera(p, 200)
-    const fim = await medir()
+    let fim
+    await ate(async () => ((fim = await medir()), fim.topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`))
     ok(fim.topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
   }
 }
