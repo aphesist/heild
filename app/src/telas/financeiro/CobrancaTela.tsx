@@ -19,9 +19,9 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Nume
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
-import { paraCampo, porcento } from '@/lib/numeros'
+import { lerNumero, paraCampo, porcento } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
+const numero = (s: string) => lerNumero(s) || 0
 
 /**
  * S07-T03 · Financeiro › Cobranças (09, 4.5 e 5; GES-001, 003 a 007, 009;

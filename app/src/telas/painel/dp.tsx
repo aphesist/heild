@@ -1041,7 +1041,7 @@ function Carteira() {
               inicio: `Vou pedir as variáveis de novembro a ${plural(faltando.length, 'cliente', 'clientes')}.`,
               etapas: faltando.map((l) => `Enviando o formulário a ${l.nome}`),
               fim: `Pedi as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
-              depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
+              depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => (v.recebido || v.esperado.endsWith(' · pedido em lote') ? v : { ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
             })
           }
         >

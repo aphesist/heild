@@ -713,11 +713,13 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   const executar = useAcao()
   const base = ts.custoAtual
   const [modo, setModo] = useState<'gastos' | 'direto'>(base?.modo ?? 'gastos')
+  // numero: campo type="number", que lê com ponto
   const [gastos, setGastos] = useState((base?.gastos.length ? base.gastos : [{ nome: 'Folha e encargos', valor: 0 }, { nome: 'Pró-labore', valor: 0 }, { nome: 'Aluguel e condomínio', valor: 0 }, { nome: 'Sistemas e assinaturas', valor: 0 }, { nome: 'Impostos do escritório', valor: 0 }, { nome: 'Outros', valor: 0 }]).map((g) => ({ ...g, texto: String(g.valor) })))
   const horasMedidas = Math.round(ts.sessoes.filter((s) => s.ator_tipo === 'pessoa' && !s.substituida_por && competenciaDe(diaDe(s.inicio)) === somarMeses(competenciaDe(HOJE_TS), -1)).reduce((t, s) => t + duracaoMin(s), 0) / 60)
   const [horas, setHoras] = useState(String(base?.horas_produtivas ?? (horasMedidas || 160)))
   const [direto, setDireto] = useState(String(base?.valor ?? ''))
   const [porCargo, setPorCargo] = useState(base?.por_cargo ?? false)
+  // numero: campo type="number", que lê com ponto
   const [valorBpo, setValorBpo] = useState(String(base?.valor_bpo ?? 85))
   const total = gastos.reduce((s, g) => s + (Number(g.texto) || 0), 0)
   const calculado = Math.round(total / (Number(horas) || 1))

@@ -19,9 +19,9 @@ import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
-import { porcento } from '@/lib/numeros'
+import { lerNumero, paraCampo, porcento } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
+const numero = (s: string) => lerNumero(s) || 0
 const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
 /** Margem atual do cliente na Rentabilidade do Timesheet (S06): horas medidas × custo-hora contra o honorário. */
 export const margemDe = (cliente: string) => rentabilidade.find((r) => r.cliente === cliente)?.serie.at(-1)
@@ -507,7 +507,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
   const executar = useAcao()
   const [passo, setPasso] = useState<'editar' | 'diff'>('editar')
   const [cliente, setCliente] = useState(contrato?.cliente_id ?? clienteId ?? fin.semContrato[0]?.id ?? '')
-  const [itens, setItens] = useState<ItemEd[]>(contrato?.itens.map((i) => ({ key: i.id, servico: i.servico, descricao: i.descricao, valor: String(i.valor), faixa: i.faixa ?? '' })) ?? [{ key: 'n1', servico: 'contabil', descricao: '', valor: '', faixa: '' }])
+  const [itens, setItens] = useState<ItemEd[]>(contrato?.itens.map((i) => ({ key: i.id, servico: i.servico, descricao: i.descricao, valor: paraCampo(i.valor), faixa: i.faixa ?? '' })) ?? [{ key: 'n1', servico: 'contabil', descricao: '', valor: '', faixa: '' }])
   const [dia, setDia] = useState(String(contrato?.dia_vencimento ?? 10))
   const [meio, setMeio] = useState<ContratoHonorarios['meio_pagamento']>(contrato?.meio_pagamento ?? 'boleto')
   const [indice, setIndice] = useState<ContratoHonorarios['indice']>(contrato?.indice ?? 'IPCA')
@@ -668,7 +668,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
   const faturarComanda = (t: (typeof fin.comandas)[number]) => {
     const preco = fin.tabelaAvulsos.find((x) => x.atividade_id === t.atividade_id)
     // Marca da S04 na ficha da tarefa: `servico_extra: true` e, se a pessoa informou, `extra_valor` ("R$ 360,00").
-    const informado = Number(String(t.extras?.extra_valor ?? '').replace(/[^\d,]/g, '').replace(',', '.')) || 0
+    const informado = lerNumero(String(t.extras?.extra_valor ?? '')) || 0
     const valor = informado || preco?.valor_padrao || 300
     const av = executar(() => repos.servicosAvulsos.criar({ cliente_id: t.cliente_id ?? '', atividade_id: t.atividade_id, descricao: t.titulo, valor, origem: 'comanda', tarefa_id: t.id, situacao: 'proposto' }, { texto: `Comanda de serviço extra virou avulso a aceitar: ${t.titulo}` }))
     if (!av) return
@@ -879,7 +879,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
     const p = fin.tabelaAvulsos.find((x) => x.id === id)
     if (p) {
       setDescricao(p.nome)
-      setValor(String(p.valor_padrao))
+      setValor(paraCampo(p.valor_padrao))
     }
   }
   const anexar = async () => {

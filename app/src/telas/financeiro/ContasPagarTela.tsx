@@ -14,9 +14,9 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Pagi
 import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
-import { porcento } from '@/lib/numeros'
+import { lerNumero, porcento } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
+const numero = (s: string) => lerNumero(s) || 0
 const rotuloSituacao: Record<ContaPagarFin['situacao'], string> = { capturada: 'capturada', classificada: 'classificada', aguardando_aprovacao: 'a aprovar', aprovada: 'aprovada', agendada: 'agendada no banco', paga: 'paga', contestada: 'contestada', cancelada: 'descartada' }
 const rotuloOrigem: Record<ContaPagarFin['origem'], string> = { dda: 'DDA', email: 'e-mail', manual: 'à mão', recorrente: 'recorrente', codigo_barras: 'código de barras', arquivo: 'arquivo', whatsapp: 'WhatsApp' }
 
@@ -401,6 +401,7 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
         {rateio.map((r, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-2">
             <CampoEscolha rotulo={`Centro ${i + 1}`} valor={r.centro_custo_id} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, centro_custo_id: v } : x)))} opcoes={fin.centros.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: x.nome }))} />
+            {/* numero: porcentagem inteira, o campo só aceita algarismos */}
             <CampoTexto valor={String(r.percentual)} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, percentual: Number(v.replace(/\D/g, '')) || 0 } : x)))} aria-label={`Percentual do centro ${i + 1}`} />
             <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={rateio.length === 1} onClick={() => setRateio((xs) => xs.filter((_, k) => k !== i))}>
               Tirar

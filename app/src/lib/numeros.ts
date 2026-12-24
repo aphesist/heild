@@ -30,8 +30,18 @@ export const variacao = (v: number, ate = 2, min = 0) => `${v > 0 && v <= TETO ?
 /** Valor para planilha (CSV): vírgula nos centavos e sem o ponto do milhar, que a planilha leria como texto. */
 export const paraPlanilha = (v: number) => v.toFixed(2).replace('.', ',')
 
-/** Valor dentro de um campo que a pessoa vai editar: vírgula, sem ponto do milhar nem casas a mais ("1234,5"). */
-export const paraCampo = (v: number) => String(v).replace('.', ',')
+/** Valor dentro de um campo que a pessoa vai editar: vírgula, sem ponto do milhar nem resto de conta ("1234,5"). `lerNumero` lê de volta. */
+export const paraCampo = (v: number) => String(+v.toFixed(6)).replace('.', ',')
+
+/**
+ * O número que a pessoa escreveu num campo: "1.234,56", "1234,56" e "R$ 49,90". Sem vírgula, o ponto só é milhar se
+ * separa de três em três ("1.234"); em "49.90" ele é a vírgula. Nada que se leia como número: NaN.
+ */
+export const lerNumero = (texto: string) => {
+  const t = texto.replace('−', '-').replace(/[^\d.,-]/g, '')
+  const semMilhar = t.includes(',') || /^-?[1-9]\d{0,2}(?:\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t
+  return /\d/.test(t) ? Number(semMilhar.replace(',', '.')) : NaN
+}
 
 /** Horas: "31,5 h"; de mil em diante, inteiras ("19.997 h"). */
 export const horas = (h: number) => `${h.toLocaleString('pt-BR', { maximumFractionDigits: Math.abs(h) >= 1000 ? 0 : 1 })} h`

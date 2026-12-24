@@ -17,7 +17,7 @@ import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
-import { dinheiro, paraCampo, porcento, variacao } from '@/lib/numeros'
+import { dinheiro, lerNumero, paraCampo, porcento, variacao } from '@/lib/numeros'
 
 const brl = (v: number) => dinheiro(v)
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
@@ -180,7 +180,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
   const [erro, setErro] = useState<string | null>(null)
   const [ultima, setUltima] = useState<{ numero: number; chave: string; fonte: string } | null>(null)
   const sv = cad.servicos.find((x) => x.id === servico)!
-  const v = Number(valor.replace(/\./g, '').replace(',', '.')) || 0
+  const v = lerNumero(valor) || 0
   const cert = fichas[ctx.clienteId] ? 'certificado A1 no cofre' : 'certificado'
   const resp = idDoUsuario(fichas[ctx.clienteId]?.responsaveis.notas) ?? 'u7'
   const emitir = () => {
@@ -564,7 +564,7 @@ function SimuladorFolha({ ctx }: { ctx: Ctx }) {
   const conversaDe = useConversaDe()
   const [salario, setSalario] = useState('2500')
   const [tipo, setTipo] = useState<'contratar' | 'aumentar' | 'desligar'>('contratar')
-  const s = Number(salario.replace(/\./g, '').replace(',', '.')) || 0
+  const s = lerNumero(salario) || 0
   const simples = ['c2', 'c3', 'c7'].includes(ctx.clienteId)
   const encargos = simples ? 0.08 : 0.358
   const provisoes = 0.0833 + 0.1111

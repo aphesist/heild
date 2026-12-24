@@ -21,6 +21,7 @@ import {
   type EstadoConsultoria,
   type EstadoContabil,
   type EstadoFiscal,
+  lerEstado,
 } from './estado'
 import { plural } from '@/lib/plural'
 import { porcento } from '@/lib/numeros'
@@ -243,10 +244,18 @@ export function useEfeitosS03() {
         return true
       }
       case 'fiscal.lote': {
-        const itens = (d.itens as { id: string; nome: string; declId: string; valor: number }[]) ?? []
-        const removidos = new Set<string>()
+        const pedidos = (d.itens as { id: string; nome: string; declId: string; valor: number }[]) ?? []
+        // Entre o pedido e a aprovação a conferência pode ter sido reaberta, ou a declaração ter saído pela aba do cliente.
+        const itens = pedidos.filter((it) => {
+          const x = lerEstado(loja, chaveFiscal(it.id), fiscalVazio)
+          return x.conferido && !x.transmitidas[it.declId]
+        })
+        const sairam = pedidos.length - itens.length
+        if (!itens.length) {
+          loja.toastErro('Nada foi transmitido: os clientes do lote já foram transmitidos ou tiveram a conferência reaberta.')
+          return true
+        }
         itens.forEach((it, i) => {
-          if (removidos.has(it.id)) return
           gravarEstado(loja, chaveFiscal(it.id), fiscalVazio, (x) => ({ ...x, transmitidas: { ...x.transmitidas, [it.declId]: { recibo: `10${String(2026 + i).slice(-2)}${String(1000 + i * 37)}`, protocolo: `${Date.now()}`.slice(-10), quando: hojeCurto(), por: quem } } }))
           const ob = loja.tarefas.find((t) => t.cliente === it.nome && t.codigo === 'FIS-009' && t.status !== 'concluida')
           if (ob) loja.atualizarTarefa(ob.id, { status: 'concluida', cartaoPendente: false })
@@ -254,7 +263,7 @@ export function useEfeitosS03() {
         loja.lembrar('s03:fiscal:carteira', {}, (x: Record<string, unknown>) => ({ ...(x ?? {}), loteTransmitido: hojeCurto() }))
         loja.registrar(quem, `Aprovou${sufixo} a transmissão do PGDAS-D 10/2026 em lote: ${plural(itens.length, 'cliente', 'clientes')} (FIS-009)`)
         loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
-        loja.toast(`${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}. Os DAS saem pela régua de cada cliente.`)
+        loja.toast(`${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}. Os DAS saem pela régua de cada cliente.${sairam ? ` ${plural(sairam, 'cliente ficou', 'clientes ficaram')} de fora: já transmitido ou com a conferência reaberta.` : ''}`)
         return true
       }
       case 'fiscal.guia.enviar': {

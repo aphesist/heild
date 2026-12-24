@@ -186,6 +186,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
 function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const l = d.leitura!
+  // numero: o campo é type="number", que lê com ponto
   const [r, setR] = useState({ fornecedor: l.fornecedor, valor: String(l.valor), vencimento: l.vencimento, categoria: l.categoria, duplicidade: '' })
   const checagens = documentosBpo.checar(d.cliente_id, { ...l, fornecedor: r.fornecedor, valor: Number(r.valor) || 0, vencimento: r.vencimento, categoria: r.categoria }, d.id)
   const dup = checagens.some((c) => c.tipo === 'duplicidade')

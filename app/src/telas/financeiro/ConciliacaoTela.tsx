@@ -13,9 +13,9 @@ import { ConectarConta } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { SeloTitular } from './pecas'
-import { paraCampo } from '@/lib/numeros'
+import { lerNumero, paraCampo } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
+const numero = (s: string) => lerNumero(s) || 0
 
 /**
  * S07-T05 · Financeiro › Conciliação (FIN-004; 09, 6.2): o extrato chega pelo

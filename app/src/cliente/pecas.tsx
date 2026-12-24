@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { lerNumero } from '@/lib/numeros'
 import { plural } from '@/lib/plural'
 
 /**
@@ -164,6 +165,8 @@ export function Escolha({ rotulo, valor, onMudar, opcoes }: { rotulo: string; va
   )
 }
 
+const soNumero = (t: string) => /^[\d.,\s-]+$/.test(t) && !Number.isNaN(lerNumero(t))
+
 /** Formulário tipado (pedido, variáveis da folha, férias, admissão): valida obrigatórios depois de tentar enviar. */
 export function useFormularioApp(campos: CampoForm[], inicial: Record<string, string> = {}) {
   const [valores, setValores] = useState<Record<string, string>>(inicial)
@@ -172,10 +175,10 @@ export function useFormularioApp(campos: CampoForm[], inicial: Record<string, st
   const erroDe = (c: CampoForm) => {
     if (!tentou) return null
     if (c.obrigatorio && !(valores[c.id] ?? '').trim()) return 'Preencha este campo.'
-    if ((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && Number.isNaN(Number(valores[c.id].replace(/\./g, '').replace(',', '.')))) return 'Use só números.'
+    if ((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && !soNumero(valores[c.id])) return 'Use só números.'
     return null
   }
-  const valido = faltando.length === 0 && campos.every((c) => !((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && Number.isNaN(Number(valores[c.id].replace(/\./g, '').replace(',', '.')))))
+  const valido = faltando.length === 0 && campos.every((c) => !((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && !soNumero(valores[c.id])))
   return {
     valores,
     definir: (id: string, v: string) => setValores((x) => ({ ...x, [id]: v })),

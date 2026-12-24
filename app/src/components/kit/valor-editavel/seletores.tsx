@@ -10,7 +10,7 @@ import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
 import { SeletorCor } from './seletor-cor'
 import { SeletorHora } from './seletor-hora'
 import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, PropsSeletor } from './tipos'
-import { decimal, porcento } from '@/lib/numeros'
+import { decimal, lerNumero, paraCampo, porcento } from '@/lib/numeros'
 
 /**
  * Os seletores do ValorEditavel, um por tipo de dado. Todos recebem o valor
@@ -210,18 +210,17 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const c = config as Extract<ConfigValor, { tipo: 'numero' | 'dinheiro' }>
   const dinheiro = c.tipo === 'dinheiro'
   const passo = c.tipo === 'numero' ? (c.passo ?? 1) : 1
-  const fmt = (n: number) => (dinheiro ? decimal(n, 2) : String(n))
+  const fmt = (n: number) => (dinheiro ? decimal(n, 2) : paraCampo(n))
   const [texto, setTexto] = useState(typeof valor === 'number' ? fmt(valor) : '')
   const [erro, setErro] = useState<string | null>(null)
-  const ler = (t: string) => Number(t.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, ''))
   const confirmar = () => {
-    const n = ler(texto)
+    const n = lerNumero(texto)
     if (!texto.trim() || Number.isNaN(n)) return setErro('Escreva um número')
     if (c.min !== undefined && n < c.min) return setErro(`O mínimo é ${fmt(c.min)}`)
     if (c.max !== undefined && n > c.max) return setErro(`O máximo é ${fmt(c.max)}`)
     aplicar(n, true)
   }
-  const somar = (d: number) => setTexto((t) => fmt((Number.isNaN(ler(t)) ? 0 : ler(t)) + d))
+  const somar = (d: number) => setTexto((t) => fmt((lerNumero(t) || 0) + d))
   return (
     <form
       className="flex flex-col gap-2 p-1"
@@ -241,7 +240,7 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
         <label className="bg-raised shadow-contorno flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 pointer-coarse:h-11">
           {dinheiro && <span className="text-muted-foreground text-sm">R$</span>}
           <input autoFocus inputMode="decimal" aria-label={rotulo} aria-invalid={!!erro} value={texto} onChange={(e) => (setTexto(e.target.value), setErro(null))} className="min-w-0 flex-1 bg-transparent text-right text-sm tabular-nums outline-none" />
-          {c.tipo === 'numero' && c.unidade && <span className="text-muted-foreground text-sm">{unidadeDe(Number(texto.replace(',', '.')) || 0, c.unidade).trim()}</span>}
+          {c.tipo === 'numero' && c.unidade && <span className="text-muted-foreground text-sm">{unidadeDe(lerNumero(texto) || 0, c.unidade).trim()}</span>}
         </label>
         {!dinheiro && (
           <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Mais ${passo}`} onClick={() => somar(passo)}>

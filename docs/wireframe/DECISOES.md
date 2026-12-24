@@ -1946,4 +1946,13 @@ Formato de cada registro:
 - **Telas e ações:** todas as que mostram número.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `lib/numeros.ts` (novo), `scripts/regra-numeros.mjs` (novo), `package.json`.
-- **Situação:** a conta única é pedido da coordenação; o teto e a frase são proposta desta trilha.
+- **Situação:** a conta única é pedido da coordenação; o teto foi aceito por ela, desde que nenhuma coluna ordene a porcentagem pelo texto (conferido: as que ordenam usam o número).
+
+#### 2026-12-24 · WF-QA-A · O lote do PGDAS-D exige a conferência, como o botão do cliente
+
+- **Decisão (proposta):** "Transmitir em lote" só leva quem tem a conferência FIS-004 aprovada, nada faltando, nada parado, o Integra Contador no ar e nenhum cartão da mesma declaração esperando. O motivo de cada cliente de fora aparece na tabela e no cartão. Na aprovação o lote confere de novo: conferência reaberta ou declaração já transmitida não sai.
+- **Por quê:** o mapa pede a conferência para transmitir (S03-A06), e o lote (S03-A07) passava por cima: transmitia ao Fisco o que ninguém conferiu, com o cartão do cliente dizendo o contrário.
+- **À vista:** na demonstração ninguém começa conferido, então a carteira abre com "Nenhum PGDAS-D de outubro pronto; 3 de fora", sem o botão. Aprovar a conferência de um cliente o põe no lote. Alternativa, se a demonstração precisar abrir com o lote cheio: nascer com um cliente já conferido.
+- **Telas e ações:** Painel › Fiscal, carteira (S03-A07).
+- **Impacto no plano:** nenhum; o S03-A07 pode dizer "com as mesmas exigências do S03-A06".
+- **Arquivos compartilhados:** nenhum.

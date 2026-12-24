@@ -286,7 +286,7 @@ Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deix
 | tamanho de arquivo | `tamanhoLegivel` (`lib/tamanho.ts`) | 1,4 MB |
 | planilha exportada; valor dentro de um campo | `paraPlanilha`; `paraCampo` | 1234,50; 1234,5 |
 
-As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa a conta feita à mão fora delas, com 45 casos provados: vê também a unidade em variável (`{n} {unidade}`) e a vírgula posta à mão. Ela não acusa o inteiro solto, sem unidade ao lado: esse é da regra `milhar` do detector.
+As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa a conta feita à mão fora delas, com 54 casos provados: vê também a unidade em variável (`{n} {unidade}`), a vírgula posta à mão e, na volta, o campo lido à mão ou preenchido com `String(valor)`. Ela não acusa o inteiro solto, sem unidade ao lado: esse é da regra `milhar` do detector.
 
 - **O que muda à vista:** o ponto do milhar que faltava; o sinal de menos da porcentagem ("−143%", antes com hífen); "49,5 h" na trilha do Societário (antes "49.5 h"); e o teto, "acima de 999%" ou "abaixo de −999%". Conferido comparando o texto das 117 rotas da régua, com a demonstração e com 200 itens, entre o `48dc32a4` e o código novo: nenhuma moeda mudou, e nenhum ano, código, CNPJ, CEP ou telefone ganhou ponto.
 - **Ficam como estavam, de propósito:** o valor dentro do código Pix (ponto decimal, que o padrão pede) e o CSV.
@@ -294,6 +294,41 @@ As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa 
 **Sigla que vem do dado.** Com volume, "e-CAC" e "PGDAS-D" ainda partiam em títulos de tarefa e numa tabela da Equipe, porque a `regra-siglas` só lia o texto escrito no código. Agora ela pede `<SemQuebra>` também em volta de `{t.atividade_id}` e `{t.titulo}`, e lê a sigla dentro de um texto montado (`` `… NFS-e …` ``): 60 pontos acertados.
 
 **Defeito desta trilha, achado por essa comparação.** Ao separar `parado` de `falta` (linha 2 da tabela), o lote do PGDAS-D na carteira do Fiscal continuou olhando só `falta`. Os dois clientes parados entraram no "Transmitir em lote": 3 em vez de 1. Esteve no branch do `0c8452ae` ao `08d8f3b0`, e a suíte passava. O lote voltou a deixá-los de fora, com o porquê na tabela, e o `s03-painel-b` agora confere isso (falha no código com o defeito).
+
+**O campo que mostra e o campo que lê.** Conferindo a ida e volta apareceram dois erros que multiplicavam o valor, os dois anteriores a esta releitura:
+
+- **Contrato com centavos.** "Criar nova versão" abria o item com `String(valor)`, "2300.55", e a leitura apagava o ponto: bastava mudar outra coisa do contrato e gravar para o item ir de R$ 2.300,55 a R$ 230.055,00 (a tela "Ver o que muda" mostrava, mas ninguém tinha mexido no valor). Todo contrato que já passou por reajuste tem centavos. O preço da tabela de avulsos, ao ser escolhido, tinha o mesmo erro.
+- **Número com vírgula editado no lugar** (`ValorEditavel`, tipo número). Juros de 1,5% abriam como "1.5", e confirmar sem mexer gravava 15%.
+
+Havia oito leituras de campo, cada uma escrita à mão. Agora é uma só, `lerNumero`: lê "1.234,56", "1234,56" e "R$ 49,90"; sem vírgula, o ponto só é milhar quando separa de três em três, então "49.90" é 49,90 (antes, 4990). `paraCampo` escreve o que ela lê. A `regra-numeros` recusa as duas pontas feitas à mão, e a `prova-numeros.cjs` confere ida e volta de campo, decimal, dinheiro e planilha, os extremos de cada conta e os dois casos na tela. Os campos `type="number"` do BPO e do Timesheet usam o ponto dos dois lados e estavam certos.
+
+**Porcentagem com teto e ordem.** Nenhuma tabela ordena porcentagem pelo texto: as da Equipe e da Rentabilidade ordenam pelo número (`b.pct - a.pct`, `a.margem - b.margem`).
+
+**Quem lê `falta`, `parado` e `faltando` para decidir alguma coisa.** Só a declaração do Fiscal teve os dois campos separados; nos outros lugares continua havendo um campo só.
+
+| Dado | Quem lê | O que faz |
+| --- | --- | --- |
+| declaração do Fiscal (`falta`, `parado`, mais a conferência FIS-004 e o conector) | botão "Transmitir" do cliente e lote da carteira | os dois pela mesma conta, `impedimento()`; o botão apaga e diz o que falta, e o lote deixa o cliente de fora com o porquê |
+| | bloco do Simples | só o texto da situação |
+| guia do Fiscal (`parado`: conector) | "Gerar" e "Recalcular" | apaga com "parado: …" |
+| lote do Contábil ao core (`falta`: conciliação ou etapa) | texto e botão "Enviar ao core" | aguarda e apaga |
+| fechamento do Contábil (`parado`: bloqueio da etapa) | quadro de etapas | cor e texto; não decide |
+| obrigação (`falta`) | situação "em risco", linha, menu "Cobrar", "Falta esta semana" e "Cobrar em lote" | o lote leva só a aberta com `falta` |
+| ação do painel (`falta`) | botão da ação | apaga e diz o que falta |
+| cartão que vai ao cliente (`aoCliente.falta`) | cartão no chat, na conversa e na central; "Aprovar os N" | sem botão de aprovar; fora do lote e do número dele |
+| pedido do BPO (`faltando[]`) | começo do SLA, conclusão, "SLA estourado", "sem completude", risco, filtro "em dia", relatório e portal | o SLA só começa completo; concluir incompleto é recusado; o atraso não conta contra o BPO |
+| variáveis da folha (`recebido`) | "Pedir variáveis em lote" | só os clientes e as variáveis que faltam |
+| notas (`faltando[]`) | lista de compras sem XML | só a cobrança do item |
+| formulários (`Falta`, `useFormularioApp`) | botão da gaveta, no Financeiro e no app do cliente | apaga e lista o que falta |
+
+Conferidas também as trocas do diff desde o `48dc32a4` que não são só texto (85 trechos): fora o que está aqui, nenhuma decide nada.
+
+**O que a lista achou.** Duas ações em massa pegavam mais do que deviam:
+
+- **Lote do PGDAS-D.** Não olhava a conferência FIS-004 nem o conector fora do ar, que o botão do mesmo cliente exige (S03-A06): o Café Central aparecia "pronta" na carteira e "falta conferência" na aba dele, e o lote transmitia. Agora exige o mesmo, deixa de fora quem já tem cartão aguardando e, na hora de aprovar, confere de novo: conferência reaberta ou declaração já transmitida não sai (antes, um segundo cartão gravava outro recibo por cima). **Consequência à vista:** a demonstração abre com "Nenhum PGDAS-D de outubro pronto; 3 de fora", e o cliente entra no lote quando a conferência é aprovada. Exigir a conferência no lote é proposta desta trilha.
+- **Variáveis da folha em lote.** Marcava "pedido em lote" também nas que já tinham chegado, e de novo a cada clique.
+
+**Prova de tela de cada lote.** A `prova-lotes.cjs` (nova) tira do banco, por uma conta própria, quem devia entrar, faz a ação pela tela e confere que mudou exatamente isso: Fiscal, Aprovações, Obrigações, DP, Societário (régua de certificados e autorizações), contas a pagar, conciliação, faturamento, revisão de tarefas, Timesheet, conferência do BPO e lote do Contábil ao core. O lote de pagamento do BPO (fornecedor sem dados confirmados) já estava no `s08c-aprovacoes`. Não excluem ninguém, e por isso ficam sem prova: "Decidir em lote" do Início, "Aceitar sugestões" do Raio-X e a redistribuição de tarefas da Gestão. O convite de Pix Automático a quem paga por boleto chama de novo quem já foi convidado, se a pessoa recarregar a página: registrado em "O que falta".
 
 ## Contagem
 
@@ -420,6 +455,9 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `lib/numeros.ts`, `scripts/regra-numeros.mjs`, `scripts/lib/casos-numeros/` (novos), `package.json` e cerca de 100 arquivos de todos os módulos | número pela conta única; nos arquivos dos módulos, só a chamada (seção 12) |
 | `components/compostos/{barra-conversa,calendario,cartao-rascunho,cartao-tarefa,cartoes-chat,cartoes-legal,cartoes-s01,prazo-legal,widgets}.tsx`, `components/widgets/grade.tsx`, `ambiente/{busca-global,espera,interface}.tsx` e telas de vários módulos | `<SemQuebra>` em volta do título e do código da atividade (seção 12) |
 | `telas/bpo/{Contratantes,GestaoBpo,PortalConvidado,VisaoBpo,operacao/fila}.tsx`, `telas/financeiro/{CobrancaTela,comum}.tsx`, `telas/crm/numero-unico/ConstrutorFluxo.tsx`, `telas/PainelTela.tsx` | só a frase (seção 12) |
+| `telas/financeiro/{configuracao,ConciliacaoTela,ContratosTela,ContasPagarTela,CobrancaTela}.tsx`, `cliente/{servicos,pecas}.tsx`, `lib/suposicoes.ts`, `components/kit/valor-editavel/seletores.tsx` | o campo lido por `lerNumero` e preenchido por `paraCampo` (seção 12) |
+| `telas/painel/{fiscal,dp}.tsx`, `telas/painel/s03/cartoes.tsx` | os dois lotes (seção 12) |
+| `scripts/{prova-lotes,prova-numeros}.cjs` (novos); `nucleo-desfazer.cjs`; `qa-financeiro-bpo.cjs`; `s03-painel-b.cjs` | as provas novas; cache próprio do Vite, para não derrubar o servidor de desenvolvimento aberto; aceita "Faltam …"; aprova a conferência antes do lote (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
 
@@ -427,6 +465,7 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 
 - **Frente de widgets inteira** com as regras novas (ver Testes).
 - **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
+- **Convite de Pix Automático** (Cobranças, bloco do provedor): depois de recarregar a página, convida de novo quem já tem convite. O contrato guarda a data do convite; falta a tela olhar para ela.
 - **Registrado na releitura do `31c7fc60`, para depois:**
   - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");
   - `botoes-decisao.tsx`, "Aprovar os N", ainda sem o ponto do milhar;
@@ -446,6 +485,8 @@ node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1
 node scripts/ui-lab-qa.cjs /tmp/qa --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --variantes=demo,horizonte,membro,escuro
 node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --larguras=390,1024,1440 --variantes=cen:i0,cen:i1,cen:i3,cen:i15.tl.ve.dv.oa,cen:i15.ts:escuro,cen:i50,cen:i200.tl.ve.dv.oa
 node scripts/nucleo-desfazer.cjs
+node scripts/prova-numeros.cjs
+node scripts/prova-lotes.cjs
 # todo "Desfazer" em dois passos; o s09c pede o servidor de desenvolvimento (npx vite --port 6310)
 URL_DEV=http://localhost:6310/ node scripts/qa-desfazer.cjs
 node scripts/qa-edicao.cjs

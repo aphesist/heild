@@ -1,9 +1,11 @@
 // Cada tipo de número se escreve por uma conta só (src/lib/numeros.ts, tamanho.ts e plural.ts). Acusa em src/:
 //   1. a conta feita à mão fora dali: `Intl.NumberFormat`, `n.toLocaleString(…)` de um número, `toFixed` que vira texto e
 //      a vírgula posta depois (`String(n).replace('.', ',')`);
+//      e a leitura do campo à mão (`.replace(/\./g, '').replace(',', '.')`, que é `lerNumero`);
 //   2. o número cru colado na unidade: `${n}%`, `{n} h`, `${n} min`, `${n} KB`, mesmo com a unidade em
 //      variável (`{n} {unidade}`). O tipo diz o que é número; medida de
 //      CSS (`style`, `width: ${n}%`, `calc(…)`) não é texto e passa.
+//   3. valor em dinheiro ou porcentagem posto num campo com `String(…)`: "1234.56" volta como 123456 (`paraCampo`).
 // Exceção é por linha, com o porquê: `// numero: <motivo>` (em JSX, `{/* numero: … */}`), na linha ou na de cima.
 //
 // Uso: node scripts/regra-numeros.mjs           (roda também em `npm run build`, com a prova junto)
@@ -27,6 +29,8 @@ const usar = (c) => {
 }
 
 const DONOS = /^src\/lib\/(?:numeros|tamanho|plural)\.ts$/
+/** Nome de coisa com centavos ou casas: o que a pessoa escreve com vírgula. */
+const VALOR = /(?:^|[.\s?])(?:valor\w*|preco\w*|custo\w*|saldo|salario|honorario\w*|juros\w*|multa|percentual|margem)(?:\s*\?\?.*)?$/i
 const UNIAO = 134217728
 const NUMERO = 64 | 2048
 const NADA = 4 | 8 | 16
@@ -97,6 +101,7 @@ function ler(p) {
       })
     if (is.isPropertyAccessExpression(n)) {
       const nome = n.name.text
+      if (nome === 'replace' && /\\\./.test(trecho(n.expression).slice(-12)) && /^\.replace\(['"],['"], ?['"]\.['"]\)/.test(texto.slice(n.expression.end, n.parent.end))) acusar(n.parent, 'campo lido à mão')
       if (nome === 'NumberFormat') acusar(n, 'Intl.NumberFormat fora de lib/numeros.ts')
       if (nome === 'toLocaleString' && ehNumero(n.expression)) acusar(n.parent, 'toLocaleString de número fora de lib/numeros.ts')
       if (nome === 'replace' && /^\.replace\(['"/]\\?\.['"/], ?['"],['"]\)/.test(texto.slice(n.expression.end, n.parent.end))) {
@@ -107,6 +112,7 @@ function ler(p) {
       // `+x.toFixed(2)` arredonda e continua número; o que vira texto para a tela é conta à mão.
       if (nome === 'toFixed' && !/^(?:\+|Number\()/.test(trecho(n.parent.parent))) acusar(n.parent, 'toFixed que vira texto')
     }
+    if (is.isCallExpression(n) && trecho(n.expression) === 'String' && n.arguments.length === 1 && VALOR.test(trecho(n.arguments[0])) && ehNumero(n.arguments[0])) acusar(n, 'valor posto num campo com String')
     n.forEachChild((c) => void andar(c))
   }
   andar(sf)

@@ -1,4 +1,4 @@
-import { SemQuebra } from '@/lib/siglas'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import {
   BankIcon,
   CalculatorIcon,
@@ -42,7 +42,7 @@ import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
-import { plural, type Par } from '@/lib/plural'
+import { faltam, plural, type Par } from '@/lib/plural'
 import { Contagem } from '@/components/compostos/blocos'
 
 /**
@@ -376,6 +376,9 @@ function useTransmitir(cliente: Cliente) {
     })
 }
 
+/** O que impede transmitir a declaração agora. A mesma conta vale no botão do cliente e no lote da carteira. */
+const impedimento = (d: DeclaracaoS03, e: EstadoFiscal, conector?: string) => ({ conferencia: e.conferido ? undefined : 'conferência FIS-004', falta: d.falta, parado: d.parado ?? conector })
+
 function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
   const { f, estado } = useFiscal(cliente)
   const transmitir = useTransmitir(cliente)
@@ -390,7 +393,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
           const recibo = tx?.recibo ?? d.recibo
           const pend = estado.pendentes[`transmitir:${d.id}`]
           const falha = estado.falhas[d.id]
-          const falta = !estado.conferido && !recibo ? 'conferência FIS-004' : d.falta
+          const impede = impedimento(d, estado, parado)
           return (
             <li key={d.id} className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -411,7 +414,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
                 ) : pend ? (
                   <Rotulo tom="atencao">cartão aguardando</Rotulo>
                 ) : (
-                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={falta} parado={d.parado ?? parado} onClick={() => transmitir(d)}>
+                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={impede.conferencia ?? impede.falta} parado={impede.parado} onClick={() => transmitir(d)}>
                     Transmitir
                   </BotaoNivel>
                 )}
@@ -1109,6 +1112,7 @@ function CarteiraFiscal() {
   const postar = usePostarS03()
   const pode = usePode('fiscal.declaracao.transmitir_lote', { setor_id: 'fiscal' })
   const fluxos = useFluxos()
+  const conector = useConectorParado('integra_contador')
   const linhas = clientes.map((c) => {
     const p = perfilS03(c)
     const f = fiscalS03(p)
@@ -1116,7 +1120,9 @@ function CarteiraFiscal() {
     const principal = f.declaracoes.find((d) => d.nome === 'PGDAS-D' || d.nome === 'DCTFWeb')
     const guias = f.guias.filter((g) => g.valor > 0).map((g) => guiaAtual(g, e))
     const tx = principal ? e.transmitidas[principal.id] : undefined
-    const fora = principal && !tx ? (principal.falta ?? principal.parado) : undefined
+    const i = principal && !tx ? impedimento(principal, e, conector) : undefined
+    const pedida = principal && e.pendentes[`transmitir:${principal.id}`] ? 'cartão aguardando aprovação' : undefined
+    const fora = i ? [i.falta && faltam(i.falta), i.parado, i.conferencia && faltam(i.conferencia), pedida].filter(Boolean).join(' · ') : ''
     return { c, p, f, e, principal, tx, fora, guias, novas: [...e.caixasExtras, ...f.caixas].filter((m) => !e.abertas[m.id]).length }
   })
   const pgdas = linhas.filter((l) => l.principal?.nome === 'PGDAS-D' && !l.tx)
@@ -1128,7 +1134,7 @@ function CarteiraFiscal() {
       acao: 'fiscal.lote',
       texto: `PGDAS-D de outubro de ${plural(prontos.length, 'cliente pronto', 'clientes prontos')}. ${deFora.length ? `${deFora.length} de fora: ${deFora.map((l) => `${l.c.nome} (${l.fora})`).join('; ')}.` : ''} Aprova o lote ou um a um.`,
       resumo: `Transmitir PGDAS-D 10/2026 de ${plural(prontos.length, 'cliente', 'clientes')}`,
-      argumentos: [...prontos.map((l) => ({ rotulo: l.c.nome, valor: brl(l.principal!.valor ?? 0) })), ...deFora.map((l) => ({ rotulo: `${l.c.nome} (de fora)`, valor: l.fora! }))],
+      argumentos: [...prontos.map((l) => ({ rotulo: l.c.nome, valor: brl(l.principal!.valor ?? 0) })), ...deFora.map((l) => ({ rotulo: `${l.c.nome} (de fora)`, valor: l.fora }))],
       lote: prontos.length,
       expira: 'expira em 19/11 (véspera do prazo)',
       dados: { itens: prontos.map((l) => ({ id: l.c.id, nome: l.c.nome, declId: l.principal!.id, valor: l.principal!.valor })) },
@@ -1137,7 +1143,13 @@ function CarteiraFiscal() {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 grow basis-40 text-sm">
-          <SemQuebra>PGDAS-D de outubro de</SemQuebra> <strong className="font-medium">{plural(prontos.length, 'cliente pronto', 'clientes prontos')}</strong>
+          {prontos.length ? (
+            <>
+              <SemQuebra>PGDAS-D de outubro de</SemQuebra> <strong className="font-medium">{plural(prontos.length, 'cliente pronto', 'clientes prontos')}</strong>
+            </>
+          ) : (
+            <SemQuebra>Nenhum PGDAS-D de outubro pronto</SemQuebra>
+          )}
           {deFora.length ? `; ${deFora.length} de fora` : ''}.
         </p>
         {pode && prontos.length > 0 && (
@@ -1162,7 +1174,7 @@ function CarteiraFiscal() {
                 </Rotulo>
               ) : l.fora ? (
                 <span className="text-xs">
-                  <Rotulo tom="atencao">{l.principal.nome} de fora</Rotulo> <span className="text-muted-foreground">{l.fora}</span>
+                  <Rotulo tom="atencao">{l.principal.nome} de fora</Rotulo> <span className="text-muted-foreground">{semQuebrarCodigo(l.fora)}</span>
                 </span>
               ) : (
                 <Rotulo tom="info">{l.principal.nome} pronta</Rotulo>

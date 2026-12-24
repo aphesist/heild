@@ -14,7 +14,7 @@ const path = require('path')
   globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => void guardado.set(k, String(v)), removeItem: (k) => void guardado.delete(k), key: (i) => [...guardado.keys()][i] ?? null, clear: () => guardado.clear(), get length() { return guardado.size } }
   globalThis.window = Object.assign(globalThis.window ?? {}, { localStorage: globalThis.localStorage, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, location: { hash: '', search: '', href: 'http://localhost/' } })
   const { createServer } = await import('vite')
-  const vite = await createServer({ root: path.join(__dirname, '..'), server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+  const vite = await createServer({ root: path.join(__dirname, '..'), server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', cacheDir: path.join(require('os').tmpdir(), 'heild-prova-vite'), optimizeDeps: { noDiscovery: true } })
   let falhas = 0
   const ok = (r, m) => {
     if (!r) falhas++

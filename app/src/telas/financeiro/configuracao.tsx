@@ -16,7 +16,7 @@ import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
 import { plural } from '@/lib/plural'
-import { dinheiro, paraPlanilha, porcento } from '@/lib/numeros'
+import { dinheiro, lerNumero, paraPlanilha, porcento } from '@/lib/numeros'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -28,7 +28,7 @@ import { dinheiro, paraPlanilha, porcento } from '@/lib/numeros'
 
 type Fechar = { onFechar: () => void }
 const brl = (v: number) => dinheiro(v)
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
+const numero = (s: string) => lerNumero(s) || 0
 
 function usePolitica() {
   const fin = useFin()

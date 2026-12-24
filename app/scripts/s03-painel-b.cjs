@@ -41,6 +41,16 @@ const { chromium } = require('playwright')
     await p.goto(base + rota)
     await espera(1500)
   }
+  /** Aprova a conferência (FIS-004) do cliente aberto na aba Fiscal. */
+  const aprovarConferencia = async (pg) => {
+    await pg.locator('article[aria-label^="Conferência e reforma"]').first().getByRole('button', { name: /Aprovar conferência/ }).click()
+    await pg.waitForTimeout(400)
+    const d = pg.getByRole('dialog')
+    if (!(await d.count())) return
+    await d.getByRole('textbox').fill('Diferenças já em tarefa')
+    await d.getByRole('button', { name: 'Aprovar conferência' }).click()
+    await pg.waitForTimeout(400)
+  }
   /** Aprova o cartão pendente que está dentro de um widget (o mesmo cartão do chat). */
   const aprovarEm = async (w) => {
     const botao = w.locator('[data-cartao-pendente]').getByRole('button', { name: /^Aprovar/ }).first()
@@ -111,7 +121,12 @@ const { chromium } = require('playwright')
   await ir('#/painel/fiscal?cliente=c-s03-mei')
   ok(await widget('MEI').count(), 'Fiscal (MEI): DAS-MEI e limite')
 
-  // 3. Carteira fiscal: lote
+  // 3. Carteira fiscal: lote. Só entra quem tem a conferência aprovada, como no botão do cliente.
+  await ir('#/painel/fiscal?cliente=todos')
+  const semConferir = await widget('Visão do integrante').innerText()
+  ok(/Nenhum PGDAS-D de outubro pronto/.test(semConferir) && !(await widget('Visão do integrante').getByRole('button', { name: /Transmitir em lote/ }).count()), 'S03-A07: sem a conferência FIS-004, ninguém entra no lote')
+  await ir('#/painel/fiscal?cliente=c7')
+  await aprovarConferencia(p)
   await ir('#/painel/fiscal?cliente=todos')
   const cart = widget('Visão do integrante')
   ok((await cart.innerText()).includes('PGDAS-D de outubro'), 'Carteira: visão do integrante com prontos e de fora')
@@ -223,7 +238,8 @@ const { chromium } = require('playwright')
   await p.setViewportSize({ width: 1440, height: 900 })
 
   // 8. Permissão: Gestor sem gestão no Fiscal não vê o lote
-  const p2 = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  // No mesmo banco, com um cliente pronto: o botão some por falta de permissão, e não por falta de quem transmitir.
+  const p2 = await ctx.newPage()
   await p2.goto(base)
   await p2.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
   await p2.waitForTimeout(700)
@@ -239,7 +255,7 @@ const { chromium } = require('playwright')
   await p2.waitForTimeout(1800)
   const visaoJoao = p2.locator('article[aria-label^="Visão do integrante"]').first()
   await visaoJoao.waitFor({ timeout: 15000 }).catch(() => {})
-  ok((await visaoJoao.count()) && !(await visaoJoao.getByRole('button', { name: /Transmitir em lote/ }).count()), 'Permissão: sem gestão no Fiscal, o lote some')
+  ok(/1 cliente pronto/.test(await visaoJoao.innerText().catch(() => '')) && !(await visaoJoao.getByRole('button', { name: /Transmitir em lote/ }).count()), 'Permissão: sem gestão no Fiscal, o lote some')
   await p2.goto(base + '#/painel/contabil?cliente=c1')
   await p2.locator('article[aria-label^="Distribuição de lucros"]').first().waitFor({ timeout: 15000 }).catch(() => {})
   ok(await p2.locator('article[aria-label^="Distribuição de lucros"]').count(), 'Gestor do Contábil vê a aba Contábil com os blocos')

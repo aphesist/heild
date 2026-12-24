@@ -194,7 +194,7 @@ async function formularios(p) {
     const alvo = gaveta.getByLabel(campo)
     await alvo.waitFor()
     ok((await gaveta.getByText(erro).count()) === 0, `formulário "${abrir}": abre sem acusar erro`)
-    const aviso = gaveta.getByText(/^(Falta .+\.|Obrigatóri[oa] para .+\.)$/).first()
+    const aviso = gaveta.getByText(/^(Faltam? .+\.|Obrigatóri[oa] para .+\.)$/).first()
     const rodape = await gaveta.locator('footer').last().boundingBox()
     const onde = await aviso.boundingBox().catch(() => null)
     ok(onde && rodape && onde.y + onde.height <= rodape.y && (await gaveta.locator('button[type=submit]').isDisabled()), `formulário "${abrir}": com o botão apagado, o que falta está à vista`, JSON.stringify({ onde, rodape }))
